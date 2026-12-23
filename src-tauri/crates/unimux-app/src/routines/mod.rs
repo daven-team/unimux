@@ -195,7 +195,7 @@ impl RoutineService {
                     continue;
                 }
                 // One run at a time: the last one may still wait for the user.
-                if let Err(why) = service.run_with(&workflow.id, vars.clone(), Vec::new(), agreed.clone())
+                if let Err(why) = service.run_triggered(&workflow.id, vars.clone(), agreed.clone())
                     && why != workflows::BUSY
                 {
                     ctx.crash.warn(&format!("workflows: a trigger did not start {}: {why}", workflow.id));

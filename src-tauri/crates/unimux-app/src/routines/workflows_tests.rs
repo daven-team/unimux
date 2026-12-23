@@ -329,6 +329,35 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     assert_eq!(runs().len(), 1);
 }
 
+/// The end of a routine comes only once, so its follower waits for the end of the pause where the user sees it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_that_ends_during_a_pause_starts_its_workflow_after_it() {
+    let (lab, factory) = lab("agentMode=on");
+    crate::routines::wire(&lab.ctx);
+    set(&lab.ctx, "", {
+        let mut state = Value::clone(&lab.ctx.state.get());
+        state["settings"]["routinesEnabled"] = json!(true);
+        state["automation"] = json!({ "paused": false });
+        state
+    });
+    let routine = saved(&lab.service, agent_target());
+    let workflow = save_as(&lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    wait_for("the turn", || factory.calls().iter().any(|call| call.starts_with("send")).then_some(())).await;
+    set(&lab.ctx, "/automation/paused", json!(true));
+    factory.release_hold(TurnStatus::Completed);
+    let runs = || lab.service.workflows.runner.runs(None);
+    let parked = || runs().pop().filter(|run| run.waits_for == Some(WaitsFor::PauseEnd));
+    let run = wait_for("the run to wait", parked).await;
+    assert_eq!((&run.workflow_id, run.status, run.log.len()), (&workflow.id, RunState::Running, 0));
+    // What the user or an agent starts is still refused.
+    assert_eq!(lab.service.workflows.run(&workflow.id, BTreeMap::new()), Err(PAUSED.into()));
+    set(&lab.ctx, "/automation/paused", json!(false));
+    wait_for("the approval", || (runs()[0].status == RunState::WaitingApproval).then_some(())).await;
+    assert_eq!(runs().len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_threads_of_old_runs_are_archived() {
     let (lab, factory) = roomy_lab();

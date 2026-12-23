@@ -136,8 +136,32 @@ impl Workflows {
         self.run_with(id, vars, data_vars, Some(agreed))
     }
 
-    /// See [`WorkflowRunner::begin_with`].
-    pub(super) fn run_with(
+    /// See [`WorkflowRunner::begin_with`]. Nothing the user or an agent asks for starts while automation is paused.
+    fn run_with(
+        &self,
+        id: &str,
+        vars: BTreeMap<String, Value>,
+        data_vars: Vec<String>,
+        agreed: Option<Vec<Agreed>>,
+    ) -> Result<String, String> {
+        if !self.deps.closing() && self.deps.paused() {
+            return Err(PAUSED.into());
+        }
+        self.begin(id, vars, data_vars, agreed)
+    }
+
+    /// [`Workflows::run_with`] for what set the workflow off by itself, which comes only once: while automation is paused the run
+    /// waits before its first step until the pause ends, and the user sees it.
+    pub(super) fn run_triggered(
+        &self,
+        id: &str,
+        vars: BTreeMap<String, Value>,
+        agreed: Option<Vec<Agreed>>,
+    ) -> Result<String, String> {
+        self.begin(id, vars, Vec::new(), agreed)
+    }
+
+    fn begin(
         &self,
         id: &str,
         vars: BTreeMap<String, Value>,
@@ -147,9 +171,6 @@ impl Workflows {
         let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
         if self.deps.closing() {
             return Err(CLOSING.into());
-        }
-        if self.deps.paused() {
-            return Err(PAUSED.into());
         }
         let run_id = self.runner.begin_with(&workflow, vars, data_vars, agreed).map_err(|error| match error {
             RunError::Busy => BUSY.to_string(),
