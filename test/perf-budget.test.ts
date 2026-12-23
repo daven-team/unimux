@@ -19,6 +19,11 @@ describe('perf budgets', () => {
       'jank.tabs.p95': 20, 'jank.scroll.p95': 18, 'startup.firstPaintMs': 400, 'startup.firstOutputMs': 900,
     });
   });
+  it('leaves out a jank scenario whose actions failed: it recorded idle frames', () => {
+    const jank = { scenarios: { ...runs.jank.scenarios, tabs: { p95: 16.7, error: 'not found: tab' } } };
+    expect(extractMetrics({ ...runs, jank })).not.toHaveProperty(['jank.tabs.p95']);
+    expect(extractMetrics({ ...runs, jank })).toHaveProperty(['jank.scroll.p95'], 18);
+  });
   it('applies the spec budgets', () => {
     const base = extractMetrics(runs);
     const failing = (patch: Record<string, number>) => checkBudgets(base, { ...base, ...patch }).filter((x: { ok: boolean }) => !x.ok).map((x: { metric: string }) => x.metric);

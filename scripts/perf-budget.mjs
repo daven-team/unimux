@@ -47,7 +47,7 @@ export function budgetFor(metric) {
 
 /**
  * The budgeted metrics of one set of runs. Idle metrics are the median of the idle runs; a metric a run did not
- * produce is left out.
+ * produce is left out, and so is a jank scenario whose actions failed (it recorded an idle window).
  * @param {{ idle: object[]; grid: object; latency: object; jank: object; startup: { medians: Record<string, number> } }} runs
  * @returns {Record<string, number>}
  */
@@ -60,7 +60,7 @@ export function extractMetrics(runs) {
   put('idle.rssMb', median(idle.map((r) => r?.memShown?.ws)));
   put('grid.frameP95', runs.grid?.frames?.p95);
   for (const [cell, v] of Object.entries(runs.latency ?? {})) put(`latency.${cell}.p95`, v?.drawn?.p95);
-  for (const [name, v] of Object.entries(runs.jank?.scenarios ?? {})) put(`jank.${name}.p95`, v?.p95);
+  for (const [name, v] of Object.entries(runs.jank?.scenarios ?? {})) if (!v?.error) put(`jank.${name}.p95`, v?.p95);
   for (const [key, mark] of Object.entries(STARTUP_MARKS)) put(key, runs.startup?.medians?.[mark]);
   return out;
 }

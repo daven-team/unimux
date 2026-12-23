@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { scrubAppEnv } from './app-env.mjs';
 import { bridgeCall, isMainPage, killAppTreeAndWait, mainControl, quitApp, requireBuild, spawnApp } from './real-app.mjs';
+import { tid } from './testids.mjs';
 
 export const SHOTS = 'D:\\Projekty\\_shots';
 /** Scratch dirs live outside the repo, next to it: D:\Projekty\_tmp-ssh-<name>-<rand>. */
@@ -187,7 +188,7 @@ async function connectApp({ child, port, options, stderr }) {
     await main.record(['notify']);
     main.notes = async () => (await main.recorded('notify')).map((c) => c.args[0]);
   }
-  await until(`!!document.querySelector('[data-testid="workspace-tabs"]')`, 'app ready');
+  await until(`!!document.querySelector(${JSON.stringify(tid('workspace-tabs'))})`, 'app ready');
   // `debugPort`: the DevTools port, for other windows of the app (1.0.8 detached windows: their own page targets).
   return { pid: child.pid, child, debugPort: port, cdp, evaluate, until, click, setValue, press, insertText, screenshot, close, quit, main,
     bridge: (op, args) => bridgeCall(evaluate, op, args) };

@@ -1,7 +1,7 @@
 // test/testid-selectors.test.ts
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { classSelectorsIn, renderedTestIds, scriptFiles, testIdsIn, tid, tidStart } from '../scripts/testids.mjs';
 
 const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
@@ -26,6 +26,32 @@ describe('testid helpers', () => {
     const r = renderedTestIds(['test/fixtures/testids-sample.tsx']);
     expect([...r.exact].sort()).toEqual(['after-brace', 'chain-a', 'chain-c', 'confirm-ok', 'fallback', 'menu-item-own', 'or-default', 'toast']);
     expect([...r.prefixes].sort()).toEqual(['brace-{\'', 'cell-head-', 'chain-b-', 'menu-dyn-', 'nested-', 'quote-', 'rail-tile-']);
+  });
+});
+
+describe('a 1.2.8 build under test (MC_APP_DOM=1.2.8)', () => {
+  // What perf-baseline.mjs runs on it. usage-rings-lib.mjs is not in the list: bench-jank.mjs folds the limits panel there.
+  const measuring = ['perf-idle', 'perf-grid', 'perf-latency', 'bench-jank', 'measure-startup', 'ssh-ui-lib', 'real-app', 'real-app-baseline', 'tauri-app'].map((name) => `scripts/${name}.mjs`);
+  afterEach(() => vi.unstubAllEnvs());
+  it('selects by the classes 1.2.8 rendered', () => {
+    vi.stubEnv('MC_APP_DOM', '1.2.8');
+    expect(tid('workspace-tab-a16')).toBe('.tab.grid-tab[data-workspace-id="grid:a16"]');
+    expect(tid('workspace-tabs')).toBe('.app .workspace-tabs');
+    expect(`${tidStart('cell-')}[data-cell-id] .xterm`).toBe('.cell[data-cell-id] .xterm');
+    expect(tid('usage-ring-claude')).toBe('[data-testid="usage-ring-claude"]');
+  });
+  it('knows every test id the measuring scripts use', () => {
+    vi.stubEnv('MC_APP_DOM', '1.2.8');
+    const unknown = measuring.flatMap((f) => {
+      // `connected` and `connectWithPassword` of ssh-ui-lib.mjs are not used by a measurement.
+      const source = readFileSync(f, 'utf8').split('export async function connected(')[0];
+      // An id written out in full, without tid(), never matches there.
+      const literal = source.includes('[data-testid') ? [`${f}: a literal [data-testid]`] : [];
+      const used = testIdsIn(source);
+      // `workspace-tab-<id>` is an exact id with a variable end.
+      return [...literal, ...used.exact.map(tid), ...used.prefixes.map(tidStart)].filter((s) => /data-testid/.test(s)).map((s) => `${f}: ${s}`);
+    });
+    expect(unknown).toEqual([]);
   });
 });
 

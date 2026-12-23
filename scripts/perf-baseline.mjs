@@ -1,18 +1,26 @@
 #!/usr/bin/env node
-// Records a performance baseline of one checkout with its own perf scripts and its own check build.
+// Records a performance baseline of the check build of one checkout.
 //
 // Usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file>
 //
-// Runs in <dir> (cwd <dir>, so the scripts use that checkout's check build): perf-idle.mjs until 3 quiet runs
-// (--seconds=30; a run on a busy machine is repeated, at most 6 attempts), perf-grid.mjs <label> 20,
+// Always the perf scripts next to this file, whatever <dir> is: two versions are measured the same way, get the same metric
+// keys, and no launch reaches the agent CLIs of this computer (cli-guard.mjs). <dir> needs only its check build
+// (npm run build:check there). 1.2.8 had no test ids: a checkout without scripts/testids.mjs is measured with
+// MC_APP_DOM=1.2.8 (testids.mjs).
+//
+// Runs perf-idle.mjs until 3 quiet runs (--seconds=30; a run on a busy machine is repeated, at most 6 attempts),
+// perf-grid.mjs <label> 20,
 // perf-latency.mjs 60 --json, bench-jank.mjs --reps=5 --out=<tmp>, measure-startup.mjs 5. Writes the PerfBaseline
-// JSON to <file> and prints the metrics table. Windows only, like the perf scripts.
+// JSON to <file> and prints the metrics table; exits with 1 when a scenario of bench-jank.mjs failed (its metric is left out).
+// Windows only, like the perf scripts.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, release, tmpdir, type } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { extractMetrics, formatMetrics, isQuietRun, parseJsonOutput, parseStartupMedians } from './perf-budget.mjs';
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IDLE_RUNS = 3;
 const IDLE_ATTEMPTS = 6;
 
@@ -35,14 +43,18 @@ const outArg = opt('out');
 if (!checkoutArg || !label || !outArg) fail('usage: node scripts/perf-baseline.mjs --checkout <dir> --label <label> --out <file>');
 const checkout = resolve(checkoutArg);
 const outFile = resolve(outArg);
-if (!existsSync(join(checkout, 'scripts', 'perf-idle.mjs'))) fail(`perf-baseline: ${checkout} has no scripts/perf-idle.mjs`);
+const binary = join(checkout, 'src-tauri', 'target', 'check', 'release', 'unimux.exe');
+if (!existsSync(binary)) fail(`perf-baseline: no check build in ${checkout}: run \`npm run build:check\` there first`);
+const env = { ...process.env, MC_APP_BINARY: binary };
+delete env.MC_APP_DOM;
+if (!existsSync(join(checkout, 'scripts', 'testids.mjs'))) env.MC_APP_DOM = '1.2.8';
 
-/** Runs one script of the checkout; resolves with its exit code and output. */
+/** Runs one script on the check build of the checkout; resolves with its exit code and output. */
 function runScript(script, args) {
-  const path = join(checkout, 'scripts', script);
+  const path = join(ROOT, 'scripts', script);
   console.error(`perf-baseline: ${script} ${args.join(' ')}`);
   return new Promise((done, reject) => {
-    const child = spawn(process.execPath, [path, ...args], { cwd: checkout, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [path, ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
@@ -116,3 +128,5 @@ writeFileSync(outFile, `${JSON.stringify(baseline, null, 1)}\n`);
 
 console.log(formatMetrics(metrics));
 console.log(`wrote ${outArg}`);
+const failed = Object.entries(runs.jank.scenarios).filter(([, r]) => r.error);
+if (failed.length) fail(`perf-baseline: not measured: ${failed.map(([name, r]) => `${name} (${r.error})`).join(', ')}`);
