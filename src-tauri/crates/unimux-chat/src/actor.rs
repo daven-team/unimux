@@ -600,6 +600,10 @@ impl Actor {
                         },
                         () = flush_due => {
                             self.flush();
+                            // One that could not end before because the log was not written.
+                            if self.dormant() && self.try_exit() {
+                                return;
+                            }
                             continue;
                         }
                     }
@@ -628,7 +632,8 @@ impl Actor {
     }
 
     /// Ends the actor when no command is waiting: the log is written and the handle removed under the service's actor
-    /// lock, so a command sent meanwhile starts a fresh actor that sees everything on disk.
+    /// lock, so a command sent meanwhile starts a fresh actor that sees everything on disk. While the log cannot be written
+    /// the actor stays: only its buffer has what is missing there.
     fn try_exit(&mut self) -> bool {
         let shared = self.shared.clone();
         let mut actors = shared.actors.lock();
@@ -636,6 +641,9 @@ impl Actor {
             return false;
         }
         self.flush();
+        if self.flush_failed {
+            return false;
+        }
         if actors.get(&self.thread).is_some_and(|h| h.id == self.id) {
             actors.remove(&self.thread);
         }

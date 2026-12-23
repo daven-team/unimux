@@ -261,6 +261,26 @@ async fn a_model_picked_again_before_the_next_turn_needs_no_change() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_end_of_a_session_waits_for_a_log_that_cannot_be_written() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s1").await.id;
+    // A folder in the place of the log: every write fails.
+    let (log, aside) = (h.svc.shared.dirs.log(&t), h.dir.path().join("aside.jsonl"));
+    std::fs::rename(&log, &aside).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    h.svc.rename(&t, "kept".into()).await.unwrap();
+    h.svc.close(&t).await.unwrap();
+    h.settle_for(Duration::from_secs(20)).await;
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::rename(&aside, &log).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(h.svc.shared.actors.lock().is_empty(), "written: the actor is done");
+    let page = h.svc.read(&t, None).await.unwrap();
+    let types: Vec<_> = page.events.iter().map(|e| e.event.type_name()).collect();
+    assert_eq!(types[types.len() - 3..], ["turnEnded", "titleChanged", "sessionEnded"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn messages_sent_while_starting_keep_their_order() {
     let h = harness(AdapterCaps::all());
     h.factory.delay_start(Duration::from_millis(500));
