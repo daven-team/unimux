@@ -48,7 +48,7 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
   const titleId = useId();
   const panel = useRef<HTMLDivElement | null>(null);
   const live = open && !inline;
-  const layer = useLayer(live, () => { if (dismissable) onClose(); });
+  const layer = useLayer(live, () => { if (dismissable) onClose(); }, undefined, true);
   useFocusTrap(panel, live, initialFocus === 'dialog' ? panel : initialFocus);
   // Popovers, select lists and menus opened inside render into the panel: they paint above it (their z-index counts in the
   // scrim's stacking context, the panel makes none) and stay inside the aria-modal element.

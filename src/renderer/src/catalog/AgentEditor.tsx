@@ -10,6 +10,7 @@ import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { tr as say, useI18n } from '../i18n';
+import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { matchesShortcut } from '../shortcuts';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -240,6 +241,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
 
   const isDirty = (Object.keys(form) as (keyof AgentForm)[]).some((key) => form[key] !== initial[key]);
   hold.current = isDirty || isBusy;
+  useUnsavedEdits(isDirty);
   const shown = isTried ? formProblems(form, taken) : [];
   const isClaude = form.provider === 'claude';
 

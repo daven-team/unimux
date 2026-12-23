@@ -4,6 +4,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { insertStep, moveStep, newStep, removeStep, type Step, type StepKind, type StepPath, type Workflow } from '../../../shared/workflows';
 import { dropEdge, scrollDragList } from '../components/listDrag';
 import { useI18n } from '../i18n';
+import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { Button, Callout, Dialog, Field, Icon, IconButton, Input, openMenuAt, Select, useConfirm } from '../ui';
 import { useAgents } from './agentChoice';
 import { setRoutinesOn, useRoutineData, useRoutinesOn } from './routineActions';
@@ -258,8 +259,10 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
     setError(answer.error ?? NOT_SAVED);
   }
 
+  const isChanged = JSON.stringify(form) !== JSON.stringify(start);
+  useUnsavedEdits(isChanged);
   async function close(): Promise<void> {
-    if (JSON.stringify(form) === JSON.stringify(start) || await confirm({
+    if (!isChanged || await confirm({
       title: tr('Odrzucić niezapisane zmiany?'),
       message: tr('Zmiany w tym przepływie pracy nie zostały zapisane.'),
       confirmLabel: tr('Odrzuć zmiany'),

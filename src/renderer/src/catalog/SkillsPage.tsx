@@ -224,11 +224,12 @@ export function SkillsPage() {
   const projectId = project?.id ?? null;
   const { skills, failed, reload } = useSkills(projectId);
   const [query, setQuery] = useState('');
-  const [editor, setEditor] = useState<{ target: SkillEditorTarget; id: number } | null>(null);
+  const [editor, setEditor] = useState<{ target: SkillEditorTarget; projectId: string | null; id: number } | null>(null);
   const [extended, setExtended] = useState<SkillEntry | null>(null);
   const lastEditor = useRef(0);
   const groups = useMemo(() => groupSkills(skills ?? [], query), [skills, query]);
-  const open = (target: SkillEditorTarget) => setEditor({ target, id: ++lastEditor.current });
+  // The project may change behind an open editor (an agent opens a grid): the skill still goes where it was begun.
+  const open = (target: SkillEditorTarget) => setEditor({ target, projectId, id: ++lastEditor.current });
   const newButton = <Button variant="primary" icon="plus" onClick={() => open({ kind: 'new' })} testId="skill-new">{tr('Nowa umiejętność')}</Button>;
 
   return (
@@ -258,7 +259,7 @@ export function SkillsPage() {
         </section>
       ))}
       {editor && (
-        <SkillEditor key={editor.id} target={editor.target} projectId={projectId} skills={skills ?? []} onClose={() => setEditor((now) => (now?.id === editor.id ? null : now))} />
+        <SkillEditor key={editor.id} target={editor.target} projectId={editor.projectId} skills={skills ?? []} onClose={() => setEditor((now) => (now?.id === editor.id ? null : now))} />
       )}
       {extended && (
         <ExtendDialog

@@ -15,6 +15,8 @@ interface Layer {
   onEscape(): void;
   /** Whether Esc pressed in this element may close the layer (every one when absent). */
   takesEscape?(target: EventTarget | null): boolean;
+  /** A dialog: the window behind it takes no input. */
+  modal?: boolean;
 }
 
 const layers = new Set<Layer>();
@@ -22,6 +24,12 @@ let nextOrder = 0;
 let installed = false;
 /** The press in progress: where the last `pointerdown` landed and which layer was on top at that moment. */
 let press: { target: EventTarget | null; top: Layer | null } | null = null;
+
+/** Whether a dialog is open: the shortcuts of the app and the focus of the terminals stay out of its way. */
+export function hasModalLayer(): boolean {
+  for (const layer of layers) if (layer.modal) return true;
+  return false;
+}
 
 /** The layer opened last (of those `among` takes). */
 function topLayer(among: (layer: Layer) => boolean = () => true): Layer | null {
@@ -69,9 +77,9 @@ export interface LayerHandle {
  * Registers an overlay layer while `open`: Esc anywhere in the window then calls `onEscape` of the top layer only (a layer
  * that should not close on Esc passes a no-op, and still keeps Esc from the layers under it). `isTop()` tells whether this
  * layer is the top one right now. `takesEscape`: which keys count, for a layer that shows up on its own while the user
- * types elsewhere; the others go on to the layer under it, or to the element with the focus.
+ * types elsewhere; the others go on to the layer under it, or to the element with the focus. `modal`: see hasModalLayer.
  */
-export function useLayer(open: boolean, onEscape: () => void, takesEscape?: (target: EventTarget | null) => boolean): LayerHandle {
+export function useLayer(open: boolean, onEscape: () => void, takesEscape?: (target: EventTarget | null) => boolean, modal = false): LayerHandle {
   const callback = useRef(onEscape);
   callback.current = onEscape;
   const takes = useRef(takesEscape);
@@ -85,14 +93,14 @@ export function useLayer(open: boolean, onEscape: () => void, takesEscape?: (tar
   useLayoutEffect(() => {
     if (!open) return;
     install();
-    const entry: Layer = { order: order.current || ++nextOrder, onEscape: () => callback.current(), takesEscape: (target) => takes.current?.(target) !== false };
+    const entry: Layer = { order: order.current || ++nextOrder, onEscape: () => callback.current(), takesEscape: (target) => takes.current?.(target) !== false, modal };
     layers.add(entry);
     layer.current = entry;
     return () => {
       layers.delete(entry);
       if (layer.current === entry) layer.current = null;
     };
-  }, [open]);
+  }, [open, modal]);
   return useMemo(() => {
     const isTop = () => layer.current !== null && topLayer() === layer.current;
     return {

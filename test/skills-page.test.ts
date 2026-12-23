@@ -105,6 +105,15 @@ describe('the skills page', () => {
     expect(api.resolveMirror.mock.calls).toEqual([['user:lint', 'codex', 'keep'], ['user:lint', 'codex', 'overwrite']]);
   });
 
+  it('writes a new skill into the project it was begun in, also when another project came to the front meanwhile', async () => {
+    await click('skill-new');
+    await typeInto(field('skill-editor-name'), 'made');
+    await typeInto(q('skill-editor-description').querySelector('textarea') ?? (q('skill-editor-description') as HTMLTextAreaElement), 'About it');
+    await act(async () => { store.update((s: any) => ({ ...s, projects: [...s.projects, { ...s.projects[0], id: 'p2', path: 'C:\\p2' }], activeProjectId: 'p2' })); });
+    await click('skill-editor-save');
+    expect(api.save.mock.calls.map(([ref]) => ref)).toEqual(['project:p:made']);
+  });
+
   it('writes a new skill into the project', async () => {
     await click('skill-new');
     expect(await axeViolations(q('skill-editor'))).toEqual([]);

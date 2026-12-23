@@ -32,6 +32,7 @@ export const sshModeMessages = {
   '{name}, hosty: {count}': ['{name}, hosts: {count}', '{name}, Hosts: {count}', '{name}, hosts: {count}', '{name}, hôtes : {count}', '{name}, anfitriões: {count}'],
   'Dodano {date}': ['Added {date}', 'Hinzugefügt am {date}', 'Añadido el {date}', 'Ajouté le {date}', 'Adicionado em {date}'],
   // 0.9.2 polish: the details pane, bulk send, the private key of a stored key.
+  'Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.': ['Quitting the app discards the changes in the open form.', 'Beim Beenden der App gehen die Änderungen im geöffneten Formular verloren.', 'Al salir de la aplicación se descartan los cambios del formulario abierto.', 'Quitter l’application abandonne les modifications du formulaire ouvert.', 'Sair da aplicação descarta as alterações do formulário aberto.'],
   'Odrzucić niezapisane zmiany?': ['Discard unsaved changes?', 'Nicht gespeicherte Änderungen verwerfen?', '¿Descartar los cambios sin guardar?', 'Abandonner les modifications non enregistrées ?', 'Descartar as alterações não guardadas?'],
   'Odrzuć zmiany': ['Discard changes', 'Änderungen verwerfen', 'Descartar cambios', 'Abandonner les modifications', 'Descartar alterações'],
   'Zamknij szczegóły': ['Close details', 'Details schließen', 'Cerrar detalles', 'Fermer les détails', 'Fechar detalhes'],

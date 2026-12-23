@@ -8,6 +8,7 @@ import { BUILTIN } from '../agent/agentDirectory';
 import { SettingsRowSection } from '../components/SettingRow';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
+import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { getS, useStore } from '../store';
 import {
   Badge, Button, Callout, Card, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, Item, openMenuAt, PanelList, SegmentedControl, Select, Switch,
@@ -357,8 +358,9 @@ function ServerForm({ start, onClose }: { start: McpServerForm; onClose: () => v
     onClose();
   }
 
+  const isChanged = JSON.stringify(form) !== JSON.stringify(start);
+  useUnsavedEdits(isChanged);
   async function close(): Promise<void> {
-    const isChanged = JSON.stringify(form) !== JSON.stringify(start);
     if (!isChanged || await confirm({
       title: tr('Odrzucić niezapisane zmiany?'),
       message: tr('Zmiany w tym serwerze nie zostały zapisane.'),

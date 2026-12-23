@@ -31,6 +31,7 @@ import { worktreeUser } from '../../shared/worktreeUse';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
+import { hasModalLayer } from './ui/layers';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
 import { activateWorkspaceKey, currentStrip } from './workspaceStrip';
@@ -648,7 +649,12 @@ export function focusCell(cellId: string): void {
   update((s) => setActiveTab(setActiveProject(s, found.project.id), found.project.id, found.tab.id));
   // Keep a maximized cell only if it is the one being focused; otherwise the target would be hidden.
   setUi((ui) => ({ focusedCellId: cellId, maximizedCellId: ui.maximizedCellId === cellId ? cellId : null }));
-  requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(cellId)));
+  focusWhenShown(cellId);
+}
+
+/** The keyboard goes to the cell once it shows; not under an open dialog (an unsaved form stays up): the typing belongs there. */
+function focusWhenShown(cellId: string): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!hasModalLayer()) terminals.focus(cellId); }));
 }
 
 export function moveFocus(dx: number, dy: number): void {
@@ -919,7 +925,7 @@ export function selectTab(projectId: string, tab: Tab): void {
   update((s) => focusGrid(s, projectId, tab.id));
   setUi({ maximizedCellId: null, focusedCellId: tab.cells[0]?.id ?? null });
   const id = tab.cells[0]?.id;
-  if (id) requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(id)));
+  if (id) focusWhenShown(id);
 }
 
 // ── sessions ────────────────────────────────────────────────────────────────

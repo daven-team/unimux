@@ -7,6 +7,7 @@ import { NO_WORK, sumWork, type DetachedWork } from '../../shared/detached';
 import { updateSettings } from '../../shared/state';
 import { tr } from './i18n';
 import { useSftpStore } from './sftpStore';
+import { hasUnsavedEdits, useUnsavedForms } from './shell/unsavedEdits';
 import { askChoice, askChoiceChecked, getS, getUi, update, useStore } from './store';
 
 export type CloseKind = 'tab' | 'cell' | 'app';
@@ -45,6 +46,14 @@ export async function confirmQuitTransfers(): Promise<boolean> {
   const count = activeTransferCount();
   if (!count) return true;
   const choice = await askChoice(tr('Zamknąć aplikację w trakcie transferów?'), tr('Transfery w toku: {count}. Zamknięcie aplikacji je przerwie.', { count }), [
+    { label: tr('Zakończ mimo to'), value: 'quit', danger: true },
+  ]);
+  return choice === 'quit';
+}
+
+/** Resolves true when quitting may go on although a form has unsaved edits (they are kept nowhere). */
+async function confirmQuitEdits(): Promise<boolean> {
+  const choice = await askChoice(tr('Odrzucić niezapisane zmiany?'), tr('Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.'), [
     { label: tr('Zakończ mimo to'), value: 'quit', danger: true },
   ]);
   return choice === 'quit';
@@ -92,9 +101,10 @@ export function initQuitGuard(): void {
   let agents = agentsWork();
   let transfers = activeTransferCount() > 0;
   let database = databaseWork?.pending() ?? false;
+  let edits = hasUnsavedEdits();
   let last: boolean | undefined;
   const push = (): void => {
-    const guard = agents || transfers || database;
+    const guard = agents || transfers || database || edits;
     if (guard === last) return;
     last = guard;
     window.mc.setQuitGuard(guard);
@@ -106,6 +116,7 @@ export function initQuitGuard(): void {
   useSftpStore.subscribe((st, prev) => {
     if (st.transfers !== prev.transfers || st.preparing !== prev.preparing) { transfers = activeTransferCount() > 0; push(); }
   });
+  useUnsavedForms.subscribe(() => { edits = hasUnsavedEdits(); push(); });
   databaseChanged = () => { database = databaseWork?.pending() ?? false; push(); };
   // The open quit question: its dialog id, and a token so a replaced question never answers for the current one.
   let question: { token: number; dialogId: number | undefined } | null = null;
@@ -130,11 +141,18 @@ export function initQuitGuard(): void {
       if (!(await transfers) || question !== current) return false;
       return askAgents();
     })());
-    const answer = !databaseWork?.pending() ? askRest() : (async () => {
+    const askDatabase = (): Promise<boolean> => (!databaseWork?.pending() ? askRest() : (async () => {
       const db = databaseWork.ask();
       current.dialogId = getUi().dialog?.id;
       if (!(await db) || question !== current) return false;
       return askRest();
+    })());
+    // The form with unsaved edits is on screen: it comes first.
+    const answer = !hasUnsavedEdits() ? askDatabase() : (async () => {
+      const discard = confirmQuitEdits();
+      current.dialogId = getUi().dialog?.id;
+      if (!(await discard) || question !== current) return false;
+      return askDatabase();
     })();
     window.mc.answerQuit('asking');
     void answer.catch(() => true).then((go) => {

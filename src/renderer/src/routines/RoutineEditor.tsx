@@ -4,6 +4,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { ROUTINE_LIMITS, type LimitPolicy, type Routine } from '../../../shared/routines';
 import { LOCAL_ZONE, weekdayName } from '../../../shared/scheduleText';
 import { useI18n } from '../i18n';
+import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { getS, useStore } from '../store';
 import { Button, Callout, Checkbox, Dialog, Field, Input, NumberField, SegmentedControl, Select, Textarea, useConfirm } from '../ui';
 import { AgentSelect, ProfileSelect, useAgents, usualAgent, usualProfile } from './agentChoice';
@@ -79,8 +80,9 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
     setError(failure);
   }
 
+  const isChanged = JSON.stringify(form) !== JSON.stringify(start);
+  useUnsavedEdits(isChanged);
   async function close(): Promise<void> {
-    const isChanged = JSON.stringify(form) !== JSON.stringify(start);
     if (!isChanged || await confirm({
       title: tr('Odrzucić niezapisane zmiany?'),
       message: tr('Zmiany w tym zadaniu nie zostały zapisane.'),

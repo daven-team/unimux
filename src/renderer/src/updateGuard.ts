@@ -15,6 +15,7 @@ import type { UpdateState } from '../../shared/types';
 import { activeTransferCount, databaseCounts, detachedWork } from './closeGuard';
 import { flushDrafts, isFileDirty, useFileStore } from './files';
 import { tr } from './i18n';
+import { useUnsavedForms } from './shell/unsavedEdits';
 import { askChoice, getS, getUi, toast, type DialogGroup } from './store';
 
 export interface PendingUpdate { startedAt: number; blockers: Blocker[]; text: UpdateText }
@@ -37,9 +38,11 @@ export async function currentUpdateWork(): Promise<UpdateWork> {
   const docs = useFileStore.getState().documents;
   const away = detachedWork();
   const busy = await window.mc.updateBusy().catch(() => ({ swap: false, login: false }));
+  // A form with unsaved edits holds a waiting update like a file being written: nothing keeps them over the restart.
+  const forms = useUnsavedForms.getState().forms.length;
   return collectUpdateWork({
     state: s, statuses: ui.statuses, sessionTitles: ui.sessionTitles, waits: ui.waits,
-    unsaved: docs.filter(isFileDirty).map((d) => d.name), saving: docs.filter((d) => d.saving).length,
+    unsaved: docs.filter(isFileDirty).map((d) => d.name), saving: docs.filter((d) => d.saving).length + forms,
     away, local: databaseCounts(), transfers: activeTransferCount(), swap: busy.swap, login: busy.login,
   });
 }
