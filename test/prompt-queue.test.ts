@@ -114,6 +114,14 @@ describe('prompt queue: persistence', () => {
     expect(normalizePromptQueue(raw)?.items).toEqual([raw.items[0], wait, { id: 'u', text: 'mine' }]);
   });
 
+  it('a launch pauses a queue only for the prompts of the user', () => {
+    const wait = { id: 'w', text: 'wait "ci" woke up', auto: true, keep: true };
+    const items = [{ id: 'n', text: 'unimux: read_inbox', auto: true }, wait];
+    for (const paused of [undefined, 'restart', 'limit', 'exited']) expect(normalizePromptQueue({ items, paused }, true)).toEqual({ items: [wait] });
+    expect(normalizePromptQueue({ items, paused: 'user' }, true)).toEqual({ items: [wait], paused: 'user' });
+    expect(normalizePromptQueue({ items: [wait], paused: 'limit' })).toEqual({ items: [wait], paused: 'limit' });
+  });
+
   it('survives a save and load of the app state, paused', () => {
     const s = defaultState();
     const claude = s.profiles.find((p) => p.cli === 'claude')!;

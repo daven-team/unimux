@@ -14,8 +14,8 @@ export const QUEUE_SEND_DELAY_MS = 1500;
 export const QUEUE_NO_TURN_MS = 20_000;
 
 /**
- * Why the queue stopped sending; the user resumes it. `user` = paused by hand, `restart` = the app started again (a queue never
- * sends on its own right after a launch), the others = the cell was not idle at its prompt when the next prompt was due.
+ * Why the queue stopped sending; the user resumes it. `user` = paused by hand, `restart` = the app started again (prompts of the user
+ * never go out on their own right after a launch), the others = the cell was not idle at its prompt when the next prompt was due.
  */
 export type QueuePause =
   | 'user' | 'restart' | 'permission' | 'question' | 'error' | 'limit' | 'interrupted' | 'exited' | 'typing' | 'noTurn' | 'paste';
@@ -46,7 +46,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 /**
  * A saved queue as the app may use it: items with an id and a non-blank text (cut to the limits, repeated ids dropped), a
  * known pause reason. `launch` = read at the start of the app: a queue with prompts is paused ('restart') unless the user had
- * paused it already. Returns undefined when nothing is left.
+ * paused it already. One with nothing but `keep` prompts goes on: nobody is there to resume it, and any other reason for its
+ * pause ended with the terminal. Returns undefined when nothing is left.
  */
 export function normalizePromptQueue(raw: unknown, launch = false): PromptQueue | undefined {
   if (!isRecord(raw) || !Array.isArray(raw.items)) return undefined;
@@ -65,7 +66,8 @@ export function normalizePromptQueue(raw: unknown, launch = false): PromptQueue 
   }
   if (!items.length) return undefined;
   const saved = QUEUE_PAUSES.includes(raw.paused as QueuePause) ? raw.paused as QueuePause : undefined;
-  const paused = saved ?? (launch ? 'restart' : undefined);
+  const goesOn = launch && saved !== 'user' && items.every((item) => item.keep);
+  const paused = goesOn ? undefined : saved ?? (launch ? 'restart' : undefined);
   return paused ? { items, paused } : { items };
 }
 

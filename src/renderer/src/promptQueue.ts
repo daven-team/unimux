@@ -196,6 +196,8 @@ export function initPromptQueue(): void {
     // After the store took the new status (App's listener may run after this one).
     queueMicrotask(() => evaluate(cellId));
   });
+  // What stayed in the queue over a restart goes out once the CLI shows that it is up.
+  terminals.onHooked(evaluate);
   let queued: string[] = [];
   const collect = (s: AppState) => s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.filter((c) => c.promptQueue).map((c) => c.id)));
   const run = () => { for (const id of queued) evaluate(id); };
