@@ -192,9 +192,12 @@ async function heldBack(run) {
   const cells = Array.from({ length: 20 }, (_, i) => ({ profileId: run.profileId, name: `Helper ${i + 1}` }));
   const held = () => run.page.evaluate(`window.mc.loadSnapshot().then(({ state }) => state.projects.flatMap((p) => p.tabs).flatMap((t) => t.cells).filter((c) => c.heldBack).map((c) => c.id))`);
   const stopAll = 'window.mc.chat.stopAgentStarted()';
-  // The stop has to come before the terminals: sent at the moment the cells are in the state.
-  const ids = `window.mc.loadSnapshot().then(({ state }) => state.projects.flatMap((p) => p.tabs).flatMap((t) => t.cells).length)`;
-  const stopped = run.page.evaluate(`(async () => { while ((await ${ids}) < ${cells.length + 1}) await new Promise((r) => setTimeout(r, 5)); return ${stopAll}; })()`);
+  // The stop has to come before the terminals: sent by the page at the moment it hears of the cells, before it asks for them.
+  const stopped = run.page.evaluate(`new Promise((resolve, reject) => {
+    const { useStore } = window.__mc;
+    const cells = () => (useStore.getState().s?.projects ?? []).flatMap((p) => p.tabs).flatMap((t) => t.cells).length;
+    const off = useStore.subscribe(() => { if (cells() < ${cells.length + 1}) return; off(); ${stopAll}.then(resolve, reject); });
+  })`);
   const made = await run.tool('create_grid', { name: 'Helpers', cells });
   assert(made.cellIds.length === cells.length, `create_grid answered ${js(made)}`);
   assert((await stopped) === cells.length, `the stop ended ${await stopped} agents`);

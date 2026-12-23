@@ -70,11 +70,14 @@ class Run {
     return app;
   }
 
-  /** Quits the running app, as the user does; also in the middle of a turn. */
+  /** Quits the running app, as the user does; also in the middle of a turn, where unimux asks first. */
   async quit() {
     const { child, page } = this;
     if (!child) return;
+    const yes = `document.querySelector(${js(tid('confirm-ok'))})?.click()`;
+    const answers = setInterval(() => { page.evaluate(yes).catch(() => undefined); }, 200);
     const isGone = await quitApp({ child, evaluate: page.evaluate });
+    clearInterval(answers);
     page.close();
     this.child = null;
     assert(isGone, 'the app did not quit by itself');
@@ -238,7 +241,7 @@ async function slowStream(run) {
   const message = steered.entries.find((e) => e.kind === 'user' && e.text === 'shorter, please');
   assert(steered.working && message.turnId === turnId, `the message went to ${message.turnId}, not to the running ${turnId}`);
 
-  // Nothing is left to start after the stop.
+  // No message of the queue starts after the stop; Claude itself still takes up the one that steered.
   await ui.click(tid(`chat-queue-remove-${first.id}`));
   await ui.gone(tid('chat-queue'), 'queue');
   await ui.click(tid('chat-stop'));

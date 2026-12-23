@@ -96,7 +96,7 @@ const AGENT = {
   unimux: { provider: 'opencode', model: null, effort: null, permission: 'ask', skills: [], mcpServers: ['qa'], icon: null, color: null, subagents: [], strictMcp: null, extra: {} },
 };
 const ROUTINE = {
-  id: 'qa-routine', name: 'QA routine', enabled: true, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: PROJECT }, prompt: 'Check it.',
+  id: '', name: 'QA routine', enabled: true, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: PROJECT }, prompt: 'Check it.',
   schedule: { kind: 'once', at: Date.now() + 300 * 24 * 60 * 60 * 1000 }, timezone: 'local', missedPolicy: 'skip', limitPolicy: 'skip', quiet: false, maxRunsPerDay: 1, createdAt: 1, updatedAt: 1,
 };
 const WORKFLOW = {
