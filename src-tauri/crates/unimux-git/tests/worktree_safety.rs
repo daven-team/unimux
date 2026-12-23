@@ -527,6 +527,36 @@ fn an_ignored_file_beside_a_placeholder_is_work_unless_the_pattern_clears_the_fo
     });
 }
 
+/// A pattern for a part of what is in a folder says nothing about the other files there.
+#[test]
+fn a_pattern_for_a_part_of_a_folder_does_not_clear_it() {
+    for (pattern, output) in [
+        ("dist/*/", "dist/sub/a.js"),
+        ("dist/*/*", "dist/sub/a.js"),
+        ("dist/**/", "dist/sub/a.js"),
+        ("dist/*/**", "dist/sub/a.js"),
+        ("/dist/x/dist/*", "dist/x/dist/a.js"),
+    ] {
+        let lab = Lab::new();
+        let repo = ignoring(&lab, &format!("{pattern}\n!.gitkeep\n*.pfx\n"));
+        for file in ["dist/.gitkeep", "dist/x/dist/.gitkeep"] {
+            write(&repo.join(file));
+        }
+        lab.sh(&repo, &["add", "-f", "."]);
+        lab.sh(&repo, &["commit", "-q", "-m", "placeholders"]);
+        let git = lab.git();
+        rt().block_on(async {
+            let wt = git.create_worktree(&s(&repo), "part").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            write(&p.join(output));
+            write(&p.join("dist/cert.pfx"));
+            let names = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await).ignored_names;
+            assert!(names.contains(&"dist/cert.pfx".to_string()), "{pattern}: {names:?}");
+            assert!(p.join("dist/cert.pfx").is_file());
+        });
+    }
+}
+
 #[test]
 fn a_worktree_with_another_one_inside_is_never_removed() {
     let lab = Lab::new();

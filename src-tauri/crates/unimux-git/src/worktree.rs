@@ -304,14 +304,16 @@ impl KnownFolders {
     }
 }
 
-/// The name of the folder, in lower case, whose whole contents `pattern` ignores: `dist` for `/dist/*`, and for `*` in `dist/.gitignore`.
+/// The name of the folder, in lower case, whose whole contents `pattern` ignores: `dist` for `/dist/*` and `dist/**/*`, and
+/// for `*` in `dist/.gitignore`. None for a pattern that leaves a file right in the folder alone: `dist/*/`, `dist/*/*`.
 /// `source`: the file of the pattern.
 fn cleared_folder(source: &str, pattern: &str) -> Option<String> {
     let dir = source.strip_suffix(".gitignore").unwrap_or_default();
     let full = format!("{dir}/{pattern}");
-    let mut parts = full.split('/').filter(|part| !part.is_empty()).rev().peekable();
-    parts.next_if(|part| matches!(*part, "*" | "**"))?;
-    parts.find(|part| !matches!(*part, "*" | "**")).map(str::to_lowercase)
+    let mut parts = full.rsplit('/');
+    parts.next().filter(|last| matches!(*last, "*" | "**"))?;
+    // `**` stands for no folder too. The part before the `/` of `/*` in a `.gitignore` of a folder is empty.
+    parts.find(|part| !matches!(*part, "" | "**")).filter(|part| *part != "*").map(str::to_lowercase)
 }
 
 /// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`. `patterns`: what
@@ -320,7 +322,8 @@ fn lost_ignored(stdout: &str, known: &KnownFolders, patterns: &str, root: &Path)
     let fields: Vec<&str> = patterns.split('\0').collect();
     let cleared_by = |f: &[&str; 4]| {
         let name = cleared_folder(f[0], f[2])?;
-        folders_of(f[3]).map(str::to_lowercase).find(|folder| named(folder, &[&name]))
+        // The innermost: `/build/x/build/*` says nothing about the outer one.
+        folders_of(f[3]).map(str::to_lowercase).filter(|folder| named(folder, &[&name])).last()
     };
     let cleared: HashSet<String> = fields.as_chunks().0.iter().filter_map(cleared_by).collect();
     // With a pattern like `node_modules/*` git names what is in a folder that a build makes again, not the folder.
