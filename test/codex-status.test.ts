@@ -8,7 +8,7 @@ import { layoutForCount } from '../src/shared/layout';
 import { addProject, addTab, defaultState, findCell, normalizeState, updateCell } from '../src/shared/state';
 import {
   CODEX_GAP_MS, CODEX_QUIET_MS, CODEX_WINDOW_MS, ENV_QUIET_MS, FAILURE_QUIET_MS, shouldNotify, StatusTracker, SUSPEND_MS,
-  type CellStatus, type HookInfo,
+  type CellSignals, type CellStatus, type HookInfo,
 } from '../src/shared/status';
 
 interface Flip { at: number; from: CellStatus; to: CellStatus; reason: string; event?: AlertEventId }
@@ -757,6 +757,66 @@ describe('a Codex that was started with its prompt', () => {
     expect([c.t.status, c.t.lastReason]).toEqual(['waiting', 'attention']);
   });
 
+  it('asks the user to sign in, however long its animation runs', () => {
+    const c = started();
+    c.t.codexScreen = () => 'asks';
+    c.stream(300, 11_000, 50);
+    c.run(11_400, 60_000);
+    expect([c.t.status, c.t.lastReason, c.t.detail, c.alerts]).toEqual(['waiting', 'attention', { kind: 'input' }, ['attention']]);
+    // Signed in: the turn begins.
+    c.submit(61_000);
+    c.t.codexScreen = () => 'busy';
+    c.stream(61_100, 63_000);
+    c.run(63_400, 80_000);
+    expect(c.t.status).toBe('working');
+    c.t.codexScreen = () => 'line';
+    c.end(81_000, 'turn-1');
+    expect([c.t.status, c.t.lastReason]).toEqual(['waiting', 'done']);
+  });
+
+  it('asks without an animation too, and only silence at a dialog says so', () => {
+    const c = started();
+    c.t.codexScreen = () => null;
+    c.stream(300, 900);
+    c.run(1000, 60_000);
+    expect(c.t.status).toBe('idle');
+    c.t.codexScreen = () => 'asks';
+    c.run(60_400, 61_000);
+    expect([c.t.status, c.t.lastReason, c.alerts]).toEqual(['waiting', 'attention', ['attention']]);
+  });
+
+  it('is over when it rests at its prompt line although nothing told its end', () => {
+    const c = started();
+    c.t.codexScreen = () => 'line';
+    c.stream(300, 1300);
+    c.env(2000);
+    c.run(2400, 25_000);
+    expect([c.t.status, c.t.givenTurn]).toEqual(['idle', true]);
+    c.run(25_400, 40_000);
+    expect([c.t.status, c.t.lastReason, c.t.givenTurn, c.alerts]).toEqual(['waiting', 'done', false, []]);
+  });
+
+  it('does not take a failure of the resumed history for its own', () => {
+    const resumed = () => {
+      const c = cell();
+      c.t.promptGiven(true);
+      c.t.codexScreen = () => 'line';
+      c.out(300, LIMIT_LINE);
+      c.run(400, 5000);
+      expect(c.t.status).toBe('idle');
+      return c;
+    };
+    const works = resumed();
+    works.stream(5100, 9000);
+    works.run(9100, 9500);
+    works.end(9600, 'turn-1');
+    expect(works.alerts).toEqual(['done']);
+    // Nothing follows: the new turn has failed too.
+    const failed = resumed();
+    failed.run(5400, 40_000);
+    expect([failed.t.lastError, failed.alerts]).toEqual(['usage-limit', ['error']]);
+  });
+
   it('is told apart from a resumed one without a prompt, and a restart forgets it', () => {
     const c = cell();
     const restarted = started();
@@ -767,5 +827,53 @@ describe('a Codex that was started with its prompt', () => {
       run(6500, 9000);
       expect(t.status).toBe('idle');
     }
+  });
+});
+
+describe('a terminal that another window takes over', () => {
+  const taken = (known: CellSignals, codex = true) => {
+    const c = cell({ codex });
+    c.t.takeOver(known, 0);
+    return c;
+  };
+
+  it('goes on in the middle of a Codex turn', () => {
+    const limited = taken({ status: 'working', hooked: false });
+    limited.out(500, LIMIT_LINE);
+    limited.run(600, 4000);
+    expect([limited.t.lastError, limited.alerts]).toEqual(['usage-limit', ['error']]);
+
+    const asks = taken({ status: 'working', hooked: true });
+    asks.osc9(500);
+    expect([asks.t.status, asks.t.lastReason]).toEqual(['waiting', 'attention']);
+
+    const given = taken({ prompted: true });
+    given.out(500, LIMIT_LINE);
+    given.run(600, 4000);
+    expect([given.t.status, given.t.lastError]).toEqual(['waiting', 'usage-limit']);
+  });
+
+  it('waits for what the earlier window saw, and hears its end', () => {
+    const c = taken({ status: 'waiting', reason: 'attention', hooked: true });
+    expect([c.t.status, c.t.lastReason, c.t.detail]).toEqual(['waiting', 'attention', { kind: 'input' }]);
+    c.key(1000); // "y"
+    c.out(1300);
+    c.end(1500, 'turn-1');
+    expect([c.t.lastReason, c.alerts]).toEqual(['done', ['done']]);
+  });
+
+  it('knows the hooks of Claude Code', () => {
+    expect(taken({ up: true }, false).t).toMatchObject({ isUp: true, isHooked: false, status: 'idle' });
+    const works = taken({ up: true, hooked: true, status: 'working' }, false);
+    works.run(400, 10_000);
+    expect([works.t.status, works.t.isHooked]).toEqual(['working', true]);
+    const asks = taken({ hooked: true, status: 'waiting', reason: 'attention' }, false);
+    asks.key(500);
+    expect(asks.t.status).toBe('working');
+    // What the CLI said meanwhile is newer.
+    const t = new StatusTracker();
+    t.hook('stop', 0);
+    t.takeOver({ hooked: true, status: 'working' }, 10);
+    expect(t.status).toBe('waiting');
   });
 });

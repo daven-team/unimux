@@ -8,7 +8,7 @@ import type { McpInfo } from '../../shared/automation';
 import { alertForStatus } from './alerts';
 import { initQuitGuard } from './closeGuard';
 import { initDetachFollow } from './detach';
-import { initPromptQueue } from './promptQueue';
+import { goOnAfterStart, initPromptQueue } from './promptQueue';
 import { initAgentPrompt } from './agentPrompt';
 import { handleCellHook, initLoginResume } from './loginResume';
 import { initWaitTracking, revealCell } from './waiting';
@@ -203,7 +203,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initMcpDialogs);
   bootStep(initConsentQueue);
   bootStep(initMcpApp);
-  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); });
+  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
   window.mc.on('cell:stopped', cellStopped);
   window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.

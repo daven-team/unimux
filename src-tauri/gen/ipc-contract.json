@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 350,
-  "invokeMethods": 301,
-  "sendMethods": 46,
+  "methods": 352,
+  "invokeMethods": 302,
+  "sendMethods": 47,
   "syncMembers": 3,
-  "channels": 316,
-  "invokeChannels": 271,
-  "sendChannels": 45,
+  "channels": 318,
+  "invokeChannels": 272,
+  "sendChannels": 46,
   "events": 64
  },
  "ports": [
@@ -246,6 +246,13 @@
     "aliveCells"
    ]
   },
+  "cell:draft": {
+   "kind": "send",
+   "domain": "pty",
+   "methods": [
+    "reportDraft"
+   ]
+  },
   "cell:kill": {
    "kind": "send",
    "domain": "pty",
@@ -266,6 +273,13 @@
    "methods": [
     "reportCellStatus",
     "reportPromptSent"
+   ]
+  },
+  "cell:signals": {
+   "kind": "invoke",
+   "domain": "pty",
+   "methods": [
+    "cellSignals"
    ]
   },
   "cell:spawn": {
@@ -3317,6 +3331,21 @@
    "call": "t.invoke('cell:alive')"
   },
   {
+   "path": "cellSignals",
+   "kind": "invoke",
+   "channel": "cell:signals",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CellSignals | null>",
+   "call": "t.invoke('cell:signals', cellId)"
+  },
+  {
    "path": "monitorSample",
    "kind": "invoke",
    "channel": "monitor:sample",
@@ -4882,6 +4911,26 @@
    ],
    "returns": "void",
    "call": "t.send('cell:runtime', cellId, 'prompt-sent', itemId)"
+  },
+  {
+   "path": "reportDraft",
+   "kind": "send",
+   "channel": "cell:draft",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "draft",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('cell:draft', cellId, draft)"
   },
   {
    "path": "pickFolder",

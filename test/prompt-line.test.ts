@@ -1,13 +1,16 @@
 // 1.3.0: an agent CLI at its prompt line, read from its screen before the first prompt is typed into it. The Codex screens are
 // the ones of its own snapshot tests (openai/codex, codex-rs/tui, rust-v0.174.0).
 import { describe, expect, it } from 'vitest';
-import { promptLine } from '../src/shared/promptLine';
+import { codexShows, promptLine } from '../src/shared/promptLine';
 
 /** `at`: the row of the cursor counted from the first one that begins with `from`; `col`: its column. */
-const codex = (text: string, from: string, col = 2) => {
+const screen = (text: string, from: string, col = 2) => {
   const rows = text.split('\n');
-  return promptLine(true, { rows, cursorRow: rows.findIndex((row) => row.trimStart().startsWith(from)), cursorCol: col });
+  const cursorRow = rows.findIndex((row) => row.trimStart().startsWith(from));
+  // Codex draws its hint dim.
+  return { rows, cursorRow, cursorCol: col, hint: rows[cursorRow].includes('Ask Codex') };
 };
+const codex = (text: string, from: string, col?: number) => promptLine(true, screen(text, from, col));
 const claude = (text: string) => promptLine(false, { rows: text.split('\n'), cursorRow: 0, cursorCol: 0 });
 
 const RESUMED = `
@@ -27,7 +30,22 @@ describe('Codex', () => {
     expect(codex(RESUMED, '› Ask')).toBe('empty');
     expect(codex(RESUMED.replace('› Ask', '» Ask'), '» Ask')).toBe('empty');
   });
-  it('has a draft in it', () => expect(codex('› fix the te\n\n  ? for shortcuts', '›', 12)).toBe('text'));
+  it('has a draft in it, wherever the cursor stands', () => {
+    expect(codex('› fix the te\n\n  ? for shortcuts', '›', 12)).toBe('draft');
+    expect(codex('› fix the te\n\n  ? for shortcuts', '›', 2)).toBe('text');
+    expect(codex('›\n  a second line\n\n  ? for shortcuts', '›', 2)).toBe('text');
+  });
+  it('works, with its prompt line and the cursor still there', () => {
+    // status_and_composer_fill_height, status_and_queued_messages, renders_truncated and a title of its thoughts.
+    const working = [
+      '• Working (0s • esc to interr…\n\n\n› Ask Codex to do anything\n\n           100% context left',
+      '• Working (0s • esc to interrupt)\n\n• Queued follow-up inputs\n  ↳ Hello, world! 0\n\n› Ask Codex to do anything\n\n  ? for shortcuts',
+      '• Working (0s • esc…\n\n› Ask Codex to do anything',
+      '  Reading the tests (1h 02m 03s • f12 to interrupt) · 2 agents\n\n› Ask Codex to do anything',
+    ];
+    for (const text of working) expect([codex(text, '› Ask'), codexShows(screen(text, '› Ask'))]).toEqual([null, 'busy']);
+    expect(codex('─ Worked for 12s ─\n\n• Done (3 files)\n\n› Ask Codex to do anything', '› Ask')).toBe('empty');
+  });
   it('is only drawing the line while the session is loaded', () => {
     const start = (name: string, note = '') => `\n  >_ OpenAI Codex (v0.174.0)\n     ${name}\n${note}\n\n› Ask Codex to do anything\n\n  ? for shortcuts`;
     expect(codex(start('loading'), '› Ask')).toBeNull();
@@ -37,9 +55,10 @@ describe('Codex', () => {
   it('asks something', () => {
     const trust = '  Folder access\n  C:\\Project\n\n  Trust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit';
     const update = '  Update available · 0.0.0 → 9.9.9\n\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n\n  enter continue · esc skip';
-    for (const screen of [trust, update]) {
-      expect(codex(screen, '›')).toBeNull();
-      expect(codex(screen, 'enter', 28)).toBeNull();
+    for (const asks of [trust, update]) {
+      expect(codex(asks, '›')).toBeNull();
+      expect(codex(asks, 'enter', 28)).toBeNull();
+      expect(codexShows(screen(asks, 'enter', 28))).toBe('asks');
     }
     const goal = '                Resume paused goal?\n› Ask Codex to  Goal: Keep improving\n\n              › 1. Resume goal\n                2. Leave paused\n\n                enter select · esc back';
     expect(codex(goal, '› Ask')).toBeNull();
@@ -57,6 +76,11 @@ describe('Claude Code', () => {
     expect(claude(line(''))).toBe('empty');
     expect(claude(line('Try "refactor foo.ts"', '  ⏵⏵ bypass permissions on (shift+tab to cycle)'))).toBe('text');
     expect(claude('╭──────╮\n│ >    │\n╰──────╯')).toBe('empty');
+  });
+  it('works', () => {
+    expect(claude(line('', '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt'))).toBeNull();
+    expect(claude('✻ Pondering… (12s · ↑ 1.2k tokens)\n\n────────\n❯ \n────────\n  ? for shortcuts')).toBeNull();
+    expect(claude('✻ Pondered for 12s\n\n────────\n❯ \n────────\n  ? for shortcuts')).toBe('empty');
   });
   it('asks something or shows nothing yet', () => {
     expect(claude('')).toBeNull();

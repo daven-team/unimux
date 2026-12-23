@@ -87,6 +87,7 @@ export function verdictFor(cellId: string): QueueVerdict {
     failure,
     detail: ui.statusDetails[cellId],
     hooked: terminals.hooked(cellId),
+    given: terminals.givenTurn(cellId),
     line: cell.promptQueue?.items[0]?.auto && !cell.promptQueue.paused ? steadyLine(cellId) : null,
     typed: typedSinceSettled(cellId),
     sent: promptPending(cellId),
@@ -197,6 +198,9 @@ export function resumeCellQueue(cellId: string): void {
   clearSent(cellId);
   editQueue(cellId, resumeQueue);
 }
+/** The CLI of a cell was started again: prompts of unimux that only waited for that go on, a prompt of the user asks first. */
+export const goOnAfterStart = (cellId: string): void =>
+  editQueue(cellId, (q) => (q?.paused === 'exited' && q.items.every((item) => item.keep) ? resumeQueue(q) : q));
 /** "Send now": the user's explicit choice, whatever the status says (the agent may take it into its own input queue). */
 export function sendQueuedNow(cellId: string, itemId?: string): void {
   if (!terminals.has(cellId) || !isStarted(cellId)) return void toast(tr('Komórka nie jest uruchomiona'), 'error');

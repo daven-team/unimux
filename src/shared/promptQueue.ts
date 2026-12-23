@@ -133,6 +133,8 @@ export interface QueueSignal {
   hooked: boolean;
   /** 1.3.0: the prompt line the terminal has shown for PROMPT_LINE_MS; missing while there is none or a dialog is in front of it. */
   line?: PromptLine;
+  /** 1.3.0: the turn that Codex was started with has not ended, as far as anybody knows (StatusTracker.givenTurn). */
+  given?: boolean;
   /** The user typed into the terminal after the last turn end (or after the last resume): the prompt line may hold their text. */
   typed: boolean;
   /** A prompt from the queue was sent and the turn it should start has not begun yet. */
@@ -172,7 +174,7 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   // user wrote still waits for a turn end.
   const { auto } = queue.items[0];
   if (status === 'idle') {
-    const free = signal.line === 'empty' || ((signal.line === 'text' || signal.hooked) && !signal.typed);
+    const free = !signal.given && signal.line !== 'draft' && (signal.line === 'empty' || ((signal.line === 'text' || signal.hooked) && !signal.typed));
     return auto && free ? { kind: 'ready' } : { kind: 'wait', why: 'first' };
   }
 
@@ -182,7 +184,7 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   if (detail?.kind === 'question' || detail?.kind === 'elicitation' || detail?.kind === 'input' || reason === 'attention') return { kind: 'pause', reason: 'question' };
   if (detail?.kind === 'interrupted') return { kind: 'pause', reason: 'interrupted' };
   if (detail?.kind === 'exit-code') return { kind: 'pause', reason: 'exited' };
-  if (signal.typed) return { kind: 'pause', reason: 'typing' };
+  if (signal.typed || signal.line === 'draft') return { kind: 'pause', reason: 'typing' };
   if (!signal.hooked && !(auto && signal.line === 'empty')) return { kind: 'wait', why: 'unsure' };
   return { kind: 'ready' };
 }

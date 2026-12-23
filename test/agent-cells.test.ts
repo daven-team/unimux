@@ -10,6 +10,8 @@ import type { Cell, Profile } from '../src/shared/types';
 
 const spawnCell = vi.fn<(request: Record<string, unknown>) => Promise<object>>();
 const launchSpec = vi.fn<(agentRef: string, projectId: string) => Promise<object>>();
+const cellSignals = vi.fn<(cellId: string) => Promise<object | null>>();
+const reportDraft = vi.fn();
 const list = vi.fn<(projectId: string) => Promise<AgentEntry[]>>();
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -21,7 +23,7 @@ const PROFILES: Profile[] = [{ ...DEFAULT_PROFILES[0], id: 'claude-review' }, ..
 
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, spawnCell, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', on: () => () => undefined, spawnCell, cellSignals, reportDraft, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
     catalog: { launchSpec, list },
   };
   vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
@@ -156,11 +158,45 @@ describe('a CLI that was started with its prompt', () => {
     seed({ profileId: 'codex', startupPrompt: 'Run the tests.' });
     spawnCell.mockResolvedValue({ ok: true, startedWithPrompt: true });
     await act(async () => { await actions.spawnCell('cell', 'new'); });
-    expect(given.mock.calls).toEqual([['cell']]);
+    expect(given.mock.calls).toEqual([['cell', false]]);
     expect(grid()[0].startupPrompt).toBeUndefined();
     spawnCell.mockResolvedValue({ ok: true, startedWithPrompt: false });
     await act(async () => { await actions.spawnCell('cell', 'resume'); });
     expect(given).toHaveBeenCalledTimes(1);
+    // A role cell goes on with its tasks in the old conversation.
+    seed({ profileId: 'codex', session: { cli: 'codex', id: 'old', confirmed: true } });
+    spawnCell.mockResolvedValue({ ok: true, startedWithPrompt: true });
+    await act(async () => { await actions.spawnCell('cell', 'resume'); });
+    expect(given.mock.lastCall).toEqual(['cell', true]);
+  });
+});
+
+describe('a cell whose terminal this window takes over', () => {
+  it('goes on from what the window before knew, without an alert', async () => {
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    const heard = vi.fn();
+    terminals.onStatus(heard);
+    seed({ id: 'moved', profileId: 'claude' });
+    cellSignals.mockResolvedValue({ up: true, hooked: true, draft: true, status: 'waiting', reason: 'done' });
+    actions.setAliveAtStart(['moved']);
+    await act(async () => { actions.ensureStarted('moved'); });
+    expect(cellSignals).toHaveBeenCalledWith('moved');
+    expect(spawnCell).not.toHaveBeenCalled();
+    expect([terminals.status('moved'), terminals.hooked('moved')]).toEqual(['waiting', true]);
+    expect(heard.mock.calls.map(([, status, prev, cause]) => [status, prev, cause])).toEqual([['waiting', 'idle', 'heuristic']]);
+    expect(terminals.typedAt('moved')).toBeGreaterThan(0);
+  });
+
+  it('tells the backend of a text without Enter', async () => {
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    seed({ id: 'typed', profileId: 'claude' });
+    actions.setAliveAtStart(['typed']);
+    cellSignals.mockResolvedValue(null);
+    await act(async () => { actions.ensureStarted('typed'); });
+    terminals.paste('typed', 'fix', false, { focus: false });
+    terminals.paste('typed', ' the tests', false, { focus: false });
+    terminals.submit('typed');
+    expect(reportDraft.mock.calls).toEqual([['typed', true], ['typed', false]]);
   });
 });
 

@@ -11,7 +11,7 @@ import type { BoundThread } from '../../../shared/codexHooks';
 import { screenWaitsForBackground } from '../../../shared/backgroundWait';
 import { AgentInference, keySequence, type InferredAgent, type ScreenLine, type ScreenState } from '../../../shared/agentInfer';
 import { FailureScanner } from '../../../shared/outputFailure';
-import { DEFAULT_QUIET_MS, isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
+import { DEFAULT_QUIET_MS, GAP_MS, isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellSignals, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
 import { hookDetail, StatusLog, type StatusTrigger } from '../../../shared/statusLog';
 import { titleBusy, tuiActivity } from '../../../shared/tuiStatus';
 import { parseShellMark, type ShellMarkKind } from '../../../shared/shellIntegration';
@@ -33,7 +33,7 @@ import { finalReplaySize, replaySegments, writeReplaySegments, type ReplaySize }
 import { cursorOffset, reflowedCursor, type WrapBuffer } from '../../../shared/cursorReflow';
 import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewportSync';
 import { snapCharWidth } from '../../../shared/cellWidth';
-import { promptLine, type PromptLine } from '../../../shared/promptLine';
+import { codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
@@ -67,6 +67,8 @@ interface Entry {
   typedAt?: number;
   /** That key was Enter. */
   typedEnter?: boolean;
+  /** 1.3.0: the backend was told that a text without Enter was typed (see CellSignals.draft). */
+  draft?: boolean;
   term: Terminal;
   fit: FitAddon;
   webgl: WebglAddon | null;
@@ -477,22 +479,57 @@ class TerminalManager {
     return this.entries.get(cellId)?.tracker.isHooked ?? false;
   }
 
-  /** 1.3.0: Codex was started with its prompt on the command line (see StatusTracker.promptGiven); Claude's hooks say more. */
-  promptGiven(cellId: string): void {
+  /**
+   * 1.3.0: Codex was started with its prompt on the command line (see StatusTracker.promptGiven); Claude's hooks say more.
+   * `resumed`: in a conversation that goes on.
+   */
+  promptGiven(cellId: string, resumed = false): void {
     const e = this.entries.get(cellId);
-    if (e?.codex) this.setStatus(e, () => e.tracker.promptGiven(), 'output');
+    if (e?.codex) this.setStatus(e, () => e.tracker.promptGiven(resumed), 'output');
+  }
+
+  /** 1.3.0: the turn that Codex was started with goes on, as far as anybody knows. */
+  givenTurn(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.givenTurn ?? false;
+  }
+
+  /** 1.3.0: the running CLI of a cell whose terminal this window took over, as the window before knew it. */
+  takeOver(cellId: string, known: CellSignals): void {
+    const e = this.entries.get(cellId);
+    if (!e || e.remote) return;
+    this.setStatus(e, () => e.tracker.takeOver(known, performance.now()), 'restore');
+    if (!known.draft || e.typedAt !== undefined) return;
+    // After the turn end that was just restored: the text is still in the prompt line.
+    e.typedAt = performance.now() + 1;
+    e.typedEnter = false;
+    e.draft = true;
+  }
+
+  /** What the screen shows and where its cursor stands. */
+  private promptScreen(e: Entry): PromptScreen {
+    const { cursorX, cursorY, baseY } = e.term.buffer.active;
+    const line = e.term.buffer.active.getLine(baseY + cursorY);
+    let hint = false;
+    for (let x = cursorX; x < e.term.cols; x++) {
+      const cell = line?.getCell(x);
+      if (!cell?.getChars().trim()) continue;
+      hint = cell.isDim() !== 0;
+      if (!hint) break;
+    }
+    return { rows: this.screenRows(e), cursorRow: cursorY, cursorCol: cursorX, hint };
   }
 
   /**
    * 1.3.0: the prompt line that the screen of a running Claude Code or Codex shows right now (shared/promptLine.ts); null for
-   * other cells, for a Claude Code that did not report its start and while something else takes the keys.
+   * other cells, for a Claude Code that did not report its start, for a Codex that draws and while something else takes the keys.
    */
   promptLine(cellId: string): PromptLine {
     const e = this.entries.get(cellId);
     if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0) return null;
     if (e.tracker.detail?.kind === 'cli-exited' || !(e.codex || e.tracker.isUp)) return null;
-    const { cursorX, cursorY } = e.term.buffer.active;
-    return promptLine(e.codex, { rows: this.screenRows(e), cursorRow: cursorY, cursorCol: cursorX });
+    // No hook tells that Codex works, but then it draws all the time.
+    if (e.codex && performance.now() - (e.outputAt ?? -Infinity) < GAP_MS) return null;
+    return promptLine(e.codex, this.promptScreen(e));
   }
 
   /** The program in the terminal switched bracketed paste on: a multi-line paste arrives as one block. */
@@ -569,6 +606,7 @@ class TerminalManager {
     if (opts.idleMs !== undefined) entry.tracker.setQuietMs(opts.idleMs);
     entry.tracker.onBind = (thread) => this.bindListeners.forEach((l) => l(cellId, thread));
     entry.tracker.bgGuard = () => this.screenWaits(entry);
+    entry.tracker.codexScreen = () => codexShows(this.promptScreen(entry));
     // Prompt marks say "a command runs" only; a full-screen program, an agent typed by hand or a command run in an agent cell
     // after its CLI ended is judged by its output (see StatusTracker.output).
     entry.tracker.interactiveGuard = () => this.inAlternate(entry) || entry.agent || entry.infer.agent !== null;
@@ -664,6 +702,7 @@ class TerminalManager {
       if (typed) {
         this.inferInput(entry, d);
         this.userInput(entry, d.includes('\r'), d === '\x1b' || d === '\x03');
+        if (d.startsWith('\x1b[200~')) this.noteDraft(entry, true); // its line breaks are no Enter
       }
       else if (isFocusOrMouseReport(d)) entry.tracker.terminalReply(performance.now());
       this.post(typed ? { t: 'write', id: cellId, data: d } : { t: 'write', id: cellId, data: d, reply: true });
@@ -1519,6 +1558,8 @@ class TerminalManager {
     e.infer.exited();
     e.term.reset();
     this.setStatus(e, () => e.tracker.reset(), 'restore');
+    // A new prompt line: what was typed went with the old one.
+    e.typedAt = e.typedEnter = e.draft = undefined;
     e.tracker.threads.begin(session);
     // 1.1.5: an agent cell shows its start card until the CLI is up (a plain shell or an SSH session never does).
     this.startStep(e, e.agent && !e.remote ? e.start.begin(performance.now(), !!session) : e.start.stop());
@@ -1697,10 +1738,18 @@ class TerminalManager {
     return () => this.exitListeners.delete(l);
   }
 
+  /** Tells the backend whether a text without Enter was typed: a window that takes the terminal over does not see it any more. */
+  private noteDraft(e: Entry, draft: boolean): void {
+    if (!e.agent || e.remote || (e.draft ?? false) === draft) return;
+    e.draft = draft;
+    window.mc.reportDraft(e.id, draft);
+  }
+
   /** User keystrokes can change the status (answering a prompt), so listeners must hear about it. */
   private userInput(e: Entry, submitted: boolean, interrupt = false): void {
     e.typedAt = performance.now();
     e.typedEnter = submitted;
+    this.noteDraft(e, !submitted);
     this.setStatus(e, () => {
       const now = performance.now();
       e.tracker.input(now, submitted);
@@ -1723,6 +1772,8 @@ class TerminalManager {
       || trigger === 'idle' || trigger === 'compact' || trigger === 'compacted';
     // Transitions are always logged; hook events that changed nothing only when they matter (busy spam would evict the history).
     const changed = status !== prev;
+    // What was typed before the end of a turn counts no more (typedSinceSettled); the backend forgets it with this report.
+    if (changed && status === 'waiting' && lastReason !== 'attention' && trigger !== 'restore') e.draft = undefined;
     if (changed || result === 'renotify' || (hookEvent && (trigger !== 'busy' || result === 'ignored'))) {
       const detail = [hookDetail(info ?? (status === 'waiting' && lastReason === 'error' && lastError ? { error: lastError } : undefined)), trigger === 'tick-stall' && e.tracker.lastStallKind ? `stall=${e.tracker.lastStallKind}` : ''].filter(Boolean).join(' ');
       statusLog.push({
@@ -1735,7 +1786,9 @@ class TerminalManager {
       // Failures learned from the output carry their code like a StopFailure hook does; every alert carries its turn key.
       const failure = status === 'waiting' && lastReason === 'error' && lastError ? { error: lastError } : undefined;
       const detailInfo: HookInfo = { ...failure, ...info, turn: e.tracker.turnKey };
-      this.statusListeners.forEach((l) => l(e.id, status, changed ? prev : 'working', lastCause, lastReason, e.tracker.isHooked, detailInfo));
+      // What another window saw is no news: a cause of its own would alert.
+      const cause = trigger === 'restore' ? 'heuristic' : lastCause;
+      this.statusListeners.forEach((l) => l(e.id, status, changed ? prev : 'working', cause, lastReason, e.tracker.isHooked, detailInfo));
     }
   }
 

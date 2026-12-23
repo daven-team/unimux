@@ -1,6 +1,8 @@
 //! W7 commands and wiring of the core cell bookkeeping: `cell:runtime` (a window's StatusTracker reports a cell's status) and
 //! the taskbar view's inputs (index.ts `createTaskbar` deps and its callers). The bookkeeping itself is in crate::cells.
 //!
+//! `cell:draft(cellId, draft)` and `cell:signals(cellId)` (1.3.0): see [`crate::cells::CellSignals`].
+//!
 //! `cell:runtime(cellId, status, reason?, hooked?, cliEnded?, exitCode?)`, as the 1.1.4 handler:
 //! 1. a detached window's report reaches the main window as `detach:status` (relayCellStatus);
 //! 2. a known status counts for the taskbar (the reason only when it is one of the known reasons), keyed by the reporting
@@ -10,6 +12,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_ipc::RouterBuilder;
 use unimux_platform::taskbar::{CellRuntime, Taskbar, is_cell_status, is_status_reason};
@@ -22,6 +25,35 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.send("cell:runtime", move |call| {
         let c = c.clone();
         async move { runtime(&c, &call.caller.label, &call.args) }
+    });
+    let c = Arc::downgrade(ctx);
+    r.send("cell:draft", move |call| {
+        let c = c.clone();
+        async move {
+            let (Some(c), Some(cell)) = (c.upgrade(), call.arg(0).as_str()) else { return };
+            if c.cells.is_alive(cell) {
+                c.cells.set_draft(cell, call.arg(1) == &Value::Bool(true));
+            }
+        }
+    });
+    let c = Arc::downgrade(ctx);
+    r.invoke("cell:signals", move |call| {
+        let c = c.clone();
+        async move {
+            let known = c.upgrade().zip(call.arg(0).as_str()).and_then(|(c, cell)| c.cells.signals(cell));
+            Ok(serde_json::json!(known))
+        }
+    });
+    let c = Arc::downgrade(ctx);
+    ctx.hooks.observe(move |signal| {
+        let Some(c) = c.upgrade() else { return };
+        match signal {
+            HookSignal::Hook { cell, .. } | HookSignal::SessionStart { cell, .. } if c.cells.is_alive(cell) => {
+                c.cells.cli_is_up(cell);
+            }
+            HookSignal::CliExit { cell, .. } => c.cells.cli_ended(cell),
+            _ => {}
+        }
     });
 }
 
@@ -87,7 +119,7 @@ pub fn wire_taskbar(ctx: &Arc<AppContext>, taskbar: &Arc<Taskbar>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cells::{CellReport, test_ctx};
+    use crate::cells::{CellReport, PROMPT_SENT, test_ctx};
     use parking_lot::Mutex;
     use serde_json::json;
     use unimux_platform::taskbar::TaskbarDeps;
@@ -271,6 +303,47 @@ mod tests {
         assert_eq!(heard.lock().len(), 1, "a cell outside the grids is not heard");
         let r = heard.lock()[0].clone();
         assert!(r.hooked && r.cli_ended && r.exit_code == Some(0) && r.status == "exited");
+        ctx.saver.stop();
+    }
+
+    /// 1.3.0: what a window that takes a terminal over hears of its CLI.
+    #[test]
+    fn the_signals_of_a_cli_outlive_the_window_that_heard_them() {
+        let (_dir, ctx, router) = test_ctx(grid(json!([{ "id": "w7-s", "profileId": "cl" }]), json!([])));
+        let caller = unimux_ipc::Caller::new("main", "http://tauri.localhost/index.html");
+        let known = || {
+            let call = unimux_ipc::Call::new("cell:signals", caller.clone(), vec![json!("w7-s")]);
+            match tauri::async_runtime::block_on(router.invoke(call)).unwrap() {
+                unimux_ipc::Reply::Json(known) => known,
+                _ => panic!("no JSON"),
+            }
+        };
+        let draft = |on: bool| {
+            let call = unimux_ipc::Call::new("cell:draft", caller.clone(), vec![json!("w7-s"), json!(on)]);
+            tauri::async_runtime::block_on(router.run_send(call));
+        };
+        let says = |status: &str, reason: Option<&str>| {
+            runtime(&ctx, "main", &[json!("w7-s"), json!(status), json!(reason), json!(true)]);
+        };
+        assert_eq!(known(), Value::Null, "nothing runs");
+        ctx.cells.set_alive("w7-s", true);
+        ctx.cells.cli_starts("w7-s", true, false);
+        ctx.hooks.route(&ctx, HookSignal::SessionStart { cell: "w7-s".into(), source: None });
+        assert_eq!(known(), json!({ "up": true, "prompted": true, "resumed": false, "draft": false, "hooked": false }));
+        says("waiting", Some("attention"));
+        runtime(&ctx, "main", &[json!("w7-s"), json!(PROMPT_SENT), json!("q1")]);
+        let now = known();
+        assert_eq!((&now["prompted"], &now["status"], &now["hooked"]), (&json!(true), &json!("waiting"), &json!(true)));
+        says("working", None);
+        draft(true);
+        says("waiting", Some("done"));
+        let now = known();
+        assert_eq!((&now["prompted"], &now["draft"]), (&json!(false), &json!(false)), "its turn ended");
+        draft(true);
+        says("waiting", Some("done"));
+        assert_eq!(known()["draft"], true, "the next window repeats what it took over");
+        runtime(&ctx, "main", &[json!("w7-s"), json!("idle"), Value::Null, json!(false), json!(true), json!(0)]);
+        assert_eq!(known(), Value::Null, "the CLI ended");
         ctx.saver.stop();
     }
 }

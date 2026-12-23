@@ -264,7 +264,7 @@ impl Hooks {
         self.codex_hooked.lock().remove(cell);
     }
 
-    fn route(&self, ctx: &AppContext, signal: HookSignal) {
+    pub(crate) fn route(&self, ctx: &AppContext, signal: HookSignal) {
         let observers: Vec<Observer> = self.observers.read().clone();
         for o in observers {
             o(&signal);
