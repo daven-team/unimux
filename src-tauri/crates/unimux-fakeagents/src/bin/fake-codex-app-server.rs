@@ -13,6 +13,10 @@
 //! ASSUMED, no recording yet: the order of the messages around a turn, that a refused start of a second turn is an error, that
 //! an interrupted turn completes its open command as `failed` and leaves an open message without a completion, and that the
 //! server exits when stdin closes.
+//!
+//! From the source of the CLI 0.174.0 (`config_manager.rs`, `thread_processor.rs`): a thread keeps its model provider. A
+//! resume that names another one is refused, and so is one whose provider the config does not have. A resume restores the
+//! model and the effort only when it names none of the three; a fork takes all of them from its config.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -163,7 +167,25 @@ impl Server {
                     return Ok(());
                 }
                 let mut thread = self.new_thread("thread/resume", known.to_string());
-                self.read_saved(&mut thread);
+                let named = named_provider(params);
+                if self.read_saved(&mut thread) {
+                    let saved = thread.info.provider.clone();
+                    self.configured(&saved, params)?;
+                    let requested = named.unwrap_or(&saved);
+                    self.configured(requested, params)?;
+                    if saved != requested {
+                        return Err(refused(format!(
+                            "failed to load configuration: Cannot change this thread's model provider from `{saved}` to \
+                             `{requested}` on resume."
+                        )));
+                    }
+                    let config = &params["config"];
+                    let overrides = [&params["model"], &config["model"], &config["model_reasoning_effort"]];
+                    if named.is_some() || overrides.iter().any(|value| !value.is_null()) {
+                        thread.info.model = codex::DEFAULT_MODEL.into();
+                        thread.info.effort = Value::Null;
+                    }
+                }
                 thread
             }
             _ => {
@@ -171,7 +193,9 @@ impl Server {
                 let mut thread = self.new_thread("thread/fork", random_uuid());
                 if let Some(parent) = self.threads.get(&source) {
                     let (id, path, created_at) = (thread.info.id, thread.info.path, thread.info.created_at);
-                    thread.info = ThreadInfo { id, path, created_at, ..parent.lock().unwrap().info.clone() };
+                    let (provider, model, effort) = (thread.info.provider, thread.info.model, thread.info.effort);
+                    let parent = parent.lock().unwrap().info.clone();
+                    thread.info = ThreadInfo { id, path, created_at, provider, model, effort, ..parent };
                 } else {
                     thread.info.session_id = source.clone();
                 }
@@ -179,6 +203,10 @@ impl Server {
                 thread
             }
         };
+        if let Some(provider) = named_provider(params).filter(|_| method != "thread/resume") {
+            thread.info.provider = provider.into();
+        }
+        self.configured(&thread.info.provider, params)?;
         thread.info.apply(params);
         if !thread.info.path.as_ref().is_some_and(|p| p.exists()) {
             thread.write_rollout(rollout::session_meta(&thread.info));
@@ -196,12 +224,31 @@ impl Server {
     fn read_saved(&self, thread: &mut Thread) -> bool {
         let saved = self.home.as_ref().and_then(|home| find_codex_rollout(home, &thread.info.id));
         let Some(path) = saved else { return false };
-        let (cwd, model, effort, total) = rollout::read(&path);
-        thread.info.apply(&json!({ "cwd": cwd, "model": model }));
-        thread.info.effort = effort;
+        let saved = rollout::read(&path);
+        thread.info.apply(&json!({ "cwd": saved.cwd, "model": saved.model }));
+        thread.info.provider = saved.provider.unwrap_or_else(|| thread.info.provider.clone());
+        thread.info.effort = saved.effort;
         thread.info.path = Some(path);
-        thread.total = total;
+        thread.total = saved.total;
         true
+    }
+
+    /// The text of `key` in the `-c` arguments.
+    fn argument(&self, key: &str) -> Option<&str> {
+        let sets = |arg: &&String| arg.strip_prefix(key).is_some_and(|rest| rest.starts_with('='));
+        self.argv.iter().rfind(sets).map(|arg| arg[key.len() + 1..].trim_matches('"'))
+    }
+
+    /// Refuses a call whose thread has a provider that neither Codex nor the config knows.
+    fn configured(&self, provider: &str, params: &Value) -> Result<(), RpcError> {
+        let url = format!("model_providers.{provider}.base_url");
+        let known = provider == codex::DEFAULT_PROVIDER || self.argument(&url).is_some() || params["config"][&url].is_string();
+        known.then_some(()).ok_or_else(|| {
+            refused(format!(
+                "This chat uses model provider \u{201c}{provider}\u{201d}, which is no longer configured. Restore this \
+                 provider\u{2019}s configuration to continue."
+            ))
+        })
     }
 
     /// What `thread/read` tells about a thread, which it does not load.
@@ -225,6 +272,7 @@ impl Server {
             forked_from: None,
             preview: String::new(),
             cwd,
+            provider: self.argument("model_provider").unwrap_or(codex::DEFAULT_PROVIDER).into(),
             model: codex::DEFAULT_MODEL.into(),
             effort: Value::Null,
             approval_policy: json!("on-request"),
@@ -303,6 +351,11 @@ impl Server {
 /// A param the schema requires. ASSUMED: code and text of the error.
 fn text_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
     params[key].as_str().ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("missing field `{key}`")))
+}
+
+/// The provider the call itself asks for.
+fn named_provider(params: &Value) -> Option<&str> {
+    params["modelProvider"].as_str().or(params["config"]["model_provider"].as_str())
 }
 
 /// The open item and when it started.

@@ -10,6 +10,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
+use unimux_providers::flavor::{CODEX_GATEWAY, codex_gateway_config};
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use super::host::CodexHost;
@@ -341,9 +342,7 @@ async fn open_thread(
     host.ready().await?;
     let mut params = open_params(spec);
     let gateway = host.gateway_config(&spec.env);
-    for (key, value) in &gateway {
-        params["config"][key] = value.as_str().into();
-    }
+    set_config(&mut params, &gateway);
     let session = |mapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper));
     let new_thread = async || {
         let answer = host.call("thread/start", params.clone()).await?;
@@ -354,13 +353,28 @@ async fn open_thread(
     params["threadId"] = known.as_str().into();
     // The history of a long thread would not fit in a line, and we have our own.
     params["excludeTurns"] = true.into();
-    if spec.fork {
+    let fork = async |params: Value| {
         let answer = host.call("thread/fork", params).await?;
-        return attach_opened(host, session(CodexMapper::resumed()), &answer);
+        attach_opened(host, session(CodexMapper::resumed()), &answer)
+    };
+    if spec.fork {
+        return fork(params).await;
     }
-    if !gateway.is_empty() && spec.model.is_none() {
-        keep_model(host, known, &mut params).await;
+    // Codex resumes a thread only with the provider it was saved under. One that has to change it, because the user set or
+    // removed the gateway since, goes on as a fork, which takes the provider of its config.
+    let wanted = codex_gateway_config(&spec.env);
+    if !wanted.is_empty() {
+        let saved = saved_thread(host, known).await;
+        let moves = saved["modelProvider"].as_str().is_some_and(|provider| provider != CODEX_GATEWAY);
+        if (moves || !gateway.is_empty()) && spec.model.is_none() {
+            keep_model(&saved, &mut params);
+        }
+        if moves {
+            set_config(&mut params, &wanted);
+            return fork(params).await;
+        }
     }
+    let resumed = params.clone();
     let session = session(CodexMapper::resumed());
     // Before the call: the server may repeat the usage of the thread right after its answer.
     let live = Live::attach(host, known, &session)?;
@@ -373,15 +387,30 @@ async fn open_thread(
             sink.emit(&spec.thread, ThreadEvent::Notice { level: NoticeLevel::Warning, key, params: Default::default() });
             Ok(opened)
         }
+        // "This chat uses model provider ..., which is no longer configured."
+        Err(e) if wanted.is_empty() && e.message.contains(CODEX_GATEWAY) => {
+            drop(live);
+            fork(resumed).await
+        }
         Err(e) => Err(e),
     }
 }
 
+fn set_config(params: &mut Value, settings: &[(String, String)]) {
+    for (key, value) in settings {
+        params["config"][key] = value.as_str().into();
+    }
+}
+
+/// What Codex has saved about a thread; null when it cannot be read.
+async fn saved_thread(host: &CodexHost, known: &str) -> Value {
+    let read = host.call("thread/read", json!({ "threadId": known, "includeTurns": false })).await;
+    read.map(|mut answer| answer["thread"].take()).unwrap_or_default()
+}
+
 /// Codex restores the model and the effort of a thread only for a resume whose config names no provider: with the gateway in
-/// it they have to be named too. A thread that cannot be read gets the defaults.
-async fn keep_model(host: &CodexHost, known: &str, params: &mut Value) {
-    let Ok(answer) = host.call("thread/read", json!({ "threadId": known, "includeTurns": false })).await else { return };
-    let saved = &answer["thread"];
+/// it, and for a fork, they have to be named too. A thread that cannot be read gets the defaults.
+fn keep_model(saved: &Value, params: &mut Value) {
     if saved["model"].is_string() {
         params["model"] = saved["model"].clone();
     }

@@ -18,6 +18,8 @@ use crate::transcript::iso_timestamp;
 /// The CLI version the shapes were taken from.
 pub const VERSION: &str = "0.174.0";
 pub const DEFAULT_MODEL: &str = "gpt-fake";
+/// The provider without one in the config.
+pub const DEFAULT_PROVIDER: &str = "openai";
 /// ASSUMED: any window will do.
 const CONTEXT_WINDOW: u64 = 272_000;
 
@@ -53,6 +55,8 @@ pub struct ThreadInfo {
     pub forked_from: Option<String>,
     pub preview: String,
     pub cwd: String,
+    /// The model provider, which a thread keeps for life.
+    pub provider: String,
     pub model: String,
     pub effort: Value,
     pub approval_policy: Value,
@@ -63,7 +67,7 @@ pub struct ThreadInfo {
 }
 
 impl ThreadInfo {
-    /// Takes over what the params of `thread/start`, `thread/resume` or `thread/fork` set.
+    /// Takes over what the params of `thread/start`, `thread/resume` or `thread/fork` set, but for the provider.
     pub fn apply(&mut self, params: &Value) {
         let text = |key: &str| params[key].as_str().map(str::to_string);
         self.cwd = text("cwd").unwrap_or_else(|| self.cwd.clone());
@@ -72,13 +76,17 @@ impl ThreadInfo {
         if !params["approvalPolicy"].is_null() {
             self.approval_policy = params["approvalPolicy"].clone();
         }
+        let effort = &params["config"]["model_reasoning_effort"];
+        if !effort.is_null() {
+            self.effort = effort.clone();
+        }
     }
 
     pub fn thread(&self, active: bool) -> Value {
         json!({
             "id": self.id, "sessionId": self.session_id, "forkedFromId": self.forked_from, "parentThreadId": null,
             "preview": self.preview, "ephemeral": false, "section": null, "sectionEnteredAt": null, "projectId": null,
-            "historyMode": "legacy", "modelProvider": "openai", "model": self.model, "reasoningEffort": self.effort,
+            "historyMode": "legacy", "modelProvider": self.provider, "model": self.model, "reasoningEffort": self.effort,
             "createdAt": self.created_at, "updatedAt": unix_secs(), "recencyAt": null, "status": thread_status(active),
             "path": self.path, "cwd": self.cwd, "cliVersion": VERSION, "originator": null, "source": "vscode",
             "threadSource": null, "agentNickname": null, "agentRole": null, "gitInfo": null, "name": null, "turns": [],
@@ -89,7 +97,7 @@ impl ThreadInfo {
     /// keeps no history).
     pub fn opened(&self, active: bool, resumed: bool) -> Value {
         let mut out = json!({
-            "thread": self.thread(active), "model": self.model, "modelProvider": "openai", "serviceTier": null,
+            "thread": self.thread(active), "model": self.model, "modelProvider": self.provider, "serviceTier": null,
             "disabledPluginIds": [], "cwd": self.cwd, "instructionSources": [], "approvalPolicy": self.approval_policy,
             "approvalsReviewer": "user", "sandbox": self.sandbox_policy(), "reasoningEffort": self.effort,
         });
@@ -342,7 +350,9 @@ pub mod rollout {
     }
 
     pub fn session_meta(info: &ThreadInfo) -> Value {
-        line("session_meta", json!({ "id": info.id, "cwd": info.cwd, "timestamp": iso_timestamp(SystemTime::now()) }))
+        let timestamp = iso_timestamp(SystemTime::now());
+        let meta = json!({ "id": info.id, "cwd": info.cwd, "timestamp": timestamp, "model_provider": info.provider });
+        line("session_meta", meta)
     }
 
     pub fn turn_context(info: &ThreadInfo) -> Value {
@@ -354,22 +364,33 @@ pub mod rollout {
         line("event_msg", json!({ "type": "token_count", "info": info, "rate_limits": null }))
     }
 
-    /// The folder, the model, the effort and the token totals a rollout ends with.
-    pub fn read(path: &Path) -> (Option<String>, Option<String>, Value, Tokens) {
-        let (mut cwd, mut model, mut effort, mut total) = (None, None, Value::Null, Tokens::default());
+    /// What a rollout ends with, and the provider it began with.
+    #[derive(Default)]
+    pub struct Saved {
+        pub cwd: Option<String>,
+        pub provider: Option<String>,
+        pub model: Option<String>,
+        pub effort: Value,
+        pub total: Tokens,
+    }
+
+    pub fn read(path: &Path) -> Saved {
+        let mut saved = Saved::default();
         let text = std::fs::read_to_string(path).unwrap_or_default();
         for line in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
             let payload = &line["payload"];
-            cwd = payload["cwd"].as_str().map(str::to_string).or(cwd);
-            model = payload["model"].as_str().map(str::to_string).or(model);
+            let text = |key: &str| payload[key].as_str().map(str::to_string);
+            saved.cwd = text("cwd").or(saved.cwd);
+            saved.provider = saved.provider.or_else(|| text("model_provider"));
+            saved.model = text("model").or(saved.model);
             if line["type"] == "turn_context" {
-                effort = payload["effort"].clone();
+                saved.effort = payload["effort"].clone();
             }
             if payload["type"] == "token_count" {
-                total = Tokens::read(&payload["info"]["total_token_usage"]);
+                saved.total = Tokens::read(&payload["info"]["total_token_usage"]);
             }
         }
-        (cwd, model, effort, total)
+        saved
     }
 }
 

@@ -116,7 +116,7 @@ pub fn agent_argv(d: &ProviderDescriptor, launch: &AgentLaunch) -> Option<Vec<St
 }
 
 /// The Codex provider id unimux declares for a gateway (`openai`, `ollama` and `lmstudio` are reserved by Codex).
-const CODEX_GATEWAY: &str = "unimux-gateway";
+pub const CODEX_GATEWAY: &str = "unimux-gateway";
 
 /// Codex reads a gateway from its config, not from the environment: `OPENAI_BASE_URL` in `env` (the last one wins) becomes
 /// settings (dotted key, text) that declare and select a provider with that base URL and the key read from `OPENAI_API_KEY`
