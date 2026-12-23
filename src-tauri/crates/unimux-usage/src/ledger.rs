@@ -9,7 +9,10 @@
 //! Insert rule: one row per `record_id` (sha256 of the dedupe key). When the row exists, attribution fields are filled
 //! only where they are empty, and the token counts, costs and rate basis are replaced only when the new output count is
 //! larger (one API call written on several transcript lines ends with its final count).
+//!
+//! A record of a model without a price has no cost; `price_unpriced` gives it one once the price table knows the model.
 
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
-use unimux_core::usage::{ObservationSource, TurnActivity, UsageObservation};
+use unimux_core::usage::{ObservationSource, TokenCounts, TurnActivity, UsageObservation};
 
 use crate::days;
 use crate::pricing::{PriceTable, sha256_hex};
@@ -27,6 +30,14 @@ use crate::pricing::{PriceTable, sha256_hex};
 pub const SCHEMA_VERSION: i64 = 1;
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// The `meta` key with the id of the price table the records without a cost were last looked up in.
+const PRICES_ID: &str = "prices_id";
+/// The `meta` key with the projects (hashes, a JSON list) the transcripts were read with.
+const PROJECTS_READ: &str = "projects_read";
+/// Part of every hash in `PROJECTS_READ`: another number when the rule that finds the project of a folder changes, so the
+/// history is read again with the new one.
+const PROJECT_RULE: u32 = 1;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS records (
@@ -146,6 +157,14 @@ pub struct LedgerStatus {
     pub backfill: BackfillStatus,
     /// The file has a newer schema and was opened read-only.
     pub read_only: bool,
+}
+
+/// Who ran a session at the time of one of its calls (`Ledger::session_owners`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOwner {
+    pub at_ms: i64,
+    pub thread_id: Option<String>,
+    pub agent_id: Option<String>,
 }
 
 /// Lowercase sha256 hex of a dedupe key: the primary key of `records`.
@@ -394,6 +413,52 @@ impl Ledger {
         })
     }
 
+    /// Prices the records that have no cost with a table they were not looked up in yet (a new version knows more models), in
+    /// one transaction; the number of records that got a cost. Records with a cost keep it and its rate basis.
+    pub fn price_unpriced(&self, prices: &PriceTable) -> Result<usize, LedgerError> {
+        if self.meta(PRICES_ID).as_deref() == Some(prices.id()) {
+            return Ok(0);
+        }
+        self.write(|conn| {
+            let tx = conn.transaction()?;
+            let mut found = Vec::new();
+            {
+                let mut unpriced = tx.prepare(
+                    "SELECT record_id, day, provider, model, input_uncached, input_cached, cache_write_5m, cache_write_1h, output,
+                        reasoning FROM records WHERE reported_cost_usd IS NULL AND est_cost_usd IS NULL",
+                )?;
+                let mut rows = unpriced.query([])?;
+                while let Some(row) = rows.next()? {
+                    let n = |i: usize| Ok::<_, rusqlite::Error>(row.get::<_, Option<i64>>(i)?.map(|v| v.max(0) as u64));
+                    let tokens = TokenCounts {
+                        input_uncached: n(4)?,
+                        input_cached: n(5)?,
+                        cache_write_5m: n(6)?,
+                        cache_write_1h: n(7)?,
+                        output: n(8)?,
+                        reasoning: n(9)?,
+                    };
+                    // What the observation had as the input of its request (the ledger does not store that sum).
+                    let input = [tokens.input_uncached, tokens.input_cached, tokens.cache_write_5m, tokens.cache_write_1h];
+                    let request = input.iter().any(Option::is_some).then(|| input.iter().flatten().sum());
+                    let (day, provider, model): (String, String, String) = (row.get(1)?, row.get(2)?, row.get(3)?);
+                    if let Some(cost) = prices.cost_of(&provider, &model, &tokens, request, &day) {
+                        found.push((row.get::<_, String>(0)?, cost));
+                    }
+                }
+                let mut basis = tx.prepare("INSERT OR IGNORE INTO rate_basis (id, json) VALUES (?1, ?2)")?;
+                let mut update = tx.prepare("UPDATE records SET est_cost_usd = ?2, rate_basis_id = ?3 WHERE record_id = ?1")?;
+                for (id, cost) in &found {
+                    basis.execute(params![cost.rate_basis_id, cost.rate_basis_json])?;
+                    update.execute(params![id, cost.usd, cost.rate_basis_id])?;
+                }
+            }
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![PRICES_ID, prices.id()])?;
+            tx.commit()?;
+            Ok(found.len())
+        })
+    }
+
     /// Records a finished turn. A turn seen again keeps its first time and gains `has_usage` once any sighting had it.
     pub fn record_activity(&self, a: &TurnActivity) -> Result<(), LedgerError> {
         self.write(|conn| {
@@ -439,6 +504,28 @@ impl Ledger {
                 params![key, to_i64(c.size), c.mtime_ms, to_i64(c.offset), c.last_record, c.state_json],
             )
             .map(|_| ())
+        })
+    }
+
+    /// Notes the projects (`(id, path)`) a pass reads with. When one is there that the history was not read with, every
+    /// checkpoint is forgotten, so the pass reads all of it again and the records without a project get theirs. True when
+    /// there was something to forget.
+    pub fn note_projects(&self, projects: &[(String, String)]) -> Result<bool, LedgerError> {
+        let hash =
+            |(id, path): &(String, String)| sha256_hex(&format!("{PROJECT_RULE}|{id}|{}", cwd_hash(path)))[..16].to_string();
+        let now: BTreeSet<String> = projects.iter().map(hash).collect();
+        let before: Option<BTreeSet<String>> = self.meta(PROJECTS_READ).and_then(|text| serde_json::from_str(&text).ok());
+        if before.as_ref() == Some(&now) {
+            return Ok(false);
+        }
+        let new = !now.is_subset(&before.unwrap_or_default());
+        let text = serde_json::json!(now).to_string();
+        self.write(|conn| {
+            let tx = conn.transaction()?;
+            let forgotten = if new { tx.execute("DELETE FROM checkpoints", [])? } else { 0 };
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![PROJECTS_READ, text])?;
+            tx.commit()?;
+            Ok(forgotten > 0)
         })
     }
 
@@ -507,6 +594,28 @@ impl Ledger {
         self.write(|conn| {
             conn.execute("INSERT OR REPLACE INTO cell_roles (cell_id, team_role) VALUES (?1, ?2)", params![cell_id, team_role])
                 .map(|_| ())
+        })
+    }
+
+    /// The sessions that have calls of a thread.
+    pub fn thread_sessions(&self) -> Result<HashSet<String>, LedgerError> {
+        self.read(|conn| {
+            conn.prepare("SELECT DISTINCT session_id FROM records WHERE thread_id IS NOT NULL AND session_id IS NOT NULL")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+    }
+
+    /// Who ran a session when: the time of each of its calls that has a thread or a cell, oldest first, with the thread and
+    /// the agent (`None` for a cell).
+    pub fn session_owners(&self, session_id: &str) -> Result<Vec<SessionOwner>, LedgerError> {
+        self.read(|conn| {
+            conn.prepare(
+                "SELECT occurred_at, thread_id, agent_id FROM records
+                 WHERE session_id = ?1 AND (thread_id IS NOT NULL OR cell_id IS NOT NULL) ORDER BY occurred_at",
+            )?
+            .query_map(params![session_id], |r| Ok(SessionOwner { at_ms: r.get(0)?, thread_id: r.get(1)?, agent_id: r.get(2)? }))?
+            .collect()
         })
     }
 
@@ -699,6 +808,34 @@ mod tests {
         assert_eq!(l.column_f64("u", "est_cost_usd"), None);
         let basis = l.column_str("p", "rate_basis_id").unwrap();
         assert!(l.rate_basis_json(&basis).unwrap().contains("sourceUrl"));
+    }
+
+    #[test]
+    fn a_table_that_learned_a_model_prices_its_older_records_once() {
+        let (l, t) = fresh();
+        let before = PriceTable::from_json(&TABLE.replace("\"claude-opus-5\"", "\"claude-other\"")).unwrap();
+        let long = UsageObservation {
+            tokens: TokenCounts { input_cached: Some(300_000), output: Some(1_000_000), ..TokenCounts::default() },
+            request_input_tokens: Some(300_000),
+            ..obs("long", 0)
+        };
+        let reported = UsageObservation { reported_cost_usd: Some(9.0), ..obs("reported", 1) };
+        let mystery = UsageObservation { model: "mystery".into(), ..obs("mystery", 1) };
+        let priced = UsageObservation { model: "claude-opus-5-5".into(), ..obs("priced", 10) };
+        l.insert(&[obs("old", 10), long.clone(), reported, mystery, priced], &before).unwrap();
+        assert_eq!(l.column_f64("old", "est_cost_usd"), None);
+        let kept = l.column_str("priced", "rate_basis_id");
+        assert_eq!(l.price_unpriced(&before).unwrap(), 0);
+        assert_eq!(l.price_unpriced(&t).unwrap(), 2);
+        let direct = |o: &UsageObservation| t.cost(o, &l.day_of(o.occurred_at_ms)).unwrap();
+        assert_eq!(l.column_f64("old", "est_cost_usd"), Some(direct(&obs("old", 10)).usd));
+        assert_eq!(l.column_f64("long", "est_cost_usd"), Some(direct(&long).usd));
+        assert!(l.rate_basis_json(&l.column_str("long", "rate_basis_id").unwrap()).unwrap().contains("\"long\":true"));
+        assert_eq!((l.column_f64("reported", "est_cost_usd"), l.column_f64("mystery", "est_cost_usd")), (None, None));
+        assert_eq!(l.column_str("priced", "rate_basis_id"), kept);
+        // The same table is not looked through again.
+        l.insert(&[obs("late", 10)], &before).unwrap();
+        assert_eq!(l.price_unpriced(&t).unwrap(), 0);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { LoginTarget } from '../../../shared/accounts';
+import type { ProviderId } from '../../../shared/providers';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
 import { effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
 import { useI18n } from '../i18n';
@@ -74,15 +75,18 @@ function setRemovedCards(removed: string[]): void {
   try { localStorage.setItem(REMOVED_CARDS_KEY, JSON.stringify(removed)); } catch { /* kept for this run */ }
 }
 
-/** Counts the requests to show the limits (showLimits); the rail opens the card of its most critical ring on each. */
-export const useCardRequest = create<{ seq: number }>(() => ({ seq: 0 }));
+/**
+ * Counts the requests to show the limits (showLimits). On each the rail opens the card of the ring with `provider`, or of its
+ * most critical ring when there is none.
+ */
+export const useCardRequest = create<{ seq: number; provider?: ProviderId }>(() => ({ seq: 0 }));
 
 /**
  * Shows the limits from outside the rail (a clicked limit warning): the hover card of a ring, as the Usage page has costs
- * but no limits. That page only when the rings are off.
+ * but no limits. That page only when the rings are off. `provider` is the one the warning is about.
  */
-export function showLimits(): void {
-  if (getS().settings.showAiUsage || !openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1 }));
+export function showLimits(provider?: ProviderId): void {
+  if (getS().settings.showAiUsage || !openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1, provider }));
 }
 
 export interface AccountActions {

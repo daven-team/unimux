@@ -2,7 +2,7 @@
 // The limit rings of the rail and their hover card (1.3.0, plan 03 SH-3.4), mounted over a stub of the app bridge.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProviderUsage, UsageState } from '../src/shared/usage';
+import type { LimitWindow, ProviderUsage, UsageState } from '../src/shared/usage';
 import { axeViolations, mount as mountNode, press, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined } }));
@@ -13,13 +13,17 @@ const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let RailUsage: any; let store: any; let limits: any; let menus: any; let actions: any; let react: any; let features: any;
 /** Whether the Usage page is there: a click on a ring then opens it instead of the card. */
 let usagePage = false;
+let agentMode = false;
 let usage: UsageState = { providers: [] };
+const sessionLimits = vi.fn<() => Promise<Record<string, LimitWindow[]>>>(() => Promise.resolve({}));
+const listeners = new Map<string, ((...args: any[]) => void)[]>();
 const refreshUsage = vi.fn(() => Promise.resolve());
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', getUsage: () => Promise.resolve(usage), swapPending: () => Promise.resolve(false), on: () => () => undefined, refreshUsage,
-    applyStateEdit: () => new Promise(() => undefined), features: async () => ({ usageLedger: usagePage }),
+    platform: 'win32', getUsage: () => Promise.resolve(usage), swapPending: () => Promise.resolve(false), refreshUsage, chat: { limits: sessionLimits },
+    on: (channel: string, cb: () => void) => { listeners.set(channel, [...(listeners.get(channel) ?? []), cb]); return () => undefined; },
+    applyStateEdit: () => new Promise(() => undefined), features: async () => ({ usageLedger: usagePage, agentMode }),
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   ({ RailUsage } = await load('shell/RailUsage'));
   store = await load('store');
@@ -121,6 +125,44 @@ describe('RailUsage', () => {
     } finally {
       usagePage = false;
       await back();
+      await act(async () => { await features.loadFeatures(); });
+    }
+  });
+  it('opens the card of the provider a notice is about, also in the overflow ring, else the most critical one', async () => {
+    const codex = card({ provider: 'codex', accountId: 'codex:main', email: 'c@example.com', windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });
+    const m = await rail({ providers: [claude(97), codex] });
+    const show = (provider?: string) => act(async () => { actions.showLimits(provider); });
+    await show('codex');
+    expect([get('usage-card-codex:main') !== null, get('usage-card-claude:main')]).toEqual([true, null]);
+    await press(get('usage-ring-codex')!, 'Escape');
+    await show('gemini');
+    expect([get('usage-card-codex:main'), get('usage-card-claude:main') !== null]).toEqual([null, true]);
+    await press(get('usage-ring-claude')!, 'Escape');
+    await act(async () => { limits.setProviderLimits('gemini', [{ kind: 'daily', usedPercent: 99, resetsAt: sec(3600e3) }]); });
+    await m.rerender(react.createElement(RailUsage, { slots: 2, onCount }));
+    await show('codex');
+    expect(get('usage-ring-overflow')).not.toBeNull();
+    expect(get('usage-card-codex:main')).not.toBeNull();
+  });
+  it('follows the limits that sessions report, from the ones known at the start', async () => {
+    agentMode = true;
+    try {
+      await act(async () => { await features.loadFeatures(); });
+      let answer: (known: Record<string, LimitWindow[]>) => void = () => undefined;
+      sessionLimits.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const window = (usedPercent: number): LimitWindow[] => [{ kind: 'credits', usedPercent, resetsAt: 0 }];
+      await rail({ providers: [] });
+      const started = limits.initProviderLimits();
+      const report = (provider: string, windows: LimitWindow[]) => act(async () => { for (const cb of listeners.get('chat:limits') ?? []) cb(provider, windows); });
+      await report('grok', window(40));
+      expect(get('usage-ring-grok')!.getAttribute('aria-label')).toMatch(/60%$/);
+      // The answer is older than what came meanwhile.
+      await act(async () => { answer({ grok: window(10), gemini: window(20) }); await started; });
+      expect([get('usage-ring-grok'), get('usage-ring-gemini')].map((ring) => ring!.getAttribute('aria-label')!.slice(-3))).toEqual(['60%', '80%']);
+      await report('grok', []);
+      expect(get('usage-ring-grok')).toBeNull();
+    } finally {
+      agentMode = false;
       await act(async () => { await features.loadFeatures(); });
     }
   });

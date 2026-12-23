@@ -14,7 +14,7 @@ export interface RingModel {
   provider: ProviderId;
   /** The account the ring reads; null when no card is eligible (the numbers then come from Agent-mode sessions, or are unknown). */
   accountId: string | null;
-  /** Remaining percent of the shortest window; null = unknown. */
+  /** Remaining percent of the shortest window, or of the credits when nothing else is reported; null = unknown. */
   outer: number | null;
   /** Remaining percent of the weekly window (else the next longer one); null = unknown or none. */
   inner: number | null;
@@ -69,12 +69,12 @@ export function ringAccount(cards: readonly ProviderUsage[]): ProviderUsage | nu
   return best;
 }
 
-/** The shortest window, and the weekly one (else the next longer one) for the inner arc. */
+/** The shortest window, and the weekly one (else the next longer one) for the inner arc. Without any timed one the credits alone. */
 function pickWindows(windows: readonly LimitWindow[]): { outer: LimitWindow | null; inner: LimitWindow | null } {
   const timed = timedWindows(windows);
   let outer: LimitWindow | null = null;
   for (const w of timed) if (outer === null || WINDOW_MINUTES[w.kind]! < WINDOW_MINUTES[outer.kind]!) outer = w;
-  if (outer === null) return { outer: null, inner: null };
+  if (outer === null) return { outer: windows.find((w) => w.kind === 'credits') ?? null, inner: null };
   const outerLength = WINDOW_MINUTES[outer.kind]!;
   const weekly = outer.kind === '7d' ? undefined : timed.find((w) => w.kind === '7d');
   if (weekly) return { outer, inner: weekly };

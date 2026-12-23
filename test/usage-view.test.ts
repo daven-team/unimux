@@ -74,6 +74,12 @@ describe('usage view', () => {
     expect(banners.map((b) => b.params)).toEqual([{}, { done: '2', total: '9' }, { providers: 'OPENCODE' }, { models: 'mystery' }, { date: '2026-10-01' }]);
     expect(banners.map((b) => b.tone)).toEqual(['info', 'info', 'warning', 'warning', 'info']);
   });
+  it('names the providers whose plan has no known price', () => {
+    const r = { ...report, missingUsage: [], unpriced: [], historyFrom: null, unknownPlans: ['codex'] };
+    const banners = usageBanners(r, { ...status, historyFrom: null }, (id) => id.toUpperCase());
+    expect(banners.map((b) => [b.tone, b.params])).toEqual([['warning', { providers: 'CODEX' }]]);
+    expect(banners[0].key).toContain('w Ustawieniach, w sekcji Użycie');
+  });
   it('raises nothing when there is nothing to say, and no file count before the files are listed', () => {
     const quiet = { ...report, missingUsage: [], unpriced: [], historyFrom: null };
     expect(usageBanners(quiet, { ...status, historyFrom: null }, (id) => id)).toEqual([]);

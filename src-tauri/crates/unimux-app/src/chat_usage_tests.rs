@@ -199,14 +199,19 @@ async fn the_end_of_a_turn_attributes_calls_that_the_ledger_already_read() {
 
     let path = claude_transcript(&cli_homes(&ctx).0, "C:/work/p1", &session().unwrap());
     write(&path, &[claude_line("m1", "r1"), claude_line("m2", "r2")]);
+    let subagents = path.with_extension("").join("subagents");
+    let direct = subagents.join("agent-1.jsonl");
+    let of_workflow = subagents.join("workflows").join("wf_1").join("agent-2.jsonl");
+    write(&direct, &[claude_line("m3", "r3")]);
+    write(&of_workflow, &[claude_line("m4", "r4")]);
     service.catch_up();
-    wait("the pass reads the transcript", || ledger.checkpoint(&path).is_some()).await;
+    let read = || [&path, &direct, &of_workflow].iter().all(|p| ledger.checkpoint(p).is_some());
+    wait("the pass reads the transcripts", read).await;
     assert!(thread_cost(ledger, &id.0).is_none());
 
     let provider = "claude".to_string();
     let turn = TurnActivity { turn_id: "1".into(), thread_id: id.0.clone(), provider, at_ms: 1, has_usage: true };
     deps.usage_sink().unwrap().activity(turn);
-    wait("the scan finds the thread", || thread_cost(ledger, &id.0).is_some()).await;
-    assert_eq!(output(ledger, &id.0), Some(10));
+    wait("the scan finds the thread and its subagents", || output(ledger, &id.0) == Some(20)).await;
     service.stop();
 }

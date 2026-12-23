@@ -9,7 +9,7 @@
 //! `file_pause_ms` between files; the worker inserts and checkpoints each file as it comes back, so a quit in the middle
 //! of a pass loses nothing and the next start goes on from the checkpoints.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,12 +22,14 @@ use serde::{Deserialize, Serialize};
 use unimux_agents::context::usage::TranscriptUsageState;
 use unimux_core::usage::{ObservationSource, TurnActivity, UsageObservation, UsageSink};
 
-use crate::ledger::{BackfillStatus, Checkpoint, Ledger, LedgerError, LedgerStatus};
+use crate::ledger::{BackfillStatus, Checkpoint, Ledger, LedgerError, LedgerStatus, SessionOwner};
 use crate::plans::{AccountBilling, Billing, PlanInfo, PlanOverride, PlanTable, paid_for_period, resolve_plans};
 use crate::pricing::PriceTable;
 use crate::priority;
 use crate::report::{CostQuery, ReportQuery, SessionCost, UsageReport};
-use crate::scan::{BackfillRoots, ScanResult, Transcript, TranscriptKind, list_transcripts, scan_claude, scan_codex};
+use crate::scan::{
+    BackfillRoots, ScanResult, Transcript, TranscriptKind, is_subagent_transcript, list_transcripts, scan_claude, scan_codex,
+};
 
 /// The `meta` key set when a backfill pass went through every file.
 const BACKFILL_DONE: &str = "backfill_done";
@@ -44,6 +46,8 @@ pub trait LedgerDeps: Send + Sync + 'static {
     fn plan_overrides(&self) -> BTreeMap<String, PlanOverride>;
     /// The project whose folder holds `cwd`.
     fn project_of(&self, cwd: &str) -> Option<String>;
+    /// `(id, path)` of the projects `project_of` knows. A pass that finds a new one reads the history again for it.
+    fn projects(&self) -> Vec<(String, String)>;
     /// The shown name of a project.
     fn project_label(&self, project_id: &str) -> Option<String>;
     /// The ledger day (`YYYY-MM-DD`) of a Unix time in ms.
@@ -305,9 +309,13 @@ impl LedgerService {
         }
         let providers = q.providers.as_deref().filter(|l| !l.is_empty());
         let wanted = |p: &str| providers.is_none_or(|l| l.iter().any(|x| x == p));
-        let paid = paid_for_period(&plans, &accounts, providers, days_with_data, true);
-        let covered: BTreeSet<&str> =
-            plans.iter().filter(|p| p.counted && wanted(&p.provider)).map(|p| p.provider.as_str()).collect();
+        // A plan without a known price is not free: its provider is left out of what is paid and of what it is worth alike.
+        let counted = || plans.iter().filter(|p| p.counted && wanted(&p.provider));
+        let unknown: BTreeSet<&str> = counted().filter(|p| p.monthly_usd.is_none()).map(|p| p.provider.as_str()).collect();
+        let covered: BTreeSet<&str> = counted().map(|p| p.provider.as_str()).filter(|p| !unknown.contains(p)).collect();
+        r.unknown_plans = unknown.iter().map(|p| p.to_string()).collect();
+        let paid_for: Vec<String> = covered.iter().map(|p| p.to_string()).collect();
+        let paid = paid_for_period(&plans, &accounts, Some(&paid_for), days_with_data, true);
         let api_key_accounts: BTreeSet<&str> = accounts
             .iter()
             .filter(|a| a.billing == Billing::ApiKey && covered.contains(a.provider.as_str()))
@@ -425,6 +433,10 @@ struct Pass {
     threads: Vec<JoinHandle<()>>,
     /// Ended early by a stop: the backfill is not done.
     cut: bool,
+    /// Reads everything again for a new project: records change without new ones coming in.
+    again: bool,
+    /// The sessions a thread ran, whose subagents are credited to it.
+    thread_sessions: HashSet<String>,
 }
 
 /// The changes collected for the next `changed` call.
@@ -446,14 +458,21 @@ struct Worker {
     generation: u64,
     stopping: bool,
     changes: Changes,
+    /// A pass was asked for while one ran, which may have gone past what is new.
+    pass_wanted: bool,
 }
 
 impl Worker {
     fn new(inner: Arc<Inner>, tx: Sender<Cmd>) -> Worker {
-        Worker { inner, tx, pass: None, generation: 0, stopping: false, changes: Changes::default() }
+        Worker { inner, tx, pass: None, generation: 0, stopping: false, changes: Changes::default(), pass_wanted: false }
     }
 
     fn run(mut self, rx: Receiver<Cmd>) {
+        // Usage from before this version knew the model's price.
+        if self.inner.ledger.price_unpriced(PriceTable::embedded()).is_ok_and(|priced| priced > 0) {
+            self.changes.all = true;
+            self.note_change(std::iter::empty(), std::iter::empty());
+        }
         if self.inner.ledger.meta(BACKFILL_DONE).is_none() {
             *self.inner.last_pass.lock() = Some(Instant::now());
             self.start_pass();
@@ -511,7 +530,10 @@ impl Worker {
                     self.inner.version.fetch_add(1, Ordering::SeqCst);
                 }
             }
-            Cmd::Pass => self.start_pass(),
+            Cmd::Pass => {
+                self.pass_wanted = self.pass.is_some();
+                self.start_pass();
+            }
             Cmd::Reset(reply) => {
                 self.abandon_pass();
                 let result = ledger.reset();
@@ -545,6 +567,8 @@ impl Worker {
     /// Fills a missing project from the folder and drops transcript lines of sessions that are fed live at their time.
     fn prepare(&self, batch: Vec<UsageObservation>) -> Vec<UsageObservation> {
         let ledger = &self.inner.ledger;
+        // A batch is mostly one conversation, in one folder.
+        let mut projects: HashMap<String, Option<String>> = HashMap::new();
         batch
             .into_iter()
             .filter(|o| {
@@ -555,7 +579,10 @@ impl Worker {
                 if o.project_id.is_none()
                     && let Some(cwd) = o.cwd.as_deref()
                 {
-                    o.project_id = self.inner.deps.project_of(cwd);
+                    o.project_id = match projects.get(cwd) {
+                        Some(known) => known.clone(),
+                        None => projects.entry(cwd.to_string()).or_insert(self.inner.deps.project_of(cwd)).clone(),
+                    };
                 }
                 o
             })
@@ -618,6 +645,7 @@ impl Worker {
             return;
         }
         ledger.set_backfill(BackfillStatus { running: true, files_done: 0, files_total: 0 });
+        let again = ledger.note_projects(&self.inner.deps.projects()).unwrap_or(false);
         let listed = list_transcripts(&self.inner.deps.roots());
         let mut jobs = VecDeque::new();
         let mut unchanged = 0u64;
@@ -644,6 +672,7 @@ impl Worker {
         let status = BackfillStatus { running: true, files_done: unchanged, files_total: listed.len() as u64 };
         ledger.set_backfill(status);
         self.generation += 1;
+        let thread_sessions = if jobs.is_empty() { HashSet::new() } else { ledger.thread_sessions().unwrap_or_default() };
         let threads_wanted = SCAN_THREADS.min(jobs.len());
         let remaining = jobs.len();
         let queue = Arc::new(Mutex::new(jobs));
@@ -661,16 +690,21 @@ impl Worker {
         if threads.is_empty() {
             // Nothing to read (or no thread could start): the pass is over.
             queue.lock().clear();
-            self.pass = Some(Pass { generation: self.generation, queue, remaining: 0, status, threads, cut: remaining > 0 });
+            let (generation, cut) = (self.generation, remaining > 0);
+            self.pass = Some(Pass { generation, queue, remaining: 0, status, threads, cut, again, thread_sessions });
             self.finish_pass();
             return;
         }
-        self.pass = Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false });
+        self.pass =
+            Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false, again, thread_sessions });
     }
 
-    fn scanned(&mut self, generation: u64, job: Job, result: ScanResult) {
-        if self.pass.as_ref().is_none_or(|p| p.generation != generation) {
+    fn scanned(&mut self, generation: u64, job: Job, mut result: ScanResult) {
+        let Some(pass) = self.pass.as_ref().filter(|p| p.generation == generation) else {
             return; // a pass abandoned by a reset
+        };
+        if job.transcript.kind == TranscriptKind::Claude && is_subagent_transcript(&job.transcript.path) {
+            self.credit_subagent(&pass.thread_sessions, &mut result.observations);
         }
         let batch = self.prepare(result.observations);
         if self.write(&batch) {
@@ -689,6 +723,25 @@ impl Worker {
         self.inner.ledger.set_backfill(pass.status);
         if pass.remaining == 0 {
             self.finish_pass();
+            if std::mem::take(&mut self.pass_wanted) {
+                self.start_pass();
+            }
+        }
+    }
+
+    /// A subagent may go on in the background after the turn that started it, when nobody reads its transcript for the
+    /// thread any more: its calls belong to the thread that ran the session last before them.
+    fn credit_subagent(&self, thread_sessions: &HashSet<String>, calls: &mut [UsageObservation]) {
+        let mut owners: HashMap<String, Vec<SessionOwner>> = HashMap::new();
+        for o in calls.iter_mut().filter(|o| o.thread_id.is_none()) {
+            let Some(session) = o.session_id.clone().filter(|s| thread_sessions.contains(s)) else { continue };
+            let ledger = &self.inner.ledger;
+            let owners = owners.entry(session).or_insert_with_key(|s| ledger.session_owners(s).unwrap_or_default());
+            let before = owners.partition_point(|owner| owner.at_ms <= o.occurred_at_ms);
+            if let Some(owner) = before.checked_sub(1).map(|i| &owners[i]) {
+                o.thread_id = owner.thread_id.clone();
+                o.agent_id = owner.agent_id.clone();
+            }
         }
     }
 
@@ -701,6 +754,10 @@ impl Worker {
         ledger.set_backfill(BackfillStatus { running: false, ..pass.status });
         if !pass.cut {
             let _ = ledger.set_meta(BACKFILL_DONE, Some(&self.inner.deps.now_ms().to_string()));
+        }
+        if pass.again {
+            self.changes.all = true;
+            self.note_change(std::iter::empty(), std::iter::empty());
         }
     }
 
@@ -765,6 +822,7 @@ mod tests {
         accounts: Mutex<Vec<AccountBilling>>,
         clock: Mutex<i64>,
         changes: Mutex<Vec<LedgerChange>>,
+        projects: Mutex<Vec<(String, String)>>,
     }
 
     impl LedgerDeps for FakeDeps {
@@ -778,7 +836,10 @@ mod tests {
             BTreeMap::new()
         }
         fn project_of(&self, cwd: &str) -> Option<String> {
-            (cwd == P1_CWD).then(|| "p1".to_string())
+            self.projects.lock().iter().find(|(_, path)| path == cwd).map(|(id, _)| id.clone())
+        }
+        fn projects(&self) -> Vec<(String, String)> {
+            self.projects.lock().clone()
         }
         fn project_label(&self, project_id: &str) -> Option<String> {
             Some(format!("Project {project_id}"))
@@ -810,6 +871,7 @@ mod tests {
                 accounts: Mutex::new(Vec::new()),
                 clock: Mutex::new(noon_today()),
                 changes: Mutex::new(Vec::new()),
+                projects: Mutex::new(vec![("p1".to_string(), P1_CWD.to_string())]),
             });
             let data = dir.path().join("data");
             World { dir, data, deps }
@@ -994,6 +1056,122 @@ mod tests {
         w.wait(|| w.changes().len() == 1);
         s.report(&q(30)).unwrap();
         assert!(s.query_count() > queries);
+    }
+
+    #[test]
+    fn a_plan_of_an_unknown_price_is_named_and_left_out_of_the_savings() {
+        let w = World::seeded(); // claude on Max 20x
+        let codex = |hint: &str| AccountBilling {
+            account_key: "acct-b".into(),
+            account_id: "codex:main".into(),
+            provider: "codex".into(),
+            label: "Codex".into(),
+            plan_hint: Some(hint.into()),
+            billing: Billing::Subscription,
+            extra_paid_usd: None,
+        };
+        let s = w.started();
+        let alone = s.report(&q(30)).unwrap().totals;
+        let usage = w.obs("c", "s1", w.now(), ObservationSource::CodexTranscript);
+        s.observe(vec![UsageObservation { provider: "codex".into(), model: "gpt-6.2-sol".into(), ..usage }]);
+        w.wait(|| s.ledger().count("records") == 2);
+        w.wait(|| !w.changes().is_empty());
+
+        w.deps.accounts.lock().push(codex("pro"));
+        let r = s.report(&q(30)).unwrap();
+        assert_eq!(r.unknown_plans, ["codex"]);
+        assert!(r.totals.api_usd > alone.api_usd);
+        assert_eq!((r.totals.paid_usd, r.totals.saved_usd), (alone.paid_usd, alone.saved_usd));
+        assert_eq!(r.totals.value_per_dollar, alone.value_per_dollar);
+        let only = |p: &str| s.report(&ReportQuery { providers: Some(vec![p.into()]), ..q(30) }).unwrap();
+        assert!(only("claude").unknown_plans.is_empty());
+        assert_eq!((only("codex").totals.paid_usd, only("codex").totals.saved_usd), (None, None));
+
+        // A free sign-in costs nothing: its usage is a saving.
+        *w.deps.accounts.lock().last_mut().unwrap() = codex("free");
+        let r = s.report(&q(30)).unwrap();
+        assert!(r.unknown_plans.is_empty());
+        assert_eq!(r.totals.paid_usd, alone.paid_usd);
+        assert_eq!(r.totals.saved_usd, Some(r.totals.api_usd.unwrap() - r.totals.paid_usd.unwrap()));
+    }
+
+    #[test]
+    fn a_pass_credits_the_subagents_of_a_session_to_the_thread_that_ran_it() {
+        let w = World::with_transcripts(1); // s0, 2026-12-10T10:00:00Z to 02Z
+        let at = |s: i64| days::parse_day("2026-12-10").unwrap() * 86_400_000 + 36_000_000 + s * 1000;
+        let session = w.dir.path().join("home/claude/projects/p/s0");
+        let call = |id: &str, second: i64| {
+            let line = std::fs::read_to_string(session.with_extension("jsonl")).unwrap().lines().next().unwrap().to_string();
+            line.replace("m0-0", id).replace("10:00:00Z", &format!("10:00:{second:02}Z")) + "\n"
+        };
+        let s = w.started();
+        w.wait_backfill(&s);
+        // The thread ran the session from 10:00:10 on, a cell from 10:00:30 on.
+        let main = |key: &str, second| w.obs(key, "s0", at(second), ObservationSource::ClaudeTranscript);
+        let of_thread =
+            UsageObservation { thread_id: Some("t1".into()), agent_id: Some("builtin:claude".into()), ..main("t", 10) };
+        let of_cell = UsageObservation { cell_id: Some("c1".into()), ..main("c", 30) };
+        s.ledger().insert(&[of_thread, of_cell], PriceTable::embedded()).unwrap();
+        std::fs::create_dir_all(session.join("subagents")).unwrap();
+        let lines = [call("before", 5), call("during", 20), call("after", 40)].concat();
+        std::fs::write(session.join("subagents/agent-1.jsonl"), lines).unwrap();
+        s.catch_up();
+        w.wait(|| s.ledger().count("records") == 8);
+        let of = |id: &str| {
+            let key = format!("claude:{id}:r0-0");
+            (s.ledger().column_str(&key, "thread_id"), s.ledger().column_str(&key, "agent_id"))
+        };
+        assert_eq!(of("during"), (Some("t1".into()), Some("builtin:claude".into())));
+        assert_eq!((of("before"), of("after")), ((None, None), (None, None)));
+    }
+
+    #[test]
+    fn a_project_added_later_gets_the_history_of_its_folder() {
+        let w = World::with_transcripts(2); // in D:\p, which is no project yet
+        let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { throttle_ms: 50, ..LedgerTuning::default() });
+        w.wait_backfill(&s);
+        let project = |s: &LedgerService| s.ledger().column_str("claude:m0-0:r0-0", "project_id");
+        assert_eq!((s.ledger().count("records"), project(&s)), (6, None));
+        w.deps.projects.lock().push(("p2".into(), "D:\\p".into()));
+        s.catch_up();
+        w.wait(|| project(&s).is_some());
+        assert_eq!(project(&s).as_deref(), Some("p2"));
+        w.wait(|| w.changes().iter().any(|c| c.session_ids.is_empty() && c.thread_ids.is_empty()));
+        assert_eq!((s.ledger().count("records"), s.stats().files_read), (6, 4));
+        drop(s);
+        // The project is known now: another pass has nothing to read.
+        let s = w.started();
+        s.catch_up();
+        w.wait(|| s.status().backfill == BackfillStatus { running: false, files_done: 2, files_total: 2 });
+        assert_eq!(s.stats().files_read, 0);
+    }
+
+    #[test]
+    fn a_pass_asked_for_while_one_runs_follows_it() {
+        let w = World::with_transcripts(3);
+        let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { file_pause_ms: 100, ..LedgerTuning::default() });
+        w.wait(|| s.status().backfill.files_done >= 1);
+        w.deps.projects.lock().push(("p2".into(), "D:\\p".into()));
+        s.catch_up();
+        w.wait(|| (0..3).all(|i| s.ledger().column_str(&format!("claude:m{i}-0:r{i}-0"), "project_id").is_some()));
+    }
+
+    #[test]
+    fn records_from_before_their_model_had_a_price_get_it_at_the_start() {
+        let w = World::empty();
+        let older = PriceTable::from_json(r#"{"version":1,"currency":"USD","entries":[]}"#).unwrap();
+        {
+            let ledger = Ledger::open(&w.data().join("usage").join("ledger.sqlite")).unwrap();
+            let seed = w.obs("seed", "s0", w.now(), ObservationSource::ClaudeTranscript);
+            let seed = UsageObservation { model: "claude-opus-5-6".into(), ..seed };
+            ledger.insert(&[seed], &older).unwrap();
+            assert_eq!(ledger.price_unpriced(&older), Ok(0));
+            assert_eq!(ledger.column_f64("seed", "est_cost_usd"), None);
+        }
+        let s = w.started();
+        w.wait(|| s.ledger().column_f64("seed", "est_cost_usd").is_some());
+        w.wait(|| w.changes().iter().any(|c| c.session_ids.is_empty() && c.thread_ids.is_empty()));
+        assert!(s.report(&q(30)).unwrap().unpriced.is_empty());
     }
 
     #[test]

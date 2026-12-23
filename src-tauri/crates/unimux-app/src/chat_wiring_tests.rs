@@ -212,6 +212,18 @@ async fn account_changes_reach_only_a_running_service() {
     assert_eq!(plan.iter().filter(|(p, n)| *p == phase::STOP_SERVICES && n == "chat shutdown").count(), 1);
 }
 
+/// The turns that end while the chat stops still hand their usage in; the steps of one phase run at the same time.
+#[tokio::test]
+async fn the_quit_stops_the_usage_ledger_after_the_chat() {
+    let ctx = test_context_with_features("agentMode=on,usageLedger=on");
+    ensure_chat(&ctx);
+    let ledger = crate::ledger_wiring::ensure_ledger(&ctx).unwrap();
+    let plan = ctx.lifecycle.wind_down.plan();
+    let phase_of = |name: &str| plan.iter().find(|(_, n)| n == name).unwrap().0;
+    assert!(phase_of("usage ledger: stop") > phase_of("chat shutdown"), "{plan:?}");
+    ledger.stop();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_swapped_account_stops_the_idle_session_of_that_provider_and_the_quit_every_session() {
     let ctx =

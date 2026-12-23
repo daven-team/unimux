@@ -140,14 +140,8 @@ pub fn list_transcripts(roots: &BackfillRoots) -> Vec<Transcript> {
                 push(&mut out, TranscriptKind::Claude, f);
             }
             for session in dirs(&project) {
-                let sub = session.join("subagents");
-                for f in files(&sub, |n| n.ends_with(".jsonl")) {
+                for f in subagent_transcripts(&session) {
                     push(&mut out, TranscriptKind::Claude, f);
-                }
-                for run in dirs(&sub.join("workflows")) {
-                    for f in files(&run, is_agent_transcript) {
-                        push(&mut out, TranscriptKind::Claude, f);
-                    }
                 }
             }
         }
@@ -164,6 +158,21 @@ pub fn list_transcripts(roots: &BackfillRoots) -> Vec<Transcript> {
         }
     }
     out
+}
+
+/// The transcripts of the subagents of a Claude session, from the session's folder (next to its `<session>.jsonl`).
+pub fn subagent_transcripts(session: &Path) -> Vec<PathBuf> {
+    let sub = session.join("subagents");
+    let mut out = files(&sub, |n| n.ends_with(".jsonl"));
+    for run in dirs(&sub.join("workflows")) {
+        out.extend(files(&run, is_agent_transcript));
+    }
+    out
+}
+
+/// Whether `path` is one of `subagent_transcripts`.
+pub fn is_subagent_transcript(path: &Path) -> bool {
+    path.ancestors().skip(1).take(3).any(|dir| dir.file_name().is_some_and(|name| name == "subagents"))
 }
 
 /// The same folder named twice (or once through another spelling) is listed once.
@@ -337,6 +346,7 @@ mod tests {
             codex: vec![dir.path().join("codex")],
         };
         let listed = list_transcripts(&roots);
+        assert_eq!(listed.iter().filter(|t| is_subagent_transcript(&t.path)).count(), 2);
         let mut names: Vec<_> = listed.iter().map(|t| t.path.file_name().unwrap().to_string_lossy().to_string()).collect();
         names.sort();
         assert_eq!(names, ["agent-1.jsonl", "agent-2.jsonl", "rollout-x.jsonl", "rollout-y.jsonl", "s1.jsonl"]);

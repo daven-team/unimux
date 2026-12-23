@@ -321,6 +321,9 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
 export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = {
   "cell:hook": [
     2
+  ],
+  "usage:open": [
+    0
   ]
 };
 export const EVENTS: readonly string[] = [

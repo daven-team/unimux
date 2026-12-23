@@ -367,8 +367,8 @@ export interface McApi {
   on(channel: 'app:confirm-quit', cb: () => void): () => void;
   on(channel: 'update:state', cb: (s: UpdateState) => void): () => void;
   on(channel: 'usage:state', cb: (state: UsageState) => void): () => void;
-  /** A limit warning was clicked (1.1.1): open the AI account limits panel. */
-  on(channel: 'usage:open', cb: () => void): () => void;
+  /** A limit warning or a switch notice was clicked (1.1.1): show the AI account limits of the provider it is about. */
+  on(channel: 'usage:open', cb: (provider?: ProviderId) => void): () => void;
   on(channel: 'accounts:swapPending', cb: (pending: boolean) => void): () => void;
   on(channel: 'state:changed', cb: (change: StateChange) => void): () => void;
   on(channel: 'fs:progress', cb: (progress: FileOpProgress) => void): () => void;

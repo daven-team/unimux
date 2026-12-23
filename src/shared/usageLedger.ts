@@ -112,6 +112,8 @@ export interface UsageReport {
   byRole: BreakdownRow[];
   missingUsage: { provider: ProviderId; turns: number }[];
   unpriced: UnpricedRow[];
+  /** Providers with a paid plan of an unknown price; paid, saved and value per dollar leave them out. Absent when there are none. */
+  unknownPlans?: ProviderId[];
   costSource: 'reported' | 'estimate' | 'mixed' | 'none';
   pricesVerifiedAt: string;
 }
@@ -244,5 +246,6 @@ export function isUsageReport(v: unknown): v is UsageReport {
   }
   if (!Array.isArray(v.missingUsage) || !v.missingUsage.every((m) => isPlainObject(m) && typeof m.provider === 'string' && isNumber(m.turns))) return false;
   if (!Array.isArray(v.unpriced) || !v.unpriced.every((u) => isPlainObject(u) && typeof u.provider === 'string' && typeof u.model === 'string' && isNumber(u.tokens))) return false;
+  if (v.unknownPlans !== undefined && !(Array.isArray(v.unknownPlans) && v.unknownPlans.every((p) => typeof p === 'string'))) return false;
   return COST_SOURCES.includes(v.costSource) && typeof v.pricesVerifiedAt === 'string';
 }

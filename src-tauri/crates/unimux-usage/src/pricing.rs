@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use unimux_core::usage::UsageObservation;
+use unimux_core::usage::{TokenCounts, UsageObservation};
 
 use crate::days;
 
@@ -173,6 +173,8 @@ struct PriceFile {
 /// The parsed price table.
 #[derive(Debug, Clone)]
 pub struct PriceTable {
+    /// First 16 hex characters of the sha256 of the table's text: another table has another id.
+    id: String,
     version: u32,
     currency: String,
     unit: String,
@@ -229,6 +231,7 @@ impl PriceTable {
         static TABLE: OnceLock<PriceTable> = OnceLock::new();
         TABLE.get_or_init(|| {
             PriceTable::from_json(EMBEDDED).unwrap_or_else(|_| PriceTable {
+                id: String::new(),
                 version: 1,
                 currency: "USD".to_string(),
                 unit: "per 1M tokens".to_string(),
@@ -244,7 +247,12 @@ impl PriceTable {
         for e in &mut entries {
             e.changes.sort_by(|a, b| a.on.cmp(&b.on));
         }
-        Ok(PriceTable { version: file.version, currency: file.currency, unit: file.unit, entries })
+        let id = sha256_hex(text)[..16].to_string();
+        Ok(PriceTable { id, version: file.version, currency: file.currency, unit: file.unit, entries })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn entries(&self) -> &[PriceEntry] {
@@ -321,10 +329,21 @@ impl PriceTable {
     /// The estimated API-equivalent cost of `o` with the rates in effect on `day` (`YYYY-MM-DD`). `None` when the model
     /// is unknown or a rate needed for a non-zero count is missing.
     pub fn cost(&self, o: &UsageObservation, day: &str) -> Option<PricedCost> {
-        let entry = self.find(&o.provider, &o.model)?;
-        let long = entry.long_context.as_ref().is_some_and(|lc| o.request_input_tokens.is_some_and(|n| n > lc.from_input_tokens));
+        self.cost_of(&o.provider, &o.model, &o.tokens, o.request_input_tokens, day)
+    }
+
+    /// [`PriceTable::cost`] from the counts alone; `request_input` is the whole input of the request.
+    pub fn cost_of(
+        &self,
+        provider: &str,
+        model: &str,
+        t: &TokenCounts,
+        request_input: Option<u64>,
+        day: &str,
+    ) -> Option<PricedCost> {
+        let entry = self.find(provider, model)?;
+        let long = entry.long_context.as_ref().is_some_and(|lc| request_input.is_some_and(|n| n > lc.from_input_tokens));
         let rates = entry.rates_on(day, long);
-        let t = &o.tokens;
         let parts = [
             (t.input_uncached, rates.input),
             (t.input_cached, rates.cached_input),
@@ -493,6 +512,9 @@ mod tests {
     fn the_embedded_table_is_valid_and_covers_the_models_in_use() {
         // The model ids with more than a handful of hits in the dev box's transcripts on 2026-12-21.
         const MUST_PRICE: &[(&str, &str)] = &[
+            ("claude", "claude-fable-5-2"),
+            ("claude", "claude-opus-5-6"),
+            ("claude", "claude-sonnet-5-6"),
             ("claude", "claude-opus-5-5"),
             ("claude", "claude-sonnet-5-5"),
             ("claude", "claude-haiku-5-5"),
@@ -503,5 +525,19 @@ mod tests {
         for (p, m) in MUST_PRICE {
             assert!(t.cost(&obs(p, m, tk(M, 0, 0, 0, M, 0), None), "2026-12-21").is_some(), "{p} {m} has no price");
         }
+    }
+
+    #[test]
+    fn the_newest_claude_models_have_their_list_price_and_an_unknown_one_has_none() {
+        let t = PriceTable::embedded();
+        let usd = |model: &str, tokens| t.cost(&obs("claude", model, tokens, None), "2026-12-23").map(|c| c.usd);
+        let each = |model: &str| {
+            [tk(M, 0, 0, 0, 0, 0), tk(0, M, 0, 0, 0, 0), tk(0, 0, M, 0, 0, 0), tk(0, 0, 0, M, 0, 0), tk(0, 0, 0, 0, M, 0)]
+                .map(|tokens| usd(model, tokens).unwrap())
+        };
+        assert_eq!(each("claude-opus-5-6"), [4.0, 0.2, 5.0, 8.0, 20.0]);
+        assert_eq!(each("claude-sonnet-5-6[1m]"), [2.0, 0.1, 2.5, 4.0, 10.0]);
+        // No guess from an older model of the family: the Usage page names the model as one without a price.
+        assert_eq!(usd("claude-opus-9-1", tk(M, 0, 0, 0, 0, 0)), None);
     }
 }

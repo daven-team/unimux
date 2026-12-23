@@ -5,7 +5,7 @@
 //!
 //! Phases (1.1.4 order):
 //! 1. [`phase::STOP_SERVICES`] usage.stop, the activation retry, login and install dispose (A5, A2, A4, H6);
-//! 2. [`phase::BEFORE_QUIT`] `app:before-quit` to every window (the renderers push their last edits) (W6);
+//! 2. [`phase::BEFORE_QUIT`] `app:before-quit` to every window (the renderers push their last edits) (W6), the usage ledger;
 //! 3. [`phase::RENDERER_GRACE`] 150 ms for those edits (W6);
 //! 4. [`phase::CLOSE_DETACHED`] closeAllDetached, the registry stays for the next start (W5);
 //! 5. [`phase::SAVE`] saver.flush (W6);

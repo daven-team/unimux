@@ -48,6 +48,7 @@ export const PLAN_OPTIONS: readonly PlanOption[] = [
   { provider: 'claude', id: 'claude-pro', name: 'Pro', monthlyUsd: 20, hints: ['pro'] },
   { provider: 'claude', id: 'claude-max-5x', name: 'Max', monthlyUsd: 100, hints: ['max 5x'] },
   { provider: 'claude', id: 'claude-max-20x', name: 'Ultra', monthlyUsd: 200, hints: ['max 20x'] },
+  { provider: 'codex', id: 'chatgpt-free', name: 'ChatGPT Free', monthlyUsd: 0, hints: ['free'] },
   { provider: 'codex', id: 'chatgpt-plus', name: 'ChatGPT Plus', monthlyUsd: 20, hints: ['plus'] },
   { provider: 'codex', id: 'chatgpt-pro-100', name: 'ChatGPT Pro 100', monthlyUsd: 100, hints: [] },
   { provider: 'codex', id: 'chatgpt-pro-200', name: 'ChatGPT Pro 200', monthlyUsd: 200, hints: [] },
@@ -165,7 +166,7 @@ const unique = (values: string[]): string => [...new Set(values)].join(', ');
 
 /**
  * What the reader has to know about the numbers: a log of a newer version, the history still being read, turns without token
- * data, models without a price, and the first day of the history (its `date` is the ledger day, see `formatDay`).
+ * data, models without a price, plans without a price, and the first day of the history (its `date` is the ledger day, see `formatDay`).
  */
 export function usageBanners(report: UsageReport, status: LedgerStatus, providerName: (id: string) => string): UsageBanner[] {
   const out: UsageBanner[] = [];
@@ -187,6 +188,13 @@ export function usageBanners(report: UsageReport, status: LedgerStatus, provider
       tone: 'warning',
       key: 'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.',
       params: { models: unique(report.unpriced.map((u) => u.model)) },
+    });
+  }
+  if (report.unknownPlans?.length) {
+    out.push({
+      tone: 'warning',
+      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawieniach, w sekcji Użycie.',
+      params: { providers: unique(report.unknownPlans.map(providerName)) },
     });
   }
   const historyFrom = status.historyFrom ?? report.historyFrom;
