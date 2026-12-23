@@ -648,7 +648,7 @@ impl Conductor {
             let member = member_of(channel, &threads, task);
             match &member {
                 Some(member) => members.push(member.clone()),
-                None => cells.push(task.cell_name.clone().unwrap_or_else(|| task.cell.clone())),
+                None => cells.push(self.name_of(&task.cell, task)),
             }
             let member = member.unwrap_or_else(|| task.cell.clone());
             let at = requests.iter().position(|r| !r.tasks.contains_key(&member)).unwrap_or_else(|| {
@@ -726,14 +726,21 @@ impl Conductor {
                     continue;
                 }
                 if begun {
-                    let params = BTreeMap::from([("name".to_string(), agent_name(member).to_string())]);
+                    let params = BTreeMap::from([("name".to_string(), self.name_of(member, task))]);
                     self.ports.notice(&ThreadId(request.lead_thread_id.clone()), INTERRUPTED, params);
                 } else {
                     let reason = reason.unwrap_or_else(|| self.ports.tr(NO_SESSION));
-                    self.not_started(&request.lead_thread_id, member, reason);
+                    self.not_started(&request.lead_thread_id, &self.name_of(member, task), reason);
                 }
             }
         }
+    }
+
+    /// What to call whoever has `task`: its terminal cell, else the agent of its thread. A request knows a member of another
+    /// channel, which the lead may choose too, only by that thread.
+    fn name_of(&self, member: &str, task: &TeamTask) -> String {
+        let agent = || Some(self.ports.thread(&ThreadId(as_thread(&task.cell)?.to_string()))?.agent_ref);
+        task.cell_name.clone().unwrap_or_else(|| agent_name(agent().as_deref().unwrap_or(member)).to_string())
     }
 
     /// Goes through the open requests: lost tasks are closed, members that wait start when there is a place, and a request whose tasks are all
@@ -839,7 +846,7 @@ impl Conductor {
         request.prompt.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
             let task = team.task(id)?;
-            let name = task.cell_name.clone().unwrap_or_else(|| agent_name(member).to_string());
+            let name = self.name_of(member, task);
             let outcome = task.outcome.clone().unwrap_or_default();
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });

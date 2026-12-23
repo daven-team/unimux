@@ -477,6 +477,27 @@ async fn the_agents_of_another_channel_keep_what_the_lead_gave_them() {
 }
 
 #[tokio::test]
+async fn an_agent_of_another_channel_goes_by_its_name() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    for other in ["project:p:ala", "unimux:ola", "unimux:ula"] {
+        t.ports.threads.start(other);
+        t.ports.threads.change(other, |thread| thread.channel_id = Some("d".into()));
+    }
+    t.user_sends("split it").await;
+    t.lead_turn_creates_tasks(&["project:p:ala", "unimux:ola", "unimux:ula"]).await;
+    assert_eq!(t.ports.notices_on_lead(), [(ROUTED.to_string(), "ala, ola, ula".to_string())]);
+    assert_eq!(t.conductor.requests("c")[0].routed_to[0], t.actor("project:p:ala"), "the request keeps the thread");
+    t.member_is_lost("unimux:ola", None).await;
+    t.update(&t.actor("unimux:ula"), json!({ "taskId": t.task_of("unimux:ula")["id"], "status": "in_progress" })).await.unwrap();
+    t.member_is_lost("unimux:ula", None).await;
+    let lost = [(NOT_STARTED.to_string(), "ola".to_string()), (INTERRUPTED.to_string(), "ula".to_string())];
+    assert_eq!(t.ports.notices_on_lead()[1..], lost);
+    t.member_completes("project:p:ala", "A is done").await;
+    let digest = t.ports.lead_turns().pop().unwrap();
+    assert!(digest.contains("### ala\n") && !digest.contains("t-ala"), "{digest}");
+}
+
+#[tokio::test]
 async fn a_member_made_the_lead_keeps_the_task_that_waits_for_its_turn() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
     t.hand_out("@a @b go").await;

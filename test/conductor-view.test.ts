@@ -184,6 +184,17 @@ describe('the header of a channel', () => {
     expect(q('conductor-correct')).toBeNull();
   });
 
+  it('calls a member of another channel by the name of its agent, not by its thread', async () => {
+    chat.channels.requests.mockResolvedValue([request({ routedTo: ['thread:rev', 'thread:kept'], queued: [], tasks: { 'thread:rev': 't1', 'thread:kept': 't2' } })]);
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { channelId: 'd' }), thread('kept', 'user:ala', { channelId: 'd', archived: true }));
+    await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'in_progress' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, ala');
+    expect([...q('conductor-request-r').querySelectorAll('.conductor-work__name')].map((el) => el.textContent)).toEqual(['Reviewer', 'ala']);
+    await emit('chat:threads', { upserts: [], removed: ['kept'] });
+    expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Agent niedostępny');
+  });
+
   it('shows a task as begun once its member works, in the colours of the list of agents', async () => {
     chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
     await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'needsYou' }), thread('test', 'unimux:tester', { status: 'idle' }));

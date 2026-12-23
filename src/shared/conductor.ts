@@ -63,3 +63,6 @@ export const memberWorktreesOn = (settings: { memberWorktrees?: boolean }): bool
 export function agentName(agentRef: string): string {
   return agentRef.slice(agentRef.lastIndexOf(':') + 1);
 }
+
+/** The Agent mode thread behind an agent of the AI team (`thread:<id>`); null for a terminal cell and for the user. */
+export const threadIdOf = (actor?: string): string | null => (actor?.startsWith('thread:') ? actor.slice('thread:'.length) : null);
