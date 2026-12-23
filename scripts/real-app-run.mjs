@@ -58,6 +58,7 @@ export const SCRIPTS = [
   // The same fakes started by a routine, a workflow and an outside command.
   { file: 'verify-schedule.mjs', timeout: 15 },
   { file: 'verify-workflows.mjs' },
+  { file: 'verify-restart-work.mjs' },
   { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
