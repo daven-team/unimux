@@ -234,7 +234,7 @@ struct ModelLists {
     account: u64,
 }
 
-/// A thread that `start` is making and the index does not hold yet.
+/// A thread that `start` is making and the index does not hold yet, or an archived one that gets a new worktree.
 struct Starting {
     id: ThreadId,
     agent_ref: String,
@@ -278,10 +278,8 @@ struct StartPlace<'a> {
 
 impl StartPlace<'_> {
     /// [`ChatService::starting`] tells about the thread from now on.
-    fn show(&self, req: &StartThreadRequest) {
-        let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
-        let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
-        let shown = (title.unwrap_or_default(), req.automation.clone());
+    fn show(&self, title: String, automation: Option<AutomationOrigin>) {
+        let shown = (title, automation);
         self.shared.starting.lock().iter_mut().filter(|s| s.id == self.id).for_each(|s| s.shown = Some(shown.clone()));
     }
 
@@ -347,7 +345,7 @@ impl Shared {
         Ok(())
     }
 
-    /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held at least until the index has the
+    /// Takes the place of the thread `id` under the open limits of `agent_ref`. Held at least until the index has the
     /// thread.
     fn take_place(
         &self,
@@ -868,7 +866,9 @@ impl ChatService {
         let id = ThreadId::new();
         let scheduled = is_scheduled(req.automation.as_ref());
         let place = self.shared.take_place(&id, &agent_ref, by_agent, scheduled, &req.project_id)?;
-        place.show(&req);
+        let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
+        let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
+        place.show(title.unwrap_or_default(), req.automation.clone());
         let made_in = req.worktree.then(|| root.clone());
         let (cwd, worktree) = if req.worktree {
             let worktree =
@@ -1382,13 +1382,13 @@ impl ChatService {
         }
         let root = shared.deps.project_root(&known.project_id);
         let root = root.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "unknown project"))?;
-        // Before git works for nothing; `reopen` asks again.
-        if !is_scheduled(known.automation.as_ref()) {
-            shared.check_open(&shared.starting.lock(), &known.agent_ref, false)?;
-        }
+        // Before git works for nothing; `reopen` asks again. The quit, an update and the removal of the project know of it.
+        let scheduled = is_scheduled(known.automation.as_ref());
+        let place = shared.take_place(thread, &known.agent_ref, false, scheduled, &known.project_id)?;
+        place.show(known.title, known.automation);
         let made = shared.deps.create_worktree(&root, &worktree_name(thread)).await;
         let made = made.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
-        let result = shared.reopen(thread, Some(&made));
+        let result = place.check().and_then(|()| shared.reopen(thread, Some(&made)));
         if shared.index.get(thread).is_none_or(|t| t.worktree.as_ref() != Some(&made)) {
             // Refused, or somebody else brought it back meanwhile.
             let _ = shared.deps.remove_worktree(&root, &made).await;

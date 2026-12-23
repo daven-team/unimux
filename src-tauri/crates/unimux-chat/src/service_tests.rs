@@ -679,6 +679,35 @@ async fn a_thread_brought_back_into_a_worktree_gets_a_new_one_only_when_it_has_n
     assert_eq!((h.thread(&t.id).worktree, h.deps.removals.lock().len()), (t.worktree, removals));
 }
 
+/// Git may take long: quitting, an update and the removal of the project ask what works.
+#[tokio::test(start_paused = true)]
+async fn a_thread_that_waits_for_its_new_worktree_counts_as_starting() {
+    for removed in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid("claude")),
+            title: Some("Back".into()),
+            worktree: true,
+            ..Default::default()
+        };
+        let t = h.svc.start(request).await.unwrap();
+        h.svc.archive(&t.id, true).await.unwrap();
+        let before = h.deps.removals.lock().len();
+        let (back, ()) = tokio::join!(h.svc.bring_back_in_worktree(&t.id), async {
+            let known: Vec<_> = h.svc.starting().into_iter().map(|t| (t.id, t.project_id, t.title)).collect();
+            assert_eq!(known, [(t.id.clone(), "p1".to_string(), "Back".to_string())]);
+            if removed {
+                h.deps.remove_project("p1");
+            }
+        });
+        assert!(h.svc.starting().is_empty());
+        assert_eq!(back.is_err(), removed);
+        assert_eq!((h.thread(&t.id).archived, h.thread(&t.id).worktree.is_none()), (removed, removed));
+        assert_eq!(h.deps.removals.lock().len() - before, usize::from(removed), "the one made for nothing is gone");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_worktree_with_work_stays_with_its_thread_and_a_notice_says_so() {
     use crate::notices::{WORKTREE_CONTENTS, WORKTREE_FAILED, WORKTREE_FOLDER, WORKTREE_IN_USE, WORKTREE_KEPT};
