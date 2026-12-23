@@ -105,6 +105,22 @@ describe('a form of a rail view that leaves the front', () => {
     expect($(`rail-view-${view}`)).toBeNull();
   });
 
+  it.each(FORMS)('stays open also when its edits are taken back, until it closes (%s)', async (view, add, name, cancel) => {
+    mounted = await mount(shown(view));
+    await click(add);
+    const before = field(name).value;
+    await typeInto(field(name), 'typed');
+    await mounted.rerender(shown(null));
+    await typeInto(field(name), before);
+    expect(field(name).value).toBe(before);
+    await typeInto(field(name), 'other');
+    expect(field(name).value).toBe('other');
+    await typeInto(field(name), before);
+    await click(cancel);
+    expect($(name)).toBeNull();
+    expect($(`rail-view-${view}`)).toBeNull();
+  });
+
   it('goes with its view while nothing was typed', async () => {
     mounted = await mount(shown('workflows'));
     await click('workflow-new');
@@ -149,11 +165,13 @@ describe('an open dialog of a page', () => {
     const show = () => act(async () => {
       actions.focusCell('a');
       actions.selectTab('p', store.getS().projects[0].tabs[0]);
+      actions.switchProject('p');
+      actions.toggleMaximize('a');
     });
     await show();
     expect(focused).toEqual([]);
     await mounted.rerender(withDialog(false));
     await show();
-    expect(focused).toEqual(['a', 'a']);
+    expect(focused).toEqual(['a', 'a', 'a', 'a']);
   });
 });

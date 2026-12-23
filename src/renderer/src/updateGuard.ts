@@ -39,7 +39,7 @@ export async function currentUpdateWork(): Promise<UpdateWork> {
   const away = detachedWork();
   const busy = await window.mc.updateBusy().catch(() => ({ swap: false, login: false }));
   // A form with unsaved edits holds a waiting update like a file being written: nothing keeps them over the restart.
-  const forms = useUnsavedForms.getState().forms.length;
+  const forms = useUnsavedForms.getState().forms.filter((form) => form.isDirty).length;
   return collectUpdateWork({
     state: s, statuses: ui.statuses, sessionTitles: ui.sessionTitles, waits: ui.waits,
     unsaved: docs.filter(isFileDirty).map((d) => d.name), saving: docs.filter((d) => d.saving).length + forms,

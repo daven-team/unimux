@@ -284,7 +284,7 @@ describe('quit question with a form that has unsaved edits', () => {
     store.setUi({ statuses: {} });
     sftpStore.useSftpStore.setState({ transfers: [], preparing: [] });
     guards.length = 0;
-    useUnsavedForms.setState({ forms: [{ view: 'workflows' }] });
+    useUnsavedForms.setState({ forms: [{ view: 'workflows', isDirty: true }] });
     expect(guards).toEqual([true]);
     answers.length = 0;
     ask();

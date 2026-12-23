@@ -127,6 +127,21 @@ describe('the skills page', () => {
     expect(q('skill-editor')).toBeNull();
   });
 
+  it('keeps the editor open while it loads the file again behind another page', async () => {
+    const { RailViewHost } = await load('shell/RailViewHost');
+    const shown = (active: string | null) => React.createElement(RailViewHost, { active, pages: [{ id: 'skills', view: parts[0] }] });
+    await mounted.rerender(shown('skills'));
+    await click('skill-edit-user-lint');
+    await typeInto(field('text'), 'mine');
+    api.save.mockResolvedValue({ ok: false, code: 'conflict' });
+    await click('skill-editor-save');
+    await mounted.rerender(shown(null));
+    await click('skill-editor-reload');
+    expect(field('text').value).toBe('---\nname: lint\ndescription: d\n---\nBody\n');
+    await click('skill-editor-cancel');
+    expect([q('skill-editor'), q('rail-view-skills')]).toEqual([null, null]);
+  });
+
   it('keeps the typed text on a conflict until the user loads the file', async () => {
     await click('skill-edit-user-lint');
     await typeInto(field('text'), 'mine');

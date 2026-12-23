@@ -193,6 +193,8 @@ export function SkillEditor({ target, ...props }: SkillEditorProps) {
   const [source, setSource] = useState<Source | null>(skillRef === null ? { entry: null, text: '' } : null);
   const [reads, setReads] = useState(0);
   const hold = useRef(false);
+  // Open also while the form is away for a new read of the file.
+  useUnsavedEdits(false);
 
   useEffect(() => {
     if (skillRef === null) return;
