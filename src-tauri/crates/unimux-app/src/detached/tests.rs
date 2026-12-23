@@ -424,6 +424,7 @@ fn reveal_status_relay_and_open_in_main() {
     r.svc.cmd_reveal_cell("main", &json!("nope"));
     r.svc.relay_cell_status(&label, &json!("c3"), &json!("waiting"));
     r.svc.relay_cell_status("main", &json!("c1"), &json!("waiting"));
+    r.svc.relay_cell_status(&label, &json!("c3"), &json!(crate::cells::PROMPT_SENT));
     assert_eq!(events_of(&r).iter().filter(|e| e.contains("detach:status")).count(), 1);
     let conn = "00000000-0000-4000-8000-0000000000c1";
     r.svc.cmd_open_in_main(&label, &json!({ "kind": "redis", "connectionId": conn, "view": "keys", "db": 0 }));
