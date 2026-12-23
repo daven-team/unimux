@@ -126,7 +126,8 @@ fn separates(c: char) -> bool {
 }
 
 /// The mention `text` starts with and what follows it. A shown name of more words wins ("@Claude Code look"), then the name
-/// in a ref, then a shown name of one word.
+/// in a ref, then a shown name of one word. Where the first word is a name of its own, the others count only as they are
+/// shown: "@claude code the page" tells claude to code.
 fn next_mention<'a>(text: &'a str, members: &[String], names: &BTreeMap<String, String>) -> Option<(Mention, &'a str)> {
     let text = text.trim_start_matches(separates);
     let (word, after) = text.split_at(text.find(separates).unwrap_or(text.len()));
@@ -135,7 +136,8 @@ fn next_mention<'a>(text: &'a str, members: &[String], names: &BTreeMap<String, 
         Some(member) if found.is_empty() => Mention::Member(member.clone()),
         _ => Mention::Unclear,
     };
-    let shown = members.iter().filter_map(|m| Some((m, after_name(&text[1..], names.get(m)?)?)));
+    let named: Vec<&String> = members.iter().filter(|m| mention_key(agent_name(m)) == name).collect();
+    let shown = members.iter().filter_map(|m| Some((m, after_name(&text[1..], names.get(m)?, !named.is_empty())?)));
     let shown: Vec<(&String, &str)> = shown.collect();
     let after_shown = shown.iter().map(|(_, rest)| *rest).min_by_key(|rest| rest.len());
     let longest = || shown.iter().filter(|(_, rest)| Some(*rest) == after_shown).map(|(member, _)| *member).collect();
@@ -145,7 +147,6 @@ fn next_mention<'a>(text: &'a str, members: &[String], names: &BTreeMap<String, 
     if name == "wszyscy" || name == "all" {
         return Some((Mention::All, after));
     }
-    let named: Vec<&String> = members.iter().filter(|m| mention_key(agent_name(m)) == name).collect();
     Some((one(if named.is_empty() { longest() } else { named }), after))
 }
 
@@ -160,13 +161,18 @@ fn mentioned(word: &str) -> Option<&str> {
 const ENDS_MENTION: [char; 5] = [':', ';', '.', '!', '?'];
 
 /// What follows `name` at the start of `text`, whatever the case; between the words of the name there may be a space, a dash
-/// or nothing.
-fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+/// or nothing. With `as_shown` a word after a space needs the case it has in `name`.
+fn after_name<'a>(text: &'a str, name: &str, as_shown: bool) -> Option<&'a str> {
     let between = [' ', '-', '_'];
     let mut rest = text;
     for (n, word) in name.split(between).filter(|word| !word.is_empty()).enumerate() {
         if n > 0 {
+            let joined = rest;
             rest = rest.trim_start_matches(between);
+            let spaced = joined[..joined.len() - rest.len()].contains(' ');
+            if as_shown && spaced && !rest.starts_with(word) {
+                return None;
+            }
         }
         for wanted in word.chars() {
             let c = rest.chars().next().filter(|c| c.to_lowercase().eq(wanted.to_lowercase()))?;
@@ -474,6 +480,14 @@ mod tests {
             ("@Gemini (Antigravity) check", &["builtin:antigravity"], "check"),
             ("@Claude Code, @Codex, @src/main.rs check", &["builtin:claude", "builtin:codex"], "@src/main.rs check"),
             ("@Claude Code", &["builtin:claude"], ""),
+            // The verb of the user, not the name.
+            ("@claude code the login page", &["builtin:claude"], "code the login page"),
+            ("@Claude code review of src/a.rs", &["builtin:claude"], "code review of src/a.rs"),
+            ("@claude Code check", &["builtin:claude"], "check"),
+            ("@claude-code check", &["builtin:claude"], "check"),
+            ("@CLAUDECODE check", &["builtin:claude"], "check"),
+            // Without the second word nobody has this name.
+            ("@github copilot check", &["builtin:copilot"], "check"),
         ] {
             assert_eq!(route_message(text, &all, &names), members(to), "{text}");
             assert_eq!(strip_mentions(text, &all, &names), rest, "{text}");
