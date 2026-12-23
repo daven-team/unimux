@@ -291,7 +291,8 @@ async fn exec_text(detector: Arc<CliDetector>, command: String, args: Vec<String
     };
     let os = Os::current();
     let file = unimux_agents::cli::status::resolve_exec_file(&command, status.as_ref(), os);
-    let run_env = detector.apply_env(unimux_agents::cli::status::clean_env(&env), cli).await;
+    let provider = cli.map(unimux_providers::ProviderId::from);
+    let run_env = detector.program_env(unimux_agents::cli::status::clean_env(&env), provider.as_ref()).await;
     let request = if os.is_windows() {
         let comspec = std::env::var("ComSpec").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "cmd.exe".into());
         let line = std::iter::once(file).chain(args).collect::<Vec<_>>().join(" ");

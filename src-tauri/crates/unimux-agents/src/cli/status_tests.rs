@@ -252,6 +252,19 @@ fn keeps_only_the_marker_lines_and_absolute_paths_and_reports_aliases_separately
 }
 
 #[test]
+fn the_login_shell_gives_places_and_proxies_but_no_keys() {
+    let env = "PATH=/x\nGEMINI_API_KEY=k\nLANG=pl_PL.UTF-8\nXDG_CONFIG_HOME=/Users/a/cfg\nGH_TOKEN=t\nHTTPS_PROXY=http://p:8080\nLC_ALL=";
+    let out = format!("LANG=rc noise\n__AJZ_PATH__=/usr/bin\n__AJZ_CODEX__=\n__AJZ_ENV__=\n{env}\n__AJZ_PATH__=/a/variable\n");
+    let p = parse_shell_probe(&out);
+    let var = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(p.vars, [var("LANG", "pl_PL.UTF-8"), var("XDG_CONFIG_HOME", "/Users/a/cfg"), var("HTTPS_PROXY", "http://p:8080")]);
+    assert_eq!(p.path, strings(&["/usr/bin"]));
+    for shell in ["/bin/zsh", "/opt/homebrew/bin/fish"] {
+        assert!(shell_probe_script(shell).unwrap().ends_with("; printf '__AJZ_ENV__=\\n'; command env"));
+    }
+}
+
+#[test]
 fn builds_a_script_that_asks_for_both_clis() {
     let script = windows_command_probe_script();
     assert!(script.contains("Get-Command claude"));
