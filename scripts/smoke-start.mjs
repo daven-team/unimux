@@ -49,7 +49,7 @@ function installRelease() {
   return join(dir, 'unimux.exe');
 }
 
-const executable = install ? installRelease() : resolve(args.find((a, i) => !a.startsWith('--') && i !== installAt + 1) ?? appBinary());
+const executable = install ? installRelease() : resolve(args.find((a) => !a.startsWith('--')) ?? appBinary());
 if (!existsSync(executable)) throw new Error(`Packaged app not found: ${executable}`);
 const checkBuild = /[\\/]target[\\/]check[\\/]/i.test(executable);
 if (!checkBuild && !(ci && onCiMachine)) throw new Error(`${executable} is not the check build: a release build ignores MC_DATA_DIR and would start on the real profile (use --ci on a CI machine)`);
