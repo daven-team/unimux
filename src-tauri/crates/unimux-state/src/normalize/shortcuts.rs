@@ -519,6 +519,11 @@ mod tests {
                 saved(json!({ "snippets.toggle": key })),
                 json!({ "library.toggle": key, "snippets.toggle": key, "mode.toggle": null })
             );
+            // Two actions that may share a key.
+            assert_eq!(
+                saved(json!({ "modal.save": key, "git.commit": key })),
+                json!({ "modal.save": key, "git.commit": key, "mode.toggle": null })
+            );
         }
     }
 

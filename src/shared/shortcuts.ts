@@ -412,16 +412,18 @@ export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: read
     const list = current();
     let victim: ShortcutDef | null = null;
     let other = '';
+    let isModeKeyDropped = false;
     search: for (let j = 1; j < list.length; j++) {
       for (let i = 0; i < j; i++) {
         const [a, ca] = list[i], [b, cb] = list[j];
         if (!ca || !cb || !sameCombo(ca, cb) || !scopesOverlap(a.scope, b.scope)) continue;
-        if (b.id === MODE_SHORTCUT && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); continue; }
+        if (b.id === MODE_SHORTCUT && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); isModeKeyDropped = true; break search; }
         victim = candidates.has(b.id) ? b : candidates.has(a.id) ? a : null;
         other = victim === b ? a.id : b.id;
         if (victim) break search;
       }
     }
+    if (isModeKeyDropped) continue; // `list` still has its key
     if (!victim) break;
     problems[victim.id] = { kind: 'conflict', stored: formatCombo(candidates.get(victim.id)!), with: other };
     candidates.delete(victim.id);

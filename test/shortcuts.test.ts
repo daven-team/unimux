@@ -281,6 +281,11 @@ describe('a key of 1.2.8 that is the default of the mode key', () => {
     expect(normalizeShortcutSettings({ shortcuts: { 'snippets.toggle': key } }, platform).shortcuts).toEqual({ 'library.toggle': key, 'snippets.toggle': key, 'mode.toggle': null });
     expect(resolveShortcuts({ 'terminal.new': key }, platform)).toMatchObject({ problems: {}, source: { 'terminal.new': 'custom', 'mode.toggle': 'disabled' } });
   });
+
+  it.each([['win32', 'Ctrl+Shift+A'], ['darwin', 'Shift+Meta+A']] as const)('stays with two actions that may share a key (%s)', (platform, key) => {
+    const shared = { 'modal.save': key, 'git.commit': key };
+    expect(resolveShortcuts(shared, platform)).toMatchObject({ problems: {}, overrides: { ...shared, 'mode.toggle': null } });
+  });
 });
 
 describe('persisted overrides', () => {
