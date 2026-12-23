@@ -348,7 +348,7 @@ export const messages = {
   'Szukaj wszędzie': ['Search everywhere', 'Überall suchen', 'Buscar en todo', 'Rechercher partout', 'Pesquisar em todo o lado'],
   'Przywróć szerokość panelu': ['Reset panel width', 'Bereichsbreite zurücksetzen', 'Restablecer ancho del panel', 'Rétablir la largeur du panneau', 'Restaurar largura do painel'],
   'Szerokość panelu projektów': ['Projects panel width', 'Breite des Projektbereichs', 'Ancho del panel de proyectos', 'Largeur du panneau des projets', 'Largura do painel de projetos'],
-  'Szerokość panelu snippetów': ['Snippets panel width', 'Breite des Snippet-Bereichs', 'Ancho del panel de fragmentos', 'Largeur du panneau des extraits', 'Largura do painel de excertos'],
+  'Szerokość panelu Biblioteki': ['Library panel width', 'Breite des Bibliotheksbereichs', 'Ancho del panel de la Biblioteca', 'Largeur du panneau de la Bibliothèque', 'Largura do painel da Biblioteca'],
   '{width} pikseli': ['{width} pixels', '{width} Pixel', '{width} píxeles', '{width} pixels', '{width} píxeis'],
   '{label} · przeciągnij lub użyj strzałek · podwójny klik: domyślna szerokość': ['{label} · drag or use arrow keys · double click: default width', '{label} · ziehen oder Pfeiltasten verwenden · Doppelklick: Standardbreite', '{label} · arrastra o usa las flechas · doble clic: ancho predeterminado', '{label} · glisser ou utiliser les flèches · double clic : largeur par défaut', '{label} · arraste ou use as setas · duplo clique: largura predefinida'],
   'Wgraj własną ikonę': ['Upload custom icon', 'Eigenes Symbol hochladen', 'Subir icono personalizado', 'Importer une icône personnalisée', 'Carregar ícone personalizado'],
