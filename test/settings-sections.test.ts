@@ -175,6 +175,14 @@ describe('Settings sections on the primitives', () => {
     await set({ shortcuts: { 'modal.save': key, 'git.commit': key } });
     expect(mode().textContent).toMatch(/używany przez: [^,]+, [^,]+/);
     expect(restore().disabled).toBe(true);
+    // A key of its own does not help: the restore would drop F7 and give nothing back.
+    await set({ shortcuts: { 'grid.new': key, 'mode.toggle': 'F7' } });
+    expect([...mode().querySelectorAll('.shortcut-keys kbd')].map((k) => k.textContent)).toEqual(['F7']);
+    expect(mode().textContent).toContain(`${taken} Nowy grid lub szablon`);
+    expect(restore().disabled).toBe(true);
+    await set({ shortcuts: { 'mode.toggle': 'F7' } });
+    expect(mode().textContent).not.toContain(taken);
+    expect(restore().disabled).toBe(false);
     await set({ shortcuts: { 'mode.toggle': null } });
     expect(mode().textContent).not.toContain(taken);
     await click(restore());

@@ -124,11 +124,12 @@ const problemText = (problem: NonNullable<ShortcutResolution['problems'][string]
 
 /**
  * The default key of the mode switch and the actions that hold it, while it cannot get it back: a key the user gave to another
- * action wins over it (resolveShortcuts), so "Domyślny" would change nothing. Every other action takes its default back.
+ * action wins over it (resolveShortcuts), so "Domyślny" would leave the mode switch without a key, also when it has one of its
+ * own now. Every other action takes its default back.
  */
 function takenModeKey(def: ShortcutDef, resolution: ShortcutResolution): { combo: Combo; by: readonly ShortcutDef[] } | null {
   const combo = defaultCombo(def, platform());
-  if (def.id !== MODE_SHORTCUT || !combo || resolution.source[def.id] !== 'disabled') return null;
+  if (def.id !== MODE_SHORTCUT || !combo || resolution.source[def.id] === 'default') return null;
   const check = checkAssignment(def.id, combo, resolution, platform());
   return !check.ok && check.kind === 'conflict' ? { combo, by: check.with } : null;
 }
