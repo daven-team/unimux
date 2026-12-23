@@ -60,6 +60,34 @@ it('the section list above a narrow page leaves room for the open section', () =
   expect(nav).not.toContain('visible');
 });
 
+/** The rules of the first `@container (max-width: <width>)` block of a stylesheet. */
+const narrowRules = (css: string, width: number) => css.slice(css.indexOf(`@container (max-width: ${width}px)`)).split('\n}')[0];
+const sheet = (path: string) => readFileSync(`src/renderer/src/${path}`, 'utf8');
+const rule = (css: string, selector: string) => css.split('\n').find((line) => line.trim().startsWith(`${selector} {`)) ?? '';
+
+it('a long section name takes a second line and the hint of the search fits the list in every language', async () => {
+  const label = rule(sheet('settings/settings.css'), '.settings-nav-label');
+  expect(label).toContain('overflow-wrap: anywhere');
+  expect(label).not.toMatch(/nowrap|ellipsis/);
+  const { LANGUAGES } = await import('../src/shared/languages');
+  const { translate } = await import('../src/shared/i18n');
+  const hints = LANGUAGES.map(({ code }) => translate(code, 'Szukaj…'));
+  expect(hints.filter((hint) => hint.length > 12)).toEqual([]);
+  const input = view.container.querySelector<HTMLInputElement>('[data-testid="settings-search"] input')!;
+  expect(hints).toContain(input.placeholder);
+  expect(input.getAttribute('aria-label')).toBe('Szukaj w ustawieniach');
+});
+
+it('the quiet hours, the sliders and the shortcut buttons fit a narrow row', () => {
+  const alerts = sheet('components/alertsSettings.css');
+  expect(rule(narrowRules(alerts, 600), '.alert-quiet')).toMatch(/display: grid; grid-template-columns: auto auto/);
+  expect(alerts.indexOf('.alert-quiet { display: flex')).toBeLessThan(alerts.indexOf('.alert-quiet { display: grid'));
+  expect(rule(sheet('components/percentSlider.css'), '.threshold-slider')).toContain('min-width: 0');
+  const shortcuts = sheet('components/shortcuts.css');
+  expect(rule(narrowRules(shortcuts, 620), '.shortcut-name')).toContain('grid-column: 1 / -1');
+  expect(rule(narrowRules(shortcuts, 430), '.shortcut-actions')).toContain('grid-column: 1 / -1');
+});
+
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));

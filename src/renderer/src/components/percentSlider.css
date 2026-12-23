@@ -1,7 +1,7 @@
 /* The percent slider of the settings (limit thresholds, alert volume): a thin track filled with the accent up to the value, a
    round thumb, the value as a tabular number. --fill is the value's share of the range (0..1); the fill ends under the thumb's
    centre. */
-.threshold-slider { display: inline-flex; align-items: center; gap: var(--space-4); }
+.threshold-slider { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .threshold-slider input[type=range] { -webkit-appearance: none; appearance: none; width: 160px; min-width: 80px; height: 18px; margin: 0; padding: 0; background: transparent; outline: none; cursor: pointer; }
 .threshold-slider input[type=range]::-webkit-slider-runnable-track {
   height: var(--meter-h-sm); border-radius: var(--radius-pill);
