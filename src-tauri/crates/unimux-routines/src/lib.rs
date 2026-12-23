@@ -24,7 +24,7 @@ pub use runner::{
 };
 pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;
-pub use timer::{RoutineDeps, RoutineEngine, SAME_RESET_MS, run_timer, sleep_for, sleep_until};
+pub use timer::{RoutineDeps, RoutineEngine, SAME_RESET_MS, WAITS_THERE, run_timer, sleep_for, sleep_until};
 pub use waits::{
     PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, notify_powershell_line,
     wrap_payload,

@@ -709,3 +709,63 @@ describe('failure line: revertible, anchored, per spawn', () => {
     expect(claude.turnKey).toBeUndefined();
   });
 });
+
+describe('a Codex that was started with its prompt', () => {
+  const started = () => {
+    const c = cell();
+    c.t.promptGiven();
+    return c;
+  };
+
+  it('works and ends its first turn with one alert, although nobody pressed Enter', () => {
+    const c = started();
+    c.stream(300, 6300);
+    expect(c.t.status).toBe('working');
+    c.end(6400, 'turn-1');
+    expect(c.flips.map((f) => f.to)).toEqual(['working', 'waiting']);
+    expect([c.t.lastReason, c.alerts]).toEqual(['done', ['done']]);
+  });
+
+  it('is ready after a turn that was too short to show as work', () => {
+    const c = started();
+    c.stream(300, 1300);
+    c.end(1400, 'turn-1');
+    expect([c.t.status, c.t.isHooked, c.alerts]).toEqual(['waiting', true, ['done']]);
+  });
+
+  it('is not done because its start is followed by silence, as at the question about the folder', () => {
+    const c = started();
+    c.stream(300, 1800);
+    c.run(2000, 60_000);
+    expect([c.t.status, c.flips]).toEqual(['idle', []]);
+  });
+
+  it('stops at the usage limit, also at once', () => {
+    for (const until of [900, 6300]) {
+      const c = started();
+      c.stream(300, until);
+      c.out(until + 100, LIMIT_LINE);
+      c.run(until + 200, until + 3000);
+      expect([c.t.status, c.t.lastReason, c.t.lastError, c.alerts]).toEqual(['waiting', 'error', 'usage-limit', ['error']]);
+    }
+  });
+
+  it('needs the user when it asks for an approval before it showed any work', () => {
+    const c = started();
+    c.stream(300, 900);
+    c.osc9(1000);
+    expect([c.t.status, c.t.lastReason]).toEqual(['waiting', 'attention']);
+  });
+
+  it('is told apart from a resumed one without a prompt, and a restart forgets it', () => {
+    const c = cell();
+    const restarted = started();
+    restarted.t.reset();
+    for (const { t, stream, out, run } of [c, restarted]) {
+      stream(300, 6300);
+      out(6400, LIMIT_LINE);
+      run(6500, 9000);
+      expect(t.status).toBe('idle');
+    }
+  });
+});

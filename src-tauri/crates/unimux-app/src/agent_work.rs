@@ -123,8 +123,8 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
         }
     }
     for routine in service.engine.list() {
-        // From its start on the thread or the cell tells about it.
-        let starting = |run: &unimux_routines::RoutineRun| run.status == RunStatus::Queued;
+        // From its start on the thread or the cell tells about it. A prompt that waits in a cell is still there after a quit.
+        let starting = |run: &unimux_routines::RoutineRun| run.status == RunStatus::Queued && !run.waits_in_cell();
         if let Some(run) = service.engine.history(&routine.id).into_iter().find(starting) {
             let (RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. }) = routine.target;
             let worker = made_by.get(&run.id).cloned();

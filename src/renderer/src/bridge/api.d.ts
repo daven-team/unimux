@@ -122,6 +122,8 @@ export interface McApi {
   takeOpenFiles(): Promise<string[]>;
   /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
   reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
+  /** 1.3.0: the queue typed this prompt into the cell; that it left the queue alone may also mean that the user removed it. */
+  reportPromptSent(cellId: string, itemId: string): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
   /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit' or 'cancel'. */
@@ -333,7 +335,8 @@ export interface McApi {
   on(channel: 'window:maximized', cb: (maximized: boolean) => void): () => void;
   /** 1.2.0 (W1, Windows): the pointer over the caption buttons (hovered / held button), from the native hit-test window. */
   on(channel: 'window:caption', cb: (state: CaptionPointer) => void): () => void;
-  on(channel: 'cell:restarted', cb: (cellId: string) => void): () => void;
+  /** `withPrompt`: the CLI was started with its prompt on the command line. */
+  on(channel: 'cell:restarted', cb: (cellId: string, withPrompt?: boolean) => void): () => void;
   /** 1.3.0: unimux stopped the terminal of a cell that stays in its grid (a killed terminal sends no exit of its own). */
   on(channel: 'cell:stopped', cb: (cellId: string) => void): () => void;
   on(channel: 'cell:hook', cb: (cellId: string, event: HookEvent, info?: HookInfo) => void): () => void;

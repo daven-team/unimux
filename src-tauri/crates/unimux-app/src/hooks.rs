@@ -313,7 +313,7 @@ fn watch_hooks(ctx: &Arc<AppContext>) {
     // (commands::cells checks both before the observers hear the report).
     let weak: Weak<AppContext> = Arc::downgrade(ctx);
     ctx.cells.on_runtime("hookWatch", move |report| {
-        if let Some(ctx) = weak.upgrade() {
+        if let Some(ctx) = weak.upgrade().filter(|_| report.status != crate::cells::PROMPT_SENT) {
             ctx.hooks.cell_status(&report.cell, &report.status, report.hooked);
         }
     });

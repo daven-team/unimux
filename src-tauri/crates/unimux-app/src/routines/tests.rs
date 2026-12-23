@@ -416,11 +416,12 @@ async fn a_cell_is_used_again_only_while_it_works() {
         name: "Report",
         grid: GRID_NAME,
         prompt: "x",
+        id: "one",
         keep: true,
     };
     let send = async |last: Option<&str>, prompt: &str| {
         let prompt = CellPrompt { last, prompt, ..to_claude };
-        send_to_cell(&lab.ctx, &team, prompt).await.map(|id| id.replace("cell:", ""))
+        send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
     };
     let cell = |id: &str| model::find(&lab.ctx.state.get(), id).unwrap();
 
@@ -446,7 +447,7 @@ async fn a_cell_is_used_again_only_while_it_works() {
     assert_eq!(cell(&third).1["cells"].as_array().unwrap().len(), 3);
 
     let gone = send_to_cell(&lab.ctx, &team, CellPrompt { profile_id: "gone", ..to_claude }).await;
-    assert_eq!(gone, Err("Profil tego zadania już nie istnieje.".into()));
+    assert_eq!(gone.map(|to| to.cell), Err("Profil tego zadania już nie istnieje.".into()));
 }
 
 /// Claude is not installed.
@@ -481,9 +482,10 @@ async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits()
             name: "Report",
             grid: GRID_NAME,
             prompt: "x",
+            id: "one",
             keep: true,
         };
-        send_to_cell(&lab.ctx, &team, prompt).await.unwrap_err()
+        send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell).unwrap_err()
     };
     assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");
     lab.ctx.lifecycle.set_quitting();

@@ -168,10 +168,11 @@ impl Agreed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RunStatus {
+    /// It starts, or its prompt waits in a cell until the CLI there can take it (with `cell_id`).
     Queued,
     WaitingForReset,
     Running,
-    /// The prompt went to a cell; its end is not tracked.
+    /// The CLI in a cell has the prompt; its end is not tracked.
     Sent,
     Completed,
     NoUpdate,

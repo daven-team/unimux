@@ -252,6 +252,9 @@ async fn run_when_ready(
         ready = ready => ready,
     };
     if ready {
+        if let Some((ctx, team)) = ctx.upgrade().zip(crate::commands::mcp::automation()) {
+            deps::follow_again(&ctx, &engine, &team);
+        }
         tauri::async_runtime::spawn(async move { workflows.runner.resume_all().await });
         tauri::async_runtime::spawn(run_timeouts(waits, stop.clone()));
         run_timer(engine, Arc::new(Notify::new()), stop).await;

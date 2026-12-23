@@ -289,6 +289,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
     if (terminals.status(cellId) !== 'exited') terminals.ended(cellId, 0);
     return;
   }
+  if (r.ok && r.startedWithPrompt) terminals.promptGiven(cellId);
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
   // The instructions of its agent wait there too; a copy the last start left is not doubled.
   const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;

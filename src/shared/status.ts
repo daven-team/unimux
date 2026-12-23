@@ -285,6 +285,8 @@ export class StatusTracker {
   private lastInterruptKey = -Infinity;
   /** A hook or notify of the agent CLI arrived in this process: it runs. */
   private agentSeen = false;
+  /** 1.3.0: the CLI was started with a prompt on its command line, so its first turn begins without an Enter (see promptGiven). */
+  private prompted = false;
   /** A compaction runs (PreCompact without its PostCompact yet); /compact is manual. */
   private compacting: 'manual' | 'auto' | null = null;
   /** The quiet "waiting" came from a precise signal (idle_prompt, the end of /compact): output never revives it. */
@@ -320,6 +322,26 @@ export class StatusTracker {
   }
 
   /**
+   * The agent CLI of this process said that it is up, at the latest with its SessionStart, and did not end. That hook also comes
+   * when the others are blocked, so it does not make the cell `isHooked`.
+   */
+  get isUp(): boolean {
+    return this.agentSeen && !this.agentGone;
+  }
+
+  /**
+   * 1.3.0: Codex was started with a prompt on its command line. Nothing reports the start of that turn, so it counts as begun:
+   * output that goes on, a failure line, an approval and the end of the turn are its own. The first output is still only the
+   * start of the CLI (or a question about the folder), so it does not mean "working" at once.
+   */
+  promptGiven(): void {
+    if (this.status !== 'idle' || this.agentGone) return;
+    this.prompted = true;
+    this.turnObserved = true;
+    this.turnSeq++;
+  }
+
+  /**
    * How long the cell has been in background mode (0 when it is not). The screen veto (bgGuard) holds only below
    * WORKFLOW_STALL_MS of it: the wait row is frozen in the transcript, so it cannot keep the cell working forever.
    */
@@ -350,6 +372,7 @@ export class StatusTracker {
     if (this.status === 'exited') return;
     this.lastInput = now;
     if (submitted) {
+      this.prompted = false;
       this.armed = true;
       this.turnObserved = true;
       this.turnSeq++;
@@ -410,8 +433,13 @@ export class StatusTracker {
   }
 
   /** A failure line appeared in the live output of a Codex turn (its usage limit): the next waiting is an error, not "done". */
-  failure(code: string): void {
+  failure(code: string, now = this.lastOutput): void {
     if (this.status === 'exited' || !this.turnObserved) return;
+    // The turn Codex was started with failed before its output went on for long enough to say "working".
+    if (this.prompted && this.status === 'idle') {
+      this.lastOutput = now;
+      this.set('working', 'heuristic');
+    }
     if (this.status === 'working' || this.armed) this.pendingFailure = code;
   }
 
@@ -665,6 +693,7 @@ export class StatusTracker {
     // prompt that is redrawn on Enter (oh-my-posh) must not end it at the launch.
     const launched = this.agentLaunched || (!this.markedStart && this.promptsSeen >= 2 && (this.agentSeen || this.turnObserved));
     if (!launched) return;
+    this.prompted = false;
     const code = this.lastExitCode;
     // Ended while working with nobody touching the keyboard: a crash, worth an error. /exit, Ctrl-C twice or a finished
     // session are the user's own doing.
@@ -767,7 +796,8 @@ export class StatusTracker {
       // An approval can also come after a turn end that was committed a moment ago (a queued turn): it is "needs you" either way.
       const working = this.status === 'working';
       const finished = this.status === 'waiting' && this.lastReason !== 'attention';
-      if (!working && !finished) return 'ignored';
+      const first = this.status === 'idle' && this.prompted;
+      if (!working && !finished && !first) return 'ignored';
       this.armed = false;
       this.agentSeen = true;
       this.detail = { kind: 'input' };
@@ -832,7 +862,7 @@ export class StatusTracker {
     this.status = 'idle';
     this.detail = undefined;
     this.questionToolUse = this.lastPre = this.detailToolUse = undefined;
-    this.agentGone = this.marked = this.markedStart = this.atPrompt = this.commandRunning = this.agentLaunched = this.agentSeen = false;
+    this.agentGone = this.marked = this.markedStart = this.atPrompt = this.commandRunning = this.agentLaunched = this.agentSeen = this.prompted = false;
     this.commandSince = this.lastInterruptKey = -Infinity;
     this.lastExitCode = undefined;
     this.promptsSeen = 0;

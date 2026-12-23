@@ -44,6 +44,9 @@ const NOT_FOUND: &str = "Nie ma tego przepływu pracy.";
 pub const BUSY: &str = "Ten przepływ pracy już działa.";
 const NO_AGENT: &str = "Agent tego kroku już nie istnieje.";
 const NO_PROFILE: &str = "Profil tego kroku już nie istnieje.";
+/// Why a step or a routine in a cell has failed before its turn.
+pub(super) const NOT_TAKEN: &str =
+    "Agent nie dostał polecenia: usunięto je z kolejki komórki, agent go nie podjął albo zakończył działanie.";
 const NO_PROJECT: &str = "Projekt tego przepływu pracy już nie istnieje.";
 /// The name of the grid for the cells of workflows, in the language of the user.
 const GRID_NAME: &str = "Przepływy";
@@ -60,6 +63,16 @@ const FAILED_TURN_GRACE: Duration = Duration::from_secs(120);
 
 /// How long the terminal of a CLI that gave no signal must stay silent: it is also silent while it thinks.
 const SILENT_TURN_GRACE: Duration = Duration::from_secs(30);
+
+/// How long the CLI in a cell may take to begin with a prompt that left its queue. The queue itself gives up after 20 s
+/// (`QUEUE_NO_TURN_MS` of `src/shared/promptQueue.ts`).
+const NOT_TAKEN_AFTER: Duration = Duration::from_secs(60);
+
+/// How long the word of the queue that it sent a prompt may take.
+const REMOVED_AFTER: Duration = Duration::from_secs(5);
+
+/// How often a prompt that waits in a cell is looked for.
+const PROMPT_CHECK: Duration = Duration::from_secs(1);
 
 /// The errors of a turn in a cell that stopped at a usage limit (`LIMIT_ERRORS` of `src/shared/alerts.ts`).
 const LIMIT_ERRORS: [&str; 2] = ["rate_limit", "usage-limit"];
@@ -455,6 +468,7 @@ impl AppWorkflowDeps {
                 let name = if js_trim(title).is_empty() { self.name_of(&run.workflow_id) } else { title.clone() };
                 let cli = cli_of(&ctx.state.get(), profile_id).unwrap_or_default();
                 let prompt = if asks_nobody(&ctx.state.get(), &cli) { run.with_answers_as_data(prompt) } else { prompt };
+                let prompt_id = model::uid();
                 let cell_prompt = CellPrompt {
                     project_id: &run.project_id,
                     profile_id,
@@ -463,10 +477,11 @@ impl AppWorkflowDeps {
                     name: &name,
                     grid: GRID_NAME,
                     prompt: &prompt,
+                    id: &prompt_id,
                     // The runner sends the step again after a restart.
                     keep: false,
                 };
-                let sent = {
+                let to = {
                     let _one = self.grids.lock().await;
                     if self.paused() {
                         return Err(PAUSED.into());
@@ -474,8 +489,9 @@ impl AppWorkflowDeps {
                     self.check(&ctx, run, agreed::full_cli(&ctx, profile_id))?;
                     send_to_cell(&ctx, &team, cell_prompt).await.map_err(of_the_runner)?
                 };
-                let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
+                let sent = format!("cell:{}", to.cell);
                 let precise = says_when_done(&ctx.state.get(), profile_id);
+                let turn = CellTurn { cell: to.cell, id: prompt_id, prompt, is_new: to.is_new, keep: false, precise };
                 let (me, run_id, step_id) = (self.clone(), run.run_id.clone(), id.clone());
                 tauri::async_runtime::spawn(async move {
                     let still = || me.is_open(&run_id);
@@ -488,8 +504,15 @@ impl AppWorkflowDeps {
                         }
                         waits
                     };
-                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still, at_limit, read_usage_now).await {
-                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None, account: None }, None, ok);
+                    let ended = match prompt_taken(&me.ctx, &team, &turn, still).await {
+                        Some(true) => {
+                            cell_turn(&me.ctx, &team, &turn, still, at_limit, read_usage_now).await.map(|ok| (ok, None))
+                        }
+                        never => never.map(|_| (false, Some(NOT_TAKEN.to_string()))),
+                    };
+                    if let Some((ok, why)) = ended {
+                        let prompt = turn.prompt;
+                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None, account: None }, why, ok);
                     }
                 });
                 Ok(sent)
@@ -777,23 +800,89 @@ pub(super) fn says_when_done(state: &Value, profile_id: &str) -> bool {
     cli_of(state, profile_id).is_some_and(|cli| SIGNALLING_CLIS.contains(&cli.as_str()))
 }
 
-/// Waits until the CLI in a cell has done `prompt`: true, or false when its turn failed, it ended or its cell was closed
-/// before. `None` when nobody waits for it any more (`still`) or unimux is closing. `precise`: [`says_when_done`].
+/// A prompt that was given to a cell.
+pub(super) struct CellTurn {
+    pub cell: String,
+    /// Of the prompt in the queue of the cell.
+    pub id: String,
+    pub prompt: String,
+    /// The CLI of the cell starts with the prompt.
+    pub is_new: bool,
+    /// The prompt goes on waiting when the CLI ends: it is sent once the user starts that again.
+    pub keep: bool,
+    /// [`says_when_done`].
+    pub precise: bool,
+}
+
+/// Waits until the CLI in a cell has the prompt: true, or false when it will never get it, because the user removed the prompt or
+/// closed the cell, or the CLI ended or did not begin with it. `None` when nobody waits for it any more (`still`) or unimux is
+/// closing.
+pub(super) async fn prompt_taken(
+    ctx: &Weak<AppContext>,
+    team: &AutomationService,
+    turn: &CellTurn,
+    still: impl Fn() -> bool,
+) -> Option<bool> {
+    let mut changed = team.statuses.subscribe();
+    // The status from before the prompt, by its time.
+    let mut before = team.statuses.since(&turn.cell);
+    let mut gone: Option<Instant> = None;
+    loop {
+        changed.borrow_and_update();
+        if !still() {
+            return None;
+        }
+        let found = {
+            let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
+            model::find(&ctx.state.get(), &turn.cell)
+        };
+        let Some((_, _, found)) = found else { return Some(false) };
+        let (status, since) = (team.statuses.get(&turn.cell), team.statuses.since(&turn.cell));
+        if waits_there(&found, turn) {
+            if status.as_deref() == Some("exited") && !turn.keep {
+                return Some(false);
+            }
+            (before, gone) = (since, None);
+        } else if turn.is_new && turn.precise {
+            // Its CLI was started with the prompt.
+            return Some(true);
+        } else {
+            // Without a word of the queue the user removed the prompt, also while the CLI works on something else. The window
+            // says so before the prompt leaves the queue; one that was put there at the start of a new cell has another id.
+            let sent = turn.is_new || team.statuses.is_prompt_sent(&turn.cell, &turn.id);
+            match status.as_deref() {
+                Some("exited") => return Some(false),
+                _ if !sent => {}
+                Some("working") => return Some(true),
+                // The turn was over before anybody looked.
+                Some("ready" | "needs_attention") if since != before => return Some(true),
+                _ => {}
+            }
+            let patience = if sent { NOT_TAKEN_AFTER } else { REMOVED_AFTER };
+            if gone.get_or_insert_with(Instant::now).elapsed() >= patience {
+                return Some(false);
+            }
+        }
+        tokio::select! {
+            changed = changed.changed() => changed.ok()?,
+            () = tokio::time::sleep(PROMPT_CHECK) => {}
+        }
+    }
+}
+
+/// Waits until the CLI in a cell has done the prompt it has ([`prompt_taken`]): true, or false when its turn failed, it ended or
+/// its cell was closed before. `None` when nobody waits for it any more (`still`) or unimux is closing.
 /// `at_limit` hears whether the turn stands at a usage limit, and answers whether it is waited for until it goes on. Until it
 /// does, `read_usage` has the usage of the accounts read, which shows the limit later than the CLI.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn cell_turn(
     ctx: &Weak<AppContext>,
     team: &AutomationService,
-    cell: &str,
-    prompt: &str,
-    precise: bool,
+    turn: &CellTurn,
     still: impl Fn() -> bool,
     at_limit: impl Fn(bool) -> bool,
     read_usage: impl Fn(),
 ) -> Option<bool> {
     let mut changed = team.statuses.subscribe();
-    let mut worked = false;
     let mut ending: Option<(bool, Instant)> = None;
     let mut limited = false;
     let mut usage_read: Option<Instant> = None;
@@ -802,11 +891,14 @@ pub(super) async fn cell_turn(
         if !still() {
             return None;
         }
-        let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
-        let Some((_, _, found)) = model::find(&ctx.state.get(), cell) else { return Some(false) };
-        drop(ctx);
-        let status = team.statuses.get(cell);
-        let report = team.statuses.report(cell);
+        {
+            let ctx = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting())?;
+            if model::find(&ctx.state.get(), &turn.cell).is_none() {
+                return Some(false);
+            }
+        }
+        let status = team.statuses.get(&turn.cell);
+        let report = team.statuses.report(&turn.cell);
         let reason = report.as_ref().and_then(|report| report.reason.as_deref());
         let error = report.as_ref().and_then(|report| report.error.as_deref());
         let stood = std::mem::replace(&mut limited, reason == Some("error") && error.is_some_and(|e| LIMIT_ERRORS.contains(&e)));
@@ -821,14 +913,12 @@ pub(super) async fn cell_turn(
         let mut seems = None;
         match status.as_deref() {
             Some("exited") => return Some(false),
-            Some("working") => worked = true,
-            // The end of something before the prompt.
-            Some("ready" | "needs_attention") if waits_for(&found, prompt) => worked = false,
-            Some("ready") if worked => return Some(true),
-            Some("needs_attention") if worked => match (reason, report.as_ref().is_some_and(|report| !report.hooked)) {
+            // Also without "working" before: nothing says when Codex begins with the prompt it was started with.
+            Some("ready") => return Some(true),
+            Some("needs_attention") => match (reason, report.as_ref().is_some_and(|report| !report.hooked)) {
                 (Some("error"), _) if waits => {}
                 (Some("error"), _) => seems = Some((false, FAILED_TURN_GRACE)),
-                _ if !precise => return Some(true),
+                _ if !turn.precise => return Some(true),
                 (Some("attention"), _) | (_, false) => {}
                 // None of its signals came: that its terminal is silent is all there is to see of the end.
                 (_, true) => seems = Some((true, SILENT_TURN_GRACE)),
@@ -856,11 +946,13 @@ pub(super) async fn cell_turn(
     }
 }
 
-/// Whether the prompt is still to be given to the CLI of the cell.
-fn waits_for(cell: &Value, prompt: &str) -> bool {
-    let queued = cell.pointer("/promptQueue/items").and_then(Value::as_array).into_iter().flatten();
-    let mut texts = queued.filter_map(|item| model::text(item, "text")).chain(model::text(cell, "startupPrompt"));
-    texts.any(|text| text.contains(prompt))
+/// Whether the prompt is still to be given to the CLI of the cell. That of a new cell waits for its start; one that takes no
+/// prompt when it starts finds it in its queue then, under another id.
+pub(super) fn waits_there(cell: &Value, turn: &CellTurn) -> bool {
+    let queued = || cell.pointer("/promptQueue/items").and_then(Value::as_array).into_iter().flatten();
+    let is_given = |item: &Value| model::text(item, "text").is_some_and(|text| text.contains(&turn.prompt));
+    queued().any(|item| model::id(item) == turn.id)
+        || (turn.is_new && (model::text(cell, "startupPrompt").is_some() || queued().any(is_given)))
 }
 
 #[cfg(test)]

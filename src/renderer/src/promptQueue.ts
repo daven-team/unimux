@@ -6,8 +6,9 @@ import { create } from 'zustand';
 import { findCell, getProfile, uid, updateCell } from '../../shared/state';
 import {
   editQueued, enqueuePrompt, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
-  type PromptQueue, type QueuePause, type QueueVerdict,
+  PROMPT_LINE_MS, type PromptQueue, type QueuePause, type QueueVerdict,
 } from '../../shared/promptQueue';
+import type { PromptLine } from '../../shared/promptLine';
 import type { AppState, Cell } from '../../shared/types';
 import { ActiveInterval } from '../../shared/activeInterval';
 import { isStarted } from './actions';
@@ -57,6 +58,19 @@ function clearSent(cellId: string): void {
   if (useQueueRuntime.getState().sent[cellId]) setRuntime((r) => { const { [cellId]: _s, ...sent } = r.sent; return { sent }; });
 }
 
+/** Since when (performance.now()) each cell has shown its prompt line at every look. */
+const lineSince = new Map<string, number>();
+
+/** The prompt line of a cell once it has stayed for PROMPT_LINE_MS. */
+function steadyLine(cellId: string): PromptLine {
+  const line = terminals.promptLine(cellId);
+  if (!line) { lineSince.delete(cellId); return null; }
+  const now = performance.now();
+  const since = lineSince.get(cellId) ?? now;
+  lineSince.set(cellId, since);
+  return now - since >= PROMPT_LINE_MS ? line : null;
+}
+
 /** The decision for one cell as things stand now. */
 export function verdictFor(cellId: string): QueueVerdict {
   const s = getS();
@@ -73,15 +87,29 @@ export function verdictFor(cellId: string): QueueVerdict {
     failure,
     detail: ui.statusDetails[cellId],
     hooked: terminals.hooked(cellId),
+    line: cell.promptQueue?.items[0]?.auto && !cell.promptQueue.paused ? steadyLine(cellId) : null,
     typed: typedSinceSettled(cellId),
     sent: promptPending(cellId),
   });
 }
 
+/** Cells whose first prompt is one of unimux and waits for the prompt line. */
+const lineWaits = new Set<string>();
+const lineTimer = new ActiveInterval(() => { for (const id of [...lineWaits]) evaluate(id); }, 500);
+
+function watchLine(cellId: string, waits: boolean): void {
+  if (waits && findCell(getS(), cellId)?.cell.promptQueue?.items[0]?.auto) lineWaits.add(cellId);
+  else lineWaits.delete(cellId);
+  lineTimer.set(lineWaits.size > 0);
+}
+
 function evaluate(cellId: string): void {
   // Another window holds this cell's terminal (a detached grid): it serves the queue there.
-  if (!terminals.has(cellId)) { cancelCountdown(cellId); return; }
+  if (!terminals.has(cellId)) { cancelCountdown(cellId); watchLine(cellId, false); return; }
   const verdict = verdictFor(cellId);
+  // Nothing tells when the prompt line shows, so it is looked for.
+  watchLine(cellId, verdict.kind === 'wait' && (verdict.why === 'first' || verdict.why === 'unsure'));
+  if (verdict.kind !== 'ready' && !lineWaits.has(cellId)) lineSince.delete(cellId);
   if (verdict.kind === 'pause') {
     cancelCountdown(cellId);
     editQueue(cellId, (q) => pauseQueue(q, verdict.reason));
@@ -110,6 +138,8 @@ function send(cellId: string, itemId?: string): boolean {
     return false;
   }
   cancelCountdown(cellId);
+  lineSince.delete(cellId);
+  window.mc.reportPromptSent(cellId, item.id);
   editQueue(cellId, (q) => removeQueued(q, item.id));
   deliverPrompt(cellId, item.text);
   return true;
@@ -196,15 +226,13 @@ export function initPromptQueue(): void {
     // After the store took the new status (App's listener may run after this one).
     queueMicrotask(() => evaluate(cellId));
   });
-  // What stayed in the queue over a restart goes out once the CLI shows that it is up.
-  terminals.onHooked(evaluate);
   let queued: string[] = [];
   const collect = (s: AppState) => s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.filter((c) => c.promptQueue).map((c) => c.id)));
   const run = () => { for (const id of queued) evaluate(id); };
   useStore.subscribe((st, prev) => {
     if (st.s.projects !== prev.s.projects) {
       const next = collect(st.s);
-      for (const id of queued) if (!next.includes(id)) { cancelCountdown(id); clearSent(id); }
+      for (const id of queued) if (!next.includes(id)) { cancelCountdown(id); clearSent(id); watchLine(id, false); lineSince.delete(id); }
       queued = next;
       run();
     } else if (st.ui.statuses !== prev.ui.statuses || st.ui.statusDetails !== prev.ui.statusDetails || st.ui.failures !== prev.ui.failures) run();

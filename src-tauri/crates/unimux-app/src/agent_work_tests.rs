@@ -250,3 +250,20 @@ async fn an_archived_thread_that_works_counts_and_ends_with_its_project() {
     assert_eq!(lab.chat.thread(&closed).unwrap(), before);
     assert_eq!(collect(&lab.ctx), ChatWork::default());
 }
+
+/// 1.3.0: a prompt in the queue of a cell is still there after a quit, so its run must not hold unimux open for days.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_whose_prompt_waits_in_a_cell_does_not_hold_the_quit() {
+    let lab = lab();
+    let run = json!({ "id": "waits", "routineId": "r", "dueAt": 1, "startedAt": 1, "status": "queued", "cellId": "c" });
+    let routine = json!({ "id": "r", "name": "Report", "enabled": false, "prompt": "Go.",
+        "target": { "kind": "cell", "projectId": "p", "profileId": "claude", "cellMode": "reuse" },
+        "schedule": { "kind": "daily", "time": "08:00" } });
+    let folder = lab.ctx.data_dir.join("automation");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = json!({ "version": 1, "routines": [routine], "runs": [run] });
+    std::fs::write(folder.join("routines.json"), file.to_string()).unwrap();
+    let service = RoutineService::ensure(&lab.ctx);
+    assert_eq!(service.engine.in_cells().len(), 1);
+    assert!(!holds_quit(&lab.ctx) && collect(&lab.ctx).runs.is_empty());
+}

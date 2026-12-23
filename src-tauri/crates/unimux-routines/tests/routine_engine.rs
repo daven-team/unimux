@@ -10,7 +10,7 @@ use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use unimux_routines::{
     CellMode, LimitPolicy, MissedPolicy, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineStore, RoutineTarget, RunStatus,
-    Schedule, ScriptOutcomeView, ScriptRef, run_timer, sleep_for,
+    Schedule, ScriptOutcomeView, ScriptRef, WAITS_THERE, run_timer, sleep_for,
 };
 
 const MINUTE: i64 = 60_000;
@@ -26,6 +26,8 @@ struct FakeDeps {
     paused: Mutex<bool>,
     script: Mutex<ScriptOutcomeView>,
     turn_error: Mutex<Option<String>>,
+    /// What a turn in a cell answers instead of "cell:c1".
+    cell_answer: Mutex<Option<String>>,
     /// Prompt and origin.
     turns: Mutex<Vec<(String, String)>>,
     notifications: Mutex<Vec<String>>,
@@ -99,8 +101,9 @@ impl RoutineDeps for FakeDeps {
 
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>> {
         self.turns.lock().push((prompt, origin.into()));
-        let id = if matches!(target, RoutineTarget::Cell { .. }) { "cell:c1" } else { "t1" };
-        let answer = self.turn_error.lock().clone().map_or(Ok(id.to_string()), Err);
+        let in_cell = || self.cell_answer.lock().clone().unwrap_or("cell:c1".into());
+        let id = if matches!(target, RoutineTarget::Cell { .. }) { in_cell() } else { "t1".into() };
+        let answer = self.turn_error.lock().clone().map_or(Ok(id), Err);
         let gate = self.gate.clone();
         Box::pin(async move {
             gate.acquire().await.unwrap().forget();
@@ -161,6 +164,7 @@ fn open(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<RoutineEngine>, 
         paused: Mutex::default(),
         script: Mutex::new(outcome(true, "")),
         turn_error: Mutex::default(),
+        cell_answer: Mutex::default(),
         turns: Mutex::default(),
         notifications: Mutex::default(),
         completed: Mutex::default(),
@@ -803,6 +807,49 @@ async fn a_restart_ends_the_lost_turn_and_finds_the_missed_times() {
     e.tick().await;
     assert_eq!(outcomes(&e), [(RunStatus::Failed, Some("interrupted".into())), (RunStatus::Running, None)]);
     assert_eq!(d.turns().len(), 1);
+}
+
+#[tokio::test]
+async fn a_prompt_that_waits_in_a_cell_is_not_sent_yet() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = RoutineTarget::Cell { project_id: "p".into(), profile_id: "claude".into(), cell_mode: CellMode::Reuse };
+    let (e, d) = engine_in(dir.path(), Routine { target, ..daily("09:00") });
+    *d.cell_answer.lock() = Some(format!("{WAITS_THERE}cell:c1"));
+    let first = e.run_now("r").await.unwrap();
+    let second = e.run_now("r").await.expect("it holds no other run back");
+    for run in e.history("r") {
+        assert_eq!((run.status, run.cell_id.as_deref(), run.ended_at), (RunStatus::Queued, Some("c1"), None));
+    }
+    assert_eq!(e.list()[0].cell_id.as_deref(), Some("c1"), "the next run goes to the same cell");
+
+    // unimux is closed meanwhile.
+    drop(e);
+    let (e, _) = open(dir.path(), None);
+    assert_eq!(e.in_cells().iter().map(|run| &run.id).collect::<Vec<_>>(), [&first, &second]);
+    assert!(e.prompt_gone(&first, Ok(())) && e.prompt_gone(&second, Err("removed")));
+    assert_eq!(outcomes(&e), [(RunStatus::Sent, None), (RunStatus::Failed, Some("removed".into()))]);
+    // What ended stays as it is.
+    assert!(e.prompt_gone(&second, Ok(())));
+    assert_eq!(e.history("r")[1].status, RunStatus::Failed);
+}
+
+/// The CLI may have the prompt before the engine heard of the cell.
+#[tokio::test]
+async fn a_prompt_that_was_taken_at_once_is_told_again() {
+    let target = RoutineTarget::Cell { project_id: "p".into(), profile_id: "claude".into(), cell_mode: CellMode::New };
+    let (e, d) = engine_with(Routine { target, ..daily("09:00") });
+    *d.cell_answer.lock() = Some(format!("{WAITS_THERE}cell:c1"));
+    d.hold();
+    let run = e.run_now("r");
+    tokio::pin!(run);
+    assert!(futures::poll!(&mut run).is_pending());
+    let id = e.history("r")[0].id.clone();
+    assert!(!e.prompt_gone(&id, Ok(())));
+    d.release();
+    run.await.unwrap();
+    assert_eq!(e.history("r")[0].status, RunStatus::Queued);
+    assert!(e.prompt_gone(&id, Ok(())));
+    assert_eq!(outcomes(&e), [(RunStatus::Sent, None)]);
 }
 
 #[tokio::test]

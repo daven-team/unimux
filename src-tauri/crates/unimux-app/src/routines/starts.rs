@@ -191,16 +191,25 @@ pub struct CellPrompt<'a> {
     /// The grid of a new cell: a Polish key.
     pub grid: &'static str,
     pub prompt: &'a str,
+    /// Of the prompt while it is in the queue of the cell.
+    pub id: &'a str,
     /// See [`queue`].
     pub keep: bool,
 }
 
-/// Answers `cell:<id>`. No cell is made for a CLI that is not installed: it would only show the install prompt.
+/// The cell a prompt went to. It waits there until the CLI can take it.
+pub struct ToCell {
+    pub cell: String,
+    /// Made for the prompt, so its CLI starts with it.
+    pub is_new: bool,
+}
+
+/// No cell is made for a CLI that is not installed: it would only show the install prompt.
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
-    CellPrompt { project_id, profile_id, last, name, grid, prompt, keep }: CellPrompt<'_>,
-) -> Result<String, String> {
+    CellPrompt { project_id, profile_id, last, name, grid, prompt, id, keep }: CellPrompt<'_>,
+) -> Result<ToCell, String> {
     still_open(ctx)?;
     let state = ctx.state.get();
     let project = project(&state, project_id).ok_or(NO_PROJECT)?;
@@ -209,8 +218,8 @@ pub async fn send_to_cell(
 
     let working = |cell: &&str| ctx.cells.is_alive(cell) && team.statuses.get(cell).as_deref() != Some("exited");
     if let Some(cell) = last.filter(|cell| belongs(&state, cell, project_id, profile_id)).filter(working) {
-        queue(ctx, cell, prompt, keep)?;
-        return Ok(format!("cell:{cell}"));
+        queue(ctx, cell, prompt, id, keep)?;
+        return Ok(ToCell { cell: cell.into(), is_new: false });
     }
 
     if team.missing_cli(profile_id).is_some() {
@@ -228,12 +237,12 @@ pub async fn send_to_cell(
     // No actor: the user turned the routine on or started the workflow.
     let answer = team.execute_op(op, args, None, None).await.map_err(|error| error.describe())?;
     let cell = answer.pointer("/cellIds/0").and_then(Value::as_str).ok_or("The team service made no cell.")?;
-    Ok(format!("cell:{cell}"))
+    Ok(ToCell { cell: cell.into(), is_new: true })
 }
 
 /// Puts the prompt in the queue of the cell, which sends it when the agent is ready for it. With `keep` it is still there after
 /// a restart of unimux, for a prompt that nobody sends again then.
-pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str, keep: bool) -> Result<(), String> {
+pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str, id: &str, keep: bool) -> Result<(), String> {
     if utf16::len(prompt) > model::QUEUE_MAX_TEXT {
         return Err(TOO_LONG.into());
     }
@@ -241,7 +250,7 @@ pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str, keep: bool) -> R
         let (_, _, found) = model::find(state, cell).ok_or(QUEUE_FULL)?;
         let current = found.get("promptQueue");
         // `auto`: also sent to an agent that sits at its first prompt, as after a restart of unimux. Nobody is there to do it.
-        let mut next = model::enqueue_prompt(current, prompt, &model::uid(), true);
+        let mut next = model::enqueue_prompt(current, prompt, id, true);
         if next.as_ref() == current {
             return Err(QUEUE_FULL.into());
         }

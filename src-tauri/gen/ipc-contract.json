@@ -6,9 +6,9 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 349,
+  "methods": 350,
   "invokeMethods": 301,
-  "sendMethods": 45,
+  "sendMethods": 46,
   "syncMembers": 3,
   "channels": 316,
   "invokeChannels": 271,
@@ -264,7 +264,8 @@
    "kind": "send",
    "domain": "pty",
    "methods": [
-    "reportCellStatus"
+    "reportCellStatus",
+    "reportPromptSent"
    ]
   },
   "cell:spawn": {
@@ -2426,6 +2427,11 @@
      "name": "cellId",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "withPrompt",
+     "type": "boolean",
+     "optional": true
     }
    ]
   },
@@ -4856,6 +4862,26 @@
    ],
    "returns": "void",
    "call": "t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error)"
+  },
+  {
+   "path": "reportPromptSent",
+   "kind": "send",
+   "channel": "cell:runtime",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('cell:runtime', cellId, 'prompt-sent', itemId)"
   },
   {
    "path": "pickFolder",

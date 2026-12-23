@@ -25,7 +25,7 @@ use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AutomationService, OpError};
 use unimux_state::normalize::js::truthy;
 
-use crate::cells::CellReport;
+use crate::cells::{CellReport, PROMPT_SENT};
 use crate::commands::pty::CellEvent;
 use crate::context::AppContext;
 use crate::orchestration::conductor;
@@ -170,7 +170,8 @@ async fn start_exited(ctx: Arc<AppContext>, cell: String) -> Result<Restart, Str
     let answer = crate::commands::pty::spawn::spawn_cell(&ctx, &request).await;
     let outcome = spawn_outcome(&answer);
     if outcome.done {
-        ctx.events.emit(Scope::Cell(cell.clone()), "cell:restarted", vec![json!(cell)]);
+        let with_prompt = answer.get("startedWithPrompt") == Some(&Value::Bool(true));
+        ctx.events.emit(Scope::Cell(cell.clone()), "cell:restarted", vec![json!(cell), json!(with_prompt)]);
         // After the event: a queue that gets its prompt while the terminal still shows the ended agent pauses itself.
         let _ = ctx.state.change(|s| after_start(s, &cell, &answer).ok_or_else(|| "unchanged".to_string()), None, false);
     }
@@ -359,6 +360,12 @@ fn runtime_report(service: &AutomationService, report: &CellReport) {
         service.statuses.set(&report.cell, "exited");
         return;
     }
+    if report.status == PROMPT_SENT {
+        if let Some(id) = &report.reason {
+            service.statuses.set_prompt_sent(&report.cell, id);
+        }
+        return;
+    }
     let current = service.statuses.get(&report.cell);
     if let Some(next) = model::automation_status_for(&report.status, report.reason.as_deref(), report.hooked, current.as_deref())
     {
@@ -524,6 +531,10 @@ mod tests {
         assert_eq!(s.statuses.get("c").as_deref(), Some("needs_attention"));
         runtime_report(&s, &report("waiting", None, true, false));
         assert_eq!(s.statuses.get("c").as_deref(), Some("ready"));
+        // Which prompt the queue typed into the cell says nothing about its status.
+        runtime_report(&s, &report(PROMPT_SENT, Some("q1"), false, false));
+        assert_eq!(s.statuses.get("c").as_deref(), Some("ready"));
+        assert!(s.statuses.is_prompt_sent("c", "q1") && !s.statuses.is_prompt_sent("c", "q2"));
         runtime_report(&s, &report("working", None, true, true));
         assert_eq!(s.statuses.get("c").as_deref(), Some("exited"));
         cell_event(&s, &CellEvent::Exited { cell: "c".into(), code: 3 });

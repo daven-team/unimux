@@ -32,6 +32,9 @@ type RuntimeFn = Arc<dyn Fn(&CellReport) + Send + Sync>;
 /// Runs a settled hook after the change that queued it (queueMicrotask): on the async runtime in the app, inline in tests.
 type Defer = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
+/// 1.3.0: the "status" of a `cell:runtime` report that says which prompt the queue typed into the cell (its id is the reason).
+pub const PROMPT_SENT: &str = "prompt-sent";
+
 /// One `cell:runtime` report of a cell that exists and runs: what the observers hear.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellReport {

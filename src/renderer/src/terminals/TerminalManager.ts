@@ -33,6 +33,7 @@ import { finalReplaySize, replaySegments, writeReplaySegments, type ReplaySize }
 import { cursorOffset, reflowedCursor, type WrapBuffer } from '../../../shared/cursorReflow';
 import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewportSync';
 import { snapCharWidth } from '../../../shared/cellWidth';
+import { promptLine, type PromptLine } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
@@ -64,6 +65,8 @@ interface Entry {
   id: string;
   /** performance.now() of the last key the user typed into this terminal (the prompt queue must not send over it). */
   typedAt?: number;
+  /** That key was Enter. */
+  typedEnter?: boolean;
   term: Terminal;
   fit: FitAddon;
   webgl: WebglAddon | null;
@@ -183,7 +186,6 @@ class TerminalManager {
   private exitListeners = new Set<(cellId: string) => void>();
   private bindListeners = new Set<(cellId: string, thread: BoundThread) => void>();
   private detailListeners = new Set<(cellId: string, detail: StatusDetail | undefined) => void>();
-  private hookedListeners = new Set<(cellId: string) => void>();
   private floodListeners = new Set<(cellId: string) => void>();
   private startListeners = new Set<(cellId: string) => void>();
   /** Where a terminal is opened (xterm measures its glyphs there, so it has a real size). */
@@ -409,7 +411,7 @@ class TerminalManager {
       // Live output only (a replay never comes through here): a failed Codex turn prints a red error line and fires no hook.
       if (e.codex) {
         const failure = e.scanner.feed(m.data);
-        if (failure) e.tracker.failure(failure);
+        if (failure) this.setStatus(e, () => e.tracker.failure(failure, performance.now()), 'output');
       }
     }
   }
@@ -473,6 +475,24 @@ class TerminalManager {
   /** Precise signals (Claude hooks, the Codex notify hook) drive the cell's status. */
   hooked(cellId: string): boolean {
     return this.entries.get(cellId)?.tracker.isHooked ?? false;
+  }
+
+  /** 1.3.0: Codex was started with its prompt on the command line (see StatusTracker.promptGiven); Claude's hooks say more. */
+  promptGiven(cellId: string): void {
+    const e = this.entries.get(cellId);
+    if (e?.codex) this.setStatus(e, () => e.tracker.promptGiven(), 'output');
+  }
+
+  /**
+   * 1.3.0: the prompt line that the screen of a running Claude Code or Codex shows right now (shared/promptLine.ts); null for
+   * other cells, for a Claude Code that did not report its start and while something else takes the keys.
+   */
+  promptLine(cellId: string): PromptLine {
+    const e = this.entries.get(cellId);
+    if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0) return null;
+    if (e.tracker.detail?.kind === 'cli-exited' || !(e.codex || e.tracker.isUp)) return null;
+    const { cursorX, cursorY } = e.term.buffer.active;
+    return promptLine(e.codex, { rows: this.screenRows(e), cursorRow: cursorY, cursorCol: cursorX });
   }
 
   /** The program in the terminal switched bracketed paste on: a multi-line paste arrives as one block. */
@@ -1600,6 +1620,9 @@ class TerminalManager {
     const e = this.entries.get(cellId);
     if (!e) return;
     this.setStatus(e, () => e.tracker.hook(event, performance.now(), info), event, info);
+    // A session began (Claude Code asks for the trust of the folder before that): an Enter answered a question or ran a
+    // command, so nothing the user typed is left in the prompt line.
+    if (event === 'session' && e.typedEnter) e.typedAt = undefined;
     // Any hook (SessionStart, a Codex notify...) says the CLI runs: its start card goes.
     this.startStep(e, e.start.hook(performance.now()));
   }
@@ -1618,12 +1641,6 @@ class TerminalManager {
   onDetail(l: (cellId: string, detail: StatusDetail | undefined) => void): () => void {
     this.detailListeners.add(l);
     return () => this.detailListeners.delete(l);
-  }
-
-  /** The first precise signal of a cell came without a status change: the agent has sat at its first prompt since it started. */
-  onHooked(l: (cellId: string) => void): () => void {
-    this.hookedListeners.add(l);
-    return () => this.hookedListeners.delete(l);
   }
 
   /** The current status detail of a cell (undefined when there is none). */
@@ -1683,6 +1700,7 @@ class TerminalManager {
   /** User keystrokes can change the status (answering a prompt), so listeners must hear about it. */
   private userInput(e: Entry, submitted: boolean, interrupt = false): void {
     e.typedAt = performance.now();
+    e.typedEnter = submitted;
     this.setStatus(e, () => {
       const now = performance.now();
       e.tracker.input(now, submitted);
@@ -1693,7 +1711,6 @@ class TerminalManager {
   private setStatus(e: Entry, change: () => unknown, trigger: StatusTrigger, info?: HookInfo): void {
     const prev = e.tracker.status;
     const prevDetail = e.tracker.detail;
-    const prevHooked = e.tracker.isHooked;
     const result = change();
     const { status, lastCause, lastReason, lastError } = e.tracker;
     // Any change (or keystroke, or a new Codex approval) makes an open notification's Allow / Deny stale (see permissionToken).
@@ -1719,7 +1736,7 @@ class TerminalManager {
       const failure = status === 'waiting' && lastReason === 'error' && lastError ? { error: lastError } : undefined;
       const detailInfo: HookInfo = { ...failure, ...info, turn: e.tracker.turnKey };
       this.statusListeners.forEach((l) => l(e.id, status, changed ? prev : 'working', lastCause, lastReason, e.tracker.isHooked, detailInfo));
-    } else if (e.tracker.isHooked && !prevHooked) this.hookedListeners.forEach((l) => l(e.id));
+    }
   }
 
   // ── agent inference (shell cells) ─────────────────────────────────────────

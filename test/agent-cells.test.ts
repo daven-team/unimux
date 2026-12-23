@@ -149,6 +149,21 @@ describe('starting an agent', () => {
   });
 });
 
+describe('a CLI that was started with its prompt', () => {
+  it('is known to the terminal, unless it only resumed', async () => {
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    const given = vi.spyOn(terminals, 'promptGiven');
+    seed({ profileId: 'codex', startupPrompt: 'Run the tests.' });
+    spawnCell.mockResolvedValue({ ok: true, startedWithPrompt: true });
+    await act(async () => { await actions.spawnCell('cell', 'new'); });
+    expect(given.mock.calls).toEqual([['cell']]);
+    expect(grid()[0].startupPrompt).toBeUndefined();
+    spawnCell.mockResolvedValue({ ok: true, startedWithPrompt: false });
+    await act(async () => { await actions.spawnCell('cell', 'resume'); });
+    expect(given).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the menu of a cell', () => {
   const entry = (agentRef: string, provider: string | null = null, o: Partial<AgentEntry> = {}): AgentEntry => ({
     agentRef, scope: agentRef.split(':')[0] as AgentEntry['scope'], projectId: null, path: null, hash: '', readByClaude: false, problems: [], editable: true,

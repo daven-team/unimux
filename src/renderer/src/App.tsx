@@ -203,7 +203,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initMcpDialogs);
   bootStep(initConsentQueue);
   bootStep(initMcpApp);
-  window.mc.on('cell:restarted', (cellId) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); });
+  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); });
   window.mc.on('cell:stopped', cellStopped);
   window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
