@@ -7,6 +7,7 @@ pub mod import;
 mod literals;
 pub mod probe;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -22,8 +23,10 @@ use crate::context::AppContext;
 use crate::vault::{SecretVault, Secrets, Unread, tell};
 
 /// Not in `<data>/mcp`: at its start 1.2.8 removes every `<name>.json` there that belongs to no cell, so the secrets would
-/// not survive a downgrade.
-const VAULT_FILE: &str = "mcp-servers/vault.json";
+/// not survive a downgrade. Joined part by part: a notice shows the path.
+fn vault_path(ctx: &AppContext) -> PathBuf {
+    ctx.data_dir.join("mcp-servers").join("vault.json")
+}
 
 /// The secrets of the user's MCP servers.
 pub struct McpServersService {
@@ -57,8 +60,7 @@ impl McpServersService {
     }
 
     pub(crate) fn with_storage(ctx: &AppContext, storage: Arc<SafeStorage>) -> Arc<McpServersService> {
-        let path = ctx.data_dir.join(VAULT_FILE);
-        Arc::new(McpServersService { vault: SecretVault::open(path, storage) })
+        Arc::new(McpServersService { vault: SecretVault::open(vault_path(ctx), storage) })
     }
 
     /// The servers with the values of their secrets. A secret nobody typed gets the value of the user's environment, as a CLI
@@ -236,7 +238,7 @@ mod tests {
         let ctx = test_context_with(DevOverrides::default(), state);
         // A key of the test's own: the real one of a Mac is in the user's Keychain.
         let storage = SafeStorage::with_opener("test", false, || Cipher::with_gcm_key([7; 32]));
-        let path = ctx.data_dir.join(VAULT_FILE);
+        let path = vault_path(&ctx);
         let service = McpServersService::with_storage(&ctx, Arc::new(storage));
         assert!(ctx.mcp_servers.set(service.clone()).is_ok());
         service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();
@@ -301,6 +303,15 @@ mod tests {
     }
 
     #[test]
+    fn the_notices_about_the_vault_show_a_path_of_the_system() {
+        let ctx = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+        // Compared as text: two paths are equal whatever their separators are.
+        let path = vault_path(&ctx).to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert!(path.ends_with(&format!("{sep}mcp-servers{sep}vault.json")), "{path}");
+    }
+
+    #[test]
     fn a_saved_secret_that_cannot_be_read_leaves_its_server_out() {
         // Cargo sets CARGO_PKG_NAME: the environment must not stand in for the saved value.
         let secret = "CARGO_PKG_NAME";
@@ -340,7 +351,7 @@ mod tests {
         assert_eq!(locked.resolve_typed(defs[0].clone(), &typed).unwrap().secret_values, typed);
 
         // The file itself cannot be read: neither the environment nor an empty text stands in.
-        let path = ctx.data_dir.join(VAULT_FILE);
+        let path = vault_path(&ctx);
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         let found = with_key(7).resolve(defs);
