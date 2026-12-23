@@ -53,8 +53,9 @@ pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, agent_ref:
     }
     let Some(path) = project_path(ctx, &Value::from(project_id)) else { return false };
     let git = engine(ctx);
-    // A repository without a commit has nothing to make a worktree from.
-    wants(false, git.is_git_repo(&path).await && git.has_commits(&path).await)
+    // A repository without a commit has nothing to make a worktree from, and in a project that is only a folder of its
+    // repository the helper would work in the wrong one.
+    wants(false, git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
 }
 
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost.
@@ -64,12 +65,20 @@ pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Re
     }
     let git = engine(ctx);
     if git.holds_worktrees(project_root, &wt.path).await? {
-        return Ok(WorktreeRemoval::KeptUnsafe);
+        return Ok(WorktreeRemoval::KeptContents);
     }
     let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
     match git.remove_worktree(project_root, &wt, true, None).await {
         // Only the branch stayed: the folder is gone.
         WorktreeRemoveResult::Ok | WorktreeRemoveResult::Branch(_) => Ok(WorktreeRemoval::Removed),
+        WorktreeRemoveResult::Folder(_) => Ok(WorktreeRemoval::FolderStays),
+        // Also right after a removal the user confirmed: what a program held is still there.
+        WorktreeRemoveResult::Unsafe(_) if git.leave_wreck(project_root, &wt).await == Ok(true) => {
+            Ok(WorktreeRemoval::FolderStays)
+        }
+        WorktreeRemoveResult::Unsafe(i) if i.dirty + i.unmerged + i.detached + i.submodule_commits == 0 => {
+            Ok(WorktreeRemoval::KeptContents)
+        }
         WorktreeRemoveResult::Unsafe(_) => Ok(WorktreeRemoval::KeptUnsafe),
         WorktreeRemoveResult::Failed(error) => Err(error),
     }

@@ -1,12 +1,13 @@
 //! git worktrees for cells that should work in isolation from the rest of the grid (G4, port of src/main/worktree.ts).
 //!
 //! - [`Git::create_worktree`]: `<parent>/<repo>-wt-<slug>` on a new branch `mc/<slug>` from HEAD (suffixed on collisions);
-//! - [`Git::inspect_worktree`]: what removing a worktree would lose (uncommitted files, commits of its branch the project's
-//!   HEAD lacks, commits on a detached HEAD) plus the HEAD and branch tip a confirmed removal checks again;
+//! - [`Git::inspect_worktree`]: what removing a worktree would lose (uncommitted files, ignored files no build makes again,
+//!   commits of its branch the project's HEAD lacks, commits on a detached HEAD or only in a submodule) and the worktrees
+//!   inside it, plus the HEAD and branch tip a confirmed removal checks again;
 //! - [`Git::remove_worktree`]: inspects first and refuses (`unsafe`) when work would be lost that the user did not confirm,
 //!   or when more appeared since the confirmation; forced (`--force`, `-D`) only for exactly the confirmed loss. Only
 //!   branches unimux created (`mc/*`, not adopted) are ever deleted. Links to folders go first ([`unlink_junctions`]): git
-//!   for Windows takes a junction for a folder and would delete what it points to;
+//!   for Windows takes a junction for a folder and would delete what it points to. What git could not delete goes after it;
 //! - [`Git::current_branch`], [`Git::is_git_repo`].
 //!
 //! These are also the internal API of the automation (M3: create_grid / add_agents with rollback through an unforced removal).
@@ -37,6 +38,41 @@ pub const MAX_BUFFER: usize = 64 * 1024 * 1024;
 pub const TIMEOUT_MESSAGE: &str = "Git nie odpowiedział w wyznaczonym czasie.";
 /// No free `<repo>-wt-<name>` among 99 candidates.
 pub const NO_FREE_NAME: &str = "Nie udało się znaleźć wolnej nazwy dla worktree";
+/// Removing a worktree would delete the ones inside it.
+pub const HOLDS_WORKTREES: &str = "W tym worktree są inne worktree. Usuń je najpierw.";
+/// Git for Windows stops at paths over 260 characters without it.
+const LONG_PATHS: [&str; 2] = ["-c", "core.longpaths=true"];
+/// Ignored folders that an install, a build or a test run makes again.
+const REBUILT_FOLDERS: [&str; 19] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "obj",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".angular",
+    ".turbo",
+    ".parcel-cache",
+    ".gradle",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+];
+/// Files the system leaves in every folder it shows.
+const SYSTEM_FILES: [&str; 2] = [".DS_Store", "Thumbs.db"];
+/// How many ignored entries an inspection names.
+const NAMED_IGNORED: usize = 5;
+/// How often, and with what break, the rest of a folder is deleted while a program still holds it.
+const FOLDER_TRIES: u32 = 5;
+const FOLDER_BREAK: Duration = Duration::from_millis(200);
+/// How many of the first commits a repository checked out are left out of its own ones.
+const CLONED_COMMITS: usize = 50;
 
 /// `Worktree` of src/shared/types.ts (a cell's worktree in state.json).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +93,8 @@ impl Worktree {
 }
 
 /// `WorktreeInspection` of src/shared/types.ts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorktreeInspection {
     /// The folder is still on disk.
     pub exists: bool,
@@ -72,6 +109,19 @@ pub struct WorktreeInspection {
     /// The worktree's HEAD and the branch tip (commit ids, '' when none).
     pub head: String,
     pub tip: String,
+    /// Files and folders git ignores that no build makes again (outside [`REBUILT_FOLDERS`]), and any with a repository in it.
+    #[serde(default)]
+    pub ignored: u64,
+    /// The first of them, relative to the worktree.
+    #[serde(default)]
+    pub ignored_names: Vec<String>,
+    /// Commits of its submodules, also of ones it no longer uses, that came from no remote: their repositories go with the
+    /// worktree.
+    #[serde(default)]
+    pub submodule_commits: u64,
+    /// Other worktrees inside this one: it cannot go before them.
+    #[serde(default)]
+    pub worktrees: Vec<String>,
 }
 
 /// `WorktreeRemoveResult`: `{ok: true}` or `{ok: false, code, error, inspection?}`.
@@ -84,6 +134,8 @@ pub enum WorktreeRemoveResult {
     Failed(String),
     /// The worktree is gone, its branch stayed.
     Branch(String),
+    /// The worktree and its branch are gone, but not its folder: a program still holds it.
+    Folder(String),
 }
 
 impl WorktreeRemoveResult {
@@ -99,6 +151,7 @@ impl WorktreeRemoveResult {
             Self::Unsafe(i) => json!({ "ok": false, "code": "unsafe", "error": "unsafe", "inspection": i }),
             Self::Failed(e) => json!({ "ok": false, "code": "failed", "error": e }),
             Self::Branch(e) => json!({ "ok": false, "code": "branch", "error": e }),
+            Self::Folder(e) => json!({ "ok": false, "code": "folder", "error": e }),
         }
     }
 }
@@ -110,12 +163,13 @@ pub fn owns_branch(wt: &Worktree) -> bool {
 
 /// `losesWork`: work removing it would lose (the branch's own commits only count when the branch goes too).
 pub fn loses_work(i: &WorktreeInspection, delete_branch: bool) -> bool {
-    i.dirty > 0 || i.detached > 0 || (delete_branch && i.unmerged > 0)
+    i.dirty > 0 || i.ignored > 0 || i.detached > 0 || i.submodule_commits > 0 || (delete_branch && i.unmerged > 0)
 }
 
 /// `grewSince`: something was added since the user confirmed `c`: more files or commits, or a moved HEAD or branch tip.
 pub fn grew_since(i: &WorktreeInspection, c: &WorktreeInspection) -> bool {
-    i.dirty > c.dirty || i.unmerged > c.unmerged || i.detached > c.detached || i.head != c.head || i.tip != c.tip
+    let commits = i.unmerged > c.unmerged || i.detached > c.detached || i.submodule_commits > c.submodule_commits;
+    i.dirty > c.dirty || i.ignored > c.ignored || commits || i.head != c.head || i.tip != c.tip
 }
 
 /// `slug(s)`: lower case, every run of characters outside `[a-z0-9]` one dash, no dash at either end; "cell" when empty.
@@ -170,14 +224,15 @@ pub fn candidate(project_path: &str, name: &str, i: u32) -> (String, String) {
     (path, format!("mc/{n}"))
 }
 
-/// Counts the entries of `git status --porcelain=v1 -z` (a rename or copy carries its old path in the next field).
+/// Counts the entries of `git status --porcelain=v1 -z` (a rename or copy carries its old path in the next field) without
+/// the ignored ones.
 pub fn count_dirty(stdout: &str) -> u64 {
     let fields: Vec<&str> = stdout.split('\0').collect();
     let mut dirty = 0;
     let mut i = 0;
     while i < fields.len() {
         let f = fields[i];
-        if js::len(f) >= 4 {
+        if js::len(f) >= 4 && !f.starts_with("!! ") {
             dirty += 1;
             if f.starts_with('R') || f.starts_with('C') {
                 i += 1;
@@ -192,6 +247,148 @@ pub fn count_dirty(stdout: &str) -> u64 {
 fn untracked_links(stdout: &str, root: &Path) -> u64 {
     let links = stdout.split('\0').filter_map(|f| f.strip_prefix("?? ")).filter(|path| is_dir_link(&root.join(path)));
     links.count() as u64
+}
+
+/// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`.
+fn lost_ignored(stdout: &str, root: &Path) -> Vec<String> {
+    let ignored = stdout.split('\0').filter_map(|f| f.strip_prefix("!! ")).map(|path| path.trim_end_matches('/'));
+    ignored.filter(|path| is_own_work(root, Path::new(path))).map(str::to_string).collect()
+}
+
+/// Whether deleting `entry` of the folder `root` loses something: a file, a folder with one, or a repository, which counts
+/// also in a folder that a build makes again. Such a folder may be anywhere on the way to the entry: with a pattern like
+/// `node_modules/*` git names what is in it. Links to folders are nothing of their own; what cannot be read counts.
+fn is_own_work(root: &Path, entry: &Path) -> bool {
+    let path = &root.join(entry);
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return e.kind() != ErrorKind::NotFound,
+    };
+    let named = |names: &[&str]| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n));
+    let mut folders = entry.parent().into_iter().flat_map(Path::iter);
+    let in_rebuilt = folders.any(|part| part.to_str().is_some_and(|part| REBUILT_FOLDERS.contains(&part)));
+    if links_dir(path, meta.file_type()) {
+        return false;
+    }
+    if !meta.is_dir() {
+        return !in_rebuilt && !named(&SYSTEM_FILES);
+    }
+    let rebuilt = in_rebuilt || named(&REBUILT_FOLDERS);
+    let mut folders = vec![path.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { return true };
+        for entry in entries {
+            let Ok((entry, kind)) = entry.and_then(|e| e.file_type().map(|kind| (e, kind))) else { return true };
+            if links_dir(&entry.path(), kind) {
+                continue;
+            }
+            if entry.file_name() == ".git" || !(rebuilt || kind.is_dir()) {
+                return true;
+            }
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    false
+}
+
+/// Whether `path` still has the `.git` that makes it a worktree or a repository.
+fn has_git(path: &str) -> bool {
+    std::fs::symlink_metadata(Path::new(path).join(".git")).is_ok()
+}
+
+/// Whether the `.git` file of `path` points to a repository that is gone. git deletes the files of a worktree in the order of
+/// the folder and stops at the first one in use, which may come before `.git`, and then drops its registration all the same.
+fn leads_nowhere(path: &str) -> bool {
+    let Ok(link) = std::fs::read_to_string(Path::new(path).join(".git")) else { return false };
+    let target = link.strip_prefix("gitdir:").map(|target| Path::new(path).join(target.trim()));
+    target.is_some_and(|target| matches!(target.try_exists(), Ok(false)))
+}
+
+/// Deletes `folder` or, when a program holds something in it, everything else, never through a link.
+fn delete_all(folder: &Path) -> std::io::Result<()> {
+    let error = match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != ErrorKind::NotFound => e,
+        _ => return Ok(()),
+    };
+    if is_dir_link(folder) {
+        return Err(error);
+    }
+    for entry in std::fs::read_dir(folder)?.flatten() {
+        let path = entry.path();
+        let _ = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            delete_all(&path)
+        } else {
+            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
+        };
+    }
+    std::fs::remove_dir(folder).map_err(|_| error)
+}
+
+/// The repositories in `folders` and the ones of their submodules, which git keeps in `modules` under the submodule's name.
+fn repositories(mut folders: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    while let Some(folder) = folders.pop() {
+        if folder.join("HEAD").is_file() && folder.join("objects").is_dir() {
+            folders.push(folder.join("modules"));
+            found.push(folder);
+            continue;
+        }
+        match std::fs::read_dir(&folder) {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry?;
+                    folders.extend(entry.file_type()?.is_dir().then(|| entry.path()));
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(found)
+}
+
+/// Commits a cloned repository got from its remote though maybe no remote branch has them (a submodule pinned to a tag, or a
+/// shallow one): the ones checked out right after the clone, before anything was committed. Tags do not tell: they may be
+/// local. Empty when the log no longer goes back to the clone.
+fn cloned_commits(git_dir: &Path) -> Vec<String> {
+    let Ok(log) = std::fs::read(git_dir.join("logs").join("HEAD")) else { return Vec::new() };
+    let log = String::from_utf8_lossy(&log);
+    let mut commits = Vec::new();
+    for line in log.lines() {
+        let Some((ids, message)) = line.split_once('\t') else { break };
+        let mut ids = ids.split(' ');
+        let (Some(old), Some(new)) = (ids.next(), ids.next()) else { break };
+        let cloned = message.starts_with("clone: ") && old.bytes().all(|b| b == b'0');
+        if commits.len() == CLONED_COMMITS || !(cloned || (!commits.is_empty() && message.starts_with("checkout: "))) {
+            break;
+        }
+        commits.push(new.to_string());
+    }
+    commits
+}
+
+/// Deletes what is left of a worktree git took apart, never through a link.
+async fn delete_folder(path: &str) -> Result<(), String> {
+    let path = PathBuf::from(path);
+    let work = move || {
+        for left in (0..FOLDER_TRIES).rev() {
+            match delete_all(&path) {
+                Err(e) if left == 0 => return Err(e.to_string()),
+                Err(_) => std::thread::sleep(FOLDER_BREAK),
+                Ok(()) => break,
+            }
+        }
+        Ok(())
+    };
+    tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// The disk of an async caller.
+async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, WtError> {
+    let failed = |e: tokio::task::JoinError| WtError { stderr: String::new(), message: e.to_string(), timed_out: false };
+    tokio::task::spawn_blocking(work).await.map_err(failed)
 }
 
 /// A junction or a symlink to a folder, also one whose target is gone.
@@ -280,12 +477,27 @@ pub fn find_listed(stdout: &str, mut same: impl FnMut(&str) -> bool) -> Option<L
     None
 }
 
+/// [`WorktreeInspection`] and what only the removal needs to know.
+struct Inspected {
+    inspection: WorktreeInspection,
+    /// The folder is what an interrupted removal left: git does not know it any more.
+    wreck: bool,
+    /// It has submodules with their files, or repositories of former ones: git removes it only with `--force`.
+    submodules: bool,
+}
+
 /// A failed run of git (the error object of execFile).
 #[derive(Debug, Clone)]
 pub struct WtError {
     stderr: String,
     message: String,
     timed_out: bool,
+}
+
+impl From<std::io::Error> for WtError {
+    fn from(e: std::io::Error) -> Self {
+        WtError { stderr: String::new(), message: e.to_string(), timed_out: false }
+    }
 }
 
 impl WtError {
@@ -378,6 +590,12 @@ impl Git {
         matches!(self.wt_read(path, &["rev-parse", "--is-inside-work-tree"]).await, Ok(out) if js_trim(&out) == "true")
     }
 
+    /// Whether `path` is the top folder of its repository. A worktree always holds the whole repository, so for a project in a
+    /// subfolder it is another place than the project.
+    pub async fn is_repo_root(&self, path: &str) -> bool {
+        matches!(self.wt_read(path, &["rev-parse", "--show-prefix"]).await, Ok(out) if js_trim(&out).is_empty())
+    }
+
     /// Whether the repository at `path` has a commit: a worktree starts from its HEAD.
     pub async fn has_commits(&self, path: &str) -> bool {
         self.wt_read(path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await.is_ok()
@@ -417,34 +635,137 @@ impl Git {
         Ok(find_listed(&out, |folder| canonical_path(folder) == want))
     }
 
-    /// Whether another worktree of the project has its folder in `path`. The status of `path` does not tell when the folder
-    /// is ignored, like the ones agents make for their helpers, and removing `path` would delete what is in it.
-    pub async fn holds_worktrees(&self, project_path: &str, path: &str) -> Result<bool, String> {
-        let out = self.wt_read(project_path, &["worktree", "list", "--porcelain"]).await.map_err(|e| e.text())?;
+    /// The other worktrees of the project with their folder in `path`. The status of `path` does not tell when the folder is
+    /// ignored, like the ones agents make for their helpers, and removing `path` would delete what is in it.
+    async fn worktrees_inside(&self, project_path: &str, path: &str) -> Result<Vec<String>, WtError> {
+        let out = self.wt_read(project_path, &["worktree", "list", "--porcelain"]).await?;
         let own = canonical_path(path);
         let inside =
-            |folder: &str| canonical_path(folder) != own && paths::is_inside_path(path, folder) && Path::new(folder).exists();
-        Ok(out.lines().filter_map(|l| l.strip_prefix("worktree ")).any(inside))
+            |folder: &&str| canonical_path(folder) != own && paths::is_inside_path(path, folder) && Path::new(folder).exists();
+        Ok(out.lines().filter_map(|l| l.strip_prefix("worktree ")).filter(inside).map(str::to_string).collect())
+    }
+
+    /// Whether another worktree of the project has its folder in `path`.
+    pub async fn holds_worktrees(&self, project_path: &str, path: &str) -> Result<bool, String> {
+        self.worktrees_inside(project_path, path).await.map(|inside| !inside.is_empty()).map_err(|e| e.text())
     }
 
     /// `inspectWorktree(projectPath, wt)`: what removing it would lose (see [`WorktreeInspection`]). HEAD of the project is
     /// the base of `unmerged` on purpose: it is what `git branch -d` checks for a branch without an upstream.
     pub async fn inspect_worktree(&self, project_path: &str, wt: &Worktree) -> Result<WorktreeInspection, String> {
-        self.inspect(project_path, wt).await.map_err(|e| e.text())
+        self.inspect(project_path, wt).await.map(|found| found.inspection).map_err(|e| e.text())
     }
 
-    async fn inspect(&self, project_path: &str, wt: &Worktree) -> Result<WorktreeInspection, WtError> {
+    /// `git status` with every untracked file and every ignored entry.
+    async fn full_status(&self, path: &str) -> Result<String, WtError> {
+        let status =
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"];
+        self.wt_read(path, &[&LONG_PATHS[..], &status].concat()).await
+    }
+
+    /// The submodules of the repository at `path` that have their files, also the ones inside them: relative paths.
+    async fn submodules(&self, path: &str) -> Result<Vec<String>, WtError> {
+        let mut found = Vec::new();
+        let mut open = vec![String::new()];
+        while let Some(parent) = open.pop() {
+            let root = Path::new(path).join(&parent).to_string_lossy().into_owned();
+            let listed = self.wt_read(&root, &["ls-files", "--stage", "-z"]).await?;
+            let links = listed.split('\0').filter(|entry| entry.starts_with("160000 "));
+            for (_, file) in links.filter_map(|entry| entry.split_once('\t')) {
+                let sub = format!("{parent}{file}");
+                if has_git(&Path::new(path).join(&sub).to_string_lossy()) {
+                    open.push(format!("{sub}/"));
+                    found.push(sub);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Commits of the repository `git_dir` that would go with it: on no remote, and not cloned from one. The folder of its
+    /// files may be gone, so git gets another one.
+    async fn local_commits(&self, git_dir: &Path, folder: &str) -> Result<u64, WtError> {
+        let (dir, files) = (format!("--git-dir={}", git_dir.display()), format!("--work-tree={folder}"));
+        let cloned = cloned_commits(git_dir);
+        let mut args = [&LONG_PATHS[..], &[&dir, &files]].concat();
+        // The glob is the stash, when there is one. A HEAD without a commit is no error.
+        args.extend(["rev-list", "--ignore-missing", "--count", "HEAD", "--branches", "--glob=refs/stas[h]", "--not"]);
+        args.push("--remotes");
+        args.extend(cloned.iter().map(String::as_str));
+        args.push("--");
+        Ok(count(&self.wt_read(folder, &args).await?))
+    }
+
+    /// Whether `path` is no worktree any more: without its `.git`, or with one that leads nowhere and unknown to the project
+    /// (after a project was moved git still lists its worktrees and can repair them).
+    pub async fn is_lost_worktree(&self, project_path: &str, path: &str) -> bool {
+        !has_git(path) || (leads_nowhere(path) && matches!(self.listed_worktree(project_path, path).await, Ok(None)))
+    }
+
+    /// Whether the folder of `wt` is only what a removal left, with files in it and no commit to lose: nothing is left to
+    /// remove but these files, which stay. Its branch goes.
+    pub async fn leave_wreck(&self, project_path: &str, wt: &Worktree) -> Result<bool, String> {
+        let Inspected { inspection, wreck, .. } = self.inspect(project_path, wt).await.map_err(|e| e.text())?;
+        // The HEAD of a wreck is the one git lists: its registration is still there.
+        if !wreck || !inspection.head.is_empty() || inspection.unmerged > 0 {
+            return Ok(false);
+        }
+        if owns_branch(wt) && !inspection.tip.is_empty() {
+            let _ = self.wt_write(project_path, &["branch", "-d", &wt.branch]).await;
+        }
+        Ok(true)
+    }
+
+    async fn inspect(&self, project_path: &str, wt: &Worktree) -> Result<Inspected, WtError> {
         let exists = Path::new(&wt.path).exists();
+        // Without its own `.git` a folder in another repository would answer for that one.
+        let wreck = exists && self.is_lost_worktree(project_path, &wt.path).await && !self.is_git_repo(&wt.path).await;
         let mut dirty = 0;
         let mut head = String::new();
+        let mut ignored = Vec::new();
+        let (mut submodule_commits, mut submodules, mut worktrees) = (0, false, Vec::new());
         if exists {
-            let status = self.wt_read(&wt.path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).await?;
+            worktrees = self.worktrees_inside(project_path, &wt.path).await?;
+        }
+        if exists && !wreck {
+            let status = self.full_status(&wt.path).await?;
             dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
+            let root = PathBuf::from(&wt.path);
+            ignored = on_disk(move || lost_ignored(&status, &root)).await?;
+            let git_dir = self.wt_read(&wt.path, &["rev-parse", "--absolute-git-dir"]).await?;
+            let modules = Path::new(js_trim(&git_dir)).join("modules");
+            let used = self.submodules(&wt.path).await?;
+            submodules = !used.is_empty() || modules.is_dir();
+            let mut git_dirs = vec![modules];
+            for sub in &used {
+                // The status above has its changed files, but neither its ignored ones nor its commits.
+                let root = Path::new(&wt.path).join(sub);
+                let at = root.to_string_lossy().into_owned();
+                let status = self.full_status(&at).await?;
+                // One that was not cloned by `git submodule` has its repository in its folder.
+                git_dirs.extend(Some(root.join(".git")).filter(|dir| dir.is_dir()));
+                let lost = on_disk(move || lost_ignored(&status, &root)).await?;
+                ignored.extend(lost.into_iter().map(|file| format!("{sub}/{file}")));
+            }
+            for git_dir in on_disk(move || repositories(git_dirs)).await?? {
+                submodule_commits += self.local_commits(&git_dir, &wt.path).await?;
+            }
             if let Ok(out) = self.wt_read(&wt.path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await {
                 head = js_trim(&out).to_string();
             }
-        } else if let Some(listed) = self.listed_worktree(project_path, &wt.path).await? {
-            head = listed.head;
+        } else {
+            if wreck {
+                let root = PathBuf::from(&wt.path);
+                let own = move || {
+                    let entries = std::fs::read_dir(&root)?.collect::<std::io::Result<Vec<_>>>()?;
+                    let names = entries.iter().map(|e| e.file_name()).filter(|name| name != ".git");
+                    Ok::<_, std::io::Error>(names.filter(|name| is_own_work(&root, Path::new(name))).count())
+                };
+                dirty = on_disk(own).await?? as u64;
+            }
+            if let Some(listed) = self.listed_worktree(project_path, &wt.path).await? {
+                head = listed.head;
+            }
         }
         let base = match self.wt_read(project_path, &["rev-parse", "--abbrev-ref", "HEAD"]).await {
             Ok(out) if !js_trim(&out).is_empty() => js_trim(&out).to_string(),
@@ -467,17 +788,33 @@ impl Git {
                 self.wt_read(project_path, &["rev-list", "--count", &head, "--not", "--branches", "--remotes", "--tags"]).await?;
             detached = count(&out);
         }
-        Ok(WorktreeInspection { exists, dirty, unmerged, detached, base, head, tip })
+        let inspection = WorktreeInspection {
+            exists,
+            dirty,
+            unmerged,
+            detached,
+            base,
+            head,
+            tip,
+            ignored: ignored.len() as u64,
+            ignored_names: ignored.into_iter().take(NAMED_IGNORED).collect(),
+            submodule_commits,
+            worktrees,
+        };
+        Ok(Inspected { inspection, wreck, submodules })
     }
 
     /// `removeWorktree(projectPath, wt, deleteBranch, confirmed)`: removes a worktree (and its branch, only when unimux
     /// created it). Inspects first, after the cell's terminal is gone:
-    /// - nothing to lose: removed without --force, the branch deleted with -d (git itself refuses to lose a commit);
+    /// - other worktrees are inside it: [`WorktreeRemoveResult::Failed`], confirmed or not;
+    /// - nothing to lose: removed without --force (with submodules git needs it), the branch deleted with -d (git itself
+    ///   refuses to lose a commit);
     /// - work would be lost and `confirmed` is missing, or more appeared since: [`WorktreeRemoveResult::Unsafe`] with the new
     ///   inspection, nothing removed;
-    /// - otherwise (the user accepted exactly this loss): --force and -D.
+    /// - otherwise (the user accepted exactly this loss): --force, and -D for a branch with commits of its own.
     ///
-    /// Links to folders are unlinked before git deletes the folder; when that fails, nothing is removed.
+    /// Links to folders are unlinked before git deletes the folder; when that fails, nothing is removed. When git stops
+    /// halfway (a program holds a file), it has forgotten the worktree already: the rest of the folder is deleted here.
     ///
     /// The worktree goes first: git cannot delete a branch that is checked out in a worktree.
     pub async fn remove_worktree(
@@ -488,45 +825,68 @@ impl Git {
         confirmed: Option<&WorktreeInspection>,
     ) -> WorktreeRemoveResult {
         let drop_branch = delete_branch && owns_branch(wt);
-        let inspection = match self.inspect(project_path, wt).await {
+        let Inspected { inspection, wreck, submodules } = match self.inspect(project_path, wt).await {
             Ok(i) => i,
             Err(e) => return WorktreeRemoveResult::Failed(e.text()),
         };
-        let force = loses_work(&inspection, drop_branch);
-        if force && confirmed.is_none_or(|c| grew_since(&inspection, c)) {
+        if !inspection.worktrees.is_empty() {
+            return WorktreeRemoveResult::Failed(HOLDS_WORKTREES.into());
+        }
+        let lossy = loses_work(&inspection, drop_branch);
+        if lossy && confirmed.is_none_or(|c| grew_since(&inspection, c)) {
             return WorktreeRemoveResult::Unsafe(inspection);
         }
-        if inspection.exists
-            && let Err(e) = self.unlink_worktree_links(&wt.path, force).await
-        {
-            return WorktreeRemoveResult::Failed(e);
-        }
-        let removed = if inspection.exists {
-            let mut args = vec!["worktree", "remove"];
-            if force {
-                args.push("--force");
-            }
-            args.push(&wt.path);
-            self.wt_write(project_path, &args).await.map(|_| ())
+        let removed = if wreck {
+            self.finish_removal(project_path, &wt.path).await
+        } else if inspection.exists {
+            self.remove_folder(project_path, &wt.path, lossy || submodules).await
         } else {
-            // A folder already gone: only its own registration is dropped (`worktree prune` would also drop others on an
-            // unplugged drive).
-            match self.listed_worktree(project_path, &wt.path).await {
-                Ok(Some(listed)) => self.wt_write(project_path, &["worktree", "remove", &listed.folder]).await.map(|_| ()),
-                Ok(None) => Ok(()),
-                Err(e) => Err(e),
-            }
+            self.unregister(project_path, &wt.path).await.map(|()| None).map_err(|e| e.text())
         };
-        if let Err(e) = removed {
-            return WorktreeRemoveResult::Failed(e.text());
-        }
+        let left = match removed {
+            Ok(left) => left,
+            Err(e) => return WorktreeRemoveResult::Failed(e),
+        };
         if drop_branch && !inspection.tip.is_empty() {
-            let flag = if force { "-D" } else { "-d" };
+            let flag = if inspection.unmerged > 0 { "-D" } else { "-d" };
             if let Err(e) = self.wt_write(project_path, &["branch", flag, &wt.branch]).await {
                 return WorktreeRemoveResult::Branch(e.text());
             }
         }
-        WorktreeRemoveResult::Ok
+        left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder)
+    }
+
+    /// `git worktree remove`; why the folder stayed, when only that did.
+    async fn remove_folder(&self, project_path: &str, path: &str, force: bool) -> Result<Option<String>, String> {
+        if self.listed_worktree(project_path, path).await.map_err(|e| e.text())?.is_none() {
+            return Err(format!("'{path}' is not a working tree"));
+        }
+        self.unlink_worktree_links(path, force).await?;
+        let mut args = LONG_PATHS.to_vec();
+        args.extend(["worktree", "remove"]);
+        if force {
+            args.push("--force");
+        }
+        args.push(path);
+        let Err(error) = self.wt_write(project_path, &args).await else { return Ok(None) };
+        let taken_apart = !has_git(path) || matches!(self.listed_worktree(project_path, path).await, Ok(None));
+        if taken_apart { self.finish_removal(project_path, path).await } else { Err(error.text()) }
+    }
+
+    /// Deletes what an interrupted removal left; why the folder stayed, when it did.
+    async fn finish_removal(&self, project_path: &str, path: &str) -> Result<Option<String>, String> {
+        let left = delete_folder(path).await.err();
+        self.unregister(project_path, path).await.map_err(|e| e.text())?;
+        Ok(left)
+    }
+
+    /// Drops the registration of a worktree whose folder is gone, and only its own (`worktree prune` would also drop others
+    /// on an unplugged drive).
+    async fn unregister(&self, project_path: &str, path: &str) -> Result<(), WtError> {
+        match self.listed_worktree(project_path, path).await? {
+            Some(listed) => self.wt_write(project_path, &["worktree", "remove", &listed.folder]).await.map(|_| ()),
+            None => Ok(()),
+        }
     }
 
     /// Unlinks the links to folders of a worktree git is about to delete, however deep they are. An unforced removal leaves
@@ -559,7 +919,8 @@ mod tests {
     use super::*;
 
     fn insp(dirty: u64, unmerged: u64, detached: u64, head: &str, tip: &str) -> WorktreeInspection {
-        WorktreeInspection { exists: true, dirty, unmerged, detached, base: "main".into(), head: head.into(), tip: tip.into() }
+        let (base, head, tip) = ("main".into(), head.into(), tip.into());
+        WorktreeInspection { exists: true, dirty, unmerged, detached, base, head, tip, ..Default::default() }
     }
 
     #[test]
@@ -597,6 +958,7 @@ mod tests {
         assert_eq!(count_dirty("C  copy.txt\0src.txt\0"), 1);
         // the old path of a rename is skipped even when it looks like an entry
         assert_eq!(count_dirty("R  n\0R  o.txt\0?? x\0"), 2);
+        assert_eq!(count_dirty("?? x\0!! out/\0!! .env\0"), 1);
     }
 
     #[test]
@@ -631,6 +993,9 @@ mod tests {
         assert!(loses_work(&insp(0, 3, 0, "h", "t"), true));
         assert!(loses_work(&insp(1, 0, 0, "h", "t"), false));
         assert!(loses_work(&insp(0, 0, 1, "h", "t"), false));
+        let files = WorktreeInspection { ignored: 1, ..insp(0, 0, 0, "h", "t") };
+        let commits = WorktreeInspection { submodule_commits: 1, ..insp(0, 0, 0, "h", "t") };
+        assert!(loses_work(&files, false) && loses_work(&commits, false));
 
         let c = insp(2, 1, 0, "h", "t");
         assert!(!grew_since(&insp(2, 1, 0, "h", "t"), &c));
@@ -640,6 +1005,8 @@ mod tests {
         assert!(grew_since(&insp(2, 1, 1, "h", "t"), &c));
         assert!(grew_since(&insp(2, 1, 0, "h2", "t"), &c));
         assert!(grew_since(&insp(2, 1, 0, "h", "t2"), &c));
+        assert!(grew_since(&WorktreeInspection { ignored: 1, ..c.clone() }, &c));
+        assert!(grew_since(&WorktreeInspection { submodule_commits: 1, ..c.clone() }, &c));
     }
 
     #[test]
@@ -650,11 +1017,13 @@ mod tests {
         assert_eq!(
             WorktreeRemoveResult::Unsafe(i.clone()).to_json(),
             serde_json::json!({"ok": false, "code": "unsafe", "error": "unsafe", "inspection": {
-                "exists": true, "dirty": 1, "unmerged": 2, "detached": 3, "base": "main", "head": "h", "tip": "t"
+                "exists": true, "dirty": 1, "unmerged": 2, "detached": 3, "base": "main", "head": "h", "tip": "t",
+                "ignored": 0, "ignoredNames": [], "submoduleCommits": 0, "worktrees": []
             }})
         );
         assert_eq!(WorktreeRemoveResult::Ok.to_json(), serde_json::json!({"ok": true}));
         assert_eq!(WorktreeRemoveResult::Branch("e".into()).to_json()["code"], "branch");
+        assert_eq!(WorktreeRemoveResult::Folder("e".into()).to_json()["code"], "folder");
     }
 
     #[test]

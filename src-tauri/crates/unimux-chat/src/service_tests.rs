@@ -430,30 +430,65 @@ async fn a_thread_brought_back_into_a_worktree_gets_a_new_one_only_when_it_has_n
 
 #[tokio::test(start_paused = true)]
 async fn a_worktree_with_work_stays_with_its_thread_and_a_notice_says_so() {
-    use crate::notices::{WORKTREE_FAILED, WORKTREE_IN_USE, WORKTREE_KEPT};
+    use crate::notices::{WORKTREE_CONTENTS, WORKTREE_FAILED, WORKTREE_FOLDER, WORKTREE_IN_USE, WORKTREE_KEPT};
     use crate::service::WorktreeRemoval;
 
     let h = harness(AdapterCaps::all());
     let request =
         StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
     let t = h.svc.start(request).await.unwrap();
-    let answers = [Ok(WorktreeRemoval::KeptUnsafe), Ok(WorktreeRemoval::KeptInUse), Err("locked".to_string())];
+    let kept = [WorktreeRemoval::KeptUnsafe, WorktreeRemoval::KeptContents, WorktreeRemoval::KeptInUse];
+    let answers = kept.map(Ok).into_iter().chain([Err("locked".to_string())]);
     for answer in answers {
         h.deps.set_removal(answer);
         h.svc.archive(&t.id, true).await.unwrap();
         h.settle().await;
         assert_eq!((h.thread(&t.id).worktree, h.thread(&t.id).archived), (t.worktree.clone(), true));
     }
-    assert_eq!(notice_keys(&h, &t.id), [WORKTREE_KEPT, WORKTREE_IN_USE, WORKTREE_FAILED]);
+    assert_eq!(notice_keys(&h, &t.id), [WORKTREE_KEPT, WORKTREE_CONTENTS, WORKTREE_IN_USE, WORKTREE_FAILED]);
     let path = t.worktree.unwrap().path;
     let named = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { params, .. } if params.get("path") == Some(&path));
     assert!(h.events(&t.id).iter().any(named));
 
-    // The next archiving tries again.
-    h.deps.set_removal(Ok(WorktreeRemoval::Removed));
-    h.svc.archive(&t.id, false).await.unwrap();
+    // The next archiving tries again. A folder a program still holds is no worktree any more.
+    h.deps.set_removal(Ok(WorktreeRemoval::FolderStays));
     h.svc.archive(&t.id, true).await.unwrap();
+    h.settle().await;
     assert_eq!(h.thread(&t.id).worktree, None);
+    assert_eq!(notice_keys(&h, &t.id).last().map(String::as_str), Some(WORKTREE_FOLDER));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_is_not_brought_back_into_what_is_left_of_its_worktree() {
+    use crate::service::WorktreeRemoval;
+    use crate::thread::WorktreeRef;
+
+    let lab = tempfile::tempdir().unwrap();
+    let h = harness(AdapterCaps::all());
+    let request =
+        StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
+    let root = h.svc.start(StartThreadRequest { worktree: false, ..request.clone() }).await.unwrap().cwd;
+    let t = h.svc.start(request).await.unwrap();
+    h.deps.set_removal(Ok(WorktreeRemoval::KeptUnsafe));
+    let folder = lab.path().join("wt");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    let old = WorktreeRef { path: folder.to_string_lossy().into_owned(), branch: "mc/old".into() };
+    let archived_in_old = || {
+        h.svc.shared.index.update(&t.id, |t| {
+            (t.archived, t.cwd, t.worktree) = (true, old.path.clone(), Some(old.clone()));
+        });
+    };
+    archived_in_old();
+    h.svc.bring_back_in_worktree(&t.id).await.unwrap();
+    assert_eq!(h.thread(&t.id).worktree.as_ref(), Some(&old), "a whole one is kept");
+
+    std::fs::remove_dir_all(folder.join(".git")).unwrap();
+    archived_in_old();
+    h.svc.bring_back_in_worktree(&t.id).await.unwrap();
+    assert_eq!((h.thread(&t.id).worktree, h.thread(&t.id).cwd), (t.worktree.clone(), t.cwd.clone()), "a new one");
+    archived_in_old();
+    h.svc.archive(&t.id, false).await.unwrap();
+    assert_eq!((h.thread(&t.id).worktree, h.thread(&t.id).cwd), (None, root));
 }
 
 #[tokio::test(start_paused = true)]

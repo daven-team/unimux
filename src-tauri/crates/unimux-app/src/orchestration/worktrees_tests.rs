@@ -65,6 +65,15 @@ async fn a_member_gets_a_worktree_in_a_repository_with_a_commit_unless_it_only_r
     assert!(!wants("unimux:reader", "p1").await);
     assert!(!wants("unimux:writer", "gone").await);
 
+    // A worktree holds the whole repository: for a package of it the helper would start in the wrong folder.
+    let package = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(package.path(), json!({}), json!([]));
+    std::fs::remove_dir_all(root.join(".git")).unwrap();
+    git(package.path(), &["init", "-q", "."]);
+    commit(package.path());
+    assert!(engine(&ctx).is_git_repo(&root.to_string_lossy()).await);
+    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "builtin:claude", "p1").await);
+
     let off = tempfile::tempdir().unwrap();
     let (ctx, root) = project(off.path(), json!({ "memberWorktrees": false }), json!([]));
     commit(&root);
@@ -113,9 +122,51 @@ async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {
     let helper = folder.join("node_modules").join("helper");
     git(&folder, &["worktree", "add", "-q", "--detach", &helper.to_string_lossy()]);
     std::fs::write(helper.join("new.txt"), "work").unwrap();
-    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptUnsafe));
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptContents));
     assert!(helper.join("new.txt").is_file());
     git(&folder, &["worktree", "remove", "--force", &helper.to_string_lossy()]);
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
     assert!(!folder.exists());
+}
+
+/// Archiving asks nobody, so what git ignores may only go when a build makes it again.
+#[tokio::test]
+async fn a_worktree_with_ignored_files_or_a_repository_of_its_own_stays() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    std::fs::write(root.join(".gitignore"), "node_modules\nout/\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    for file in ["out/report.txt", "node_modules/clone/.git/HEAD"] {
+        let file = folder.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "work").unwrap();
+        assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptContents));
+        assert!(file.is_file());
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+    std::fs::write(folder.join("node_modules/index.js"), "again").unwrap();
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+    assert!(!folder.exists());
+}
+
+/// What a removal left while a program held a file, also one the user confirmed: git does not know it any more.
+#[tokio::test]
+async fn a_thread_forgets_what_is_left_of_its_worktree_and_the_files_in_it_stay() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    commit(&root);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    assert!(!deps.is_worktree_lost(&root, &wt).await);
+    // `.git` stayed too, and leads nowhere.
+    std::fs::remove_dir_all(root.join(".git").join("worktrees").join(folder.file_name().unwrap())).unwrap();
+    std::fs::write(folder.join(".env"), "held").unwrap();
+    assert!(deps.is_worktree_lost(&root, &wt).await);
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::FolderStays));
+    assert!(folder.join(".env").is_file());
 }

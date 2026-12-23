@@ -25,6 +25,7 @@ const worktree = { path: 'C:\\p-wt-grid-1', branch: 'mc/grid-1' };
 const thread = (more: object) => ({ id: 't', projectId: 'p', cwd: 'C:\\p', updatedAt: 1, archived: false, ...more });
 const upsert = (...upserts: object[]) => { for (const cb of listeners['chat:threads'] ?? []) cb({ upserts, removed: [] }); };
 const cells = () => store.getS().projects[0].tabs[0].cells.map((c: { id: string }) => c.id);
+const inspection = { exists: true, dirty: 0, unmerged: 0, detached: 0, base: 'main', head: 'a', tip: 'a', ignored: 0, ignoredNames: [], submoduleCommits: 0, worktrees: [] };
 const lastToast = () => toastRows().at(-1).text;
 const asked = () => vi.waitFor(() => { const { dialog } = store.getUi(); if (!dialog) throw new Error('no dialog'); return dialog; });
 
@@ -37,7 +38,7 @@ beforeAll(async () => {
 }, 60000);
 
 beforeEach(() => {
-  inspectWorktree.mockResolvedValue({ ok: true, inspection: { dirty: 0, unmerged: 0, detached: 0 } });
+  inspectWorktree.mockResolvedValue({ ok: true, inspection });
   removeWorktree.mockResolvedValue({ ok: true });
   clearToasts();
   store.setUi({ dialog: null });
@@ -93,5 +94,45 @@ describe('closing a cell whose worktree a chat thread uses', () => {
     await closed;
     expect([cells(), removeWorktree.mock.calls.length]).toEqual([['c2'], 1]);
     expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+  });
+});
+
+describe('what the question about the worktree of a cell says', () => {
+  // Nobody else works in the worktree.
+  beforeEach(() => upsert(thread({ archived: true })));
+
+  it('names the ignored files and the commits of submodules, and asks twice before they go', async () => {
+    const lost = { ...inspection, ignored: 6, ignoredNames: ['.env', 'out', 'a', 'b', 'c'], submoduleCommits: 2 };
+    inspectWorktree.mockResolvedValue({ ok: true, inspection: lost });
+    const closed = actions.removeCell('c1');
+    const first = await asked();
+    expect(first.body).toContain('Pliki i foldery pomijane przez gita: 6 (.env, out, a, b, c, ...)');
+    expect(first.body).toContain('Commity w submodułach, których nie ma na żadnym serwerze: 2');
+    expect(first.body).not.toContain('Brak niezatwierdzonych');
+    first.onChoose('remove');
+    const second = await vi.waitFor(async () => { const d = await asked(); if (d === first) throw new Error('the first one'); return d; });
+    expect(JSON.stringify(second)).toContain('przepadną pliki (6) i commity (2)');
+    second.onChoose('force');
+    await closed;
+    expect(removeWorktree.mock.calls).toEqual([['C:\\p', worktree, true, lost]]);
+  });
+
+  it('offers no removal of a worktree that holds others', async () => {
+    inspectWorktree.mockResolvedValue({ ok: true, inspection: { ...inspection, worktrees: ['C:/p-wt-grid-1/.claude/worktrees/x'] } });
+    const closed = actions.removeCell('c1');
+    const dialog = await asked();
+    expect(dialog.body).toContain('W tym worktree są inne. Najpierw usuń: C:/p-wt-grid-1/.claude/worktrees/x');
+    expect(JSON.stringify(dialog)).not.toContain('Usuń worktree');
+    dialog.onChoose('keep');
+    await closed;
+    expect([cells(), removeWorktree.mock.calls.length]).toEqual([['c2'], 0]);
+  });
+
+  it('says that only the folder stayed', async () => {
+    removeWorktree.mockResolvedValue({ ok: false, code: 'folder', error: 'in use' });
+    const closed = actions.removeCell('c1');
+    (await asked()).onChoose('remove');
+    await closed;
+    expect(lastToast()).toBe('Usunięto worktree, ale jego folder został na dysku: C:\\p-wt-grid-1');
   });
 });

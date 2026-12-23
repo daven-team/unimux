@@ -75,8 +75,12 @@ fn worktree_name(thread: &ThreadId) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorktreeRemoval {
     Removed,
+    /// Removed, but a program still holds its folder.
+    FolderStays,
     /// It has uncommitted files or commits the project lacks.
     KeptUnsafe,
+    /// It has files git ignores that no build makes again, or other worktrees or repositories.
+    KeptContents,
     /// A terminal cell works in it.
     KeptInUse,
 }
@@ -123,6 +127,11 @@ pub trait ChatDeps: Send + Sync {
     /// Removes a worktree and its branch, never through a link in it and only when no work is lost.
     fn remove_worktree(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         async { Err(NO_WORKTREES.to_string()) }.boxed()
+    }
+    /// Whether the folder of a worktree is none any more: deleted by hand, or left by a removal that stopped halfway.
+    fn is_worktree_lost(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        let lost = !Path::new(&wt.path).join(".git").exists();
+        async move { lost }.boxed()
     }
     fn auto_continue_after_login_change(&self) -> bool;
     /// A text of the message tables in the user's language (for titles; notices are translated where they are shown).
@@ -445,23 +454,46 @@ impl Shared {
             }
         }
         let _removing = Removing { shared: self, path: worktree.path.clone() };
-        let (key, params) = match self.deps.remove_worktree(&root, &worktree).await {
-            Ok(WorktreeRemoval::Removed) => {
-                // A thread that is brought back goes on in the project's folder.
-                for t in self.index.all().iter().filter(|t| t.worktree.as_ref() == Some(&worktree)) {
-                    self.index.update(&t.id, |t| {
-                        t.worktree = None;
-                        t.cwd = root.to_string_lossy().into_owned();
-                    });
-                }
-                self.index.schedule_save();
-                return;
+        let removed = self.deps.remove_worktree(&root, &worktree).await;
+        if let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) = removed {
+            // A thread that is brought back goes on in the project's folder.
+            for t in self.index.all().iter().filter(|t| t.worktree.as_ref() == Some(&worktree)) {
+                self.index.update(&t.id, |t| {
+                    t.worktree = None;
+                    t.cwd = root.to_string_lossy().into_owned();
+                });
             }
-            Ok(WorktreeRemoval::KeptUnsafe) => (notices::WORKTREE_KEPT, BTreeMap::from([("path".to_string(), worktree.path)])),
+            self.index.schedule_save();
+        }
+        let path = BTreeMap::from([("path".to_string(), worktree.path)]);
+        let (key, params) = match removed {
+            Ok(WorktreeRemoval::Removed) => return,
+            Ok(WorktreeRemoval::FolderStays) => (notices::WORKTREE_FOLDER, path),
+            Ok(WorktreeRemoval::KeptUnsafe) => (notices::WORKTREE_KEPT, path),
+            Ok(WorktreeRemoval::KeptContents) => (notices::WORKTREE_CONTENTS, path),
             Ok(WorktreeRemoval::KeptInUse) => (notices::WORKTREE_IN_USE, BTreeMap::new()),
             Err(error) => (notices::WORKTREE_FAILED, BTreeMap::from([("error".to_string(), error)])),
         };
         let _ = self.dispatch(id, Cmd::Notice { level: NoticeLevel::Warning, key: key.into(), params });
+    }
+
+    /// Lets an archived thread forget a worktree that is none any more ([`ChatDeps::is_worktree_lost`]): brought back it would
+    /// work in what is left of it.
+    async fn forget_lost_worktree(&self, id: &ThreadId) {
+        let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
+        let (Some(worktree), Some(root)) = (thread.worktree, self.deps.project_root(&thread.project_id)) else { return };
+        // One that is being removed right now makes `reopen` refuse.
+        let is_going = || self.removing.lock().contains(&worktree.path);
+        if is_going() || !self.deps.is_worktree_lost(&root, &worktree).await || is_going() {
+            return;
+        }
+        self.index.update(id, |t| {
+            if t.archived && t.worktree.as_ref() == Some(&worktree) {
+                t.worktree = None;
+                t.cwd = root.to_string_lossy().into_owned();
+            }
+        });
+        self.index.schedule_save();
     }
 
     /// Gives up the provider session of `thread`, also one it took from a terminal and never started.
@@ -1179,6 +1211,7 @@ impl ChatService {
             return Err(unknown_thread(thread));
         }
         if !archived {
+            self.shared.forget_lost_worktree(thread).await;
             return self.shared.reopen(thread, None);
         }
         self.close(thread).await?;
@@ -1192,6 +1225,7 @@ impl ChatService {
     /// with the archiving, else it would go on in the project's folder.
     pub async fn bring_back_in_worktree(&self, thread: &ThreadId) -> Result<(), ChatError> {
         let shared = &self.shared;
+        shared.forget_lost_worktree(thread).await;
         let known = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if !known.archived || known.worktree.is_some() {
             return shared.reopen(thread, None);
