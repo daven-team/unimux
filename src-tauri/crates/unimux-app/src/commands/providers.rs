@@ -118,7 +118,8 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             service.refresh_blocklist();
             service.latest(None, false);
             let options = install_options(&ctx.state.get()).await;
-            let views = service.views(&|id| options.get(id).cloned().unwrap_or_default());
+            let views = move || service.views(&|id| options.get(id).cloned().unwrap_or_default());
+            let views = blocking("providers:list", views).await?;
             serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
         }
     });

@@ -11,7 +11,7 @@
 //! - A file with `version > 1` is read-only: `set` fails and the file is left untouched; `names` / `env_for` still read the
 //!   owners they understand.
 //! - Only a file that is not there is an empty vault. One that cannot be read now (another program holds it) is read again on
-//!   the next call and never written over: `set` fails with `unread`. A damaged one is moved to `<file>.bak-<time>` first.
+//!   the next call (only the first read and `set` wait for it) and never written over: `set` fails with `unread`. A damaged one is moved to `<file>.bak-<time>` first.
 //!   [`tell`] says both to the user.
 //! - Values are never logged, never echoed and never put in an error message: the errors are the fixed words `name`,
 //!   `value`, `full`, `vault` and `unread`.
@@ -102,8 +102,8 @@ fn owners_of(json: &Value) -> BTreeMap<String, BTreeMap<String, String>> {
 }
 
 /// The file at `path`: a missing one is an empty, writable vault, and so is a damaged one once it was moved aside;
-/// `version > 1` is read-only.
-fn load(path: &Path) -> VaultFile {
+/// `version > 1` is read-only. `read` is [`read_patiently`] or one try.
+fn load(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> VaultFile {
     let unread = || VaultFile { access: Access::Unread, problem: Some((UNREAD, path.to_path_buf())), ..VaultFile::default() };
     let bytes = match read(path) {
         Ok(bytes) => bytes,
@@ -124,8 +124,8 @@ fn load(path: &Path) -> VaultFile {
     }
 }
 
-/// A virus scanner or a backup holds a file for a moment.
-fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+/// A virus scanner or a backup holds a file for a moment: this waits up to 300 ms for it.
+fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut wait = Duration::from_millis(20);
     for _ in 0..4 {
         match std::fs::read(path) {
@@ -172,7 +172,7 @@ impl SecretVault {
 
     /// The vault at `path` with any cipher (tests, plan 09).
     pub fn with_cipher(path: PathBuf, cipher: Arc<dyn SafeCipher>) -> SecretVault {
-        let file = Mutex::new(load(&path));
+        let file = Mutex::new(load(&path, read_patiently));
         SecretVault { path, cipher, file }
     }
 
@@ -191,7 +191,7 @@ impl SecretVault {
         if value.is_some_and(|v| v.len() > MAX_VALUE) {
             return Err("value".to_string());
         }
-        let mut file = self.current();
+        let mut file = self.current(read_patiently);
         match file.access {
             Access::Writable => {}
             Access::ReadOnly => return Err("vault".to_string()),
@@ -227,11 +227,16 @@ impl SecretVault {
         Ok(())
     }
 
-    /// The file as it was read last; one that could not be read is read again.
-    fn current(&self) -> MutexGuard<'_, VaultFile> {
+    /// The file as it was read last; one that could not be read is tried once more, without waiting: cells, threads and the
+    /// list of the providers ask often.
+    fn now(&self) -> MutexGuard<'_, VaultFile> {
+        self.current(|path| std::fs::read(path))
+    }
+
+    fn current(&self, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> MutexGuard<'_, VaultFile> {
         let mut file = self.file.lock();
         if file.access == Access::Unread {
-            let next = load(&self.path);
+            let next = load(&self.path, read);
             // The user heard about it already, or will.
             let problem = if next.access == Access::Unread { file.problem.take() } else { next.problem };
             *file = VaultFile { problem, ..next };
@@ -241,7 +246,12 @@ impl SecretVault {
 
     /// Everyone who has a secret, sorted.
     pub fn owners(&self) -> Vec<String> {
-        self.current().owners.keys().cloned().collect()
+        self.now().owners.keys().cloned().collect()
+    }
+
+    /// The names of every owner, for a caller that asks about many.
+    pub fn all_names(&self) -> BTreeMap<String, Vec<String>> {
+        self.now().owners.iter().map(|(owner, names)| (owner.clone(), names.keys().cloned().collect())).collect()
     }
 
     /// The names `owner` has, sorted; never the values.
@@ -251,7 +261,7 @@ impl SecretVault {
 
     /// [`Self::names`], or that the file cannot be read.
     pub fn read_names(&self, owner: &str) -> Result<Vec<String>, Unread> {
-        let file = self.current();
+        let file = self.now();
         if file.access == Access::Unread {
             return Err(Unread);
         }
@@ -267,7 +277,7 @@ impl SecretVault {
     /// [`Self::env_for`] with the names of what did not decrypt, or that the file cannot be read.
     pub fn secrets_of(&self, owner: &str) -> Result<Secrets, Unread> {
         let encrypted: Vec<(String, String)> = {
-            let file = self.current();
+            let file = self.now();
             if file.access == Access::Unread {
                 return Err(Unread);
             }
@@ -345,6 +355,7 @@ mod tests {
         assert_eq!(parsed["version"], 1);
         let again = SecretVault::with_cipher(path, Arc::new(HexCipher { on: true }));
         assert_eq!(again.names("grok"), ["XAI_API_KEY"]);
+        assert_eq!(again.all_names(), BTreeMap::from([("grok".to_string(), vec!["XAI_API_KEY".to_string()])]));
         assert_eq!(again.env_for("grok"), [("XAI_API_KEY".to_string(), "xai-SECRET-123".to_string())]);
         again.set("grok", "XAI_API_KEY", None).unwrap();
         assert!(again.names("grok").is_empty());
@@ -387,6 +398,20 @@ mod tests {
         assert_eq!(v.take_problem(true), None);
         let again = SecretVault::with_cipher(path, Arc::new(HexCipher { on: true }));
         assert_eq!(again.owners(), ["codex", "grok"]);
+    }
+
+    #[test]
+    fn asking_a_file_that_cannot_be_read_does_not_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        std::fs::create_dir(&path).unwrap();
+        let v = SecretVault::with_cipher(path, Arc::new(HexCipher { on: true }));
+        let started = std::time::Instant::now();
+        for _ in 0..50 {
+            assert!(v.names("grok").is_empty() && v.all_names().is_empty() && v.secrets_of("grok").is_err());
+        }
+        // One wait for the file is 300 ms: these would be 45 s.
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
     #[cfg(windows)]
