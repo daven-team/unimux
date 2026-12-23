@@ -64,6 +64,8 @@ const REBUILT_FOLDERS: [&str; 19] = [
     ".ruff_cache",
     ".tox",
 ];
+/// Files a project tracks only so that a folder of build output is there.
+const PLACEHOLDERS: [&str; 3] = [".gitkeep", ".keep", ".gitignore"];
 /// Files the system leaves in every folder it shows.
 const SYSTEM_FILES: [&str; 2] = [".DS_Store", "Thumbs.db"];
 /// How many ignored entries an inspection names.
@@ -109,7 +111,8 @@ pub struct WorktreeInspection {
     /// The worktree's HEAD and the branch tip (commit ids, '' when none).
     pub head: String,
     pub tip: String,
-    /// Files and folders git ignores that no build makes again (outside [`REBUILT_FOLDERS`]), and any with a repository in it.
+    /// Files and folders git ignores that no build makes again (outside [`REBUILT_FOLDERS`], or in one with files of the
+    /// project), and any with a repository in it.
     #[serde(default)]
     pub ignored: u64,
     /// The first of them, relative to the worktree.
@@ -249,24 +252,45 @@ fn untracked_links(stdout: &str, root: &Path) -> u64 {
     links.count() as u64
 }
 
-/// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`.
-fn lost_ignored(stdout: &str, root: &Path) -> Vec<String> {
+/// The folders on the way to `file`, a path as git writes it.
+fn folders_of(file: &str) -> impl Iterator<Item = &str> {
+    file.match_indices('/').map(|(end, _)| &file[..end])
+}
+
+/// Whether the last part of `path` is one of `names`.
+fn named(path: &str, names: &[&str]) -> bool {
+    names.contains(&path.rsplit('/').next().unwrap_or_default())
+}
+
+/// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`. `tracked`: the
+/// files git tracks there (`ls-files -z`).
+fn lost_ignored(stdout: &str, tracked: &str, root: &Path) -> Vec<String> {
+    // A folder with files of the project is no build output, whatever its name: an ignored file in it may be the user's.
+    let untracked = stdout.split('\0').filter_map(|f| f.strip_prefix("?? "));
+    let files = tracked.split('\0').chain(untracked).filter(|file| !named(file, &PLACEHOLDERS));
+    // In lower case: the index may spell a folder another way than the disk.
+    let folders = files.flat_map(folders_of).map(str::to_lowercase);
+    let own: HashSet<String> = folders.filter(|folder| named(folder, &REBUILT_FOLDERS)).collect();
     let ignored = stdout.split('\0').filter_map(|f| f.strip_prefix("!! ")).map(|path| path.trim_end_matches('/'));
-    ignored.filter(|path| is_own_work(root, Path::new(path))).map(str::to_string).collect()
+    // With a pattern like `node_modules/*` git names what is in a folder that a build makes again, not the folder.
+    let lost = ignored.filter(|path| {
+        let mut rebuilt = folders_of(path).filter(|folder| named(folder, &REBUILT_FOLDERS));
+        let in_rebuilt = rebuilt.any(|folder| !own.contains(&folder.to_lowercase()));
+        is_own_work(root, Path::new(path), in_rebuilt)
+    });
+    lost.map(str::to_string).collect()
 }
 
 /// Whether deleting `entry` of the folder `root` loses something: a file, a folder with one, or a repository, which counts
-/// also in a folder that a build makes again. Such a folder may be anywhere on the way to the entry: with a pattern like
-/// `node_modules/*` git names what is in it. Links to folders are nothing of their own; what cannot be read counts.
-fn is_own_work(root: &Path, entry: &Path) -> bool {
+/// also in a folder that a build makes again. `in_rebuilt`: the entry is in such a folder. Links to folders are nothing of
+/// their own; what cannot be read counts.
+fn is_own_work(root: &Path, entry: &Path, in_rebuilt: bool) -> bool {
     let path = &root.join(entry);
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) => return e.kind() != ErrorKind::NotFound,
     };
     let named = |names: &[&str]| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n));
-    let mut folders = entry.parent().into_iter().flat_map(Path::iter);
-    let in_rebuilt = folders.any(|part| part.to_str().is_some_and(|part| REBUILT_FOLDERS.contains(&part)));
     if links_dir(path, meta.file_type()) {
         return false;
     }
@@ -664,6 +688,10 @@ impl Git {
         self.wt_read(path, &[&LONG_PATHS[..], &status].concat()).await
     }
 
+    async fn tracked_files(&self, path: &str) -> Result<String, WtError> {
+        self.wt_read(path, &["ls-files", "-z"]).await
+    }
+
     /// The submodules of the repository at `path` that have their files, also the ones inside them: relative paths.
     async fn submodules(&self, path: &str) -> Result<Vec<String>, WtError> {
         let mut found = Vec::new();
@@ -732,7 +760,8 @@ impl Git {
             let status = self.full_status(&wt.path).await?;
             dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
             let root = PathBuf::from(&wt.path);
-            ignored = on_disk(move || lost_ignored(&status, &root)).await?;
+            let tracked = self.tracked_files(&wt.path).await?;
+            ignored = on_disk(move || lost_ignored(&status, &tracked, &root)).await?;
             let git_dir = self.wt_read(&wt.path, &["rev-parse", "--absolute-git-dir"]).await?;
             let modules = Path::new(js_trim(&git_dir)).join("modules");
             let used = self.submodules(&wt.path).await?;
@@ -745,7 +774,8 @@ impl Git {
                 let status = self.full_status(&at).await?;
                 // One that was not cloned by `git submodule` has its repository in its folder.
                 git_dirs.extend(Some(root.join(".git")).filter(|dir| dir.is_dir()));
-                let lost = on_disk(move || lost_ignored(&status, &root)).await?;
+                let tracked = self.tracked_files(&at).await?;
+                let lost = on_disk(move || lost_ignored(&status, &tracked, &root)).await?;
                 ignored.extend(lost.into_iter().map(|file| format!("{sub}/{file}")));
             }
             for git_dir in on_disk(move || repositories(git_dirs)).await?? {
@@ -760,7 +790,7 @@ impl Git {
                 let own = move || {
                     let entries = std::fs::read_dir(&root)?.collect::<std::io::Result<Vec<_>>>()?;
                     let names = entries.iter().map(|e| e.file_name()).filter(|name| name != ".git");
-                    Ok::<_, std::io::Error>(names.filter(|name| is_own_work(&root, Path::new(name))).count())
+                    Ok::<_, std::io::Error>(names.filter(|name| is_own_work(&root, Path::new(name), false)).count())
                 };
                 dirty = on_disk(own).await?? as u64;
             }
