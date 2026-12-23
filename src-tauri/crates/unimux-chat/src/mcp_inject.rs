@@ -13,9 +13,10 @@ pub fn codex_overrides(servers: &[Value]) -> Vec<(String, Value)> {
     user_mcp::codex_config(&from_grant_json(servers))
 }
 
-/// Entries of `mcpServers` in ACP's `session/new`, secret values included; `http` says that the agent takes HTTP servers.
-pub fn acp_servers(servers: &[Value], http: bool) -> Vec<Value> {
-    let mut servers = from_grant_json(servers);
-    servers.retain(|s| http || s.def.transport == McpTransport::Stdio);
-    user_mcp::acp_servers(&servers)
+/// Entries of `mcpServers` in ACP's `session/new`, secret values included; `http` says that the agent takes HTTP servers. Then
+/// the names of the servers it does not take.
+pub fn acp_servers(servers: &[Value], http: bool) -> (Vec<Value>, Vec<String>) {
+    let (taken, left_out): (Vec<_>, Vec<_>) =
+        from_grant_json(servers).into_iter().partition(|s| http || s.def.transport == McpTransport::Stdio);
+    (user_mcp::acp_servers(&taken), left_out.into_iter().map(|s| s.def.name).collect())
 }

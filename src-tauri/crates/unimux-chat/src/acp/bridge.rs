@@ -25,12 +25,12 @@ pub fn write_bridge_file(dirs: &ChatDirs, thread: &ThreadId, url: &str, token: &
 
 /// `mcpServers` of `session/new` and `session/load`. `caps` are the agent's `agentCapabilities`; `bridge_file` writes the
 /// token file, called only for an agent that takes no HTTP server. Without an address (the MCP server does not listen) the
-/// unimux entry is left out.
+/// unimux entry is left out. Then the names of the user's servers the agent does not take.
 pub fn mcp_servers_for(
     caps: &Value,
     grant: &McpGrant,
     bridge_file: impl FnOnce() -> io::Result<PathBuf>,
-) -> io::Result<Vec<Value>> {
+) -> io::Result<(Vec<Value>, Vec<String>)> {
     let http = caps["mcpCapabilities"]["http"] == true;
     let mut servers = Vec::new();
     if !grant.url.is_empty() {
@@ -42,8 +42,9 @@ pub fn mcp_servers_for(
             json!({ "name": "unimux", "command": std::env::current_exe()?.to_string_lossy(), "args": args, "env": [] })
         });
     }
-    servers.extend(acp_servers(&grant.servers, http));
-    Ok(servers)
+    let (own, left_out) = acp_servers(&grant.servers, http);
+    servers.extend(own);
+    Ok((servers, left_out))
 }
 
 #[cfg(test)]
@@ -54,14 +55,14 @@ mod tests {
     fn http_agents_get_a_header_and_stdio_agents_get_the_bridge() {
         let grant = McpGrant { url: "http://127.0.0.1:5/mcp".into(), token: "tok-secret".into(), servers: vec![] };
         let http_caps = json!({ "mcpCapabilities": { "http": true } });
-        let http = mcp_servers_for(&http_caps, &grant, || unreachable!()).unwrap();
+        let http = mcp_servers_for(&http_caps, &grant, || unreachable!()).unwrap().0;
         assert_eq!((&http[0]["type"], &http[0]["url"]), (&json!("http"), &json!("http://127.0.0.1:5/mcp")));
         assert_eq!(http[0]["headers"][0]["value"], "Bearer tok-secret");
 
         let dir = tempfile::tempdir().unwrap();
         let dirs = ChatDirs { root: dir.path().into() };
         let t = ThreadId::new();
-        let stdio = mcp_servers_for(&json!({}), &grant, || write_bridge_file(&dirs, &t, &grant.url, &grant.token)).unwrap();
+        let stdio = mcp_servers_for(&json!({}), &grant, || write_bridge_file(&dirs, &t, &grant.url, &grant.token)).unwrap().0;
         assert_eq!(stdio[0]["args"], json!(["--mcp-stdio-bridge", dirs.bridge(&t).to_string_lossy()]));
         assert_eq!(stdio[0]["env"], json!([]));
         assert!(!stdio[0].to_string().contains("tok-secret"));
@@ -77,16 +78,16 @@ mod tests {
         let mut api = crate::testing::user_server();
         api["def"] = json!({ "id": "s2", "name": "api", "transport": "http", "url": "https://x.example/mcp", "enabled": true, "scope": {} });
         let own = McpGrant { servers: vec![crate::testing::user_server(), api], ..McpGrant::default() };
-        let names = |caps: &Value| -> Vec<String> {
-            let servers = mcp_servers_for(caps, &own, || unreachable!()).unwrap();
-            servers.iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+        let names = |caps: &Value| -> (Vec<String>, Vec<String>) {
+            let (servers, left_out) = mcp_servers_for(caps, &own, || unreachable!()).unwrap();
+            (servers.iter().map(|s| s["name"].as_str().unwrap().to_string()).collect(), left_out)
         };
-        assert_eq!(names(&http_caps), ["gh", "api"]);
-        assert_eq!(names(&json!({})), ["gh"]);
+        assert_eq!(names(&http_caps), (vec!["gh".into(), "api".into()], vec![]));
+        assert_eq!(names(&json!({})), (vec!["gh".into()], vec!["api".into()]));
 
         // The MCP server does not listen.
         for caps in [http_caps, json!({})] {
-            assert!(mcp_servers_for(&caps, &McpGrant::default(), || unreachable!()).unwrap().is_empty());
+            assert!(mcp_servers_for(&caps, &McpGrant::default(), || unreachable!()).unwrap().0.is_empty());
         }
     }
 }

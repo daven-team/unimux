@@ -211,6 +211,42 @@ async fn permission_cancel_resume_and_shared_process() {
     assert_eq!(h.sent("session/new").len(), 2);
 }
 
+/// OpenCode has one MCP server of a name for a folder, whichever session brought it last: in one process the tools of `a` would
+/// run with the token of `b`.
+#[tokio::test]
+async fn a_thread_of_an_agent_that_mixes_up_the_servers_of_its_sessions_has_its_own_process() {
+    let h = Harness::acp("opencode", "stream-text").await;
+    let (a, b) = (h.thread().await, h.thread().await);
+    for t in [&a, &b, &a] {
+        h.say(t, "x").await;
+        assert_eq!(status(&h.until_turn_end(t).await), &TurnStatus::Completed);
+    }
+    assert_eq!((h.processes(), h.sent("session/new").len(), h.sent("session/load").len()), (2, 2, 0));
+}
+
+#[tokio::test]
+async fn an_agent_without_http_servers_starts_with_a_notice_about_the_ones_it_misses() {
+    const LEFT_OUT: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
+    for (provider, missing) in [("cline", vec!["api"]), ("kimi", vec![])] {
+        let h = Harness::with(provider, "stream-text", |deps, _| {
+            let mut api = user_server();
+            api["def"] = json!({ "id": "s2", "name": "api", "transport": "http", "url": "https://x.example/mcp", "enabled": true, "scope": {} });
+            deps.set_user_servers(vec![user_server(), api]);
+            deps
+        });
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let events = h.until_turn_end(&t).await;
+        let named = events.iter().filter_map(|e| match e {
+            ThreadEvent::Notice { key, params, .. } if key == LEFT_OUT => {
+                Some((params["name"].as_str(), params["provider"].as_str()))
+            }
+            _ => None,
+        });
+        assert_eq!(named.collect::<Vec<_>>(), missing.into_iter().map(|name| (name, "Cline")).collect::<Vec<_>>());
+    }
+}
+
 #[tokio::test]
 async fn an_interrupt_settles_the_open_permission_request() {
     let h = Harness::acp("kimi", "approval").await;

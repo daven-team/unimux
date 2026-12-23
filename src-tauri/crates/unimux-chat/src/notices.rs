@@ -76,6 +76,8 @@ pub const DENY: &str = "Odmów";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
 pub const MCP_SERVER_TAKEN: &str =
     "Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
+/// In `src/shared/mcpServersMessages.ts`. `{name}` of the server, `{provider}`.
+pub const MCP_SERVER_HTTP: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 
@@ -146,6 +148,7 @@ mod tests {
             ("messages.ts", WORKTREE_FAILED),
             ("safetyMessages.ts", WORKTREE_IN_USE),
             ("orchestrationMessages.ts", WORKTREE_KEPT),
+            ("mcpServersMessages.ts", MCP_SERVER_HTTP),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
         }

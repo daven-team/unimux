@@ -919,9 +919,19 @@ impl AcpAdapter {
         let host = self.ctx.pools.acp.get(key, AcpHost::spawn(start, &*self.ctx.deps)).await?;
         let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
         let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
-        let mcp = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
+        let (mcp, left_out) = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
             .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
         let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        if !left_out.is_empty() {
+            let provider = self.ctx.deps.descriptor(&spec.provider).map(|d| d.display_name);
+            let provider = provider.unwrap_or_else(|| spec.provider.as_str().into());
+            let notice = |name| ThreadEvent::Notice {
+                level: NoticeLevel::Warning,
+                key: notices::MCP_SERVER_HTTP.into(),
+                params: BTreeMap::from([("name".into(), name), ("provider".into(), provider.clone())]),
+            };
+            route.emit(left_out.into_iter().map(notice).collect());
+        }
         if spec.resume.is_some() && !resumed {
             let event = ThreadEvent::Notice {
                 level: NoticeLevel::Warning,
