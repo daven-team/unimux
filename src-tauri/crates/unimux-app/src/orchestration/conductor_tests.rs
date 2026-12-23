@@ -426,6 +426,40 @@ async fn a_member_taken_out_loses_a_task_it_has_not_begun_and_ends_the_one_it_ha
 }
 
 #[tokio::test]
+async fn a_member_made_the_lead_while_it_works_still_gives_its_answer() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    let make_lead = |agent: &str, members: &[&str]| {
+        let mut channel = t.ports.channel.lock();
+        channel.lead_agent_ref = agent.into();
+        channel.member_agent_refs = members.iter().map(|m| m.to_string()).collect();
+    };
+    t.user_sends("@all go").await;
+    t.member_turn_starts("unimux:b");
+    make_lead("unimux:b", &["unimux:a", LEAD]);
+    t.turn_ends("unimux:b", TurnOrigin::Conductor, TurnStatus::Completed, Some("B is done")).await;
+    assert_eq!(t.task_of("unimux:b")["result"]["summary"], "B is done");
+    // The turn of `a` starts only when it is the lead.
+    make_lead("unimux:a", &["unimux:b", LEAD]);
+    t.member_turn_ends("unimux:a", Some("A is done")).await;
+    let turns = t.ports.lead_turns();
+    assert!(turns.len() == 1 && turns[0].contains("A is done") && turns[0].contains("B is done"), "{turns:?}");
+}
+
+#[tokio::test]
+async fn the_tasks_of_a_lead_that_another_one_replaced_are_followed() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("split it").await;
+    t.lead_creates_task("unimux:a").await.unwrap();
+    {
+        let mut channel = t.ports.channel.lock();
+        channel.lead_agent_ref = "unimux:b".into();
+        channel.member_agent_refs = vec!["unimux:a".into(), LEAD.into()];
+    }
+    t.lead_turn_creates_tasks(&[]).await;
+    assert_eq!(t.conductor.requests("c")[0].routed_to, ["unimux:a"]);
+}
+
+#[tokio::test]
 async fn the_windows_hear_of_every_change_of_the_requests() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
     let told = |before: u32| std::mem::take(&mut *t.ports.changes.lock()) > before;

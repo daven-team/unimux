@@ -548,33 +548,22 @@ impl Conductor {
 
     // ---- the end of a turn ----
 
-    /// What the end of a turn asks for.
+    /// What the end of a turn asks for. It goes by what the turn began as: the user may have made a member the lead since.
     fn after_turn(&self, end: &TurnEnd) -> Option<BoxFuture<'static, ()>> {
         let channel = self.ports.channel(end.thread.channel_id.as_deref()?)?;
         let thread = end.thread.id.clone();
         let me = self.me.upgrade()?;
-        if channel.lead_agent_ref == end.thread.agent_ref {
-            let (since, asked, used) = self.with_lead(&thread, |lead| (lead.since.take(), lead.asked.clone(), lead.used));
-            let since = since?;
-            return Some(
-                async move {
-                    let _gate = me.gate.lock().await;
-                    me.follow_lead(&channel, &thread, since, &asked, used).await;
-                    me.settle().await;
-                }
-                .boxed(),
-            );
-        }
         let closing = self.ports.closing();
-        let task = {
+        let (task, led) = {
             let mut runs = self.runs.lock();
-            let task = runs.tasks.remove(&thread)?;
-            if end.origin != TurnOrigin::Conductor || closing {
-                return None;
-            }
-            runs.ending.insert(task.clone());
-            task
+            let task = runs.tasks.remove(&thread).filter(|_| end.origin == TurnOrigin::Conductor && !closing);
+            runs.ending.extend(task.clone());
+            let lead = runs.leads.get_mut(&thread);
+            (task, lead.and_then(|lead| Some((lead.since.take()?, lead.asked.clone(), lead.used))))
         };
+        if task.is_none() && led.is_none() {
+            return None;
+        }
         let answer = match &end.status {
             TurnStatus::Completed => Ok(end.last_text.clone().unwrap_or_default()),
             TurnStatus::Interrupted => Err("The turn was interrupted.".to_string()),
@@ -583,8 +572,13 @@ impl Conductor {
         Some(
             async move {
                 let _gate = me.gate.lock().await;
-                me.close_task(&channel, &thread, &task, answer).await;
-                me.runs.lock().ending.remove(&task);
+                if let Some(task) = task {
+                    me.close_task(&channel, &thread, &task, answer).await;
+                    me.runs.lock().ending.remove(&task);
+                }
+                if let Some((since, asked, used)) = led {
+                    me.follow_lead(&channel, &thread, since, &asked, used).await;
+                }
                 me.settle().await;
             }
             .boxed(),
@@ -861,7 +855,10 @@ impl SendInterceptor for Conductor {
 impl ThreadObserver for Conductor {
     fn turn_started(&self, id: &ThreadId, origin: TurnOrigin, text: &str) {
         let Some(thread) = self.ports.thread(id).filter(|t| t.channel_id.is_some()) else { return };
+        let mut task = task_of_notice(text).filter(|_| origin == TurnOrigin::Conductor);
         if self.led_channel(&thread).is_some() {
+            // A task of the lead is its own to close, but not one it got as a member.
+            task = task.filter(|task| self.requests.lock().iter().any(|r| r.tasks.values().any(|id| id == task)));
             self.with_lead(id, |lead| {
                 lead.since = Some(now_ms());
                 if matches!(origin, TurnOrigin::User | TurnOrigin::Queue) {
@@ -872,9 +869,7 @@ impl ThreadObserver for Conductor {
                     }
                 }
             });
-            return;
         }
-        let task = task_of_notice(text).filter(|_| origin == TurnOrigin::Conductor);
         let mut runs = self.runs.lock();
         match task {
             Some(task) => runs.tasks.insert(id.clone(), task),
@@ -889,11 +884,12 @@ impl ThreadObserver for Conductor {
     }
 
     fn status_changed(&self, thread: &ChatThread) {
-        let Some(channel) = thread.channel_id.as_deref() else { return };
+        if thread.channel_id.is_none() {
+            return;
+        }
         self.ports.set_status(&thread_actor(&thread.id.0), team_status(thread.status));
-        let member = self.ports.channel(channel).is_some_and(|c| c.lead_agent_ref != thread.agent_ref);
-        if member
-            && at_rest(thread.status)
+        // Also for the lead: it may have been a member when it got a task.
+        if at_rest(thread.status)
             && let Some(me) = self.me.upgrade()
         {
             // A request being handed out right now is seen too: this waits for the gate.
