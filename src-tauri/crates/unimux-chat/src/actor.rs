@@ -65,6 +65,16 @@ const SENT_IDS: usize = 32;
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
+/// What became of the message of [`Cmd::KeepForOthers`].
+pub(crate) enum Kept {
+    /// The thread is back and shows it.
+    Shown,
+    /// The user stopped the wait, or unimux quits: it waits in the queue.
+    Queued,
+    /// The thread starts or runs already and does not wait for this.
+    Not(Before),
+}
+
 /// Brings the archived thread of a message back, which may wait for Git: a part of the start, so the thread has the message by
 /// then, shows that it starts and can be stopped. An error refuses the start.
 pub(crate) type Before = BoxFuture<'static, Result<(), ChatError>>;
@@ -85,6 +95,13 @@ pub(crate) enum Cmd {
         /// See [`Before`].
         before: Option<Before>,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// A message of the user that goes elsewhere, sent into an archived thread that `before` brings back: kept, shown and
+    /// stoppable meanwhile like one that starts a turn.
+    KeepForOthers {
+        input: UserInput,
+        before: Before,
+        reply: Reply<Result<Kept, ChatError>>,
     },
     /// A message of the user that went elsewhere: the thread only shows it.
     Record {
@@ -787,6 +804,9 @@ impl Actor {
                 self.on_send(input, mode, origin, reply).await;
                 self.quiet = false;
             }
+            Cmd::KeepForOthers { input, before, reply } => {
+                let _ = reply.send(self.keep_for_others(input, before).await);
+            }
             Cmd::Record { input, reply } => {
                 self.record(input);
                 let _ = reply.send(());
@@ -930,6 +950,9 @@ impl Actor {
                 self.release_queue(origin);
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
+            }
+            Cmd::KeepForOthers { before, reply, .. } => {
+                let _ = reply.send(Ok(Kept::Not(before)));
             }
             // The start has a message. Whoever asks may hold what the start waits for, so the answer does not wait for it.
             Cmd::Discard { reply } => {
@@ -1092,6 +1115,38 @@ impl Actor {
         if let Some((input, origin)) = first {
             self.open_turn(input, origin).await;
         }
+    }
+
+    /// See [`Cmd::KeepForOthers`].
+    async fn keep_for_others(&mut self, input: UserInput, before: Before) -> Result<Kept, ChatError> {
+        if self.adapter.is_some() {
+            return Ok(Kept::Not(before));
+        }
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            return Err(closing());
+        }
+        self.hold(&input, TurnOrigin::User);
+        self.show_held();
+        self.before = Some(before);
+        let back = self.wait_for_folder().await;
+        if let Err(e) = back {
+            let kept = self.stop_keeps_messages();
+            if kept || self.stop_waits() {
+                self.start_failed(&e);
+            } else {
+                self.refresh_status();
+            }
+            if kept {
+                self.requeue_front(input, TurnOrigin::User, None);
+                return Ok(Kept::Queued);
+            }
+            self.take_back(None);
+            return Err(e);
+        }
+        self.refresh_status();
+        self.record(input);
+        self.take_back(None);
+        Ok(Kept::Shown)
     }
 
     /// The queue goes on; what an earlier run left in it only for the user. Not before the gates let a start through: a refused

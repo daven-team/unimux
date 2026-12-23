@@ -1931,3 +1931,69 @@ async fn a_start_that_is_taken_back_tries_the_worktree_that_stayed_once_more() {
     let made = h.deps.creations.lock()[0].clone();
     assert_eq!(*h.deps.removals.lock(), [made.clone(), made]);
 }
+
+/// Gives every message to others and keeps what became of it.
+#[derive(Default)]
+struct ToOthers(parking_lot::Mutex<Vec<String>>);
+
+impl crate::orchestration::SendInterceptor for ToOthers {
+    fn intercept(
+        &self,
+        _: &ChatThread,
+        _: &crate::adapter::UserInput,
+    ) -> futures::future::BoxFuture<'static, crate::orchestration::SendDecision> {
+        async { crate::orchestration::SendDecision::Handled }.boxed()
+    }
+
+    fn handled(&self, _: &ChatThread, input: &crate::adapter::UserInput) -> futures::future::BoxFuture<'static, ()> {
+        self.0.lock().push(format!("handled {}", input.text));
+        async {}.boxed()
+    }
+
+    fn refused(&self, _: &ChatThread, input: &crate::adapter::UserInput) {
+        self.0.lock().push(format!("refused {}", input.text));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_for_others_waits_for_its_archived_thread_like_any_other() {
+    for end in ["made", "failed", "stopped", "quit"] {
+        let h = harness(AdapterCaps::all());
+        let request = StartThreadRequest { channel_id: Some("c".into()), ..in_worktree("first") };
+        let id = h.svc.start(request).await.unwrap().id;
+        h.settle().await;
+        h.svc.archive(&id, true).await.unwrap();
+        let calls = h.calls();
+        let others = std::sync::Arc::new(ToOthers::default());
+        h.svc.set_interceptor(others.clone());
+        h.deps.delay_creation(Duration::from_secs(60));
+        h.deps.fail_creation((end == "failed").then_some("no space left"));
+        let sent = sent_back(&h, &id, "@a work");
+        h.settle_for(Duration::from_secs(1)).await;
+        assert_eq!(read_starting(&h, &id).await.as_deref(), Some("@a work"), "{end}");
+        let queue = std::fs::read_to_string(crate::store::ChatDirs::in_data_dir(h.dir.path()).queue(&id)).unwrap();
+        assert!(queue.contains("@a work"), "{end}");
+        match end {
+            "stopped" => h.svc.interrupt(&id).await.unwrap(),
+            // One that comes meanwhile waits too.
+            "made" => sent_back(&h, &id, "@b more").await.unwrap().unwrap(),
+            _ => {}
+        }
+        let h = if end == "quit" { next_run(h, false).await } else { h };
+        let result = sent.await.unwrap();
+        h.settle_for(Duration::from_secs(120)).await;
+        let texts: Vec<String> = read_queue(&h, &id).await.into_iter().map(|m| m.text).collect();
+        let (told, queued, shown): (&[&str], &[&str], &[&str]) = match end {
+            "made" => (&["handled @a work", "handled @b more"], &[], &["first", "@a work", "@b more"]),
+            "failed" => (&["refused @a work"], &[], &["first"]),
+            _ => (&["refused @a work"], &["@a work"], &["first"]),
+        };
+        assert_eq!(result.is_err(), end == "failed", "{end}");
+        assert_eq!(*others.0.lock(), told, "{end}");
+        assert_eq!(texts, queued, "{end}");
+        // The window of the next run heard nothing of it.
+        assert!(end == "quit" || shown_messages(&h, &id) == shown, "{end}");
+        assert_eq!(shown_starting(&h, &id), None, "{end}");
+        assert_eq!((h.calls(), h.thread(&id).archived), (calls, end != "made"), "{end}: no session starts");
+    }
+}

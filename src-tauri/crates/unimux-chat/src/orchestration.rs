@@ -46,6 +46,9 @@ pub trait SendInterceptor: Send + Sync {
     fn handled(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, ()> {
         Box::pin(async {})
     }
+    /// A message that was [`SendDecision::Handled`] does not go anywhere after all: its archived thread did not come back, or
+    /// the user stopped the wait for it.
+    fn refused(&self, _thread: &ChatThread, _input: &UserInput) {}
     /// Whether a turn may still begin with `text`, which may have waited since the thread took it, also through a restart. A
     /// message that may not is gone. Asked on the task of the thread, so an implementation must not block.
     fn may_begin(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) -> bool {

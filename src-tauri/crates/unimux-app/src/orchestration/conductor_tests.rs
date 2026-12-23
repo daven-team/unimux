@@ -566,6 +566,28 @@ async fn lead_routes_with_tasks_and_gets_the_routing_line() {
     assert_eq!((t.conductor.requests("c").len(), t.ports.notices_on_lead().len()), (1, 1));
 }
 
+/// Its archived thread did not come back, so the message is in the composer again.
+#[tokio::test]
+async fn a_message_that_was_refused_does_not_give_its_members_to_the_next_one() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    let message = |text: &str| UserInput { text: text.into(), attachments: vec![] };
+    let (lead, refused) = (t.lead(), message("@a first"));
+    assert_eq!(t.conductor.intercept(&lead, &refused).await, SendDecision::Handled);
+    t.conductor.refused(&lead, &refused);
+    assert_eq!(t.user_sends("@b second").await, SendDecision::Handled);
+    assert_eq!(t.conductor.requests("c").remove(0).routed_to, ["unimux:b"]);
+    assert_eq!(t.task_of("unimux:b")["prompt"], "second");
+    // Two on the way at once keep their own members, whichever is shown first.
+    for text in ["@a third", "@b fourth"] {
+        assert_eq!(t.conductor.intercept(&lead, &message(text)).await, SendDecision::Handled);
+    }
+    for (text, member) in [("@b fourth", "unimux:b"), ("@a third", "unimux:a")] {
+        t.conductor.handled(&lead, &message(text)).await;
+        let sent = t.conductor.requests("c").into_iter().find(|r| r.text == text).unwrap();
+        assert_eq!(sent.routed_to, [member]);
+    }
+}
+
 #[tokio::test]
 async fn a_lead_may_task_a_terminal_cell_and_one_member_twice() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;

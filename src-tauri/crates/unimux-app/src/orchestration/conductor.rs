@@ -195,6 +195,8 @@ pub trait ConductorPorts: Send + Sync {
 
 /// A message on its way to members, from the decision until the thread shows it.
 struct Route {
+    /// The message it is of.
+    text: String,
     channel: ConductorChannel,
     prompt: String,
     members: Vec<String>,
@@ -443,7 +445,7 @@ impl Conductor {
         };
         let text = strip_mentions(&input.text, &channel, &names);
         let text = if text.is_empty() && input.attachments.is_empty() { input.text.as_str() } else { text };
-        let route = Route { prompt: prompt_of(text, &input), channel, members };
+        let route = Route { prompt: prompt_of(text, &input), text: input.text, channel, members };
         self.runs.lock().routes.entry(thread.id).or_default().push_back(route);
         SendDecision::Handled
     }
@@ -457,18 +459,20 @@ impl Conductor {
         }
     }
 
+    /// The way of the oldest message `text` that waits in the thread of the lead.
+    fn take_route(&self, lead: &ThreadId, text: &str) -> Option<Route> {
+        let mut runs = self.runs.lock();
+        let waiting = runs.routes.get_mut(lead)?;
+        let route = waiting.iter().position(|route| route.text == text).and_then(|at| waiting.remove(at));
+        if waiting.is_empty() {
+            runs.routes.remove(lead);
+        }
+        route
+    }
+
     /// Hands a message out to its members and says so in the thread of the lead.
     async fn dispatch(&self, lead: ThreadId, input: UserInput) {
-        let route = {
-            let mut runs = self.runs.lock();
-            let Some(waiting) = runs.routes.get_mut(&lead) else { return };
-            let route = waiting.pop_front();
-            if waiting.is_empty() {
-                runs.routes.remove(&lead);
-            }
-            route
-        };
-        let Some(Route { channel, prompt, members }) = route else { return };
+        let Some(Route { channel, prompt, members, .. }) = self.take_route(&lead, &input.text) else { return };
         let _gate = self.gate.lock().await;
         self.with_lead(&lead, |lead| lead.used = 0);
         let mut request = ConductorRequest {
@@ -916,6 +920,10 @@ impl SendInterceptor for Conductor {
             }
         }
         .boxed()
+    }
+
+    fn refused(&self, thread: &ChatThread, input: &UserInput) {
+        self.take_route(&thread.id, &input.text);
     }
 
     /// The task may have been closed or moved while its message was on the way, and unimux may have been closed since.

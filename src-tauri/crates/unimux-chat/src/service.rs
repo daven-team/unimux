@@ -25,7 +25,7 @@ use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
-use crate::actor::{self, ActorHandle, Before, Cmd, StopWhy, TailSnapshot, ToolVerdict};
+use crate::actor::{self, ActorHandle, Before, Cmd, Kept, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
@@ -405,6 +405,10 @@ impl Shared {
     /// Makes the worktree `thread` waits for ([`ChatThread::worktree_due`]), if it does. Git goes on when the caller stops
     /// waiting: the thread has the worktree for its next start then.
     pub async fn make_due_worktree(self: &Arc<Self>, thread: &ThreadId) -> Result<(), ChatError> {
+        // Without waiting for the Git of others: of two messages that brought the thread back the first one goes on first.
+        if self.index.get(thread).is_some_and(|t| t.worktree_due.is_none()) {
+            return Ok(());
+        }
         let (shared, id) = (self.clone(), thread.clone());
         let made = tokio::spawn(async move {
             let _git = shared.git_of(&id).await;
@@ -1427,10 +1431,29 @@ impl ChatService {
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
                 return own(input, before).await?;
             }
-            if let Some(before) = before {
-                before.await?;
-            }
-            let shown = self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await;
+            let kept = match before {
+                Some(before) => {
+                    self.ask(thread, |reply| Cmd::KeepForOthers { input: input.clone(), before, reply }).await.flatten()
+                }
+                None => Ok(Kept::Not(async { Ok(()) }.boxed())),
+            };
+            let back = match kept {
+                Ok(Kept::Shown) => Ok(true),
+                Ok(Kept::Queued) => {
+                    interceptor.refused(&t, &input);
+                    return Ok(());
+                }
+                Ok(Kept::Not(before)) => before.await.map(|()| false),
+                Err(refused) => Err(refused),
+            };
+            let shown = match back {
+                Ok(true) => Ok(()),
+                Ok(false) => self.ask(thread, |reply| Cmd::Record { input: input.clone(), reply }).await,
+                Err(refused) => {
+                    interceptor.refused(&t, &input);
+                    return Err(refused);
+                }
+            };
             interceptor.handled(&t, &input).await;
             return shown;
         }
