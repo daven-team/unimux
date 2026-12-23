@@ -4,10 +4,10 @@ export const shellMessages = {
   // SH-1.1: the mode switch in the title bar, its shortcut, the palette entries and the intro card.
   'Tryb pracy': ['Work mode', 'Arbeitsmodus', 'Modo de trabajo', 'Mode de travail', 'Modo de trabalho'],
   'CLI': ['CLI', 'CLI', 'CLI', 'CLI', 'CLI'],
-  'Przełącz tryb Agent / CLI': ['Switch between Agent and CLI mode', 'Zwischen Agent- und CLI-Modus wechseln', 'Cambiar entre el modo Agente y CLI', 'Basculer entre le mode Agent et CLI', 'Alternar entre o modo Agente e CLI'],
-  'Przełącz na tryb Agent': ['Switch to Agent mode', 'Zum Agent-Modus wechseln', 'Cambiar al modo Agente', 'Passer en mode Agent', 'Mudar para o modo Agente'],
+  'Przełącz tryb Agent / CLI': ['Switch between Agent and CLI mode', 'Zwischen Agenten- und CLI-Modus wechseln', 'Cambiar entre el modo Agente y CLI', 'Basculer entre le mode Agent et CLI', 'Alternar entre o modo Agente e CLI'],
+  'Przełącz na tryb Agent': ['Switch to Agent mode', 'Zum Agentenmodus wechseln', 'Cambiar al modo Agente', 'Passer en mode Agent', 'Mudar para o modo Agente'],
   'Przełącz na tryb CLI': ['Switch to CLI mode', 'Zum CLI-Modus wechseln', 'Cambiar al modo CLI', 'Passer en mode CLI', 'Mudar para o modo CLI'],
-  'Nowość: tryb Agent': ['New: Agent mode', 'Neu: Agent-Modus', 'Novedad: modo Agente', 'Nouveau : mode Agent', 'Novidade: modo Agente'],
+  'Nowość: tryb Agent': ['New: Agent mode', 'Neu: Agentenmodus', 'Novedad: modo Agente', 'Nouveau : mode Agent', 'Novidade: modo Agente'],
   'Rozmawiaj z agentami w czacie, bez terminala. Gridy działają dalej w trybie CLI.': [
     'Talk to your agents in a chat, without a terminal. Your grids keep running in CLI mode.',
     'Sprich mit deinen Agenten in einem Chat, ohne Terminal. Deine Grids laufen im CLI-Modus weiter.',
@@ -18,7 +18,7 @@ export const shellMessages = {
   'Wypróbuj': ['Try it', 'Ausprobieren', 'Probar', 'Essayer', 'Experimentar'],
   'Nie teraz': ['Not now', 'Nicht jetzt', 'Ahora no', 'Pas maintenant', 'Agora não'],
   // SH-1.2: the Agent workspace placeholder (plan 06 replaces the content, the keys stay).
-  'Tryb Agent': ['Agent mode', 'Agent-Modus', 'Modo Agente', 'Mode Agent', 'Modo Agente'],
+  'Tryb Agent': ['Agent mode', 'Agentenmodus', 'Modo Agente', 'Mode Agent', 'Modo Agente'],
   // SH-2.1: the rail pages, the "..." menu and the tile menu (plans 06 to 11 reuse the page names, never re-add them).
   'Biblioteka': ['Library', 'Bibliothek', 'Biblioteca', 'Bibliothèque', 'Biblioteca'],
   'Wątki': ['Threads', 'Threads', 'Hilos', 'Fils', 'Threads'],

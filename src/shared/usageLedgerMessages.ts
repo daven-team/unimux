@@ -136,7 +136,7 @@ export const usageLedgerMessages = {
   ],
   'Dziennik użycia zostanie wyczyszczony i wczytany ponownie z rozmów na dysku. Dane trybu Agent sprzed tej chwili znikną.': [
     'The usage log will be cleared and read again from the conversations on disk. Agent mode data from before now will be gone.',
-    'Das Nutzungsprotokoll wird geleert und aus den Unterhaltungen auf der Festplatte neu eingelesen. Daten des Agent-Modus von vor diesem Zeitpunkt gehen verloren.',
+    'Das Nutzungsprotokoll wird geleert und aus den Unterhaltungen auf der Festplatte neu eingelesen. Daten des Agentenmodus von vor diesem Zeitpunkt gehen verloren.',
     'El registro de uso se borrará y se leerá de nuevo desde las conversaciones del disco. Los datos del modo Agente anteriores a este momento se perderán.',
     "Le journal d'utilisation sera effacé et relu à partir des conversations sur le disque. Les données du mode Agent antérieures à cet instant seront perdues.",
     'O registo de uso será limpo e lido de novo a partir das conversas no disco. Os dados do modo Agente anteriores a este momento desaparecerão.',
