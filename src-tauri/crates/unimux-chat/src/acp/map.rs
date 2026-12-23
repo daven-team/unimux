@@ -389,7 +389,8 @@ impl AcpMapper {
         if self.text.is_none() {
             let (id, started_at) = (self.new_id("text"), (self.now)());
             // The thread shows the text of an item only when it knows its start.
-            events.push(ThreadEvent::ItemStarted { item: item(local(&id), started_at, None, text_body(reasoning, String::new())) });
+            events
+                .push(ThreadEvent::ItemStarted { item: item(local(&id), started_at, None, text_body(reasoning, String::new())) });
             self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at });
         }
         let open = self.text.as_mut().expect("opened above");

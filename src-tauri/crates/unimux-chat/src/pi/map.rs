@@ -351,7 +351,9 @@ impl PiMapper {
                 self.texts.push(OpenText { index, kind, started_at, text: delta.to_string() });
                 // The thread shows the text of an item only when it knows its start.
                 let (id, body) = (item_id.clone(), kind.body(String::new()));
-                events.push(ThreadEvent::ItemStarted { item: ChatItem { id, turn_id: no_turn(), started_at, ended_at: None, body } });
+                events.push(ThreadEvent::ItemStarted {
+                    item: ChatItem { id, turn_id: no_turn(), started_at, ended_at: None, body },
+                });
             }
         }
         let text = delta.to_string();
