@@ -93,8 +93,7 @@ pub async fn run_program(request: ExecRequest) -> ExecResult {
         // runProgram ignored the child's stderr and only stopped appending stdout at OUTPUT_LIMIT: a noisy shell profile or
         // rc file must never end the probe before it prints its markers.
         stop_at_cap: false,
-        stderr_tail: None,
-        stdin: None,
+        ..ExecOptions::default()
     };
     match unimux_exec::run_async(program, options).await {
         Ok(out) => ExecResult {

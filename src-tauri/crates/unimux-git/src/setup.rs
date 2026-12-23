@@ -93,6 +93,7 @@ pub async fn run_plain(
         stop_at_cap: false,
         stderr_tail: None,
         stdin: Some(Vec::new()),
+        ..ExecOptions::default()
     };
     let out = match unimux_exec::run_async(Program::Args { program, args }, options).await {
         Ok(out) => out,
