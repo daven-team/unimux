@@ -119,23 +119,27 @@ pub fn agent_argv(d: &ProviderDescriptor, launch: &AgentLaunch) -> Option<Vec<St
 const CODEX_GATEWAY: &str = "unimux-gateway";
 
 /// Codex reads a gateway from its config, not from the environment: `OPENAI_BASE_URL` in `env` (the last one wins) becomes
-/// `-c` overrides that declare and select a provider with that base URL and the key read from `OPENAI_API_KEY` (keys checked
-/// 2026-12-21 in the Codex config reference). Empty without the variable, and for a value with white space, quotes or
-/// backslashes: that is no URL and it would leave its TOML string.
-pub fn codex_env_overrides(env: &[(String, String)]) -> Vec<String> {
+/// settings (dotted key, text) that declare and select a provider with that base URL and the key read from `OPENAI_API_KEY`
+/// (keys checked 2026-12-21 in the Codex config reference). Empty without the variable, and for a value with white space,
+/// quotes or backslashes: that is no URL and it would leave its TOML string.
+pub fn codex_gateway_config(env: &[(String, String)]) -> Vec<(String, String)> {
     let url = env.iter().rev().find(|(name, _)| name == "OPENAI_BASE_URL").map_or("", |(_, value)| value.trim());
     if url.is_empty() || url.contains(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '\\')) {
         return Vec::new();
     }
-    [
-        format!("model_provider=\"{CODEX_GATEWAY}\""),
-        format!("model_providers.{CODEX_GATEWAY}.name=\"{CODEX_GATEWAY}\""),
-        format!("model_providers.{CODEX_GATEWAY}.base_url=\"{url}\""),
-        format!("model_providers.{CODEX_GATEWAY}.env_key=\"OPENAI_API_KEY\""),
+    vec![
+        ("model_provider".into(), CODEX_GATEWAY.into()),
+        (format!("model_providers.{CODEX_GATEWAY}.name"), CODEX_GATEWAY.into()),
+        (format!("model_providers.{CODEX_GATEWAY}.base_url"), url.into()),
+        (format!("model_providers.{CODEX_GATEWAY}.env_key"), "OPENAI_API_KEY".into()),
     ]
-    .into_iter()
-    .flat_map(|setting| ["-c".to_string(), setting])
-    .collect()
+}
+
+/// [`codex_gateway_config`] as `-c` arguments. Every program of the user can read a command line: call it only with an `env`
+/// the user keeps no part of as a secret.
+pub fn codex_env_overrides(env: &[(String, String)]) -> Vec<String> {
+    let settings = codex_gateway_config(env).into_iter();
+    settings.flat_map(|(key, value)| ["-c".to_string(), format!("{key}=\"{value}\"")]).collect()
 }
 
 /// The env a provider's process gets: `autoUpdateOff.env` when unimux updates it, then `quirks.env`, then on Windows

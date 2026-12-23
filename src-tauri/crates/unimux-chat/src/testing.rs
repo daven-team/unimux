@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
+use unimux_providers::flavor::codex_env_overrides;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
 use crate::adapter::{
@@ -92,6 +93,8 @@ pub struct FakeDeps {
     search: watch::Sender<bool>,
     /// The answer of `program_only_in_a_cell`.
     only_in_a_cell: AtomicBool,
+    /// The variables of `env` the user keeps as secrets.
+    secret_env: Mutex<Vec<String>>,
     homes: Mutex<HashMap<String, PathBuf>>,
     auto_continue: AtomicBool,
     base_ms: i64,
@@ -130,6 +133,7 @@ impl Default for FakeDeps {
             vars: Mutex::new(Vec::new()),
             search: watch::Sender::new(false),
             only_in_a_cell: AtomicBool::new(false),
+            secret_env: Mutex::default(),
             homes: Mutex::new(HashMap::new()),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
@@ -260,6 +264,12 @@ impl FakeDeps {
         env.push((name.into(), value.into()));
     }
 
+    /// As [`FakeDeps::set_env`], for a variable the user keeps as a secret.
+    pub fn set_secret_env(&self, name: &str, value: &str) {
+        self.set_env(name, value);
+        self.secret_env.lock().push(name.into());
+    }
+
     /// The user's own MCP servers of every session that starts from now on.
     pub fn set_user_servers(&self, servers: Vec<serde_json::Value>) {
         *self.user_servers.lock() = servers;
@@ -327,6 +337,12 @@ impl ChatDeps for FakeDeps {
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {
         self.env.lock().clone()
+    }
+
+    fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
+        let mut env = self.env.lock().clone();
+        env.retain(|(name, _)| !self.secret_env.lock().contains(name));
+        if provider.as_str() == ProviderId::CODEX { codex_env_overrides(&env) } else { Vec::new() }
     }
 
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {
@@ -471,6 +487,8 @@ struct ScriptShared {
     forks_fail: AtomicBool,
     /// The process dies while it takes the next steered message.
     steer_kills: AtomicBool,
+    /// A steered message waits in the adapter for the end of the turn.
+    steer_defers: AtomicBool,
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
@@ -502,6 +520,7 @@ impl ScriptedFactory {
                 set_model_result: AtomicBool::new(true),
                 forks_fail: AtomicBool::new(false),
                 steer_kills: AtomicBool::new(false),
+                steer_defers: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
@@ -534,6 +553,11 @@ impl ScriptedFactory {
     /// The process dies while it takes the next steered message; it reports that like [`ScriptStep::DieOnSend`].
     pub fn die_on_steer(&self) {
         self.shared.steer_kills.store(true, Ordering::Relaxed);
+    }
+
+    /// Messages steered into a running turn stay with the adapter, which gives them back when the turn ends.
+    pub fn defer_steers(&self) {
+        self.shared.steer_defers.store(true, Ordering::Relaxed);
     }
 
     /// How long `start` takes.
@@ -579,6 +603,7 @@ impl AdapterFactory for ScriptedFactory {
             sink: None,
             task: None,
             dead: false,
+            unsent: Vec::new(),
             respond_tx,
             respond_rx: Arc::new(tokio::sync::Mutex::new(respond_rx)),
         }))
@@ -593,6 +618,8 @@ pub struct ScriptedAdapter {
     task: Option<JoinHandle<()>>,
     /// The process died on a send.
     dead: bool,
+    /// See [`ScriptedFactory::defer_steers`].
+    unsent: Vec<UserInput>,
     respond_tx: mpsc::UnboundedSender<(RequestId, ApprovalDecision)>,
     respond_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<(RequestId, ApprovalDecision)>>>,
 }
@@ -691,6 +718,9 @@ impl ProviderAdapter for ScriptedAdapter {
             }
             let dies = mode == SendMode::Steer && self.shared.steer_kills.swap(false, Ordering::Relaxed);
             if !dies && mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
+                if self.shared.steer_defers.load(Ordering::Relaxed) {
+                    self.unsent.push(input);
+                }
                 return Ok(());
             }
             let steps = match dies {
@@ -715,6 +745,14 @@ impl ProviderAdapter for ScriptedAdapter {
             self.task = Some(tokio::spawn(play(steps, thread, sink, self.shared.clone(), self.respond_rx.clone())));
             Ok(())
         })
+    }
+
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        std::mem::take(&mut self.unsent)
+    }
+
+    fn unsent(&self) -> usize {
+        self.unsent.len()
     }
 
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {

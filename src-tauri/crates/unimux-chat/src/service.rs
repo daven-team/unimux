@@ -43,6 +43,7 @@ use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, Thre
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
+use crate::store::queue::recover_queues;
 use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
@@ -106,6 +107,11 @@ pub trait ChatDeps: Send + Sync {
     }
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
+    /// Arguments the provider's process needs besides its own (the gateway of Codex). They stand on a command line, which every
+    /// program of the user can read: nothing the user keeps as a secret is among them.
+    fn extra_args(&self, _provider: &ProviderId) -> Vec<String> {
+        Vec::new()
+    }
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
@@ -435,7 +441,8 @@ impl Shared {
         if !allowed || self.shutting_down.load(Ordering::SeqCst) {
             return Vec::new();
         }
-        keep(codex::models_of_new(&descriptor, provider, binary, base_env, env, &self.data_dir).await)
+        let args = self.deps.extra_args(provider);
+        keep(codex::models_of_new(&descriptor, provider, binary, base_env, env, &args, &self.data_dir).await)
     }
 
     /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
@@ -718,12 +725,13 @@ impl ChatService {
         ChatService::with_factory(deps, data_dir, Arc::new(DefaultAdapters))
     }
 
-    /// The service with `factory` making the adapters. Loads `<data_dir>/chat/threads.json` and closes the turns a hard
-    /// stop left open.
+    /// The service with `factory` making the adapters. Loads `<data_dir>/chat/threads.json`, closes the turns a hard stop
+    /// left open and brings the queues back.
     pub fn with_factory(deps: Arc<dyn ChatDeps>, data_dir: PathBuf, factory: Arc<dyn AdapterFactory>) -> Arc<ChatService> {
         let dirs = ChatDirs::in_data_dir(&data_dir);
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
+        recover_queues(&dirs, &index, deps.now_ms());
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
             let broker = ApprovalBroker::new(Arc::new(move |thread: &ThreadId, id: &RequestId, outcome: &ApprovalOutcome| {
@@ -781,7 +789,7 @@ impl ChatService {
     }
 
     /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
-    /// starts at once.
+    /// starts at once; when that is refused nothing of the thread stays.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -819,11 +827,7 @@ impl ChatService {
         }
         let id = ThreadId::new();
         let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
-        if req.initial_message.is_some() {
-            // The session waits for the search for the program. Here the user can still stop the thread meanwhile.
-            deps.program_vars(&provider).await;
-            place.check()?;
-        }
+        let made_in = req.worktree.then(|| root.clone());
         let (cwd, worktree) = if req.worktree {
             let worktree =
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
@@ -893,20 +897,49 @@ impl ChatService {
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
-            place.check()?;
-            match req.origin.unwrap_or(TurnOrigin::User) {
-                TurnOrigin::User => self.send(&id, message, SendMode::Queue).await?,
-                origin => self.send_as(&id, message, SendMode::Queue, origin).await?,
+            let sent = match (place.check(), req.origin.unwrap_or(TurnOrigin::User)) {
+                (Err(stopped), _) => Err(stopped),
+                (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
+                (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
+            };
+            if let Err(refused) = sent {
+                self.undo_start(&thread, made_in.as_deref()).await;
+                return Err(refused);
             }
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
-                let _ = self.ask(&id, |reply| Cmd::StopByUser { reply }).await;
+                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, reply }).await;
                 return Err(stopped);
             }
             drop(place);
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
+    }
+
+    /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has
+    /// the reason. `made_in`: where its worktree was made for it (`None`: it has none or shares the one of another thread).
+    async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) {
+        let shared = &self.shared;
+        // An actor writes its log before it answers.
+        let _ = self.close(&thread.id).await;
+        shared.forget_session(&thread.id);
+        shared.index.remove(&thread.id);
+        shared.index.schedule_save();
+        for file in [shared.dirs.log(&thread.id), shared.dirs.queue(&thread.id)] {
+            let _ = std::fs::remove_file(file);
+        }
+        if let (Some(root), Some(worktree)) = (made_in, &thread.worktree) {
+            // One that cannot be removed is still in the list of the project's worktrees.
+            let _ = shared.deps.remove_worktree(root, worktree).await;
+        }
+    }
+
+    /// Takes back a thread that [`ChatService::start`] has just made without a message, when the first one it is sent is
+    /// refused. `worktree`: the start made one for it.
+    pub async fn discard(&self, thread: &ChatThread, worktree: bool) {
+        let made_in = worktree.then(|| self.shared.deps.project_root(&thread.project_id)).flatten();
+        self.undo_start(thread, made_in.as_deref()).await;
     }
 
     /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
@@ -1382,17 +1415,18 @@ impl ChatService {
         self.shared.live.lock().entries.contains_key(thread)
     }
 
-    /// The threads an agent started that have a live session.
+    /// The threads an agent started that have a live session or look for the program of theirs.
     pub fn agent_started(&self) -> Vec<ChatThread> {
         let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
-        self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && live.contains(&t.id)).collect()
+        let runs = |t: &ChatThread| live.contains(&t.id) || matches!(t.status, ThreadStatus::Starting | ThreadStatus::Resuming);
+        self.shared.index.all().into_iter().filter(|t| t.spawn.is_some() && runs(t)).collect()
     }
 
-    /// The project of every thread that an agent is starting right now and that has no live session yet.
+    /// The project of every thread that an agent is starting right now and that `agent_started` does not have yet.
     pub fn agent_starting(&self) -> Vec<String> {
-        let live: HashSet<ThreadId> = self.shared.live.lock().entries.keys().cloned().collect();
+        let known: HashSet<ThreadId> = self.agent_started().into_iter().map(|t| t.id).collect();
         let starting = self.shared.starting.lock();
-        starting.iter().filter(|s| s.by_agent && !s.stopped && !live.contains(&s.id)).map(|s| s.project_id.clone()).collect()
+        starting.iter().filter(|s| s.by_agent && !s.stopped && !known.contains(&s.id)).map(|s| s.project_id.clone()).collect()
     }
 
     /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived), and the ones that
@@ -1402,7 +1436,7 @@ impl ChatService {
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
-        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { reply }));
+        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }));
         let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
         starting + stopped
     }

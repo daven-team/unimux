@@ -4,6 +4,8 @@ use std::time::Duration;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
 use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
+use crate::service::ChatService;
+use crate::store::queue::SavedQueue;
 use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
@@ -206,6 +208,218 @@ async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_th
     assert_eq!(h.calls(), ["start", "send:queue:b", "send:queue:a"]);
 }
 
+/// The next run of unimux on the same data, after a quit or a crash.
+async fn next_run(h: Harness, crash: bool) -> Harness {
+    if crash {
+        // The index of the threads is written with a short delay.
+        h.settle_for(Duration::from_secs(1)).await;
+    } else {
+        h.svc.shutdown(Duration::from_secs(2)).await;
+    }
+    let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
+    let rec = std::sync::Arc::new(crate::testing::Rec::default());
+    svc.attach_window("main", rec.clone());
+    Harness { svc, rec, ..h }
+}
+
+/// The queue on the newest page of the thread.
+async fn read_queue(h: &Harness, t: &ThreadId) -> Vec<QueuedMessage> {
+    let page = h.svc.read(t, None).await.unwrap();
+    let queue =
+        |e: crate::thread::PersistedEvent| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None };
+    page.events.into_iter().rev().find_map(queue).unwrap_or_default()
+}
+
+fn texts(queue: &[QueuedMessage]) -> Vec<&str> {
+    queue.iter().map(|m| m.text.as_str()).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_waits_for_the_user_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let t = queued_thread(&h, &["one", "two", "three"]).await;
+        h.svc.send_as(&t, input("woke up"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+        h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+        let h = next_run(h, crash).await;
+        let before = h.calls().len();
+        let mut queue = read_queue(&h, &t).await;
+        assert_eq!(texts(&queue), ["two", "three", "woke up"], "the workflow sends its step again itself");
+        // Neither a change of the queue nor a message of an automation sends them.
+        queue.remove(0);
+        h.svc.set_queue(&t, queue.clone()).await.unwrap();
+        h.settle_for(Duration::from_secs(60)).await;
+        assert_eq!(h.calls().len(), before);
+        h.svc.send_as(&t, input("later"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before + 1..], ["send:queue:later"]);
+        assert_eq!(texts(&read_queue(&h, &t).await), ["three", "woke up"]);
+
+        h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before + 2..], ["send:queue:three", "send:queue:woke up"]);
+        let origin = |e: ThreadEvent| if let ThreadEvent::TurnStarted { origin, .. } = e { Some(origin) } else { None };
+        let origins: Vec<_> = h.events(&t).into_iter().filter_map(origin).collect();
+        assert_eq!(origins, [TurnOrigin::Wait, TurnOrigin::Queue, TurnOrigin::Wait]);
+        let h = next_run(h, crash).await;
+        assert_eq!(read_queue(&h, &t).await, []);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_whose_session_still_starts_waits_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.factory.delay_start(Duration::from_secs(60));
+        let t = h.started_thread().await.id;
+        for text in ["first", "second"] {
+            h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        }
+        h.settle().await;
+        let quit = tokio::time::Instant::now();
+        let h = next_run(h, crash).await;
+        assert!(quit.elapsed() < Duration::from_millis(2_500), "the quit ends the start");
+        assert_eq!(texts(&read_queue(&h, &t).await), ["first", "second"]);
+        let page = h.svc.read(&t, None).await.unwrap();
+        assert!(!page.events.iter().any(|e| e.event.type_name() == "notice"), "nothing went wrong");
+        let before = h.calls().len();
+        h.factory.delay_start(Duration::ZERO);
+        h.svc.send(&t, input("third"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before..], ["start", "send:queue:first", "send:queue:second", "send:queue:third"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_message_of_a_new_thread_outlives_a_quit_during_the_search_for_the_program() {
+    let h = harness(AdapterCaps::all());
+    h.deps.set_searching(true);
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        initial_message: Some(input("first")),
+        ..Default::default()
+    };
+    let svc = h.svc.clone();
+    let (started, h) = tokio::join!(svc.start(request), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        next_run(h, false).await
+    });
+    let t = started.unwrap().id;
+    assert_eq!(texts(&read_queue(&h, &t).await), ["first"]);
+    h.deps.set_searching(false);
+    h.svc.send(&t, input("second"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:first", "send:queue:second"]);
+}
+
+/// The texts in the file of the queue.
+fn saved_queue(h: &Harness, t: &ThreadId) -> Vec<String> {
+    let saved = SavedQueue::load(&h.svc.shared.dirs, t).unwrap_or_default();
+    saved.items.into_iter().map(|m| m.message.text).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_the_adapter_only_holds_waits_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.factory.defer_steers();
+        let t = queued_thread(&h, &["one", "two", "three"]).await;
+        let id = shown_queue(&h, &t).iter().find(|m| m.text == "two").unwrap().id.clone();
+        h.svc.send_queued(&t, id).await.unwrap();
+        h.svc.send(&t, input("also this"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert_eq!(shown_messages(&h, &t), ["one", "two", "also this"]);
+        assert_eq!(saved_queue(&h, &t), ["two", "also this", "three"]);
+        let h = next_run(h, crash).await;
+        assert_eq!(texts(&read_queue(&h, &t).await), ["two", "also this", "three"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_stays_in_the_file_of_the_queue_until_the_log_has_it() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three"]).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    // A folder in the place of the log: every write fails.
+    let (log, aside) = (h.svc.shared.dirs.log(&t), h.dir.path().join("aside.jsonl"));
+    std::fs::rename(&log, &aside).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    let three = shown_queue(&h, &t)[0].id.clone();
+    h.svc.send_queued(&t, three).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[1..], ["send:queue:one", "send:queue:two", "send:steer:three"]);
+    assert_eq!(saved_queue(&h, &t), ["two", "three"]);
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::rename(&aside, &log).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(!h.svc.shared.dirs.queue(&t).exists(), "the log has them now");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_actor_ends_only_once_the_file_of_its_empty_queue_is_gone() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two"]).await;
+    // A folder in the place of the file: it cannot be removed.
+    let (file, aside) = (h.svc.shared.dirs.queue(&t), h.dir.path().join("aside.json"));
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    h.svc.close(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[1..], ["send:queue:one", "send:queue:two", "stop"]);
+    // What another program held is free again, with the message that went out.
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(!file.exists() && h.svc.shared.actors.lock().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_start_in_the_next_run_is_not_tried_again() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three"]).await;
+    let h = next_run(h, false).await;
+    let queue = read_queue(&h, &t).await;
+    let before = h.calls().len();
+    h.deps.set_binary(None);
+    let notices = || h.events(&t).iter().filter(|e| e.type_name() == "notice").count();
+    assert_eq!(h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!(notices(), 1);
+    assert_eq!(h.svc.send(&t, input("four"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!(notices(), 2);
+    // The queue still waits for the user.
+    h.deps.set_binary(Some("fake-provider"));
+    h.svc.send_as(&t, input("later"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[before + 1..], ["send:queue:later"]);
+    assert_eq!(texts(&read_queue(&h, &t).await), ["two", "three"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_goes_out_while_unimux_quits() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two"]).await;
+    h.factory.release_hold(TurnStatus::Completed);
+    let h = next_run(h, false).await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "stop"]);
+    assert_eq!(texts(&read_queue(&h, &t).await), ["two"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_the_service_does_not_have_leaves_the_window() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.send_queued(&t, "gone".into()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.events(&t), [ThreadEvent::QueueChanged { items: vec![] }]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn interrupt_without_the_capability_stops_and_ends_the_turn_interrupted() {
     let h = harness(AdapterCaps { interrupt: false, ..AdapterCaps::all() });
@@ -243,6 +457,41 @@ async fn set_permission_restarts_with_resume_when_the_adapter_cannot_switch() {
     h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls()[2..], ["send:queue:same", "stop", "start:resume=sess-1", "send:queue:next"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_picked_again_before_the_next_turn_needs_no_change() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    for model in ["sonnet", "opus"] {
+        h.svc.set_model(&t, Some(model.into())).await.unwrap();
+    }
+    h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_session_waits_for_a_log_that_cannot_be_written() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s1").await.id;
+    // A folder in the place of the log: every write fails.
+    let (log, aside) = (h.svc.shared.dirs.log(&t), h.dir.path().join("aside.jsonl"));
+    std::fs::rename(&log, &aside).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    h.svc.rename(&t, "kept".into()).await.unwrap();
+    h.svc.close(&t).await.unwrap();
+    h.settle_for(Duration::from_secs(20)).await;
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::rename(&aside, &log).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(h.svc.shared.actors.lock().is_empty(), "written: the actor is done");
+    let page = h.svc.read(&t, None).await.unwrap();
+    let types: Vec<_> = page.events.iter().map(|e| e.event.type_name()).collect();
+    assert_eq!(types[types.len() - 3..], ["turnEnded", "titleChanged", "sessionEnded"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -677,7 +926,8 @@ async fn the_footprint_counts_the_queue_and_open_approvals() {
     h.svc.send(&t, input(&"q".repeat(10_000)), SendMode::Queue).await.unwrap();
     h.settle().await;
     let queued = h.svc.session_footprint(&t).await;
-    assert!(queued >= waiting + 10_000, "{queued} vs {waiting}");
+    // The message is on disk too, so the log holds nothing back any more.
+    assert!(queued > waiting && queued >= 10_000, "{queued} vs {waiting}");
     h.svc.close(&t).await.unwrap();
     h.settle().await;
     assert_eq!(h.svc.session_footprint(&t).await, 0, "no actor, nothing held");
@@ -1054,6 +1304,48 @@ async fn a_start_with_work_in_an_untrusted_folder_leaves_no_thread() {
     }
     h.settle().await;
     assert!(h.calls().is_empty() && h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_whose_first_message_is_refused_leaves_nothing() {
+    use crate::thread_rules::MAX_OPEN_AGENT_STARTED;
+
+    let deps = FakeDeps::default().with_settings(|s| s.max_live_sessions = 1);
+    let h = harness_deps(deps, AdapterCaps::all());
+    let busy = working_thread(&h).await;
+    let request = |origin| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin,
+        worktree: origin.is_some(),
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+    let ids = || h.svc.list(&all).into_iter().map(|t| t.id).collect::<Vec<_>>();
+    // More often than an agent may have threads: none of them counts.
+    for tried in 1..=MAX_OPEN_AGENT_STARTED + 1 {
+        for (origin, worktrees) in [(None, tried - 1), (Some(TurnOrigin::Agent), tried)] {
+            let refused = h.svc.start(request(origin)).await.unwrap_err();
+            assert_eq!(refused.code, ChatErrorCode::CapReached, "{}", refused.message);
+            assert_eq!((ids(), h.deps.removals.lock().len()), (vec![busy.clone()], worktrees));
+        }
+    }
+    h.deps.set_binary(None);
+    // The worktree of another thread is not its own.
+    let shared = h.svc.start(StartThreadRequest { initial_message: None, ..request(Some(TurnOrigin::Agent)) }).await.unwrap();
+    let removals = h.deps.removals.lock().len();
+    let there = StartThreadRequest { cwd: Some(shared.cwd.clone()), worktree: false, ..request(Some(TurnOrigin::Agent)) };
+    assert_eq!(h.svc.start(there).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    let mut left = ids();
+    left.sort();
+    let mut known = vec![busy.clone(), shared.id.clone()];
+    known.sort();
+    assert_eq!((left, h.deps.removals.lock().len()), (known, removals));
+    let logs = std::fs::read_dir(h.svc.shared.dirs.threads_dir()).unwrap();
+    let logs: Vec<_> = logs.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(logs, [crate::store::log_file_name(&busy)]);
 }
 
 #[tokio::test(start_paused = true)]

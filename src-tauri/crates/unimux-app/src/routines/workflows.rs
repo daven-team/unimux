@@ -370,19 +370,30 @@ impl AppWorkflowDeps {
             PromptTarget::Agent { agent_ref } => {
                 let chat = chat_for(&ctx, agent_ref, &run.project_id).await?;
                 let earlier = run.thread_ids.get(agent_ref).map(|id| ThreadId(id.clone()));
-                let thread = match earlier.and_then(|id| chat.thread(&id)).filter(|thread| !thread.archived) {
+                let (thread, made) = match earlier.and_then(|id| chat.thread(&id)).filter(|thread| !thread.archived) {
                     // The user may have given it another level since.
                     Some(thread) => {
                         let full = thread.permission == PermissionLevel::Full;
                         self.check(&ctx, run, full.then(|| agreed::agent_name(agent_ref)))?;
-                        thread.id
+                        (thread, None)
                     }
-                    None => self.new_thread(&ctx, &chat, run, id, agent_ref).await?,
+                    None => {
+                        let (thread, worktree) = self.new_thread(&ctx, &chat, run, id, agent_ref).await?;
+                        (thread, Some(worktree))
+                    }
                 };
                 let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
                 let (run_id, step_id) = (run.run_id.clone(), id.clone());
-                self.send(&chat, &thread, SentTurn { run_id, step_id, prompt, arrived: false, limited: None }).await?;
-                Ok(thread.0)
+                let turn = SentTurn { run_id, step_id, prompt, arrived: false, limited: None };
+                let sent = self.send(&chat, &thread.id, turn).await;
+                if let (Err(_), Some(worktree)) = (&sent, made) {
+                    // Nobody worked in it, and each run that is refused would leave one more.
+                    chat.discard(&thread, worktree).await;
+                    if let (true, Some(runner)) = (worktree, self.runner()) {
+                        runner.set_worktree(&run.run_id, None);
+                    }
+                }
+                sent.map(|()| thread.id.0)
             }
             PromptTarget::Cell { profile_id } => {
                 let team = crate::commands::mcp::automation().ok_or(NO_TEAM)?;
@@ -434,7 +445,7 @@ impl AppWorkflowDeps {
         checked.inspect_err(|_| agreed::notify_not_started(ctx, &self.name_of(&run.workflow_id)))
     }
 
-    /// The thread in which `agent_ref` does its steps of the run.
+    /// The thread in which `agent_ref` does its steps of the run, and whether it got a new worktree.
     async fn new_thread(
         &self,
         ctx: &Arc<AppContext>,
@@ -442,7 +453,7 @@ impl AppWorkflowDeps {
         run: &WorkflowRunState,
         step_id: &str,
         agent_ref: &str,
-    ) -> Result<ThreadId, String> {
+    ) -> Result<(ChatThread, bool), String> {
         let cwd = run.worktree.clone().filter(|path| Path::new(path).is_dir());
         let worktree = cwd.is_none()
             && self.folder_is_taken(run)
@@ -463,10 +474,10 @@ impl AppWorkflowDeps {
         };
         still_open(ctx)?;
         let thread = chat.start(request).await.map_err(|error| why(&error))?;
-        if let (true, Some(made), Some(runner)) = (worktree, thread.worktree, self.runner()) {
-            runner.set_worktree(&run.run_id, Some(made.path));
+        if let (true, Some(made), Some(runner)) = (worktree, &thread.worktree, self.runner()) {
+            runner.set_worktree(&run.run_id, Some(made.path.clone()));
         }
-        Ok(thread.id)
+        Ok((thread, worktree))
     }
 
     /// Whether an older open run works in the folder of the project. The oldest one stays there, so a run never changes its
@@ -583,8 +594,10 @@ impl AppWorkflowDeps {
         let found = self.turns.lock().iter().find(|(_, turn)| turn.run_id == run_id).map(|(id, turn)| (id.clone(), turn.clone()));
         let chat = self.ctx.upgrade().and_then(|ctx| chat_if_running(&ctx));
         let (Some((thread, turn)), Some(chat)) = (found, chat) else { return };
-        if self.take(&thread, &turn) && matches!(chat.withdraw(&thread, turn.prompt).await, Ok(Withdrawal::Busy)) {
+        if self.take(&thread, &turn) && matches!(chat.withdraw(&thread, turn.prompt.clone()).await, Ok(Withdrawal::Busy)) {
             let _ = chat.interrupt(&thread).await;
+            // The interrupt of a session that still starts leaves the message of the step in the queue.
+            let _ = chat.withdraw(&thread, turn.prompt).await;
         }
     }
 

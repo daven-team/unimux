@@ -57,6 +57,12 @@ pub struct AcpFlavor {
     pub trust_env: Option<(&'static str, &'static str)>,
     /// The extension method that tells the account's limits, asked after each turn.
     pub ext_limits: Option<&'static str>,
+    /// Each session keeps the MCP servers it was opened with, so the threads of a project may share one process. The token of a
+    /// thread's unimux server says who calls: in a process that keeps its servers by name, as OpenCode does for each folder,
+    /// the thread that came last answers for all of them.
+    ///
+    /// Only for the agents whose source says so (read 2026-12-23); of the others nobody knows, so each thread gets a process.
+    pub own_mcp_servers: bool,
 }
 
 const DEFAULT: AcpFlavor = AcpFlavor {
@@ -68,7 +74,11 @@ const DEFAULT: AcpFlavor = AcpFlavor {
     trust_error: None,
     trust_env: None,
     ext_limits: None,
+    own_mcp_servers: false,
 };
+
+/// An agent whose sessions keep their own MCP servers.
+const SHARED: AcpFlavor = AcpFlavor { own_mcp_servers: true, ..DEFAULT };
 
 const OFFLINE_RECHECK: &[Duration] = &[Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(20)];
 
@@ -82,10 +92,15 @@ pub fn flavor_for(provider: &str) -> AcpFlavor {
         "cursor" => AcpFlavor { trust_error: Some("workspace trust"), ..DEFAULT },
         "grok" => AcpFlavor { usage: UsageSource::XaiBilling, ext_limits: Some("_x.ai/billing"), ..DEFAULT },
         // Without its trust Gemini CLI connects no MCP servers and ignores the settings of the project (its trusted-folders.md).
-        "gemini" => AcpFlavor { trust_env: Some(("GEMINI_CLI_TRUST_WORKSPACE", "true")), ..flavor_for("antigravity") },
+        "gemini" => AcpFlavor {
+            trust_env: Some(("GEMINI_CLI_TRUST_WORKSPACE", "true")),
+            own_mcp_servers: true,
+            ..flavor_for("antigravity")
+        },
         "antigravity" => AcpFlavor { signed_out_when_no_models: true, auth_recheck: OFFLINE_RECHECK, ..DEFAULT },
         // It says more in `data.errorKind`, whose values are not documented: the code decides.
         "devin" => AcpFlavor { lost_session_codes: &[-32016], ..DEFAULT },
+        "cline" | "goose" | "kimi" | "mistral" | "qwen" => SHARED,
         _ => DEFAULT,
     }
 }
@@ -157,12 +172,19 @@ mod tests {
         assert!(flavor_for("gemini").signed_out_when_no_models);
         let waits = [5, 10, 20].map(Duration::from_secs);
         assert_eq!(flavor_for("gemini").auth_recheck, &waits);
-        assert_eq!(flavor_for("antigravity"), AcpFlavor { trust_env: None, ..flavor_for("gemini") });
+        assert_eq!(flavor_for("antigravity"), AcpFlavor { trust_env: None, own_mcp_servers: false, ..flavor_for("gemini") });
         assert!(matches!(flavor_for("opencode").usage, UsageSource::ReportedCost));
         assert!(matches!(flavor_for("opencode").steer, SteerSupport::Deferred));
         assert!(matches!(flavor_for("endpoint-deepseek").usage, UsageSource::ReportedCost));
         assert!(matches!(flavor_for("custom-foo").steer, SteerSupport::None));
         assert_eq!(flavor_for("copilot"), DEFAULT);
+        // The threads of every other agent do not share a process.
+        for shared in ["gemini", "qwen", "kimi", "mistral", "goose", "cline"] {
+            assert!(flavor_for(shared).own_mcp_servers, "{shared}");
+        }
+        for alone in ["opencode", "endpoint-deepseek", "cursor", "grok", "antigravity", "copilot", "devin", "custom-foo"] {
+            assert!(!flavor_for(alone).own_mcp_servers, "{alone}");
+        }
         assert!(flavor_for("cursor").is_untrusted("Error: Workspace Trust Required"));
         assert!(!flavor_for("cursor").is_untrusted("Not signed in") && !DEFAULT.is_untrusted("Workspace Trust Required"));
     }

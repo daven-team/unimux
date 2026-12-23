@@ -67,6 +67,8 @@ pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
 pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
+/// A step of a workflow that still waited when unimux was closed.
+pub const STEP_NOT_SENT: &str = "Usunięto z kolejki krok przepływu pracy: unimux zamknięto, zanim agent go dostał. Przepływ sam zdecyduje, czy wysłać go ponownie.";
 
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
@@ -89,6 +91,8 @@ pub const DENY: &str = "Odmów";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
 pub const MCP_SERVER_TAKEN: &str =
     "Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
+/// In `src/shared/mcpServersMessages.ts`. `{name}` of the server, `{provider}`.
+pub const MCP_SERVER_HTTP: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 
@@ -123,6 +127,7 @@ pub const CHAT_KEYS: &[&str] = &[
     CANNOT_ASK,
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
+    STEP_NOT_SENT,
     ALLOW_ONCE,
     ALLOW_COMMANDS,
     ALLOW_EDITS,
@@ -165,6 +170,7 @@ mod tests {
             ("safetyMessages.ts", WORKTREE_FOLDER),
             ("orchestrationMessages.ts", WORKTREE_KEPT),
             ("orchestrationMessages.ts", STOPPED),
+            ("mcpServersMessages.ts", MCP_SERVER_HTTP),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
         }

@@ -1,5 +1,6 @@
 //! Shared provider hosts: processes that serve many threads (one `codex app-server` per `(CODEX_HOME, env hash)`, one ACP
-//! agent per `(provider, account home, project root, env hash)`). A pool holds its hosts weakly: a host lives as long as a
+//! agent per `(provider, account home, project root, env hash)`, or per thread for an agent whose sessions do not keep their MCP
+//! servers apart, `AcpFlavor::own_mcp_servers`). A pool holds its hosts weakly: a host lives as long as a
 //! session of it does.
 //!
 //! One process per key is the rule, but a key can have more of them for a while: when none of the running ones can take a
@@ -14,6 +15,7 @@ use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
 
 use crate::acp::AcpPool;
+use crate::ids::ThreadId;
 
 /// What two sessions must share to share a process.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -25,6 +27,8 @@ pub struct HostKey {
     pub root: Option<PathBuf>,
     /// [`env_hash`] of the process env.
     pub env_hash: u64,
+    /// The thread of a host that serves only one.
+    pub thread: Option<ThreadId>,
 }
 
 /// A hash of an env that does not depend on the order of its entries. It is only stable within one run of the app.
@@ -131,7 +135,7 @@ mod tests {
 
     fn key(home: &str, env: &[(&str, &str)]) -> HostKey {
         let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        HostKey { provider: "codex".into(), home: Some(home.into()), root: None, env_hash: env_hash(&env) }
+        HostKey { provider: "codex".into(), home: Some(home.into()), root: None, env_hash: env_hash(&env), thread: None }
     }
 
     #[test]

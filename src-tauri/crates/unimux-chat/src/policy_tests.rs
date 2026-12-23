@@ -7,11 +7,12 @@ use tokio::time::Instant;
 
 use super::*;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, PermissionLevel, SendMode};
-use crate::event::{ApprovedBy, FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{ApprovedBy, FailKind, NoticeLevel, QueuedMessage, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::notices;
+use crate::orchestration::Withdrawal;
 use crate::service::RestartWhy;
-use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
+use crate::testing::{FakeDeps, Harness, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
 fn notice_keys(events: &[ThreadEvent]) -> Vec<(String, BTreeMap<String, String>)> {
@@ -285,19 +286,187 @@ async fn a_stop_during_the_search_for_the_program_ends_the_start() {
         let asked = Instant::now();
         let (sent, ()) = tokio::join!(h.svc.send(&t, input("x"), SendMode::Queue), async {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(h.thread(&t).status, ThreadStatus::Starting);
             if close { h.svc.close(&t).await.unwrap() } else { h.svc.interrupt(&t).await.unwrap() }
         });
-        let stopped = sent.unwrap_err();
-        assert_eq!((stopped.code, stopped.key.as_deref()), (ChatErrorCode::Refused, Some(notices::STOPPED)));
+        if close {
+            let stopped = sent.unwrap_err();
+            assert_eq!((stopped.code, stopped.key.as_deref()), (ChatErrorCode::Refused, Some(notices::STOPPED)));
+        } else {
+            sent.unwrap();
+        }
         assert_eq!(asked.elapsed(), Duration::from_secs(1));
         h.deps.set_searching(false);
         h.settle().await;
         assert!(h.calls().is_empty() && notice_keys(&h.events(&t)).is_empty());
-        // The next message starts it.
+        assert_eq!(h.thread(&t).status, ThreadStatus::Stopped);
+        // The next message starts it, after the one the interrupt left in the queue.
         h.svc.send(&t, input("y"), SendMode::Queue).await.unwrap();
         h.settle().await;
-        assert_eq!(h.calls(), ["start", "send:queue:y"]);
+        let sent: &[&str] = if close { &["start", "send:queue:y"] } else { &["start", "send:queue:x", "send:queue:y"] };
+        assert_eq!(h.calls(), sent);
     }
+}
+
+fn queue_file(h: &Harness, thread: &ThreadId) -> std::path::PathBuf {
+    crate::store::ChatDirs::in_data_dir(h.dir.path()).queue(thread)
+}
+
+/// The queue as the window shows it.
+fn queue_of(events: &[ThreadEvent]) -> Vec<String> {
+    let last = events.iter().rev().find_map(|e| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None });
+    last.into_iter().flatten().map(|m| m.text.clone()).collect()
+}
+
+/// The search for the program and the start of the session are one start: what a stop does with the messages is the same.
+#[tokio::test(start_paused = true)]
+async fn a_stop_gives_one_answer_in_the_search_and_in_the_start_of_the_session() {
+    let kept = ["one".to_string(), "two".to_string()];
+    for searching in [true, false] {
+        for stop in ["all", "close", "archive", "interrupt", "terminal", "quit"] {
+            let case = format!("{stop}, searching: {searching}");
+            let h = harness(AdapterCaps::all());
+            let agent = StartThreadRequest {
+                project_id: "p1".into(),
+                provider: Some(pid("claude")),
+                origin: Some(TurnOrigin::Agent),
+                ..Default::default()
+            };
+            let t = h.svc.start(agent).await.unwrap().id;
+            h.deps.set_searching(searching);
+            h.factory.delay_start(Duration::from_secs(5));
+            let send = |text: &'static str| h.svc.send(&t, input(text), SendMode::Queue);
+            let (one, two, ()) = tokio::join!(send("one"), send("two"), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert_eq!(h.thread(&t).status, ThreadStatus::Starting, "{case}");
+                let saved = std::fs::read_to_string(queue_file(&h, &t)).unwrap();
+                assert!(saved.find("one").unwrap() < saved.find("two").unwrap(), "{case}: a crash loses nothing");
+                let asked = Instant::now();
+                match stop {
+                    "all" => assert_eq!(h.svc.stop_agent_started().await, 1, "{case}"),
+                    "close" => h.svc.close(&t).await.unwrap(),
+                    "archive" => h.svc.archive(&t, true).await.unwrap(),
+                    "interrupt" => h.svc.interrupt(&t).await.unwrap(),
+                    "terminal" => assert_eq!(h.svc.release_for_terminal(&t).await.unwrap_err().code, ChatErrorCode::Busy),
+                    _ => h.svc.shutdown(Duration::ZERO).await,
+                }
+                assert_eq!(asked.elapsed(), Duration::ZERO, "{case}");
+                if stop != "quit" {
+                    h.settle().await;
+                }
+                h.deps.set_searching(false);
+            });
+            // Only a message that is dropped before the gates goes back to who sent it.
+            let dropped = matches!(stop, "all" | "close" | "archive");
+            assert_eq!((one.is_err(), two.is_err()), (searching && dropped, false), "{case}");
+            h.settle_for(Duration::from_secs(60)).await;
+            let events = h.events(&t);
+            let sent = h.calls().iter().filter(|c| c.starts_with("send")).count();
+            let saved = queue_file(&h, &t).exists();
+            let left = match stop {
+                "terminal" => (2, vec![], false, ThreadStatus::Idle),
+                "interrupt" | "quit" => (0, kept.to_vec(), true, ThreadStatus::Stopped),
+                _ => (0, vec![], false, ThreadStatus::Stopped),
+            };
+            assert_eq!((sent, queue_of(&events), saved, h.thread(&t).status), left, "{case}");
+            assert_eq!(notice_keys(&events), [], "{case}: nothing went wrong");
+        }
+    }
+}
+
+/// The interrupt leaves the step in the queue, where the next message of the user would start it.
+#[tokio::test(start_paused = true)]
+async fn a_step_from_the_queue_is_taken_back_when_its_run_ends_during_the_search() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("mine"), SendMode::Queue).await.unwrap();
+    h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+    h.settle().await;
+    h.deps.set_searching(true);
+    let restarted = h.svc.restart_sessions(&pid("claude"), RestartWhy::Program);
+    h.factory.release_hold(TurnStatus::Completed);
+    restarted.await;
+    h.settle().await;
+    assert_eq!(h.thread(&t).status, ThreadStatus::Resuming);
+    // As the end of a run does it.
+    assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), Withdrawal::Busy);
+    h.svc.interrupt(&t).await.unwrap();
+    assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), Withdrawal::Gone { reason: None });
+    h.deps.set_searching(false);
+    h.svc.send(&t, input("next"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let sent: Vec<_> = h.calls().into_iter().filter(|c| c.starts_with("send")).collect();
+    assert_eq!(sent, ["send:queue:mine", "send:queue:next"]);
+}
+
+/// A wait stays undelivered until the thread has its message: after a crash it is told again, so the file must not have it too.
+#[tokio::test(start_paused = true)]
+async fn a_message_of_an_automation_is_on_disk_only_once_it_is_answered() {
+    for waits in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await.id;
+        if waits {
+            let old = QueuedMessage { id: "old".into(), text: "old".into(), attachments: vec![], created_at: 1 };
+            // Its start is refused, so it waits.
+            h.deps.set_binary(None);
+            h.svc.set_queue(&t, vec![old]).await.unwrap();
+            h.settle().await;
+            h.deps.set_binary(Some("found"));
+        }
+        h.deps.set_searching(true);
+        h.factory.delay_start(Duration::from_secs(5));
+        let saved = || std::fs::read_to_string(queue_file(&h, &t)).is_ok_and(|text| text.contains("woke up"));
+        let (sent, ()) = tokio::join!(h.svc.send_as(&t, input("woke up"), SendMode::Queue, TurnOrigin::Wait), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(!saved(), "queued: {waits}");
+            h.deps.set_searching(false);
+        });
+        sent.unwrap();
+        assert!(saved(), "queued: {waits}");
+        h.settle_for(Duration::from_secs(10)).await;
+        assert_eq!(h.calls().last().unwrap(), "send:queue:woke up");
+        assert!(!saved());
+    }
+}
+
+/// Nobody knows yet whether the program is there: whoever sent the message keeps it, and what came later is tried on its own.
+#[tokio::test(start_paused = true)]
+async fn a_message_refused_after_the_search_stays_with_its_sender_only() {
+    let h = harness_deps(FakeDeps::default().without_binary(), AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    let waiting = ["old"].map(|text| QueuedMessage { id: text.into(), text: text.into(), attachments: vec![], created_at: 1 });
+    for old in [&waiting[..0], &waiting[..]] {
+        h.svc.set_queue(&t, old.to_vec()).await.unwrap();
+        h.settle().await;
+        h.deps.set_searching(true);
+        let (sent, ()) = tokio::join!(h.svc.send(&t, input("new"), SendMode::Queue), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            h.deps.set_searching(false);
+        });
+        assert_eq!(sent.unwrap_err().code, ChatErrorCode::NotInstalled);
+        h.settle().await;
+        let left: Vec<_> = old.iter().map(|m| m.text.clone()).collect();
+        assert_eq!((queue_of(&h.events(&t)), queue_file(&h, &t).exists()), (left, !old.is_empty()));
+        assert_ne!(h.thread(&t).status, ThreadStatus::Starting);
+    }
+
+    // What an automation sent meanwhile is in the queue, and it hears why nothing goes on.
+    h.svc.set_queue(&t, vec![]).await.unwrap();
+    h.deps.set_searching(true);
+    let (first, second, ()) = tokio::join!(
+        h.svc.send(&t, input("new"), SendMode::Queue),
+        h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            h.deps.set_searching(false);
+        }
+    );
+    assert_eq!((first.unwrap_err().code, second.is_ok()), (ChatErrorCode::NotInstalled, true));
+    h.settle().await;
+    assert_eq!((queue_of(&h.events(&t)), h.thread(&t).status), (vec!["step".to_string()], ThreadStatus::Error));
+    let gone = h.svc.withdraw(&t, "step".into()).await.unwrap();
+    assert!(matches!(&gone, Withdrawal::Gone { reason: Some(_) }), "{gone:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -386,6 +555,43 @@ async fn an_update_or_a_new_key_restarts_the_sessions_without_a_continue() {
         h.settle().await;
         assert!(h.calls().iter().any(|c| c.starts_with("start:resume=")));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_failed_leaves_the_queue_waiting() {
+    for kind in [FailKind::Limit, FailKind::Provider] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+        h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+        h.settle().await;
+        h.factory.release_hold(TurnStatus::Failed { kind, message: "no more".into() });
+        h.settle_for(Duration::from_secs(5)).await;
+        assert_eq!(h.calls(), ["start", "send:queue:one"]);
+        // Whoever queued the step hears why it does not go on.
+        let gone = Withdrawal::Gone { reason: Some("no more".into()) };
+        assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), gone);
+        h.svc.send(&t, input("three"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[2..], ["send:queue:two", "send:queue:three"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_a_limit_held_follows_the_continue_on_the_new_account() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.settle().await;
+    h.svc.account_changed(&pid("claude"));
+    h.settle().await;
+    assert!(h.calls().ends_with(&["send:queue:continue".to_string(), "send:queue:two".to_string()]), "{:?}", h.calls());
 }
 
 #[tokio::test(start_paused = true)]
@@ -493,6 +699,72 @@ async fn nothing_starts_in_a_project_that_is_gone() {
     }
     h.settle().await;
     assert_eq!(h.calls(), calls);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_a_session_that_is_still_starting_and_its_prompt_never_goes_out() {
+    let h = harness(AdapterCaps::all());
+    let child = || StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(TurnOrigin::Agent),
+        worktree: true,
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    h.factory.delay_start(Duration::from_secs(120));
+    for stop in ["all", "close", "archive"] {
+        let t = h.svc.start(child()).await.unwrap().id;
+        h.svc.send(&t, input("and this"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.thread(&t).status, ThreadStatus::Starting);
+        let asked = Instant::now();
+        match stop {
+            "all" => assert_eq!(h.svc.stop_agent_started().await, 1),
+            "close" => h.svc.close(&t).await.unwrap(),
+            _ => h.svc.archive(&t, true).await.unwrap(),
+        }
+        assert!(asked.elapsed() < Duration::from_secs(1), "{stop}");
+        assert_eq!((h.thread(&t).status, h.svc.live_counts("p1").live_in_project), (ThreadStatus::Stopped, 0), "{stop}");
+        h.settle_for(Duration::from_secs(300)).await;
+        assert!(!h.calls().iter().any(|c| c.starts_with("send")), "{stop}: {:?}", h.calls());
+        // Nothing waits, and nothing went wrong.
+        let events = h.svc.read(&t, None).await.unwrap().events;
+        assert!(!events.iter().any(|e| matches!(e.event, ThreadEvent::Notice { level: NoticeLevel::Error, .. })), "{stop}");
+        let queue = events.iter().rev().find_map(|e| match &e.event {
+            ThreadEvent::QueueChanged { items } => Some(items.len()),
+            _ => None,
+        });
+        assert_eq!(queue, Some(0), "{stop}");
+    }
+    assert_eq!(h.svc.stop_agent_started().await, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_start_leaves_its_message_in_the_queue_and_a_terminal_does_not_get_the_thread() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s-a").await.id;
+    h.svc.close(&t).await.unwrap();
+    h.svc.set_visible("main", Some(t.clone()));
+    h.factory.delay_start(Duration::from_secs(120));
+    h.svc.send(&t, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let asked = Instant::now();
+    assert_eq!(h.svc.release_for_terminal(&t).await.unwrap_err().code, ChatErrorCode::Busy);
+    h.svc.interrupt(&t).await.unwrap();
+    h.settle().await;
+    assert!(asked.elapsed() < Duration::from_secs(1));
+    assert_eq!(h.deps.claims.owner_of("s-a"), None);
+    let queued = h.events(&t).into_iter().rev().find_map(|e| match e {
+        ThreadEvent::QueueChanged { items } => Some(items),
+        _ => None,
+    });
+    let queued = queued.unwrap();
+    assert_eq!(queued.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["work"]);
+    h.factory.delay_start(Duration::ZERO);
+    h.svc.send_queued(&t, queued[0].id.clone()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls().last().unwrap(), "send:queue:work");
 }
 
 #[tokio::test(start_paused = true)]

@@ -28,6 +28,7 @@ pub const USED_METHODS: &[&str] = &[
     "initialized",
     "thread/start",
     "thread/resume",
+    "thread/read",
     "thread/fork",
     "thread/unsubscribe",
     "turn/start",

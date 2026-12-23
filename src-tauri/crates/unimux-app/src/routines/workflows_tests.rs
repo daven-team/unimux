@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use unimux_chat::notices::{FOLDER_UNTRUSTED, PROJECT_AGENT_ASKS_NOBODY};
-use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local, input};
 use unimux_chat::{AdapterCaps, AgentLaunchSpec, PermissionLevel, ThreadEvent, ThreadFilter};
 use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
@@ -298,6 +298,23 @@ async fn cancel_and_remove_stop_the_turn_of_the_agent() {
     assert_eq!(ipc(&router, "workflows:remove", json!([workflow.id])).await, json!({ "ok": false }));
 }
 
+/// Else the next message of the user would bring the step of the cancelled run with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_cancelled_while_its_session_starts_does_not_wait_in_the_thread() {
+    let (lab, factory) = lab("agentMode=on");
+    factory.delay_start(Duration::from_secs(300));
+    let run = start(&lab, &save(&lab, json!([ask("a")])));
+    let thread = ThreadId(at_step(&lab, &run, "a").await.thread_ids.values().next().unwrap().clone());
+    let chat = chat_if_running(&lab.ctx).unwrap();
+    wait_for("the start", || factory.calls().contains(&"start".to_string()).then_some(())).await;
+    lab.service.workflows.cancel(&run).await;
+    wait_for("the end of the start", || chat.thread(&thread).filter(at_rest)).await;
+    factory.delay_start(Duration::ZERO);
+    chat.send(&thread, input("mine"), SendMode::Queue).await.unwrap();
+    wait_for("the message", || factory.calls().contains(&"send:queue:mine".to_string()).then_some(())).await;
+    assert_eq!(factory.calls().iter().filter(|call| call.starts_with("send")).count(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     let (lab, factory) = lab("agentMode=on");
@@ -589,6 +606,54 @@ async fn second_parallel_run_in_a_project_gets_a_worktree() {
     let shared = thread(&in_worktree);
     assert_eq!((shared.cwd, shared.worktree.map(|w| w.path)), (folder.clone(), Some(folder.clone())));
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A run that finds every session busy or no CLI fails, and leaves no thread and no worktree behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_whose_start_is_refused_leaves_no_thread_and_no_worktree() {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "."]);
+    commit(repo.path());
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", repo.path()).with_settings(|s| s.max_live_sessions = 1);
+    let deps = Arc::new(deps);
+    let lab = lab_over(context("agentMode=on"), deps.clone(), factory.clone());
+    set(&lab.ctx, "/projects/0/path", json!(repo.path()));
+    let threads = || {
+        let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+        lab.chat.list(&all).into_iter().map(|thread| thread.id.0).collect::<Vec<_>>()
+    };
+    let (a, b) =
+        (save_as(&lab, "A", "manual", json!([ask("one"), ask("two")])), save_as(&lab, "B", "manual", json!([ask("one")])));
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let first = start(&lab, &a);
+    let kept = at_step(&lab, &first, "one").await.thread_ids["builtin:claude"].clone();
+    // The first run works in the folder of the project and has the only session.
+    for refused in 1..=2 {
+        let run = ended(&lab, &start(&lab, &b)).await;
+        assert_eq!((run.status, run.log[0].note.as_deref()), (RunState::Failed, Some("Osiągnięto limit aktywnych sesji")));
+        assert_eq!((threads(), run.worktree), (vec![kept.clone()], None));
+        assert_eq!(deps.removals.lock().len(), refused);
+    }
+
+    // The thread of an earlier step stays, whatever happens to a later one.
+    lab.chat.close(&ThreadId(kept.clone())).await.unwrap();
+    ended(&lab, &first).await;
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run = start(&lab, &a);
+    let reused = at_step(&lab, &run, "one").await.thread_ids["builtin:claude"].clone();
+    lab.chat.close(&ThreadId(reused.clone())).await.unwrap();
+    ended(&lab, &run).await;
+    deps.set_binary(None);
+    let step: Step = serde_json::from_value(ask("two")).unwrap();
+    let sent = lab.service.workflows.deps.prompt(&run_of(&lab, &run), &step, "Go on.".into()).await;
+    assert!(sent.is_err() && threads().contains(&reused), "{sent:?}");
+    assert_eq!(ended(&lab, &start(&lab, &b)).await.status, RunState::Failed);
+    let mut left = threads();
+    left.sort();
+    let mut known = vec![kept, reused];
+    known.sort();
+    assert_eq!(left, known);
 }
 
 /// A cell of the project `p` with a status that the test sets.

@@ -50,6 +50,7 @@ pub(crate) async fn models_of_new(
     binary: PathBuf,
     base_env: Vec<(String, String)>,
     env: Vec<(String, String)>,
+    args: &[String],
     cwd: &Path,
 ) -> Vec<ModelInfo> {
     let spec = SessionSpec {
@@ -70,7 +71,7 @@ pub(crate) async fn models_of_new(
         agents_json: None,
         strict_mcp: false,
     };
-    match CodexHost::spawn(descriptor, &spec, cwd) {
+    match CodexHost::spawn(descriptor, &spec, args, cwd) {
         Ok(host) => host.models().await,
         Err(_) => Vec::new(),
     }
@@ -237,11 +238,14 @@ impl CodexAdapter {
             home: home.map(|(_, dir)| dir.into()),
             root: None,
             env_hash: env_hash(&spec.env),
+            // The MCP servers are in the config of each thread.
+            thread: None,
         };
         let resume = spec.resume.as_deref().filter(|_| !spec.fork);
         loop {
             let takes = |host: &CodexHost| host.takes(resume);
-            let spawn = || CodexHost::spawn(&descriptor, spec, &self.ctx.data_dir);
+            let args = || self.ctx.deps.extra_args(&spec.provider);
+            let spawn = || CodexHost::spawn(&descriptor, spec, &args(), &self.ctx.data_dir);
             let (host, new) = self.ctx.pools.codex.get_or_insert(&key, takes, spawn)?;
             match open_thread(&host, spec, sink).await {
                 Ok((live, started)) => {
@@ -335,7 +339,11 @@ async fn open_thread(
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Live, SessionStarted), RpcError> {
     host.ready().await?;
-    let params = open_params(spec);
+    let mut params = open_params(spec);
+    let gateway = host.gateway_config(&spec.env);
+    for (key, value) in &gateway {
+        params["config"][key] = value.as_str().into();
+    }
     let session = |mapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper));
     let new_thread = async || {
         let answer = host.call("thread/start", params.clone()).await?;
@@ -350,6 +358,9 @@ async fn open_thread(
         let answer = host.call("thread/fork", params).await?;
         return attach_opened(host, session(CodexMapper::resumed()), &answer);
     }
+    if !gateway.is_empty() && spec.model.is_none() {
+        keep_model(host, known, &mut params).await;
+    }
     let session = session(CodexMapper::resumed());
     // Before the call: the server may repeat the usage of the thread right after its answer.
     let live = Live::attach(host, known, &session)?;
@@ -363,6 +374,19 @@ async fn open_thread(
             Ok(opened)
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Codex restores the model and the effort of a thread only for a resume whose config names no provider: with the gateway in
+/// it they have to be named too. A thread that cannot be read gets the defaults.
+async fn keep_model(host: &CodexHost, known: &str, params: &mut Value) {
+    let Ok(answer) = host.call("thread/read", json!({ "threadId": known, "includeTurns": false })).await else { return };
+    let saved = &answer["thread"];
+    if saved["model"].is_string() {
+        params["model"] = saved["model"].clone();
+    }
+    if saved["reasoningEffort"].is_string() {
+        params["config"]["model_reasoning_effort"] = saved["reasoningEffort"].clone();
     }
 }
 

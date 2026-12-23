@@ -1,5 +1,6 @@
 //! The ACP client (spec 5.5.6). [`AcpHost`] is one agent process with its connection, shared by the threads of a provider,
-//! account home, project and environment; it routes what the agent sends by session id. [`AcpAdapter`] is one session on it.
+//! account home, project and environment when each session keeps its own MCP servers (`flavor.rs`), else by none; it routes
+//! what the agent sends by session id. [`AcpAdapter`] is one session on it.
 //!
 //! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
@@ -690,6 +691,8 @@ impl AcpHost {
         };
         request.params["mcpServers"] = json!(mcp);
         let method = request.method.clone();
+        // Also when nobody waits any more: a stop ends a start at any point.
+        let mut leaving = Leaving { host: self, route, id: resume.unwrap_or_default(), leaves: true };
         // A loaded session replays its past before the answer; the updates of a new one start after it.
         if let Some(id) = resume {
             self.shared.routes.lock().insert(id.to_string(), route.clone());
@@ -720,9 +723,7 @@ impl AcpHost {
                 Err(_) => Err(no_reply(&method).into()),
             },
         };
-        if result.is_err() {
-            self.leave(route, resume.unwrap_or_default());
-        }
+        leaving.leaves = result.is_err();
         result
     }
 
@@ -762,6 +763,22 @@ impl AcpHost {
             } else {
                 return Err(e.error);
             }
+        }
+    }
+}
+
+/// Leaves the session that [`AcpHost::open`] was opening, unless it is open.
+struct Leaving<'a> {
+    host: &'a AcpHost,
+    route: &'a Arc<Route>,
+    id: &'a str,
+    leaves: bool,
+}
+
+impl Drop for Leaving<'_> {
+    fn drop(&mut self) {
+        if self.leaves {
+            self.host.leave(self.route, self.id);
         }
     }
 }
@@ -888,6 +905,7 @@ impl AcpAdapter {
             home: home.clone(),
             root: Some(spec.project_root.clone()),
             env_hash: env_hash(&spec.env),
+            thread: (!flavor_for(spec.provider.as_str()).own_mcp_servers).then(|| spec.thread.clone()),
         };
         let start = AgentStart {
             provider: &spec.provider,
@@ -900,9 +918,19 @@ impl AcpAdapter {
         let host = self.ctx.pools.acp.get(key, AcpHost::spawn(start, &*self.ctx.deps)).await?;
         let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
         let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
-        let mcp = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
+        let (mcp, left_out) = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
             .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
         let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        if !left_out.is_empty() {
+            let provider = self.ctx.deps.descriptor(&spec.provider).map(|d| d.display_name);
+            let provider = provider.unwrap_or_else(|| spec.provider.as_str().into());
+            let notice = |name| ThreadEvent::Notice {
+                level: NoticeLevel::Warning,
+                key: notices::MCP_SERVER_HTTP.into(),
+                params: BTreeMap::from([("name".into(), name), ("provider".into(), provider.clone())]),
+            };
+            route.emit(left_out.into_iter().map(notice).collect());
+        }
         if spec.resume.is_some() && !resumed {
             let event = ThreadEvent::Notice {
                 level: NoticeLevel::Warning,
@@ -1024,6 +1052,10 @@ impl ProviderAdapter for AcpAdapter {
     fn take_unsent(&mut self) -> Vec<UserInput> {
         let Some(session) = &self.session else { return Vec::new() };
         session.route.state.lock().held.drain(..).map(|p| p.input).collect()
+    }
+
+    fn unsent(&self) -> usize {
+        self.session.as_ref().map_or(0, |s| s.route.state.lock().held.len())
     }
 
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
@@ -1171,6 +1203,38 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(host.control("session/set_mode", json!({})).await.unwrap_err().code, ChatErrorCode::ProcessExited);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_is_stopped_leaves_the_session_it_was_opening() {
+        let (host, _agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#])
+                .await;
+        let host = host.unwrap();
+        let spec = SessionSpec {
+            thread: ThreadId("t".into()),
+            provider: ProviderId::new("kimi").unwrap(),
+            binary: "kimi".into(),
+            cwd: std::env::temp_dir(),
+            project_root: std::env::temp_dir(),
+            extra_roots: Vec::new(),
+            model: None,
+            permission: PermissionLevel::Ask,
+            resume: Some("s".into()),
+            fork: false,
+            instructions: None,
+            mcp: Default::default(),
+            base_env: Vec::new(),
+            env: Vec::new(),
+            agents_json: None,
+            strict_mcp: false,
+        };
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        let route = Route::new(&spec, Arc::new(Sink(tx)), true);
+        // The agent never answers.
+        let opening = host.open(&route, Some("s"), &spec.cwd, &[]);
+        assert!(tokio::time::timeout(Duration::from_millis(50), opening).await.is_err());
+        assert!(host.shared.routes.lock().is_empty() && !route.state.lock().live);
     }
 
     struct Sink(tokio::sync::mpsc::UnboundedSender<ThreadEvent>);

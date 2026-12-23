@@ -356,6 +356,54 @@ async fn a_member_brought_back_from_the_archive_works_in_a_worktree_again() {
     }
 }
 
+#[tokio::test]
+async fn a_message_in_an_archived_thread_brings_it_back() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q", "."]);
+    commit(root.path());
+    let seed = |state: &Value| {
+        let mut next = state.clone();
+        next["projects"] = json!([{ "id": "p1", "name": "p1", "path": root.path(), "tabs": [], "archive": [] }]);
+        Ok(next)
+    };
+    ctx.state.change(seed, None, false).unwrap();
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let member = json!({ "kind": "conductor", "channelId": "ch" });
+    let queued = json!([{ "id": "m", "text": "later", "attachments": [], "createdAt": 1 }]);
+    for (automation, worktree) in [(member, true), (Value::Null, false)] {
+        let mut request: unimux_chat::StartThreadRequest =
+            serde_json::from_value(json!({ "projectId": "p1", "provider": "claude", "worktree": worktree })).unwrap();
+        request.automation = serde_json::from_value(automation).unwrap();
+        let id = chat.start(request).await.unwrap().id;
+        for (channel, args) in [
+            ("chat:send", vec![json!(id), json!({ "text": "go on", "attachments": [] }), json!("queue")]),
+            ("chat:sendQueued", vec![json!(id), json!("m")]),
+        ] {
+            chat.archive(&id, true).await.unwrap();
+            if channel == "chat:sendQueued" {
+                chat.set_queue(&id, serde_json::from_value(queued.clone()).unwrap()).await.unwrap();
+            }
+            assert_eq!(router.invoke_json(channel, args).await.unwrap(), json!({ "ok": true }), "{channel}");
+            let thread = chat.thread(&id).unwrap();
+            // As from the archive itself: a member works in a worktree again, not in the folder of the project.
+            assert_eq!((thread.archived, thread.worktree.is_some()), (false, worktree), "{channel}");
+        }
+    }
+    // One that cannot come back does not start, and the window hears why.
+    let agent = || serde_json::from_value(json!({ "projectId": "p1", "provider": "claude" })).unwrap();
+    let old = chat.start(agent()).await.unwrap().id;
+    chat.archive(&old, true).await.unwrap();
+    while chat.start(agent()).await.is_ok() {}
+    let calls = factory.calls().len();
+    let message = json!({ "text": "x", "attachments": [] });
+    let refused = router.invoke_json("chat:send", vec![json!(old), message, json!("queue")]).await.unwrap();
+    assert_eq!((&refused["ok"], &refused["code"]), (&json!(false), &json!("capReached")));
+    assert!(chat.thread(&old).unwrap().archived && factory.calls().len() == calls);
+}
+
 /// The page's end of the port.
 #[derive(Default)]
 struct Page(Mutex<Vec<Value>>);

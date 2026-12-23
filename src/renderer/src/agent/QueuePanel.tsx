@@ -22,7 +22,8 @@ async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<bool
 export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const queue = useThreadValue(threadId, (m) => m.queue);
-  const canSteer = useThreadValue(threadId, (m) => m.caps?.steer === true);
+  // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
+  const canSend = useThreadValue(threadId, (m) => !m.working || m.caps?.steer === true);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
   const [editing, setEditing] = useState<{ item: QueuedMessage; text: string } | null>(null);
@@ -95,7 +96,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
           return (
             <li key={id} className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
               <span className="chat-queue__text" title={shown}>{shown}</span>
-              {canSteer && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
+              {canSend && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
               <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
               <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
               <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing({ item, text })} />

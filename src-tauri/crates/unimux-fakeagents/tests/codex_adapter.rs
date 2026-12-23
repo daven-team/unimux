@@ -10,6 +10,7 @@ use unimux_chat::{
     EventSink, FailKind, HostPools, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest,
     ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
 };
+use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
 
@@ -220,6 +221,25 @@ async fn two_threads_share_one_app_server() {
 }
 
 #[tokio::test]
+async fn a_start_that_is_stopped_leaves_the_handshake_to_the_other_threads() {
+    let h = Harness::codex("stream-text");
+    let slow = h.dir.path().join("slow.jsonl");
+    let turn = json!({ "phase": "turn", "n": "*", "steps": [{ "text": "Hi." }, { "end": {} }] });
+    std::fs::write(&slow, format!("{}\n{turn}\n", json!({ "phase": "init", "steps": [{ "sleepMs": 1500 }] }))).unwrap();
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", slow.to_str().unwrap());
+    let (a, b) = (h.thread().await, h.thread().await);
+    // The first one begins the handshake, the other waits for it too.
+    for t in [&a, &b] {
+        h.svc.send(t, input("x"), SendMode::Queue).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    h.svc.close(&a).await.unwrap();
+    assert!(h.params("thread/start").is_empty(), "the process still starts");
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+    assert_eq!((h.processes(), h.params("initialize").len(), h.params("thread/start").len()), (1, 1, 1));
+}
+
+#[tokio::test]
 async fn codex_process_key_changes_with_user_servers() {
     let h = Harness::codex("stream-text");
     let mut threads = Vec::new();
@@ -365,6 +385,55 @@ async fn the_models_are_listed_without_a_session() {
     for _ in 0..2 {
         assert_eq!(h.svc.models(&codex).await, first);
         assert_eq!(h.processes(), 3);
+    }
+}
+
+#[tokio::test]
+async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
+    const URL: &str = "https://gw.example/v1/tok-s3cr3t";
+    for secret in [false, true] {
+        let h = Harness::codex("stream-text");
+        match secret {
+            true => h.deps.set_secret_env("OPENAI_BASE_URL", URL),
+            false => h.deps.set_env("OPENAI_BASE_URL", URL),
+        }
+        assert!(!h.svc.models(&pid("codex")).await.is_empty());
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let argv: Vec<String> = h.fake_log().iter().filter(|l| l.get("argv").is_some()).map(|l| l["argv"].to_string()).collect();
+        assert_eq!(argv.len(), 2);
+        assert!(argv.iter().all(|line| line.contains("tok-s3cr3t") != secret), "{argv:?}");
+        // The thread works through the gateway all the same.
+        let config = &h.params("thread/start")[0]["config"];
+        let gateway = [&config["model_provider"], &config["model_providers.unimux-gateway.base_url"]].map(Value::as_str);
+        assert_eq!(gateway, if secret { [Some("unimux-gateway"), Some(URL)] } else { [None, None] });
+    }
+}
+
+/// Codex restores both by itself for a resume that names no provider, else they have to be named.
+#[tokio::test]
+async fn a_thread_resumed_through_a_gateway_keeps_its_model_and_effort() {
+    for secret in [false, true] {
+        let h = Harness::codex("stream-text");
+        match secret {
+            true => h.deps.set_secret_env("OPENAI_BASE_URL", "https://gw.example/v1"),
+            false => h.deps.set_env("OPENAI_BASE_URL", "https://gw.example/v1"),
+        }
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+        h.svc.close(&t).await.unwrap();
+        // The user went on with it in a terminal, with another model.
+        let rollout = find_codex_rollout(&h.dir.path().join("codex-home"), &h.provider_session(&t)).unwrap();
+        let other = json!({ "type": "turn_context", "payload": { "model": "gpt-fake-mini", "effort": "high" } });
+        append_jsonl(&rollout, &[other]).unwrap();
+        h.say(&t, "y").await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let resume = &h.params("thread/resume")[0];
+        let sent = [&resume["config"]["model_provider"], &resume["model"], &resume["config"]["model_reasoning_effort"]];
+        let named = ["unimux-gateway", "gpt-fake-mini", "high"].map(Some);
+        assert_eq!(sent.map(Value::as_str), if secret { named } else { [None; 3] });
     }
 }
 

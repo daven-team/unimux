@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
-use crate::event::ThreadEvent;
+use crate::event::{QueuedMessage, ThreadEvent};
 use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices::SESSION_EXPIRED;
 use crate::thread::{PersistedEvent, ThreadPage};
@@ -289,6 +289,24 @@ pub(crate) fn open_turn(dirs: &ChatDirs, thread: &ThreadId) -> Option<TurnId> {
         }
     }
     None
+}
+
+/// The queue as the logs last told of it. No turn starts past a message that waits, so before the turn that started last there
+/// is no need to look further than to the start of the one before it.
+pub(crate) fn last_queue(dirs: &ChatDirs, thread: &ThreadId) -> Vec<QueuedMessage> {
+    let mut starts = 0;
+    for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::QueueChanged { items }) => return items,
+                Some(ThreadEvent::TurnStarted { .. }) if starts == 1 => return Vec::new(),
+                Some(ThreadEvent::TurnStarted { .. }) => starts += 1,
+                _ => {}
+            }
+        }
+    }
+    Vec::new()
 }
 
 /// The `seq` of the newest turn in the thread's logs (`<threadId>:<seq>` of the last `turnStarted` or `turnEnded`), 0 when

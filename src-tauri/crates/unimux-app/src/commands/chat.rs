@@ -371,15 +371,29 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let ctx = weak.upgrade();
         async move {
             let (thread, archived) = (call.arg_as(0)?, call.arg_as(1)?);
-            let in_worktree = match (archived, &ctx) {
-                (false, Some(ctx)) => comes_back_in_worktree(ctx, &chat, &thread).await,
-                _ => false,
+            let done = match (archived, &ctx) {
+                (false, Some(ctx)) => bring_back(ctx, &chat, &thread).await,
+                _ => chat.archive(&thread, archived).await,
             };
-            let done =
-                if in_worktree { chat.bring_back_in_worktree(&thread).await } else { chat.archive(&thread, archived).await };
             Ok(done.map(empty))
         }
     });
+}
+
+/// Brings a thread back from the archive.
+async fn bring_back(ctx: &Arc<AppContext>, chat: &ChatService, thread: &ThreadId) -> Result<(), ChatError> {
+    if comes_back_in_worktree(ctx, chat, thread).await {
+        return chat.bring_back_in_worktree(thread).await;
+    }
+    chat.archive(thread, false).await
+}
+
+/// A thread the user writes in is an open one: nobody would see an archived thread work or ask.
+async fn reopen(ctx: &Weak<AppContext>, chat: &ChatService, thread: &ThreadId) -> Result<(), ChatError> {
+    match ctx.upgrade() {
+        Some(ctx) if chat.thread(thread).is_some_and(|t| t.archived) => bring_back(&ctx, chat, thread).await,
+        _ => Ok(()),
+    }
 }
 
 /// Whether a thread that is brought back works in a worktree of its own, as when it was started: a helper of an agent or a
@@ -465,17 +479,31 @@ fn cell_mut<'a>(state: &'a mut Value, id: &str) -> Option<&'a mut Value> {
 
 /// The turns: messages, the queue, interrupt, approvals.
 fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
-    action(r, ctx, "chat:send", |chat, call| async move {
-        let (thread, input, mode) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
-        Ok(chat.send(&thread, input, mode).await.map(empty))
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:send", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let (thread, input, mode) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            if let Err(refused) = reopen(&ctx, &chat, &thread).await {
+                return Ok(Err(refused));
+            }
+            Ok(chat.send(&thread, input, mode).await.map(empty))
+        }
     });
     action(r, ctx, "chat:queue", |chat, call| async move {
         let (thread, items) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.set_queue(&thread, items).await.map(empty))
     });
-    action(r, ctx, "chat:sendQueued", |chat, call| async move {
-        let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
-        Ok(chat.send_queued(&thread, message).await.map(empty))
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:sendQueued", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
+            if let Err(refused) = reopen(&ctx, &chat, &thread).await {
+                return Ok(Err(refused));
+            }
+            Ok(chat.send_queued(&thread, message).await.map(empty))
+        }
     });
     action(r, ctx, "chat:interrupt", |chat, call| async move {
         let thread = call.arg_as(0)?;

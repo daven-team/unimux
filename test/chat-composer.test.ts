@@ -329,7 +329,7 @@ describe('queue', () => {
     expect(q('chat-queue')).toBeNull();
     await queued('a', 'b', 'c');
     expect(q('chat-queue').textContent).toContain('Queued (3)');
-    expect(q('chat-queue-send-a')).toBeNull(); // not known to steer
+    expect(q('chat-queue-send-a')).not.toBeNull(); // nothing runs: it starts the next turn
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-queue-up-c'));
     await click(q('chat-queue-up-c')); // before the service reports the first move
@@ -365,8 +365,7 @@ describe('queue', () => {
   });
 
   it('sends one now from the queue that a failed start left', async () => {
-    await work();
-    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+    // No session was ever ready, so nothing is known about the provider.
     await queued('a', 'b', 'c');
     await click(q('chat-queue-send-b'));
     expect(sendQueued.mock.calls).toEqual([[threadId, 'b']]);

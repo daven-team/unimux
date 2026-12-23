@@ -189,7 +189,7 @@ async fn prompt_streams_and_file_writes_become_diffs() {
 
 #[tokio::test]
 async fn permission_cancel_resume_and_shared_process() {
-    let h = Harness::acp("opencode", "approval").await;
+    let h = Harness::acp("kimi", "approval").await;
     let (a, b) = (h.thread().await, h.thread().await);
     h.say(&a, "x").await;
     let req = h.until_approval(&a).await;
@@ -209,6 +209,42 @@ async fn permission_cancel_resume_and_shared_process() {
     // The replayed past is not shown again, and the thread keeps its session.
     assert!(!h.events(&a).iter().any(|e| format!("{e:?}").contains("An earlier answer.")));
     assert_eq!(h.sent("session/new").len(), 2);
+}
+
+/// OpenCode has one MCP server of a name for a folder, whichever session brought it last: in one process the tools of `a` would
+/// run with the token of `b`.
+#[tokio::test]
+async fn a_thread_of_an_agent_that_mixes_up_the_servers_of_its_sessions_has_its_own_process() {
+    let h = Harness::acp("opencode", "stream-text").await;
+    let (a, b) = (h.thread().await, h.thread().await);
+    for t in [&a, &b, &a] {
+        h.say(t, "x").await;
+        assert_eq!(status(&h.until_turn_end(t).await), &TurnStatus::Completed);
+    }
+    assert_eq!((h.processes(), h.sent("session/new").len(), h.sent("session/load").len()), (2, 2, 0));
+}
+
+#[tokio::test]
+async fn an_agent_without_http_servers_starts_with_a_notice_about_the_ones_it_misses() {
+    const LEFT_OUT: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
+    for (provider, missing) in [("cline", vec!["api"]), ("kimi", vec![])] {
+        let h = Harness::with(provider, "stream-text", |deps, _| {
+            let mut api = user_server();
+            api["def"] = json!({ "id": "s2", "name": "api", "transport": "http", "url": "https://x.example/mcp", "enabled": true, "scope": {} });
+            deps.set_user_servers(vec![user_server(), api]);
+            deps
+        });
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let events = h.until_turn_end(&t).await;
+        let named = events.iter().filter_map(|e| match e {
+            ThreadEvent::Notice { key, params, .. } if key == LEFT_OUT => {
+                Some((params["name"].as_str(), params["provider"].as_str()))
+            }
+            _ => None,
+        });
+        assert_eq!(named.collect::<Vec<_>>(), missing.into_iter().map(|name| (name, "Cline")).collect::<Vec<_>>());
+    }
 }
 
 #[tokio::test]
@@ -292,11 +328,11 @@ async fn a_crash_fails_the_turn_and_the_next_message_loads_the_session() {
 
 #[tokio::test]
 async fn after_an_account_change_a_new_session_does_not_join_the_old_process() {
-    let h = Harness::acp("opencode", "stream-text").await;
+    let h = Harness::acp("kimi", "stream-text").await;
     let (a, b) = (h.thread().await, h.thread().await);
     h.say(&a, "/scenario slow-stream\nx").await;
     h.until(&a, "text", |e| matches!(e, ThreadEvent::TextDelta { .. })).await;
-    h.svc.account_changed(&pid("opencode"));
+    h.svc.account_changed(&pid("kimi"));
     h.say(&b, "x").await;
     assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
     // The turn that ran keeps its own process.
@@ -418,6 +454,31 @@ async fn a_message_for_the_running_turn_is_its_next_prompt() {
     assert_eq!(count(|e| matches!(e, ThreadEvent::QueueChanged { .. })), 0);
 }
 
+#[tokio::test]
+async fn a_message_held_for_the_running_turn_is_on_disk_until_it_goes_out() {
+    let h = Harness::acp("opencode", "approval").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let req = h.until_approval(&t).await;
+    h.svc.send(&t, input("and this"), SendMode::Steer).await.unwrap();
+    h.until(&t, "message", |e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "and this")).await;
+    let file = h.dir.path().join(format!("data/chat/queues/{}.json", t.0));
+    let deadline = Instant::now() + PATIENCE;
+    while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("and this")) {
+        assert!(Instant::now() < deadline, "not on disk");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    h.answer(&req.request_id, &req.options[0].id).await;
+    // It runs and the turn goes on.
+    let req = h.until_approval(&t).await;
+    while file.exists() {
+        assert!(Instant::now() < deadline, "still on disk");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    h.answer(&req.request_id, &req.options[0].id).await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
 /// A harness of OpenCode with a scenario file of `lines`.
 fn scripted(lines: &str) -> Harness {
     Harness::with("opencode", "stream-text", |deps, dir| {
@@ -450,9 +511,13 @@ async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
         let ended = h.until_turn_end(&t).await;
         match status(&ended) {
             TurnStatus::Interrupted => assert_eq!(end, "stop"),
-            TurnStatus::Failed { kind: FailKind::Limit, .. } => assert_eq!(end, error),
+            // After a limit or a crash they wait for the user's next message, which goes behind them.
+            TurnStatus::Failed { kind: FailKind::Limit, .. } => {
+                assert_eq!(end, error);
+                assert_eq!(h.sent("session/prompt").len(), 1);
+                h.say(&t, "/scenario stream-text\nthree").await;
+            }
             TurnStatus::Failed { kind: FailKind::ProcessExited, .. } => {
-                // A crash waits for the user's next message, which goes behind them.
                 h.has_notice(&t, "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.").await;
                 assert_eq!(h.sent("session/prompt").len(), 1);
                 h.say(&t, "/scenario stream-text\nthree").await;
@@ -461,7 +526,7 @@ async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
         }
         let queued = |e: &ThreadEvent| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 2 && items[0].text.ends_with("one"));
         assert!(h.events(&t).iter().any(queued), "{end}");
-        let wanted: &[&str] = if end.contains("exit") { &["x", "one", "two", "three"] } else { &["x", "one", "two"] };
+        let wanted: &[&str] = if end == "stop" { &["x", "one", "two"] } else { &["x", "one", "two", "three"] };
         for _ in &wanted[1..] {
             assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{end}");
         }

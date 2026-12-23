@@ -9,12 +9,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::FutureExt;
+use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, mpsc, oneshot};
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
 use unimux_providers::ProviderDescriptor;
-use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides};
+use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides, codex_gateway_config};
 
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
@@ -42,20 +44,24 @@ pub struct CodexHost {
     peer: Arc<RpcPeer>,
     routes: Arc<Routes>,
     child: Arc<Mutex<ChildHandle>>,
-    ready: OnceCell<()>,
+    /// The handshake. The callers of [`CodexHost::ready`] share it: one that gives up leaves it to the others.
+    ready: Shared<BoxFuture<'static, Result<(), RpcError>>>,
     models: OnceCell<Vec<ModelInfo>>,
     /// Dropped with the host, which tells its task.
     _alive: oneshot::Sender<()>,
 }
 
 impl CodexHost {
-    /// Starts the process for the binary and the env of `spec`; must run inside a tokio runtime. `cwd` is its own folder,
-    /// every thread names the one it works in.
-    pub(super) fn spawn(descriptor: &ProviderDescriptor, spec: &SessionSpec, cwd: &Path) -> Result<Arc<CodexHost>, ChatError> {
+    /// Starts the process for the binary and the env of `spec` with `args` ([`crate::ChatDeps::extra_args`]); must run inside a
+    /// tokio runtime. `cwd` is its own folder, every thread names the one it works in.
+    pub(super) fn spawn(
+        descriptor: &ProviderDescriptor,
+        spec: &SessionSpec,
+        args: &[String],
+        cwd: &Path,
+    ) -> Result<Arc<CodexHost>, ChatError> {
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
-        // Codex reads a gateway from its config, not from the environment.
-        let gateway = codex_env_overrides(&spec.env);
-        let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: &gateway };
+        let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: args };
         let argv = agent_argv(descriptor, &launch).ok_or_else(|| failed("Codex has no Agent mode".into()))?;
         let (program, extra_env) = piped_start(&spec.binary, &argv[1..], &spec.base_env, &spec.env)
             .ok_or_else(|| failed(format!("{} cannot be started with its arguments", spec.binary.display())))?;
@@ -66,27 +72,29 @@ impl CodexHost {
         let (routes, child) = (Arc::new(Routes::default()), Arc::new(Mutex::new(child)));
         let task = HostTask { peer: Arc::downgrade(&peer), routes: routes.clone(), child: child.clone() };
         tokio::spawn(task.run(incoming, gone));
+        let ready = handshake(peer.clone()).boxed().shared();
         Ok(Arc::new(CodexHost {
             argv,
             env_hash: env_hash(&spec.env),
             peer,
             routes,
             child,
-            ready: OnceCell::new(),
+            ready,
             models: OnceCell::new(),
             _alive: alive,
         }))
     }
 
-    /// Waits for the handshake, which the first caller does.
+    /// Waits for the handshake, which the first caller begins.
     pub(super) async fn ready(&self) -> Result<(), RpcError> {
-        let handshake = async || {
-            let client = json!({ "name": "unimux", "version": env!("CARGO_PKG_VERSION") });
-            self.call("initialize", json!({ "clientInfo": client })).await?;
-            self.peer.notify("initialized", Value::Null);
-            Ok(())
-        };
-        self.ready.get_or_try_init(handshake).await.copied()
+        self.ready.clone().await
+    }
+
+    /// The gateway in `env` for the config of a thread; empty when the command line of the process has it already.
+    pub(super) fn gateway_config(&self, env: &[(String, String)]) -> Vec<(String, String)> {
+        let args = codex_env_overrides(env);
+        let given = !args.is_empty() && self.argv.windows(args.len()).any(|part| part == args);
+        if given { Vec::new() } else { codex_gateway_config(env) }
     }
 
     pub(super) async fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
@@ -177,6 +185,14 @@ impl CodexHost {
             child.stderr_tail(),
         )
     }
+}
+
+/// The server takes `initialize` once: a second one is an error, also while the first has no answer yet.
+async fn handshake(peer: Arc<RpcPeer>) -> Result<(), RpcError> {
+    let client = json!({ "name": "unimux", "version": env!("CARGO_PKG_VERSION") });
+    peer.call("initialize", json!({ "clientInfo": client }), Some(CALL_TIMEOUT)).await?;
+    peer.notify("initialized", Value::Null);
+    Ok(())
 }
 
 fn model_info(model: &Value) -> Option<ModelInfo> {

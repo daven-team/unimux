@@ -2,6 +2,7 @@
 //! stop and orphan cleanup.
 pub mod index;
 pub mod log;
+pub(crate) mod queue;
 
 use std::collections::HashSet;
 use std::io;
@@ -76,12 +77,23 @@ impl ChatDirs {
     pub fn branch(&self, thread: &ThreadId) -> PathBuf {
         self.root.join(BRANCHES_DIR).join(format!("{}.json", thread.0))
     }
+
+    /// `<data>/chat/queues`, the folder of the queues.
+    pub fn queues_dir(&self) -> PathBuf {
+        self.root.join(QUEUES_DIR)
+    }
+
+    /// `<data>/chat/queues/<threadId>.json`, what waits in the queue of the thread (`queue.rs`).
+    pub fn queue(&self, thread: &ThreadId) -> PathBuf {
+        self.queues_dir().join(format!("{}.json", thread.0))
+    }
 }
 
 const MCP_DIR: &str = "mcp";
 const PROMPTS_DIR: &str = "prompts";
 const BRIDGE_DIR: &str = "bridge";
 const BRANCHES_DIR: &str = "branches";
+const QUEUES_DIR: &str = "queues";
 
 pub(crate) fn log_file_name(thread: &ThreadId) -> String {
     format!("{}.jsonl", thread.0)
@@ -113,10 +125,11 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
 /// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). An archived branch
-/// keeps its `branches/` file: it holds the conversation the branch starts with. Returns the number of files removed.
+/// keeps its `branches/` file: it holds the conversation the branch starts with. A thread archived for its age keeps its
+/// queue. Returns the number of files removed.
 pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &HashSet<String>) -> usize {
     let mut removed = 0;
-    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR] {
+    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR] {
         let Ok(entries) = std::fs::read_dir(dirs.root.join(sub)) else { continue };
         for entry in entries.flatten() {
             if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
@@ -125,7 +138,7 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &Hash
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let id = name.split('.').next().unwrap_or_default();
-            let unused = !known.contains(id) || (archived.contains(id) && sub != BRANCHES_DIR);
+            let unused = !known.contains(id) || (archived.contains(id) && sub != BRANCHES_DIR && sub != QUEUES_DIR);
             if unused && std::fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
@@ -252,13 +265,22 @@ mod tests {
     fn files_of_unknown_and_archived_threads_are_removed() {
         let (dirs, t) = scratch();
         let gone = ThreadId("gone".into());
-        for f in [dirs.mcp(&t), dirs.prompt(&t), dirs.branch(&t), dirs.bridge(&gone), dirs.branch(&gone)] {
+        for f in [
+            dirs.mcp(&t),
+            dirs.prompt(&t),
+            dirs.branch(&t),
+            dirs.bridge(&gone),
+            dirs.branch(&gone),
+            dirs.queue(&t),
+            dirs.queue(&gone),
+        ] {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, b"x").unwrap();
         }
         let known = HashSet::from([t.0.clone()]);
-        assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 2);
+        assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 3);
         assert_eq!(cleanup_orphans(&dirs, &known, &known), 2);
+        assert!(dirs.queue(&t).exists());
         assert!(dirs.branch(&t).exists(), "an archived branch may still get its first message");
     }
 }

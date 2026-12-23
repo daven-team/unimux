@@ -346,7 +346,7 @@ pub mod rollout {
     }
 
     pub fn turn_context(info: &ThreadInfo) -> Value {
-        line("turn_context", json!({ "cwd": info.cwd, "model": info.model }))
+        line("turn_context", json!({ "cwd": info.cwd, "model": info.model, "effort": info.effort }))
     }
 
     pub fn token_count(last: Tokens, total: Tokens) -> Value {
@@ -354,19 +354,22 @@ pub mod rollout {
         line("event_msg", json!({ "type": "token_count", "info": info, "rate_limits": null }))
     }
 
-    /// The folder, the model and the token totals a rollout ends with.
-    pub fn read(path: &Path) -> (Option<String>, Option<String>, Tokens) {
-        let (mut cwd, mut model, mut total) = (None, None, Tokens::default());
+    /// The folder, the model, the effort and the token totals a rollout ends with.
+    pub fn read(path: &Path) -> (Option<String>, Option<String>, Value, Tokens) {
+        let (mut cwd, mut model, mut effort, mut total) = (None, None, Value::Null, Tokens::default());
         let text = std::fs::read_to_string(path).unwrap_or_default();
         for line in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
             let payload = &line["payload"];
             cwd = payload["cwd"].as_str().map(str::to_string).or(cwd);
             model = payload["model"].as_str().map(str::to_string).or(model);
+            if line["type"] == "turn_context" {
+                effort = payload["effort"].clone();
+            }
             if payload["type"] == "token_count" {
                 total = Tokens::read(&payload["info"]["total_token_usage"]);
             }
         }
-        (cwd, model, total)
+        (cwd, model, effort, total)
     }
 }
 

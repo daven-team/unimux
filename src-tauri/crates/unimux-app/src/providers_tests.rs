@@ -235,6 +235,8 @@ fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
     let id = |s: &str| ProviderId::new(s).unwrap();
     assert_eq!(service.spawn_env(&id("codex")), [("OPENAI_BASE_URL".to_string(), "https://gw.example/v1".to_string())]);
     assert_eq!(service.extra_args(&id("codex")).len(), 8);
+    let threads = crate::chat_wiring::AppChatDeps::new(&ctx);
+    assert_eq!(unimux_chat::ChatDeps::extra_args(&threads, &id("codex")), service.extra_args(&id("codex")));
     assert!(service.extra_args(&id("claude")).is_empty() && service.spawn_env(&id("claude")).is_empty());
     assert_eq!(service.agent_gate(&id("custom-none")), AgentGate::NoAgentMode);
     assert_eq!(service.views(&|_| Vec::new()).len(), registry().providers.len(), "the providers feature is on by default");

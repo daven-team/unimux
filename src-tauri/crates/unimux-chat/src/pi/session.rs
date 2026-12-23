@@ -458,7 +458,8 @@ impl PiAdapter {
         let descriptor = self.ctx.deps.descriptor(&spec.provider);
         let descriptor = descriptor.ok_or_else(|| ChatError::new(ChatErrorCode::NotInstalled, "unknown provider"))?;
         let extra = self.arguments(&spec)?;
-        let key = HostKey { provider: spec.provider.as_str().to_string(), home: None, root: None, env_hash: env_hash(&spec.env) };
+        let provider = spec.provider.as_str().to_string();
+        let key = HostKey { provider, home: None, root: None, env_hash: env_hash(&spec.env), thread: None };
         // Every thread has a process of its own.
         let spawn = || Process::spawn(&descriptor, &spec, &extra, &sink);
         let (process, _) = self.ctx.pools.pi.get_or_insert(&key, |_: &Process| false, spawn)?;
