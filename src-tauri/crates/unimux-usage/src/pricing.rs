@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use unimux_core::usage::UsageObservation;
+use unimux_core::usage::{TokenCounts, UsageObservation};
 
 use crate::days;
 
@@ -173,6 +173,8 @@ struct PriceFile {
 /// The parsed price table.
 #[derive(Debug, Clone)]
 pub struct PriceTable {
+    /// First 16 hex characters of the sha256 of the table's text: another table has another id.
+    id: String,
     version: u32,
     currency: String,
     unit: String,
@@ -229,6 +231,7 @@ impl PriceTable {
         static TABLE: OnceLock<PriceTable> = OnceLock::new();
         TABLE.get_or_init(|| {
             PriceTable::from_json(EMBEDDED).unwrap_or_else(|_| PriceTable {
+                id: String::new(),
                 version: 1,
                 currency: "USD".to_string(),
                 unit: "per 1M tokens".to_string(),
@@ -244,7 +247,12 @@ impl PriceTable {
         for e in &mut entries {
             e.changes.sort_by(|a, b| a.on.cmp(&b.on));
         }
-        Ok(PriceTable { version: file.version, currency: file.currency, unit: file.unit, entries })
+        let id = sha256_hex(text)[..16].to_string();
+        Ok(PriceTable { id, version: file.version, currency: file.currency, unit: file.unit, entries })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn entries(&self) -> &[PriceEntry] {
@@ -321,10 +329,21 @@ impl PriceTable {
     /// The estimated API-equivalent cost of `o` with the rates in effect on `day` (`YYYY-MM-DD`). `None` when the model
     /// is unknown or a rate needed for a non-zero count is missing.
     pub fn cost(&self, o: &UsageObservation, day: &str) -> Option<PricedCost> {
-        let entry = self.find(&o.provider, &o.model)?;
-        let long = entry.long_context.as_ref().is_some_and(|lc| o.request_input_tokens.is_some_and(|n| n > lc.from_input_tokens));
+        self.cost_of(&o.provider, &o.model, &o.tokens, o.request_input_tokens, day)
+    }
+
+    /// [`PriceTable::cost`] from the counts alone; `request_input` is the whole input of the request.
+    pub fn cost_of(
+        &self,
+        provider: &str,
+        model: &str,
+        t: &TokenCounts,
+        request_input: Option<u64>,
+        day: &str,
+    ) -> Option<PricedCost> {
+        let entry = self.find(provider, model)?;
+        let long = entry.long_context.as_ref().is_some_and(|lc| request_input.is_some_and(|n| n > lc.from_input_tokens));
         let rates = entry.rates_on(day, long);
-        let t = &o.tokens;
         let parts = [
             (t.input_uncached, rates.input),
             (t.input_cached, rates.cached_input),

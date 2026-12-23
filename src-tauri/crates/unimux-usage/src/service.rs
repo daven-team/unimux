@@ -454,6 +454,11 @@ impl Worker {
     }
 
     fn run(mut self, rx: Receiver<Cmd>) {
+        // Usage from before this version knew the model's price.
+        if self.inner.ledger.price_unpriced(PriceTable::embedded()).is_ok_and(|priced| priced > 0) {
+            self.changes.all = true;
+            self.note_change(std::iter::empty(), std::iter::empty());
+        }
         if self.inner.ledger.meta(BACKFILL_DONE).is_none() {
             *self.inner.last_pass.lock() = Some(Instant::now());
             self.start_pass();
@@ -994,6 +999,24 @@ mod tests {
         w.wait(|| w.changes().len() == 1);
         s.report(&q(30)).unwrap();
         assert!(s.query_count() > queries);
+    }
+
+    #[test]
+    fn records_from_before_their_model_had_a_price_get_it_at_the_start() {
+        let w = World::empty();
+        let older = PriceTable::from_json(r#"{"version":1,"currency":"USD","entries":[]}"#).unwrap();
+        {
+            let ledger = Ledger::open(&w.data().join("usage").join("ledger.sqlite")).unwrap();
+            let seed = w.obs("seed", "s0", w.now(), ObservationSource::ClaudeTranscript);
+            let seed = UsageObservation { model: "claude-opus-5-6".into(), ..seed };
+            ledger.insert(&[seed], &older).unwrap();
+            assert_eq!(ledger.price_unpriced(&older), Ok(0));
+            assert_eq!(ledger.column_f64("seed", "est_cost_usd"), None);
+        }
+        let s = w.started();
+        w.wait(|| s.ledger().column_f64("seed", "est_cost_usd").is_some());
+        w.wait(|| w.changes().iter().any(|c| c.session_ids.is_empty() && c.thread_ids.is_empty()));
+        assert!(s.report(&q(30)).unwrap().unpriced.is_empty());
     }
 
     #[test]

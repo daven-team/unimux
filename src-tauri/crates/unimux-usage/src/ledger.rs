@@ -9,6 +9,8 @@
 //! Insert rule: one row per `record_id` (sha256 of the dedupe key). When the row exists, attribution fields are filled
 //! only where they are empty, and the token counts, costs and rate basis are replaced only when the new output count is
 //! larger (one API call written on several transcript lines ends with its final count).
+//!
+//! A record of a model without a price has no cost; `price_unpriced` gives it one once the price table knows the model.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -18,7 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
-use unimux_core::usage::{ObservationSource, TurnActivity, UsageObservation};
+use unimux_core::usage::{ObservationSource, TokenCounts, TurnActivity, UsageObservation};
 
 use crate::days;
 use crate::pricing::{PriceTable, sha256_hex};
@@ -27,6 +29,9 @@ use crate::pricing::{PriceTable, sha256_hex};
 pub const SCHEMA_VERSION: i64 = 1;
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// The `meta` key with the id of the price table the records without a cost were last looked up in.
+const PRICES_ID: &str = "prices_id";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS records (
@@ -394,6 +399,52 @@ impl Ledger {
         })
     }
 
+    /// Prices the records that have no cost with a table they were not looked up in yet (a new version knows more models), in
+    /// one transaction; the number of records that got a cost. Records with a cost keep it and its rate basis.
+    pub fn price_unpriced(&self, prices: &PriceTable) -> Result<usize, LedgerError> {
+        if self.meta(PRICES_ID).as_deref() == Some(prices.id()) {
+            return Ok(0);
+        }
+        self.write(|conn| {
+            let tx = conn.transaction()?;
+            let mut found = Vec::new();
+            {
+                let mut unpriced = tx.prepare(
+                    "SELECT record_id, day, provider, model, input_uncached, input_cached, cache_write_5m, cache_write_1h, output,
+                        reasoning FROM records WHERE reported_cost_usd IS NULL AND est_cost_usd IS NULL",
+                )?;
+                let mut rows = unpriced.query([])?;
+                while let Some(row) = rows.next()? {
+                    let n = |i: usize| Ok::<_, rusqlite::Error>(row.get::<_, Option<i64>>(i)?.map(|v| v.max(0) as u64));
+                    let tokens = TokenCounts {
+                        input_uncached: n(4)?,
+                        input_cached: n(5)?,
+                        cache_write_5m: n(6)?,
+                        cache_write_1h: n(7)?,
+                        output: n(8)?,
+                        reasoning: n(9)?,
+                    };
+                    // What the observation had as the input of its request (the ledger does not store that sum).
+                    let input = [tokens.input_uncached, tokens.input_cached, tokens.cache_write_5m, tokens.cache_write_1h];
+                    let request = input.iter().any(Option::is_some).then(|| input.iter().flatten().sum());
+                    let (day, provider, model): (String, String, String) = (row.get(1)?, row.get(2)?, row.get(3)?);
+                    if let Some(cost) = prices.cost_of(&provider, &model, &tokens, request, &day) {
+                        found.push((row.get::<_, String>(0)?, cost));
+                    }
+                }
+                let mut basis = tx.prepare("INSERT OR IGNORE INTO rate_basis (id, json) VALUES (?1, ?2)")?;
+                let mut update = tx.prepare("UPDATE records SET est_cost_usd = ?2, rate_basis_id = ?3 WHERE record_id = ?1")?;
+                for (id, cost) in &found {
+                    basis.execute(params![cost.rate_basis_id, cost.rate_basis_json])?;
+                    update.execute(params![id, cost.usd, cost.rate_basis_id])?;
+                }
+            }
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![PRICES_ID, prices.id()])?;
+            tx.commit()?;
+            Ok(found.len())
+        })
+    }
+
     /// Records a finished turn. A turn seen again keeps its first time and gains `has_usage` once any sighting had it.
     pub fn record_activity(&self, a: &TurnActivity) -> Result<(), LedgerError> {
         self.write(|conn| {
@@ -699,6 +750,34 @@ mod tests {
         assert_eq!(l.column_f64("u", "est_cost_usd"), None);
         let basis = l.column_str("p", "rate_basis_id").unwrap();
         assert!(l.rate_basis_json(&basis).unwrap().contains("sourceUrl"));
+    }
+
+    #[test]
+    fn a_table_that_learned_a_model_prices_its_older_records_once() {
+        let (l, t) = fresh();
+        let before = PriceTable::from_json(&TABLE.replace("\"claude-opus-5\"", "\"claude-other\"")).unwrap();
+        let long = UsageObservation {
+            tokens: TokenCounts { input_cached: Some(300_000), output: Some(1_000_000), ..TokenCounts::default() },
+            request_input_tokens: Some(300_000),
+            ..obs("long", 0)
+        };
+        let reported = UsageObservation { reported_cost_usd: Some(9.0), ..obs("reported", 1) };
+        let mystery = UsageObservation { model: "mystery".into(), ..obs("mystery", 1) };
+        let priced = UsageObservation { model: "claude-opus-5-5".into(), ..obs("priced", 10) };
+        l.insert(&[obs("old", 10), long.clone(), reported, mystery, priced], &before).unwrap();
+        assert_eq!(l.column_f64("old", "est_cost_usd"), None);
+        let kept = l.column_str("priced", "rate_basis_id");
+        assert_eq!(l.price_unpriced(&before).unwrap(), 0);
+        assert_eq!(l.price_unpriced(&t).unwrap(), 2);
+        let direct = |o: &UsageObservation| t.cost(o, &l.day_of(o.occurred_at_ms)).unwrap();
+        assert_eq!(l.column_f64("old", "est_cost_usd"), Some(direct(&obs("old", 10)).usd));
+        assert_eq!(l.column_f64("long", "est_cost_usd"), Some(direct(&long).usd));
+        assert!(l.rate_basis_json(&l.column_str("long", "rate_basis_id").unwrap()).unwrap().contains("\"long\":true"));
+        assert_eq!((l.column_f64("reported", "est_cost_usd"), l.column_f64("mystery", "est_cost_usd")), (None, None));
+        assert_eq!(l.column_str("priced", "rate_basis_id"), kept);
+        // The same table is not looked through again.
+        l.insert(&[obs("late", 10)], &before).unwrap();
+        assert_eq!(l.price_unpriced(&t).unwrap(), 0);
     }
 
     #[test]
