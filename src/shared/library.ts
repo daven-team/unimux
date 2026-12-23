@@ -252,10 +252,18 @@ function missingTagLine(tags: readonly string[], name: string, text: string): st
   return add.join(' ');
 }
 
+/** The name and text a prompt gets as a note, whole: its tags the text lacks go in a line at the end. */
+export function promptAsNote(p: Snippet): { name: string; text: string } {
+  const { name: rawName, tags: rawTags } = p as unknown as Record<string, unknown>;
+  const name = typeof rawName === 'string' ? rawName : '';
+  const tagLine = missingTagLine(Array.isArray(rawTags) ? rawTags.filter((t): t is string => typeof t === 'string') : [], name, p.text);
+  return { name, text: tagLine ? `${p.text}\n\n${tagLine}` : p.text };
+}
+
 /**
  * Moves an item to the other array keeping its id; the converted item goes first in its new array. The same state for an
- * unknown id or the same kind, and when a note would not survive the next load (500 notes already). A prompt id a note cannot
- * hold (empty, longer than the note limit, or held by a note) gets `newId()`; name and text are cut to the note limits.
+ * unknown id or the same kind, and when a note would not survive the next load whole (500 notes already, a name or a text
+ * over the note limits). A prompt id a note cannot hold (empty, longer than the note limit, or held by a note) gets `newId()`.
  */
 export function convertLibraryItem(s: AppState, id: string, to: LibraryKind, now = Date.now(), newId: () => string = uid): AppState {
   const item = findLibraryItem(s, id);
@@ -280,13 +288,11 @@ export function convertLibraryItem(s: AppState, id: string, to: LibraryKind, now
   }
   if (s.notes.length >= NOTE_LIMITS.count) return s;
   const p = item.snippet;
+  const { name, text } = promptAsNote(p);
+  if (name.length > NOTE_LIMITS.name || text.length > NOTE_LIMITS.text) return s;
   const r = p as unknown as Record<string, unknown>;
   const takenByNote = s.notes.some((x) => x.id === p.id);
   const noteId = !p.id || p.id.length > NOTE_LIMITS.id || takenByNote ? newId() : p.id;
-  const name = (typeof r.name === 'string' ? r.name : '').slice(0, NOTE_LIMITS.name);
-  const base = p.text.slice(0, NOTE_LIMITS.text);
-  const tagLine = missingTagLine(Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : [], name, base);
-  const text = (tagLine ? `${base}\n\n${tagLine}` : base).slice(0, NOTE_LIMITS.text);
   const language = normalizeCodeLanguage(r.language) ?? 'shell';
   const note: Note = {
     id: noteId,

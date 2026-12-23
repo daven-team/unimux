@@ -76,9 +76,16 @@ describe('library changes', () => {
     const full = lib(Array.from({ length: NOTE_LIMITS.count }, (_, i) => note(`n${i}`)), [prompt('p1')]);
     expect(convertLibraryItem(full, 'p1', 'note', 1)).toBe(full);
     const longId = 'x'.repeat(NOTE_LIMITS.id + 1);
-    const out = convertLibraryItem(lib([], [prompt(longId, { name: 'y'.repeat(130) })]), longId, 'note', 1, () => 'fresh');
+    const out = convertLibraryItem(lib([], [prompt(longId, { name: 'y'.repeat(NOTE_LIMITS.name) })]), longId, 'note', 1, () => 'fresh');
     expect(out.notes[0].id).toBe('fresh');
     expect(out.notes[0].name).toHaveLength(NOTE_LIMITS.name);
+    // A name or a text (its tag line included) over the limits stays a prompt: nothing is cut.
+    const text = 'z'.repeat(NOTE_LIMITS.text);
+    for (const extra of [{ name: 'y'.repeat(NOTE_LIMITS.name + 1) }, { text: `${text}z` }, { text, tags: ['ops'] }]) {
+      const s = lib([], [prompt('p1', extra)]);
+      expect(convertLibraryItem(s, 'p1', 'note', 1)).toBe(s);
+    }
+    expect(convertLibraryItem(lib([], [prompt('p1', { text })]), 'p1', 'note', 1).notes[0].text).toBe(text);
   });
   it('edits an item whatever its kind and ignores ids it does not know', () => {
     const s = lib([note('n1')], [prompt('p1')]);

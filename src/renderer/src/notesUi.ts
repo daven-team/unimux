@@ -32,8 +32,24 @@ export const closeNoteInPanel = (): void => closeLibraryItem();
 /** The item shown in the Library column, null for the list. */
 const openInPanel = (): string | null => useLibraryUi.getState().openId;
 
-/** Adds a note at the top of the list (or right below `after`) and returns it. */
-export function addNote(fields: Partial<Note> & { name: string }, after?: string): Note {
+/** How many characters a note holds, as the messages show it. */
+export const noteTextLimit = (): string => NOTE_LIMITS.text.toLocaleString(chosenLanguage());
+
+const noteLimitText = (): string => tr('Limit notatek to {count}. Usuń jakąś notatkę, aby dodać nową.', { count: NOTE_LIMITS.count });
+
+/** Adds a note like addNote; at the note limit it says so and returns null. */
+export function addNoteOrTell(fields: Partial<Note> & { name: string }): Note | null {
+  const note = addNote(fields);
+  if (!note) toast(noteLimitText(), 'error');
+  return note;
+}
+
+/**
+ * Adds a note at the top of the list (or right below `after`) and returns it; null at the note limit, where one more would
+ * push the last note out at the next load.
+ */
+export function addNote(fields: Partial<Note> & { name: string }, after?: string): Note | null {
+  if (getS().notes.length >= NOTE_LIMITS.count) return null;
   const note: Note = { id: uid(), text: '', updatedAt: Date.now(), ...fields, name: fields.name.slice(0, NOTE_LIMITS.name), ...(fields.text ? { text: fields.text.slice(0, NOTE_LIMITS.text) } : {}) };
   update((st) => {
     const added = upsertNote(st, note);
@@ -54,8 +70,8 @@ const templateWords = () => ({
 export function createNote(template: NoteTemplateId | null = null, projectId?: string): void {
   const scope = projectId ? { projectId } : {};
   if (!template) {
-    const note = addNote({ name: tr('Nowa notatka'), ...scope });
-    openNoteInPanel(note.id, { rename: true, fresh: true });
+    const note = addNoteOrTell({ name: tr('Nowa notatka'), ...scope });
+    if (note) openNoteInPanel(note.id, { rename: true, fresh: true });
     return;
   }
   const { name, text, cursor } = noteFromTemplate(template, templateWords(), new Date(), chosenLanguage());
@@ -63,8 +79,8 @@ export function createNote(template: NoteTemplateId | null = null, projectId?: s
     const today = getS().notes.find((n) => n.name === name && (n.projectId ?? '') === (projectId ?? ''));
     if (today) { openNoteInPanel(today.id); return; }
   }
-  const note = addNote({ name, text, ...scope });
-  openNoteInPanel(note.id, { fresh: true, cursor });
+  const note = addNoteOrTell({ name, text, ...scope });
+  if (note) openNoteInPanel(note.id, { fresh: true, cursor });
 }
 
 /** A fence around captured terminal output, longer than any run of backticks in it. */
@@ -96,27 +112,42 @@ export function captureSelectionToNote(): void {
   const found = fromTerminal.trim() && cellId ? findCell(getS(), cellId) : null;
   const source = `${captureSourceLine(found ? { cell: shownCellLabel(found.cell), grid: found.tab.name } : null, new Date())}\n\n`;
   const body = source + (fromTerminal.trim() ? fenced(text) : `${text}\n`);
-  const note = addNote({ name, text: body });
+  if (body.length > NOTE_LIMITS.text) {
+    toast(tr('Zaznaczony tekst jest za długi na notatkę (najwyżej {limit} znaków). Zaznacz mniej.', { limit: noteTextLimit() }), 'error');
+    return;
+  }
+  const note = addNoteOrTell({ name, text: body });
+  if (!note) return;
   openNoteInPanel(note.id, { fresh: false });
   toast(tr('Utworzono notatkę „{name}”.', { name }));
 }
 
-/** Files dropped on the panel or picked to import: Markdown and text files become notes (others and big ones are skipped). */
+/** Files dropped on the panel or picked to import: Markdown and text files become notes (others are skipped, and so is one too long for a note). */
 export async function importNoteFiles(files: readonly File[]): Promise<void> {
-  const usable = files.filter((f) => isImportableNoteFile(f.name) && f.size <= IMPORT_MAX_BYTES);
-  const skipped = files.length - usable.length;
+  const importable = files.filter((f) => isImportableNoteFile(f.name));
+  const usable = importable.filter((f) => f.size <= IMPORT_MAX_BYTES);
+  let tooLong = importable.length - usable.length;
+  let isFull = false;
   let added = 0;
   let last: Note | null = null;
   for (const file of usable.slice(0, 50)) {
     try {
       const { name, text, language } = noteFromFile(file.name, await file.text());
-      last = addNote({ name: name || tr('Notatka bez nazwy'), text, ...(language ? { language } : {}) }, last?.id);
+      if (text.length > NOTE_LIMITS.text) { tooLong++; continue; }
+      const note = addNote({ name: name || tr('Notatka bez nazwy'), text, ...(language ? { language } : {}) }, last?.id);
+      if (!note) { isFull = true; break; }
+      last = note;
       added++;
     } catch { /* unreadable: counted as skipped below */ }
   }
   if (added === 1 && last) openNoteInPanel(last.id);
-  const missed = skipped + usable.length - added;
-  if (added) toast(missed ? tr('Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.', { count: added, skipped: missed }) : tr('Zaimportowano notatki: {count}.', { count: added }));
+  const missed = files.length - added;
+  const reasons = [
+    ...(tooLong ? [tr('Pliki za długie na notatkę (najwyżej {limit} znaków): {count}.', { limit: noteTextLimit(), count: tooLong })] : []),
+    ...(isFull ? [noteLimitText()] : []),
+  ];
+  if (added) toast([missed ? tr('Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.', { count: added, skipped: missed }) : tr('Zaimportowano notatki: {count}.', { count: added }), ...reasons].join(' '));
+  else if (reasons.length) toast(reasons.join(' '), 'error');
   else toast(tr('Nie znaleziono plików .md ani .txt do zaimportowania.'), 'error');
 }
 

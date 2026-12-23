@@ -99,6 +99,8 @@ function queueProblem(cellId: string, text: string): string | null {
   return null;
 }
 
+const noteLimitError = (): Error => new Error(`The note limit (${NOTE_LIMITS.count}) is reached. Delete notes first.`);
+
 export const libraryActions: GroupHandlers = {
   // With a project: its items and the global ones, as the panel shows them. The query and the tag mean what they mean in the
   // panel's search field (every word in the name or the text, #ops also finds #ops/db).
@@ -130,9 +132,10 @@ export const libraryActions: GroupHandlers = {
     const scope = { ...(projectId ? { projectId } : {}), ...(color ? { color } : {}), ...(language ? { language } : {}) };
     const name = str(args.name) ?? '';
     if (kind === 'note') {
-      if (getS().notes.length >= NOTE_LIMITS.count) throw new Error(`The note limit (${NOTE_LIMITS.count}) is reached. Delete notes first.`);
+      if (getS().notes.length >= NOTE_LIMITS.count) throw noteLimitError();
       const text = withTagLine(str(args.text) ?? '', strings(args.tags) ?? []);
       const note = addNote({ name, text, ...scope });
+      if (!note) throw noteLimitError();
       return { itemId: note.id, kind, name: note.name, ...(projectId ? { projectId } : {}), ...(text.length > NOTE_LIMITS.text ? { truncated: true } : {}) };
     }
     const tags = cleanSnippetTags(args.tags);

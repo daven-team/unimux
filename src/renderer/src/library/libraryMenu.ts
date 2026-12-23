@@ -2,7 +2,7 @@
 // in its tab. The actions read the item again when chosen, so a menu left open while the item changed acts on what is stored.
 import type { Note, Snippet } from '../../../shared/types';
 import {
-  convertLibraryItem, editLibraryItem, findLibraryItem, libraryFields, removeLibraryItem, toggleLibraryPin, type LibraryFields, type LibraryItem,
+  convertLibraryItem, editLibraryItem, findLibraryItem, libraryFields, promptAsNote, removeLibraryItem, toggleLibraryPin, type LibraryFields, type LibraryItem,
 } from '../../../shared/library';
 import { NOTE_LIMITS } from '../../../shared/notes';
 import { moveNote, PROJECT_COLORS, uid, upsertNote } from '../../../shared/state';
@@ -10,7 +10,7 @@ import type { MenuItem } from '../ui/types';
 import { tr } from '../i18n';
 import { askChoice, getS, toast, update } from '../store';
 import { openNoteDocument, useFileStore } from '../files';
-import { closeNoteInPanel, exportNote, openNoteInPanel } from '../notesUi';
+import { closeNoteInPanel, exportNote, noteTextLimit, openNoteInPanel } from '../notesUi';
 import { openLibraryItem, useLibraryUi } from './libraryUi';
 import { sendLibraryItem, sendLibraryItemToChat } from './librarySend';
 import { getLibraryChatTarget } from './chatTarget';
@@ -38,7 +38,8 @@ export function openLibraryTab(item: LibraryItem): void {
 
 /**
  * "Zmień na notatkę / prompt": moves the item to the other kind and returns its id afterwards (a prompt id a note cannot
- * hold gets a new one), or null when nothing changed. At the note limit it refuses with a message. The column and the tab
+ * hold gets a new one), or null when nothing changed. At the note limit, or when the name or the
+ * text would not fit in a note, it refuses with a message. The column and the tab
  * that showed the item follow it to its new id.
  */
 export function convertLibraryItemUi(id: string): string | null {
@@ -48,6 +49,17 @@ export function convertLibraryItemUi(id: string): string | null {
   if (to === 'note' && getS().notes.length >= NOTE_LIMITS.count) {
     toast(tr('Limit notatek to {count}. Usuń jakąś notatkę, aby zamienić ten prompt.', { count: NOTE_LIMITS.count }), 'error');
     return null;
+  }
+  if (item.kind === 'prompt') {
+    const { name, text } = promptAsNote(item.snippet);
+    if (name.length > NOTE_LIMITS.name) {
+      toast(tr('Nazwa tego promptu jest za długa dla notatki (najwyżej {limit} znaków). Skróć ją i spróbuj ponownie.', { limit: NOTE_LIMITS.name }), 'error');
+      return null;
+    }
+    if (text.length > NOTE_LIMITS.text) {
+      toast(tr('Ten prompt jest za długi na notatkę (najwyżej {limit} znaków razem z tagami). Skróć go i spróbuj ponownie.', { limit: noteTextLimit() }), 'error');
+      return null;
+    }
   }
   const wasOpen = openInColumn() === id;
   const hadTab = hasTab(id);
