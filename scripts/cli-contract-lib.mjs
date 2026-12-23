@@ -11,6 +11,8 @@ const VERSION_RULES = {
     const m = text.match(/\bv(\d+)\.(\d+)(?!\d)(?:\.(\d+)\b|(?!\.\d|\w))/);
     return m && `${m[1]}.${m[2]}.${m[3] ?? 0}`;
   },
+  /** The first of the two that finds one (OpenCode 1 prints `1.19.6`, OpenCode 2 `opencode v2.6.7`). */
+  'semver-or-v': (text) => VERSION_RULES['semver-first'](text) ?? VERSION_RULES['prefixed-v'](text),
 };
 
 /** The version in what `--version` printed, by the descriptor's `versionParse`; null when there is none. */
@@ -18,6 +20,10 @@ export function parseVersion(rule, output) {
   if (!Object.hasOwn(VERSION_RULES, rule)) throw new Error(`no rule for versionParse "${rule}"`);
   return VERSION_RULES[rule](output);
 }
+
+/** The arguments and the config of an endpoint cell (test/fixtures/opencode-endpoint.json) for the installed OpenCode, like
+ * unimux-providers custom.rs: 1.x has its own, a version that is not known counts as 2.x. */
+export const openCodeForm = (fixture, version) => (Number.parseInt(version ?? '', 10) < 2 ? fixture.v1 : fixture);
 
 /** Whether a help text names `token`: the whole flag or command, not a part of a longer one. */
 export function mentions(help, token) {

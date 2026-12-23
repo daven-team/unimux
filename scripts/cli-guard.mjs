@@ -20,7 +20,8 @@ const REGISTRY = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'crates', 'unim
 
 /** The programs of the providers unimux knows, without an extension. */
 export const AGENT_PROGRAMS = REGISTRY.map((provider) => provider.binary);
-const NPM_PACKAGES = REGISTRY.map((provider) => provider.update.versionSource).filter((source) => source.startsWith('npm:')).map((source) => source.slice('npm:'.length));
+// OpenCode 1 comes from another package than the one the registry names (unimux-providers custom.rs).
+const NPM_PACKAGES = [...REGISTRY.map((provider) => provider.update.versionSource).filter((source) => source.startsWith('npm:')).map((source) => source.slice('npm:'.length)), 'opencode-ai'];
 // gh reads the user's sign-in from the Windows Credential Manager, whatever its config folder is.
 const HIDDEN = [...AGENT_PROGRAMS, ...(WINDOWS ? ['gh'] : [])];
 

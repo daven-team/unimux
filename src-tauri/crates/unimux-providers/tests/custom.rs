@@ -1,5 +1,5 @@
 use serde_json::json;
-use unimux_providers::custom::{descriptor_for_custom, descriptor_for_endpoint};
+use unimux_providers::custom::{descriptor_for_custom, descriptor_for_endpoint, descriptor_for_endpoint_on, opencode_for};
 use unimux_providers::flavor::{TuiLaunch, tui_argv};
 use unimux_providers::{AgentTransport, SignInMethod};
 
@@ -112,8 +112,53 @@ fn anthropic_endpoints_and_keyless_endpoints() {
 fn the_cli_contract_check_uses_the_config_of_an_endpoint_cell() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../../test/fixtures/opencode-endpoint.json")).unwrap();
-    let d = descriptor_for_endpoint(&fixture["endpoint"]).unwrap();
-    let text = d.quirks.env.iter().find(|p| p.name == "OPENCODE_CONFIG_CONTENT").map(|p| p.value.clone()).unwrap();
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), fixture["config"]);
-    assert_eq!(json!(d.tui.unwrap().args), fixture["args"]);
+    for (version, form) in [("2.6.7", &fixture), ("1.19.6", &fixture["v1"])] {
+        let d = descriptor_for_endpoint_on(&fixture["endpoint"], Some(version)).unwrap();
+        let text = d.quirks.env.iter().find(|p| p.name == "OPENCODE_CONFIG_CONTENT").map(|p| p.value.clone()).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), form["config"], "{version}");
+        assert_eq!(json!(d.tui.unwrap().args), form["args"], "{version}");
+    }
+}
+
+/// OpenCode 1 (npm opencode-ai) ends with its help at `--standalone` and ignores the config of OpenCode 2.
+#[test]
+fn endpoints_fit_the_installed_opencode() {
+    let endpoint = |api: &str| json!({ "id": "endpoint-gw", "name": "GW", "baseUrl": "https://gw.example/v1", "api": api, "model": "m", "secretEnv": ["K"] });
+    let start = |api: &str, version: Option<&str>| {
+        let d = descriptor_for_endpoint_on(&endpoint(api), version).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&d.quirks.env.last().unwrap().value).unwrap();
+        (tui_argv(&d, &TuiLaunch { resume: Some("s1"), ..TuiLaunch::default() }).unwrap(), config)
+    };
+    for (api, package) in [("openai", "@ai-sdk/openai-compatible"), ("anthropic", "@ai-sdk/anthropic")] {
+        let (argv, config) = start(api, Some("1.19.6"));
+        assert_eq!(argv, ["opencode", "--session", "s1"]);
+        assert_eq!(
+            config["provider"]["endpoint-gw"],
+            json!({ "npm": package, "name": "GW", "options": { "baseURL": "https://gw.example/v1", "apiKey": "{env:K}" }, "models": { "m": {} } })
+        );
+        assert_eq!((config["model"].as_str(), config.get("providers")), (Some("endpoint-gw/m"), None));
+    }
+    let now = start("openai", None);
+    assert_eq!(now.0, ["opencode", "--standalone", "--session", "s1"]);
+    for version in ["2.6.7", "2.0.0-beta.1", "3.0.0", "nightly"] {
+        assert_eq!(start("openai", Some(version)), now, "{version}");
+    }
+
+    // Each line is compared with the versions of its own package; both know `opencode upgrade`.
+    let source = |version| opencode_for(version).unwrap().update.version_source;
+    assert_eq!(
+        [source(Some("1.19.6")), source(Some("2.6.7")), source(None)],
+        ["npm:opencode-ai", "npm:@opencode/cli", "npm:@opencode/cli"]
+    );
+    let row = unimux_providers::registry().get("opencode").unwrap();
+    assert_eq!(opencode_for(None).as_ref(), Some(row));
+    assert_eq!(opencode_for(Some("1.19.6")).unwrap().update.command, row.update.command);
+}
+
+#[test]
+fn both_lines_of_opencode_tell_their_version() {
+    let row = unimux_providers::registry().get("opencode").unwrap();
+    let read = |output| unimux_providers::version::parse_version(row, output);
+    assert_eq!(read("1.19.6\n").as_deref(), Some("1.19.6"));
+    assert_eq!(read("opencode v2.6.7\n").as_deref(), Some("2.6.7"));
 }

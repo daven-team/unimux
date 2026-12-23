@@ -21,7 +21,7 @@ import { build } from 'esbuild';
 import { APP_TARGET, BlockedError, ROOT, appBinary } from './real-app.mjs';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import {
-  accountHomes, acpAnswer, agentProgram, arity, arityOfMissingValue, expectedInHelp, findProviderCli, mentions, parseVersion, providerCliEnv, schemaDiff,
+  accountHomes, acpAnswer, agentProgram, arity, arityOfMissingValue, expectedInHelp, findProviderCli, mentions, openCodeForm, parseVersion, providerCliEnv, schemaDiff,
   schemaVersion, usedCodexMethods,
 } from './cli-contract-lib.mjs';
 import { isOurs, watchCliHomes } from './cli-guard.mjs';
@@ -113,11 +113,14 @@ function locate(d) {
 const said = ({ how, stdout, stderr }) => `${how}: ${(stdout + stderr).trim().slice(0, 300)}`;
 
 /**
- * An endpoint cell runs OpenCode with the endpoint in OPENCODE_CONFIG_CONTENT and a private server (unimux-providers custom.rs).
+ * An endpoint cell runs OpenCode with the endpoint in OPENCODE_CONFIG_CONTENT and a private server (unimux-providers custom.rs);
+ * OpenCode 1 has a config of its own and always a private server.
  * `opencode models` lists the endpoint's model only when OpenCode read that config; it asks no model anything.
  */
-async function checkOpenCodeConfig(file, env) {
-  const { endpoint, args, config } = readJson(ROOT, 'test', 'fixtures', 'opencode-endpoint.json');
+async function checkOpenCodeConfig(file, env, version) {
+  const fixture = readJson(ROOT, 'test', 'fixtures', 'opencode-endpoint.json');
+  const { endpoint } = fixture;
+  const { args, config } = openCodeForm(fixture, version);
   const keys = Object.fromEntries(endpoint.secretEnv.map((name) => [name, 'contract-check']));
   const models = await runCli(file, ['models', ...args], { ...env, ...keys, OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_CONFIG_CONTENT: JSON.stringify(config) });
   if (models.ok && models.stdout.split(/\r?\n/).some((line) => line.trim() === config.model)) report.push('opencode OPENCODE_CONFIG_CONTENT: ok');
@@ -195,7 +198,7 @@ async function checkProvider(d) {
     for (const flag of flags) if (!mentions(text, flag)) failures.push(`${d.id}: ${flag} is not in --help (unimux passes it)`);
     for (const hint of hints) if (!mentions(text, hint)) warnings.push(`${d.id}: "${hint}" is not in --help (registry.json uses it)`);
   }
-  if (d.id === 'opencode') await checkOpenCodeConfig(file, env);
+  if (d.id === 'opencode') await checkOpenCodeConfig(file, env, version);
   if (d.agent?.transport === 'acp') await checkHandshake(d, file, env);
   report.push(`${d.id} ${version ?? '?'}: ${failures.length === before ? 'ok' : 'failed'} (${file})`);
 }

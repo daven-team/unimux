@@ -300,3 +300,56 @@ fn a_provider_secret_that_cannot_be_read_is_told() {
     with(|| Cipher::with_gcm_key([8; 32])).spawn_env(&id);
     assert!(ctx.take_notices().is_empty());
 }
+
+/// A cell and a thread start the installed OpenCode: 1.x takes another line and another config.
+#[test]
+fn an_endpoint_starts_the_way_its_opencode_understands() {
+    let state = json!({ "settings": {
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let start = |version: Option<&str>| {
+        let d = descriptor_for(&state, "endpoint-lab", version).unwrap();
+        let config = d.quirks.env.last().unwrap().value.clone();
+        (d.tui.unwrap().args, config.contains("\"provider\":"))
+    };
+    assert_eq!(start(Some("1.19.6")), (vec![], true));
+    assert_eq!(start(Some("2.6.7")), (vec!["--standalone".to_string()], false));
+    assert_eq!(start(None), start(Some("2.6.7")));
+    assert_eq!(descriptor_of(&state, "endpoint-lab"), descriptor_for(&state, "endpoint-lab", None));
+    let source = |version| descriptor_for(&state, "opencode", version).unwrap().update.version_source;
+    assert_eq!([source(Some("1.19.6")), source(None)], ["npm:opencode-ai", "npm:@opencode/cli"]);
+}
+
+/// The same through the detection: a stand-in OpenCode that only prints its version, set as the binary of the user.
+#[test]
+fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use unimux_chat::ChatDeps;
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let dir = tempfile::tempdir().unwrap();
+    let id = ProviderId::new("endpoint-lab").unwrap();
+    for (printed, is_v1) in [("1.19.6", true), ("opencode v2.6.7", false)] {
+        let file = dir.path().join(if cfg!(windows) { "opencode.cmd" } else { "opencode" });
+        let script = if cfg!(windows) { format!("@echo {printed}\r\n") } else { format!("#!/bin/sh\necho '{printed}'\n") };
+        std::fs::write(&file, script).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let state = json!({ "version": 1, "projects": [], "settings": {
+            "providers": { "opencode": { "enabled": true, "binaryPath": file } },
+            "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+        } });
+        let ctx = test_context_with(Default::default(), state);
+        let service = ProviderService::get(&ctx);
+        tauri::async_runtime::block_on(service.detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }));
+        assert!(printed.ends_with(&service.version(&id).unwrap()), "{printed}");
+        let threads = AppChatDeps::new(&ctx);
+        for d in [service.descriptor("endpoint-lab").unwrap(), threads.descriptor(&id).unwrap()] {
+            assert_eq!(d.tui.unwrap().args.is_empty(), is_v1, "{printed}");
+        }
+        for env in [service.spawn_env(&id), threads.spawn_env(&id)] {
+            let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
+            assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");
+        }
+    }
+}

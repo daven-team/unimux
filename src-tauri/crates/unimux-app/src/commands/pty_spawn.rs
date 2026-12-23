@@ -387,6 +387,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }));
         }
     }
+    // OpenCode 1 takes other arguments than 2: only now the version is known.
+    let fitted = provider.and_then(|(id, ..)| ProviderService::get(ctx).descriptor(id.as_str()));
+    let provider = provider.map(|(id, d, by_unimux)| (id, fitted.as_ref().unwrap_or(d), by_unimux));
     let mut base = match provider {
         Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
         None => detector.apply_env(base_env(cell), cli).await,

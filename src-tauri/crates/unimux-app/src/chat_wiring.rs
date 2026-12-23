@@ -38,7 +38,7 @@ use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
 use crate::providers::signin::AcpSignIn;
-use crate::providers::{ProviderService, descriptor_of, own_descriptors, set_env};
+use crate::providers::{ProviderService, own_descriptors, set_env};
 
 /// At the quit a working turn gets this long to end.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -400,7 +400,7 @@ impl ChatDeps for AppChatDeps {
     }
 
     fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor> {
-        self.read_state(|state| descriptor_of(state, provider.as_str()))
+        ProviderService::get(&self.ctx.upgrade()?).descriptor(provider.as_str())
     }
 
     fn blocklist(&self) -> Vec<BlockEntry> {
