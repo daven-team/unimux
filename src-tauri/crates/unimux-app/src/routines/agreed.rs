@@ -84,10 +84,15 @@ pub fn agent_name(agent_ref: &str) -> String {
 
 /// The CLI of the profile when it asks nobody.
 pub fn full_cli(ctx: &AppContext, profile_id: &str) -> Option<String> {
-    let state = ctx.state.get();
-    let profile = state.get("profiles")?.as_array()?.iter().find(|profile| profile["id"] == *profile_id)?;
+    has_full_access(&ctx.state.get(), profile_id).then(|| format!("cell:{profile_id}"))
+}
+
+/// Whether the CLI of the profile asks nobody.
+pub fn has_full_access(state: &Value, profile_id: &str) -> bool {
+    let mut profiles = state["profiles"].as_array().into_iter().flatten();
+    let Some(profile) = profiles.find(|profile| profile["id"] == *profile_id) else { return false };
     let level = level_of_profile(profile).unwrap_or(PermissionLevel::Ask);
-    is_full(&state, profile["cli"].as_str().unwrap_or_default(), level).then(|| format!("cell:{profile_id}"))
+    is_full(state, profile["cli"].as_str().unwrap_or_default(), level)
 }
 
 /// Some providers never ask, whatever the level says.

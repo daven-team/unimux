@@ -11,7 +11,9 @@ use unimux_catalog::CatalogStore;
 use unimux_chat::adapter::PermissionLevel;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::{CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_RUN_FULL};
+use unimux_mcp::apptools::registry::{
+    CONFIRM_ROUTINE_BOTH_FULL, CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_PROFILE_FULL, CONFIRM_ROUTINE_RUN_FULL,
+};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -124,7 +126,15 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         return Ok(ConfirmText { target: before.map_or(text.target, |routine| routine.name), ..text });
     }
     let after = drafted(bridge, &service, call, &project, before.as_ref()).await?;
-    let diff = CatalogStore::text_diff(&before.as_ref().map(whole_text).unwrap_or_default(), &whole_text(&after));
+    let state = bridge.state();
+    let text_of = |routine: &Routine| whole_text(&state, routine);
+    let diff = CatalogStore::text_diff(&before.as_ref().map(text_of).unwrap_or_default(), &text_of(&after));
+    let profile = match &after.target {
+        RoutineTarget::Cell { profile_id, .. } if agreed::has_full_access(&state, profile_id) => {
+            Some(profile_name(&state, profile_id))
+        }
+        _ => None,
+    };
     let pinned = before.as_ref().map_or(Value::Null, |routine| json!(routine.updated_at));
     // A new routine has none yet.
     let followers = match &before {
@@ -133,8 +143,16 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     };
     let target = before.map_or(after.name, |routine| routine.name);
     let mut question = ConfirmText { target, ..text }.with_diff(diff).pin(pinned);
+    question.action_key = match (&profile, followers.is_empty()) {
+        (None, true) => question.action_key,
+        (None, false) => CONFIRM_ROUTINE_CHANGE_FULL,
+        (Some(_), true) => CONFIRM_ROUTINE_PROFILE_FULL,
+        (Some(_), false) => CONFIRM_ROUTINE_BOTH_FULL,
+    };
+    if let Some(profile) = profile {
+        question = question.with("profile", profile);
+    }
     if !followers.is_empty() {
-        question.action_key = CONFIRM_ROUTINE_CHANGE_FULL;
         question = question.with("workflows", names_of(bridge, &followers, &project));
     }
     Ok(question)
@@ -256,10 +274,12 @@ fn schedule_text(routine: &Routine) -> String {
 }
 
 /// A routine as the question compares it.
-fn whole_text(routine: &Routine) -> String {
+fn whole_text(state: &Value, routine: &Routine) -> String {
     let target = match &routine.target {
         RoutineTarget::Agent { agent_ref, .. } => format!("agentRef: {agent_ref}"),
-        RoutineTarget::Cell { profile_id, cell_mode, .. } => format!("profileId: {profile_id} ({})", word(cell_mode)),
+        RoutineTarget::Cell { profile_id, cell_mode, .. } => {
+            format!("profile: {} ({})", profile_text(state, profile_id), word(cell_mode))
+        }
     };
     let mut text = format!("name: {}\n{target}\nschedule: {}\n", routine.name, schedule_text(routine));
     let _ = write!(
@@ -274,6 +294,24 @@ fn whole_text(routine: &Routine) -> String {
         routine.prompt.trim_end(),
     );
     text
+}
+
+/// The profile by the name the user knows, with its id only where another one has the same name.
+pub(super) fn profile_name(state: &Value, profile_id: &str) -> String {
+    let profiles = || state["profiles"].as_array().into_iter().flatten();
+    let name_of = |profile: &Value| profile["name"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = profiles().find(|profile| profile["id"] == *profile_id).map(name_of).unwrap_or_default();
+    match profiles().filter(|profile| name_of(profile) == name).count() {
+        _ if name.is_empty() => profile_id.to_string(),
+        1 => name,
+        _ => format!("{name} ({profile_id})"),
+    }
+}
+
+/// The profile in the text of a question, which says when its CLI asks nobody.
+pub(super) fn profile_text(state: &Value, profile_id: &str) -> String {
+    let full = if agreed::has_full_access(state, profile_id) { ", full access" } else { "" };
+    format!("{}{full}", profile_name(state, profile_id))
 }
 
 /// The name of an enum's value in the fields of the tool.
