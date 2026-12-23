@@ -80,12 +80,12 @@ export const teamPanelMessages = {
     'La cellule de l’agent est fermée. Attribuez la tâche à un autre agent ou annulez-la.',
     'A célula do agente está fechada. Atribua a tarefa a outro agente ou cancele-a.',
   ],
-  'Wątek agenta jest zamknięty. Przydziel zadanie innemu agentowi albo je anuluj.': [
-    'The agent’s thread is closed. Assign the task to another agent or cancel it.',
-    'Der Thread des Agenten ist geschlossen. Weise die Aufgabe einem anderen Agenten zu oder brich sie ab.',
-    'El hilo del agente está cerrado. Asigna la tarea a otro agente o cancélala.',
-    'Le fil de l’agent est fermé. Attribuez la tâche à un autre agent ou annulez-la.',
-    'O tópico do agente está fechado. Atribua a tarefa a outro agente ou cancele-a.',
+  'Wątek agenta jest w archiwum albo już go nie ma. Przydziel zadanie innemu agentowi albo je anuluj.': [
+    'The agent’s thread is archived or no longer exists. Assign the task to another agent or cancel it.',
+    'Der Thread des Agenten ist archiviert oder existiert nicht mehr. Weise die Aufgabe einem anderen Agenten zu oder brich sie ab.',
+    'El hilo del agente está archivado o ya no existe. Asigna la tarea a otro agente o cancélala.',
+    'Le fil de l’agent est archivé ou n’existe plus. Attribuez la tâche à un autre agent ou annulez-la.',
+    'O tópico do agente está arquivado ou já não existe. Atribua a tarefa a outro agente ou cancele-a.',
   ],
   'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.': [
     'The agent’s grid is closed (in the history). Assign the task to another agent or cancel it.',

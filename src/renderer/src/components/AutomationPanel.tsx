@@ -109,7 +109,7 @@ function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label
   switch (stuck.kind) {
     case 'never-started': return { label: tr('Agent nie wystartował'), hint: tr('Agent nie połączył się z MCP od {time}. Zadanie do niego nie dotrze, dopóki agent nie wystartuje.', { time: ageText(Math.max(task.createdAt, agentStartedAt(task.cellId) ?? 0, HEALTH_BASELINE), now, tr) }) };
     case 'ended': return { label: stuck.code ? tr('Agent zakończył działanie (kod {code})', { code: stuck.code }) : tr('Agent zakończył działanie'), hint: tr('CLI agenta zakończył działanie, więc nikt nie pracuje nad zadaniem.') };
-    case 'closed': return { label: tr('Agent zamknięty'), hint: tr(threadIdOf(task.cellId) !== null ? 'Wątek agenta jest zamknięty. Przydziel zadanie innemu agentowi albo je anuluj.' : stuck.archived ? 'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.' : 'Komórka agenta jest zamknięta. Przydziel zadanie innemu agentowi albo je anuluj.') };
+    case 'closed': return { label: tr('Agent zamknięty'), hint: tr(threadIdOf(task.cellId) !== null ? 'Wątek agenta jest w archiwum albo już go nie ma. Przydziel zadanie innemu agentowi albo je anuluj.' : stuck.archived ? 'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.' : 'Komórka agenta jest zamknięta. Przydziel zadanie innemu agentowi albo je anuluj.') };
     case 'waiting': return { label: tr('Czeka na Ciebie'), hint: tr('Agent czeka na Twoją odpowiedź.') };
   }
 }
@@ -580,10 +580,12 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
   const threads = useMemo(() => messageThreads(messages), [messages]);
   const shown = useMemo(() => threadMessages(messages, thread), [messages, thread]);
   const read = shown.filter((m) => m.readAt).length;
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [thread, shown.length]);
+  const log = useRef<HTMLDivElement>(null);
+  // To the newest message. In a narrow panel the thread around the log scrolls instead. Not scrollIntoView: it moves every box around
+  // the log, and with them the field to write in out of view.
+  useEffect(() => { for (const box of [log.current, log.current?.parentElement]) if (box) box.scrollTop = box.scrollHeight; }, [thread, shown.length]);
   const preview = (m: AgentMessage) => `${name(m.fromCellId)} → ${name(m.toCellId)}: ${m.text}`;
-  return <div className="team-body">
+  return <div className="team-body is-messages">
     <div className="team-list-col">
       <PanelList ariaLabel={tr('Wiadomości')} onKeyDown={(e) => rowKeys(e, e.currentTarget)}>
         <Item testId="team-thread-all" className="team-row" selected={thread === null} onClick={() => setThread(null)}
@@ -603,10 +605,9 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
         {thread && agentOf.has(thread) && <Button size="sm" icon="external" onClick={() => focusCell(thread)}>{tr('Otwórz agenta')}</Button>}
         {read > 0 && <Button size="sm" variant="ghost" disabled={ctx.busy} onClick={() => thread ? ctx.remove('message', shown.filter((m) => m.readAt).map((m) => m.id)) : void ctx.removeAll('message', read)}>{tr('Usuń przeczytane')}</Button>}
       </div>
-      <div data-testid="team-messages" className="team-messages" role="log" aria-label={thread ? name(thread) : tr('Wszystkie wiadomości')}>
+      <div ref={log} data-testid="team-messages" className="team-messages" role="log" aria-label={thread ? name(thread) : tr('Wszystkie wiadomości')}>
         {!shown.length && <PanelEmpty className="team-empty"><p>{tr(thread ? 'Brak wiadomości z tym agentem.' : 'Brak wiadomości')}</p></PanelEmpty>}
         {shown.map((m) => <MessageItem key={m.id} ctx={ctx} message={m} mine={!!thread && m.fromCellId === thread} />)}
-        <div ref={end} />
       </div>
       <MessageComposer ctx={ctx} to={thread} />
     </div>

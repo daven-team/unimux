@@ -201,6 +201,10 @@
 /* The detail goes under the list; in a low window both keep room for a few rows and the body scrolls, and the notes give way. */
 @container (max-width: 640px) {
   .team-body { flex: 1 1 84px; grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr); grid-template-columns: 1fr; min-height: 40px; overflow-y: auto; }
+  /* Lower rows for the messages, so that the field to write in is in view without scrolling the body. The thread scrolls as a whole. */
+  .team-body.is-messages { grid-template-rows: minmax(36px, 2fr) minmax(64px, 3fr); }
+  .team-thread { overflow-y: auto; }
+  .team-messages { flex: 1 0 auto; min-height: 60px; }
   .team-list-col { border-right: 0; border-bottom: 1px solid var(--border-subtle); }
   .team-notice { flex: 0 100 auto; min-height: 36px; overflow-y: auto; }
   .team-stuck-list { max-height: none; }
@@ -214,9 +218,7 @@
   .team-agent .ui-item-meta { grid-column: 2; justify-content: start; }
   .team-event { grid-template-columns: auto minmax(0, 1fr) auto; }
   .team-event-detail { grid-column: 1 / -1; }
-  .team-thread { overflow-y: auto; }
   .team-thread-head { flex-wrap: wrap; }
-  .team-messages { flex: 1 0 auto; min-height: 60px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

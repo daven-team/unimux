@@ -1005,6 +1005,23 @@ export const SURFACES = [
           }
           out.push(...cutOff(panel).map((line) => id + ': ' + line));
         }
+        // The panel as a window of 800x500 leaves it: the field to write in stays in view when the messages open and when one comes.
+        const before = panel.style.cssText;
+        panel.style.cssText += ';flex:none;width:514px;height:239px';
+        const replyInView = (when) => {
+          const reply = panel.querySelector(${js(tid('team-reply'))}).getBoundingClientRect();
+          const body = panel.querySelector('.team-body').getBoundingClientRect();
+          if (reply.top < body.top - 1 || reply.bottom > body.bottom + 1) out.push('low panel, ' + when + ': the field to write in is out of view');
+        };
+        panel.querySelector(${js(tid('team-tab-messages'))}).click();
+        await frames();
+        replyInView('the messages open');
+        const store = window.__mc.useStore;
+        store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: [...st.automation.messages, { ...st.automation.messages[0], id: 'look-m3', text: 'One more.' }] } }));
+        await frames();
+        replyInView('a message came');
+        store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: st.automation.messages.filter((m) => m.id !== 'look-m3') } }));
+        panel.style.cssText = before;
         panel.querySelector(${js(tid('team-tab-agents'))}).click();
         await frames();
         const never = panel.querySelector('[data-testid="team-run-look-api"][data-state="never-started"] [data-testid="state-mark"]');

@@ -135,7 +135,7 @@ describe('AutomationPanel', () => {
     expect([get('team-stuck'), get('team-task-a')!.dataset.stuck]).toEqual([null, 'waiting']);
     await change({ t1: { status: 'idle', needsYou: false, archived: true } });
     expect(get('team-stuck-row-thread:t1')!.textContent).toContain('ala');
-    expect(get('team-stuck-tag')!.title).toBe('Wątek agenta jest zamknięty. Przydziel zadanie innemu agentowi albo je anuluj.');
+    expect(get('team-stuck-tag')!.title).toBe('Wątek agenta jest w archiwum albo już go nie ma. Przydziel zadanie innemu agentowi albo je anuluj.');
     await change({}, ['t1']);
     expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Agent niedostępny');
     expect([...get('team-stuck')!.querySelectorAll('.ui-button')].map((b) => b.textContent)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
@@ -224,6 +224,24 @@ describe('AutomationPanel', () => {
     } finally { style.remove(); }
   });
 
+  it('shows the newest message without moving the boxes around the thread', async () => {
+    const jump = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    try {
+      await show({ messages: [message('m')] });
+      await click(get('team-tab-messages')!);
+      const log = get('team-messages')!;
+      const thread = log.parentElement!;
+      const body = thread.parentElement!;
+      expect(body.className).toBe('team-body is-messages');
+      expect([log.scrollTop, thread.scrollTop, body.scrollTop]).toEqual([500, 500, 0]);
+      log.scrollTop = thread.scrollTop = 0;
+      await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, messages: [message('m'), message('n')] } })); });
+      expect([log.scrollTop, thread.scrollTop, body.scrollTop]).toEqual([500, 500, 0]);
+      expect(jump).not.toHaveBeenCalled();
+    } finally { jump.mockRestore(); height.mockRestore(); }
+  });
+
   it('has a narrow layout that keeps every control inside the panel', () => {
     // jsdom has no layout: the rules that were measured in a browser at panels from 320 px on, in Polish, German and French.
     const css = readFileSync('src/renderer/src/components/teamPanel.css', 'utf8');
@@ -240,6 +258,10 @@ describe('AutomationPanel', () => {
     // In a low window the list, the form of a new task and the detail scroll.
     expect(rule(640, '.team-body')).toContain('overflow-y: auto');
     expect(css).toMatch(/\n\.team-list-col \{[^}]*overflow-y: auto/);
+    // The thread and its field to write in fit under the list without a scroll of the body, and the thread scrolls as a whole.
+    expect(rule(640, '.team-body.is-messages')).toContain('grid-template-rows: minmax(36px, 2fr) minmax(64px, 3fr)');
+    expect(rule(640, '.team-thread')).toContain('overflow-y: auto');
+    expect(rule(640, '.team-messages')).toContain('flex: 1 0 auto');
   });
 
   it('names an Agent mode thread in the activity by its title', async () => {
