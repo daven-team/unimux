@@ -747,16 +747,19 @@ impl Conductor {
         }
     }
 
-    /// Takes the members that are not in the channel any more out of a request; those that have begun go on.
+    /// Takes the members that are not in the channel any more out of a request; those that have begun go on. A task is one of
+    /// the agent whose thread has it, which may be of another channel of the project.
     async fn drop_removed(&self, channel: &ConductorChannel, request: &mut ConductorRequest) {
         let removed = |member: &String| !channel.member_agent_refs.contains(member);
         let mut dropped: Vec<String> = request.queued.iter().filter(|m| removed(m)).cloned().collect();
         let team = self.ports.team(&channel.project_id);
         for (member, id) in request.tasks.clone() {
-            // A task may also be one of a terminal cell, which is never a member.
-            let task = team.task(&id).filter(|t| t.status == "queued" && removed(&member));
-            let Some((task, thread)) = task.and_then(|t| Some((t, as_thread(&t.cell)?))) else { continue };
-            let begun = !task.undelivered && !self.ports.take_back(&ThreadId(thread.to_string()), &id).await;
+            let Some(task) = team.task(&id).filter(|t| t.status == "queued") else { continue };
+            // None for a terminal cell, which is in no channel.
+            let thread = as_thread(&task.cell).and_then(|id| self.ports.thread(&ThreadId(id.to_string())));
+            let of = |t: &ChatThread| self.ports.channel(t.channel_id.as_deref()?);
+            let Some(thread) = thread.filter(|t| of(t).is_some_and(|c| !takes_part(&c, t))) else { continue };
+            let begun = !task.undelivered && !self.ports.take_back(&thread.id, &id).await;
             if !begun && self.cancel_task(&id, Some("Not started: the agent left the channel.")).await {
                 request.tasks.remove(&member);
                 dropped.push(member);
