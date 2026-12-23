@@ -378,7 +378,10 @@ async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
 async fn the_name_the_window_shows_reaches_a_built_in_agent() {
     let t = Harness::channel(&["builtin:copilot", "unimux:a"], 2).await;
     assert_eq!(t.user_sends("@GitHub Copilot check the tests").await, SendDecision::Handled);
-    assert_eq!((t.assigned_members(), &t.task_of("builtin:copilot")["prompt"]), (vec!["builtin:copilot".into()], &json!("check the tests")));
+    assert_eq!(
+        (t.assigned_members(), &t.task_of("builtin:copilot")["prompt"]),
+        (vec!["builtin:copilot".into()], &json!("check the tests"))
+    );
 }
 
 #[tokio::test]
@@ -607,6 +610,7 @@ async fn reroute_takes_back_what_nobody_began_and_refuses_strangers() {
     }
     t.conductor.reroute("c", &req, vec!["unimux:b".into(), "unimux:c".into()]).await.unwrap();
     assert_eq!(t.task_of("unimux:a")["status"], "cancelled");
+    assert!(t.ports.threads.delivered.lock().iter().all(|(member, _)| member != "unimux:a"), "its thread is not told any more");
     assert_eq!((t.task_of("unimux:b")["prompt"].as_str(), t.assigned_members().len()), (Some("go"), 2));
     let request = t.conductor.requests("c").remove(0);
     assert_eq!((request.routed_to, request.queued), (vec!["unimux:b".into(), "unimux:c".into()], vec!["unimux:c".to_string()]));
@@ -906,9 +910,11 @@ async fn the_app_sees_channel_threads_as_team_members() {
     let (lead, plain) = (start(Some("ch")).await, start(None).await);
     assert!(agent_thread(&ctx, &plain.0).is_none());
 
-    let names = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) }
-        .shown_names(&serde_json::from_value(json!({ "id": "ch", "name": "T", "projectId": "p1", "leadAgentRef": "builtin:codex",
-            "memberAgentRefs": ["builtin:claude", "unimux:a"], "maxParallel": 1, "maxAutoAssignmentsPerRequest": 1 })).unwrap());
+    let names = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) }.shown_names(
+        &serde_json::from_value(json!({ "id": "ch", "name": "T", "projectId": "p1", "leadAgentRef": "builtin:codex",
+            "memberAgentRefs": ["builtin:claude", "unimux:a"], "maxParallel": 1, "maxAutoAssignmentsPerRequest": 1 }))
+        .unwrap(),
+    );
     assert_eq!(names, BTreeMap::from([("builtin:claude".to_string(), "Claude Code".to_string())]));
 
     let input = UserInput { text: "@codex look".into(), attachments: vec![] };
@@ -938,13 +944,47 @@ async fn the_app_sees_channel_threads_as_team_members() {
     assert_eq!(agent_threads(&ctx, "p1").len(), 1);
 }
 
+/// Pi takes no MCP servers, so it cannot read its inbox.
+#[tokio::test(start_paused = true)]
+async fn a_member_without_the_team_tools_gets_the_whole_text() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_chat::testing::{FakeDeps, ScriptedFactory};
+    use unimux_chat::{AdapterCaps, ThreadEvent};
+
+    let prompt = "Check src/a.rs\nand the tests\n\nAttached files:\n- D:/p/x.log";
+    let state = json!({
+        "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
+        "automation": { "tasks": [{ "id": "t1", "projectId": "p1", "title": "Check src/a.rs", "prompt": prompt }],
+            "messages": [{ "id": "m1", "projectId": "p1", "text": "Also b.rs" }] },
+    });
+    let ctx = test_context_with(Default::default(), state);
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let task = "unimux: new task t1 \"Check src/a.rs\" from the user";
+    let message = "unimux: new message m1 from Lead";
+    let told = async |agent: &str| {
+        let request = json!({ "projectId": "p1", "agentRef": agent, "channelId": "ch" });
+        let id = chat.start(serde_json::from_value(request).unwrap()).await.unwrap().id;
+        for notice in [task, message] {
+            deliver_thread(Arc::clone(&ctx), id.0.clone(), format!("{notice}: read_inbox")).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        let events = chat.read(&id, None).await.unwrap().events;
+        let text = |e: ThreadEvent| if let ThreadEvent::UserMessage { text, .. } = e { Some(text) } else { None };
+        events.into_iter().filter_map(|e| text(e.event)).collect::<Vec<_>>()
+    };
+    assert_eq!(told("builtin:pi").await, [format!("{task}\n\n{prompt}"), format!("{message}\n\nAlso b.rs")]);
+    assert_eq!(told("builtin:codex").await, [task, message].map(|notice| format!("{notice}: read_inbox")));
+}
+
 #[test]
 fn every_key_is_in_the_message_table() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/shared/orchestrationMessages.ts");
     let table = std::fs::read_to_string(path).unwrap();
     let notices = [ROUTED, NOT_STARTED, INTERRUPTED, DIGEST_HEADER, PAUSED, NO_AGENT, NO_SESSION];
     let requests = [NO_CHANNEL, NO_REQUEST, REQUEST_DONE, NOT_A_MEMBER, NO_MEMBERS];
-    let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CHANNELS_READ_ONLY];
+    let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CANNOT_LEAD, CHANNELS_READ_ONLY];
     for key in notices.into_iter().chain(requests).chain(channels) {
         assert!(table.contains(&format!("'{key}': [")), "{key}");
     }

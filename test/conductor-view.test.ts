@@ -132,6 +132,22 @@ describe('the channels of a project', () => {
     expect(q(`channel-item-${saved.id}`).textContent).toContain('Reviews');
   });
 
+  it('offers an agent of Pi as a member, not as the lead', async () => {
+    directory.setCatalogAgents([{ ...agent('Small'), provider: 'pi' }, agent('Zeta')]);
+    await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
+    const leads = async () => {
+      await click(q('channel-lead'));
+      return [...document.querySelectorAll('[role="option"]')].map((el) => el.textContent);
+    };
+    expect(q('channel-lead').textContent).toBe('Zeta');
+    expect(await leads()).toEqual(['Zeta']);
+    expect(q('channel-member-unimux-small')).not.toBeNull();
+    // One an earlier version saved still shows who leads it.
+    await mounted!.unmount();
+    await show(dialog.ChannelDialog, { projectId: 'p', channel: { ...channel, leadAgentRef: 'unimux:small', memberAgentRefs: ['unimux:zeta'] }, onClose: vi.fn() });
+    expect(await leads()).toEqual(['Small', 'Zeta']);
+  });
+
   it('keeps the dialog open and says why a channel was not saved', async () => {
     chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
     const onClose = vi.fn();

@@ -452,7 +452,8 @@ mod tests {
     #[test]
     fn a_mention_with_the_shown_name_reaches_the_member_and_is_cut_whole() {
         let refs = ["builtin:claude", "builtin:copilot", "builtin:antigravity", "builtin:codex", "user:claude-code"];
-        let channel = |refs: &[&str]| ConductorChannel { member_agent_refs: refs.iter().map(|r| r.to_string()).collect(), ..ch() };
+        let channel =
+            |refs: &[&str]| ConductorChannel { member_agent_refs: refs.iter().map(|r| r.to_string()).collect(), ..ch() };
         let shown = [
             ("builtin:claude", "Claude Code"),
             ("builtin:copilot", "GitHub Copilot"),

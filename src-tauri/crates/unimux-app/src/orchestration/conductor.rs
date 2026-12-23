@@ -33,6 +33,7 @@ use unimux_mcp::OpError;
 use unimux_mcp::automation::{as_thread, find_cell, thread_actor};
 use unimux_mcp::catalog::Role;
 use unimux_mcp::service::{AgentThreadInfo, model};
+use unimux_providers::AgentTransport;
 
 use crate::commands::chat::channel_store;
 use crate::context::AppContext;
@@ -58,11 +59,14 @@ const NOBODY_STARTED: &str = "nie udało się uruchomić żadnego członka";
 pub(crate) const INVALID_CHANNEL: &str = "kanał musi mieć nazwę, projekt, prowadzącego i członka";
 pub(crate) const NO_PROJECT: &str = "nie ma już takiego projektu";
 pub(crate) const NO_NAMED_AGENT: &str = "nie ma już agenta {name}";
+pub(crate) const CANNOT_LEAD: &str = "{name} nie może być prowadzącym: nie potrafi rozdzielać zadań";
 pub(crate) const CHANNELS_READ_ONLY: &str =
     "lista kanałów jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux";
 
 /// How the team service begins its notice about a task; the id follows.
 const TASK_NOTICE: &str = "unimux: new task ";
+/// The same for a message.
+const MESSAGE_NOTICE: &str = "unimux: new message ";
 
 const TEXT_CHARS: usize = 400;
 const TITLE_CHARS: usize = 80;
@@ -331,6 +335,10 @@ impl Conductor {
             let waiting = |id: &&String| team.task(id).is_some_and(|t| t.status == "queued") && !running(id);
             if let Some(task) = request.tasks.get(member).filter(waiting).cloned() {
                 self.cancel_task(&task, None).await;
+                if let Some(thread) = team.task(&task).and_then(|t| as_thread(&t.cell)) {
+                    // The notice may hold the whole task (`deliver_thread`), and its thread would still do it.
+                    self.ports.take_back(&ThreadId(thread.to_string()), &task).await;
+                }
                 request.tasks.remove(member);
             }
         }
@@ -1095,18 +1103,39 @@ pub fn agent_threads(ctx: &AppContext, project_id: &str) -> Vec<AgentThreadInfo>
     chat.list(&filter).iter().filter(|t| in_team(t).is_some()).filter_map(|t| info_of(ctx, t)).collect()
 }
 
+/// Whether the agents of a provider get the MCP server of unimux in Agent mode, so the team tools too: Pi takes none.
+pub(crate) fn has_team_tools(state: &Value, provider: &str) -> bool {
+    let transport = descriptor_of(state, provider).and_then(|d| d.agent).map(|agent| agent.transport);
+    transport != Some(AgentTransport::PiRpc)
+}
+
+/// The notice for an agent that cannot read its inbox: the text of the task or the message follows it.
+fn notice_with_text(state: &Value, notice: &str) -> String {
+    let id = |start: &str| notice.strip_prefix(start)?.split_whitespace().next();
+    let find = |items: &[Value], id: &str, key: &str| {
+        items.iter().find(|item| model::id(item) == id).and_then(|item| model::text(item, key)).map(str::to_string)
+    };
+    let task = id(TASK_NOTICE).and_then(|id| find(model::tasks(state), id, "prompt"));
+    let text = task.or_else(|| find(model::messages(state), id(MESSAGE_NOTICE)?, "text"));
+    let Some(text) = text else { return notice.to_string() };
+    format!("{}\n\n{text}", notice.strip_suffix(": read_inbox").unwrap_or(notice))
+}
+
 /// Tells a channel thread about something in its inbox.
 pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: String) -> Result<(), String> {
     let chat = ctx.chat.get().cloned().ok_or("Agent mode is not running.")?;
     let thread = chat.thread(&ThreadId(thread_id.clone()));
     let channel = thread.as_ref().and_then(|t| channel_store(&ctx).get(t.channel_id.as_deref()?));
-    if let Some((thread, channel)) = thread.zip(channel)
+    if let Some((thread, channel)) = thread.as_ref().zip(channel)
         && at_rest(thread.status)
-        && !takes_part(&channel, &thread)
+        && !takes_part(&channel, thread)
     {
         return Err("This agent is no longer in the channel.".to_string());
     }
-    let input = UserInput { text: notice, attachments: Vec::new() };
+    let state = ctx.state.get();
+    let reads_inbox = thread.is_none_or(|t| has_team_tools(&state, t.provider.as_str()));
+    let text = if reads_inbox { notice } else { notice_with_text(&state, &notice) };
+    let input = UserInput { text, attachments: Vec::new() };
     chat.send_as(&ThreadId(thread_id), input, SendMode::Queue, TurnOrigin::Conductor).await.map_err(|e| e.message)
 }
 

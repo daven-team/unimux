@@ -30,10 +30,12 @@ use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
 
 use super::pty::spawn::is_plain_session_id;
-use crate::catalog_wiring::ensure_catalog;
+use crate::catalog_wiring::{ensure_catalog, resolve_launch};
 use crate::chat_wiring::{chat_if_running, ensure_chat, folder_trust};
 use crate::context::AppContext;
-use crate::orchestration::conductor::{CHANNELS_READ_ONLY, INVALID_CHANNEL, NO_NAMED_AGENT, NO_PROJECT};
+use crate::orchestration::conductor::{
+    CANNOT_LEAD, CHANNELS_READ_ONLY, INVALID_CHANNEL, NO_NAMED_AGENT, NO_PROJECT, has_team_tools,
+};
 use crate::orchestration::stop_all::stop_all;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree, open_threads};
 
@@ -641,6 +643,12 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
             CatalogErrorCode::NotFound => refused(NO_NAMED_AGENT, &[("name", agent_name(agent))]),
             _ => ChatError::new(ChatErrorCode::Failed, e.message),
         })?;
+    }
+    let lead = &channel.lead_agent_ref;
+    let provider = lead.strip_prefix("builtin:").map(str::to_string);
+    let provider = provider.or_else(|| Some(resolve_launch(ctx, lead).ok()?.provider.as_str().to_string()));
+    if provider.is_some_and(|provider| !has_team_tools(&state, &provider)) {
+        return Err(refused(CANNOT_LEAD, &[("name", agent_name(lead))]));
     }
     channel_store(ctx).save(channel).map_err(|e| read_only_channels(ctx, e))
 }

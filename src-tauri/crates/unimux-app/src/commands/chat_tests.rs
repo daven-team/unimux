@@ -238,6 +238,8 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let agents = ctx.data_dir.join("agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(agents.join("lead.md"), "---\nname: lead\ndescription: Leads\n---\nLead.\n").unwrap();
+    let on_pi = "---\nname: small\ndescription: Works\nunimux:\n  provider: pi\n---\nWork.\n";
+    std::fs::write(agents.join("small.md"), on_pi).unwrap();
     let save = async |project: &str, lead: &str, member: &str| {
         let channel =
             json!({ "id": "ch", "name": "Team", "projectId": project, "leadAgentRef": lead, "memberAgentRefs": [member] });
@@ -246,12 +248,16 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let codex = "builtin:codex";
     let language = crate::lifecycle::language(&ctx);
     let (gone, nonsense) = ([("name", "gone")], [("name", "nonsense")]);
+    // Pi takes no MCP servers, so it has nothing to hand out tasks with.
+    let (pi, small) = ([("name", "pi")], [("name", "small")]);
     for (project, lead, member, key, params) in [
         ("p2", "unimux:lead", codex, NO_PROJECT, &[][..]),
         ("p1", "unimux:gone", codex, NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "user:gone", NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "nonsense", NO_NAMED_AGENT, &nonsense[..]),
         ("p1", codex, codex, INVALID_CHANNEL, &[][..]),
+        ("p1", "builtin:pi", codex, CANNOT_LEAD, &pi[..]),
+        ("p1", "unimux:small", codex, CANNOT_LEAD, &small[..]),
     ] {
         let refused = json!({ "ok": false, "code": "refused", "message": translate(&language, key, params) });
         assert_eq!(save(project, lead, member).await, refused, "{project} {lead} {member}");
@@ -266,6 +272,9 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p1")]).await.unwrap(), json!([saved]));
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p2")]).await.unwrap(), json!([]));
     assert!(ctx.data_dir.join("chat").join("channels.json").is_file());
+    for member in ["builtin:pi", "unimux:small"] {
+        assert_eq!(save("p1", "unimux:lead", member).await["ok"], true, "{member}");
+    }
 }
 
 #[test]
@@ -340,11 +349,8 @@ async fn a_saved_channel_lets_go_of_the_waiting_member_it_no_longer_has() {
         ..Default::default()
     };
     RequestStore::open(ChatDirs::in_data_dir(&ctx.data_dir).conductor_json()).0.save(&[waiting]).unwrap();
-    let chat = ChatService::with_factory(
-        Arc::new(FakeDeps::default()),
-        ctx.data_dir.clone(),
-        ScriptedFactory::new(AdapterCaps::all()),
-    );
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
     assert!(ctx.chat.set(chat.clone()).is_ok());
     let conductor = Conductor::install(&ctx, &chat);
     let channel = json!({
