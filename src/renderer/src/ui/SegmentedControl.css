@@ -17,6 +17,11 @@
 .ui-segmented--sm .ui-segmented__option { padding: 0 var(--space-4); font-size: var(--text-sm); }
 .ui-segmented__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
+/* `wrap`: options that do not fit one line take another one, no label is cut. One line looks as without it. */
+.ui-segmented--wrap { flex-wrap: wrap; max-width: 100%; height: auto; border-radius: calc(var(--control-h-md) / 2); }
+.ui-segmented--wrap > .ui-segmented__option { height: calc(var(--control-h-md) - 2 * var(--space-1) - 2px); }
+.ui-segmented--wrap.ui-segmented--sm > .ui-segmented__option { height: calc(var(--control-h-sm) - 2 * var(--space-1) - 2px); }
+
 .ui-segmented__option:hover:not(:disabled), .ui-segmented__option.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-segmented__option:active:not(:disabled), .ui-segmented__option.is-active { background-color: var(--surface-active); color: var(--text-primary); }
 .ui-segmented__option.is-selected, .ui-segmented__option.is-selected:hover:not(:disabled), .ui-segmented__option.is-selected.is-hover { background-color: var(--accent-soft); color: var(--accent-text); }

@@ -164,7 +164,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
         <section className="routine-form__part">
           <h3 className="routine-form__label">{tr('Kiedy')}</h3>
           <SegmentedControl
-            className="routine-form__kinds"
+            wrap
             ariaLabel={tr('Kiedy')}
             value={form.kind}
             options={KINDS.map(({ value, label }) => ({ value, label: tr(label), testId: `routine-kind-${value}` }))}

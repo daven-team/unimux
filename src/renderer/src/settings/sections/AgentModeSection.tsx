@@ -24,6 +24,7 @@ export function AgentModeSection() {
     <SettingsGroup>
       <SettingRow rowId="defaultPermission" title={tr('Domyślne uprawnienia nowych wątków')}>
         <SegmentedControl
+          wrap
           ariaLabel={tr('Domyślne uprawnienia nowych wątków')}
           value={agentMode.defaultPermission}
           options={[{ value: 'ask', label: tr('Pytaj') }, { value: 'auto', label: tr('Automatycznie w projekcie') }]}
