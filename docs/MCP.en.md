@@ -121,7 +121,7 @@ Two tools exist only in the threads that automation started, each for its own ru
 | Agent | How it gets the servers |
 | --- | --- |
 | Claude Code (cells and threads) | In the same `--mcp-config` file as unimux; a secret stands there as `${NAME}` |
-| Codex (cells and threads) | As `mcp_servers.<name>` overrides that name the variable of a secret. A server with a secret or a system variable inside its command, arguments, address or a plain variable is skipped with a notice, because Codex cannot fill it in. A server with the name of one in Codex's own `config.toml` goes to Codex under that name with `-unimux` at the end: Codex would else merge the two entries |
+| Codex (cells and threads) | As `mcp_servers.<name>` overrides that name the variable of a secret. A server with a secret or a system variable inside its command, arguments, address or a plain variable is skipped with a notice, because Codex cannot fill it in. A server with the name of one in Codex's own `config.toml` goes to Codex under that name with `-unimux` at the end: Codex would else merge the two entries. When it is the same server (one imported from Codex, for example), Codex uses its own entry only |
 | ACP agents (Agent mode) | In the session request, over the agent's stdin; HTTP servers only when the agent takes them |
 
 Secrets lie encrypted in a vault (`mcp-servers/vault.json`) and reach Claude Code and Codex only as environment variables of the agent's process, never in a file or a command line. An agent can read the variables of its own process, so give a server only the access it needs. Two servers that want the same secret variable do not run together: the second one is skipped with a notice.

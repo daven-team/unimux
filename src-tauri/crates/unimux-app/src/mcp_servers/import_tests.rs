@@ -246,3 +246,37 @@ fn what_the_import_does_not_know_is_told() {
     assert_eq!(notes(&found.servers[0]), [(LOST, "tool_timeout_sec")]);
     assert!(imported("c", &json!({ "command": "npx", "args": ["-y", "x"] })).notes.is_empty());
 }
+
+/// Codex reads its own file too: an imported server that did not change would run twice in it.
+#[test]
+fn a_server_imported_from_codex_unchanged_goes_to_codex_once() {
+    let home = tempfile::tempdir().unwrap();
+    let config = r#"
+        [mcp_servers.gh]
+        command = "npx"
+        args = ["-y", "server"]
+        env = { GH_TOKEN = "s3cr3t", OPENAI_API_KEY = "s3cr3t" }
+
+        [mcp_servers.api]
+        url = "https://x.test/mcp"
+        http_headers = { Authorization = "Bearer s3cr3t" }
+    "#;
+    std::fs::write(home.path().join("config.toml"), config).unwrap();
+    let env = [("CODEX_HOME".to_string(), home.path().to_string_lossy().into_owned())];
+    let typed = |value: &str| -> Vec<ResolvedMcpServer> {
+        let resolved = |s: ImportedServer| {
+            let value = if s.def.transport == McpTransport::Http { format!("Bearer {value}") } else { value.to_string() };
+            let secret_values = s.def.secret_env.iter().map(|n| EnvPair { name: n.clone(), value: value.clone() }).collect();
+            ResolvedMcpServer { def: s.def, secret_values }
+        };
+        import_codex_toml(config).servers.into_iter().map(resolved).collect()
+    };
+    let names = |servers| {
+        let servers = user_mcp::beside_codex_config(servers, &env, home.path());
+        servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
+    };
+    assert_eq!(typed("s3cr3t").len(), 2);
+    assert!(names(typed("s3cr3t")).is_empty());
+    // With the keys of another account they are other servers.
+    assert_eq!(names(typed("other")), ["api-unimux", "gh-unimux"]);
+}
