@@ -50,10 +50,11 @@ pub fn ensure_ledger(ctx: &Arc<AppContext>) -> Option<Arc<LedgerService>> {
         .clone();
     ctx.ledger_started.open();
     if started {
-        // The quit lets the files in flight be written (the next start goes on from the checkpoints).
+        // The quit lets the files in flight be written (the next start goes on from the checkpoints). After the chat, whose
+        // last turns still hand their usage in while it stops.
         let l = ledger.clone();
         ctx.lifecycle.wind_down.register(
-            crate::lifecycle::wind_down::phase::STOP_SERVICES,
+            crate::lifecycle::wind_down::phase::BEFORE_QUIT,
             "usage ledger: stop",
             Duration::from_secs(2),
             move || async move {
