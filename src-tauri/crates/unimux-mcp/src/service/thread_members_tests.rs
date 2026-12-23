@@ -78,6 +78,11 @@ impl AutomationDeps for ThreadDeps {
         self.delivered.lock().push((thread_id.to_string(), notice.to_string()));
         Box::pin(async { Ok(()) })
     }
+    fn take_back_thread(&self, thread_id: &str, task: &str) -> BoxFuture<'static, ()> {
+        let start = format!("unimux: new task {task} ");
+        self.delivered.lock().retain(|(to, notice)| to != thread_id || !notice.starts_with(&start));
+        Box::pin(async {})
+    }
     fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
         self.asked.lock().push(lead_thread_id.to_string());
         self.refusal.lock().clone().map_or(Ok(()), Err)
@@ -144,6 +149,24 @@ async fn member_thread_reads_and_completes_its_task() {
     svc.execute_op("update_task", done, Some("thread:M"), None).await.unwrap();
     assert_eq!(model::tasks(&svc.state.get())[0]["result"]["summary"], "LGTM");
     assert_eq!(svc.statuses.get("thread:M").as_deref(), Some("ready"));
+}
+
+#[tokio::test]
+async fn a_closed_or_moved_task_leaves_the_queue_of_its_thread() {
+    let (svc, deps) = service_with_threads();
+    let ends = [
+        (json!({ "status": "cancelled" }), None),
+        (json!({ "status": "cancelled" }), Some("thread:L")),
+        (json!({ "cellId": "w1" }), Some("thread:L")),
+    ];
+    for (mut change, actor) in ends {
+        let (other, task) = (task_for(&svc, "thread:M").await, task_for(&svc, "thread:M").await);
+        change["taskId"] = task["id"].clone();
+        svc.execute_op("update_task", change.clone(), actor, None).await.unwrap();
+        let waiting = std::mem::take(&mut *deps.delivered.lock());
+        assert!(waiting.len() == 1 && waiting[0].1.contains(other["id"].as_str().unwrap()), "{change}: {waiting:?}");
+    }
+    assert_eq!(*deps.to_cells.lock(), ["w1"]);
 }
 
 #[tokio::test]

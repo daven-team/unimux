@@ -43,6 +43,16 @@ impl Threads {
     }
 }
 
+impl Threads {
+    fn take_back(&self, id: &str, task: &str) -> bool {
+        let (agent, start) = (self.get(id).unwrap().agent_ref, format!("{TASK_NOTICE}{task} "));
+        let mut delivered = self.delivered.lock();
+        let before = delivered.len();
+        delivered.retain(|(to, notice)| *to != agent || !notice.starts_with(&start));
+        delivered.len() < before
+    }
+}
+
 struct TeamDeps(Arc<Threads>);
 
 impl TeamDeps {
@@ -80,6 +90,10 @@ impl AutomationDeps for TeamDeps {
         let agent = self.0.get(id).unwrap().agent_ref;
         self.0.delivered.lock().push((agent, notice.to_string()));
         Box::pin(async { Ok(()) })
+    }
+    fn take_back_thread(&self, id: &str, task: &str) -> tools::BoxFuture<'static, ()> {
+        self.0.take_back(id, task);
+        Box::pin(async {})
     }
     fn thread_task_allowed(&self, lead: &str) -> Result<(), String> {
         self.0.conductor.lock().upgrade().map_or(Ok(()), |c| c.task_allowed(lead))
@@ -149,11 +163,7 @@ impl ConductorPorts for FakePorts {
         async { reason.map_or(Withdrawal::Busy, |reason| Withdrawal::Gone { reason }) }.boxed()
     }
     fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool> {
-        let (agent, start) = (self.threads.get(&id.0).unwrap().agent_ref, format!("{TASK_NOTICE}{task} "));
-        let mut delivered = self.threads.delivered.lock();
-        let before = delivered.len();
-        delivered.retain(|(to, notice)| *to != agent || !notice.starts_with(&start));
-        let taken = delivered.len() < before;
+        let taken = self.threads.take_back(&id.0, task);
         async move { taken }.boxed()
     }
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>) {
@@ -445,8 +455,8 @@ async fn the_agents_of_another_channel_keep_what_the_lead_gave_them() {
     t.conductor.tasks_changed().await;
     assert_eq!((t.open_tasks_for("unimux:x").len(), t.open_tasks_for("unimux:y").len()), (1, 1));
     t.member_completes("unimux:a", "A is done").await;
-    let delivered = t.ports.threads.delivered.lock().iter().map(|(agent, _)| agent.clone()).collect::<Vec<_>>();
-    assert_eq!(delivered, ["unimux:a", "unimux:x", "unimux:y"]);
+    let told = |other: &str| t.ports.threads.delivered.lock().iter().any(|(agent, _)| agent == other);
+    assert!(told("unimux:x") && told("unimux:y"));
 }
 
 #[tokio::test]
@@ -1010,6 +1020,56 @@ async fn a_member_without_the_team_tools_gets_the_whole_text() {
     };
     assert_eq!(told("builtin:pi").await, [format!("{task}\n\n{prompt}"), format!("{message}\n\nAlso b.rs")]);
     assert_eq!(told("builtin:codex").await, [task, message].map(|notice| format!("{notice}: read_inbox")));
+}
+
+/// The team service of the app over a real chat service: a busy member that gets the whole text does not do a task that was
+/// cancelled or went to another agent meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_busy_member_does_not_begin_a_task_that_was_cancelled_or_moved() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
+    use unimux_chat::{AdapterCaps, ThreadEvent};
+
+    let state = json!({ "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }] });
+    let ctx = test_context_with(Default::default(), state);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let channel = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude",
+        "memberAgentRefs": ["builtin:pi", "builtin:codex"] });
+    channel_store(&ctx).save(unimux_chat::normalize_channel(&channel).unwrap()).unwrap();
+    let start = async |agent: &str| {
+        let request = json!({ "projectId": "p1", "agentRef": agent, "channelId": "ch" });
+        chat.start(serde_json::from_value(request).unwrap()).await.unwrap().id
+    };
+    let (pi, codex) = (start("builtin:pi").await, start("builtin:codex").await);
+    let service = crate::commands::automation::create(&ctx);
+    let settle = || tokio::time::sleep(std::time::Duration::from_secs(5));
+    let create = async |title: &str| {
+        let args = json!({ "cellId": thread_actor(&pi.0), "title": title, "prompt": format!("{title} in full") });
+        let task = service.execute_op("create_task", args, None, None).await.unwrap();
+        assert_eq!(task["delivery"], "native", "{task}");
+        settle().await;
+        task["id"].clone()
+    };
+    factory.push_turn(vec![ScriptStep::Hold]);
+    create("one").await;
+    let (two, three) = (create("two").await, create("three").await);
+    create("four").await;
+    let cancel = json!({ "taskId": two, "status": "cancelled" });
+    service.execute_op("update_task", cancel, None, None).await.unwrap();
+    let moved = json!({ "taskId": three, "cellId": thread_actor(&codex.0) });
+    service.execute_op("update_task", moved, None, None).await.unwrap();
+    factory.release_hold(TurnStatus::Completed);
+    settle().await;
+    let texts = async |id: &ThreadId| {
+        let events = chat.read(id, None).await.unwrap().events;
+        let text = |e: ThreadEvent| if let ThreadEvent::UserMessage { text, .. } = e { Some(text) } else { None };
+        events.into_iter().filter_map(|e| text(e.event)).collect::<Vec<_>>()
+    };
+    let begun = texts(&pi).await;
+    assert!(begun.len() == 2 && begun[0].ends_with("one in full") && begun[1].ends_with("four in full"), "{begun:?}");
+    assert_eq!(texts(&codex).await.len(), 1);
 }
 
 #[test]

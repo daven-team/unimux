@@ -130,6 +130,11 @@ pub trait AutomationDeps: Send + Sync + 'static {
     fn deliver_thread(&self, _thread_id: &str, _notice: &str) -> BoxFuture<'static, Result<(), String>> {
         Box::pin(async { Err(NOT_A_THREAD.to_string()) })
     }
+    /// 1.3.0: takes the notice about a task back from a team thread that has not begun with it: the task is closed or
+    /// another agent has it now.
+    fn take_back_thread(&self, _thread_id: &str, _task: &str) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
     /// 1.3.0: whether a thread may create one more task for the request it works on. Asked last, right before the task is
     /// stored; the error is what the agent reads.
     fn thread_task_allowed(&self, _lead_thread_id: &str) -> Result<(), String> {
@@ -1231,6 +1236,9 @@ impl AutomationService {
             };
             self.statuses.set(&task_cell, s);
         }
+        if is_closed(&next) {
+            self.take_back(&task_cell, &task_id).await;
+        }
         if status == "completed" {
             self.deliver_ready(&task_id).await;
         }
@@ -1284,11 +1292,19 @@ impl AutomationService {
             model::log(s, &pid, "task_reassigned", &title, actor, now);
             Ok(())
         })?;
+        self.take_back(text(task, "cellId").unwrap_or_default(), &task_id).await;
         let _ = self.deliver(Kind::Task, &task_id, actor).await;
         Ok(model::tasks(&self.state.get()).iter().find(|t| id(t) == task_id).cloned().unwrap_or(next))
     }
 
     // ── delivery ──────────────────────────────────────────────────────────────
+
+    /// The notice of a thread may hold the whole task and waits in its queue: without this the thread would still do it.
+    async fn take_back(&self, agent: &str, task: &str) {
+        if let Some(thread) = as_thread(agent) {
+            self.deps.take_back_thread(thread, task).await;
+        }
+    }
 
     async fn deliver(self: &Arc<Self>, kind: Kind, item_id: &str, actor: Option<&str>) -> Result<Value, OpError> {
         let state = self.state.get();

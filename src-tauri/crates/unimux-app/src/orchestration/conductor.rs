@@ -335,10 +335,6 @@ impl Conductor {
             let waiting = |id: &&String| team.task(id).is_some_and(|t| t.status == "queued") && !running(id);
             if let Some(task) = request.tasks.get(member).filter(waiting).cloned() {
                 self.cancel_task(&task, None).await;
-                if let Some(thread) = team.task(&task).and_then(|t| as_thread(&t.cell)) {
-                    // The notice may hold the whole task (`deliver_thread`), and its thread would still do it.
-                    self.ports.take_back(&ThreadId(thread.to_string()), &task).await;
-                }
                 request.tasks.remove(member);
             }
         }
@@ -1019,10 +1015,10 @@ impl ConductorPorts for AppPorts {
     }
 
     fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool> {
-        let (both, id, start) = (self.both(), id.clone(), format!("{TASK_NOTICE}{task} "));
+        let (both, id, task) = (self.both(), id.clone(), task.to_string());
         async move {
             let Ok((_, chat)) = both else { return false };
-            chat.take_back(&id, start).await.unwrap_or(false)
+            take_back_notice(&chat, &id, &task).await
         }
         .boxed()
     }
@@ -1122,6 +1118,11 @@ fn notice_with_text(state: &Value, notice: &str) -> String {
     let text = task.or_else(|| find(model::messages(state), id(MESSAGE_NOTICE)?, "text"));
     let Some(text) = text else { return notice.to_string() };
     format!("{}\n\n{text}", notice.strip_suffix(": read_inbox").unwrap_or(notice))
+}
+
+/// Takes the notice about `task` out of the queue of a thread; whether it was there.
+pub async fn take_back_notice(chat: &ChatService, thread: &ThreadId, task: &str) -> bool {
+    chat.take_back(thread, format!("{TASK_NOTICE}{task} ")).await.unwrap_or(false)
 }
 
 /// Tells a channel thread about something in its inbox.
