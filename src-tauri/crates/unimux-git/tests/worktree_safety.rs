@@ -490,6 +490,43 @@ fn an_ignored_file_in_a_folder_with_files_of_the_project_is_work() {
     });
 }
 
+/// A placeholder does not say whether a build or the user fills the folder; a pattern for all its contents does.
+#[test]
+fn an_ignored_file_beside_a_placeholder_is_work_unless_the_pattern_clears_the_folder() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, ".env\n*.pfx\n/dist/*\n!/dist/.gitkeep\n**/target/**\n!**/target/.keep\n*.map\n");
+    for file in ["dist/.gitkeep", "build/certs/.gitkeep", "app/target/.keep"] {
+        write(&repo.join(file));
+    }
+    // It ignores what is beside it.
+    std::fs::create_dir_all(repo.join("obj")).unwrap();
+    std::fs::write(repo.join("obj/.gitignore"), "*\n!.gitignore\n").unwrap();
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "placeholders"]);
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "beside").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        for file in
+            ["dist/app.js", "dist/app.js.map", "dist/assets/a \u{105}.css", "app/target/app.exe", "app/target/debug/x", "obj/a.o"]
+        {
+            write(&p.join(file));
+        }
+        // A folder that nothing of the project keeps is the build's.
+        write(&p.join("app/build/.env"));
+        let clean = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!((clean.dirty, clean.ignored), (0, 0), "{clean:?}");
+
+        for file in ["build/.env", "build/certs/cert.pfx", "build/node_modules/pkg/.env"] {
+            write(&p.join(file));
+        }
+        let mut names = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await).ignored_names;
+        names.sort();
+        assert_eq!(names, ["build/.env", "build/certs/cert.pfx"]);
+        assert!(p.join("build/.env").is_file());
+    });
+}
+
 #[test]
 fn a_worktree_with_another_one_inside_is_never_removed() {
     let lab = Lab::new();

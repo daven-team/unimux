@@ -262,20 +262,70 @@ fn named(path: &str, names: &[&str]) -> bool {
     names.contains(&path.rsplit('/').next().unwrap_or_default())
 }
 
-/// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`. `tracked`: the
-/// files git tracks there (`ls-files -z`).
-fn lost_ignored(stdout: &str, tracked: &str, root: &Path) -> Vec<String> {
-    // A folder with files of the project is no build output, whatever its name: an ignored file in it may be the user's.
-    let untracked = stdout.split('\0').filter_map(|f| f.strip_prefix("?? "));
-    let files = tracked.split('\0').chain(untracked).filter(|file| !named(file, &PLACEHOLDERS));
-    // In lower case: the index may spell a folder another way than the disk.
-    let folders = files.flat_map(folders_of).map(str::to_lowercase);
-    let own: HashSet<String> = folders.filter(|folder| named(folder, &REBUILT_FOLDERS)).collect();
-    let ignored = stdout.split('\0').filter_map(|f| f.strip_prefix("!! ")).map(|path| path.trim_end_matches('/'));
+/// The ignored entries of a listing with `--ignored=matching`.
+fn ignored_in(stdout: &str) -> impl Iterator<Item = &str> {
+    stdout.split('\0').filter_map(|f| f.strip_prefix("!! ")).map(|path| path.trim_end_matches('/'))
+}
+
+/// The folders with a name from [`REBUILT_FOLDERS`] that git does not ignore, in lower case: the index may spell a folder
+/// another way than the disk.
+struct KnownFolders {
+    /// With files of the project: no build output, whatever the name. An ignored file in one may be the user's.
+    own: HashSet<String>,
+    /// With a placeholder. Such a folder may be build output, or one for what the user puts there.
+    kept: HashSet<String>,
+}
+
+impl KnownFolders {
+    /// `tracked`: the files git tracks (`ls-files -z`).
+    fn of(stdout: &str, tracked: &str) -> KnownFolders {
+        let untracked = stdout.split('\0').filter_map(|f| f.strip_prefix("?? "));
+        let (kept, own): (Vec<&str>, Vec<&str>) =
+            tracked.split('\0').chain(untracked).partition(|file| named(file, &PLACEHOLDERS));
+        let rebuilt = |files: Vec<&str>| {
+            let folders = files.into_iter().flat_map(folders_of).filter(|folder| named(folder, &REBUILT_FOLDERS));
+            folders.map(str::to_lowercase).collect()
+        };
+        KnownFolders { own: rebuilt(own), kept: rebuilt(kept) }
+    }
+
+    /// Whether `path` is in a folder that a build makes again. `cleared`: the folders whose whole contents a pattern ignores.
+    fn rebuilds(&self, path: &str, cleared: &HashSet<String>) -> bool {
+        folders_of(path).filter(|folder| named(folder, &REBUILT_FOLDERS)).any(|folder| {
+            let folder = folder.to_lowercase();
+            !self.own.contains(&folder) && (!self.kept.contains(&folder) || cleared.contains(&folder))
+        })
+    }
+
+    /// The ignored entries of a listing that are safe to lose only when the pattern says so.
+    fn doubtful<'a>(&self, stdout: &'a str) -> Vec<&'a str> {
+        let kept = |path: &str| folders_of(path).any(|folder| self.kept.contains(&folder.to_lowercase()));
+        ignored_in(stdout).filter(|path| kept(path) && !self.rebuilds(path, &HashSet::new())).collect()
+    }
+}
+
+/// The name of the folder, in lower case, whose whole contents `pattern` ignores: `dist` for `/dist/*`, and for `*` in `dist/.gitignore`.
+/// `source`: the file of the pattern.
+fn cleared_folder(source: &str, pattern: &str) -> Option<String> {
+    let dir = source.strip_suffix(".gitignore").unwrap_or_default();
+    let full = format!("{dir}/{pattern}");
+    let mut parts = full.split('/').filter(|part| !part.is_empty()).rev().peekable();
+    parts.next_if(|part| matches!(*part, "*" | "**"))?;
+    parts.find(|part| !matches!(*part, "*" | "**")).map(str::to_lowercase)
+}
+
+/// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`. `patterns`: what
+/// `check-ignore -v -z` says about the doubtful ones.
+fn lost_ignored(stdout: &str, known: &KnownFolders, patterns: &str, root: &Path) -> Vec<String> {
+    let fields: Vec<&str> = patterns.split('\0').collect();
+    let cleared_by = |f: &[&str; 4]| {
+        let name = cleared_folder(f[0], f[2])?;
+        folders_of(f[3]).map(str::to_lowercase).find(|folder| named(folder, &[&name]))
+    };
+    let cleared: HashSet<String> = fields.as_chunks().0.iter().filter_map(cleared_by).collect();
     // With a pattern like `node_modules/*` git names what is in a folder that a build makes again, not the folder.
-    let lost = ignored.filter(|path| {
-        let mut rebuilt = folders_of(path).filter(|folder| named(folder, &REBUILT_FOLDERS));
-        let in_rebuilt = rebuilt.any(|folder| !own.contains(&folder.to_lowercase()));
+    let lost = ignored_in(stdout).filter(|path| {
+        let in_rebuilt = known.rebuilds(path, &cleared);
         is_own_work(root, Path::new(path), in_rebuilt)
     });
     lost.map(str::to_string).collect()
@@ -551,7 +601,7 @@ impl std::fmt::Display for WtError {
 impl Git {
     /// One git run of worktree.ts: `cwd`, the runner's global arguments and quiet scrubbed environment with
     /// `GIT_OPTIONAL_LOCKS=0`, `timeout`, 64 MiB of output at most.
-    async fn wt_git(&self, cwd: &str, args: &[&str], timeout: Duration) -> Result<String, WtError> {
+    async fn wt_git(&self, cwd: &str, args: &[&str], timeout: Duration, input: Vec<u8>) -> Result<String, WtError> {
         let runner = self.runner();
         let mut env = runner.env(true, cwd);
         if cfg!(windows) {
@@ -566,7 +616,7 @@ impl Git {
             max_output: MAX_BUFFER,
             stop_at_cap: true,
             stderr_tail: None,
-            stdin: Some(Vec::new()),
+            stdin: Some(input),
             ..ExecOptions::default()
         };
         let command = format!("git {}", args.join(" "));
@@ -600,11 +650,11 @@ impl Git {
     }
 
     async fn wt_read(&self, cwd: &str, args: &[&str]) -> Result<String, WtError> {
-        self.wt_git(cwd, args, READ_TIMEOUT).await
+        self.wt_git(cwd, args, READ_TIMEOUT, Vec::new()).await
     }
 
     async fn wt_write(&self, cwd: &str, args: &[&str]) -> Result<String, WtError> {
-        self.wt_git(cwd, args, WRITE_TIMEOUT).await
+        self.wt_git(cwd, args, WRITE_TIMEOUT, Vec::new()).await
     }
 
     /// `isGitRepo(path)`: `git rev-parse --is-inside-work-tree` says true.
@@ -688,8 +738,19 @@ impl Git {
         self.wt_read(path, &[&LONG_PATHS[..], &status].concat()).await
     }
 
-    async fn tracked_files(&self, path: &str) -> Result<String, WtError> {
-        self.wt_read(path, &["ls-files", "-z"]).await
+    /// The entries of `status`, a listing of [`Git::full_status`], that are ignored and would be lost with the folder `path`.
+    async fn lost_with(&self, path: &str, status: String) -> Result<Vec<String>, WtError> {
+        let known = KnownFolders::of(&status, &self.wt_read(path, &["ls-files", "-z"]).await?);
+        let doubtful = known.doubtful(&status).join("\0");
+        let patterns = if doubtful.is_empty() {
+            String::new()
+        } else {
+            // Without an answer they count as the user's. The command refuses to run with literal pathspecs.
+            let args = ["--no-literal-pathspecs", "check-ignore", "-v", "-z", "--stdin"];
+            self.wt_git(path, &args, READ_TIMEOUT, doubtful.into_bytes()).await.unwrap_or_default()
+        };
+        let root = PathBuf::from(path);
+        on_disk(move || lost_ignored(&status, &known, &patterns, &root)).await
     }
 
     /// The submodules of the repository at `path` that have their files, also the ones inside them: relative paths.
@@ -759,9 +820,7 @@ impl Git {
         if exists && !wreck {
             let status = self.full_status(&wt.path).await?;
             dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
-            let root = PathBuf::from(&wt.path);
-            let tracked = self.tracked_files(&wt.path).await?;
-            ignored = on_disk(move || lost_ignored(&status, &tracked, &root)).await?;
+            ignored = self.lost_with(&wt.path, status).await?;
             let git_dir = self.wt_read(&wt.path, &["rev-parse", "--absolute-git-dir"]).await?;
             let modules = Path::new(js_trim(&git_dir)).join("modules");
             let used = self.submodules(&wt.path).await?;
@@ -774,8 +833,7 @@ impl Git {
                 let status = self.full_status(&at).await?;
                 // One that was not cloned by `git submodule` has its repository in its folder.
                 git_dirs.extend(Some(root.join(".git")).filter(|dir| dir.is_dir()));
-                let tracked = self.tracked_files(&at).await?;
-                let lost = on_disk(move || lost_ignored(&status, &tracked, &root)).await?;
+                let lost = self.lost_with(&at, status).await?;
                 ignored.extend(lost.into_iter().map(|file| format!("{sub}/{file}")));
             }
             for git_dir in on_disk(move || repositories(git_dirs)).await?? {
