@@ -535,6 +535,13 @@ impl ConsentStore {
         self.state.lock().list.iter().any(|consent| consent.subject == subject && consent.hash == hash)
     }
 
+    /// The program and its path that the consent of the subject names.
+    pub fn program_of(&self, subject: &str) -> Option<(String, String)> {
+        let state = self.state.lock();
+        let consent = state.list.iter().find(|consent| consent.subject == subject)?;
+        Some((consent.argv.first()?.clone(), consent.interpreter.clone()))
+    }
+
     /// The hash the subject has a consent for.
     pub fn hash_of(&self, subject: &str) -> Option<String> {
         self.state.lock().list.iter().find(|consent| consent.subject == subject).map(|consent| consent.hash.clone())
@@ -761,6 +768,8 @@ mod tests {
         std::fs::write(&node, "x").unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        let node = node.canonicalize().unwrap();
         assert_eq!(resolve_program("node", p.path(), Some(tools.path().as_os_str())), Ok(node));
         assert!(resolve_program("node", p.path(), Some(p.path().as_os_str())).unwrap_err().contains("not found"));
         assert!(resolve_program(SCRIPT, p.path(), None).unwrap().ends_with(SCRIPT));
@@ -774,6 +783,31 @@ mod tests {
             std::fs::write(p.path().join("run.CMD"), "@echo off").unwrap();
             assert!(resolve_program("./run.CMD", p.path(), None).unwrap_err().contains("Windows shell"));
         }
+    }
+
+    /// fnm links another folder to the same version for every shell that starts.
+    #[cfg(unix)]
+    #[test]
+    fn another_link_to_the_folder_of_the_program_keeps_the_consent() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let p = project();
+        let tools = tempfile::tempdir().unwrap();
+        let bin = tools.path().join("v22/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("volta"), "x").unwrap();
+        std::fs::set_permissions(bin.join("volta"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The program itself keeps the name it is started with.
+        symlink("volta", bin.join("node")).unwrap();
+        let consented = |shell: &str| {
+            let link = tools.path().join(shell);
+            symlink(&bin, &link).unwrap();
+            let node = resolve_program("node", p.path(), Some(link.as_os_str())).unwrap();
+            let hash = consent_hash(&argv(&["node", SCRIPT]), &node, p.path()).unwrap();
+            (node, hash)
+        };
+        let first = consented("1_100");
+        assert_eq!(first.0, bin.canonicalize().unwrap().join("node"));
+        assert_eq!(consented("2_200"), first);
     }
 
     /// Writes files of the project, their folders included.
