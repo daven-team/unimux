@@ -493,6 +493,9 @@ mod tests {
     fn the_embedded_table_is_valid_and_covers_the_models_in_use() {
         // The model ids with more than a handful of hits in the dev box's transcripts on 2026-12-21.
         const MUST_PRICE: &[(&str, &str)] = &[
+            ("claude", "claude-fable-5-2"),
+            ("claude", "claude-opus-5-6"),
+            ("claude", "claude-sonnet-5-6"),
             ("claude", "claude-opus-5-5"),
             ("claude", "claude-sonnet-5-5"),
             ("claude", "claude-haiku-5-5"),
@@ -503,5 +506,19 @@ mod tests {
         for (p, m) in MUST_PRICE {
             assert!(t.cost(&obs(p, m, tk(M, 0, 0, 0, M, 0), None), "2026-12-21").is_some(), "{p} {m} has no price");
         }
+    }
+
+    #[test]
+    fn the_newest_claude_models_have_their_list_price_and_an_unknown_one_has_none() {
+        let t = PriceTable::embedded();
+        let usd = |model: &str, tokens| t.cost(&obs("claude", model, tokens, None), "2026-12-23").map(|c| c.usd);
+        let each = |model: &str| {
+            [tk(M, 0, 0, 0, 0, 0), tk(0, M, 0, 0, 0, 0), tk(0, 0, M, 0, 0, 0), tk(0, 0, 0, M, 0, 0), tk(0, 0, 0, 0, M, 0)]
+                .map(|tokens| usd(model, tokens).unwrap())
+        };
+        assert_eq!(each("claude-opus-5-6"), [4.0, 0.2, 5.0, 8.0, 20.0]);
+        assert_eq!(each("claude-sonnet-5-6[1m]"), [2.0, 0.1, 2.5, 4.0, 10.0]);
+        // No guess from an older model of the family: the Usage page names the model as one without a price.
+        assert_eq!(usd("claude-opus-9-1", tk(M, 0, 0, 0, 0, 0)), None);
     }
 }
