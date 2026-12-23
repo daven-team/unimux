@@ -74,6 +74,9 @@ struct Stored {
     /// Only while the owner of an ended wait was not told yet: the payload, empty without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     undelivered: Option<String>,
+    /// Only while the owner was not told yet: the workflows that start with the wait did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    followed: bool,
 }
 
 impl Stored {
@@ -129,7 +132,7 @@ impl WaitStore {
             agreed,
         };
         waits.retain(|kept| kept.is_kept(now));
-        waits.push(Stored { wait: wait.clone(), undelivered: None });
+        waits.push(Stored { wait: wait.clone(), undelivered: None, followed: false });
         if self.write(&waits).is_err() {
             waits.pop();
             return Err(NOT_SAVED.into());
@@ -193,10 +196,24 @@ impl WaitStore {
     /// The owner of the wait was told: its payload is no longer kept.
     pub fn delivered(&self, id: &str) {
         let mut waits = self.waits.lock();
-        let told = waits.iter_mut().find(|kept| kept.wait.id == id).and_then(|kept| kept.undelivered.take());
-        if told.is_some() {
+        let Some(kept) = waits.iter_mut().find(|kept| kept.wait.id == id) else { return };
+        kept.followed = false;
+        if kept.undelivered.take().is_some() {
             let _ = self.write(&waits);
         }
+    }
+
+    /// The workflows of an ended wait started, although its owner could not be told yet: they must not start again when it is.
+    pub fn set_followed(&self, id: &str) {
+        let mut waits = self.waits.lock();
+        if let Some(kept) = waits.iter_mut().find(|kept| kept.wait.id == id && kept.undelivered.is_some() && !kept.followed) {
+            kept.followed = true;
+            let _ = self.write(&waits);
+        }
+    }
+
+    pub fn is_followed(&self, id: &str) -> bool {
+        self.waits.lock().iter().any(|kept| kept.wait.id == id && kept.followed)
     }
 
     /// Holds in this run also when the file cannot be written.

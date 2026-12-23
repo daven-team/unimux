@@ -107,6 +107,13 @@ describe('prompt queue: persistence', () => {
     expect(normalizePromptQueue({ items: 'junk' })).toBeUndefined();
   });
 
+  it('drops the notices of an earlier run at launch, but not what exists nowhere else', () => {
+    const wait = { id: 'w', text: 'wait "ci" woke up', auto: true, keep: true };
+    const raw = { items: [{ id: 'n', text: 'unimux: read_inbox', auto: true }, wait, { id: 'u', text: 'mine', keep: true }] };
+    expect(normalizePromptQueue(raw, true)).toEqual({ items: [wait, { id: 'u', text: 'mine' }], paused: 'restart' });
+    expect(normalizePromptQueue(raw)?.items).toEqual([raw.items[0], wait, { id: 'u', text: 'mine' }]);
+  });
+
   it('survives a save and load of the app state, paused', () => {
     const s = defaultState();
     const claude = s.profiles.find((p) => p.cli === 'claude')!;

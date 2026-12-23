@@ -179,13 +179,15 @@ pub struct CellPrompt<'a> {
     /// The grid of a new cell: a Polish key.
     pub grid: &'static str,
     pub prompt: &'a str,
+    /// See [`queue`].
+    pub keep: bool,
 }
 
 /// Answers `cell:<id>`. No cell is made for a CLI that is not installed: it would only show the install prompt.
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
-    CellPrompt { project_id, profile_id, last, name, grid, prompt }: CellPrompt<'_>,
+    CellPrompt { project_id, profile_id, last, name, grid, prompt, keep }: CellPrompt<'_>,
 ) -> Result<String, String> {
     still_open(ctx)?;
     let state = ctx.state.get();
@@ -195,7 +197,7 @@ pub async fn send_to_cell(
 
     let working = |cell: &&str| ctx.cells.is_alive(cell) && team.statuses.get(cell).as_deref() != Some("exited");
     if let Some(cell) = last.filter(|cell| belongs(&state, cell, project_id, profile_id)).filter(working) {
-        queue(ctx, cell, prompt)?;
+        queue(ctx, cell, prompt, keep)?;
         return Ok(format!("cell:{cell}"));
     }
 
@@ -217,8 +219,9 @@ pub async fn send_to_cell(
     Ok(format!("cell:{cell}"))
 }
 
-/// Puts the prompt in the queue of the cell, which sends it when the agent is ready for it.
-pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str) -> Result<(), String> {
+/// Puts the prompt in the queue of the cell, which sends it when the agent is ready for it. With `keep` it is still there after
+/// a restart of unimux, for a prompt that nobody sends again then.
+pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str, keep: bool) -> Result<(), String> {
     if utf16::len(prompt) > model::QUEUE_MAX_TEXT {
         return Err(TOO_LONG.into());
     }
@@ -226,9 +229,13 @@ pub(super) fn queue(ctx: &AppContext, cell: &str, prompt: &str) -> Result<(), St
         let (_, _, found) = model::find(state, cell).ok_or(QUEUE_FULL)?;
         let current = found.get("promptQueue");
         // `auto`: also sent to an agent that sits at its first prompt, as after a restart of unimux. Nobody is there to do it.
-        let next = model::enqueue_prompt(current, prompt, &model::uid(), true);
+        let mut next = model::enqueue_prompt(current, prompt, &model::uid(), true);
         if next.as_ref() == current {
             return Err(QUEUE_FULL.into());
+        }
+        let items = next.as_mut().and_then(|queue| queue["items"].as_array_mut());
+        if let Some(added) = items.and_then(|items| items.last_mut()).filter(|_| keep) {
+            added["keep"] = json!(true);
         }
         let mut state = state.clone();
         model::update_cell(&mut state, cell, &[("promptQueue", next)]);

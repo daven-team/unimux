@@ -398,6 +398,8 @@ impl AppWorkflowDeps {
                     name: &name,
                     grid: GRID_NAME,
                     prompt: &prompt,
+                    // The runner sends the step again after a restart.
+                    keep: false,
                 };
                 let sent = {
                     let _one = self.grids.lock().await;

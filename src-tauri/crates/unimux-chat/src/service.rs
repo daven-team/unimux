@@ -1049,7 +1049,19 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, reply }).await?
+    }
+
+    /// `send_as` for a message that was refused before: the thread already says why it could not start, so it does not say so
+    /// each time.
+    pub async fn send_again_as(
+        &self,
+        thread: &ThreadId,
+        input: UserInput,
+        mode: SendMode,
+        origin: TurnOrigin,
+    ) -> Result<(), ChatError> {
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, reply }).await?
     }
 
     /// Replaces the queue of `thread`.

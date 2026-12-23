@@ -352,8 +352,15 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let to_claude =
-        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+    let to_claude = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Report",
+        grid: GRID_NAME,
+        prompt: "x",
+        keep: true,
+    };
     let send = async |last: Option<&str>, prompt: &str| {
         let prompt = CellPrompt { last, prompt, ..to_claude };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|id| id.replace("cell:", ""))
@@ -369,7 +376,8 @@ async fn a_cell_is_used_again_only_while_it_works() {
     // It works: the prompt waits in its queue.
     lab.ctx.cells.set_alive(&first, true);
     assert_eq!(send(Some(&first), "Two").await.unwrap(), first);
-    assert_eq!(cell(&first).2["promptQueue"]["items"][0]["text"], json!("Two"));
+    let queued = cell(&first).2["promptQueue"]["items"][0].clone();
+    assert_eq!((&queued["text"], &queued["auto"], &queued["keep"]), (&json!("Two"), &json!(true), &json!(true)));
     let long = send(Some(&first), &"x".repeat(20_001)).await;
     assert!(long.unwrap_err().starts_with("Polecenie jest za długie"));
 
@@ -409,8 +417,15 @@ async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits()
         AutomationService::new(lab.ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))))
     };
     let send = async |team| {
-        let prompt =
-            CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+        let prompt = CellPrompt {
+            project_id: "p",
+            profile_id: "claude",
+            last: None,
+            name: "Report",
+            grid: GRID_NAME,
+            prompt: "x",
+            keep: true,
+        };
         send_to_cell(&lab.ctx, &team, prompt).await.unwrap_err()
     };
     assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");

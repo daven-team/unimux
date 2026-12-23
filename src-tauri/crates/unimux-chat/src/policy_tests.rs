@@ -48,6 +48,17 @@ async fn cap_reached_when_no_session_is_idle() {
     let reached = notice_keys(&h.events(&b.id));
     assert_eq!(reached, [(notices::CAP_REACHED.to_string(), BTreeMap::from([("count".to_string(), "1".to_string())]))]);
     assert_eq!(h.calls(), ["start", "send:queue:busy"]);
+
+    // What an automation tries again says nothing more, until there is room.
+    let again = |text: &str| h.svc.send_again_as(&b.id, input(text), SendMode::Queue, TurnOrigin::Wait);
+    assert_eq!(again("later").await.unwrap_err().code, ChatErrorCode::CapReached);
+    h.settle().await;
+    assert_eq!(notice_keys(&h.events(&b.id)).len(), 1);
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    again("later").await.unwrap();
+    h.settle().await;
+    assert!(h.calls().iter().any(|call| call.contains("later")), "{:?}", h.calls());
 }
 
 #[tokio::test(start_paused = true)]

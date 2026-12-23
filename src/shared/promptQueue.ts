@@ -27,6 +27,11 @@ export interface QueuedPrompt {
   text: string;
   /** 1.1.4: a short unimux notice to an AI team agent (a task or message in its MCP inbox), not a prompt the user wrote. */
   auto?: true;
+  /**
+   * 1.3.0: only with `auto`: the message of a wait or the prompt of a routine. It exists nowhere else, so it stays in the queue
+   * over a restart, as a prompt of the user does.
+   */
+  keep?: true;
 }
 
 /** Persisted on the cell (`Cell.promptQueue`); absent when the cell has no queued prompt and is not paused. */
@@ -52,9 +57,11 @@ export function normalizePromptQueue(raw: unknown, launch = false): PromptQueue 
     if (!isRecord(item) || typeof item.id !== 'string' || !item.id || item.id.length > 64 || seen.has(item.id)) continue;
     if (typeof item.text !== 'string' || !item.text.trim()) continue;
     // A notice of an earlier run is stale at a launch: the agent's inbox still holds the item and its new start lists it.
-    if (item.auto === true && launch) continue;
+    const auto = item.auto === true;
+    const keep = auto && item.keep === true;
+    if (auto && launch && !keep) continue;
     seen.add(item.id);
-    items.push({ id: item.id, text: item.text.slice(0, QUEUE_MAX_TEXT), ...(item.auto === true ? { auto: true as const } : {}) });
+    items.push({ id: item.id, text: item.text.slice(0, QUEUE_MAX_TEXT), ...(auto ? { auto: true as const } : {}), ...(keep ? { keep: true as const } : {}) });
   }
   if (!items.length) return undefined;
   const saved = QUEUE_PAUSES.includes(raw.paused as QueuePause) ? raw.paused as QueuePause : undefined;

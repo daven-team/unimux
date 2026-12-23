@@ -618,7 +618,15 @@ async fn cell_lab() -> CellLab {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Tests", grid: GRID_NAME, prompt: "Run." };
+    let prompt = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Tests",
+        grid: GRID_NAME,
+        prompt: "Run.",
+        keep: false,
+    };
     let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().replace("cell:", "");
     CellLab { lab, team, cell }
 }
@@ -665,7 +673,15 @@ impl CellLab {
 async fn a_cell_that_the_pause_refused_is_no_failed_step() {
     let lab = cell_lab().await;
     set(&lab.lab.ctx, "/automation/paused", json!(true));
-    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Two", grid: GRID_NAME, prompt: "Run." };
+    let prompt = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Two",
+        grid: GRID_NAME,
+        prompt: "Run.",
+        keep: false,
+    };
     let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
     assert_eq!(refused, Err(PAUSED.to_string()));
     assert_eq!(of_the_runner("Other.".into()), "Other.");

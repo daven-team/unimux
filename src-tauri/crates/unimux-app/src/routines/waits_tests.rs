@@ -1,12 +1,12 @@
 //! Who is woken and with which words, and the way from the hook server to the agent.
 
 use serde_json::Value;
-use unimux_chat::testing::{ScriptStep, ScriptedFactory};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{AdapterCaps, PersistedEvent, StartThreadRequest, ThreadEvent, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_routines::notify_argv;
 
-use super::super::tests::{Lab, NoDeps, invoke, lab_with, router};
+use super::super::tests::{Lab, NoDeps, invoke, lab_over, lab_with, router};
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
@@ -82,7 +82,7 @@ async fn delivery_by_owner_kind() {
     let team = AutomationService::new(ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
     let wake = async |id: &str, payload: &str| {
         let text = delivery_text(&wait("ci", cell(id)), HEADER_EN, payload);
-        tell_owner(&ctx, Some(&team), &cell(id), text).await
+        tell_owner(&ctx, Some(&team), &cell(id), text, false).await
     };
     wake("lead", "payload-1").await.unwrap();
     let message = model::messages(&ctx.state.get())[0].clone();
@@ -101,7 +101,60 @@ async fn delivery_by_owner_kind() {
     let fence = last.lines().last().unwrap();
     assert!(fence.len() > 3 && fence.chars().all(|c| c == '`') && last.matches(fence).count() == 2);
 
-    assert!(wake("gone", "x").await.is_err());
+    assert_eq!(wake("gone", "x").await, Err(NotTold::Gone("the cell is gone")));
+
+    // The wait counts as delivered now, so its text is still there after a restart of unimux.
+    let (_, _, plain) = model::find(&ctx.state.get(), "plain").unwrap();
+    let launched = unimux_state::normalize::grid::normalize_prompt_queue(plain.get("promptQueue"), true);
+    assert_eq!(launched.unwrap()["items"].as_array().unwrap().len(), 2);
+}
+
+/// Owners that cannot be told at that moment are told later, once, and their workflows start only once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_owner_that_cannot_be_told_now_is_told_later() {
+    let ctx = context();
+    let fill = |ctx: &AppContext, items: Value| {
+        let edit = |s: &Value| {
+            let mut s = s.clone();
+            s["settings"]["routinesEnabled"] = json!(true);
+            s["projects"][0]["tabs"][0]["cells"][1]["promptQueue"] = json!({ "items": items });
+            Ok(s)
+        };
+        ctx.state.change(edit, None, false).unwrap();
+    };
+    let full: Vec<Value> = (0..model::QUEUE_MAX_ITEMS).map(|i| json!({ "id": format!("i{i}"), "text": "x" })).collect();
+    fill(&ctx, json!(full));
+    let service = RoutineService::ensure(&ctx);
+    let steps = json!([{ "kind": "approval", "id": "ok", "title": "OK", "text": "{{payload}}" }]);
+    let workflow = json!({ "id": "", "name": "W", "projectId": "p", "steps": steps, "trigger": "wait:ci" });
+    service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    let runs = || service.workflows.runner.runs(None);
+
+    let quick = || Arc::new(Waits { again: Duration::from_millis(20), ..Waits::new(&ctx) });
+    let waits = quick();
+    let made = waits.create("ci", 5, cell("plain"), "p", vec![]).unwrap();
+    waits.notified(&made.id, "payload".into());
+    let run = wait_for("the workflow", || runs().pop()).await;
+    wait_for("the note", || waits.store.is_followed(&made.id).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(left_open(&ctx), "not told yet");
+    assert_eq!(queued(&ctx, "plain").len(), model::QUEUE_MAX_ITEMS);
+    drop(waits);
+    service.workflows.cancel(&run.run_id).await;
+
+    // Also by a later run of unimux.
+    let waits = quick();
+    let stop = CancellationToken::new();
+    let timer = tokio::spawn(run_timeouts(waits.clone(), stop.clone()));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    fill(&ctx, json!([]));
+    let prompt = wait_for("the prompt", || queued(&ctx, "plain").pop()).await;
+    assert!(prompt.contains("```text\npayload\n```"), "{prompt}");
+    wait_for("the end of the delivery", || (!left_open(&ctx)).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((queued(&ctx, "plain").len(), runs().len()), (1, 1));
+    stop.cancel();
+    timer.await.unwrap();
 }
 
 fn thread_lab() -> (Lab, Arc<ScriptedFactory>) {
@@ -128,6 +181,38 @@ async fn a_thread_gets_a_message_of_the_wait() {
         _ => None,
     };
     assert_eq!(page.events.iter().filter_map(origin).collect::<Vec<_>>(), [TurnOrigin::Wait]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thread_without_a_free_session_gets_the_message_once_there_is_one() {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", "C:/work/p").with_settings(|s| s.max_live_sessions = 1);
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state());
+    let lab = lab_over(ctx, deps, factory.clone());
+    let request = |text: Option<&str>| StartThreadRequest {
+        agent_ref: Some("builtin:claude".into()),
+        project_id: "p".into(),
+        initial_message: text.map(|text| UserInput { text: text.into(), attachments: Vec::new() }),
+        ..StartThreadRequest::default()
+    };
+    factory.push_turn(vec![ScriptStep::Hold]);
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let waiting = lab.chat.start(request(None)).await.unwrap();
+    lab.chat.start(request(Some("busy"))).await.unwrap();
+    let sent = |text: &str| factory.calls().iter().filter(|call| call.contains(text)).count();
+    wait_for("the other turn", || (sent("busy") > 0).then_some(())).await;
+
+    let waits = Arc::new(Waits { again: Duration::from_millis(20), ..Waits::new(&lab.ctx) });
+    let made = waits.create("ci", 5, WaitOwner::Thread { thread_id: waiting.id.0.clone() }, "p", vec![]).unwrap();
+    waits.notified(&made.id, "payload-4".into());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(left_open(&lab.ctx) && sent("payload-4") == 0);
+    let page = lab.chat.read(&waiting.id, None).await.unwrap();
+    let notices = page.events.iter().filter(|event| matches!(event.event, ThreadEvent::Notice { .. })).count();
+    assert_eq!(notices, 1, "the thread says once why it does not start");
+    factory.release_hold(TurnStatus::Completed);
+    wait_for("the message", || (sent("payload-4") == 1).then_some(())).await;
+    wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -245,7 +330,7 @@ async fn a_wait_starts_the_workflows_of_its_own_project() {
     save("Other", "p", "wait:deploy");
     let runs = || service.workflows.runner.runs(None);
     let w = wait("ci", cell("plain"));
-    deliver(&ctx, &w, "low").await;
+    follow(&ctx, &w, "low").await;
     assert!(runs().is_empty(), "routines are off");
     let on = |s: &Value| {
         let mut s = s.clone();
@@ -253,7 +338,7 @@ async fn a_wait_starts_the_workflows_of_its_own_project() {
         Ok(s)
     };
     ctx.state.change(on, None, false).unwrap();
-    deliver(&ctx, &w, "low").await;
+    follow(&ctx, &w, "low").await;
     let runs = runs();
     assert_eq!(runs.iter().map(|run| &run.workflow_id).collect::<Vec<_>>(), [&mine.id]);
     let payload = runs[0].vars["payload"].as_str().unwrap();

@@ -170,6 +170,8 @@ impl RoutineDeps for AppRoutineDeps {
                         name: &routine.name,
                         grid: starts::GRID_NAME,
                         prompt: &prompt,
+                        // The run counts as sent.
+                        keep: true,
                     };
                     let sent = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
                     follow_cell(&ctx, team, &sent, prompt, run, &profile_id);
