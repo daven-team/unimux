@@ -978,6 +978,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             username: "alice".into(),
+            known_key_types: Vec::new(),
             private_key: None,
             passphrase: None,
             password: Some(Zeroizing::new("pw".into())),

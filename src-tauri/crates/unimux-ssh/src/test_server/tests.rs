@@ -74,6 +74,7 @@ fn request(port: u16, user: &str) -> LoginRequest {
         host: "127.0.0.1".into(),
         port,
         username: user.into(),
+        known_key_types: Vec::new(),
         private_key: None,
         passphrase: None,
         password: None,
@@ -168,7 +169,9 @@ async fn an_encrypted_key_signs_in_and_a_key_that_is_not_taken_falls_through_to_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn publickey_logs_in_with_a_generated_key_of_every_type() {
-    for (key_type, bits) in [(KeyType::Ed25519, None), (KeyType::Ecdsa, Some(384)), (KeyType::Rsa, Some(2048))] {
+    for (key_type, bits) in
+        [(KeyType::Ed25519, None), (KeyType::Ecdsa, Some(384)), (KeyType::Rsa, Some(2048)), (KeyType::MlDsa44Ed25519, None)]
+    {
         let key = generate_key_blocking(&KeyGenRequest { key_type, bits, comment: "t@x".into(), passphrase: None }).unwrap();
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("k").key_line(&key.meta.public_key)],
@@ -279,7 +282,7 @@ async fn a_refused_host_key_ends_the_login_with_the_reason_main_gave() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_host_key_type_is_shown_as_its_blob() {
-    for alg in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521", "ssh-rsa"] {
+    for alg in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521", "ssh-rsa", "ssh-mldsa44-ed25519"] {
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("u").password("pw")],
             host_keys: vec![host_key(alg)],
@@ -294,6 +297,28 @@ async fn every_host_key_type_is_shown_as_its_blob() {
         let shown = events.host_key.lock().clone().unwrap();
         assert_eq!(shown, server.host_keys_base64()[0], "{alg}");
         assert_eq!(crate::keys::key_type_of_blob(&STANDARD.decode(&shown).unwrap()).as_deref(), Some(alg));
+    }
+}
+
+/// A server that got a second host key still shows the one the user trusts; one that nobody knows shows the classic key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_host_shows_the_key_type_it_is_known_by() {
+    let (ed25519, rsa, mldsa) = ("ssh-ed25519", "ssh-rsa", "ssh-mldsa44-ed25519");
+    let server = TestServer::start(TestServerConfig {
+        users: vec![TestUser::new("u").password("pw")],
+        host_keys: vec![host_key(mldsa), host_key(rsa), host_key(ed25519)],
+        ..TestServerConfig::default()
+    })
+    .await
+    .unwrap();
+    for (known, want) in [(None, ed25519), (Some(ed25519), ed25519), (Some(rsa), rsa), (Some(mldsa), mldsa)] {
+        let events = Auto::new(LoginControl::new(), None, &[]);
+        let mut req = request(server.port(), "u");
+        req.password = Some(Zeroizing::new("pw".into()));
+        req.known_key_types = known.iter().map(|k| k.to_string()).collect();
+        run(req, &events).await.unwrap_or_else(|e| panic!("{known:?}: {e:?}"));
+        let shown = STANDARD.decode(events.host_key.lock().clone().unwrap()).unwrap();
+        assert_eq!(crate::keys::key_type_of_blob(&shown).as_deref(), Some(want), "{known:?}");
     }
 }
 
@@ -422,7 +447,8 @@ async fn offered_lists() -> Vec<String> {
 }
 
 /// What a server is offered, byte for byte: the three post-quantum key exchanges, then 1.1.4's lists, taken with russh
-/// 0.65.1. A new russh must not drop, add or reorder an entry (its algorithms are behind crate features since 0.66).
+/// 0.65.1, and the post-quantum host key type after its own. A new russh must not drop, add or reorder an entry (its
+/// algorithms are behind crate features since 0.66).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_offer_on_the_wire_is_post_quantum_first_then_the_one_of_1_1_4() {
     let ciphers = "aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
@@ -437,7 +463,8 @@ async fn the_offer_on_the_wire_is_post_quantum_first_then_the_one_of_1_1_4() {
              diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256,diffie-hellman-group15-sha512,\
              diffie-hellman-group16-sha512,diffie-hellman-group17-sha512,diffie-hellman-group18-sha512,ext-info-c,\
              kex-strict-c-v00@openssh.com",
-            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa",
+            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa,\
+             ssh-mldsa44-ed25519",
             ciphers,
             ciphers,
             macs,
@@ -480,7 +507,7 @@ async fn every_offered_algorithm_carries_a_login() {
     for z in offer.compression.iter() {
         servers.push((z.as_ref().into(), "ssh-ed25519", only(&|p| p.compression = vec![*z].into())));
     }
-    assert_eq!(servers.len(), 3 + 11 + 7 + 5 + 6 + 3);
+    assert_eq!(servers.len(), 3 + 11 + 8 + 5 + 6 + 3);
     for (what, key, preferred) in servers {
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("u").password("pw")],

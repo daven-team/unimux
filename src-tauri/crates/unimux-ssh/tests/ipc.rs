@@ -464,6 +464,49 @@ async fn reveals_the_stored_text_only_for_a_valid_id_and_never_decrypts_it() {
     assert_eq!(ro.invoke("ssh:key:revealPrivate", &json!({ "id": id })).await.unwrap()["ok"], true);
 }
 
+/// A post-quantum key is generated and imported like the others, and the vault still has it after a restart. A version that
+/// does not know a key type (1.2.8 with this one) opens the vault read-only and never writes over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mldsa_key_stays_in_the_vault_and_an_unknown_type_leaves_the_file_alone() {
+    let f = setup().await;
+    let request =
+        json!({ "label": "pq", "type": "mldsa44-ed25519", "bits": 512, "passphrase": PASSPHRASE, "savePassphrase": true });
+    let made = f.ask("ssh:key:generate", request).await;
+    let key = &made["key"];
+    assert_eq!(
+        (&key["type"], &key["bits"], &key["encrypted"]),
+        (&json!("ssh-mldsa44-ed25519"), &json!(512), &json!(true)),
+        "{made}"
+    );
+    let text = include_str!("fixtures/openssh-10.6-mldsa44-ed25519.key");
+    let draft = f.ask("ssh:key:draftFromText", json!({ "privateKey": text })).await;
+    assert_eq!((&draft["type"], &draft["needsPassphrase"]), (&json!("ssh-mldsa44-ed25519"), &json!(false)), "{draft}");
+    let kept = f.ask("ssh:key:commitDraft", json!({ "draftId": draft["draftId"], "label": "in", "savePassphrase": false })).await;
+    assert_eq!(kept["key"]["fingerprint"], "SHA256:1inA5Z9B9u2qLZyX9330AbY2ilXcQwjwN3Gjx6+QSy4", "{kept}");
+
+    let vault = stores_on(f.dir.path(), 7).await.vault().await;
+    assert!(!vault.lock().read_only());
+    let types: Vec<String> = vault.lock().keys().iter().map(|k| k.meta.key_type.clone()).collect();
+    assert_eq!(types, ["ssh-mldsa44-ed25519"; 2]);
+    assert_eq!(vault.lock().key_secret(kept["key"]["id"].as_str().unwrap()).unwrap().private_key.as_str(), text);
+
+    let f2 = setup().await;
+    f2.generate("mine").await;
+    let file = f2.vault_file();
+    let mut newer: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut other = newer["keys"][0].clone();
+    other["id"] = json!("other");
+    other["type"] = json!("ssh-of-the-future");
+    newer["keys"].as_array_mut().unwrap().push(other);
+    let newer = newer.to_string();
+    std::fs::write(&file, &newer).unwrap();
+    let vault = stores_on(f2.dir.path(), 7).await.vault().await;
+    assert!(vault.lock().read_only());
+    assert_eq!(vault.lock().keys().len(), 1, "the other keys still work");
+    let _ = vault.lock().set_password("00000000-0000-4000-8000-00000000000a", "pw");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn replaces_key_material_under_the_same_id_with_the_1_1_4_codes() {
     let f = setup().await;

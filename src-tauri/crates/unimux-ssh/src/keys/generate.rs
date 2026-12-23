@@ -16,7 +16,7 @@ use super::{KeyMeta, KeyType};
 #[derive(Debug, Clone)]
 pub struct KeyGenRequest {
     pub key_type: KeyType,
-    /// Ignored for ed25519; None = DEFAULT_KEY_BITS.
+    /// Ignored for the types of one size (ed25519, ML-DSA with Ed25519); None = DEFAULT_KEY_BITS.
     pub bits: Option<u32>,
     pub comment: String,
     /// None or empty: an unencrypted key (JS truthiness).
@@ -83,7 +83,7 @@ fn one_key(algorithm: &Algorithm, bits: u32, comment: &str, passphrase: Option<&
 /// `generateKey` on the calling thread (RSA 4096 takes seconds: use [`generate_key`] from async code).
 pub fn generate_key_blocking(req: &KeyGenRequest) -> Result<GeneratedKey, GenerateError> {
     let bits = match req.key_type {
-        KeyType::Ed25519 => 256,
+        t @ (KeyType::Ed25519 | KeyType::MlDsa44Ed25519) => t.default_bits(),
         t => req.bits.unwrap_or(t.default_bits()),
     };
     if !req.key_type.sizes().contains(&bits) {
@@ -95,6 +95,7 @@ pub fn generate_key_blocking(req: &KeyGenRequest) -> Result<GeneratedKey, Genera
         (KeyType::Ecdsa, 521) => Algorithm::Ecdsa { curve: EcdsaCurve::NistP521 },
         (KeyType::Ecdsa, _) => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
         (KeyType::Rsa, _) => Algorithm::Rsa { hash: Some(HashAlg::Sha512) },
+        (KeyType::MlDsa44Ed25519, _) => Algorithm::MlDsa44Ed25519,
     };
     let passphrase = req.passphrase.as_deref().map(String::as_str).filter(|p| !p.is_empty());
     // 1.1.4 generates again when ssh2 cannot read its own key back (about 1 in 200); the port keeps the read-back check.

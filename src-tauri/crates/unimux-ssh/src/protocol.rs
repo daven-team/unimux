@@ -21,6 +21,8 @@ pub struct ConnectRequest {
     pub host: String,
     pub port: u16,
     pub username: String,
+    /// The types of the host's trusted keys (SSH names), asked for before the others.
+    pub known_key_types: Vec<String>,
     pub cols: u32,
     pub rows: u32,
     /// Private key text exactly as stored (OpenSSH, PEM or PPK v2).
@@ -41,6 +43,7 @@ impl std::fmt::Debug for ConnectRequest {
             .field("id", &self.id)
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("knownKeyTypes", &self.known_key_types)
             .field("cols", &self.cols)
             .field("rows", &self.rows)
             .field("privateKey", &self.private_key.is_some())

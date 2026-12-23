@@ -342,6 +342,29 @@ async fn coalesces_host_key_prompts_saves_trust_and_accepts_known_keys() {
     assert_eq!(f.rec.prompts.lock().len(), before);
 }
 
+/// The login asks a server for the key type the user already trusts there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connect_names_the_types_of_the_known_host_keys() {
+    let f = setup(Opts::default()).await;
+    for (host, port, fill) in [("web.example", 2222, 1), ("web.example", 2222, 2), ("db.example", 2222, 3)] {
+        let blob = unimux_ssh::keys::js::node_base64(&ed25519_blob(fill));
+        f.stores.known_hosts().await.lock().trust(host, port, &blob, unimux_ssh::known_hosts::TrustMode::Save).unwrap();
+    }
+    f.connect(0).await.unwrap().unwrap();
+    f.connect(3).await.unwrap().unwrap();
+    let types: Vec<Vec<String>> = f
+        .rec
+        .sent
+        .lock()
+        .iter()
+        .filter_map(|m| match m {
+            HostCommand::Connect(r) => Some(r.known_key_types.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(types, [vec!["ssh-ed25519".to_string()], Vec::new()], "the second host is known at another port only");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn allows_only_replace_for_a_changed_key_and_reports_host_key_changed_on_cancel() {
     let f = setup(Opts::default()).await;

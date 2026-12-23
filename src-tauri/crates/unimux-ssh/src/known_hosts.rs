@@ -218,6 +218,19 @@ impl KnownHostsStore {
         )
     }
 
+    /// The types of the keys trusted for `host:port`, each once. The login asks for these first, so a server that also has a
+    /// key of another type shows the one the user knows.
+    pub fn known_types(&self, host: &str, port: u16) -> Vec<String> {
+        let host = lower(host);
+        let mut types: Vec<String> = Vec::new();
+        for e in self.entries.iter().filter(|e| e.host == host && e.port == port) {
+            if !types.contains(&e.key_type) {
+                types.push(e.key_type.clone());
+            }
+        }
+        types
+    }
+
     pub fn judge(&self, host: &str, port: u16, blob: &[u8]) -> Judged {
         let key_type = key_type_of_blob(blob).unwrap_or_else(|| "unknown".into());
         let judgement = judge_host_key(&self.entries, &lower(host), port, &key_type, &STANDARD.encode(blob));

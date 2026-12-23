@@ -55,13 +55,15 @@ pub fn fields(blob: &[u8], count: usize, from: usize) -> Option<(Vec<&[u8]>, usi
     Some((parts, off))
 }
 
-/// keys.ts `bitsOf`: 256 for ed25519, the curve size for ECDSA, the modulus length (leading zero bytes skipped) for RSA.
+/// keys.ts `bitsOf`: 256 for ed25519, the curve size for ECDSA, the modulus length (leading zero bytes skipped) for RSA; 512 for
+/// ML-DSA with Ed25519, the size `ssh-keygen -l` shows.
 pub fn bits_of(algo: KeyAlgo, blob: &[u8]) -> u32 {
     match algo {
         KeyAlgo::Ed25519 => 256,
         KeyAlgo::EcdsaP256 => 256,
         KeyAlgo::EcdsaP384 => 384,
         KeyAlgo::EcdsaP521 => 521,
+        KeyAlgo::MlDsa44Ed25519 => 512,
         KeyAlgo::Rsa => {
             // An RSA blob ssh2 or russh built always has three fields; a cut one counts as 0 bits.
             let Some((parts, _)) = fields(blob, 3, 0) else { return 0 };

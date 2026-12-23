@@ -885,6 +885,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             username: "u".into(),
+            known_key_types: Vec::new(),
             cols: 1,
             rows: 0,
             private_key: None,

@@ -66,6 +66,8 @@ pub struct LoginRequest {
     pub host: String,
     pub port: u16,
     pub username: String,
+    /// The types of the host's trusted keys (SSH names), asked for before the others.
+    pub known_key_types: Vec<String>,
     pub private_key: Option<Zeroizing<String>>,
     pub passphrase: Option<Zeroizing<String>>,
     pub password: Option<Zeroizing<String>>,
@@ -86,6 +88,7 @@ impl ConnectRequest {
             host: self.host.clone(),
             port: self.port,
             username: self.username.clone(),
+            known_key_types: self.known_key_types.clone(),
             private_key: self.private_key.take(),
             passphrase: self.passphrase.take(),
             password: self.password.take(),
@@ -571,7 +574,7 @@ async fn drive(req: LoginRequest, timers: LoginTimers, sh: Arc<Shared>) -> Resul
     let control = sh.control.clone();
     let code = |e: &russh::Error| map_error(e, control.override_code());
     let stream = connect_tcp(&req.host, req.port).await?;
-    let config = client_config(timers.keepalive, timers.keepalive_count_max);
+    let config = client_config(timers.keepalive, timers.keepalive_count_max, &req.known_key_types);
     let mut handle = client::connect_stream(config, stream, LoginHandler { shared: sh.clone() }).await.map_err(|e| code(&e))?;
     // Like ssh2's debug filter: nothing from user authentication on.
     sh.debug("USERAUTH");
@@ -795,6 +798,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             username: "u".into(),
+            known_key_types: Vec::new(),
             private_key: None,
             passphrase: None,
             password: None,

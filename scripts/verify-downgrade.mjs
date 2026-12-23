@@ -1,6 +1,6 @@
 // Downgrade check (Windows): 1.2.8 starts on a data folder this version wrote, saves it, and this version starts on it again.
 //   A  this version: the 1.2.8 seed of the tests plus something of everything 1.3.0 saves (every new setting, a grid of a new
-//      provider, a chat with the fake Claude, an agent, a channel, a routine, a workflow, a dashboard, two secrets);
+//      provider, a chat with the fake Claude, an agent, a channel, a routine, a workflow, a dashboard, two secrets, a post-quantum SSH key);
 //   B  1.2.8: it starts, holds every project, grid, snippet, note and host, opens the grid of the provider it does not know
 //      as a plain shell, and saves the state after an edit. state.json keeps what 1.2.8 does not know, and no file beside it
 //      is gone or changed but the ones 1.2.8 writes itself;
@@ -48,9 +48,9 @@ const FILES_OF_1_2_8 = [
 ];
 /** The processes the app may have. */
 const PROCESSES = ['unimux.exe', 'msedgewebview2.exe', 'cmd.exe', 'conhost.exe', 'openconsole.exe'];
-/** The stores 1.3.0 added: phase A has to leave a file in each, or B proves nothing about it. */
+/** The stores 1.3.0 added, and the SSH vault with a key type 1.2.8 does not know: phase A has to leave a file in each, or B proves nothing about it. */
 const NEW_STORES = ['agents/', 'automation/routines.json', 'automation/workflows.json', 'chat/channels.json', 'chat/threads.json', 'chat/threads/', 'dashboard/',
-  'mcp-servers/vault.json', 'providers/vault.json', 'trusted-folders.json'];
+  'mcp-servers/vault.json', 'providers/vault.json', 'trusted-folders.json', 'ssh/vault.json'];
 
 /** Every new setting with a value that is not its default. */
 const NEW_SETTINGS = {
@@ -118,6 +118,7 @@ const STORES = [
   ['the dashboard', `window.mc.dashboard.get().then((d) => d.cards.map((c) => c.id).join())`],
   ['the secret of the MCP server', `window.mc.mcpServers.secretNames('qa-server').then((names) => names.join())`],
   ['the secret of the provider', `window.mc.providers.secretNames('gemini').then((names) => names.join())`],
+  ['the SSH key', `window.mc.ssh.vaultInfo().then((v) => JSON.stringify([v.readOnly, v.keys.map((k) => [k.id, k.type, k.fingerprint, k.locked])]))`],
   ['the trusted folder', `window.mc.chat.trustedFolders().then((all) => all.join())`],
 ];
 
@@ -248,6 +249,7 @@ class Check {
     await made('the workflow', `window.mc.workflows.save(${js(WORKFLOW)})`);
     await made('the secret of the MCP server', `window.mc.mcpServers.setSecret('qa-server', 'QA_TOKEN', ${js(SECRET)})`);
     await made('the secret of the provider', `window.mc.providers.setSecret('gemini', 'GEMINI_API_KEY', ${js(SECRET)})`);
+    for (const type of ['ed25519', 'mldsa44-ed25519']) await made(`the ${type} key`, `window.mc.ssh.generateKey(${js({ label: type, type, savePassphrase: false })})`);
     const request = { projectId: PROJECT, provider: 'claude', permission: 'ask', initialMessage: { text: 'hello', attachments: [] } };
     const { thread } = await made('the thread', `window.mc.chat.start(${js(request)})`);
     this.thread = thread.id;
@@ -272,6 +274,9 @@ class Check {
     const now = await page.evaluate(SNAPSHOT);
     const missing = missingAfter(this.inventory, inventory(now), { only: LISTS });
     this.expect('B', missing.length === 0, `missing in 1.2.8: ${some(missing)}`);
+    // 1.2.8 does not know the post-quantum key: it uses the other one and never writes the file (compared below).
+    const vault = await page.evaluate('window.mc.ssh.vaultInfo()');
+    this.expect('B', vault.readOnly === true && js(vault.keys.map((k) => k.label)) === '["ed25519"]', `the SSH vault in 1.2.8: ${js(vault)}`);
 
     await page.evaluate(`(window.__mc.useStore.getState().update((s) => ({ ...s, activeProjectId: ${js(PROJECT)}, projects: s.projects.map((p) => (p.id === ${js(PROJECT)} ? { ...p, activeTabId: ${js(TAB)} } : p)) })), true)`);
     const project = this.state.projects.find((p) => p.id === PROJECT);

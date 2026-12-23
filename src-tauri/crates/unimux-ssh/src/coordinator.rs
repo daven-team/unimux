@@ -409,6 +409,7 @@ impl SshCoordinator {
             private_key = Some(pk);
         }
         let saved_password = self.saved_password(&login.secret).await.ok();
+        let known_key_types = self.deps.stores.known_hosts().await.lock().known_types(&address, port);
         if !current() {
             return Err(SshErrorCode::Cancelled);
         }
@@ -417,6 +418,7 @@ impl SshCoordinator {
             host: address,
             port,
             username: login.username,
+            known_key_types,
             cols: size.cols,
             rows: size.rows,
             private_key: private_key.filter(|k| !k.is_empty()),

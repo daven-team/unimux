@@ -122,8 +122,9 @@ russh = { version = "=0.67.1", default-features = false, features = [
     "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "hash-sha1",
     "kex-mlkem", "kex-sntrup",
 ] }
-# The ssh-key russh uses; "tdes" adds 3des-cbc OpenSSH key files (1.1.4 reads them). SP7.
-ssh-key = { version = "=0.7.1", default-features = false, features = ["tdes"] }
+# The ssh-key russh uses; "tdes" adds 3des-cbc OpenSSH key files (1.1.4 reads them). SP7. "mldsa44-ed25519" is all russh needs for
+# the post-quantum key type of OpenSSH 10.6: its own `key-mldsa` would add only ssh-mldsa87-p384, which OpenSSH does not have.
+ssh-key = { version = "=0.7.1", default-features = false, features = ["tdes", "mldsa44-ed25519"] }
 # Legacy encrypted PEM (Proc-Type: 4,ENCRYPTED) decryption, own code (SP7 prototype, S2): AES-CBC/CTR, DES-EDE3-CBC, BF-CBC;
 # the same versions russh and bcrypt-pbkdf pull in. aes and cbc are shared with unimux-oscrypt (SP2, macOS AES-128-CBC).
 aes = "=0.9.4"
