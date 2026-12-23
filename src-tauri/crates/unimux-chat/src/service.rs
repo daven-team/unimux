@@ -43,6 +43,7 @@ use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, Thre
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
+use crate::store::queue::recover_queues;
 use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
@@ -651,12 +652,13 @@ impl ChatService {
         ChatService::with_factory(deps, data_dir, Arc::new(DefaultAdapters))
     }
 
-    /// The service with `factory` making the adapters. Loads `<data_dir>/chat/threads.json` and closes the turns a hard
-    /// stop left open.
+    /// The service with `factory` making the adapters. Loads `<data_dir>/chat/threads.json`, closes the turns a hard stop
+    /// left open and brings the queues back.
     pub fn with_factory(deps: Arc<dyn ChatDeps>, data_dir: PathBuf, factory: Arc<dyn AdapterFactory>) -> Arc<ChatService> {
         let dirs = ChatDirs::in_data_dir(&data_dir);
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
+        recover_queues(&dirs, &index, deps.now_ms());
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
             let broker = ApprovalBroker::new(Arc::new(move |thread: &ThreadId, id: &RequestId, outcome: &ApprovalOutcome| {

@@ -4,6 +4,7 @@ use std::time::Duration;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLevel, SendMode};
 use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
+use crate::service::ChatService;
 use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
@@ -204,6 +205,107 @@ async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_th
     h.svc.send_queued(&t, "b".into()).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls(), ["start", "send:queue:b", "send:queue:a"]);
+}
+
+/// The next run of unimux on the same data, after a quit or a crash.
+async fn next_run(h: Harness, crash: bool) -> Harness {
+    if crash {
+        // The index of the threads is written with a short delay.
+        h.settle_for(Duration::from_secs(1)).await;
+    } else {
+        h.svc.shutdown(Duration::from_secs(2)).await;
+    }
+    let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
+    let rec = std::sync::Arc::new(crate::testing::Rec::default());
+    svc.attach_window("main", rec.clone());
+    Harness { svc, rec, ..h }
+}
+
+/// The queue on the newest page of the thread.
+async fn read_queue(h: &Harness, t: &ThreadId) -> Vec<QueuedMessage> {
+    let page = h.svc.read(t, None).await.unwrap();
+    let queue =
+        |e: crate::thread::PersistedEvent| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None };
+    page.events.into_iter().rev().find_map(queue).unwrap_or_default()
+}
+
+fn texts(queue: &[QueuedMessage]) -> Vec<&str> {
+    queue.iter().map(|m| m.text.as_str()).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_waits_for_the_user_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let t = queued_thread(&h, &["one", "two", "three"]).await;
+        h.svc.send_as(&t, input("woke up"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+        h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+        let h = next_run(h, crash).await;
+        let before = h.calls().len();
+        let mut queue = read_queue(&h, &t).await;
+        assert_eq!(texts(&queue), ["two", "three", "woke up"], "the workflow sends its step again itself");
+        // Neither a change of the queue nor a message of an automation sends them.
+        queue.remove(0);
+        h.svc.set_queue(&t, queue.clone()).await.unwrap();
+        h.settle_for(Duration::from_secs(60)).await;
+        assert_eq!(h.calls().len(), before);
+        h.svc.send_as(&t, input("later"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before + 1..], ["send:queue:later"]);
+        assert_eq!(texts(&read_queue(&h, &t).await), ["three", "woke up"]);
+
+        h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before + 2..], ["send:queue:three", "send:queue:woke up"]);
+        let origin = |e: ThreadEvent| if let ThreadEvent::TurnStarted { origin, .. } = e { Some(origin) } else { None };
+        let origins: Vec<_> = h.events(&t).into_iter().filter_map(origin).collect();
+        assert_eq!(origins, [TurnOrigin::Wait, TurnOrigin::Queue, TurnOrigin::Wait]);
+        let h = next_run(h, crash).await;
+        assert_eq!(read_queue(&h, &t).await, []);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_whose_session_still_starts_waits_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.factory.delay_start(Duration::from_secs(60));
+        let t = h.started_thread().await.id;
+        for text in ["first", "second"] {
+            h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        }
+        h.settle().await;
+        let quit = tokio::time::Instant::now();
+        let h = next_run(h, crash).await;
+        assert!(quit.elapsed() < Duration::from_millis(2_500), "the quit ends the start");
+        assert_eq!(texts(&read_queue(&h, &t).await), ["first", "second"]);
+        let page = h.svc.read(&t, None).await.unwrap();
+        assert!(!page.events.iter().any(|e| e.event.type_name() == "notice"), "nothing went wrong");
+        let before = h.calls().len();
+        h.factory.delay_start(Duration::ZERO);
+        h.svc.send(&t, input("third"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[before..], ["start", "send:queue:first", "send:queue:second", "send:queue:third"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_goes_out_while_unimux_quits() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two"]).await;
+    h.factory.release_hold(TurnStatus::Completed);
+    let h = next_run(h, false).await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "stop"]);
+    assert_eq!(texts(&read_queue(&h, &t).await), ["two"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_the_service_does_not_have_leaves_the_window() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.send_queued(&t, "gone".into()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.events(&t), [ThreadEvent::QueueChanged { items: vec![] }]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -677,7 +779,8 @@ async fn the_footprint_counts_the_queue_and_open_approvals() {
     h.svc.send(&t, input(&"q".repeat(10_000)), SendMode::Queue).await.unwrap();
     h.settle().await;
     let queued = h.svc.session_footprint(&t).await;
-    assert!(queued >= waiting + 10_000, "{queued} vs {waiting}");
+    // The message is on disk too, so the log holds nothing back any more.
+    assert!(queued > waiting && queued >= 10_000, "{queued} vs {waiting}");
     h.svc.close(&t).await.unwrap();
     h.settle().await;
     assert_eq!(h.svc.session_footprint(&t).await, 0, "no actor, nothing held");

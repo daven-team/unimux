@@ -52,6 +52,8 @@ pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
 pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
+/// A step of a workflow that still waited when unimux was closed.
+pub const STEP_NOT_SENT: &str = "Usunięto z kolejki krok przepływu pracy: unimux zamknięto, zanim agent go dostał. Przepływ sam zdecyduje, czy wysłać go ponownie.";
 
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
@@ -104,6 +106,7 @@ pub const CHAT_KEYS: &[&str] = &[
     CANNOT_ASK,
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
+    STEP_NOT_SENT,
     ALLOW_ONCE,
     ALLOW_COMMANDS,
     ALLOW_EDITS,

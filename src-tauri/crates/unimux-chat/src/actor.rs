@@ -8,6 +8,9 @@
 //! `process-exited`. Events of a session the actor already stopped are dropped (each session start bumps a generation).
 //! An actor with no session, no turn, no queue and no open approval ends itself.
 //!
+//! The queue, and a message whose session is still starting, are on disk (`store/queue.rs`). What an earlier run of unimux
+//! left there waits (`parked`) until the user sends something; messages of automations go past it.
+//!
 //! Limits and gates (`policy.rs`): a session start checks the binary, the version gate and a live session slot; a crash
 //! mid-turn counts towards the crash loop (3 within 60 s: status `error`); a turn failing with kind `auth` stops the
 //! session (status `error`); after an account change the session stops once its turn ends and a turn that ended on a
@@ -46,6 +49,7 @@ use crate::notices;
 use crate::orchestration::{TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
+use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{next_title, title_from_message};
@@ -475,6 +479,12 @@ struct Actor {
     queue: VecDeque<QueuedMessage>,
     /// Who sent the queued messages that are not the user's, by message id.
     queued_origins: HashMap<String, TurnOrigin>,
+    /// The queued messages of an earlier run of unimux, by id: they wait until the user sends one or a new message.
+    parked: HashSet<String>,
+    /// A message that left the queue, or never was in it, and whose turn did not start yet: a quit or a crash must not lose it.
+    held: Option<WaitingMessage>,
+    /// The file of the queue exists.
+    queue_on_disk: bool,
     /// The ids of the last queued messages that went out, the newest last: a change of the queue made before the window heard
     /// of it must not bring one back.
     sent_ids: VecDeque<String>,
@@ -515,6 +525,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     };
     let log = EventLog::open(&shared.dirs, &thread);
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
+    let saved = SavedQueue::load(&shared.dirs, &thread).unwrap_or_default().items;
+    let queued_origins = saved.iter().filter_map(|m| Some((m.message.id.clone(), m.origin?))).collect();
+    let queue: VecDeque<QueuedMessage> = saved.into_iter().map(|m| m.message).collect();
     let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
     let open = Arc::new(Mutex::new(OpenStreams::default()));
     let claims = shared.deps.session_ownership();
@@ -542,8 +555,11 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn: None,
         turn_seq,
         usage_count: None,
-        queue: VecDeque::new(),
-        queued_origins: HashMap::new(),
+        parked: queue.iter().map(|m| m.id.clone()).collect(),
+        queue_on_disk: !queue.is_empty(),
+        queue,
+        queued_origins,
+        held: None,
         sent_ids: VecDeque::new(),
         branch,
         approvals: HashSet::new(),
@@ -657,7 +673,7 @@ impl Actor {
 
     /// The bytes held now. Open approvals and waiting wire events belong to the service, which counts them itself.
     fn footprint(&self) -> usize {
-        let queue: usize = self.queue.iter().map(footprint::queued).sum();
+        let queue: usize = self.queue.iter().chain(self.held.iter().map(|h| &h.message)).map(footprint::queued).sum();
         let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
         let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
         let last_text = self.turn.as_ref().and_then(|t| t.last_text.as_ref()).map_or(0, String::capacity);
@@ -774,6 +790,9 @@ impl Actor {
             }
             Cmd::Send { input, origin, reply, .. } => {
                 self.shared.touch(&self.thread);
+                if origin == TurnOrigin::User {
+                    self.parked.clear();
+                }
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             }
@@ -786,6 +805,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SendQueued { id, reply } => {
+                self.parked.clear();
                 self.move_to_front(&id);
                 let _ = reply.send(Ok(()));
             }
@@ -814,6 +834,7 @@ impl Actor {
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
             self.forgive_crashes();
+            self.parked.clear();
         }
         if self.adapter.is_some() {
             if self.turn.is_some() {
@@ -823,7 +844,7 @@ impl Actor {
                 } else {
                     self.enqueue(input, origin);
                 }
-            } else if !self.queue.is_empty() {
+            } else if self.has_next() {
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             } else {
@@ -844,11 +865,12 @@ impl Actor {
                 return;
             }
         };
-        let first = if self.queue.is_empty() {
-            Some((input, origin))
-        } else {
+        let first = if self.has_next() {
             self.enqueue(input, origin);
             None
+        } else {
+            self.hold(&input, origin);
+            Some((input, origin))
         };
         let _ = reply.send(Ok(()));
         if self.run_start(prepared).await.is_err() {
@@ -900,6 +922,8 @@ impl Actor {
         if let Some(item_id) = self.turn.as_mut().map(OpenTurn::next_id) {
             self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
         }
+        self.held = None;
+        self.save_queue();
         if let Err(e) = result {
             self.notice(NoticeLevel::Error, &e.message);
         }
@@ -907,14 +931,19 @@ impl Actor {
 
     /// "Send now": a message of the user goes into the running turn. One that an automation queued keeps its own turn, whose
     /// origin and start the automation hears about, so it only goes to the head of the queue, like all of them when the
-    /// provider cannot steer or nothing runs. A message that is no longer in the queue went out already.
+    /// provider cannot steer or nothing runs. A message that is no longer in the queue went out already; of one this actor
+    /// did not send the window hears what the queue has.
     async fn on_send_queued(&mut self, id: &str, reply: Reply<Result<(), ChatError>>) {
         self.bury().await;
         if !self.move_to_front(id) {
+            if !self.sent_ids.iter().any(|sent| sent == id) {
+                self.emit_queue();
+            }
             let _ = reply.send(Ok(()));
             return;
         }
         self.shared.touch(&self.thread);
+        self.parked.clear();
         if self.can_steer() && !self.queued_origins.contains_key(id) {
             let _ = reply.send(Ok(()));
             if let Some(next) = self.take_next() {
@@ -968,6 +997,9 @@ impl Actor {
             }
         }
         if self.adapter.is_none() {
+            if self.held.is_none() {
+                self.hold(&input, origin);
+            }
             let started = match self.prepare_start() {
                 Ok(prepared) => self.run_start(prepared).await.is_ok(),
                 Err(e) => {
@@ -996,8 +1028,12 @@ impl Actor {
         }
     }
 
-    /// Starts the next queued message when no turn runs; whether one was taken.
+    /// Starts the next queued message when no turn runs; whether one was taken. None while unimux quits: the turn would be
+    /// cut off, in the queue the message waits for the next start.
     async fn pump_one(&mut self) -> bool {
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            return false;
+        }
         if !self.pump || self.turn.is_some() || matches!(self.phase, Phase::Starting { .. }) {
             return false;
         }
@@ -1024,7 +1060,7 @@ impl Actor {
     /// the session id is not held elsewhere, a live session slot is free.
     fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
         if self.shared.shutting_down.load(Ordering::SeqCst) {
-            return Err(ChatError::new(ChatErrorCode::Refused, "the app is closing"));
+            return Err(closing());
         }
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
         let deps = self.shared.deps.clone();
@@ -1193,7 +1229,8 @@ impl Actor {
         result.map_err(|e| self.start_failed(&e))
     }
 
-    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order).
+    /// Starts the adapter while the actor keeps taking commands (messages sent meanwhile are queued in order). The quit of
+    /// the app ends the start.
     async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
         let Prepared { mut adapter, spec, claimed, cannot_ask } = prepared;
         self.generation += 1;
@@ -1211,11 +1248,17 @@ impl Actor {
                 tokio::select! {
                     biased;
                     result = &mut start => break result,
-                    Some(cmd) = self.rx.recv() => self.handle_while_starting(cmd),
+                    Some(cmd) = self.rx.recv() => {
+                        self.handle_while_starting(cmd);
+                        if matches!(self.deferred.back(), Some(Cmd::Shutdown { .. })) {
+                            break Err(closing());
+                        }
+                    }
                 }
             }
         };
         let result = match result {
+            Ok(_) if self.shared.shutting_down.load(Ordering::SeqCst) => Err(closing()),
             Ok(_) if self.died_while_starting => {
                 Err(ChatError::new(ChatErrorCode::ProcessExited, "the provider process ended while starting"))
             }
@@ -1285,6 +1328,11 @@ impl Actor {
             _ => Phase::Down(ThreadStatus::Error),
         };
         self.pump = false;
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            // Nothing went wrong.
+            self.refresh_status();
+            return;
+        }
         let noticed = matches!(
             e.code,
             ChatErrorCode::NotInstalled
@@ -1448,6 +1496,7 @@ impl Actor {
         let provider = self.provider_name();
         self.notice_with(NoticeLevel::Info, notices::ACCOUNT_CHANGED, &[("provider", provider)]);
         if limited
+            && !self.shared.shutting_down.load(Ordering::SeqCst)
             && self.shared.deps.auto_continue_after_login_change()
             && self.shared.policy.lock().may_continue(&self.thread, Instant::now())
         {
@@ -1582,6 +1631,8 @@ impl Actor {
             text: input.text.clone(),
             attachments: input.attachments.clone(),
         });
+        self.held = None;
+        self.save_queue();
         self.name_after(&input.text);
         let input = match &self.branch {
             Some(branch) if branch.fork_session.is_none() => {
@@ -1689,7 +1740,7 @@ impl Actor {
     /// `input` as a queued message. A message of the user starts its turn as `queue`, every other one keeps its origin.
     fn queued(&mut self, input: UserInput, origin: TurnOrigin) -> QueuedMessage {
         let id = uuid::Uuid::new_v4().to_string();
-        if !matches!(origin, TurnOrigin::User | TurnOrigin::Queue) {
+        if let Some(origin) = automation_origin(origin) {
             self.queued_origins.insert(id.clone(), origin);
         }
         QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now() }
@@ -1705,7 +1756,7 @@ impl Actor {
 
     /// Not while a session starts: `handle_while_starting` answers then.
     fn withdraw(&mut self, start: &str) -> Withdrawal {
-        if self.turn.is_some() || (self.pump && !self.queue.is_empty()) {
+        if self.turn.is_some() || (self.pump && self.has_next()) {
             return Withdrawal::Busy;
         }
         let (gone, rest): (Vec<_>, Vec<_>) = self.queue.iter().cloned().partition(|m| m.text.starts_with(start));
@@ -1715,14 +1766,21 @@ impl Actor {
         Withdrawal::Gone { reason: self.halted.clone() }
     }
 
-    /// Takes the head of the queue to send it.
+    /// Whether a queued message may go out.
+    fn has_next(&self) -> bool {
+        self.queue.iter().any(|m| !self.parked.contains(&m.id))
+    }
+
+    /// Takes the first message of the queue that may go out, to send it. On disk it stays until its turn starts.
     fn take_next(&mut self) -> Option<QueuedMessage> {
-        let next = self.queue.pop_front()?;
+        let at = self.queue.iter().position(|m| !self.parked.contains(&m.id))?;
+        let next = self.queue.remove(at)?;
+        self.held = Some(WaitingMessage { message: next.clone(), origin: self.queued_origins.get(&next.id).copied() });
         self.sent_ids.push_back(next.id.clone());
         if self.sent_ids.len() > SENT_IDS {
             self.sent_ids.pop_front();
         }
-        self.emit_queue();
+        self.show_queue();
         Some(next)
     }
 
@@ -1756,6 +1814,7 @@ impl Actor {
             message.id = id;
         }
         self.queue.push_front(message);
+        self.held = None;
         self.pump = false;
         self.emit_queue();
     }
@@ -1773,9 +1832,36 @@ impl Actor {
         self.emit_queue();
     }
 
+    /// The queue changed.
     fn emit_queue(&mut self) {
+        self.show_queue();
+        self.save_queue();
+    }
+
+    fn show_queue(&mut self) {
         let items = self.queue.iter().cloned().collect();
         self.emit(ThreadEvent::QueueChanged { items });
+    }
+
+    /// Keeps a message on disk whose session has to start first.
+    fn hold(&mut self, input: &UserInput, origin: TurnOrigin) {
+        let UserInput { text, attachments } = input.clone();
+        let message = QueuedMessage { id: uuid::Uuid::new_v4().to_string(), text, attachments, created_at: self.now() };
+        self.held = Some(WaitingMessage { message, origin: automation_origin(origin) });
+        self.save_queue();
+    }
+
+    /// Writes what waits, after the log that shows it.
+    fn save_queue(&mut self) {
+        self.flush();
+        if self.queue.is_empty() && self.held.is_none() && !self.queue_on_disk {
+            return;
+        }
+        let origin = |id: &str| self.queued_origins.get(id).copied();
+        let queued = self.queue.iter().map(|m| WaitingMessage { message: m.clone(), origin: origin(&m.id) });
+        let queue = SavedQueue { items: self.held.iter().cloned().chain(queued).collect() };
+        let saved = queue.save(&self.shared.dirs, &self.thread);
+        self.queue_on_disk = !queue.items.is_empty() || saved.is_err();
     }
 
     fn notice(&mut self, level: NoticeLevel, key: &str) {
@@ -2102,6 +2188,15 @@ impl Actor {
         open.on_event(&event);
         self.shared.wire.push(&self.thread, event, None);
     }
+}
+
+fn closing() -> ChatError {
+    ChatError::new(ChatErrorCode::Refused, "the app is closing")
+}
+
+/// The origin when it is not the user.
+fn automation_origin(origin: TurnOrigin) -> Option<TurnOrigin> {
+    (!matches!(origin, TurnOrigin::User | TurnOrigin::Queue)).then_some(origin)
 }
 
 /// Whether `Shared::check_folder` refused.
