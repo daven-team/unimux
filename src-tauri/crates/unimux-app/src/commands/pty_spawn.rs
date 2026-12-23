@@ -303,13 +303,36 @@ async fn user_servers(
     let (ctx, cell) = (ctx.clone(), cell.to_string());
     let read = move || {
         let state = ctx.state.get();
-        let Some((project, _, cell)) = unimux_mcp::automation::find_cell(&state, &cell) else { return Vec::new() };
+        let id = cell;
+        let Some((project, _, cell)) = unimux_mcp::automation::find_cell(&state, &id) else { return Vec::new() };
         if truthy(cell.get("ssh")) {
             return Vec::new();
         }
-        let id = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
-        let (project, agent, profile) = (id(project, "id"), id(cell, "agentRef"), id(cell, "profileId"));
-        crate::mcp_servers::for_session(&ctx, project.as_deref(), agent.as_deref(), profile.as_deref(), client, &taken)
+        let text = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
+        let (project, agent, profile) = (text(project, "id"), text(cell, "agentRef"), text(cell, "profileId"));
+        crate::mcp_servers::for_session(
+            &ctx,
+            project.as_deref(),
+            agent.as_deref(),
+            profile.as_deref(),
+            client,
+            &taken,
+            Some(id.as_str()),
+        )
+    };
+    tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
+}
+
+/// What the user gave the provider of the cell that starts now: its environment, and the arguments for its command line.
+pub(crate) async fn start_vars(
+    ctx: &Arc<AppContext>,
+    id: &ProviderId,
+    cell: &str,
+) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    let (c, id, cell) = (ctx.clone(), id.clone(), cell.to_string());
+    let read = move || {
+        let service = ProviderService::get(&c);
+        (service.spawn_env_telling(&c, &id, Some(&cell)), service.extra_args(&id))
     };
     tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
 }
@@ -407,9 +430,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         let version = claude_version.clone().or_else(|| service.version(&id));
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
-        let c = ctx.clone();
-        let read = move || (service.spawn_env_telling(&c, &id), service.extra_args(&id));
-        let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
+        let (env, args) = start_vars(ctx, &id, cell).await?;
         extra_args = args;
         for (name, value) in env {
             // The cell's own id is unimux's: the hooks find the cell by it.
@@ -641,7 +662,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     {
         for name in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, opts.shell).1 {
             let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
-            crate::mcp_servers::notice(ctx, key, &[("name", &name)]);
+            crate::mcp_servers::notice(ctx, Some(cell), key, &[("name", &name)]);
         }
     }
 

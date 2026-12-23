@@ -120,8 +120,8 @@ export interface McApi {
   claimAppStart(): Promise<boolean>;
   /** Files the OS asked to open (Explorer's "Open with", Finder), each returned once; only the main window gets them. */
   takeOpenFiles(): Promise<string[]>;
-  /** The notices of the app that no page has shown yet, already translated, each returned once; only the main window gets them. */
-  takeNotices(): Promise<string[]>;
+  /** The oldest `max` notices of the app that no page has shown yet, already translated, each returned once: those about the cells of this window, and in the main window all others too. */
+  takeNotices(max: number): Promise<string[]>;
   /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
   reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
@@ -342,7 +342,7 @@ export interface McApi {
   on(channel: 'cell:session', cb: (cellId: string, session: CellSession) => void): () => void;
   on(channel: 'cell:context', cb: (cellId: string, usage: ContextUsage | null) => void): () => void;
   on(channel: 'cell:spawnError', cb: (cellId: string, message: string) => void): () => void;
-  /** Notices of the app wait (e.g. Claude http hooks found blocked): take them with takeNotices (main window only). */
+  /** Notices of the app wait (e.g. Claude http hooks found blocked): take them with takeNotices. */
   on(channel: 'app:notice', cb: () => void): () => void;
   /** New files from the OS wait to be opened: take them with takeOpenFiles (main window only). */
   on(channel: 'app:open-files', cb: () => void): () => void;

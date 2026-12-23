@@ -111,8 +111,8 @@ impl McpServersService {
     }
 
     /// Tells the user when the file of the secrets cannot be read or was damaged ([`tell`]).
-    pub fn tell_problem(&self, ctx: &AppContext, again: bool) {
-        tell(ctx, &self.vault, again);
+    pub fn tell_problem(&self, ctx: &AppContext, cell: Option<&str>, again: bool) {
+        tell(ctx, cell, &self.vault, again);
     }
 
     /// Saves (`Some`) or removes (`None`) a secret of the server.
@@ -149,8 +149,8 @@ pub fn ensure(ctx: &Arc<AppContext>) -> Arc<McpServersService> {
 }
 
 /// The user's servers for a session in the project, with their secrets; a server that is left out is told in a notice. `taken`
-/// are the variables the agent has from its provider's settings: no secret replaces one. Without servers in the settings
-/// nothing is read or opened. Blocks like [`McpServersService::resolve`].
+/// are the variables the agent has from its provider's settings: no secret replaces one. `cell`: the cell that starts, whose
+/// window shows the notices. Without servers in the settings nothing is read or opened. Blocks like [`McpServersService::resolve`].
 pub fn for_session(
     ctx: &Arc<AppContext>,
     project_id: Option<&str>,
@@ -158,7 +158,9 @@ pub fn for_session(
     profile_id: Option<&str>,
     client: McpClientKind,
     taken: &[String],
+    cell: Option<&str>,
 ) -> Vec<ResolvedMcpServer> {
+    let notice = |key: &str, params: &[(&str, &str)]| notice(ctx, cell, key, params);
     let defs = user_mcp::servers_of(&ctx.state.get());
     if defs.is_empty() {
         return Vec::new();
@@ -172,35 +174,35 @@ pub fn for_session(
     let defs = user_mcp::select(&all, &query);
     for def in all.iter().filter(|def| def.enabled && named.contains(&def.name) && !defs.contains(def)) {
         let key = "Pominięto serwer MCP {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.";
-        notice(ctx, key, &[("name", &def.name)]);
+        notice(key, &[("name", &def.name)]);
     }
     if defs.is_empty() {
         return Vec::new();
     }
     let service = ensure(ctx);
     let Resolved { servers, duplicates, unreadable } = service.resolve(defs);
-    service.tell_problem(ctx, false);
+    service.tell_problem(ctx, cell, false);
     for (name, why) in unreadable {
         match why {
             UnreadableSecret::Value(variable) => {
                 let key = "Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.";
-                notice(ctx, key, &[("name", &name), ("variable", &variable)]);
+                notice(key, &[("name", &name), ("variable", &variable)]);
             }
             UnreadableSecret::Locked => {
                 let key = "Pominięto serwer MCP {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
-                notice(ctx, key, &[("name", &name)]);
+                notice(key, &[("name", &name)]);
             }
             UnreadableSecret::Vault => {
-                notice(ctx, "Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
+                notice("Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
             }
         }
     }
     for name in duplicates {
-        notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
+        notice("Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
     }
     let (servers, skipped) = user_mcp::split_taken(servers, taken);
     for (name, variable) in skipped {
-        notice(ctx, unimux_chat::notices::MCP_SERVER_TAKEN, &[("name", &name), ("variable", &variable)]);
+        notice(unimux_chat::notices::MCP_SERVER_TAKEN, &[("name", &name), ("variable", &variable)]);
     }
     if client != McpClientKind::Codex {
         return servers;
@@ -208,14 +210,14 @@ pub fn for_session(
     let (servers, skipped) = user_mcp::split_for_codex(servers);
     for name in skipped {
         let key = "Pominięto serwer MCP {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.";
-        notice(ctx, key, &[("name", &name)]);
+        notice(key, &[("name", &name)]);
     }
     servers
 }
 
 /// Tells the user in a toast that the session starts without a server.
-pub fn notice(ctx: &AppContext, key: &str, params: &[(&str, &str)]) {
-    ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, params));
+pub fn notice(ctx: &AppContext, cell: Option<&str>, key: &str, params: &[(&str, &str)]) {
+    ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, params));
 }
 
 #[cfg(test)]
@@ -263,7 +265,7 @@ mod tests {
         assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
 
         let names = |project, taken: &[String]| {
-            let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken);
+            let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken, None);
             servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
         };
         assert_eq!(names("p1", &[]), ["gh"]);
@@ -290,7 +292,7 @@ mod tests {
         };
         ctx.state.change(next, None, false).unwrap();
         let agent = |agent: &str, project: &str| {
-            let servers = for_session(&ctx, Some(project), Some(agent), None, McpClientKind::Claude, &[]);
+            let servers = for_session(&ctx, Some(project), Some(agent), None, McpClientKind::Claude, &[], None);
             servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
         };
         assert_eq!(agent("unimux:dev", "p2"), ["gh"]);
@@ -335,7 +337,7 @@ mod tests {
         let why = UnreadableSecret::Value(secret.into());
         assert_eq!(found.unreadable, [("gh".to_string(), why.clone())]);
         for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
-            let servers = for_session(&ctx, None, None, None, client, &[]);
+            let servers = for_session(&ctx, None, None, None, client, &[], None);
             assert_eq!(servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>(), ["free"]);
         }
         // A test of the form says so too, unless the secret is typed again.

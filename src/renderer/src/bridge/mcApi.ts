@@ -68,7 +68,7 @@ export function createMcApi(t: McTransport): McApi {
     monitorKill: (pid) => t.invoke('monitor:kill', pid),
     claimAppStart: () => t.invoke('app:claimStart'),
     takeOpenFiles: () => t.invoke('app:takeOpenFiles'),
-    takeNotices: () => t.invoke('app:takeNotices'),
+    takeNotices: (max) => t.invoke('app:takeNotices', max),
     features: () => t.invoke('app:features'),
     ledger: {
       report: (q) => t.invoke('ledger:report', q),

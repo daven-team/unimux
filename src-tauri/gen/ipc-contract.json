@@ -3358,9 +3358,15 @@
    "kind": "invoke",
    "channel": "app:takeNotices",
    "domain": "app",
-   "params": [],
+   "params": [
+    {
+     "name": "max",
+     "type": "number",
+     "optional": false
+    }
+   ],
    "returns": "Promise<string[]>",
-   "call": "t.invoke('app:takeNotices')"
+   "call": "t.invoke('app:takeNotices', max)"
   },
   {
    "path": "features",

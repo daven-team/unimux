@@ -63,7 +63,7 @@ async fn test(ctx: &Weak<AppContext>, call: &Call) -> Result<McpServerTestResult
         let cwd = def.scope.projects.iter().find_map(|id| project_root(&state, id)).filter(|p| p.is_dir());
         let http = CLIENT.get_or_init(|| HttpClient::new().ok()).as_ref();
         let server = servers.resolve_typed(def, &typed);
-        servers.tell_problem(ctx, false);
+        servers.tell_problem(ctx, None, false);
         (server, cwd.unwrap_or_else(unimux_core::home::home_dir), http)
     };
     let (server, cwd, http) = run(ctx, call, prepare).await?;
@@ -118,7 +118,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let value: Option<String> = quiet_arg(&call, 2, "a string")?;
             let set = move |ctx: &AppContext, s: &McpServersService| {
                 let is_set = set_secret(&ctx.state.get(), s, &id, &name, value.as_deref());
-                s.tell_problem(ctx, true);
+                s.tell_problem(ctx, None, true);
                 is_set
             };
             Ok(json!({ "ok": run(&weak, &call, set).await? }))
@@ -132,7 +132,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let id: String = call.arg_as(0)?;
             let read = move |ctx: &AppContext, servers: &McpServersService| {
                 let names = servers.secret_names(&id);
-                servers.tell_problem(ctx, false);
+                servers.tell_problem(ctx, None, false);
                 names
             };
             let names = run(&weak, &call, read).await?.map_err(|_| call.fail("the saved secrets cannot be read"))?;

@@ -30,6 +30,7 @@ mod mac_chrome;
 mod mcp_app;
 mod mcp_bridge;
 mod mcp_servers;
+mod notices;
 mod notify_cli;
 mod open_files;
 mod orchestration;

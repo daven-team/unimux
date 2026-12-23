@@ -254,6 +254,7 @@ pub struct UpdateAll {
 
 /// Polish message keys of [`ProviderService::spawn_env_telling`].
 const SECRET_UNREADABLE: &str = "{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.";
+const SECRETS_UNREADABLE: &str = "{name}: nie można odczytać sekretów: {variables}. Wpisz je ponownie w ustawieniach dostawcy.";
 const SECRETS_LOCKED: &str = "{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.";
 
 /// An update waits this long at most for the idle agents that hold its program.
@@ -421,20 +422,21 @@ impl ProviderService {
         self.env_with(id, self.vault.env_for(id.as_str()))
     }
 
-    /// [`Self::spawn_env`] for a cell or a thread that starts now: the user hears which secrets it starts without.
-    pub fn spawn_env_telling(&self, ctx: &AppContext, id: &ProviderId) -> Vec<(String, String)> {
+    /// [`Self::spawn_env`] for a thread or the `cell` that starts now: the user hears in one notice which secrets it starts
+    /// without.
+    pub fn spawn_env_telling(&self, ctx: &AppContext, id: &ProviderId, cell: Option<&str>) -> Vec<(String, String)> {
         let secrets = self.vault.secrets_of(id.as_str()).unwrap_or_default();
-        crate::vault::tell(ctx, &self.vault, false);
+        crate::vault::tell(ctx, cell, &self.vault, false);
         if !secrets.unreadable.is_empty() {
             let name = self.descriptor(id.as_str()).map_or_else(|| id.as_str().to_string(), |d| d.display_name);
-            let notice = |key: &str, params: &[(&str, &str)]| {
-                ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, params));
+            let names = secrets.unreadable.join(", ");
+            let (key, variable) = match secrets.unreadable.len() {
+                _ if secrets.is_locked => (SECRETS_LOCKED, None),
+                1 => (SECRET_UNREADABLE, Some(("variable", names.as_str()))),
+                _ => (SECRETS_UNREADABLE, Some(("variables", names.as_str()))),
             };
-            if secrets.is_locked {
-                notice(SECRETS_LOCKED, &[("name", &name)]);
-            } else {
-                secrets.unreadable.iter().for_each(|v| notice(SECRET_UNREADABLE, &[("name", &name), ("variable", v)]));
-            }
+            let params: Vec<_> = [("name", name.as_str())].into_iter().chain(variable).collect();
+            ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, &params));
         }
         self.env_with(id, secrets.values)
     }

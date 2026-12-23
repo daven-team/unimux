@@ -277,7 +277,9 @@ fn versions_are_looked_up_for_enabled_providers_and_shown() {
 /// A data folder of another computer, or a Keychain the user refused: the agent starts without the secret, and the user hears it.
 #[test]
 fn a_provider_secret_that_cannot_be_read_is_told() {
-    use crate::chat_wiring::tests::test_context_with;
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::spawn::start_vars;
+    use unimux_chat::ChatDeps;
     use unimux_oscrypt::{Cipher, Origin};
 
     let _one = crate::commands::REGISTER_LOCK.lock();
@@ -288,17 +290,26 @@ fn a_provider_secret_that_cannot_be_read_is_told() {
     let key = || Cipher::with_gcm_key([7; 32]);
     with(key).vault().set("gemini", "GEMINI_API_KEY", Some("s3cr3t")).unwrap();
     let start = |cipher: fn() -> Cipher| {
-        let env = with(cipher).spawn_env_telling(&ctx, &id);
-        (env.iter().any(|(name, _)| name == "GEMINI_API_KEY"), ctx.take_notices())
+        let env = with(cipher).spawn_env_telling(&ctx, &id, Some("c1"));
+        (env.iter().any(|(name, _)| name == "GEMINI_API_KEY"), ctx.take_notices("main", 9))
     };
     assert_eq!(start(key), (true, vec![]));
     let retype = "Gemini: the secret GEMINI_API_KEY cannot be read. Type it again in the provider's settings.";
     assert_eq!(start(|| Cipher::with_gcm_key([8; 32])), (false, vec![retype.to_string()]));
     let (has_key, told) = start(|| Cipher::unavailable(Origin::Failed("refused".into())));
     assert!(!has_key && told.len() == 1 && told[0].contains("Restart unimux"), "nobody types it again: {told:?}");
-    // The checks in the background tell nothing.
-    with(|| Cipher::with_gcm_key([8; 32])).spawn_env(&id);
-    assert!(ctx.take_notices().is_empty());
+
+    // One notice names all of them, for a cell and for a thread; the checks in the background tell nothing.
+    with(key).vault().set("gemini", "GOOGLE_API_KEY", Some("s3cr3t")).unwrap();
+    assert!(ctx.providers.set(with(|| Cipher::with_gcm_key([8; 32]))).is_ok());
+    let threads = AppChatDeps::new(&ctx);
+    threads.spawn_env(&id);
+    assert!(ctx.take_notices("main", 9).is_empty());
+    let all = "Gemini: these secrets cannot be read: GEMINI_API_KEY, GOOGLE_API_KEY. Type them again in the provider's settings.";
+    threads.session_env(&id);
+    assert_eq!(ctx.take_notices("main", 9), [all]);
+    tauri::async_runtime::block_on(start_vars(&ctx, &id, "c1")).unwrap();
+    assert_eq!(ctx.take_notices("main", 9), [all]);
 }
 
 /// A cell and a thread start the installed OpenCode: 1.x takes another line and another config.

@@ -109,6 +109,11 @@ pub trait ChatDeps: Send + Sync {
     }
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
+    /// [`Self::spawn_env`] for a session that starts now: the app tells the user which saved secrets it starts without. Model
+    /// lists and sign-in checks take the silent one.
+    fn session_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
+        self.spawn_env(provider)
+    }
     /// Arguments the provider's process needs besides its own (the gateway of Codex). They stand on a command line, which every
     /// program of the user can read: nothing the user keeps as a secret is among them.
     fn extra_args(&self, _provider: &ProviderId) -> Vec<String> {
@@ -410,9 +415,13 @@ impl Shared {
         })
     }
 
-    /// The env of a process of `provider`, with the home of its main account.
-    pub fn provider_env(&self, provider: &ProviderId, descriptor: Option<&ProviderDescriptor>) -> Vec<(String, String)> {
-        let mut env = self.deps.spawn_env(provider);
+    /// `env` (of the deps) for a process of `provider`, with the home of its main account.
+    pub fn provider_env(
+        &self,
+        mut env: Vec<(String, String)>,
+        provider: &ProviderId,
+        descriptor: Option<&ProviderDescriptor>,
+    ) -> Vec<(String, String)> {
         if let Some(name) = descriptor.and_then(|d| d.account_home_env.clone())
             && let Some(home) = self.deps.account_home(provider)
         {
@@ -445,7 +454,7 @@ impl Shared {
         let id = provider.as_str();
         let account = self.codex_models.lock().account;
         let descriptor = self.deps.descriptor(provider);
-        let env = self.provider_env(provider, descriptor.as_ref());
+        let env = self.provider_env(self.deps.spawn_env(provider), provider, descriptor.as_ref());
         let hash = env_hash(&env);
         let keep = |list: Vec<ModelInfo>| {
             let mut known = self.codex_models.lock();

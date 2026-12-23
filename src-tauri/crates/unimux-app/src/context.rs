@@ -31,8 +31,10 @@ pub fn app_origins() -> Vec<String> {
     origins
 }
 
-/// At most this many notices wait for the page.
-const MAX_NOTICES: usize = 50;
+/// The window that shows a notice: the one with the cell, else the main one.
+fn notice_scope(cell: Option<&str>) -> Scope {
+    cell.map_or(Scope::Main, |cell| Scope::Cell(cell.to_string()))
+}
 
 /// Emits through Tauri once the app exists (events before that are dropped: no window can listen yet).
 #[derive(Default)]
@@ -137,8 +139,8 @@ pub struct AppContext {
     pub main_page_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
     /// Files the OS asked to open (command line, a second start, Finder), waiting for the main window's renderer.
     pub open_files: crate::open_files::OpenFiles,
-    /// The notices the main window's page has not shown yet ([`Self::app_notice`]).
-    notices: Mutex<Vec<String>>,
+    /// The notices no page has shown yet ([`Self::app_notice`]).
+    notices: crate::notices::Notices,
     /// Check build only: not-yet calls and recorded calls for the real-app harness (test_bridge `notYet`, `record`).
     #[cfg(feature = "test-bridge")]
     pub test_record: crate::test_record::TestRecorder,
@@ -380,21 +382,20 @@ impl AppContext {
     }
 
     /// A one-line notice the main window shows as a toast. It waits here until the page takes it (`app:takeNotices`, at its
-    /// start and on every `app:notice`): a cell may start before the page listens, and a page that reloads hears nothing. The
-    /// same text waits only once.
+    /// start and on every `app:notice`): a cell may start before the page listens, and a page that reloads hears nothing.
     pub fn app_notice(&self, text: &str) {
-        {
-            let mut waiting = self.notices.lock();
-            if waiting.len() < MAX_NOTICES && !waiting.iter().any(|w| w == text) {
-                waiting.push(text.to_string());
-            }
-        }
-        self.events.emit(Scope::Main, "app:notice", vec![]);
+        self.cell_notice(None, text);
     }
 
-    /// The notices that wait, oldest first; each is handed over once.
-    pub fn take_notices(&self) -> Vec<String> {
-        std::mem::take(&mut *self.notices.lock())
+    /// [`Self::app_notice`] about a cell: the window that shows the cell takes it.
+    pub fn cell_notice(&self, cell: Option<&str>, text: &str) {
+        self.notices.push(cell, text);
+        self.events.emit(notice_scope(cell), "app:notice", vec![]);
+    }
+
+    /// The oldest `max` notices that wait for the window; each is handed over once.
+    pub fn take_notices(&self, label: &str, max: usize) -> Vec<String> {
+        self.notices.take(max, |cell| self.events.targets(&notice_scope(cell)).iter().any(|l| l == label))
     }
 }
 

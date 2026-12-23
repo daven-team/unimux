@@ -1,63 +1,110 @@
-// The notices of the backend in the main window (src/renderer/src/notices.ts; the host half is AppContext::app_notice).
+// @vitest-environment jsdom
+// The notices of the backend in a window (src/renderer/src/notices.ts; the host half is AppContext::app_notice), with the real
+// toasts.
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const toast = vi.fn();
-vi.mock('../src/renderer/src/store', () => ({ toast }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
 
 // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the import.
-const modulePath = '../src/renderer/src/notices';
+const base = '../src/renderer/src/';
 let waiting: string[] = [];
-let signal: (() => void)[] = [];
-const takeNotices = vi.fn(async () => waiting.splice(0));
-const on = vi.fn((_channel: string, cb: () => void) => { signal.push(cb); return () => undefined; });
-const settle = () => new Promise((r) => setTimeout(r, 0));
-const shown = () => toast.mock.calls.map(([text]) => text as string);
+let signal = new Map<string, (arg?: unknown) => void>();
+const takeNotices = vi.fn(async (max: number) => waiting.splice(0, max));
+const on = vi.fn((channel: string, cb: () => void) => { signal.set(channel, cb); return () => undefined; });
+const settle = () => vi.advanceTimersByTimeAsync(0);
 
-/** A page of its own: the module starts over. */
-async function page(): Promise<{ initNotices(): void; showNotices(): void }> {
+type Page = { initNotices(): void; showNotices(): void; rows(): string[]; seen: Set<string>; toast(text: string): void };
+
+/** A page of its own: the modules start over. `seen` are the texts that stood on the screen. */
+async function page(): Promise<Page> {
   vi.resetModules();
-  signal = [];
-  return import(/* @vite-ignore */ modulePath);
+  signal = new Map();
+  const ui = await import(/* @vite-ignore */ `${base}ui/Toast`);
+  const notices = await import(/* @vite-ignore */ `${base}notices`);
+  const seen = new Set<string>();
+  const rows = () => ui.toastRows().map((r: { text: string }) => r.text) as string[];
+  // As React draws: after the changes of one tick, so a toast that comes and goes in it is never seen.
+  ui.subscribeToasts(() => setTimeout(() => rows().forEach((text) => seen.add(text)), 0));
+  return { ...notices, rows, seen, toast: (text) => ui.toast({ tone: 'neutral', text }) };
 }
 
 describe('notices of the backend', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     waiting = [];
-    for (const mock of [toast, takeNotices, on]) mock.mockClear();
-    vi.stubGlobal('window', { mc: { on, takeNotices } });
+    for (const mock of [takeNotices, on]) mock.mockClear();
+    vi.stubGlobal('mc', { on, takeNotices });
   });
+  afterEach(() => vi.useRealTimers());
 
   it('shows what came before the page listened, then what comes later, each once', async () => {
     waiting = ['before'];
-    const { initNotices, showNotices } = await page();
+    const { initNotices, showNotices, rows } = await page();
     initNotices();
     initNotices(); // a retried start
-    expect(on.mock.invocationCallOrder[0]).toBeLessThan(takeNotices.mock.invocationCallOrder[0]!);
+    expect(on.mock.calls.map(([channel]) => channel).filter((channel) => channel === 'app:notice')).toHaveLength(1);
     await settle();
-    expect(shown()).toEqual(['before']);
+    expect(rows()).toEqual(['before']);
     waiting.push('later');
-    expect(signal).toHaveLength(1);
-    signal.forEach((cb) => cb());
+    signal.get('app:notice')!();
     showNotices();
     await settle();
-    expect(shown()).toEqual(['before', 'later']);
+    expect(rows()).toEqual(['before', 'later']);
   });
 
-  it('a reloaded page shows only what came since', async () => {
-    waiting = ['old'];
+  it('a burst is shown to the end, with room for the other toasts of the app', async () => {
+    const texts = ['a', 'b', 'c', 'd', 'e'];
+    waiting = [...texts];
+    const { initNotices, rows, seen, toast } = await page();
+    initNotices();
+    await settle();
+    expect(rows()).toEqual(['a', 'b']);
+    toast('of the app');
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(rows()).toEqual(['a', 'b']); // long enough to read them
+    for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(8100);
+    expect([...seen].filter((text) => texts.includes(text))).toEqual(texts);
+    expect(rows()).toEqual([]);
+    // Nothing waits: the toasts of the app cost no question to the backend.
+    const asked = takeNotices.mock.calls.length;
+    toast('later');
+    await settle();
+    expect(takeNotices).toHaveBeenCalledTimes(asked);
+  });
+
+  it('a reloaded page shows only what came since and what the old one had no room for', async () => {
+    waiting = ['a', 'b', 'c'];
     (await page()).initNotices();
     await settle();
     waiting.push('while it reloaded');
-    (await page()).initNotices();
+    const { initNotices, rows } = await page();
+    initNotices();
     await settle();
-    expect(shown()).toEqual(['old', 'while it reloaded']);
+    expect(rows()).toEqual(['c', 'while it reloaded']);
   });
 
-  it('starts before the state arrives, so before any cell', () => {
+  it('waits while nobody sees the window', async () => {
+    const { initNotices, rows } = await page();
+    initNotices();
+    await settle();
+    signal.get('window:shown')!(false);
+    waiting.push('hidden');
+    signal.get('app:notice')!();
+    await settle();
+    expect(rows()).toEqual([]);
+    signal.get('window:shown')!(true);
+    await settle();
+    expect(rows()).toEqual(['hidden']);
+  });
+
+  it('starts before the state arrives, so before any cell, in a detached window too', () => {
     const app = readFileSync('src/renderer/src/App.tsx', 'utf8');
     const early = app.slice(app.indexOf('function listenEarly'), app.indexOf('/** One step of the start after'));
     expect(early).toContain('initNotices();');
+    const detached = readFileSync('src/renderer/src/components/DetachedApp.tsx', 'utf8');
+    const boot = detached.slice(detached.indexOf('async function boot()'));
+    expect(boot.indexOf('initNotices();')).toBeGreaterThan(0);
+    expect(boot.indexOf('initNotices();')).toBeLessThan(boot.indexOf('loadSnapshot()'));
   });
 });

@@ -37,13 +37,14 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
-    // The notices of the backend ([`AppContext::app_notice`]), taken by the main window at its start and on every `app:notice`.
+    // The notices of the backend ([`AppContext::app_notice`]), taken by a window at its start and on every `app:notice`: as many
+    // as it has room for, the rest wait here.
     let c = ctx.clone();
     r.invoke("app:takeNotices", move |call| {
         let c = c.clone();
         async move {
-            let texts = if call.caller.is_main() { c.take_notices() } else { Vec::new() };
-            Ok(Value::from(texts))
+            let max = call.arg(0).as_u64().map_or(usize::MAX, |n| n as usize);
+            Ok(Value::from(c.take_notices(&call.caller.label, max)))
         }
     });
 
@@ -138,16 +139,20 @@ mod tests {
         let (_dir, ctx, router) = test_ctx(json!({ "version": 1, "projects": [] }));
         let take = |label: &str| {
             let caller = Caller::new(label, "http://tauri.localhost/index.html");
-            match tauri::async_runtime::block_on(router.invoke(Call::new("app:takeNotices", caller, vec![]))) {
+            match tauri::async_runtime::block_on(router.invoke(Call::new("app:takeNotices", caller, vec![json!(2)]))) {
                 Ok(unimux_ipc::Reply::Json(v)) => v,
                 _ => json!([]),
             }
         };
         ctx.app_notice("one");
-        ctx.app_notice("two");
+        // The window of this cell is not open: it goes to the main one.
+        ctx.events.set_owners([("c1".to_string(), "1".to_string())].into());
+        ctx.cell_notice(Some("c1"), "two");
         ctx.app_notice("one");
+        ctx.app_notice("three");
         assert_eq!(take("detached-1"), json!([]), "they stay for the main window");
-        assert_eq!(take("main"), json!(["one", "two"]));
+        assert_eq!(take("main"), json!(["one", "two"]), "no more than it has room for");
+        assert_eq!(take("main"), json!(["three"]));
         assert_eq!(take("main"), json!([]));
         ctx.app_notice("one");
         assert_eq!(take("main"), json!(["one"]), "the reloaded page gets what came since");

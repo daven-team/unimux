@@ -85,6 +85,13 @@ export const providerMessages = {
     '{name} : le secret {variable} ne peut pas être lu. Saisissez-le à nouveau dans les réglages du fournisseur.',
     '{name}: não é possível ler o segredo {variable}. Escreva-o novamente nas definições do fornecedor.',
   ],
+  '{name}: nie można odczytać sekretów: {variables}. Wpisz je ponownie w ustawieniach dostawcy.': [
+    "{name}: these secrets cannot be read: {variables}. Type them again in the provider's settings.",
+    '{name}: Diese Geheimnisse können nicht gelesen werden: {variables}. Gib sie in den Einstellungen des Anbieters erneut ein.',
+    '{name}: no se pueden leer estos secretos: {variables}. Escríbelos de nuevo en los ajustes del proveedor.',
+    '{name} : ces secrets ne peuvent pas être lus : {variables}. Saisissez-les à nouveau dans les réglages du fournisseur.',
+    '{name}: não é possível ler estes segredos: {variables}. Escreva-os novamente nas definições do fornecedor.',
+  ],
   '{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.': [
     "{name}: unimux has no access to the system's key store, so the agent runs without the saved secrets. Restart unimux and allow the access.",
     '{name}: unimux hat keinen Zugriff auf den Schlüsselspeicher des Systems, daher läuft der Agent ohne die gespeicherten Geheimnisse. Starte unimux neu und erlaube den Zugriff.',

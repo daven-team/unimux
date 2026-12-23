@@ -271,6 +271,19 @@ impl AppChatDeps {
         read(&self.ctx.upgrade()?.state.get())
     }
 
+    fn env_of(
+        &self,
+        provider: &ProviderId,
+        read: impl FnOnce(&ProviderService, &AppContext) -> Vec<(String, String)>,
+    ) -> Vec<(String, String)> {
+        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
+        let mut env = blocking(|| read(&ProviderService::get(&ctx), &ctx));
+        if ctx.overrides.fake_providers.is_some() {
+            add_fake_env(&mut env, provider.as_str(), &process_env);
+        }
+        env
+    }
+
     fn read_settings<T>(&self, read: impl FnOnce(Option<&Value>) -> T) -> T {
         let ctx = self.ctx.upgrade();
         let state = ctx.map(|c| c.state.get());
@@ -318,12 +331,11 @@ impl ChatDeps for AppChatDeps {
     }
 
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
-        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
-        let mut env = blocking(|| ProviderService::get(&ctx).spawn_env_telling(&ctx, provider));
-        if ctx.overrides.fake_providers.is_some() {
-            add_fake_env(&mut env, provider.as_str(), &process_env);
-        }
-        env
+        self.env_of(provider, |service, _| service.spawn_env(provider))
+    }
+
+    fn session_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
+        self.env_of(provider, |service, ctx| service.spawn_env_telling(ctx, provider, None))
     }
 
     fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
@@ -360,7 +372,9 @@ impl ChatDeps for AppChatDeps {
     fn mcp_servers_for(&self, project_id: &str, agent_ref: &str, client: McpClientKind) -> Vec<Value> {
         let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
         // The thread itself knows its provider, so it checks the names of the secrets (`user_mcp::split_taken`).
-        to_grant_json(&blocking(|| crate::mcp_servers::for_session(&ctx, Some(project_id), Some(agent_ref), None, client, &[])))
+        to_grant_json(&blocking(|| {
+            crate::mcp_servers::for_session(&ctx, Some(project_id), Some(agent_ref), None, client, &[], None)
+        }))
     }
 
     /// The agent as the catalog has it, built-in ones included.

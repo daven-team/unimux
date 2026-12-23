@@ -249,7 +249,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let (state, provider, app) = (ctx.state.get(), id.clone(), ctx.clone());
             let set = move || {
                 let answer = set_secret(&state, &vault, &id, &name, value.as_deref());
-                tell(&app, &vault, true);
+                tell(&app, None, &vault, true);
                 answer
             };
             let answer = blocking(&call.command, set).await?;
@@ -267,7 +267,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             let read = move || {
                 let names = secret_names(&ctx.state.get(), &vault, &id);
-                tell(&ctx, &vault, false);
+                tell(&ctx, None, &vault, false);
                 names
             };
             blocking(&call.command, read).await?.ok_or_else(|| call.fail("the saved secrets cannot be read"))

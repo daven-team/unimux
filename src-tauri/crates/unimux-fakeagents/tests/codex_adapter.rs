@@ -399,7 +399,9 @@ async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
         }
         assert!(!h.svc.models(&pid("codex")).await.is_empty());
         let t = h.thread().await;
+        assert_eq!(h.deps.session_envs(), 0, "nothing tells of unreadable secrets while no session starts");
         h.say(&t, "x").await;
+        assert_eq!(h.deps.session_envs(), 1);
         assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
         let argv: Vec<String> = h.fake_log().iter().filter(|l| l.get("argv").is_some()).map(|l| l["argv"].to_string()).collect();
         assert_eq!(argv.len(), 2);
