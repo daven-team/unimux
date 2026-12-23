@@ -115,10 +115,12 @@ objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSDictionary", "NSValue", "NSProcessInfo", "NSUserDefaults", "NSObject"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSPasteboard", "NSGraphics"] }
 # SP7: ring backend (same provider as rustls), no aws-lc-sys build; "des" is not needed (3des-cbc is not in 1.1.4's offer).
-# Since 0.66 every algorithm is a feature of its own: the second line is what `ssh2_preferred()` offers and saved keys need.
+# Since 0.66 every algorithm is a feature of its own: the second line is what `ssh2_preferred()` offers and saved keys need,
+# the third one the post-quantum key exchanges `client_preferred()` puts before it.
 russh = { version = "=0.67.1", default-features = false, features = [
     "ring", "rsa", "flate2",
     "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "hash-sha1",
+    "kex-mlkem", "kex-sntrup",
 ] }
 # The ssh-key russh uses; "tdes" adds 3des-cbc OpenSSH key files (1.1.4 reads them). SP7.
 ssh-key = { version = "=0.7.1", default-features = false, features = ["tdes"] }

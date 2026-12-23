@@ -2,7 +2,7 @@
 // The renderer feeds session and prompt events into reduceConnectAttempt and draws connectCardView; no DOM or Node imports.
 // 1.0.5: the card covers every state of a cell that is not connected (connecting, failed, cancelled, disconnected); the raw
 // terminal only shows while the shell is open, and the app never writes its own status lines into it.
-import { sshErrorText, type Localized, type SshErrorCode, type SshPhase, type SshPrompt, type SshSessionState } from './ssh';
+import { kexText, sshErrorText, type Localized, type SshErrorCode, type SshPhase, type SshPrompt, type SshSessionState } from './ssh';
 
 export type ConnectStepId = 'connect' | 'hostKey' | 'login' | 'shell';
 export type ConnectStepState = 'pending' | 'active' | 'done' | 'failed' | 'stopped';
@@ -37,6 +37,8 @@ export interface ConnectAttempt {
   cancelled: boolean;
   promptId?: string;
   banner: boolean;
+  /** The key exchange the log named last. */
+  kex?: string;
   log: ConnectLogEntry[];
 }
 
@@ -133,6 +135,7 @@ export function reduceConnectAttempt(prev: ConnectAttempt | undefined, ev: Conne
     attempt = fresh(state.since || at, ctx);
   }
   if (state.serverBanner && !attempt.banner) attempt = withLog({ ...attempt, banner: true }, entry(at, { key: 'Serwer przysłał komunikat powitalny' }));
+  if (state.kex && state.kex !== attempt.kex) attempt = withLog({ ...attempt, kex: state.kex }, entry(at, kexText(state.kex)));
   if (state.phase === attempt.phase) return attempt;
   const phase = state.phase;
   switch (phase) {

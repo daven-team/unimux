@@ -1,6 +1,11 @@
-//! The algorithms the client offers: exactly 1.1.4's (ssh2 1.17 defaults under Electron 45, SP7 `ssh2_preferred()`), never
-//! russh's `Preferred::DEFAULT` (no ecdh-sha2-* and no SHA-1 MACs: OpenSSH 5.x / 6.x fail). No SHA-1 kex and no CBC, which
-//! 1.1.4 does not offer either.
+//! The algorithms the client offers: the post-quantum key exchanges, then exactly 1.1.4's lists (ssh2 1.17 defaults under
+//! Electron 45, SP7 `ssh2_preferred()`), never russh's `Preferred::DEFAULT` (no ecdh-sha2-* and no SHA-1 MACs: OpenSSH 5.x /
+//! 6.x fail). No SHA-1 kex and no CBC, which 1.1.4 does not offer either.
+//!
+//! A server that knows none of the post-quantum names negotiates as before: the names add under 100 bytes to the first
+//! packet, and the big public key (about 1.2 KB) goes out only after the server chose one of them. A connection that drops
+//! during the exchange is not tried again with the old list: whoever records the traffic could cut the first try and get a
+//! key exchange that a quantum computer can break later, with nobody told.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -57,12 +62,24 @@ pub fn ssh2_preferred() -> Preferred {
     }
 }
 
-/// The client configuration of every login: the 1.1.4 offer, keepalive every `keepalive` with `keepalive_max` unanswered
-/// probes allowed (ssh2 keepaliveInterval / keepaliveCountMax), no inactivity timeout (ssh2 has none), Nagle off (an
-/// interactive session sends every keystroke at once, like OpenSSH's client).
+/// The hybrid key exchanges (a post-quantum one plus X25519) offered first, in OpenSSH's order. An OpenSSH server takes
+/// ML-KEM and sntrup761 without a suffix since 9.9, sntrup761 as `@openssh.com` since 9.0.
+pub const POST_QUANTUM_KEX: [kex::Name; 3] =
+    [kex::MLKEM768X25519_SHA256, kex::SNTRUP761X25519_SHA512, kex::SNTRUP761X25519_SHA512_OPENSSH];
+
+/// What every login offers: [`POST_QUANTUM_KEX`], then 1.1.4's offer, complete and in its order.
+pub fn client_preferred() -> Preferred {
+    let mut p = ssh2_preferred();
+    p.kex = POST_QUANTUM_KEX.iter().chain(p.kex.iter()).copied().collect();
+    p
+}
+
+/// The client configuration of every login (cells, SFTP and database tunnels): [`client_preferred`], keepalive every
+/// `keepalive` with `keepalive_max` unanswered probes allowed (ssh2 keepaliveInterval / keepaliveCountMax), no inactivity
+/// timeout (ssh2 has none), Nagle off (an interactive session sends every keystroke at once, like OpenSSH's client).
 pub fn client_config(keepalive: Duration, keepalive_max: usize) -> Arc<client::Config> {
     let mut config = client::Config::default();
-    config.preferred = ssh2_preferred();
+    config.preferred = client_preferred();
     config.keepalive_interval = Some(keepalive);
     config.keepalive_max = keepalive_max;
     config.inactivity_timeout = None;
@@ -85,6 +102,11 @@ mod tests {
         assert!(!ciphers.contains(&"chacha20-poly1305@openssh.com"));
         let macs: Vec<&str> = p.mac.iter().map(|m| m.as_ref()).collect();
         assert!(macs.contains(&"hmac-sha1"));
+        // The post-quantum names come first and change nothing of the list behind them.
+        let client = client_preferred();
+        let offer: Vec<&str> = client.kex.iter().map(|k| k.as_ref()).collect();
+        assert_eq!(offer[..3], ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"]);
+        assert_eq!(offer[3..], kex);
         let c = client_config(Duration::from_secs(15), 3);
         assert_eq!(c.keepalive_interval, Some(Duration::from_secs(15)));
         assert_eq!(c.keepalive_max, 3);

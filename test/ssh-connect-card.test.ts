@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SshPhase, SshPrompt, SshSessionState } from '../src/shared/ssh';
+import { kexText, type SshPhase, type SshPrompt, type SshSessionState } from '../src/shared/ssh';
 import {
   CONNECT_LOG_MAX, connectCardKind, connectCardShown, connectCardView, failedStepOf, formatClock, formatDuration, reduceConnectAttempt, type ConnectAttempt, type ConnectContext, type ConnectEvent,
 } from '../src/shared/sshConnect';
@@ -12,6 +12,17 @@ const password = (id: string, retry = false): SshPrompt => ({ id, kind: 'passwor
 
 const run = (events: ConnectEvent[], from?: ConnectAttempt) => events.reduce<ConnectAttempt | undefined>(reduceConnectAttempt, from);
 const keys = (a: ConnectAttempt | undefined) => a?.log.map((e) => e.text.key);
+
+describe('the key exchange in words', () => {
+  it('calls the ones with a post-quantum part post-quantum and every other one classic', () => {
+    for (const name of ['mlkem768x25519-sha256', 'sntrup761x25519-sha512', 'sntrup761x25519-sha512@openssh.com']) {
+      expect(kexText(name)).toEqual({ key: 'Wymiana kluczy: post-kwantowa ({name})', params: { name } });
+    }
+    for (const name of ['curve25519-sha256', 'ecdh-sha2-nistp256', 'diffie-hellman-group-exchange-sha256']) {
+      expect(kexText(name)).toEqual({ key: 'Wymiana kluczy: klasyczna ({name})', params: { name } });
+    }
+  });
+});
 
 describe('SSH connecting card: attempt log', () => {
   it('logs a full connect from the address to the ready shell', () => {
@@ -32,6 +43,14 @@ describe('SSH connecting card: attempt log', () => {
   it('adds nothing for a repeated phase and logs the banner once', () => {
     const a = run([{ kind: 'start', at: 1, ctx }, session('connecting'), session('connecting', { serverBanner: 'hi' }), session('connecting', { serverBanner: 'hi' })]);
     expect(keys(a)).toEqual(['Łączenie z {endpoint}', 'Serwer przysłał komunikat powitalny']);
+  });
+
+  it('names the key exchange once, and again only when it changed', () => {
+    const pq = { kex: 'mlkem768x25519-sha256' };
+    const a = run([{ kind: 'start', at: 1, ctx }, session('verifying'), session('authenticating'), session('authenticating', pq), session('connected', pq), session('connected', pq)]);
+    expect(keys(a)?.slice(-3)).toEqual(['Próba zapisanego hasła', 'Wymiana kluczy: post-kwantowa ({name})', 'Zalogowano, powłoka gotowa']);
+    expect(a?.log.at(-2)).toMatchObject({ tone: 'info', text: { params: { name: 'mlkem768x25519-sha256' } } });
+    expect(keys(run([session('connected', { kex: 'curve25519-sha256' })], a))?.at(-1)).toBe('Wymiana kluczy: klasyczna ({name})');
   });
 
   it('logs a wrong password before asking again, and the same prompt only once', () => {

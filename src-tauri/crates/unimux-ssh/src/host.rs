@@ -51,6 +51,9 @@ impl LoginEvents for Events {
     fn host_key(&self, prompt_id: &str, key_base64: &str) {
         (self.sink)(HostMessage::HostKey { id: self.id.clone(), prompt_id: prompt_id.into(), key: key_base64.into() });
     }
+    fn kex(&self, name: &str) {
+        (self.sink)(HostMessage::Kex { id: self.id.clone(), kex: name.into() });
+    }
     fn auth_prompt(&self, prompt_id: &str, prompt: &AuthPromptInfo) {
         (self.sink)(HostMessage::AuthPrompt { id: self.id.clone(), prompt_id: prompt_id.into(), prompt: prompt.clone() });
     }

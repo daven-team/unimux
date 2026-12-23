@@ -2,7 +2,7 @@
 //! src/ptyhost/ssh.ts, src/sftphost/host.ts and src/dbhost/tunnel.ts), shared by SSH cells (P5), SFTP sessions (T1) and DB
 //! tunnels (D2).
 //!
-//! - TCP connect (Nagle off) and the SSH handshake with the 1.1.4 algorithm offer ([`crate::algorithms`]), keepalive 15 s
+//! - TCP connect (Nagle off) and the SSH handshake with the algorithm offer of [`crate::algorithms`], keepalive 15 s
 //!   with 3 unanswered probes allowed.
 //! - Host key: the owner asks main ([`LoginEvents::host_key`]) and the answer comes back through [`LoginControl`]; a
 //!   rejected key ends the login with the reason main gave (`hostKeyRejected` by default).
@@ -105,6 +105,8 @@ pub trait LoginEvents: Send + Sync {
     fn auth_prompt(&self, prompt_id: &str, prompt: &AuthPromptInfo);
     /// Dev builds with MC_SSH_DEBUG=1 only; never a line from user authentication on.
     fn debug(&self, _line: &str) {}
+    /// The negotiated key exchange (`mlkem768x25519-sha256`), once the first exchange is done and again after every later one.
+    fn kex(&self, _name: &str) {}
     /// The method about to be sent (`none`, `publickey`, `password`, `keyboard-interactive`) or `false` when the login
     /// gives up, as ssh2's auth handler chose them (`-> <method>` in scripts/sp7/matrix.mjs). Never a credential.
     fn auth_method(&self, _method: &str) {}
@@ -383,6 +385,7 @@ impl client::Handler for LoginHandler {
         names: &russh::Names,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
+        self.shared.events.kex(names.kex.as_ref());
         if self.shared.debug.is_some() {
             self.shared.debug(&format!(
                 "Handshake: kex {}, host key {}, cipher {}, mac {}",

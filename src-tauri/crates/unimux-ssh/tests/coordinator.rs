@@ -452,6 +452,28 @@ async fn fails_a_connect_no_owner_took_and_lets_a_later_one_through() {
     assert_eq!(f.coord.connect_session(id, HOST, true).await, Err(SshErrorCode::SftpHostCrashed));
 }
 
+/// The key exchange of a connection stays with its session until it ends; the same one again is no news.
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_the_key_exchange_of_a_live_session() {
+    let f = setup(Opts::default()).await;
+    f.connect(0).await.unwrap().unwrap();
+    let kex = |name: &str| HostMessage::Kex { id: CELLS[0].into(), kex: name.into() };
+    let sent = || f.rec.sessions.lock().len();
+    assert!(f.coord.on_host_message(kex("mlkem768x25519-sha256")));
+    f.coord.on_host_message(status(CELLS[0], SshPhase::Connected));
+    let s = f.last_session();
+    assert_eq!((s.phase, s.kex.as_deref()), (SshPhase::Connected, Some("mlkem768x25519-sha256")));
+    assert_eq!(s.to_json()["kex"], "mlkem768x25519-sha256");
+    let before = sent();
+    f.coord.on_host_message(kex("mlkem768x25519-sha256"));
+    assert_eq!(sent(), before);
+    f.coord.on_host_message(status(CELLS[0], SshPhase::Closed));
+    assert_eq!(f.last_session().kex, None);
+    f.coord.on_host_message(kex("curve25519-sha256"));
+    assert_eq!(f.last_session().kex, None);
+    assert!(f.last_session().to_json().get("kex").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cancels_an_unanswered_prompt_after_the_timeout() {
     let f = setup(Opts { encrypted_key: true, prompt_timeout: Some(Duration::from_millis(100)), ..Opts::default() }).await;

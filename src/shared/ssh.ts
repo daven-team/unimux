@@ -128,6 +128,8 @@ export interface SshSessionState {
   error?: SshErrorCode;
   exitCode?: number;
   serverBanner?: string;
+  /** The key exchange the connection uses, by its SSH name (`mlkem768x25519-sha256`); absent before it is done and after the end. */
+  kex?: string;
 }
 
 export type SshPrompt =
@@ -494,6 +496,10 @@ export function connectingBanner(session: Pick<SshSessionState, 'phase' | 'serve
   if (!session?.serverBanner || !['connecting', 'verifying', 'authenticating'].includes(session.phase)) return null;
   return sanitizeServerText(session.serverBanner) || null;
 }
+
+/** The key exchange of a connection in words: whether recorded traffic also stays safe from a later quantum computer, and its SSH name. */
+export const kexText = (name: string): Localized =>
+  ({ key: /^(mlkem|sntrup)/.test(name) ? 'Wymiana kluczy: post-kwantowa ({name})' : 'Wymiana kluczy: klasyczna ({name})', params: { name } });
 
 /** D1: a cell that was running when the Pty Host crashed; only Claude and Codex cells resume a conversation (SSH cells never do, D5). */
 export const resumesConversation = (cells: ReadonlyArray<{ ssh: boolean; cli: string } | undefined>): boolean =>

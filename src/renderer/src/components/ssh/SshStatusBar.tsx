@@ -9,6 +9,7 @@ import {
   diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptimeLong, formatUptimeShort, memoryPercent, rootDisk, shownBarItems,
   sparklinePoints, splitWho, SSH_BAR_INTERVAL_MS, SSH_BAR_ITEMS, type BarItemWidths, type BarStage, type SshBarItem, type WhoEntry,
 } from '../../../../shared/sshBar';
+import { kexText } from '../../../../shared/ssh';
 import { updateCell, updateSettings } from '../../../../shared/state';
 import { placeTooltip } from '../../../../shared/tooltipPosition';
 import type { Cell } from '../../../../shared/types';
@@ -65,6 +66,8 @@ function Bar({ cell }: { cell: Cell }) {
   const measure = useRef<HTMLDivElement>(null);
   const entry = useSshBarStore((st) => st.bars[cell.id]);
   const host = useStore((st) => st.s.sshHosts.find((h) => h.id === cell.ssh?.hostId));
+  const kexName = useSshStore((st) => st.sessions[cell.id]?.kex);
+  const kex = kexName ? kexText(kexName) : null;
   const toggles = useStore((st) => st.s.settings.sshStatusBarItems);
   const [onScreen, setOnScreen] = useState(false);
   const [shown, setShown] = useState(isWindowShown);
@@ -141,7 +144,7 @@ function Bar({ cell }: { cell: Cell }) {
   const visible = present.filter((item) => layout.items.includes(item));
   const run = entry?.run;
   const hostTitle = [
-    os?.name, sample?.kernel,
+    os?.name, sample?.kernel, kex && tr(kex.key, kex.params),
     run ? tr('Odczyt co {seconds} s: {ms} ms, {size}', { seconds: SSH_BAR_INTERVAL_MS / 1000, ms: run.ms, size: formatBytes(run.bytes, language) }) : null,
   ].filter(Boolean).join('\n');
 
