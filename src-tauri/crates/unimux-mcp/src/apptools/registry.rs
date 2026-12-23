@@ -187,6 +187,10 @@ pub const CONFIRM_WORKFLOW_CREATE_FULL: &str = "utworzyć przepływ pracy {targe
 /// runNow` and `waits create` when such a workflow starts with them.
 pub const CONFIRM_WORKFLOW_RUN_FULL: &str = "uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp";
 
+/// `projects remove` when something works in the project (`{names}`): it is stopped with it.
+pub const CONFIRM_PROJECT_REMOVE_WORKING: &str =
+    "usunąć projekt {target} z unimux (pliki zostają na dysku) i zatrzymać to, co w nim działa: {names}";
+
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
 pub fn confirm_keys() -> Vec<&'static str> {
@@ -228,6 +232,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_WORKFLOW_CREATE,
         CONFIRM_WORKFLOW_CREATE_FULL,
         CONFIRM_WORKFLOW_RUN_FULL,
+        CONFIRM_PROJECT_REMOVE_WORKING,
     ]);
     keys
 }

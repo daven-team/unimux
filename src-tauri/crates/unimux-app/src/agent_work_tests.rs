@@ -1,0 +1,211 @@
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, command_request, input, pid};
+use unimux_chat::{AdapterCaps, ChatService, SendMode, StartThreadRequest, ThreadId, TurnStatus};
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_routines::Workflow;
+
+use super::*;
+use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::dashboard::tests::wait_for;
+use crate::routines::{RoutineService, RunObserver};
+
+struct Lab {
+    ctx: TestContext,
+    chat: Arc<ChatService>,
+    factory: Arc<ScriptedFactory>,
+}
+
+/// The projects `p` and `q`, with the hooks of the app.
+fn lab() -> Lab {
+    let project = |id: &str| json!({ "id": id, "name": id, "path": format!("C:/work/{id}"), "tabs": [], "archive": [] });
+    let state = json!({ "version": 1, "projects": [project("p"), project("q")], "profiles": [],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": { "language": "en", "confirmCloseWorking": true } });
+    let on = DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() };
+    let ctx = test_context_with(on, state);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", "C:/work/p").with_project_root("q", "C:/work/q");
+    let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
+    chat.observe(RunObserver::new(&ctx));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    wire(&ctx);
+    Lab { ctx, chat, factory }
+}
+
+impl Lab {
+    /// A thread whose first turn does `step`.
+    async fn thread(&self, project: &str, title: &str, step: ScriptStep) -> ThreadId {
+        self.factory.push_turn(vec![step]);
+        let request = StartThreadRequest {
+            project_id: project.into(),
+            provider: Some(pid("claude")),
+            title: Some(title.into()),
+            initial_message: Some(input("work")),
+            ..Default::default()
+        };
+        self.chat.start(request).await.unwrap().id
+    }
+
+    async fn status(&self, thread: &ThreadId, wanted: ThreadStatus) {
+        let there = || (self.chat.thread(thread).unwrap().status == wanted).then_some(());
+        wait_for("the status of the thread", there).await;
+    }
+
+    fn change(&self, change: impl Fn(&mut Value)) {
+        let edit = |state: &Value| {
+            let mut state = state.clone();
+            change(&mut state);
+            Ok(state)
+        };
+        self.ctx.state.change(edit, None, false).unwrap();
+    }
+
+    fn workflow(&self, project: &str, name: &str, steps: Value) -> String {
+        let workflow = json!({ "id": "", "name": name, "projectId": project, "trigger": "manual", "steps": steps });
+        let service = RoutineService::ensure(&self.ctx);
+        let saved: Workflow = service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+        service.workflows.run(&saved.id, BTreeMap::new()).unwrap()
+    }
+}
+
+fn prompt() -> Value {
+    json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },
+        "template": "Do it.", "outputs": "" })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn threads_in_a_turn_hold_the_quit_and_the_ones_that_wait_or_rest_do_not() {
+    let lab = lab();
+    assert_eq!(collect(&lab.ctx), ChatWork::default());
+    let rests = lab.thread("p", "Rests", ScriptStep::EndTurn(TurnStatus::Completed)).await;
+    lab.status(&rests, ThreadStatus::Idle).await;
+    let asks = lab.thread("p", "Asks", ScriptStep::Approval(command_request())).await;
+    lab.status(&asks, ThreadStatus::NeedsYou).await;
+    assert!(!holds_quit(&lab.ctx), "it waits for the user, like a cell that does");
+    let work = json!(collect(&lab.ctx));
+    let since = work["threads"][0]["askingSince"].as_i64().unwrap();
+    assert!(since > 0);
+    assert_eq!(
+        work,
+        json!({ "threads": [{ "id": asks.0, "projectId": "p", "label": "Asks", "askingSince": since }], "runs": [] })
+    );
+
+    let works = lab.thread("q", "", ScriptStep::Hold).await;
+    lab.status(&works, ThreadStatus::Working).await;
+    assert!(holds_quit(&lab.ctx));
+    let work = collect(&lab.ctx);
+    assert_eq!(work.names_in("p"), ["Asks"]);
+    assert_eq!(work.threads.iter().filter(|t| t.id == works.0 && t.asking_since.is_none()).count(), 1);
+    lab.change(|s| s["settings"]["confirmCloseWorking"] = json!(false));
+    assert!(!holds_quit(&lab.ctx), "the setting is off");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_counts_while_it_goes_on_and_not_while_it_waits_for_the_user() {
+    let lab = lab();
+    let approval = json!({ "kind": "approval", "id": "ok", "title": "", "text": "Go on?" });
+    let waits = lab.workflow("p", "Waits", json!([approval]));
+    let service = RoutineService::ensure(&lab.ctx);
+    let runner = &service.workflows.runner;
+    let status = |run: &str, wanted| (runner.run(run).unwrap().status == wanted).then_some(());
+    wait_for("the approval", || status(&waits, RunState::WaitingApproval)).await;
+    let work = collect(&lab.ctx);
+    assert_eq!(json!(work.runs), json!([{ "id": waits, "projectId": "p", "label": "Waits", "waits": true }]));
+    assert_eq!(work.names_in("p"), ["Waits"], "it ends with its project");
+    assert!(!holds_quit(&lab.ctx), "it outlives the restart");
+
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let runs = lab.workflow("p", "Release", json!([prompt()]));
+    let worker = wait_for("the thread of the step", || runner.run(&runs).unwrap().worker().map(str::to_string)).await;
+    lab.status(&ThreadId(worker.clone()), ThreadStatus::Working).await;
+    let mut work = collect(&lab.ctx);
+    work.runs.retain(|run| !run.waits);
+    let run = BusyRun { id: runs.clone(), project_id: "p".into(), label: "Release".into(), worker: Some(worker), waits: false };
+    assert_eq!(work.runs, [run]);
+    assert_eq!(work.names_in("p").len(), 1, "the run and its thread are one");
+    assert!(holds_quit(&lab.ctx));
+    lab.factory.release_hold(TurnStatus::Completed);
+    wait_for("the end", || status(&runs, RunState::Completed)).await;
+    assert!(collect(&lab.ctx).runs.iter().all(|run| run.waits));
+}
+
+#[tokio::test]
+async fn a_routine_that_only_starts_counts() {
+    let lab = lab();
+    let service = RoutineService::ensure(&lab.ctx);
+    let routine = json!({ "id": "", "name": "Report", "enabled": true, "prompt": "Write it.",
+        "target": { "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" },
+        "schedule": { "kind": "daily", "time": "08:00" } });
+    let routine = service.save(serde_json::from_value(routine).unwrap()).unwrap();
+    lab.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let mut start = Box::pin(service.engine.run_now(&routine.id));
+    assert!(futures::poll!(&mut start).is_pending());
+    let runs = collect(&lab.ctx).runs;
+    assert_eq!((runs.len(), runs[0].label.as_str(), runs[0].project_id.as_str()), (1, "Report", "p"));
+    assert!(holds_quit(&lab.ctx));
+    start.await.unwrap();
+    wait_for("the end of the start", || collect(&lab.ctx).runs.is_empty().then_some(())).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_project_takes_its_threads_and_runs_with_it() {
+    let lab = lab();
+    // One after the other: the threads take their turns from one list.
+    let works = lab.thread("p", "Works", ScriptStep::Hold).await;
+    lab.status(&works, ThreadStatus::Working).await;
+    let asks = lab.thread("p", "Asks", ScriptStep::Approval(command_request())).await;
+    lab.status(&asks, ThreadStatus::NeedsYou).await;
+    let other = lab.thread("q", "Other", ScriptStep::Hold).await;
+    lab.status(&other, ThreadStatus::Working).await;
+    let approval = json!({ "kind": "approval", "id": "ok", "title": "", "text": "Go on?" });
+    let run = lab.workflow("p", "Waits", json!([approval]));
+
+    // Another change of the projects stops nothing.
+    lab.change(|s| s["projects"][0]["name"] = json!("New"));
+    lab.change(|s| {
+        s["projects"].as_array_mut().unwrap().remove(0);
+    });
+    for id in [&works, &asks] {
+        lab.status(id, ThreadStatus::Stopped).await;
+        wait_for("the archive", || lab.chat.thread(id).unwrap().archived.then_some(())).await;
+    }
+    let runner = RoutineService::ensure(&lab.ctx).workflows.runner.clone();
+    assert_eq!(runner.run(&run).unwrap().status, RunState::Cancelled);
+    let other = lab.chat.thread(&other).unwrap();
+    assert!(!other.archived && other.status == ThreadStatus::Working, "{other:?}");
+}
+
+/// The list leaves archived threads out, but the user can open one and write in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archived_thread_that_works_counts_and_ends_with_its_project() {
+    let lab = lab();
+    let mut threads = Vec::new();
+    for title in ["Works", "Waits for a message", "Closed"] {
+        let thread = lab.thread("p", title, ScriptStep::EndTurn(TurnStatus::Completed)).await;
+        lab.status(&thread, ThreadStatus::Idle).await;
+        lab.chat.archive(&thread, true).await.unwrap();
+        threads.push(thread);
+    }
+    let [works, rests, closed] = threads.try_into().unwrap();
+    assert!(!holds_quit(&lab.ctx));
+    lab.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    lab.chat.send(&rests, input("go"), SendMode::Queue).await.unwrap();
+    lab.status(&rests, ThreadStatus::Idle).await;
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    lab.chat.send(&works, input("go"), SendMode::Queue).await.unwrap();
+    lab.status(&works, ThreadStatus::Working).await;
+    assert!(lab.chat.thread(&works).unwrap().archived);
+    assert!(holds_quit(&lab.ctx));
+    assert_eq!(collect(&lab.ctx).names_in("p"), ["Works"]);
+
+    let before = lab.chat.thread(&closed).unwrap();
+    lab.change(|s| {
+        s["projects"].as_array_mut().unwrap().remove(0);
+    });
+    lab.status(&works, ThreadStatus::Stopped).await;
+    wait_for("the end of the sessions", || [&works, &rests].iter().all(|t| !lab.chat.is_live(t)).then_some(())).await;
+    assert_eq!(lab.chat.thread(&closed).unwrap(), before);
+    assert_eq!(collect(&lab.ctx), ChatWork::default());
+}

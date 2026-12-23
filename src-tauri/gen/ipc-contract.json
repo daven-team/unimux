@@ -2710,7 +2710,13 @@
   {
    "name": "app:confirm-quit",
    "domain": "app",
-   "params": []
+   "params": [
+    {
+     "name": "chat",
+     "type": "ChatWork",
+     "optional": false
+    }
+   ]
   },
   {
    "name": "update:state",
@@ -8143,7 +8149,7 @@
    "channel": "update:busy",
    "domain": "update",
    "params": [],
-   "returns": "Promise<{ swap: boolean; login: boolean }>",
+   "returns": "Promise<{ swap: boolean; login: boolean; chat: ChatWork }>",
    "call": "t.invoke('update:busy')"
   },
   {

@@ -37,6 +37,8 @@ pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny wątek. Pisz w 
 pub const OPEN_THREADS: &str = "Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.";
 pub const AGENT_UNREADABLE: &str =
     "Nie można odczytać definicji agenta tego wątku. Popraw albo przywróć jej plik i wyślij wiadomość ponownie.";
+pub const PROJECT_REMOVED: &str =
+    "Projekt tego wątku został usunięty z unimux, więc agent nie może tu dalej pracować. Zacznij nowy wątek w innym projekcie.";
 pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
 /// `{provider}`.
 pub const FOLDER_NOT_TRUSTED: &str =
@@ -111,6 +113,7 @@ pub const CHAT_KEYS: &[&str] = &[
     OWNED_IN_CHAT,
     OPEN_THREADS,
     AGENT_UNREADABLE,
+    PROJECT_REMOVED,
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     FOLDER_UNTRUSTED,

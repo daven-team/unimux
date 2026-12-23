@@ -255,12 +255,20 @@ struct StartPlace<'a> {
 }
 
 impl StartPlace<'_> {
-    /// `Err` once the user stopped all agents.
+    /// `Err` once the user stopped all agents or removed the project.
     fn check(&self) -> Result<(), ChatError> {
-        let stopped = self.shared.starting.lock().iter().any(|s| s.id == self.id && s.stopped);
-        let refused = || ChatError::new(ChatErrorCode::Refused, "the user stopped all agents before this one started");
-        if stopped { Err(refused()) } else { Ok(()) }
+        let place = self.shared.starting.lock().iter().find(|s| s.id == self.id).map(|s| (s.stopped, s.project_id.clone()));
+        match place {
+            Some((true, _)) => Err(ChatError::new(ChatErrorCode::Refused, "the user stopped all agents before this one started")),
+            Some((_, project)) if self.shared.deps.project_root(&project).is_none() => Err(project_removed()),
+            _ => Ok(()),
+        }
     }
+}
+
+/// The answer to whatever would start an agent of a project that is gone: no list shows its threads any more.
+pub(crate) fn project_removed() -> ChatError {
+    ChatError::new(ChatErrorCode::Refused, notices::PROJECT_REMOVED).with_key(notices::PROJECT_REMOVED)
 }
 
 impl Drop for StartPlace<'_> {
@@ -1367,6 +1375,11 @@ impl ChatService {
     /// it is in the way ([`Self::restart_sessions`]).
     pub fn busy_sessions(&self) -> BTreeMap<String, usize> {
         self.shared.live.lock().busy()
+    }
+
+    /// Whether `thread` has a live session, also one between two turns.
+    pub fn is_live(&self, thread: &ThreadId) -> bool {
+        self.shared.live.lock().entries.contains_key(thread)
     }
 
     /// The threads an agent started that have a live session.

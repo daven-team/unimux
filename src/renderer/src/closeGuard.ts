@@ -1,10 +1,12 @@
 // Asking before closing a grid, a cell or the app while Claude or Codex agents are in the middle of a turn. Waiting-for-you and
 // idle cells do not count. "Do not ask again" turns the setting off (Settings > App settings turns it back on).
+// 1.3.0: quitting asks about the threads of Agent mode and the runs of workflows and routines too, which only main knows.
 // Quitting also asks while SFTP transfers run (always: the shutdown would cancel them), before the agents question.
-import { allCellIds, namesList, shouldConfirmClose, workingAgents } from '../../shared/agentWork';
+import { allCellIds, namesList, NO_CHAT_WORK, shouldConfirmClose, splitChatWork, workingAgents, type ChatWork } from '../../shared/agentWork';
 import { isActive } from '../../shared/sftp';
 import { NO_WORK, sumWork, type DetachedWork } from '../../shared/detached';
 import { updateSettings } from '../../shared/state';
+import { ATTENTION_KINDS } from '../../shared/waiting';
 import { tr } from './i18n';
 import { useSftpStore } from './sftpStore';
 import { askChoice, askChoiceChecked, getS, getUi, update, useStore } from './store';
@@ -17,11 +19,14 @@ const TITLES = {
   app: 'Zamknąć aplikację, gdy agenci pracują?',
 } as const;
 
-/** Resolves true when closing may go on: nothing affected is working, the setting is off, or the user chose "Close anyway". */
-export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind): Promise<boolean> {
+/** Resolves true when closing may go on: nothing affected is working, the setting is off, or the user chose "Close anyway".
+ * `chat`: what works outside the cells and ends too; like the cells, a thread that waits for the user does not count. */
+export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind, chat: ChatWork = NO_CHAT_WORK): Promise<boolean> {
   const s = getS();
   const ui = getUi();
   const working = workingAgents(s, cellIds, ui.statuses, ui.sessionTitles);
+  const waiting = Object.keys(ui.waits).filter((id) => ATTENTION_KINDS.has(ui.waits[id].kind));
+  working.push(...splitChatWork(chat, [...working.map((w) => w.cellId), ...waiting]).working);
   if (!shouldConfirmClose(s, working)) return true;
   const body = tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', {
     count: working.length, names: namesList(working.map((w) => w.label)),
@@ -110,7 +115,8 @@ export function initQuitGuard(): void {
   // The open quit question: its dialog id, and a token so a replaced question never answers for the current one.
   let question: { token: number; dialogId: number | undefined } | null = null;
   let tokens = 0;
-  window.mc.on('app:confirm-quit', () => {
+  // `chat`: what works outside the cells. Main holds the quit for it without this window's guard.
+  window.mc.on('app:confirm-quit', (chat) => {
     // Main asks again on every further Close: "still asking" only while the question's dialog is really on screen.
     if (question?.dialogId !== undefined && getUi().dialog?.id === question.dialogId) { window.mc.answerQuit('asking'); return; }
     const token = ++tokens;
@@ -119,7 +125,7 @@ export function initQuitGuard(): void {
     // Each dialog is set synchronously (before the first await), so it can be recognised right away. Running transfers are
     // asked about first, then the working agents.
     const askAgents = (): Promise<boolean> => {
-      const agents = confirmCloseWorking(allCellIds(getS()), 'app');
+      const agents = confirmCloseWorking(allCellIds(getS()), 'app', chat);
       current.dialogId = getUi().dialog?.id;
       return agents;
     };

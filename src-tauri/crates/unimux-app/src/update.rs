@@ -208,7 +208,7 @@ impl UpdateService {
         self.busy.lock().push(probe);
     }
 
-    /// `update:busy`.
+    /// `update:busy`, with what works outside the cells.
     pub fn busy(&self) -> Value {
         let (mut swap, mut login) = (false, false);
         for probe in self.busy.lock().iter() {
@@ -216,7 +216,8 @@ impl UpdateService {
             swap |= s;
             login |= l;
         }
-        json!({ "swap": swap, "login": login })
+        let chat = self.ctx().map(|ctx| crate::agent_work::collect(&ctx)).unwrap_or_default();
+        json!({ "swap": swap, "login": login, "chat": chat })
     }
 
     /// `update:get`.

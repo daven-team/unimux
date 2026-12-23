@@ -45,7 +45,7 @@ use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::orchestration::{TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
-use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, unknown_thread};
+use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{next_title, title_from_message};
@@ -1054,9 +1054,9 @@ impl Actor {
     }
 
     /// Builds the session spec and the adapter; checks run here answer `send` directly. Gates, in order: the app is not
-    /// closing, the user did not stop the start while the search for the binary ran, the binary exists, the version is neither
-    /// blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not held elsewhere, a live session
-    /// slot is free.
+    /// closing, the user did not stop the start while the search for the binary ran, the project is still there, the binary
+    /// exists, the version is neither blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not
+    /// held elsewhere, a live session slot is free.
     async fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
         let searched = self.wait_for_program().await;
         if self.shared.shutting_down.load(Ordering::SeqCst) {
@@ -1066,6 +1066,9 @@ impl Actor {
         let base_env = searched.ok_or_else(stopped)?;
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
         let deps = self.shared.deps.clone();
+        if deps.project_root(&thread.project_id).is_none() {
+            return Err(project_removed());
+        }
         let provider = thread.provider.clone();
         let descriptor = deps.descriptor(&provider);
         let name = descriptor.as_ref().map(|d| d.display_name.clone()).unwrap_or_else(|| provider.as_str().into());

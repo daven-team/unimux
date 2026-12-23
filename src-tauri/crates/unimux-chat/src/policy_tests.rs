@@ -465,6 +465,37 @@ async fn a_thread_that_is_only_being_started_does_not_start_after_the_stop() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn nothing_starts_in_a_project_that_is_gone() {
+    use crate::notices::PROJECT_REMOVED;
+
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s-1").await.id;
+    h.svc.archive(&t, true).await.unwrap();
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        worktree: true,
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    let calls = h.calls();
+    // Removed while Git makes the worktree.
+    let (started, ()) = tokio::join!(h.svc.start(request), async { h.deps.remove_project("p1") });
+    let refused = started.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(PROJECT_REMOVED)));
+    assert_eq!(h.deps.removals.lock().len(), 1, "nobody worked in the worktree");
+    assert!(h.svc.list(&ThreadFilter::default()).is_empty());
+
+    // The tab of its thread may still be open, and a wait may still have something to tell it.
+    for origin in [TurnOrigin::User, TurnOrigin::Wait] {
+        let refused = h.svc.send_as(&t, input("go"), SendMode::Queue, origin).await.unwrap_err();
+        assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(PROJECT_REMOVED)));
+    }
+    h.settle().await;
+    assert_eq!(h.calls(), calls);
+}
+
+#[tokio::test(start_paused = true)]
 async fn stop_agent_started_denies_what_the_agents_wait_for() {
     let h = harness(AdapterCaps::all());
     let mine = h.thread_waiting_for_approval().await;

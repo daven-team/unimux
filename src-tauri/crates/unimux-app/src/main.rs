@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_work;
 mod caption;
 #[cfg(all(windows, feature = "test-bridge"))]
 mod caption_test;

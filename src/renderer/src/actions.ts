@@ -25,7 +25,7 @@ import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, Worktre
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
 import { addFolder, updateFolder } from '../../shared/projectFolders';
 import { confirmCloseWorking } from './closeGuard';
-import { namesList, workingAgents } from '../../shared/agentWork';
+import { chatWorkIn, namesList, splitChatWork, workingAgents } from '../../shared/agentWork';
 import { initThreadIndex, listThreads } from './agent/threadIndex';
 import { worktreeUser } from '../../shared/worktreeUse';
 import { featureOn } from './features';
@@ -764,13 +764,22 @@ export async function removeProject(projectId: string): Promise<void> {
   const { tasks, messages } = getS().automation;
   const aiItems = tasks.some((t) => t.projectId === projectId) || messages.some((m) => m.projectId === projectId);
   // Working agents are named like in the tab and cell confirmation (one dialog here: removing a project always asks).
+  const busy = await window.mc.updateBusy().catch(() => null);
   const ui = getUi();
   const working = workingAgents(getS(), p.tabs.flatMap((t) => t.cells.map((c) => c.id)), ui.statuses, ui.sessionTitles);
+  const waiting: string[] = [];
+  if (busy) {
+    // Its threads and runs are stopped with it (agent_work.rs), the ones that wait too.
+    const chat = splitChatWork(chatWorkIn(busy.chat, projectId), working.map((w) => w.cellId));
+    working.push(...chat.working, ...chat.asking);
+    waiting.push(...chat.waiting.map((w) => w.label));
+  }
   const choice = await askChoice(
     tr('Usunąć projekt „{name}” z listy?', { name: p.name }),
     tr('Folder na dysku zostaje nietknięty.') + (live ? ' ' + tr('Zamkniętych zostanie {count} terminali.', { count: live }) : '')
       + (aiItems ? ' ' + tr('Zadania i wiadomości zespołu AI tego projektu zostaną usunięte.') : '')
-      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : ''),
+      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
+      + (waiting.length ? '\n\n' + tr('Czekające przepływy pracy ({count}): {names}. Zostaną anulowane.', { count: waiting.length, names: namesList(waiting) }) : ''),
     [{ label: tr("Usuń z listy"), value: 'yes', danger: true }],
   );
   if (choice !== 'yes') return;

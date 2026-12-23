@@ -693,6 +693,16 @@ impl WorkflowRunState {
         matches!(self.status, RunState::Running | RunState::WaitingTurn | RunState::WaitingApproval)
     }
 
+    /// Who does the current prompt step: a thread id or "cell:<id>"; `None` before it was sent and at every other step.
+    pub fn worker(&self) -> Option<&str> {
+        let Some(Step::Prompt { id, target, .. }) = self.step() else { return None };
+        let key = match target {
+            PromptTarget::Agent { agent_ref } => agent_ref,
+            PromptTarget::Cell { .. } => id,
+        };
+        self.thread_ids.get(key).filter(|_| self.status == RunState::WaitingTurn).map(String::as_str)
+    }
+
     fn waits_at(&self, status: RunState, step_id: &str) -> bool {
         self.status == status && self.current_step.as_deref() == Some(step_id)
     }

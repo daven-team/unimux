@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ChatWork } from '../src/shared/agentWork';
 import { cleanWork, sumWork } from '../src/shared/detached';
 import { translate } from '../src/shared/i18n';
 import { defaultState } from '../src/shared/state';
@@ -55,6 +56,33 @@ describe('what an update would interrupt', () => {
     // A task counts only while its agent works or waits for the user.
     expect(work.tasks).toEqual([{ title: 'Write docs', label: 'Writer' }]);
     expect(hasUpdateWork(work)).toBe(true);
+  });
+
+  it('lists and waits for threads and runs like for cells', () => {
+    const s = state();
+    s.projects[1].tabs[0].cells[0].promptQueue = undefined;
+    const thread = (id: string, askingSince?: number) => ({ id, projectId: 'p1', label: `Thread ${id}`, askingSince });
+    const run = (id: string, worker?: string) => ({ id, projectId: 'p1', label: `Run ${id}`, worker });
+    const collect = (chat: ChatWork, patch: Partial<WorkFacts> = {}) => collectUpdateWork({ ...facts(), state: s, chat, ...patch });
+
+    const work = collect({ threads: [thread('1'), thread('2', 1000)], runs: [run('own'), run('by1', '1'), run('by2', '2')] });
+    // A run whose thread is in the list already is not a second agent.
+    expect(work.working).toEqual([{ cellId: '1', label: 'Thread 1' }, { cellId: 'own', label: 'Run own' }]);
+    expect(work.asking).toEqual([{ cellId: '2', label: 'Thread 2', since: 1000 }]);
+    expect(hasUpdateWork(work)).toBe(true);
+    expect(pendingText(updateBlockers(work, 1000, 1000)).params).toEqual({ count: 3 });
+
+    // Only a thread works: the wait lasts until it is done, and a thread that asks holds it for its grace time.
+    const only = collect({ threads: [thread('1')], runs: [] });
+    expect(stepUpdateWait({ startedAt: 0, quietSince: 0 }, only, SETTLE_MS * 2).action).toBe('wait');
+    expect(updateBlockers(collect({ threads: [thread('2', 1000)], runs: [] }), 0, 1000 + ASK_GRACE_MS)).toEqual([]);
+    // A run that waits goes on after the restart.
+    expect(hasUpdateWork(collect({ threads: [], runs: [{ ...run('w'), waits: true }] }))).toBe(false);
+
+    // The cell that does the step of a run counts for it, whether it works or asks.
+    const byCell = { threads: [], runs: [run('r', 'cell:a')] };
+    expect(collect(byCell, { statuses: { a: 'working' } }).working).toEqual([{ cellId: 'a', label: 'Reviewer' }]);
+    expect(collect(byCell, { waits: { a: ask(5) } })).toMatchObject({ working: [], asking: [{ cellId: 'a' }] });
   });
 
   it('counts unsaved files, saves, transfers and database work of this window and the detached windows', () => {
