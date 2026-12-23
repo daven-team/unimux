@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 use serde_json::json;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+use unimux_chat::notices::STOPPED;
 use unimux_chat::{ChatErrorCode, SendMode, ThreadId, TurnOrigin, UserInput};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -229,7 +230,7 @@ fn timeout_text(wait: &Wait) -> String {
 /// Why the owner of a wait was not told.
 #[derive(Debug, PartialEq, Eq)]
 enum NotTold {
-    /// It does not exist any more.
+    /// It does not exist any more, or the user stopped or archived it: it is never told.
     Gone(&'static str),
     Refused(String),
 }
@@ -278,12 +279,18 @@ async fn tell_owner(
             let chat = tokio::task::spawn_blocking(move || ensure_chat(&c)).await;
             let chat = chat.map_err(|e| NotTold::Refused(e.to_string()))?;
             let (input, thread) = (UserInput { text, attachments: Vec::new() }, ThreadId(thread_id.clone()));
+            // Archived since the last try: nobody would see its agent work or ask.
+            if again && chat.thread(&thread).is_some_and(|thread| thread.archived) {
+                return Err(NotTold::Gone("the thread was archived"));
+            }
             let sent = match again {
                 false => chat.send_as(&thread, input, SendMode::Queue, TurnOrigin::Wait).await,
                 true => chat.send_again_as(&thread, input, SendMode::Queue, TurnOrigin::Wait).await,
             };
             sent.map_err(|error| match error.code {
                 ChatErrorCode::UnknownThread => NotTold::Gone("the thread is gone"),
+                // The stop dropped the message, as it does with the ones in the queue. Sent again it would start the agent again.
+                _ if error.key.as_deref() == Some(STOPPED) => NotTold::Gone("the user stopped the thread"),
                 _ => NotTold::Refused(why(&error)),
             })
         }

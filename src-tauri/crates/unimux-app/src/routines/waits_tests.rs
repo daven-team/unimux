@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
-use unimux_chat::{AdapterCaps, PersistedEvent, StartThreadRequest, ThreadEvent, TurnStatus};
+use unimux_chat::{AdapterCaps, PersistedEvent, SpawnInfo, StartThreadRequest, ThreadEvent, ThreadStatus, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_routines::notify_argv;
 
@@ -213,6 +213,69 @@ async fn a_thread_without_a_free_session_gets_the_message_once_there_is_one() {
     factory.release_hold(TurnStatus::Completed);
     wait_for("the message", || (sent("payload-4") == 1).then_some(())).await;
     wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
+}
+
+/// The user ends the start of the agent while its program is looked for: the message is dropped, not sent again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_does_not_start_an_agent_again_that_the_user_stopped() {
+    for stop in ["stop all", "close", "archive"] {
+        let factory = ScriptedFactory::new(AdapterCaps::all());
+        let deps = Arc::new(FakeDeps::default().with_project_root("p", "C:/work/p"));
+        let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state());
+        let lab = lab_over(ctx, deps.clone(), factory.clone());
+        let request = StartThreadRequest {
+            agent_ref: Some("builtin:claude".into()),
+            project_id: "p".into(),
+            spawn: Some(SpawnInfo { by_thread_id: None, by_cell_id: Some("plain".into()), depth: 1 }),
+            ..StartThreadRequest::default()
+        };
+        let thread = lab.chat.start(request).await.unwrap().id;
+        deps.set_searching(true);
+        let waits = Arc::new(Waits { again: Duration::from_millis(20), ..Waits::new(&lab.ctx) });
+        let made = waits.create("ci", 5, WaitOwner::Thread { thread_id: thread.0.clone() }, "p", vec![]).unwrap();
+        waits.notified(&made.id, "payload-5".into());
+        let status = || lab.chat.thread(&thread).unwrap().status;
+        wait_for("the search", || (status() == ThreadStatus::Starting).then_some(())).await;
+        match stop {
+            "stop all" => assert_eq!(lab.chat.stop_agent_started().await, 1),
+            "close" => lab.chat.close(&thread).await.unwrap(),
+            _ => lab.chat.archive(&thread, true).await.unwrap(),
+        }
+        deps.set_searching(false);
+        wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(factory.calls().is_empty(), "{stop}: {:?}", factory.calls());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_is_not_told_again_to_a_thread_that_was_archived_meanwhile() {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(FakeDeps::default().with_project_root("p", "C:/work/p").with_settings(|s| s.max_live_sessions = 1));
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state());
+    let lab = lab_over(ctx, deps, factory.clone());
+    let request = |text: Option<&str>| StartThreadRequest {
+        agent_ref: Some("builtin:claude".into()),
+        project_id: "p".into(),
+        initial_message: text.map(|text| UserInput { text: text.into(), attachments: Vec::new() }),
+        ..StartThreadRequest::default()
+    };
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let waiting = lab.chat.start(request(None)).await.unwrap().id;
+    let busy = lab.chat.start(request(Some("busy"))).await.unwrap().id;
+    let sent = |text: &str| factory.calls().iter().any(|call| call.contains(text));
+    wait_for("the other turn", || sent("busy").then_some(())).await;
+
+    let waits = Arc::new(Waits { again: Duration::from_millis(500), ..Waits::new(&lab.ctx) });
+    let made = waits.create("ci", 5, WaitOwner::Thread { thread_id: waiting.0.clone() }, "p", vec![]).unwrap();
+    waits.notified(&made.id, "payload-6".into());
+    // Written after the first try.
+    wait_for("the refusal", || waits.store.is_followed(&made.id).then_some(())).await;
+    lab.chat.archive(&waiting, true).await.unwrap();
+    lab.chat.close(&busy).await.unwrap();
+    wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!sent("payload-6"), "{:?}", factory.calls());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
