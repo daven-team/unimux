@@ -299,7 +299,7 @@ fn files_in(dir: &Path) -> Vec<String> {
     files.truncate(10);
     let is_file = |name: &&str| dir.join(name).is_file();
     files.extend([".mcp.json"].iter().filter(|n| is_file(n)).map(|n| n.to_string()));
-    let folders = [".codex", ".cursor", ".gemini", ".pi"];
+    let folders = [".codex", ".cursor", ".gemini", ".pi", ".opencode", ".qwen", ".grok", ".vibe"];
     files.extend(folders.iter().filter(|name| dir.join(name).is_dir()).map(|name| format!("{name}/")));
     files.extend(["opencode.json", "opencode.jsonc"].iter().filter(|n| is_file(n)).map(|n| n.to_string()));
     files

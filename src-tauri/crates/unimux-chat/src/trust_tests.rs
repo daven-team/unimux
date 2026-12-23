@@ -247,6 +247,11 @@ fn the_files_that_name_programs_are_listed() {
     assert_eq!(inside.len(), files.len());
     assert!(inside[0].starts_with(&lab.real("home/work/app")), "{inside:?}");
     assert_eq!(UntrustedFolder::of(&app.join("gone")), None);
+    let others = lab.at("home/work/others");
+    for dir in [".opencode/plugins", ".qwen", ".grok", ".vibe"] {
+        fs::create_dir_all(others.join(dir)).unwrap();
+    }
+    assert_eq!(UntrustedFolder::of(&others).unwrap().files, [".opencode/", ".qwen/", ".grok/", ".vibe/"]);
     // Many others do not push the ones that are read off the list.
     for n in 0..12 {
         fs::write(app.join(format!(".claude/settings.{n:02}.json")), "{}").unwrap();
