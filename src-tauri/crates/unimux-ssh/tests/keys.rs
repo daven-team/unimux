@@ -14,7 +14,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use russh::keys::HashAlg;
+use russh::keys::ssh_key::private::KeypairData;
 use serde_json::{Value, json};
+use signature::{Signer, Verifier};
 use unimux_ssh::keys::{
     CertCheck, DraftInput, DraftResult, GenerateError, KeyAlgo, KeyDrafts, KeyGenRequest, KeyMeta, KeyType, MAX_KEY_DRAFTS,
     ParseError, certificate_check, check_passphrase, generate_key, generate_key_blocking, key_meta_from_public,
@@ -528,5 +531,70 @@ fn restrict_to_owner(path: &Path) {
             .output()
             .unwrap();
         assert!(out.status.success(), "icacls: {}", String::from_utf8_lossy(&out.stdout));
+    }
+}
+
+/// Saved RSA keys of every form still sign, with SHA-2 and with the SHA-1 that old servers need, and the public half checks
+/// it. PKCS#1 v1.5 signatures are deterministic: the values are the SHA-256 of what OpenSSL signs with the same keys.
+#[test]
+fn rsa_keys_sign_and_verify_as_before() {
+    let pass = read_golden("sp7/keys.json")["passphrase"].as_str().unwrap().to_string();
+    let message = b"unimux";
+    for (file, pass, want) in [
+        (
+            "pem-rsa2048.key",
+            None,
+            [
+                "DYNoVchuXVV7+Ma58PJ6fYeCUiuxcld5WUvusmYriLg",
+                "OzxtzjGDtwt2/CvDVQod5slJrfv2tx6goHFpKdVs0UI",
+                "q/PpRZ2nYvkjaeouXkdu56skDXW8fPvaE8JtA/a7164",
+            ],
+        ),
+        (
+            "pem-rsa2048-aes256.key",
+            Some(pass.as_str()),
+            [
+                "DYNoVchuXVV7+Ma58PJ6fYeCUiuxcld5WUvusmYriLg",
+                "OzxtzjGDtwt2/CvDVQod5slJrfv2tx6goHFpKdVs0UI",
+                "q/PpRZ2nYvkjaeouXkdu56skDXW8fPvaE8JtA/a7164",
+            ],
+        ),
+        (
+            "openssh-rsa3072-enc.key",
+            Some(pass.as_str()),
+            [
+                "KfoD5CsYwMBph0sY4U0TOXcnoMZusMNmNQpGWj976nI",
+                "4OFAK1HVOmwYeq4agxKIFSP2f0DH3eFDAOu1PuBDf3g",
+                "pGJtHLei43+HwH2G0pYOHp2fIh8tbU8HrwyaqyXOhto",
+            ],
+        ),
+        (
+            "openssh-rsa4096.key",
+            None,
+            [
+                "oyiYZbdVDMqNNXquU76qZ8wkqZwno4hRp0VD5WUQkr8",
+                "8ufht6QftwCabZsFKOfK6ilshqvBXzHC8Yfwyy5pF6o",
+                "jYurQ2dDO/qn+KjJ2OMI2D5MLUrPxrSdYi79Q0yjw+Q",
+            ],
+        ),
+        (
+            "ppk2-rsa2048-from-openssh.ppk",
+            None,
+            [
+                "o8tvkOBiHZEqSMKXPG7BabJKBfRr+FkT5xXygFn3uKw",
+                "ESeLot/i3ZqQCVSOlsbmx5VAPrlulAmMuOlAwPIINbw",
+                "KTFtizpe2sj1GTS9v67u4MebtjAAQvjSJbVO3a/Y56E",
+            ],
+        ),
+    ] {
+        let key = parse_private_key(&key_file(file), pass).unwrap_or_else(|e| panic!("{file}: {e:?}")).key;
+        let KeypairData::Rsa(pair) = key.key_data() else { panic!("{file} is not RSA") };
+        let got = [Some(HashAlg::Sha512), Some(HashAlg::Sha256), None].map(|hash| {
+            let sig: russh::keys::ssh_key::Signature = (pair, hash).try_sign(message).unwrap();
+            key.public_key().key_data().verify(message, &sig).unwrap_or_else(|e| panic!("{file} {hash:?}: {e}"));
+            assert!(key.public_key().key_data().verify(b"unimuy", &sig).is_err(), "{file} {hash:?}");
+            sha256_fingerprint(sig.as_bytes()).trim_start_matches("SHA256:").to_string()
+        });
+        assert_eq!(got, want, "{file}");
     }
 }

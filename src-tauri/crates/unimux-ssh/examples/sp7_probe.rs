@@ -1,4 +1,4 @@
-//! SP7 probe: one russh 0.65.1 login against a test server, driven by scripts/sp7/matrix.mjs.
+//! SP7 probe: one russh login against a test server, driven by scripts/sp7/matrix.mjs.
 //!
 //! `sp7_probe '<json spec>'` or `sp7_probe @spec.json` prints one JSON line per spec (a spec or a list of specs). Spec:
 //! `{host, port, user, profile: "ssh2" | "russh" | "legacy", hostKeyAlgs?: [name], login?: {keyFile?, passphrase?, password?,
@@ -129,7 +129,7 @@ impl client::Handler for Probe {
             seen.names = Some(json!({
                 "kex": names.kex.as_ref(),
                 "hostKey": names.key.to_string(),
-                "cipher": names.cipher.as_ref(),
+                "cipher": names.client_cipher.as_ref(),
                 "mac": names.client_mac.as_ref(),
                 "compression": format!("{:?}", names.client_compression),
             }));
@@ -308,13 +308,12 @@ async fn run(spec: Value) -> Value {
     if let Some(algs) = spec["hostKeyAlgs"].as_array() {
         preferred.key = Cow::Owned(algs.iter().filter_map(|a| Algorithm::from_str(a.as_str()?).ok()).collect());
     }
-    let config = Arc::new(client::Config {
-        preferred,
-        keepalive_interval: Some(Duration::from_secs(15)),
-        keepalive_max: 3,
-        inactivity_timeout: None,
-        ..Default::default()
-    });
+    let mut config = client::Config::default();
+    config.preferred = preferred;
+    config.keepalive_interval = Some(Duration::from_secs(15));
+    config.keepalive_max = 3;
+    config.inactivity_timeout = None;
+    let config = Arc::new(config);
     let host = spec["host"].as_str().unwrap_or("127.0.0.1").to_string();
     let port = spec["port"].as_u64().unwrap_or(22) as u16;
     let user = spec["user"].as_str().unwrap_or("sp7").to_string();

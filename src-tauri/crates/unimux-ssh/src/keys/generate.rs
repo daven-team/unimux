@@ -5,8 +5,8 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use rand_core::UnwrapErr;
-use russh::keys::ssh_key::{Algorithm, EcdsaCurve, HashAlg, PrivateKey};
+use rand_core::{Rng, UnwrapErr};
+use russh::keys::ssh_key::{Algorithm, Cipher, EcdsaCurve, HashAlg, Kdf, PrivateKey};
 use zeroize::Zeroizing;
 
 use super::parse::parse_private_key;
@@ -71,7 +71,11 @@ fn one_key(algorithm: &Algorithm, bits: u32, comment: &str, passphrase: Option<&
     };
     key.set_comment(comment);
     if let Some(pass) = passphrase {
-        key = key.encrypt(&mut rng, pass).map_err(|e| e.to_string())?;
+        // ssh2's rounds: ssh-key's own default moved to 32 in 0.7.0.
+        let mut salt = vec![0; 16];
+        rng.fill_bytes(&mut salt);
+        let kdf = Kdf::Bcrypt { salt, rounds: 16 };
+        key = key.encrypt_with(Cipher::Aes256Ctr, kdf, rng.next_u32(), pass).map_err(|e| e.to_string())?;
     }
     Ok(armor(&key.to_bytes().map_err(|e| e.to_string())?))
 }

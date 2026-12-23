@@ -72,6 +72,8 @@ pub const SHELL_TIMERS: ShellTimers = ShellTimers {
 pub const SHELL_ROUND_TRIPS: f64 = 3.0;
 /// `LIST_TIMEOUT_MS`: a listing that takes longer is given up (a hung `ls` on a dead NFS mount).
 pub const LIST_TIMEOUT: Duration = Duration::from_millis(5000);
+/// Output is passed on in parts of at most one SSH packet.
+const OUTPUT_PART: usize = 32 * 1024;
 /// The terminal type the shell channel asks for.
 pub const TERM: &str = "xterm-256color";
 
@@ -364,11 +366,25 @@ impl Session {
             self.output(&text);
         }
         let mut paused = self.paused.subscribe();
+        // What waited in the channel comes as one message (up to its whole window): it is passed on in packet sized parts,
+        // so a pause still takes hold inside it.
+        let mut backlog: Option<(bool, bytes::Bytes)> = None;
         let killed = loop {
             if *paused.borrow_and_update() {
                 tokio::select! {
                     _ = resumed(&mut paused) => {}
                     _ = stopped(&mut stop) => break true,
+                }
+                continue;
+            }
+            if let Some((err, mut data)) = backlog.take() {
+                if *stop.borrow() {
+                    break true;
+                }
+                let part = data.split_to(data.len().min(OUTPUT_PART));
+                self.output(&if err { stderr.push(&part) } else { stdout.push(&part) });
+                if !data.is_empty() {
+                    backlog = Some((err, data));
                 }
                 continue;
             }
@@ -378,8 +394,8 @@ impl Session {
                 _ = paused.changed() => continue,
             };
             match msg {
-                Some(ChannelMsg::Data { data }) => self.output(&stdout.push(&data)),
-                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => self.output(&stderr.push(&data)),
+                Some(ChannelMsg::Data { data }) => backlog = Some((false, data)),
+                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => backlog = Some((true, data)),
                 Some(ChannelMsg::ExitStatus { exit_status }) => {
                     let mut st = self.st.lock();
                     st.exited = true;

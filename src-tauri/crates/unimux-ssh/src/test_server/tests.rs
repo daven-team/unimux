@@ -4,12 +4,14 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use russh::ChannelMsg;
+use russh::keys::HashAlg;
+use russh::{ChannelMsg, Preferred, cipher, kex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
 use super::sftp::{self, FXP_INIT, FXP_NAME, FXP_OPEN, FXP_STATUS, FXP_VERSION, FXP_WRITE, put_bytes, put_u32};
 use super::*;
+use crate::algorithms::ssh2_preferred;
 use crate::keys::{KeyGenRequest, KeyType, generate_key_blocking};
 use crate::login::{LOGIN_TIMERS, LoginControl, LoginEvents, LoginHandle, LoginRequest, login};
 use crate::protocol::{AuthPromptInfo, AuthPromptKind};
@@ -385,4 +387,161 @@ async fn direct_tcpip_reaches_only_loopback_targets() {
     let mut back = [0u8; 4];
     s.read_exact(&mut back).await.unwrap();
     assert_eq!(&back, b"ping");
+}
+
+/// Reads the client's KEXINIT off a bare socket: the ten name lists of RFC 4253 7.1, as they go over the wire.
+async fn offered_lists() -> Vec<String> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let control = LoginControl::new();
+    let events = Auto::new(control.clone(), None, &[]);
+    let client = tokio::spawn(async move { run(request(port, "u"), &events).await.map(|_| ()) });
+    let (mut s, _) = listener.accept().await.unwrap();
+    s.write_all(b"SSH-2.0-OpenSSH_6.6\r\n").await.unwrap();
+    while s.read_u8().await.unwrap() != b'\n' {}
+    let mut packet = vec![0u8; s.read_u32().await.unwrap() as usize];
+    s.read_exact(&mut packet).await.unwrap();
+    control.abort();
+    let _ = client.await;
+    // Padding length, SSH_MSG_KEXINIT, 16 bytes of cookie.
+    assert_eq!(packet[1], 20);
+    let mut rest = &packet[18..];
+    (0..10)
+        .map(|_| {
+            let (len, tail) = rest.split_at(4);
+            let (list, tail) = tail.split_at(u32::from_be_bytes(len.try_into().unwrap()) as usize);
+            rest = tail;
+            String::from_utf8(list.to_vec()).unwrap()
+        })
+        .collect()
+}
+
+/// What a server is offered, byte for byte: 1.1.4's lists, taken with russh 0.65.1. A new russh must not drop, add or
+/// reorder an entry (its algorithms are behind crate features since 0.66).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_offer_on_the_wire_is_the_one_of_1_1_4() {
+    let ciphers = "aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
+    let macs = "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,\
+                hmac-sha2-256,hmac-sha2-512,hmac-sha1";
+    let compression = "none,zlib@openssh.com,zlib";
+    assert_eq!(
+        offered_lists().await,
+        [
+            "curve25519-sha256@libssh.org,curve25519-sha256,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,\
+             diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256,diffie-hellman-group15-sha512,\
+             diffie-hellman-group16-sha512,diffie-hellman-group17-sha512,diffie-hellman-group18-sha512,ext-info-c,\
+             kex-strict-c-v00@openssh.com",
+            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa",
+            ciphers,
+            ciphers,
+            macs,
+            macs,
+            compression,
+            compression,
+            "",
+            "",
+        ]
+    );
+}
+
+/// Every offered algorithm really works: a server that knows nothing else takes a login and runs a command.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_offered_algorithm_carries_a_login() {
+    let offer = ssh2_preferred();
+    let only = |f: &dyn Fn(&mut Preferred)| {
+        let mut p = Preferred::default();
+        f(&mut p);
+        p
+    };
+    let mut servers: Vec<(String, &str, Preferred)> = Vec::new();
+    for k in offer.kex.iter().filter(|k| !k.as_ref().starts_with("ext-info") && !k.as_ref().starts_with("kex-strict")) {
+        servers.push((k.as_ref().into(), "ssh-ed25519", only(&|p| p.kex = vec![*k, kex::EXTENSION_SUPPORT_AS_SERVER].into())));
+    }
+    for alg in offer.key.iter() {
+        let host_key = if matches!(alg, Algorithm::Rsa { .. }) { "ssh-rsa" } else { alg.as_str() };
+        servers.push((format!("host key {alg}"), host_key, only(&|p| p.key = vec![alg.clone()].into())));
+    }
+    for c in offer.cipher.iter() {
+        servers.push((c.as_ref().into(), "ssh-ed25519", only(&|p| p.cipher = vec![*c].into())));
+    }
+    for m in offer.mac.iter() {
+        let p = only(&|p| {
+            p.cipher = vec![cipher::AES_128_CTR].into();
+            p.mac = vec![*m].into();
+        });
+        servers.push((m.as_ref().into(), "ssh-ed25519", p));
+    }
+    for z in offer.compression.iter() {
+        servers.push((z.as_ref().into(), "ssh-ed25519", only(&|p| p.compression = vec![*z].into())));
+    }
+    assert_eq!(servers.len(), 11 + 7 + 5 + 6 + 3);
+    for (what, key, preferred) in servers {
+        let server = TestServer::start(TestServerConfig {
+            users: vec![TestUser::new("u").password("pw")],
+            host_keys: vec![host_key(key)],
+            exec: Some(echo()),
+            preferred,
+            ..TestServerConfig::default()
+        })
+        .await
+        .unwrap();
+        let events = Auto::new(LoginControl::new(), None, &[]);
+        let mut req = request(server.port(), "u");
+        req.password = Some(Zeroizing::new("pw".into()));
+        let handle = run(req, &events).await.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert_eq!(exec(&handle, "echo ok").await, ("ok\n".to_string(), Some(0)), "{what}");
+    }
+}
+
+/// An RSA user key signs with SHA-2 where the server names it, and with ssh-rsa where the server knows nothing newer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_rsa_user_key_signs_with_the_best_hash_the_server_names() {
+    let key =
+        generate_key_blocking(&KeyGenRequest { key_type: KeyType::Rsa, bits: Some(2048), comment: "t".into(), passphrase: None })
+            .unwrap();
+    let rsa = |hash| Algorithm::Rsa { hash };
+    for (algorithms, want) in [
+        (vec![rsa(None), rsa(Some(HashAlg::Sha256)), rsa(Some(HashAlg::Sha512))], Some(HashAlg::Sha512)),
+        (vec![rsa(None), rsa(Some(HashAlg::Sha256))], Some(HashAlg::Sha256)),
+        (vec![rsa(None)], None),
+    ] {
+        let server = TestServer::start(TestServerConfig {
+            users: vec![TestUser::new("k").key_line(&key.meta.public_key)],
+            host_keys: vec![host_key("ssh-rsa")],
+            preferred: Preferred { key: algorithms.into(), ..Preferred::default() },
+            ..TestServerConfig::default()
+        })
+        .await
+        .unwrap();
+        let events = Auto::new(LoginControl::new(), None, &[]);
+        let mut req = request(server.port(), "k");
+        req.private_key = Some(key.private_key.clone());
+        let handle = run(req, &events).await.unwrap_or_else(|e| panic!("{want:?}: {e:?}"));
+        assert_eq!(handle.best_supported_rsa_hash().await.unwrap().flatten(), want);
+        assert_eq!(server.attempts().last().map(String::as_str), Some("publickey:k:ok"), "{want:?}");
+    }
+}
+
+/// A later key exchange with the same host key keeps the connection and asks nobody again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_key_exchange_keeps_the_connection_without_a_new_question() {
+    let server = TestServer::start(TestServerConfig {
+        users: vec![TestUser::new("u").password("pw")],
+        host_keys: vec![host_key("ssh-rsa")],
+        exec: Some(echo()),
+        ..TestServerConfig::default()
+    })
+    .await
+    .unwrap();
+    let events = Auto::new(LoginControl::new(), None, &[]);
+    let mut req = request(server.port(), "u");
+    req.password = Some(Zeroizing::new("pw".into()));
+    let handle = run(req, &events).await.expect("login");
+    assert!(events.host_key.lock().take().is_some());
+    for _ in 0..3 {
+        handle.rekey_soon().await.unwrap();
+        assert_eq!(exec(&handle, "echo again").await, ("again\n".to_string(), Some(0)));
+    }
+    assert!(events.host_key.lock().is_none());
+    assert!(!handle.end.ended());
 }

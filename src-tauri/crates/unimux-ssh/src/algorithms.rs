@@ -61,14 +61,13 @@ pub fn ssh2_preferred() -> Preferred {
 /// probes allowed (ssh2 keepaliveInterval / keepaliveCountMax), no inactivity timeout (ssh2 has none), Nagle off (an
 /// interactive session sends every keystroke at once, like OpenSSH's client).
 pub fn client_config(keepalive: Duration, keepalive_max: usize) -> Arc<client::Config> {
-    Arc::new(client::Config {
-        preferred: ssh2_preferred(),
-        keepalive_interval: Some(keepalive),
-        keepalive_max,
-        inactivity_timeout: None,
-        nodelay: true,
-        ..Default::default()
-    })
+    let mut config = client::Config::default();
+    config.preferred = ssh2_preferred();
+    config.keepalive_interval = Some(keepalive);
+    config.keepalive_max = keepalive_max;
+    config.inactivity_timeout = None;
+    config.nodelay = true;
+    Arc::new(config)
 }
 
 #[cfg(test)]

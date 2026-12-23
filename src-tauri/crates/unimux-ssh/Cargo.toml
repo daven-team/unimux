@@ -32,6 +32,7 @@ md5.workspace = true
 ctr.workspace = true
 blowfish.workspace = true
 base64.workspace = true
+bytes.workspace = true
 sha2.workspace = true
 getrandom = { workspace = true, features = ["sys_rng"] }
 rand_core.workspace = true
@@ -43,6 +44,10 @@ zeroize.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "net"] }
 tempfile.workspace = true
+# RSA sign and verify of stored keys; the version ssh-key implements.
+signature = "3"
+# Only for the "legacy" profile of examples/sp7_probe.rs; the app never offers CBC.
+russh = { workspace = true, features = ["cipher-aes-cbc"] }
 
 [[example]]
 name = "sp7_probe"
