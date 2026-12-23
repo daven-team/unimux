@@ -28,7 +28,7 @@ use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
 use crate::providers::signin::sign_in_json;
 use crate::providers::{ProviderService, own_descriptors};
-use crate::vault::SecretVault;
+use crate::vault::{SecretVault, tell};
 
 /// The provider vault of `ctx` (`<data>/providers/vault.json`), the one of its [`ProviderService`].
 pub fn vault_for(ctx: &Arc<AppContext>) -> Arc<SecretVault> {
@@ -73,12 +73,12 @@ fn set_secret(state: &Value, vault: &SecretVault, id: &str, name: &str, value: O
     }
 }
 
-/// `providers:secret:names`: the names of a known provider, else none.
-fn secret_names(state: &Value, vault: &SecretVault, id: &str) -> Value {
+/// `providers:secret:names`: the names of a known provider, else none. `None` when the vault cannot be read.
+fn secret_names(state: &Value, vault: &SecretVault, id: &str) -> Option<Value> {
     if !known_provider(state, id) {
-        return json!([]);
+        return Some(json!([]));
     }
-    json!(vault.names(id))
+    vault.read_names(id).ok().map(|names| json!(names))
 }
 
 /// Runs vault work off the async threads (DPAPI / Keychain, the atomic write).
@@ -246,7 +246,12 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let value = value_arg(&call.command, call.arg(2))?;
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             let state = ctx.state.get();
-            blocking(&call.command, move || set_secret(&state, &vault, &id, &name, value.as_deref())).await
+            let set = move || {
+                let answer = set_secret(&state, &vault, &id, &name, value.as_deref());
+                tell(&ctx, &vault, true);
+                answer
+            };
+            blocking(&call.command, set).await
         }
     });
     let (c, vault) = (Arc::downgrade(ctx), vault_for(ctx));
@@ -255,7 +260,12 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let id: String = call.arg_as(0)?;
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
-            Ok(secret_names(&ctx.state.get(), &vault, &id))
+            let read = move || {
+                let names = secret_names(&ctx.state.get(), &vault, &id);
+                tell(&ctx, &vault, false);
+                names
+            };
+            blocking(&call.command, read).await?.ok_or_else(|| call.fail("the saved secrets cannot be read"))
         }
     });
 }
@@ -302,9 +312,14 @@ mod tests {
         assert_eq!(set_secret(&state, &vault, "grok", "bad name", Some("x")), json!({ "ok": false, "error": "vault" }));
         assert_eq!(set_secret(&state, &vault, "custom-other", "K", Some("x")), json!({ "ok": false, "error": "vault" }));
         assert_eq!(set_secret(&state, &vault, "custom-mine", "K", Some("x")), json!({ "ok": true }));
-        assert_eq!(secret_names(&state, &vault, "grok"), json!(["XAI_API_KEY"]));
-        assert_eq!(secret_names(&state, &vault, "custom-other"), json!([]));
+        assert_eq!(secret_names(&state, &vault, "grok"), Some(json!(["XAI_API_KEY"])));
+        assert_eq!(secret_names(&state, &vault, "custom-other"), Some(json!([])));
         assert!(!std::fs::read_to_string(&path).unwrap().contains("xai-SECRET"));
+        // A vault that cannot be read is no empty one.
+        std::fs::create_dir(dir.path().join("held.json")).unwrap();
+        let held = SecretVault::with_cipher(dir.path().join("held.json"), Arc::new(Cipher::with_gcm_key([3u8; 32])));
+        assert_eq!(secret_names(&state, &held, "grok"), None);
+        assert_eq!(set_secret(&state, &held, "grok", "XAI_API_KEY", Some("x")), json!({ "ok": false, "error": "vault" }));
         let off = SecretVault::with_cipher(dir.path().join("off.json"), Arc::new(Cipher::unavailable(Origin::Off)));
         assert_eq!(set_secret(&state, &off, "grok", "XAI_API_KEY", Some("x")), json!({ "ok": false, "error": "vault" }));
     }

@@ -409,7 +409,12 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         let version = claude_version.clone().or_else(|| service.version(&id));
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
-        let read = move || (service.spawn_env(&id), service.extra_args(&id));
+        let c = ctx.clone();
+        let read = move || {
+            let read = (service.spawn_env(&id), service.extra_args(&id));
+            crate::vault::tell(&c, &service.vault(), false);
+            read
+        };
         let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
         extra_args = args;
         for (name, value) in env {

@@ -19,7 +19,7 @@ use unimux_oscrypt::SafeStorage;
 
 use crate::chat_wiring::AppChatDeps;
 use crate::context::AppContext;
-use crate::vault::SecretVault;
+use crate::vault::{SecretVault, Secrets, Unread, tell};
 
 /// Not in `<data>/mcp`: at its start 1.2.8 removes every `<name>.json` there that belongs to no cell, so the secrets would
 /// not survive a downgrade.
@@ -28,6 +28,25 @@ const VAULT_FILE: &str = "mcp-servers/vault.json";
 /// The secrets of the user's MCP servers.
 pub struct McpServersService {
     vault: SecretVault,
+}
+
+/// What [`McpServersService::resolve`] found.
+#[derive(Debug, Default)]
+pub struct Resolved {
+    pub servers: Vec<ResolvedMcpServer>,
+    /// The names of those left out because an earlier one uses the same secret variable.
+    pub duplicates: Vec<String>,
+    /// The names of those left out because a saved secret cannot be read.
+    pub unreadable: Vec<(String, UnreadableSecret)>,
+}
+
+/// Why a saved secret has no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnreadableSecret {
+    /// The value of this variable does not decrypt (a data folder of another computer, a refused Keychain).
+    Value(String),
+    /// The file of the vault cannot be read now.
+    Vault,
 }
 
 impl McpServersService {
@@ -40,32 +59,54 @@ impl McpServersService {
         Arc::new(McpServersService { vault: SecretVault::open(path, storage) })
     }
 
-    /// The servers with the values of their secrets, and the names of those left out because an earlier one uses the same
-    /// secret variable. A secret nobody typed gets the value of the user's environment, as a CLI started there would. May
-    /// open the OS key store: not on the main thread.
-    pub fn resolve(&self, defs: Vec<McpServerDef>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
-        let resolved = defs.into_iter().map(|def| {
-            let saved = if def.secret_env.is_empty() { Vec::new() } else { self.vault.env_for(&def.id) };
-            // The vault compares names without case; the server gets the name it declares.
-            let value = |name: &String| {
-                let saved = saved.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, value)| value.clone());
-                let value = saved.or_else(|| std::env::var(name).ok().filter(|v| !v.is_empty()))?;
-                Some(EnvPair { name: name.clone(), value })
-            };
-            ResolvedMcpServer { secret_values: def.secret_env.iter().filter_map(value).collect(), def }
-        });
-        user_mcp::dedupe_secret_names(resolved.collect())
+    /// The servers with the values of their secrets. A secret nobody typed gets the value of the user's environment, as a CLI
+    /// started there would; one that was saved but cannot be read leaves its server out. May open the OS key store: not on
+    /// the main thread.
+    pub fn resolve(&self, defs: Vec<McpServerDef>) -> Resolved {
+        let mut found = Resolved::default();
+        for def in defs {
+            match self.secret_values(&def, &[]) {
+                Ok(secret_values) => found.servers.push(ResolvedMcpServer { def, secret_values }),
+                Err(why) => found.unreadable.push((def.name, why)),
+            }
+        }
+        (found.servers, found.duplicates) = user_mcp::dedupe_secret_names(found.servers);
+        found
     }
 
     /// The server of a form for a test: a value typed there, else the saved one. Nothing is stored. Blocks like
     /// [`Self::resolve`].
-    pub fn resolve_typed(&self, def: McpServerDef, typed: Vec<EnvPair>) -> ResolvedMcpServer {
-        let mut server = self.resolve(vec![def]).0.pop().unwrap_or_default();
-        for pair in typed.into_iter().filter(|p| !p.value.is_empty() && server.def.secret_env.contains(&p.name)) {
-            server.secret_values.retain(|p| p.name != pair.name);
-            server.secret_values.push(pair);
+    pub fn resolve_typed(&self, def: McpServerDef, typed: &[EnvPair]) -> Result<ResolvedMcpServer, UnreadableSecret> {
+        Ok(ResolvedMcpServer { secret_values: self.secret_values(&def, typed)?, def })
+    }
+
+    fn secret_values(&self, def: &McpServerDef, typed: &[EnvPair]) -> Result<Vec<EnvPair>, UnreadableSecret> {
+        let typed_of = |name: &str| typed.iter().rfind(|p| p.name == name && !p.value.is_empty()).map(|p| p.value.clone());
+        let saved = if def.secret_env.iter().all(|name| typed_of(name).is_some()) {
+            Secrets::default()
+        } else {
+            self.vault.secrets_of(&def.id).map_err(|_| UnreadableSecret::Vault)?
+        };
+        let mut values = Vec::new();
+        for name in &def.secret_env {
+            // The vault compares names without case; the server gets the name it declares.
+            let is_name = |saved: &str| saved.eq_ignore_ascii_case(name);
+            let value = match typed_of(name) {
+                Some(value) => Some(value),
+                None if saved.unreadable.iter().any(|n| is_name(n)) => return Err(UnreadableSecret::Value(name.clone())),
+                None => {
+                    let saved = saved.values.iter().find(|(n, _)| is_name(n)).map(|(_, value)| value.clone());
+                    saved.or_else(|| std::env::var(name).ok().filter(|v| !v.is_empty()))
+                }
+            };
+            values.extend(value.map(|value| EnvPair { name: name.clone(), value }));
         }
-        server
+        Ok(values)
+    }
+
+    /// Tells the user when the file of the secrets cannot be read or was damaged ([`tell`]).
+    pub fn tell_problem(&self, ctx: &AppContext, again: bool) {
+        tell(ctx, &self.vault, again);
     }
 
     /// Saves (`Some`) or removes (`None`) a secret of the server.
@@ -74,8 +115,8 @@ impl McpServersService {
     }
 
     /// The names of the server's saved secrets, never the values.
-    pub fn secret_names(&self, server_id: &str) -> Vec<String> {
-        self.vault.names(server_id)
+    pub fn secret_names(&self, server_id: &str) -> Result<Vec<String>, Unread> {
+        self.vault.read_names(server_id)
     }
 
     /// Removes the secrets of the servers that are no longer in `settings.mcpServers`.
@@ -130,8 +171,21 @@ pub fn for_session(
     if defs.is_empty() {
         return Vec::new();
     }
-    let (servers, skipped) = ensure(ctx).resolve(defs);
-    for name in skipped {
+    let service = ensure(ctx);
+    let Resolved { servers, duplicates, unreadable } = service.resolve(defs);
+    service.tell_problem(ctx, false);
+    for (name, why) in unreadable {
+        match why {
+            UnreadableSecret::Value(variable) => {
+                let key = "Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.";
+                notice(ctx, key, &[("name", &name), ("variable", &variable)]);
+            }
+            UnreadableSecret::Vault => {
+                notice(ctx, "Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
+            }
+        }
+    }
+    for name in duplicates {
         notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
     }
     let (servers, skipped) = user_mcp::split_taken(servers, taken);
@@ -179,24 +233,24 @@ mod tests {
         assert!(ctx.mcp_servers.set(service.clone()).is_ok());
         service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();
         service.set_secret("gone", "OLD", Some("x")).unwrap();
-        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
+        assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
         let file = std::fs::read_to_string(path).unwrap();
         assert!(file.contains("GH_TOKEN") && !file.contains("s3cr3t"));
 
         // Both servers want the same variable: the first one gets it.
-        let (servers, skipped) = service.resolve(user_mcp::servers_of(&ctx.state.get()));
-        assert_eq!(user_mcp::process_env(&servers), [("GH_TOKEN".to_string(), "s3cr3t".to_string())]);
-        assert_eq!(skipped, ["copy"]);
+        let found = service.resolve(user_mcp::servers_of(&ctx.state.get()));
+        assert_eq!(user_mcp::process_env(&found.servers), [("GH_TOKEN".to_string(), "s3cr3t".to_string())]);
+        assert_eq!((found.duplicates, found.unreadable), (vec!["copy".to_string()], vec![]));
 
         // A test takes what the form has and keeps nothing of it.
         let typed = |name: &str, value: &str| EnvPair { name: name.into(), value: value.into() };
         let mut form = user_mcp::servers_of(&ctx.state.get()).remove(0);
         form.secret_env.push("NEW".into());
-        let values = |typed| user_mcp::process_env(&[service.resolve_typed(form.clone(), typed)]);
+        let values = |typed: Vec<EnvPair>| user_mcp::process_env(&[service.resolve_typed(form.clone(), &typed).unwrap()]);
         let pair = |name: &str, value: &str| (name.to_string(), value.to_string());
         assert_eq!(values(vec![typed("GH_TOKEN", ""), typed("OTHER", "x")]), [pair("GH_TOKEN", "s3cr3t")]);
         assert_eq!(values(vec![typed("GH_TOKEN", "typed"), typed("NEW", "n")]), [pair("GH_TOKEN", "typed"), pair("NEW", "n")]);
-        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
+        assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
 
         let names = |project, taken: &[String]| {
             let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken);
@@ -209,7 +263,7 @@ mod tests {
 
         // A secret nobody typed: the value of the environment (cargo sets this one).
         form.secret_env = vec!["CARGO_PKG_NAME".into(), "UNIMUX_NOT_SET".into()];
-        let inherited = user_mcp::process_env(&service.resolve(vec![form]).0);
+        let inherited = user_mcp::process_env(&service.resolve(vec![form]).servers);
         assert_eq!(inherited, [pair("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"))]);
 
         // An agent of the user reaches a server by its name, one from the files of a project only in the server's scope.
@@ -234,7 +288,47 @@ mod tests {
         assert!(agent("project:p1:dev", "p2").is_empty());
 
         service.prune(&ctx.state.get());
-        assert!(service.secret_names("gone").is_empty());
-        assert_eq!(service.secret_names("s1"), ["GH_TOKEN"]);
+        assert!(service.secret_names("gone").unwrap().is_empty());
+        assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
+    }
+
+    #[test]
+    fn a_saved_secret_that_cannot_be_read_leaves_its_server_out() {
+        // Cargo sets CARGO_PKG_NAME: the environment must not stand in for the saved value.
+        let secret = "CARGO_PKG_NAME";
+        let mut s1 = server("s1", "gh", json!({}));
+        s1["secretEnv"] = json!([secret]);
+        let mut s2 = server("s2", "free", json!({}));
+        s2.as_object_mut().unwrap().remove("secretEnv");
+        let state = json!({ "version": 1, "projects": [], "settings": { "mcpServers": [s1, s2] } });
+        let ctx = test_context_with(DevOverrides::default(), state);
+        let with_key = |key: u8| {
+            let storage = SafeStorage::with_opener("test", false, move || Cipher::with_gcm_key([key; 32]));
+            McpServersService::with_storage(&ctx, Arc::new(storage))
+        };
+        with_key(7).set_secret("s1", secret, Some("s3cr3t")).unwrap();
+        // The data folder came from another computer.
+        let service = with_key(8);
+        assert!(ctx.mcp_servers.set(service.clone()).is_ok());
+        let defs = user_mcp::servers_of(&ctx.state.get());
+        let found = service.resolve(defs.clone());
+        assert_eq!(found.servers.iter().map(|s| s.def.name.as_str()).collect::<Vec<_>>(), ["free"]);
+        let why = UnreadableSecret::Value(secret.into());
+        assert_eq!(found.unreadable, [("gh".to_string(), why.clone())]);
+        for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
+            let servers = for_session(&ctx, None, None, None, client, &[]);
+            assert_eq!(servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>(), ["free"]);
+        }
+        // A test of the form says so too, unless the secret is typed again.
+        assert_eq!(service.resolve_typed(defs[0].clone(), &[]), Err(why));
+        let typed = [EnvPair { name: secret.into(), value: "new".into() }];
+        assert_eq!(service.resolve_typed(defs[0].clone(), &typed).unwrap().secret_values, typed);
+
+        // The file itself cannot be read: neither the environment nor an empty text stands in.
+        let path = ctx.data_dir.join(VAULT_FILE);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let found = with_key(7).resolve(defs);
+        assert_eq!((found.servers.len(), found.unreadable), (1, vec![("gh".to_string(), UnreadableSecret::Vault)]));
     }
 }

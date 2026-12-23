@@ -17,7 +17,11 @@ use unimux_state::normalize::mcp_servers::normalize_mcp_servers;
 use crate::context::AppContext;
 use crate::mcp_servers::import::{ImportSource, Imported, read_servers, source_file, with_free_names};
 use crate::mcp_servers::probe::{INCOMPLETE, McpServerTestResult, probe};
-use crate::mcp_servers::{McpServersService, ensure};
+use crate::mcp_servers::{McpServersService, UnreadableSecret, ensure};
+
+/// Results of a test: Polish message keys.
+const UNREADABLE: &str = "Nie można odczytać zapisanego sekretu tego serwera. Wpisz go ponownie.";
+const VAULT_UNREAD: &str = "Nie można teraz odczytać zapisanych sekretów. Spróbuj ponownie.";
 
 /// Runs `f` with the app and its MCP servers on the blocking pool: it reads files and may open the OS key store.
 async fn run<T: Send + 'static>(
@@ -52,14 +56,21 @@ async fn test(ctx: &Weak<AppContext>, call: &Call) -> Result<McpServerTestResult
     static CLIENT: OnceLock<Option<HttpClient>> = OnceLock::new();
     let typed: Vec<EnvPair> = quiet_arg(call, 1, "a list of { name, value }")?.unwrap_or_default();
     let Some(def) = definition(call.arg(0)) else { return Ok(McpServerTestResult::failed(INCOMPLETE)) };
-    let prepare = |ctx: &AppContext, servers: &McpServersService| {
+    let prepare = move |ctx: &AppContext, servers: &McpServersService| {
         // A server of a project runs in its folder, as the project's sessions start it.
         let state = ctx.state.get();
         let cwd = def.scope.projects.iter().find_map(|id| project_root(&state, id)).filter(|p| p.is_dir());
         let http = CLIENT.get_or_init(|| HttpClient::new().ok()).as_ref();
-        (servers.resolve_typed(def, typed), cwd.unwrap_or_else(unimux_core::home::home_dir), http)
+        let server = servers.resolve_typed(def, &typed);
+        servers.tell_problem(ctx, false);
+        (server, cwd.unwrap_or_else(unimux_core::home::home_dir), http)
     };
     let (server, cwd, http) = run(ctx, call, prepare).await?;
+    let server = match server {
+        Ok(server) => server,
+        Err(UnreadableSecret::Value(_)) => return Ok(McpServerTestResult::failed(UNREADABLE)),
+        Err(UnreadableSecret::Vault) => return Ok(McpServerTestResult::failed(VAULT_UNREAD)),
+    };
     let http = http.ok_or_else(|| call.fail("no HTTP client"))?;
     Ok(probe(&server, Some(&cwd), http).await)
 }
@@ -103,8 +114,11 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let (id, name): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
             let value: Option<String> = quiet_arg(&call, 2, "a string")?;
-            let set =
-                move |ctx: &AppContext, s: &McpServersService| set_secret(&ctx.state.get(), s, &id, &name, value.as_deref());
+            let set = move |ctx: &AppContext, s: &McpServersService| {
+                let is_set = set_secret(&ctx.state.get(), s, &id, &name, value.as_deref());
+                s.tell_problem(ctx, true);
+                is_set
+            };
             Ok(json!({ "ok": run(&weak, &call, set).await? }))
         }
     });
@@ -114,7 +128,13 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let weak = weak.clone();
         async move {
             let id: String = call.arg_as(0)?;
-            Ok(json!(run(&weak, &call, move |_, servers| servers.secret_names(&id)).await?))
+            let read = move |ctx: &AppContext, servers: &McpServersService| {
+                let names = servers.secret_names(&id);
+                servers.tell_problem(ctx, false);
+                names
+            };
+            let names = run(&weak, &call, read).await?.map_err(|_| call.fail("the saved secrets cannot be read"))?;
+            Ok(json!(names))
         }
     });
 }
@@ -157,6 +177,6 @@ mod tests {
         let (servers, state) = (ensure(&ctx), ctx.state.get());
         assert!(!set_secret(&state, &servers, "gone", "K", Some("v")));
         assert!(set_secret(&state, &servers, "gone", "K", None));
-        assert!(servers.secret_names("gone").is_empty());
+        assert_eq!(servers.secret_names("gone"), Ok(Vec::new()));
     }
 }

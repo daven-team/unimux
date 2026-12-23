@@ -10,17 +10,25 @@
 //!   fallback, ever.
 //! - A file with `version > 1` is read-only: `set` fails and the file is left untouched; `names` / `env_for` still read the
 //!   owners they understand.
+//! - Only a file that is not there is an empty vault. One that cannot be read now (another program holds it) is read again on
+//!   the next call and never written over: `set` fails with `unread`. A damaged one is moved to `<file>.bak-<time>` first.
+//!   [`tell`] says both to the user.
 //! - Values are never logged, never echoed and never put in an error message: the errors are the fixed words `name`,
-//!   `value`, `full` and `vault`.
+//!   `value`, `full`, `vault` and `unread`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde_json::{Map, Value, json};
-use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
+use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write, is_transient};
+use unimux_core::i18n::translate;
+use unimux_core::json_file::backup_path;
 use unimux_oscrypt::{SafeCipher, SafeStorage};
+
+use crate::context::AppContext;
 
 /// The file format this build writes.
 const VERSION: u64 = 1;
@@ -30,6 +38,10 @@ const MAX_NAME: usize = 128;
 pub const MAX_NAMES: usize = 32;
 /// Longest value in bytes (UTF-8).
 pub const MAX_VALUE: usize = 8192;
+
+/// Polish message keys of [`tell`].
+const UNREAD: &str = "Nie udało się odczytać zapisanych sekretów: plik {file} jest niedostępny. Niczego w nim nie zmieniono. Zamknij program, który go używa, i spróbuj ponownie.";
+const DAMAGED: &str = "Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.";
 
 /// `^[A-Za-z_][A-Za-z0-9_]{0,127}$`
 pub fn is_secret_name(name: &str) -> bool {
@@ -42,9 +54,31 @@ pub fn is_secret_name(name: &str) -> bool {
 /// What the store keeps in memory: the encrypted values (base64), never plaintext.
 #[derive(Default)]
 struct VaultFile {
-    /// The file on disk has a newer format than this build knows: it is never written.
-    read_only: bool,
+    access: Access,
     owners: BTreeMap<String, BTreeMap<String, String>>,
+    /// What the user has to hear about the file, until it was told.
+    problem: Option<(&'static str, PathBuf)>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    #[default]
+    Writable,
+    /// The file on disk has a newer format than this build knows: it is never written.
+    ReadOnly,
+    /// The file is there but could not be read: what it holds is not known, so it is never written.
+    Unread,
+}
+
+/// The file cannot be read now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unread;
+
+/// The secrets of an owner: those with their values, and the names of those that do not decrypt.
+#[derive(Default)]
+pub struct Secrets {
+    pub values: Vec<(String, String)>,
+    pub unreadable: Vec<String>,
 }
 
 /// The owners of a parsed file that this build understands (a name that is no env name or a value that is no string is
@@ -67,15 +101,40 @@ fn owners_of(json: &Value) -> BTreeMap<String, BTreeMap<String, String>> {
     owners
 }
 
-/// The file at `path`: missing or unreadable is an empty, writable vault; `version > 1` is read-only.
+/// The file at `path`: a missing one is an empty, writable vault, and so is a damaged one once it was moved aside;
+/// `version > 1` is read-only.
 fn load(path: &Path) -> VaultFile {
-    let Ok(text) = std::fs::read_to_string(path) else { return VaultFile::default() };
-    let Ok(json) = serde_json::from_str::<Value>(&text) else { return VaultFile::default() };
+    let unread = || VaultFile { access: Access::Unread, problem: Some((UNREAD, path.to_path_buf())), ..VaultFile::default() };
+    let bytes = match read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return VaultFile::default(),
+        Err(_) => return unread(),
+    };
+    let json = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
     match json.get("version").and_then(Value::as_u64) {
-        Some(VERSION) => VaultFile { read_only: false, owners: owners_of(&json) },
-        Some(v) if v > VERSION => VaultFile { read_only: true, owners: owners_of(&json) },
-        _ => VaultFile::default(),
+        Some(VERSION) => VaultFile { owners: owners_of(&json), ..VaultFile::default() },
+        Some(v) if v > VERSION => VaultFile { access: Access::ReadOnly, owners: owners_of(&json), problem: None },
+        _ => {
+            let backup = backup_path(path);
+            match std::fs::rename(path, &backup) {
+                Ok(()) => VaultFile { problem: Some((DAMAGED, backup)), ..VaultFile::default() },
+                Err(_) => unread(),
+            }
+        }
     }
+}
+
+/// A virus scanner or a backup holds a file for a moment.
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut wait = Duration::from_millis(20);
+    for _ in 0..4 {
+        match std::fs::read(path) {
+            Err(e) if is_transient(&e) => std::thread::sleep(wait),
+            result => return result,
+        }
+        wait *= 2;
+    }
+    std::fs::read(path)
 }
 
 fn file_text(owners: &BTreeMap<String, BTreeMap<String, String>>) -> String {
@@ -119,7 +178,8 @@ impl SecretVault {
 
     /// Saves (`Some`) or removes (`None`) the secret `name` of `owner`. Names compare ignoring case (Windows env names do):
     /// a new value replaces the stored name whatever its case. Errors: `name` (no env name), `value` (longer than 8192
-    /// bytes), `full` (32 names already), `vault` (no usable cipher, a newer file, encryption or the write failed).
+    /// bytes), `full` (32 names already), `vault` (no usable cipher, a newer file, encryption or the write failed), `unread`
+    /// (the file is there but cannot be read).
     /// Removing needs no cipher: it never writes a value.
     pub fn set(&self, owner: &str, name: &str, value: Option<&str>) -> Result<(), String> {
         if !is_secret_name(name) {
@@ -131,9 +191,11 @@ impl SecretVault {
         if value.is_some_and(|v| v.len() > MAX_VALUE) {
             return Err("value".to_string());
         }
-        let mut file = self.file.lock();
-        if file.read_only {
-            return Err("vault".to_string());
+        let mut file = self.current();
+        match file.access {
+            Access::Writable => {}
+            Access::ReadOnly => return Err("vault".to_string()),
+            Access::Unread => return Err("unread".to_string()),
         }
         let mut owners = file.owners.clone();
         let names = owners.entry(owner.to_string()).or_default();
@@ -165,33 +227,67 @@ impl SecretVault {
         Ok(())
     }
 
+    /// The file as it was read last; one that could not be read is read again.
+    fn current(&self) -> MutexGuard<'_, VaultFile> {
+        let mut file = self.file.lock();
+        if file.access == Access::Unread {
+            let next = load(&self.path);
+            // The user heard about it already, or will.
+            let problem = if next.access == Access::Unread { file.problem.take() } else { next.problem };
+            *file = VaultFile { problem, ..next };
+        }
+        file
+    }
+
     /// Everyone who has a secret, sorted.
     pub fn owners(&self) -> Vec<String> {
-        self.file.lock().owners.keys().cloned().collect()
+        self.current().owners.keys().cloned().collect()
     }
 
     /// The names `owner` has, sorted; never the values.
     pub fn names(&self, owner: &str) -> Vec<String> {
-        self.file.lock().owners.get(owner).map(|names| names.keys().cloned().collect()).unwrap_or_default()
+        self.read_names(owner).unwrap_or_default()
+    }
+
+    /// [`Self::names`], or that the file cannot be read.
+    pub fn read_names(&self, owner: &str) -> Result<Vec<String>, Unread> {
+        let file = self.current();
+        if file.access == Access::Unread {
+            return Err(Unread);
+        }
+        Ok(file.owners.get(owner).map(|names| names.keys().cloned().collect()).unwrap_or_default())
     }
 
     /// The decrypted secrets of `owner` for a spawn's environment, sorted by name. A value that does not decrypt (another
     /// machine's key, a damaged file) is left out. Never logged.
     pub fn env_for(&self, owner: &str) -> Vec<(String, String)> {
-        let encrypted: Vec<(String, String)> = self
-            .file
-            .lock()
-            .owners
-            .get(owner)
-            .map(|n| n.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-            .unwrap_or_default();
-        encrypted
-            .into_iter()
-            .filter_map(|(name, secret)| {
-                let plain = self.cipher.decrypt_base64(&secret).ok()?;
-                Some((name, plain.as_str().to_string()))
-            })
-            .collect()
+        self.secrets_of(owner).unwrap_or_default().values
+    }
+
+    /// [`Self::env_for`] with the names of what did not decrypt, or that the file cannot be read.
+    pub fn secrets_of(&self, owner: &str) -> Result<Secrets, Unread> {
+        let encrypted: Vec<(String, String)> = {
+            let file = self.current();
+            if file.access == Access::Unread {
+                return Err(Unread);
+            }
+            file.owners.get(owner).map(|n| n.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+        };
+        let mut secrets = Secrets::default();
+        for (name, secret) in encrypted {
+            match self.cipher.decrypt_base64(&secret) {
+                Ok(plain) => secrets.values.push((name, plain.as_str().to_string())),
+                Err(_) => secrets.unreadable.push(name),
+            }
+        }
+        Ok(secrets)
+    }
+
+    /// What is wrong with the file, once: the message key and the file it names. `again` repeats that it cannot be read.
+    fn take_problem(&self, again: bool) -> Option<(&'static str, PathBuf)> {
+        let mut file = self.file.lock();
+        let problem = file.problem.take();
+        problem.or_else(|| (again && file.access == Access::Unread).then(|| (UNREAD, self.path.clone())))
     }
 
     fn write(&self, owners: &BTreeMap<String, BTreeMap<String, String>>) -> std::io::Result<()> {
@@ -200,6 +296,14 @@ impl SecretVault {
         }
         let options = AtomicWriteOptions { mode: Some(0o600), ..AtomicWriteOptions::default() };
         atomic_write(&self.path, file_text(owners).as_bytes(), &options)
+    }
+}
+
+/// Tells the user in a toast when the file of the vault could not be read or was damaged: once, or with `again` (the user
+/// tried to save something) every time while it cannot be read.
+pub fn tell(ctx: &AppContext, vault: &SecretVault, again: bool) {
+    if let Some((key, file)) = vault.take_problem(again) {
+        ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, &[("file", &file.to_string_lossy())]));
     }
 }
 
@@ -258,6 +362,67 @@ mod tests {
         assert_eq!(std::fs::read_to_string(newer).unwrap(), r#"{"version":2,"owners":{}}"#);
         let fresh = SecretVault::with_cipher(dir.path().join("c.json"), Arc::new(HexCipher { on: true }));
         assert_eq!(fresh.set("grok", "bad name", Some("x")), Err("name".to_string()));
+    }
+
+    const FILE: &str = r#"{"version":1,"owners":{"grok":{"XAI_API_KEY":"NmI="}}}"#;
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        // A folder in its place cannot be read, on any system.
+        std::fs::create_dir(&path).unwrap();
+        let v = SecretVault::with_cipher(path.clone(), Arc::new(HexCipher { on: true }));
+        assert_eq!(v.set("codex", "K", Some("x")), Err("unread".to_string()));
+        assert_eq!(v.set("codex", "K", None), Err("unread".to_string()));
+        assert!(v.names("grok").is_empty() && v.env_for("grok").is_empty());
+        assert_eq!((v.read_names("grok"), v.secrets_of("grok").err()), (Err(Unread), Some(Unread)));
+        assert_eq!(v.take_problem(false), Some((UNREAD, path.clone())));
+        assert_eq!((v.take_problem(false), v.take_problem(true)), (None, Some((UNREAD, path.clone()))));
+
+        // The file can be read again: nothing of it is lost.
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, FILE).unwrap();
+        v.set("codex", "K", Some("x")).unwrap();
+        assert_eq!(v.take_problem(true), None);
+        let again = SecretVault::with_cipher(path, Arc::new(HexCipher { on: true }));
+        assert_eq!(again.owners(), ["codex", "grok"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_is_read_once_it_is_free() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.json");
+        std::fs::write(&path, FILE).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let v = SecretVault::with_cipher(path.clone(), Arc::new(HexCipher { on: true }));
+        assert_eq!(v.set("codex", "K", Some("x")), Err("unread".to_string()));
+        drop(held);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), FILE);
+        assert_eq!(v.names("grok"), ["XAI_API_KEY"]);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_beside_the_new_one() {
+        for damaged in [r#"{"version":1,"own"#, "", r#"{"owners":{}}"#] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("vault.json");
+            std::fs::write(&path, damaged).unwrap();
+            let v = SecretVault::with_cipher(path.clone(), Arc::new(HexCipher { on: true }));
+            v.set("grok", "K", Some("x")).unwrap();
+            let (key, backup) = v.take_problem(false).unwrap();
+            assert_eq!((key, std::fs::read_to_string(&backup).unwrap().as_str()), (DAMAGED, damaged));
+            assert!(backup != path && v.take_problem(true).is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_an_empty_vault_without_a_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = SecretVault::with_cipher(dir.path().join("none").join("vault.json"), Arc::new(HexCipher { on: true }));
+        assert_eq!((v.read_names("grok"), v.take_problem(true)), (Ok(Vec::new()), None));
     }
 
     #[test]
