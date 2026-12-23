@@ -483,8 +483,13 @@ struct Actor {
     parked: HashSet<String>,
     /// A message that left the queue, or never was in it, and whose turn did not start yet: a quit or a crash must not lose it.
     held: Option<WaitingMessage>,
+    /// The messages that went out and stay in the file of the queue, the newest last: the log on disk does not have them yet,
+    /// or the adapter only holds them ([`ProviderAdapter::unsent`], always the newest).
+    kept: VecDeque<WaitingMessage>,
     /// The file of the queue exists.
     queue_on_disk: bool,
+    /// The file of the queue does not have what it should: every flush tries to write it.
+    queue_unsaved: bool,
     /// The ids of the last queued messages that went out, the newest last: a change of the queue made before the window heard
     /// of it must not bring one back.
     sent_ids: VecDeque<String>,
@@ -555,8 +560,12 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         last_turn: None,
         turn_seq,
         usage_count: None,
+        // The queue of an earlier run waits for the user.
+        pump: queue.is_empty(),
         parked: queue.iter().map(|m| m.id.clone()).collect(),
+        kept: VecDeque::new(),
         queue_on_disk: !queue.is_empty(),
+        queue_unsaved: false,
         queue,
         queued_origins,
         held: None,
@@ -568,7 +577,6 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         deferred: VecDeque::new(),
         pending_model: None,
         pending_permission: None,
-        pump: true,
         halted: None,
         status,
         just_ended: None,
@@ -648,16 +656,20 @@ impl Actor {
     }
 
     /// Ends the actor when no command is waiting: the log is written and the handle removed under the service's actor
-    /// lock, so a command sent meanwhile starts a fresh actor that sees everything on disk. While the log cannot be written
-    /// the actor stays: only its buffer has what is missing there.
+    /// lock, so a command sent meanwhile starts a fresh actor that sees everything on disk. While the log or the queue
+    /// cannot be written the actor stays: only it knows what is missing there, or what the file has too much.
     fn try_exit(&mut self) -> bool {
+        // `flush` tries again; its retries should not hold the lock.
+        if self.queue_unsaved {
+            return false;
+        }
         let shared = self.shared.clone();
         let mut actors = shared.actors.lock();
         if !self.rx.is_empty() {
             return false;
         }
         self.flush();
-        if self.flush_failed {
+        if self.flush_failed || self.queue_unsaved {
             return false;
         }
         if actors.get(&self.thread).is_some_and(|h| h.id == self.id) {
@@ -666,14 +678,24 @@ impl Actor {
         true
     }
 
+    /// Writes the log, then the file of the queue when it changed.
     fn flush(&mut self) {
         self.flush_failed = self.log.flush().is_err();
-        self.flush_at = self.flush_failed.then(|| Instant::now() + FLUSH_EVERY);
+        let unsent = self.adapter.as_ref().map_or(0, |a| a.unsent());
+        if !self.flush_failed && self.kept.len() > unsent {
+            self.kept.drain(..self.kept.len() - unsent);
+            self.queue_unsaved = true;
+        }
+        if self.queue_unsaved {
+            self.queue_unsaved = self.write_queue().is_err();
+        }
+        self.flush_at = (self.flush_failed || self.queue_unsaved).then(|| Instant::now() + FLUSH_EVERY);
     }
 
     /// The bytes held now. Open approvals and waiting wire events belong to the service, which counts them itself.
     fn footprint(&self) -> usize {
-        let queue: usize = self.queue.iter().chain(self.held.iter().map(|h| &h.message)).map(footprint::queued).sum();
+        let out = self.kept.iter().chain(&self.held).map(|m| &m.message);
+        let queue: usize = self.queue.iter().chain(out).map(footprint::queued).sum();
         let adapter = self.adapter.as_ref().map_or(0, |a| a.footprint());
         let branch = self.branch.as_ref().map_or(0, |b| b.packet.capacity());
         let last_text = self.turn.as_ref().and_then(|t| t.last_text.as_ref()).map_or(0, String::capacity);
@@ -702,6 +724,10 @@ impl Actor {
             Cmd::Event { generation, event } => {
                 if generation == self.generation {
                     self.on_adapter_event(event);
+                    // A message the adapter held went out.
+                    if !self.flush_failed && self.adapter.as_ref().is_some_and(|a| self.kept.len() > a.unsent()) {
+                        self.flush();
+                    }
                 } else {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
@@ -830,13 +856,12 @@ impl Actor {
 
     async fn on_send(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin, reply: Reply<Result<(), ChatError>>) {
         self.bury().await;
-        self.pump = true;
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
             self.forgive_crashes();
-            self.parked.clear();
         }
         if self.adapter.is_some() {
+            self.release_queue(origin);
             if self.turn.is_some() {
                 let _ = reply.send(Ok(()));
                 if mode == SendMode::Steer && self.can_steer() {
@@ -865,6 +890,7 @@ impl Actor {
                 return;
             }
         };
+        self.release_queue(origin);
         let first = if self.has_next() {
             self.enqueue(input, origin);
             None
@@ -881,6 +907,15 @@ impl Actor {
         }
         if let Some((input, origin)) = first {
             self.open_turn(input, origin).await;
+        }
+    }
+
+    /// The queue goes on; what an earlier run left in it only for the user. Not before the gates let a start through: a refused
+    /// one would be tried again with the next message of the queue.
+    fn release_queue(&mut self, origin: TurnOrigin) {
+        self.pump = true;
+        if origin == TurnOrigin::User {
+            self.parked.clear();
         }
     }
 
@@ -918,11 +953,16 @@ impl Actor {
             self.dying = true;
             return;
         }
+        let message = self.held.take().unwrap_or_else(|| self.waiting(&input, origin));
         let UserInput { text, attachments } = input;
         if let Some(item_id) = self.turn.as_mut().map(OpenTurn::next_id) {
             self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
         }
-        self.held = None;
+        match result {
+            Ok(()) => self.kept.push_back(message),
+            // The adapter does not hold it.
+            Err(_) => self.kept.push_front(message),
+        }
         self.save_queue();
         if let Err(e) = result {
             self.notice(NoticeLevel::Error, &e.message);
@@ -943,8 +983,8 @@ impl Actor {
             return;
         }
         self.shared.touch(&self.thread);
-        self.parked.clear();
         if self.can_steer() && !self.queued_origins.contains_key(id) {
+            self.parked.clear();
             let _ = reply.send(Ok(()));
             if let Some(next) = self.take_next() {
                 self.steer(UserInput { text: next.text, attachments: next.attachments }, TurnOrigin::User, Some(next.id)).await;
@@ -960,12 +1000,12 @@ impl Actor {
                     return;
                 }
             };
-            self.pump = true;
+            self.release_queue(TurnOrigin::User);
             let _ = reply.send(Ok(()));
             let _ = self.run_start(prepared).await;
             return;
         }
-        self.pump = true;
+        self.release_queue(TurnOrigin::User);
         let _ = reply.send(Ok(()));
     }
 
@@ -1631,7 +1671,7 @@ impl Actor {
             text: input.text.clone(),
             attachments: input.attachments.clone(),
         });
-        self.held = None;
+        self.kept.extend(self.held.take());
         self.save_queue();
         self.name_after(&input.text);
         let input = match &self.branch {
@@ -1825,6 +1865,7 @@ impl Actor {
         if unsent.is_empty() {
             return;
         }
+        self.kept.truncate(self.kept.len().saturating_sub(unsent.len()));
         for input in unsent.into_iter().rev() {
             let message = self.queued(input, TurnOrigin::Queue);
             self.queue.push_front(message);
@@ -1845,23 +1886,33 @@ impl Actor {
 
     /// Keeps a message on disk whose session has to start first.
     fn hold(&mut self, input: &UserInput, origin: TurnOrigin) {
+        self.held = Some(self.waiting(input, origin));
+        self.save_queue();
+    }
+
+    /// `input` as the file of the queue has it.
+    fn waiting(&self, input: &UserInput, origin: TurnOrigin) -> WaitingMessage {
         let UserInput { text, attachments } = input.clone();
         let message = QueuedMessage { id: uuid::Uuid::new_v4().to_string(), text, attachments, created_at: self.now() };
-        self.held = Some(WaitingMessage { message, origin: automation_origin(origin) });
-        self.save_queue();
+        WaitingMessage { message, origin: automation_origin(origin) }
     }
 
     /// Writes what waits, after the log that shows it.
     fn save_queue(&mut self) {
+        self.queue_unsaved = true;
         self.flush();
-        if self.queue.is_empty() && self.held.is_none() && !self.queue_on_disk {
-            return;
-        }
+    }
+
+    fn write_queue(&mut self) -> std::io::Result<()> {
         let origin = |id: &str| self.queued_origins.get(id).copied();
         let queued = self.queue.iter().map(|m| WaitingMessage { message: m.clone(), origin: origin(&m.id) });
-        let queue = SavedQueue { items: self.held.iter().cloned().chain(queued).collect() };
+        let queue = SavedQueue { items: self.kept.iter().chain(&self.held).cloned().chain(queued).collect() };
+        if queue.items.is_empty() && !self.queue_on_disk {
+            return Ok(());
+        }
         let saved = queue.save(&self.shared.dirs, &self.thread);
         self.queue_on_disk = !queue.items.is_empty() || saved.is_err();
+        saved
     }
 
     fn notice(&mut self, level: NoticeLevel, key: &str) {

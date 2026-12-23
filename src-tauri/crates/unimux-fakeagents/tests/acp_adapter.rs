@@ -418,6 +418,31 @@ async fn a_message_for_the_running_turn_is_its_next_prompt() {
     assert_eq!(count(|e| matches!(e, ThreadEvent::QueueChanged { .. })), 0);
 }
 
+#[tokio::test]
+async fn a_message_held_for_the_running_turn_is_on_disk_until_it_goes_out() {
+    let h = Harness::acp("opencode", "approval").await;
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let req = h.until_approval(&t).await;
+    h.svc.send(&t, input("and this"), SendMode::Steer).await.unwrap();
+    h.until(&t, "message", |e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "and this")).await;
+    let file = h.dir.path().join(format!("data/chat/queues/{}.json", t.0));
+    let deadline = Instant::now() + PATIENCE;
+    while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("and this")) {
+        assert!(Instant::now() < deadline, "not on disk");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    h.answer(&req.request_id, &req.options[0].id).await;
+    // It runs and the turn goes on.
+    let req = h.until_approval(&t).await;
+    while file.exists() {
+        assert!(Instant::now() < deadline, "still on disk");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    h.answer(&req.request_id, &req.options[0].id).await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
 /// A harness of OpenCode with a scenario file of `lines`.
 fn scripted(lines: &str) -> Harness {
     Harness::with("opencode", "stream-text", |deps, dir| {

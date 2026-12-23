@@ -424,6 +424,8 @@ struct ScriptShared {
     forks_fail: AtomicBool,
     /// The process dies while it takes the next steered message.
     steer_kills: AtomicBool,
+    /// A steered message waits in the adapter for the end of the turn.
+    steer_defers: AtomicBool,
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
@@ -455,6 +457,7 @@ impl ScriptedFactory {
                 set_model_result: AtomicBool::new(true),
                 forks_fail: AtomicBool::new(false),
                 steer_kills: AtomicBool::new(false),
+                steer_defers: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
@@ -487,6 +490,11 @@ impl ScriptedFactory {
     /// The process dies while it takes the next steered message; it reports that like [`ScriptStep::DieOnSend`].
     pub fn die_on_steer(&self) {
         self.shared.steer_kills.store(true, Ordering::Relaxed);
+    }
+
+    /// Messages steered into a running turn stay with the adapter, which gives them back when the turn ends.
+    pub fn defer_steers(&self) {
+        self.shared.steer_defers.store(true, Ordering::Relaxed);
     }
 
     /// How long `start` takes.
@@ -532,6 +540,7 @@ impl AdapterFactory for ScriptedFactory {
             sink: None,
             task: None,
             dead: false,
+            unsent: Vec::new(),
             respond_tx,
             respond_rx: Arc::new(tokio::sync::Mutex::new(respond_rx)),
         }))
@@ -546,6 +555,8 @@ pub struct ScriptedAdapter {
     task: Option<JoinHandle<()>>,
     /// The process died on a send.
     dead: bool,
+    /// See [`ScriptedFactory::defer_steers`].
+    unsent: Vec<UserInput>,
     respond_tx: mpsc::UnboundedSender<(RequestId, ApprovalDecision)>,
     respond_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<(RequestId, ApprovalDecision)>>>,
 }
@@ -644,6 +655,9 @@ impl ProviderAdapter for ScriptedAdapter {
             }
             let dies = mode == SendMode::Steer && self.shared.steer_kills.swap(false, Ordering::Relaxed);
             if !dies && mode == SendMode::Steer && self.task.as_ref().is_some_and(|t| !t.is_finished()) {
+                if self.shared.steer_defers.load(Ordering::Relaxed) {
+                    self.unsent.push(input);
+                }
                 return Ok(());
             }
             let steps = match dies {
@@ -668,6 +682,14 @@ impl ProviderAdapter for ScriptedAdapter {
             self.task = Some(tokio::spawn(play(steps, thread, sink, self.shared.clone(), self.respond_rx.clone())));
             Ok(())
         })
+    }
+
+    fn take_unsent(&mut self) -> Vec<UserInput> {
+        std::mem::take(&mut self.unsent)
+    }
+
+    fn unsent(&self) -> usize {
+        self.unsent.len()
     }
 
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {

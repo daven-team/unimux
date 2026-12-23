@@ -5,7 +5,7 @@ use std::io;
 use serde::{Deserialize, Serialize};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 
-use super::{ChatDirs, EventLog, ThreadIndex, last_queue};
+use super::{ChatDirs, EventLog, ThreadIndex, last_queue, retry_transient};
 use crate::event::{NoticeLevel, QueuedMessage, ThreadEvent, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::notices::STEP_NOT_SENT;
@@ -32,14 +32,15 @@ pub(crate) struct SavedQueue {
 impl SavedQueue {
     /// `None` without a file, or with one that cannot be read.
     pub fn load(dirs: &ChatDirs, thread: &ThreadId) -> Option<SavedQueue> {
-        serde_json::from_slice(&std::fs::read(dirs.queue(thread)).ok()?).ok()
+        serde_json::from_slice(&retry_transient(|| std::fs::read(dirs.queue(thread))).ok()?).ok()
     }
 
     /// Writes the file; an empty queue has none.
     pub fn save(&self, dirs: &ChatDirs, thread: &ThreadId) -> io::Result<()> {
         let file = dirs.queue(thread);
         if self.items.is_empty() {
-            return std::fs::remove_file(file).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
+            let removed = retry_transient(|| std::fs::remove_file(&file));
+            return removed.or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
         }
         ensure_private_dir(&dirs.queues_dir())?;
         write_private_file(&file, &serde_json::to_string(self)?)
@@ -137,6 +138,26 @@ mod tests {
         SavedQueue::default().save(&dirs, &mine).unwrap();
         recover_queues(&dirs, &index, 10);
         assert!(!dirs.queue(&mine).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_briefly_locked_queue_is_read_and_removed_after_a_retry() {
+        use crate::store::test_support::BEFORE_RETRY;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (dirs, t) = scratch();
+        SavedQueue { items: vec![WaitingMessage { message: message("sent"), origin: None }] }.save(&dirs, &t).unwrap();
+        // No sharing at all, until the first try has failed on it.
+        let lock = || {
+            let file = std::fs::OpenOptions::new().read(true).share_mode(0).open(dirs.queue(&t)).unwrap();
+            BEFORE_RETRY.with(|f| *f.borrow_mut() = Some(file));
+        };
+        lock();
+        assert_eq!(saved(&dirs, &t), [("sent".into(), None)]);
+        lock();
+        SavedQueue::default().save(&dirs, &t).unwrap();
+        assert!(!dirs.queue(&t).exists());
     }
 
     #[test]

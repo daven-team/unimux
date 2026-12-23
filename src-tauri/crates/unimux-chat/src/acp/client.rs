@@ -1027,6 +1027,10 @@ impl ProviderAdapter for AcpAdapter {
         session.route.state.lock().held.drain(..).map(|p| p.input).collect()
     }
 
+    fn unsent(&self) -> usize {
+        self.session.as_ref().map_or(0, |s| s.route.state.lock().held.len())
+    }
+
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
         Box::pin(async move {
             let session = self.session()?;

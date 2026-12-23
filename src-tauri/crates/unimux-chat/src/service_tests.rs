@@ -5,6 +5,7 @@ use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, PermissionLev
 use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
+use crate::store::queue::SavedQueue;
 use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
@@ -287,6 +288,94 @@ async fn a_message_whose_session_still_starts_waits_in_the_next_run() {
         h.settle().await;
         assert_eq!(h.calls()[before..], ["start", "send:queue:first", "send:queue:second", "send:queue:third"]);
     }
+}
+
+/// The texts in the file of the queue.
+fn saved_queue(h: &Harness, t: &ThreadId) -> Vec<String> {
+    let saved = SavedQueue::load(&h.svc.shared.dirs, t).unwrap_or_default();
+    saved.items.into_iter().map(|m| m.message.text).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_the_adapter_only_holds_waits_in_the_next_run() {
+    for crash in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.factory.defer_steers();
+        let t = queued_thread(&h, &["one", "two", "three"]).await;
+        let id = shown_queue(&h, &t).iter().find(|m| m.text == "two").unwrap().id.clone();
+        h.svc.send_queued(&t, id).await.unwrap();
+        h.svc.send(&t, input("also this"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert_eq!(shown_messages(&h, &t), ["one", "two", "also this"]);
+        assert_eq!(saved_queue(&h, &t), ["two", "also this", "three"]);
+        let h = next_run(h, crash).await;
+        assert_eq!(texts(&read_queue(&h, &t).await), ["two", "also this", "three"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_stays_in_the_file_of_the_queue_until_the_log_has_it() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three"]).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    // A folder in the place of the log: every write fails.
+    let (log, aside) = (h.svc.shared.dirs.log(&t), h.dir.path().join("aside.jsonl"));
+    std::fs::rename(&log, &aside).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    let three = shown_queue(&h, &t)[0].id.clone();
+    h.svc.send_queued(&t, three).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[1..], ["send:queue:one", "send:queue:two", "send:steer:three"]);
+    assert_eq!(saved_queue(&h, &t), ["two", "three"]);
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::rename(&aside, &log).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(!h.svc.shared.dirs.queue(&t).exists(), "the log has them now");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_actor_ends_only_once_the_file_of_its_empty_queue_is_gone() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two"]).await;
+    // A folder in the place of the file: it cannot be removed.
+    let (file, aside) = (h.svc.shared.dirs.queue(&t), h.dir.path().join("aside.json"));
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    h.svc.close(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[1..], ["send:queue:one", "send:queue:two", "stop"]);
+    // What another program held is free again, with the message that went out.
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(!file.exists() && h.svc.shared.actors.lock().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_start_in_the_next_run_is_not_tried_again() {
+    let h = harness(AdapterCaps::all());
+    let t = queued_thread(&h, &["one", "two", "three"]).await;
+    let h = next_run(h, false).await;
+    let queue = read_queue(&h, &t).await;
+    let before = h.calls().len();
+    h.deps.set_binary(None);
+    let notices = || h.events(&t).iter().filter(|e| e.type_name() == "notice").count();
+    assert_eq!(h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!(notices(), 1);
+    assert_eq!(h.svc.send(&t, input("four"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    assert_eq!(notices(), 2);
+    // The queue still waits for the user.
+    h.deps.set_binary(Some("fake-provider"));
+    h.svc.send_as(&t, input("later"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls()[before + 1..], ["send:queue:later"]);
+    assert_eq!(texts(&read_queue(&h, &t).await), ["two", "three"]);
 }
 
 #[tokio::test(start_paused = true)]

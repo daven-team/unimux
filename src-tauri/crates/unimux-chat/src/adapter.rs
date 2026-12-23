@@ -188,6 +188,10 @@ pub trait ProviderAdapter: Send {
     fn take_unsent(&mut self) -> Vec<UserInput> {
         Vec::new()
     }
+    /// How many messages [`ProviderAdapter::take_unsent`] would give back now.
+    fn unsent(&self) -> usize {
+        0
+    }
     fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>>;
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
     /// `Ok(false)`: the model is applied by a restart with resume.
