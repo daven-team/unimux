@@ -510,7 +510,10 @@ mod tests {
         assert_eq!(saved(json!({}), Value::Null), json!({ "mode.toggle": null }));
         assert_eq!(saved(json!({ "mode.toggle": null }), json!("Ctrl+Shift+J")), json!({ "mode.toggle": null }));
         // The user gave the key to something else in 1.2.8.
-        assert_eq!(saved(json!({ "palette.open": "Ctrl+Shift+J" }), json!("Ctrl+Shift+J")), json!({ "palette.open": "Ctrl+Shift+J" }));
+        assert_eq!(
+            saved(json!({ "palette.open": "Ctrl+Shift+J" }), json!("Ctrl+Shift+J")),
+            json!({ "palette.open": "Ctrl+Shift+J" })
+        );
         assert_eq!(normalize_saved(None, None, Platform::Win32), json!({}));
     }
 }
