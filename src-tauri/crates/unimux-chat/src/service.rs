@@ -1069,6 +1069,16 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::SetQueue { items, reply }).await?
     }
 
+    /// Whether messages wait in the queue of `thread`.
+    pub async fn has_queued(&self, thread: &ThreadId) -> bool {
+        // Without an actor there is no queue.
+        let Some(actor) = self.shared.actors.lock().get(thread).map(|actor| actor.tx.clone()) else { return false };
+        let (reply, answer) = oneshot::channel();
+        let _ = actor.send(Cmd::Tail { reply });
+        let waits = |event: &ThreadEvent| matches!(event, ThreadEvent::QueueChanged { items } if !items.is_empty());
+        answer.await.is_ok_and(|tail| tail.standing.iter().any(waits))
+    }
+
     /// The user sends the message `id` of the queue now: into the running turn, or as the next one when it came from an
     /// automation or the provider cannot steer. A thread at rest starts with it. The interceptor had it when it was queued.
     pub async fn send_queued(&self, thread: &ThreadId, id: String) -> Result<(), ChatError> {

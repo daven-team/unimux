@@ -5,8 +5,8 @@ use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
     AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
-    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, TRUST_FILE, ThreadFilter, ThreadId,
-    TrustPlaces, UntrustedFolder, UserInput,
+    ProviderAdapter, QueuedMessage, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, TRUST_FILE,
+    ThreadFilter, ThreadId, TrustPlaces, UntrustedFolder, UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
@@ -14,6 +14,7 @@ use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::AgentTransport;
+use unimux_routines::WaitOwner;
 
 use super::starts::{CellPrompt, GRID_NAME, send_to_cell};
 use super::*;
@@ -65,6 +66,43 @@ async fn a_routine_archives_its_own_old_threads() {
     let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
     wait_for("the old threads to be archived", || (archived(&threads[0]) && archived(&threads[1])).then_some(())).await;
     assert!(threads[2..].iter().chain([&mine]).all(|id| !archived(id)));
+}
+
+/// Archived, an agent that a wait wakes would work where nobody sees it, and a queued message would be lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thread_with_work_to_come_is_not_archived() {
+    let (lab, factory) = roomy_lab();
+    let routine = saved(&lab.service, agent_target());
+    let run = async || {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        lab.service.engine.run_now(&routine.id).await.unwrap();
+        lab.status(&routine, RunStatus::Completed).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        ThreadId(lab.run(&routine).thread_id.unwrap())
+    };
+    let (waiting, queued, plain) = (run().await, run().await, run().await);
+    let owner = WaitOwner::Thread { thread_id: waiting.0.clone() };
+    let wait = lab.service.waits.create("ci", 5, owner, "p", vec![]).unwrap();
+    // The process dies on the first message, and the second one waits for the user.
+    let message = |id: &str| QueuedMessage { id: id.into(), text: "And then?".into(), attachments: Vec::new(), created_at: 1 };
+    factory.push_turn(vec![ScriptStep::DieOnSend]);
+    lab.chat.set_queue(&queued, vec![message("a"), message("b")]).await.unwrap();
+    let stopped = || (lab.chat.thread(&queued)?.status == ThreadStatus::Stopped).then_some(());
+    wait_for("the end of the process", stopped).await;
+    for _ in 0..starts::KEPT_OPEN {
+        run().await;
+    }
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the plain thread to be archived", || archived(&plain).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((archived(&waiting), archived(&queued)), (false, false));
+    assert!(lab.chat.has_queued(&queued).await);
+
+    // Nothing holds them any more.
+    assert!(lab.service.waits.close(&wait.id));
+    lab.chat.set_queue(&queued, Vec::new()).await.unwrap();
+    run().await;
+    wait_for("the others to be archived", || (archived(&waiting) && archived(&queued)).then_some(())).await;
 }
 
 struct Open;
@@ -232,6 +270,18 @@ async fn a_run_with_nothing_to_tell_archives_its_thread() {
     let thread = wait_for("the archived thread", archived).await;
     assert_eq!(Some(thread.id.0), lab.run(&routine).thread_id);
     assert_eq!(lab.run(&routine).status, RunStatus::NoUpdate);
+
+    // Its agent still waits for something.
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run_id = lab.service.engine.run_now(&routine.id).await.unwrap();
+    let waiting = wait_for("the thread", || lab.run(&routine).thread_id).await;
+    lab.service.waits.create("ci", 5, WaitOwner::Thread { thread_id: waiting.clone() }, "p", vec![]).unwrap();
+    assert!(lab.service.engine.no_update(&run_id));
+    factory.release_hold(TurnStatus::Completed);
+    let id = ThreadId(waiting);
+    wait_for("the end of the turn", || workflows::at_rest(&lab.chat.thread(&id)?).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!lab.chat.thread(&id).unwrap().archived);
 }
 
 /// What the agent of a run is told when it ends the run without news.

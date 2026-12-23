@@ -88,6 +88,11 @@ impl Waits {
         self.store.list(project_id)
     }
 
+    /// Whether a wait will still wake the thread.
+    pub fn will_wake(&self, thread: &ThreadId) -> bool {
+        self.store.is_awaited(&WaitOwner::Thread { thread_id: thread.0.clone() })
+    }
+
     /// Whether the wait was open until now.
     pub fn close(&self, id: &str) -> bool {
         let closed = self.store.close(id);

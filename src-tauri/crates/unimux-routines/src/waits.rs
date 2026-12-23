@@ -193,6 +193,12 @@ impl WaitStore {
         self.waits.lock().iter().filter_map(|kept| Some((kept.wait.clone(), kept.undelivered.clone()?))).collect()
     }
 
+    /// Whether a wait still has something to tell `owner`: it is open, or it ended and the owner was not told yet.
+    pub fn is_awaited(&self, owner: &WaitOwner) -> bool {
+        let awaited = |kept: &Stored| kept.wait.owner == *owner && (kept.wait.is_open() || kept.undelivered.is_some());
+        !self.read_only && self.waits.lock().iter().any(awaited)
+    }
+
     /// The owner of the wait was told: its payload is no longer kept.
     pub fn delivered(&self, id: &str) {
         let mut waits = self.waits.lock();

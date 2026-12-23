@@ -5,7 +5,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use unimux_accounts::localtime::local_fields;
 use unimux_chat::{
-    AutomationOrigin, ChatError, ChatErrorCode, ChatService, ChatThread, StartThreadRequest, ThreadFilter, TurnOrigin, UserInput,
+    AutomationOrigin, ChatError, ChatErrorCode, ChatService, ChatThread, StartThreadRequest, ThreadFilter, ThreadId, TurnOrigin,
+    UserInput,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
@@ -103,7 +104,8 @@ pub async fn start_thread(
 }
 
 /// Archives the threads that are `its`, but for the `kept` ones that were used last. They do not count for the limit of open
-/// threads, so nothing else would hold a frequent routine back. A thread that works, asks the user or is on screen stays.
+/// threads, so nothing else would hold a frequent routine back. A thread that works, asks the user, is on screen or has
+/// [`more_to_do`] stays.
 pub(super) fn archive_later(
     ctx: &Arc<AppContext>,
     chat: Arc<ChatService>,
@@ -116,7 +118,11 @@ pub(super) fn archive_later(
         let older: Vec<_> = open.filter(|thread| thread.automation.as_ref().is_some_and(&its)).skip(kept).collect();
         for thread in older {
             let unused = |now: ChatThread| now.updated_at == thread.updated_at && at_rest(&now) && !now.needs_you;
-            if ctx.lifecycle.is_quitting() || !chat.thread(&thread.id).is_some_and(unused) || chat.is_visible(&thread.id) {
+            if more_to_do(&ctx, &chat, &thread.id).await
+                || ctx.lifecycle.is_quitting()
+                || !chat.thread(&thread.id).is_some_and(unused)
+                || chat.is_visible(&thread.id)
+            {
                 continue;
             }
             if let Err(error) = chat.archive(&thread.id, true).await {
@@ -124,6 +130,12 @@ pub(super) fn archive_later(
             }
         }
     });
+}
+
+/// Whether a thread at rest goes on later: a wait will wake its agent, or messages are in its queue. Archived it would work
+/// where nobody sees its questions, and the archiving empties the queue.
+pub(super) async fn more_to_do(ctx: &AppContext, chat: &ChatService, thread: &ThreadId) -> bool {
+    ctx.routines.get().is_some_and(|service| service.waits.will_wake(thread)) || chat.has_queued(thread).await
 }
 
 /// Nothing starts once unimux quits. For the last moment before a start: what comes before it may take a while.

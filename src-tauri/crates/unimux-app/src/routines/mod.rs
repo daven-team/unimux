@@ -398,6 +398,9 @@ async fn follow_ends(ctx: Weak<AppContext>, engine: Weak<RoutineEngine>, mut end
         let Some(ctx) = ctx.upgrade() else { return };
         let Some(chat) = chat_if_running(&ctx) else { continue };
         tauri::async_runtime::spawn(async move {
+            if starts::more_to_do(&ctx, &chat, &thread.id).await {
+                return;
+            }
             if let Err(error) = chat.archive(&thread.id, true).await {
                 ctx.crash.warn(&format!("routines: could not archive the thread of a quiet run: {error}"));
             }
