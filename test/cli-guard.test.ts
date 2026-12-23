@@ -39,6 +39,12 @@ describe('guardEnv', () => {
     expect(() => guard({ CLAUDE_CONFIG_DIR: at('.claude') })).toThrow(/scratch/);
   });
 
+  it.runIf(process.platform === 'win32')('takes the scratch roots on the second drive', () => {
+    const env = guard({ [HOME_KEY]: 'D:\\Projekty\\_tmp-ssh-x-1\\home' });
+    expect(env.MC_CLI_ROOTS.split(delimiter)).toContain('D:\\Projekty\\_tmp-ssh-x-1');
+    expect(() => guard({ [HOME_KEY]: 'D:\\Projekty\\home' })).toThrow(/scratch home/);
+  });
+
   it('refuses a home that is not a scratch one', () => {
     expect(() => guardEnv({ PATH: '' })).toThrow(/scratch home/);
     expect(() => guard({ [HOME_KEY]: theirs })).toThrow(/scratch home/);

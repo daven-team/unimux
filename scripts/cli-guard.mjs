@@ -28,8 +28,10 @@ const comparable = (path) => (WINDOWS ? resolve(path).toLowerCase() : resolve(pa
 /** Where a program that a check starts may lie: the scratch folders and this checkout (its build folder may be a junction). */
 const ROOTS = [...new Set([tmpdir(), ROOT, join(ROOT, 'src-tauri', 'target')].flatMap((path) => [path, real(path)]))];
 const isUnder = (path, roots) => roots.some((root) => `${comparable(path)}${sep}`.startsWith(`${comparable(root)}${sep}`));
+/** `D:\Projekty\_tmp-<name>-<rand>`, the scratch root of the checks that need another drive than the system one (Windows). */
+const scratchOnD = (path) => (WINDOWS ? /^d:\\projekty\\_tmp-[^\\]+/i.exec(resolve(path))?.[0] : undefined);
 /** The path is in a scratch folder or in this checkout. */
-export const isOurs = (path) => isAbsolute(path) && isUnder(path, ROOTS);
+export const isOurs = (path) => isAbsolute(path) && (isUnder(path, ROOTS) || scratchOnD(path) !== undefined);
 
 const programName = (file) => {
   const name = basename(file).toLowerCase();
@@ -66,12 +68,13 @@ export function guardEnv(env, { realPrograms = [] } = {}) {
   }
   if (out.CLAUDE_CONFIG_DIR && !isOurs(out.CLAUDE_CONFIG_DIR)) throw new Error('CLAUDE_CONFIG_DIR is not a scratch folder');
   if (!out.CODEX_HOME || !isOurs(out.CODEX_HOME)) out.CODEX_HOME = join(home, '.codex');
-  const kept = Object.keys(out).filter((key) => key.toUpperCase() === 'PATH')
-    .flatMap((key) => out[key].split(delimiter)).filter((dir) => !isOurs(dir) && realPrograms.some((name) => programsIn(dir).has(name)));
+  const dirs = Object.keys(out).filter((key) => key.toUpperCase() === 'PATH').flatMap((key) => out[key].split(delimiter));
+  const onD = [home, ...dirs, ...Object.keys(out).filter((key) => CLI_PATH.test(key)).map((key) => out[key])].map(scratchOnD).filter(Boolean);
+  const kept = dirs.filter((dir) => !isOurs(dir) && realPrograms.some((name) => programsIn(dir).has(name)));
   out.MC_CLI_NO_REGISTRY = '1';
   // 1.2.8 takes `none` for the name of a script that is not there: it asks PowerShell too, but without the user's profile.
   if (!out.MC_CLI_PROBE_PROFILE || !isOurs(out.MC_CLI_PROBE_PROFILE)) out.MC_CLI_PROBE_PROFILE = 'none';
-  out.MC_CLI_ROOTS = [...new Set([...ROOTS, ...kept])].join(delimiter);
+  out.MC_CLI_ROOTS = [...new Set([...ROOTS, ...onD, ...kept])].join(delimiter);
   return out;
 }
 
