@@ -107,6 +107,7 @@ fn req(id: &str, port: u16, password: Option<&str>) -> ConnectRequest {
         host: "127.0.0.1".into(),
         port,
         username: "alice".into(),
+        known_key_types: Vec::new(),
         cols: 100,
         rows: 30,
         private_key: None,

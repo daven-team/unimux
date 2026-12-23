@@ -176,7 +176,8 @@ A script of a dashboard card, a routine or a workflow runs only after you saw it
 
 ### SSH and SFTP
 
-- **SSH view** in the left rail: saved hosts as colored cards in groups with tags, keys (generate Ed25519, ECDSA or RSA, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
+- **SSH view** in the left rail: saved hosts as colored cards in groups with tags, keys (generate Ed25519, ECDSA, RSA or post-quantum ones, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
+- **Post-quantum key exchange** for cells, SFTP and database tunnels when the server knows it (OpenSSH 9.0 and newer), against traffic recorded today and decrypted later. Point at the server's name in the status bar to see which one a connection uses.
 - **SSH cells in any grid**, or a whole group opened as a grid. A cell connects behind a **connect card** with the steps, the host key and password questions and a log, with **Reconnect** when it fails.
 - **Status bar** under every connected SSH terminal: the server's system and name, CPU with a small graph, memory, network, uptime, logged-in users and the root disk (amber over 80%, red over 90%), with details on hover.
 - **In the terminal**: command suggestions from the host's history and your saved prompts, **Tab** completion of paths that exist on the server, seven color themes (per host if you like) and **Bulk send** of one command to every checked session.

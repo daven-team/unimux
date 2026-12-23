@@ -110,7 +110,7 @@ pub struct TestServerConfig {
     pub reset_on_exit: bool,
     /// Accept `direct-tcpip` channels to 127.0.0.1.
     pub forwarding: bool,
-    /// The server's own algorithm lists (default: russh's).
+    /// The server's own algorithm lists (default: russh's, with the post-quantum host key type).
     pub preferred: russh::Preferred,
 }
 
@@ -146,18 +146,25 @@ impl Default for TestServerConfig {
             scripted_shell: false,
             reset_on_exit: false,
             forwarding: false,
-            preferred: russh::Preferred::default(),
+            preferred: default_preferred(),
         }
     }
 }
 
-/// A new host key of a type 1.1.4 accepts.
+fn default_preferred() -> russh::Preferred {
+    let mut preferred = russh::Preferred::default();
+    preferred.key.to_mut().push(Algorithm::MlDsa44Ed25519);
+    preferred
+}
+
+/// A new host key of a type the client accepts.
 pub fn host_key(algorithm: &str) -> PrivateKey {
     let mut rng = UnwrapErr(getrandom::SysRng);
     let algorithm = match algorithm {
         "ecdsa-sha2-nistp256" => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
         "ecdsa-sha2-nistp384" => Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 },
         "ecdsa-sha2-nistp521" => Algorithm::Ecdsa { curve: EcdsaCurve::NistP521 },
+        "ssh-mldsa44-ed25519" => Algorithm::MlDsa44Ed25519,
         "ssh-rsa" => {
             let pair = russh::keys::ssh_key::private::RsaKeypair::random(&mut rng, 2048).expect("rsa host key");
             return PrivateKey::new(pair.into(), "").expect("rsa host key");

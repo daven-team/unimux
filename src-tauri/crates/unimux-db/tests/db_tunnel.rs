@@ -46,6 +46,7 @@ fn connect_req(id: &str, port: u16) -> HostCommand {
         host: "127.0.0.1".into(),
         port,
         username: "u".into(),
+        known_key_types: Vec::new(),
         cols: 80,
         rows: 24,
         private_key: None,

@@ -21,6 +21,8 @@ pub struct ConnectRequest {
     pub host: String,
     pub port: u16,
     pub username: String,
+    /// The types of the host's trusted keys (SSH names), asked for before the others.
+    pub known_key_types: Vec<String>,
     pub cols: u32,
     pub rows: u32,
     /// Private key text exactly as stored (OpenSSH, PEM or PPK v2).
@@ -41,6 +43,7 @@ impl std::fmt::Debug for ConnectRequest {
             .field("id", &self.id)
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("knownKeyTypes", &self.known_key_types)
             .field("cols", &self.cols)
             .field("rows", &self.rows)
             .field("privateKey", &self.private_key.is_some())
@@ -109,10 +112,32 @@ pub struct AuthPromptInfo {
 /// An owner to main (`HostToMain` ssh messages and `exit`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostMessage {
-    Status { id: String, phase: SshPhase, error: Option<SshErrorCode>, exit_code: Option<i64>, banner: Option<String> },
-    HostKey { id: String, prompt_id: String, key: String },
-    AuthPrompt { id: String, prompt_id: String, prompt: AuthPromptInfo },
-    Exit { id: String, code: i64 },
+    Status {
+        id: String,
+        phase: SshPhase,
+        error: Option<SshErrorCode>,
+        exit_code: Option<i64>,
+        banner: Option<String>,
+    },
+    /// The key exchange the connection uses (its SSH name). Not part of 1.1.4: its `HostToMain` had no such message.
+    Kex {
+        id: String,
+        kex: String,
+    },
+    HostKey {
+        id: String,
+        prompt_id: String,
+        key: String,
+    },
+    AuthPrompt {
+        id: String,
+        prompt_id: String,
+        prompt: AuthPromptInfo,
+    },
+    Exit {
+        id: String,
+        code: i64,
+    },
 }
 
 fn s<'a>(m: &'a Value, k: &str) -> Option<&'a str> {
@@ -123,6 +148,7 @@ impl HostMessage {
     pub fn id(&self) -> &str {
         match self {
             HostMessage::Status { id, .. }
+            | HostMessage::Kex { id, .. }
             | HostMessage::HostKey { id, .. }
             | HostMessage::AuthPrompt { id, .. }
             | HostMessage::Exit { id, .. } => id,
@@ -140,6 +166,7 @@ impl HostMessage {
                 exit_code: m.get("exitCode").and_then(Value::as_f64).map(|c| c as i64),
                 banner: m.get("banner").map(|b| b.as_str().unwrap_or("").to_string()),
             },
+            "sshKex" => HostMessage::Kex { id, kex: s(m, "kex")?.to_string() },
             "sshHostKey" => {
                 HostMessage::HostKey { id, prompt_id: s(m, "promptId")?.to_string(), key: s(m, "key").unwrap_or("").to_string() }
             }
@@ -197,6 +224,7 @@ impl HostMessage {
                 }
                 Value::Object(o)
             }
+            HostMessage::Kex { id, kex } => json!({ "t": "sshKex", "id": id, "kex": kex }),
             HostMessage::HostKey { id, prompt_id, key } => {
                 json!({ "t": "sshHostKey", "id": id, "promptId": prompt_id, "key": key })
             }
@@ -313,6 +341,7 @@ mod tests {
             json!({"t": "sshStatus", "id": "c", "phase": "error", "error": "auth"}),
             json!({"t": "sshStatus", "id": "c", "phase": "connecting", "banner": "hi"}),
             json!({"t": "sshStatus", "id": "c", "phase": "closed", "exitCode": 3}),
+            json!({"t": "sshKex", "id": "c", "kex": "mlkem768x25519-sha256"}),
             json!({"t": "sshHostKey", "id": "c", "promptId": "p", "key": "AAAA"}),
             json!({"t": "sshAuthPrompt", "id": "c", "promptId": "p", "kind": "keyboard", "name": "n", "instructions": "i",
                 "fields": [{"text": "Code:", "echo": true}], "retry": false}),

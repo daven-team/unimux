@@ -176,7 +176,8 @@ Skrypt karty pulpitu, zadania z harmonogramu albo przepływu pracy uruchomi się
 
 ### SSH i SFTP
 
-- **Widok SSH** na lewym pasku: zapisane hosty jako kolorowe karty w grupach z tagami, klucze (generowanie Ed25519, ECDSA albo RSA lub import), tożsamości i znane hosty. Klucze i hasła są szyfrowane przez Windows DPAPI albo pęk kluczy macOS i nigdy nie trafiają do agentów.
+- **Widok SSH** na lewym pasku: zapisane hosty jako kolorowe karty w grupach z tagami, klucze (generowanie Ed25519, ECDSA, RSA albo post-kwantowych lub import), tożsamości i znane hosty. Klucze i hasła są szyfrowane przez Windows DPAPI albo pęk kluczy macOS i nigdy nie trafiają do agentów.
+- **Post-kwantowa wymiana kluczy** w komórkach, SFTP i tunelach baz danych, gdy zna ją serwer (OpenSSH 9.0 i nowsze): chroni przed ruchem nagranym dziś i odszyfrowanym później. Wskaż nazwę serwera na pasku statusu, aby zobaczyć, której używa połączenie.
 - **Komórki SSH w dowolnym gridzie** albo cała grupa otwarta jako grid. Komórka łączy się za **kartą połączenia** z krokami, pytaniami o klucz hosta i hasło oraz logiem, a gdy się nie uda, ma **Połącz ponownie**.
 - **Pasek statusu** pod każdym połączonym terminalem SSH: system i nazwa serwera, procesor z małym wykresem, pamięć, sieć, czas działania, zalogowani użytkownicy i dysk główny (bursztynowy powyżej 80%, czerwony powyżej 90%), ze szczegółami po najechaniu.
 - **W terminalu**: podpowiedzi poleceń z historii hosta i Twoich zapisanych promptów, dopełnianie **Tab** ścieżek, które naprawdę istnieją na serwerze, siedem motywów kolorów (także osobno dla hosta) i **Wyślij do wielu** jednego polecenia do zaznaczonych sesji.

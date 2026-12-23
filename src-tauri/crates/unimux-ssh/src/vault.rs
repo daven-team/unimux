@@ -33,8 +33,10 @@ use crate::js_value::{JsNum, is_object, str_max};
 /// The newest format this version reads.
 pub const VERSION: u32 = 2;
 
-/// `KEY_ALGOS` of shared/ssh.ts.
-pub const KEY_ALGOS: [&str; 5] = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"];
+/// `KEY_ALGOS` of shared/ssh.ts. A version without the last one (1.2.8) opens a vault that holds such a key read-only: it uses
+/// the other keys and the passwords, and never writes the file.
+pub const KEY_ALGOS: [&str; 6] =
+    ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa", "ssh-mldsa44-ed25519"];
 
 /// `Date.now` of the store (tests inject their clock).
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;

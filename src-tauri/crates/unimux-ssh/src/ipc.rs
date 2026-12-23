@@ -154,6 +154,7 @@ fn parse_generate(raw: &Value) -> Option<GenerateReq> {
         "ed25519" => Some(KeyType::Ed25519),
         "ecdsa" => Some(KeyType::Ecdsa),
         "rsa" => Some(KeyType::Rsa),
+        "mldsa44-ed25519" => Some(KeyType::MlDsa44Ed25519),
         _ => None,
     })?;
     Some(GenerateReq {
@@ -362,9 +363,9 @@ impl SshIpc {
         let comment = Some(clean_generate_comment(p.comment.as_deref().unwrap_or("")))
             .filter(|c| !c.is_empty())
             .unwrap_or_else(|| format!("unimux@{}", self.host.hostname()));
-        // ed25519 ignores the size; any other size outside KEY_SIZES fails like "unsupported key size".
+        // The types of one size ignore it; any other size outside KEY_SIZES fails like "unsupported key size".
         let bits = match (p.key_type, p.bits) {
-            (KeyType::Ed25519, _) | (_, None) => None,
+            (KeyType::Ed25519 | KeyType::MlDsa44Ed25519, _) | (_, None) => None,
             (_, Some(b)) if (0.0..=u32::MAX as f64).contains(&b) => Some(b as u32),
             _ => return fail("failed"),
         };

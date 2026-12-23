@@ -342,6 +342,29 @@ async fn coalesces_host_key_prompts_saves_trust_and_accepts_known_keys() {
     assert_eq!(f.rec.prompts.lock().len(), before);
 }
 
+/// The login asks a server for the key type the user already trusts there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connect_names_the_types_of_the_known_host_keys() {
+    let f = setup(Opts::default()).await;
+    for (host, port, fill) in [("web.example", 2222, 1), ("web.example", 2222, 2), ("db.example", 2222, 3)] {
+        let blob = unimux_ssh::keys::js::node_base64(&ed25519_blob(fill));
+        f.stores.known_hosts().await.lock().trust(host, port, &blob, unimux_ssh::known_hosts::TrustMode::Save).unwrap();
+    }
+    f.connect(0).await.unwrap().unwrap();
+    f.connect(3).await.unwrap().unwrap();
+    let types: Vec<Vec<String>> = f
+        .rec
+        .sent
+        .lock()
+        .iter()
+        .filter_map(|m| match m {
+            HostCommand::Connect(r) => Some(r.known_key_types.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(types, [vec!["ssh-ed25519".to_string()], Vec::new()], "the second host is known at another port only");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn allows_only_replace_for_a_changed_key_and_reports_host_key_changed_on_cancel() {
     let f = setup(Opts::default()).await;
@@ -450,6 +473,28 @@ async fn fails_a_connect_no_owner_took_and_lets_a_later_one_through() {
     assert_eq!(f.coord.connect_session(id, HOST, false).await, Err(SshErrorCode::DbHostCrashed));
     let id = "sftp:00000000-0000-4000-8000-0000000000d2";
     assert_eq!(f.coord.connect_session(id, HOST, true).await, Err(SshErrorCode::SftpHostCrashed));
+}
+
+/// The key exchange of a connection stays with its session until it ends; the same one again is no news.
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_the_key_exchange_of_a_live_session() {
+    let f = setup(Opts::default()).await;
+    f.connect(0).await.unwrap().unwrap();
+    let kex = |name: &str| HostMessage::Kex { id: CELLS[0].into(), kex: name.into() };
+    let sent = || f.rec.sessions.lock().len();
+    assert!(f.coord.on_host_message(kex("mlkem768x25519-sha256")));
+    f.coord.on_host_message(status(CELLS[0], SshPhase::Connected));
+    let s = f.last_session();
+    assert_eq!((s.phase, s.kex.as_deref()), (SshPhase::Connected, Some("mlkem768x25519-sha256")));
+    assert_eq!(s.to_json()["kex"], "mlkem768x25519-sha256");
+    let before = sent();
+    f.coord.on_host_message(kex("mlkem768x25519-sha256"));
+    assert_eq!(sent(), before);
+    f.coord.on_host_message(status(CELLS[0], SshPhase::Closed));
+    assert_eq!(f.last_session().kex, None);
+    f.coord.on_host_message(kex("curve25519-sha256"));
+    assert_eq!(f.last_session().kex, None);
+    assert!(f.last_session().to_json().get("kex").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

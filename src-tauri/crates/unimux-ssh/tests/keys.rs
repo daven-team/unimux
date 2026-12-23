@@ -267,7 +267,7 @@ fn generate(key_type: KeyType, bits: Option<u32>, passphrase: Option<&str>) -> (
     (r.private_key.to_string(), r.meta)
 }
 
-const GENERATE_CASES: [(KeyType, Option<u32>, KeyAlgo, u32); 7] = [
+const GENERATE_CASES: [(KeyType, Option<u32>, KeyAlgo, u32); 8] = [
     (KeyType::Ed25519, None, KeyAlgo::Ed25519, 256),
     (KeyType::Ecdsa, Some(256), KeyAlgo::EcdsaP256, 256),
     (KeyType::Ecdsa, Some(384), KeyAlgo::EcdsaP384, 384),
@@ -275,6 +275,7 @@ const GENERATE_CASES: [(KeyType, Option<u32>, KeyAlgo, u32); 7] = [
     (KeyType::Rsa, Some(2048), KeyAlgo::Rsa, 2048),
     (KeyType::Rsa, Some(3072), KeyAlgo::Rsa, 3072),
     (KeyType::Rsa, Some(4096), KeyAlgo::Rsa, 4096),
+    (KeyType::MlDsa44Ed25519, None, KeyAlgo::MlDsa44Ed25519, 512),
 ];
 
 /// generateKey: every type and size, with and without a passphrase.
@@ -393,6 +394,71 @@ fn pasted_public_keys_and_certificates_are_compared() {
     assert_eq!(certificate_check("not a certificate", &meta), CertCheck::Mismatch);
 }
 
+/// The files of OpenSSH 10.6 (`ssh-keygen -t mldsa44-ed25519`), plain and with the passphrase `sp7-pass`.
+#[test]
+fn a_mldsa_key_of_openssh_is_read_with_its_type_size_and_fingerprint() {
+    let public = include_str!("fixtures/openssh-10.6-mldsa44-ed25519.pub").trim();
+    let plain = include_str!("fixtures/openssh-10.6-mldsa44-ed25519.key");
+    let encrypted = include_str!("fixtures/openssh-10.6-mldsa44-ed25519-enc.key");
+    let failure = |pass: Option<&str>| parse_private_key(encrypted, pass).err().map(|f| f.error);
+    assert_eq!(failure(None), Some(ParseError::NeedsPassphrase));
+    assert_eq!(failure(Some("nope")), Some(ParseError::BadPassphrase));
+    for (text, pass) in [(plain, None), (encrypted, Some("sp7-pass"))] {
+        let key = parse_private_key(text, pass).unwrap();
+        assert_eq!((key.encrypted, key.meta.key_type, key.meta.bits), (pass.is_some(), KeyAlgo::MlDsa44Ed25519, 512));
+        // `ssh-keygen -lf` of the public key.
+        assert_eq!(key.meta.fingerprint, "SHA256:1inA5Z9B9u2qLZyX9330AbY2ilXcQwjwN3Gjx6+QSy4");
+        assert_eq!(key.meta.public_key, public);
+        assert!(public_key_matches(&key.meta, public));
+        let certificate = include_str!("fixtures/openssh-10.6-mldsa44-ed25519-cert.pub");
+        assert_eq!(certificate_check(certificate, &key.meta), CertCheck::Match);
+        assert_eq!(certificate_check(certificate, &generate(KeyType::MlDsa44Ed25519, None, None).1), CertCheck::Mismatch);
+        assert_eq!(certificate_check(certificate, &generate(KeyType::Ed25519, None, None).1), CertCheck::Mismatch);
+    }
+    let from_line = key_meta_from_public(public).unwrap();
+    assert_eq!((from_line.key_type, from_line.bits), (KeyAlgo::MlDsa44Ed25519, 512));
+    // The name OpenSSH 10.4 and 10.5 used for its experiment is not taken.
+    let experiment = public.replacen("ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com", 1);
+    assert!(key_meta_from_public(&experiment).is_none());
+}
+
+/// A file with two keys: the first one is read, as for the other types.
+#[test]
+fn the_first_key_of_a_file_with_two_mldsa_keys_is_read() {
+    let lines = include_str!("fixtures/openssh-10.6-mldsa44-ed25519.key").lines().filter(|l| !l.starts_with('-'));
+    let one = STANDARD.decode(lines.collect::<String>()).unwrap();
+    let string = |at: usize| {
+        let len = u32::from_be_bytes(one[at..at + 4].try_into().unwrap()) as usize;
+        (&one[at..at + 4 + len], at + 4 + len)
+    };
+    // The magic, `none`, `none` and no KDF options, then the key count, the public blob and the private part.
+    let head = 15 + 8 + 8 + 4;
+    let (public, at) = string(head + 4);
+    let private = &string(at).0[4..];
+    let end = private.windows(12).position(|w| w == b"openssh made").unwrap() + 12;
+    let mut keys = [&private[..end], &private[8..end]].concat();
+    let padding = (8 - keys.len() % 8) % 8;
+    keys.extend(1..=padding as u8);
+    let two = [&one[..head], &2u32.to_be_bytes(), public, public, &(keys.len() as u32).to_be_bytes(), &keys].concat();
+    let text = format!("-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n", STANDARD.encode(two));
+    let key = parse_private_key(&text, None).unwrap();
+    assert_eq!((key.meta.key_type, key.meta.comment.as_str()), (KeyAlgo::MlDsa44Ed25519, "openssh made"));
+    assert_eq!(key.meta.fingerprint, "SHA256:1inA5Z9B9u2qLZyX9330AbY2ilXcQwjwN3Gjx6+QSy4");
+}
+
+/// The example key of draft-ietf-sshm-composite-sigs-03: its seeds give the public key whose SHA-256 the draft prints as the
+/// SSHFP record.
+#[test]
+fn the_example_key_of_the_draft_has_its_fingerprint() {
+    use russh::keys::ssh_key::private::{MlDsa44Ed25519Keypair, PrivateKey};
+    let seeds =
+        STANDARD.decode("Lw/YCOA9h/VLjB4OouaekfbRMU0z4NJC0QvkMCF7XtpUEfjDTZhmkrVM2klNpyLhQ3YWX7RJ4P6RMAZkiDxvaA==").unwrap();
+    let pair = MlDsa44Ed25519Keypair::from_seed(&seeds.try_into().unwrap()).unwrap();
+    let key = PrivateKey::new(pair.into(), "").unwrap();
+    let sshfp = STANDARD.encode(b"\x2e\xb9\x9b\xdc\x32\xf6\x80\x32\x04\x2d\x5e\x98\x65\xfa\xc1\xb6\xa9\x04\x96\xff\xe7\xf5\xf1\x09\x9c\x46\x82\x2f\xa2\x28\x79\x28");
+    assert_eq!(sha256_fingerprint(&key.public_key().to_bytes().unwrap()), format!("SHA256:{}", sshfp.trim_end_matches('=')));
+}
+
 fn none(_: &str) -> Option<String> {
     None
 }
@@ -482,7 +548,8 @@ fn ssh_keygen() -> Option<PathBuf> {
 }
 
 /// Generated keys are read by OpenSSH: `ssh-keygen -y` prints the same public key (type and blob) for every type, size
-/// and both encryption states. Set UNIMUX_REQUIRE_SSH_KEYGEN=1 to fail when no ssh-keygen is installed.
+/// and both encryption states. The post-quantum type needs OpenSSH 10.6, which systems do not have yet: openssh_interop.rs
+/// checks it. Set UNIMUX_REQUIRE_SSH_KEYGEN=1 to fail when no ssh-keygen is installed.
 #[test]
 fn generated_keys_pass_ssh_keygen() {
     let Some(keygen) = ssh_keygen() else {
@@ -492,7 +559,7 @@ fn generated_keys_pass_ssh_keygen() {
     };
     let dir = tempfile::tempdir().unwrap();
     let checked = Cell::new(0);
-    for (key_type, bits, _, _) in GENERATE_CASES {
+    for (key_type, bits, _, _) in GENERATE_CASES.into_iter().filter(|c| c.0 != KeyType::MlDsa44Ed25519) {
         for passphrase in [None, Some("pass phrase")] {
             let (private_key, meta) = generate(key_type, bits, passphrase);
             let path = dir.path().join(format!("k{}", checked.get()));

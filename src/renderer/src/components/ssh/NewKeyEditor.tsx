@@ -58,7 +58,7 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
     setError(null);
     const value = passphrase;
     setPassphrase(''); setRepeat('');
-    const r = await window.mc.ssh.generateKey({ label: label.trim(), type, bits: type === 'ed25519' ? undefined : bits, comment: comment.trim() || undefined, passphrase: value || undefined, savePassphrase: !!value && savePassphrase });
+    const r = await window.mc.ssh.generateKey({ label: label.trim(), type, bits: KEY_SIZES[type].length > 1 ? bits : undefined, comment: comment.trim() || undefined, passphrase: value || undefined, savePassphrase: !!value && savePassphrase });
     setBusy(false);
     if (r.ok) done(r.key.id); else setError(tr(draftErrorKey(r.error) ?? 'Nieznany błąd SSH'));
   };
@@ -129,11 +129,12 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
       {!draft && mode === 'generate' && <>
         <div className="ssh-section">
           <div className="ssh-row">
-            <Field className="grow" label={tr('Typ')}>
+            <Field className="grow" label={tr('Typ')} hint={type === 'mldsa44-ed25519' ? tr('Klucz post-kwantowy. Serwer musi mieć OpenSSH 10.6 lub nowszy.') : undefined}>
               <Select value={type} onChange={(e) => { const t = e.target.value as SshKeyType; setType(t); setBits(DEFAULT_KEY_BITS[t]); }}>
                 <option value="ed25519">Ed25519</option><option value="ecdsa">ECDSA</option><option value="rsa">RSA</option>
+                <option value="mldsa44-ed25519">ML-DSA-44 + Ed25519</option>
               </Select></Field>
-            {type !== 'ed25519' && <Field className="grow" label={tr('Rozmiar')}>
+            {KEY_SIZES[type].length > 1 && <Field className="grow" label={tr('Rozmiar')}>
               <Select value={bits} onChange={(e) => setBits(Number(e.target.value))}>
                 {KEY_SIZES[type].map((b) => <option key={b} value={b}>{type === 'rsa' && b === 2048 ? `${b} (${tr('zgodność ze starszymi serwerami')})` : String(b)}</option>)}
               </Select></Field>}

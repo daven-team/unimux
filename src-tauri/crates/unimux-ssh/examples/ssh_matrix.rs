@@ -71,6 +71,7 @@ async fn run(case: Value) -> Value {
         host: text(&case, "host").unwrap_or_else(|| "127.0.0.1".into()),
         port: case.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(22),
         username: text(&case, "user").unwrap_or_default(),
+        known_key_types: Vec::new(),
         private_key,
         passphrase: text(&case, "passphrase").map(Zeroizing::new),
         password: text(&case, "password").map(Zeroizing::new),

@@ -126,7 +126,7 @@ impl std::fmt::Display for SshErrorCode {
 }
 
 /// `SshSessionState`; serialized in the key order of the TS object (`cellId, hostId, phase, since, error?, exitCode?,
-/// serverBanner?`).
+/// serverBanner?, kex?`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionState {
     pub cell_id: String,
@@ -136,6 +136,8 @@ pub struct SessionState {
     pub error: Option<SshErrorCode>,
     pub exit_code: Option<i64>,
     pub server_banner: Option<String>,
+    /// The negotiated key exchange, while the session lives.
+    pub kex: Option<String>,
 }
 
 impl SessionState {
@@ -153,6 +155,9 @@ impl SessionState {
         }
         if let Some(b) = &self.server_banner {
             m.insert("serverBanner".into(), json!(b));
+        }
+        if let Some(k) = &self.kex {
+            m.insert("kex".into(), json!(k));
         }
         Value::Object(m)
     }

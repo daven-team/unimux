@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use super::sftp::{self, FXP_INIT, FXP_NAME, FXP_OPEN, FXP_STATUS, FXP_VERSION, FXP_WRITE, put_bytes, put_u32};
 use super::*;
-use crate::algorithms::ssh2_preferred;
+use crate::algorithms::{client_preferred, ssh2_preferred};
 use crate::keys::{KeyGenRequest, KeyType, generate_key_blocking};
 use crate::login::{LOGIN_TIMERS, LoginControl, LoginEvents, LoginHandle, LoginRequest, login};
 use crate::protocol::{AuthPromptInfo, AuthPromptKind};
@@ -26,6 +26,7 @@ struct Auto {
     prompts: Mutex<Vec<AuthPromptKind>>,
     methods: Mutex<Vec<String>>,
     banner: Mutex<Option<String>>,
+    kex: Mutex<Vec<String>>,
 }
 
 impl Auto {
@@ -38,6 +39,7 @@ impl Auto {
             prompts: Mutex::new(Vec::new()),
             methods: Mutex::new(Vec::new()),
             banner: Mutex::new(None),
+            kex: Mutex::new(Vec::new()),
         })
     }
 }
@@ -59,6 +61,9 @@ impl LoginEvents for Auto {
         };
         self.control.answer_auth(prompt_id, values);
     }
+    fn kex(&self, name: &str) {
+        self.kex.lock().push(name.to_string());
+    }
     fn auth_method(&self, method: &str) {
         self.methods.lock().push(method.to_string());
     }
@@ -69,6 +74,7 @@ fn request(port: u16, user: &str) -> LoginRequest {
         host: "127.0.0.1".into(),
         port,
         username: user.into(),
+        known_key_types: Vec::new(),
         private_key: None,
         passphrase: None,
         password: None,
@@ -163,7 +169,9 @@ async fn an_encrypted_key_signs_in_and_a_key_that_is_not_taken_falls_through_to_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn publickey_logs_in_with_a_generated_key_of_every_type() {
-    for (key_type, bits) in [(KeyType::Ed25519, None), (KeyType::Ecdsa, Some(384)), (KeyType::Rsa, Some(2048))] {
+    for (key_type, bits) in
+        [(KeyType::Ed25519, None), (KeyType::Ecdsa, Some(384)), (KeyType::Rsa, Some(2048)), (KeyType::MlDsa44Ed25519, None)]
+    {
         let key = generate_key_blocking(&KeyGenRequest { key_type, bits, comment: "t@x".into(), passphrase: None }).unwrap();
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("k").key_line(&key.meta.public_key)],
@@ -274,7 +282,7 @@ async fn a_refused_host_key_ends_the_login_with_the_reason_main_gave() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_host_key_type_is_shown_as_its_blob() {
-    for alg in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521", "ssh-rsa"] {
+    for alg in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521", "ssh-rsa", "ssh-mldsa44-ed25519"] {
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("u").password("pw")],
             host_keys: vec![host_key(alg)],
@@ -289,6 +297,28 @@ async fn every_host_key_type_is_shown_as_its_blob() {
         let shown = events.host_key.lock().clone().unwrap();
         assert_eq!(shown, server.host_keys_base64()[0], "{alg}");
         assert_eq!(crate::keys::key_type_of_blob(&STANDARD.decode(&shown).unwrap()).as_deref(), Some(alg));
+    }
+}
+
+/// A server that got a second host key still shows the one the user trusts; one that nobody knows shows the classic key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_host_shows_the_key_type_it_is_known_by() {
+    let (ed25519, rsa, mldsa) = ("ssh-ed25519", "ssh-rsa", "ssh-mldsa44-ed25519");
+    let server = TestServer::start(TestServerConfig {
+        users: vec![TestUser::new("u").password("pw")],
+        host_keys: vec![host_key(mldsa), host_key(rsa), host_key(ed25519)],
+        ..TestServerConfig::default()
+    })
+    .await
+    .unwrap();
+    for (known, want) in [(None, ed25519), (Some(ed25519), ed25519), (Some(rsa), rsa), (Some(mldsa), mldsa)] {
+        let events = Auto::new(LoginControl::new(), None, &[]);
+        let mut req = request(server.port(), "u");
+        req.password = Some(Zeroizing::new("pw".into()));
+        req.known_key_types = known.iter().map(|k| k.to_string()).collect();
+        run(req, &events).await.unwrap_or_else(|e| panic!("{known:?}: {e:?}"));
+        let shown = STANDARD.decode(events.host_key.lock().clone().unwrap()).unwrap();
+        assert_eq!(crate::keys::key_type_of_blob(&shown).as_deref(), Some(want), "{known:?}");
     }
 }
 
@@ -416,10 +446,11 @@ async fn offered_lists() -> Vec<String> {
         .collect()
 }
 
-/// What a server is offered, byte for byte: 1.1.4's lists, taken with russh 0.65.1. A new russh must not drop, add or
-/// reorder an entry (its algorithms are behind crate features since 0.66).
+/// What a server is offered, byte for byte: the three post-quantum key exchanges, then 1.1.4's lists, taken with russh
+/// 0.65.1, and the post-quantum host key type after its own. A new russh must not drop, add or reorder an entry (its
+/// algorithms are behind crate features since 0.66).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_offer_on_the_wire_is_the_one_of_1_1_4() {
+async fn the_offer_on_the_wire_is_post_quantum_first_then_the_one_of_1_1_4() {
     let ciphers = "aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
     let macs = "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,\
                 hmac-sha2-256,hmac-sha2-512,hmac-sha1";
@@ -427,11 +458,13 @@ async fn the_offer_on_the_wire_is_the_one_of_1_1_4() {
     assert_eq!(
         offered_lists().await,
         [
-            "curve25519-sha256@libssh.org,curve25519-sha256,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,\
+            "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,\
+             curve25519-sha256@libssh.org,curve25519-sha256,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,\
              diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256,diffie-hellman-group15-sha512,\
              diffie-hellman-group16-sha512,diffie-hellman-group17-sha512,diffie-hellman-group18-sha512,ext-info-c,\
              kex-strict-c-v00@openssh.com",
-            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa",
+            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa,\
+             ssh-mldsa44-ed25519",
             ciphers,
             ciphers,
             macs,
@@ -447,7 +480,7 @@ async fn the_offer_on_the_wire_is_the_one_of_1_1_4() {
 /// Every offered algorithm really works: a server that knows nothing else takes a login and runs a command.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_offered_algorithm_carries_a_login() {
-    let offer = ssh2_preferred();
+    let offer = client_preferred();
     let only = |f: &dyn Fn(&mut Preferred)| {
         let mut p = Preferred::default();
         f(&mut p);
@@ -474,7 +507,7 @@ async fn every_offered_algorithm_carries_a_login() {
     for z in offer.compression.iter() {
         servers.push((z.as_ref().into(), "ssh-ed25519", only(&|p| p.compression = vec![*z].into())));
     }
-    assert_eq!(servers.len(), 11 + 7 + 5 + 6 + 3);
+    assert_eq!(servers.len(), 3 + 11 + 8 + 5 + 6 + 3);
     for (what, key, preferred) in servers {
         let server = TestServer::start(TestServerConfig {
             users: vec![TestUser::new("u").password("pw")],
@@ -491,6 +524,81 @@ async fn every_offered_algorithm_carries_a_login() {
         let handle = run(req, &events).await.unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert_eq!(exec(&handle, "echo ok").await, ("ok\n".to_string(), Some(0)), "{what}");
     }
+}
+
+/// A login with a saved password; the server's lists are `kex` (its other lists are russh's).
+async fn login_with_kex(kex: Vec<kex::Name>) -> (TestServer, Arc<Auto>, LoginHandle) {
+    let server = TestServer::start(TestServerConfig {
+        users: vec![TestUser::new("u").password("pw")],
+        exec: Some(echo()),
+        preferred: Preferred { kex: kex.into(), ..Preferred::default() },
+        ..TestServerConfig::default()
+    })
+    .await
+    .unwrap();
+    let events = Auto::new(LoginControl::new(), None, &[]);
+    let mut req = request(server.port(), "u");
+    req.password = Some(Zeroizing::new("pw".into()));
+    let handle = run(req, &events).await.expect("login");
+    (server, events, handle)
+}
+
+/// A server that knows a post-quantum key exchange gets it, whatever its own order; one that knows none negotiates what
+/// 1.1.4 got from it. The name reaches the owner of the login.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_exchange_is_post_quantum_where_the_server_knows_one_and_as_before_elsewhere() {
+    let old = ssh2_preferred().kex.to_vec();
+    let with = |new: &[kex::Name]| old.iter().chain(new).copied().collect::<Vec<_>>();
+    for (server, want) in [
+        // In turn: like OpenSSH since 9.9, a server without ML-KEM, like OpenSSH 9.0 to 9.8, two older ones.
+        (
+            with(&[kex::SNTRUP761X25519_SHA512_OPENSSH, kex::SNTRUP761X25519_SHA512, kex::MLKEM768X25519_SHA256]),
+            "mlkem768x25519-sha256",
+        ),
+        (with(&[kex::SNTRUP761X25519_SHA512_OPENSSH, kex::SNTRUP761X25519_SHA512]), "sntrup761x25519-sha512"),
+        (with(&[kex::SNTRUP761X25519_SHA512_OPENSSH]), "sntrup761x25519-sha512@openssh.com"),
+        (old.clone(), "curve25519-sha256@libssh.org"),
+        (vec![kex::DH_GEX_SHA256, kex::DH_G14_SHA256], "diffie-hellman-group-exchange-sha256"),
+    ] {
+        let (_server, events, handle) = login_with_kex(server).await;
+        assert_eq!(*events.kex.lock(), [want]);
+        assert_eq!(exec(&handle, "echo ok").await, ("ok\n".to_string(), Some(0)), "{want}");
+    }
+}
+
+/// A later key exchange works with the post-quantum ones too, and stays with the one of the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_post_quantum_key_exchange_keeps_the_connection() {
+    for kex in crate::algorithms::POST_QUANTUM_KEX {
+        let (_server, events, handle) = login_with_kex(vec![kex, kex::CURVE25519]).await;
+        handle.rekey_soon().await.unwrap();
+        assert_eq!(exec(&handle, "echo again").await, ("again\n".to_string(), Some(0)), "{kex:?}");
+        for _ in 0..100 {
+            if events.kex.lock().len() > 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(*events.kex.lock(), [kex.as_ref(), kex.as_ref()]);
+        assert!(!handle.end.ended());
+    }
+}
+
+/// A connection cut during the key exchange fails: a second try with the old list would let whoever cut it choose a key
+/// exchange that is not post-quantum.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_cut_during_the_key_exchange_is_not_tried_again_with_a_weaker_offer() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let events = Auto::new(LoginControl::new(), None, &[]);
+    let client = tokio::spawn(async move { run(request(port, "u"), &events).await.map(|_| ()) });
+    let (mut s, _) = listener.accept().await.unwrap();
+    s.write_all(b"SSH-2.0-OpenSSH_6.6\r\n").await.unwrap();
+    while s.read_u8().await.unwrap() != b'\n' {}
+    let _ = s.read_u32().await.unwrap();
+    drop(s);
+    assert!(client.await.unwrap().is_err());
+    assert!(tokio::time::timeout(Duration::from_millis(300), listener.accept()).await.is_err());
 }
 
 /// An RSA user key signs with SHA-2 where the server names it, and with ssh-rsa where the server knows nothing newer.

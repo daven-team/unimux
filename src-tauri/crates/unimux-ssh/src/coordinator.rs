@@ -223,6 +223,7 @@ impl SshCoordinator {
         let now = self.now();
         let Some(live) = inner.sessions.get_mut(id) else { return };
         let banner = live.state.server_banner.take().filter(|b| !b.is_empty() && phase.is_live());
+        let kex = live.state.kex.take().filter(|_| phase.is_live());
         live.state = SessionState {
             cell_id: id.to_string(),
             host_id: live.state.host_id.clone(),
@@ -231,6 +232,7 @@ impl SshCoordinator {
             error,
             exit_code,
             server_banner: banner,
+            kex,
         };
         out.push(Out::Session(live.state.clone()));
     }
@@ -309,6 +311,7 @@ impl SshCoordinator {
                     error: None,
                     exit_code: None,
                     server_banner: None,
+                    kex: None,
                 },
                 host: address.clone(),
                 port,
@@ -406,6 +409,7 @@ impl SshCoordinator {
             private_key = Some(pk);
         }
         let saved_password = self.saved_password(&login.secret).await.ok();
+        let known_key_types = self.deps.stores.known_hosts().await.lock().known_types(&address, port);
         if !current() {
             return Err(SshErrorCode::Cancelled);
         }
@@ -414,6 +418,7 @@ impl SshCoordinator {
             host: address,
             port,
             username: login.username,
+            known_key_types,
             cols: size.cols,
             rows: size.rows,
             private_key: private_key.filter(|k| !k.is_empty()),
@@ -583,6 +588,19 @@ impl SshCoordinator {
                 if let Some((secret, password)) = save {
                     self.save_password(secret, password);
                 }
+                true
+            }
+            HostMessage::Kex { id, kex } => {
+                self.run(|inner, out| {
+                    // Every later key exchange reports again; only a change is news.
+                    if let Some(live) = inner.sessions.get_mut(&id)
+                        && live.state.phase.is_live()
+                        && live.state.kex.as_deref() != Some(kex.as_str())
+                    {
+                        live.state.kex = Some(kex);
+                        out.push(Out::Session(live.state.clone()));
+                    }
+                });
                 true
             }
             HostMessage::HostKey { id, prompt_id, key } => {

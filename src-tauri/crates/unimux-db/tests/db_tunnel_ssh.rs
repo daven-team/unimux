@@ -125,6 +125,7 @@ fn connect(id: &str, s: &TestServer, password: Option<&str>) -> HostCommand {
         host: "127.0.0.1".into(),
         port: s.port(),
         username: "alice".into(),
+        known_key_types: Vec::new(),
         cols: 80,
         rows: 24,
         private_key: None,

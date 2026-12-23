@@ -69,12 +69,12 @@ export function patchSshCellRef(ref: SshCellRef, patch: { cwd?: string | null; r
   return { hostId: ref.hostId, ...(cwd ? { cwd } : {}), ...(resume ? { resume: true as const } : {}) };
 }
 
-export type SshKeyType = 'ed25519' | 'ecdsa' | 'rsa';
-export type SshKeyAlgo = 'ssh-ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384' | 'ecdsa-sha2-nistp521' | 'ssh-rsa';
+export type SshKeyType = 'ed25519' | 'ecdsa' | 'rsa' | 'mldsa44-ed25519';
+export type SshKeyAlgo = 'ssh-ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384' | 'ecdsa-sha2-nistp521' | 'ssh-rsa' | 'ssh-mldsa44-ed25519';
 /** Every key algorithm the vault stores (the one list main and the Pty Host check against). */
-export const KEY_ALGOS: readonly SshKeyAlgo[] = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa'];
-export const KEY_SIZES: Record<SshKeyType, readonly number[]> = { ed25519: [256], ecdsa: [256, 384, 521], rsa: [3072, 4096, 2048] };
-export const DEFAULT_KEY_BITS: Record<SshKeyType, number> = { ed25519: 256, ecdsa: 256, rsa: 3072 };
+export const KEY_ALGOS: readonly SshKeyAlgo[] = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa', 'ssh-mldsa44-ed25519'];
+export const KEY_SIZES: Record<SshKeyType, readonly number[]> = { ed25519: [256], ecdsa: [256, 384, 521], rsa: [3072, 4096, 2048], 'mldsa44-ed25519': [512] };
+export const DEFAULT_KEY_BITS: Record<SshKeyType, number> = { ed25519: 256, ecdsa: 256, rsa: 3072, 'mldsa44-ed25519': 512 };
 
 export interface SshKeyInfo {
   id: string;
@@ -128,6 +128,8 @@ export interface SshSessionState {
   error?: SshErrorCode;
   exitCode?: number;
   serverBanner?: string;
+  /** The key exchange the connection uses, by its SSH name (`mlkem768x25519-sha256`); absent before it is done and after the end. */
+  kex?: string;
 }
 
 export type SshPrompt =
@@ -494,6 +496,10 @@ export function connectingBanner(session: Pick<SshSessionState, 'phase' | 'serve
   if (!session?.serverBanner || !['connecting', 'verifying', 'authenticating'].includes(session.phase)) return null;
   return sanitizeServerText(session.serverBanner) || null;
 }
+
+/** The key exchange of a connection in words: whether recorded traffic also stays safe from a later quantum computer, and its SSH name. */
+export const kexText = (name: string): Localized =>
+  ({ key: /^(mlkem|sntrup)/.test(name) ? 'Wymiana kluczy: post-kwantowa ({name})' : 'Wymiana kluczy: klasyczna ({name})', params: { name } });
 
 /** D1: a cell that was running when the Pty Host crashed; only Claude and Codex cells resume a conversation (SSH cells never do, D5). */
 export const resumesConversation = (cells: ReadonlyArray<{ ssh: boolean; cli: string } | undefined>): boolean =>

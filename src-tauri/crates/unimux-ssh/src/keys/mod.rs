@@ -26,7 +26,7 @@ pub use wire::{key_type_of_blob, sha256_fingerprint};
 /// SSH_LIMITS.privateKey: the largest private key text (UTF-8 bytes) 1.1.4 reads.
 pub const PRIVATE_KEY_LIMIT: usize = 64 * 1024;
 
-/// SshKeyAlgo: the key types 1.1.4 stores (KEY_ALGOS, in that order).
+/// SshKeyAlgo: the key types 1.1.4 stores (KEY_ALGOS, in that order), then the post-quantum one of OpenSSH 10.6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum KeyAlgo {
     #[serde(rename = "ssh-ed25519")]
@@ -39,10 +39,14 @@ pub enum KeyAlgo {
     EcdsaP521,
     #[serde(rename = "ssh-rsa")]
     Rsa,
+    /// ML-DSA-44 with Ed25519 (draft-ietf-sshm-composite-sigs): a signature holds only when both of them do.
+    #[serde(rename = "ssh-mldsa44-ed25519")]
+    MlDsa44Ed25519,
 }
 
 impl KeyAlgo {
-    pub const ALL: [KeyAlgo; 5] = [KeyAlgo::Ed25519, KeyAlgo::EcdsaP256, KeyAlgo::EcdsaP384, KeyAlgo::EcdsaP521, KeyAlgo::Rsa];
+    pub const ALL: [KeyAlgo; 6] =
+        [KeyAlgo::Ed25519, KeyAlgo::EcdsaP256, KeyAlgo::EcdsaP384, KeyAlgo::EcdsaP521, KeyAlgo::Rsa, KeyAlgo::MlDsa44Ed25519];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -51,6 +55,7 @@ impl KeyAlgo {
             KeyAlgo::EcdsaP384 => "ecdsa-sha2-nistp384",
             KeyAlgo::EcdsaP521 => "ecdsa-sha2-nistp521",
             KeyAlgo::Rsa => "ssh-rsa",
+            KeyAlgo::MlDsa44Ed25519 => "ssh-mldsa44-ed25519",
         }
     }
 
@@ -67,6 +72,8 @@ pub enum KeyType {
     Ed25519,
     Ecdsa,
     Rsa,
+    #[serde(rename = "mldsa44-ed25519")]
+    MlDsa44Ed25519,
 }
 
 impl KeyType {
@@ -76,6 +83,7 @@ impl KeyType {
             KeyType::Ed25519 => &[256],
             KeyType::Ecdsa => &[256, 384, 521],
             KeyType::Rsa => &[3072, 4096, 2048],
+            KeyType::MlDsa44Ed25519 => &[512],
         }
     }
 
@@ -85,6 +93,7 @@ impl KeyType {
             KeyType::Ed25519 => 256,
             KeyType::Ecdsa => 256,
             KeyType::Rsa => 3072,
+            KeyType::MlDsa44Ed25519 => 512,
         }
     }
 }

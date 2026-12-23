@@ -17,6 +17,9 @@
 //! - public keys (an OpenSSH line or RFC 4716): read field by field like ssh2 (no point or modulus validation), so
 //!   `publicKeyMatches` and `keyMetaFromPublic` see the same blobs.
 //!
+//! `ssh-mldsa44-ed25519` is the one type ssh2 does not have: OpenSSH private keys and public lines of it are read like the
+//! ed25519 ones, with the field sizes of draft-ietf-sshm-composite-sigs.
+//!
 //! Nothing in PKCS#8 is read: ssh2 has no PKCS#8 reader, so such a text falls through to "Unsupported key format".
 
 use std::sync::LazyLock;
@@ -103,7 +106,7 @@ static PPK_PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static OPENSSH_PUBLIC: LazyLock<Regex> = LazyLock::new(|| {
     js_regex(
-        r"^(((?:ssh-(?:rsa|dss|ed25519))|ecdsa-sha2-nistp(?:256|384|521))(?:-cert-v0[01]@openssh.com)?) ([A-Z0-9a-z/+=]+)(?:$|\s+([\S].*)?)$",
+        r"^(((?:ssh-(?:rsa|dss|ed25519|mldsa44-ed25519))|ecdsa-sha2-nistp(?:256|384|521))(?:-cert-v0[01]@openssh.com)?) ([A-Z0-9a-z/+=]+)(?:$|\s+([\S].*)?)$",
     )
 });
 /// RFC4716_Public's RE_HEADER without its `^` (the line starts of the `m` flag are found by hand).
@@ -141,9 +144,21 @@ fn russh_secret(text: &str, pass: Option<&str>) -> Result<PrivateKey, Fail> {
     }
 }
 
-/// The key types of ssh2's `parseOpenSSHPrivKeys` switch; any other one is "Unsupported OpenSSH private key type".
-const SSH2_PRIVATE_TYPES: [&str; 6] =
-    ["ssh-rsa", "ssh-dss", "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"];
+/// The key types of ssh2's `parseOpenSSHPrivKeys` switch, and ML-DSA with Ed25519; any other one is "Unsupported OpenSSH
+/// private key type".
+const PRIVATE_TYPES: [&str; 7] = [
+    "ssh-rsa",
+    "ssh-dss",
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "ssh-mldsa44-ed25519",
+];
+
+/// The public key of `ssh-mldsa44-ed25519` (ML-DSA-44, then Ed25519) and its private one (the two seeds), in bytes.
+const MLDSA44_ED25519_PUBLIC: usize = 1312 + 32;
+const MLDSA44_ED25519_PRIVATE: usize = 32 + 32;
 
 fn openssh_private(body: &str, pass: Option<&str>) -> Result<Loaded, Fail> {
     let data = Zeroizing::new(node_base64(body));
@@ -168,7 +183,7 @@ fn openssh_private(body: &str, pass: Option<&str>) -> Result<Loaded, Fail> {
         _ => return Err(Fail::Other("Malformed OpenSSH private key")),
     };
     // ssh2 decrypts first and refuses the type while reading the private entry.
-    if !SSH2_PRIVATE_TYPES.contains(&key.algorithm().as_str()) {
+    if !PRIVATE_TYPES.contains(&key.algorithm().as_str()) {
         return Err(Fail::Other("Unsupported OpenSSH private key type"));
     }
     Ok(Loaded::Private(Box::new(key)))
@@ -268,17 +283,18 @@ fn openssh_container(data: &[u8], pass: Option<&str>) -> Result<Loaded, Fail> {
     }
     let mut pos = 8;
     let mut first = None;
+    let two_fields = |at: usize, public_len: usize, private_len: usize| {
+        let (_, at) = read_string(p, at).filter(|(public, _)| public.len() == public_len)?;
+        read_string(p, at).filter(|(private, _)| private.len() == private_len).map(|(_, end)| end)
+    };
     for i in 0..count {
         let start = pos;
         let (key_type, at) = read_string(p, pos).ok_or(MALFORMED)?;
         let fields_end = match key_type {
             b"ssh-rsa" => skip_fields(p, at, 6),
             b"ssh-dss" => skip_fields(p, at, 5),
-            b"ssh-ed25519" => read_string(p, at)
-                .filter(|(public, _)| public.len() == 32)
-                .and_then(|(_, at)| read_string(p, at))
-                .filter(|(private, _)| private.len() == 64)
-                .map(|(_, end)| end),
+            b"ssh-ed25519" => two_fields(at, 32, 64),
+            b"ssh-mldsa44-ed25519" => two_fields(at, MLDSA44_ED25519_PUBLIC, MLDSA44_ED25519_PRIVATE),
             b"ecdsa-sha2-nistp256" | b"ecdsa-sha2-nistp384" | b"ecdsa-sha2-nistp521" => skip_fields(p, at, 3),
             _ => return Err(Fail::Other("Unsupported OpenSSH private key type")),
         }
@@ -467,12 +483,12 @@ fn openssh_public(full_type: &str, base_type: &str, b64: &str, comment: &str) ->
             let (y, _) = field(at)?;
             [ssh_string(b"ssh-dss"), ssh_string(p), ssh_string(q), ssh_string(g), ssh_string(y)].concat()
         }
-        "ssh-ed25519" => {
+        "ssh-ed25519" | "ssh-mldsa44-ed25519" => {
             let (pk, _) = field(pos)?;
-            if pk.len() != 32 {
+            if pk.len() != if base_type == "ssh-ed25519" { 32 } else { MLDSA44_ED25519_PUBLIC } {
                 return Err(MALFORMED);
             }
-            [ssh_string(b"ssh-ed25519"), ssh_string(pk)].concat()
+            [ssh_string(base_type.as_bytes()), ssh_string(pk)].concat()
         }
         _ => {
             let curve = &base_type["ecdsa-sha2-".len()..];

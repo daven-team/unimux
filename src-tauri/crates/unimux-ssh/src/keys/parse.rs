@@ -191,16 +191,23 @@ pub enum CertCheck {
 static CERT: LazyLock<Regex> =
     LazyLock::new(|| js_regex(r"^([a-z0-9-]+)-cert-v01@openssh\.com\s+([A-Za-z0-9+/]+={0,2})(?:\s.*)?$"));
 
+/// The certificates of ML-DSA with Ed25519 keys have no `-v01@openssh.com` in their name.
+static MLDSA_CERT: LazyLock<Regex> =
+    LazyLock::new(|| js_regex(r"^(ssh-mldsa44-ed25519)-cert\s+([A-Za-z0-9+/]+={0,2})(?:\s.*)?$"));
+
 /// keys.ts `certificateCheck`: compares the key embedded in an OpenSSH user certificate with the private key (D9: stored,
 /// not used to sign in).
 pub fn certificate_check(cert: &str, meta: &KeyMeta) -> CertCheck {
-    let Some(m) = CERT.captures(js_trim(cert)) else { return CertCheck::Mismatch };
+    let cert = js_trim(cert);
+    let Some(m) = CERT.captures(cert).filter(|m| &m[1] != "ssh-mldsa44-ed25519").or_else(|| MLDSA_CERT.captures(cert)) else {
+        return CertCheck::Mismatch;
+    };
     if &m[1] != meta.key_type.as_str() {
         return CertCheck::Mismatch;
     }
     let raw = node_base64(&m[2]);
     let Some((_, head_end)) = fields(&raw, 2, 0) else { return CertCheck::Doubt };
-    let count = if meta.key_type == KeyAlgo::Ed25519 { 1 } else { 2 };
+    let count = if matches!(meta.key_type, KeyAlgo::Ed25519 | KeyAlgo::MlDsa44Ed25519) { 1 } else { 2 };
     let Some((key, _)) = fields(&raw, count, head_end) else { return CertCheck::Doubt };
     let mut blob = ssh_string(meta.key_type.as_str().as_bytes());
     for part in key {
