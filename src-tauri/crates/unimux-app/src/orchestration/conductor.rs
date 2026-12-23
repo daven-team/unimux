@@ -736,9 +736,9 @@ impl Conductor {
                 self.put(request.clone());
                 self.save().await;
             }
-            if let Some(text) = digest {
+            if let Some((lead, text)) = digest {
                 // Not tried again: a lead that refuses it would refuse it at every change.
-                let _ = self.ports.send_as(&ThreadId(request.lead_thread_id), text, TurnOrigin::Conductor).await;
+                let _ = self.ports.send_as(&lead, text, TurnOrigin::Conductor).await;
             }
         }
     }
@@ -765,8 +765,18 @@ impl Conductor {
         request.routed_to.retain(|m| !dropped.contains(m));
     }
 
-    /// Marks a request done when its tasks are closed; what the lead gets to read then.
-    async fn finish(&self, channel: &ConductorChannel, request: &mut ConductorRequest) -> Option<String> {
+    /// The thread that gets the results of a request: the one it came from, or the one of the agent that leads the channel
+    /// now. None when that agent has no thread or the user archived the one the request came from.
+    fn digest_to(&self, channel: &ConductorChannel, request: &ConductorRequest) -> Option<ThreadId> {
+        let asked = self.ports.thread(&ThreadId(request.lead_thread_id.clone()))?;
+        if asked.agent_ref == channel.lead_agent_ref {
+            return (!asked.archived).then_some(asked.id);
+        }
+        thread_of_member(&self.ports.threads(channel), &channel.lead_agent_ref).map(|t| t.id.clone())
+    }
+
+    /// Marks a request done when its tasks are closed; what the lead gets to read then, and in which thread.
+    async fn finish(&self, channel: &ConductorChannel, request: &mut ConductorRequest) -> Option<(ThreadId, String)> {
         let team = self.ports.team(&channel.project_id);
         let lives = |id: &str| self.ports.thread(&ThreadId(id.to_string())).is_some_and(|t| !t.archived);
         for id in request.tasks.values() {
@@ -786,11 +796,12 @@ impl Conductor {
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });
         let results: Vec<(String, String)> = results.collect();
-        if request.digest_sent || request.tasks.len() < 2 || !lives(&request.lead_thread_id) {
+        if request.digest_sent || request.tasks.len() < 2 {
             return None;
         }
+        let lead = self.digest_to(channel, request)?;
         request.digest_sent = true;
-        Some(members_digest(&self.ports.tr(DIGEST_HEADER), &results))
+        Some((lead, members_digest(&self.ports.tr(DIGEST_HEADER), &results)))
     }
 
     fn put(&self, request: ConductorRequest) {

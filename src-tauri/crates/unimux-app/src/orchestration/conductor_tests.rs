@@ -107,7 +107,8 @@ struct FakePorts {
     channel: Mutex<ConductorChannel>,
     threads: Arc<Threads>,
     service: Arc<AutomationService>,
-    lead_turns: Mutex<Vec<String>>,
+    /// The results that started a turn: the thread and the text.
+    lead_turns: Mutex<Vec<(String, String)>>,
     notices: Mutex<Vec<Notice>>,
     /// Members that cannot start.
     broken: Mutex<Vec<String>>,
@@ -119,7 +120,7 @@ struct FakePorts {
 
 impl FakePorts {
     fn lead_turns(&self) -> Vec<String> {
-        self.lead_turns.lock().clone()
+        self.lead_turns.lock().iter().map(|(_, text)| text.clone()).collect()
     }
 
     /// The notices in the thread of the lead: the key and the names or the name in it.
@@ -154,8 +155,8 @@ impl ConductorPorts for FakePorts {
         self.threads.get(&id.0)
     }
     fn send_as(&self, id: &ThreadId, text: String, origin: TurnOrigin) -> BoxFuture<'static, Result<(), ChatError>> {
-        assert_eq!((id, origin), (&self.threads.of(LEAD).unwrap().id, TurnOrigin::Conductor));
-        self.lead_turns.lock().push(text);
+        assert_eq!(origin, TurnOrigin::Conductor);
+        self.lead_turns.lock().push((id.0.clone(), text));
         async { Ok(()) }.boxed()
     }
     fn withdraw(&self, id: &ThreadId, _task: &str) -> BoxFuture<'static, Withdrawal> {
@@ -490,6 +491,18 @@ async fn a_member_made_the_lead_while_it_works_still_gives_its_answer() {
     t.member_turn_ends("unimux:a", Some("A is done")).await;
     let turns = t.ports.lead_turns();
     assert!(turns.len() == 1 && turns[0].contains("A is done") && turns[0].contains("B is done"), "{turns:?}");
+    assert_eq!(t.ports.lead_turns.lock()[0].0, "t-a", "the one that leads now");
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_lead_any_more_gets_no_results() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@all go").await;
+    t.ports.channel.lock().lead_agent_ref = "unimux:c".into();
+    t.member_completes("unimux:a", "A is done").await;
+    t.member_completes("unimux:b", "B is done").await;
+    let request = t.conductor.requests("c").remove(0);
+    assert_eq!((request.done, request.digest_sent, t.ports.lead_turns().len()), (true, false, 0), "the new one has no thread");
 }
 
 #[tokio::test]
@@ -622,7 +635,7 @@ async fn digest_goes_to_the_lead_once() {
     t.member_completes("unimux:b", "B says ok").await;
     t.member_completes("unimux:b", "again").await; // a late duplicate close changes nothing
     let turns = t.ports.lead_turns();
-    assert_eq!(turns.len(), 1);
+    assert_eq!((turns.len(), t.ports.lead_turns.lock()[0].0.as_str()), (1, "t-lead"));
     assert!(turns[0].contains("Odpowiedzi członków") && turns[0].contains("A says ok") && turns[0].contains("B says ok"));
 }
 
