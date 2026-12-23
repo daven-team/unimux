@@ -7,6 +7,7 @@
 //! pull never runs before it is allowed here.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 
-use crate::scripts::{InterpreterError, resolve_interpreter};
+use crate::scripts::{InterpreterError, resolve_interpreter_in};
 use crate::store::read;
 
 pub const FILE: &str = "consents.json";
@@ -297,10 +298,11 @@ fn locate(element: &str, project_root: &Path) -> Option<PathBuf> {
     }
 }
 
-/// The program of a command: a file of the project when it is written as a path, else a program on the PATH.
-pub fn resolve_program(argv0: &str, project_root: &Path) -> Result<PathBuf, String> {
+/// The program of a command: a file of the project when it is written as a path, else a program on the PATH of
+/// the script.
+pub fn resolve_program(argv0: &str, project_root: &Path, path_var: Option<&OsStr>) -> Result<PathBuf, String> {
     if !argv0.contains(std::path::is_separator) {
-        return resolve_interpreter(argv0).map_err(|error| error.message());
+        return resolve_interpreter_in(argv0, path_var).map_err(|error| error.message());
     }
     let found =
         canonical_root(project_root).and_then(|root| place(argv0, project_root, &root)).map_err(|error| error.message())?;
@@ -714,7 +716,7 @@ mod tests {
             let list = argv(&["node", element]);
             assert_eq!(script_files(&list, p.path()), Err(ScriptPathError::Outside(element.into())));
             assert_eq!(p.hash(&["node", element]).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-            assert!(resolve_program(element, p.path()).is_err());
+            assert!(resolve_program(element, p.path(), None).is_err());
         }
     }
 
@@ -753,17 +755,24 @@ mod tests {
     #[test]
     fn programs_are_bare_names_or_files_of_the_project() {
         let p = project();
-        assert_eq!(resolve_program("node", p.path()), resolve_interpreter("node").map_err(|error| error.message()));
-        assert!(resolve_program(SCRIPT, p.path()).unwrap().ends_with(SCRIPT));
-        assert!(resolve_program("./missing", p.path()).unwrap_err().contains("./missing"));
-        assert!(resolve_program("./.unimux", p.path()).is_err());
+        // Only what the PATH of the script has, wherever unimux itself finds more.
+        let tools = tempfile::tempdir().unwrap();
+        let node = tools.path().join(if cfg!(windows) { "node.exe" } else { "node" });
+        std::fs::write(&node, "x").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(resolve_program("node", p.path(), Some(tools.path().as_os_str())), Ok(node));
+        assert!(resolve_program("node", p.path(), Some(p.path().as_os_str())).unwrap_err().contains("not found"));
+        assert!(resolve_program(SCRIPT, p.path(), None).unwrap().ends_with(SCRIPT));
+        assert!(resolve_program("./missing", p.path(), None).unwrap_err().contains("./missing"));
+        assert!(resolve_program("./.unimux", p.path(), None).is_err());
         // A file of the project is never taken for a bare name.
         std::fs::write(p.path().join("only-in-the-project"), "x").unwrap();
-        assert!(resolve_program("only-in-the-project", p.path()).is_err());
+        assert!(resolve_program("only-in-the-project", p.path(), None).is_err());
         #[cfg(windows)]
         {
             std::fs::write(p.path().join("run.CMD"), "@echo off").unwrap();
-            assert!(resolve_program("./run.CMD", p.path()).unwrap_err().contains("Windows shell"));
+            assert!(resolve_program("./run.CMD", p.path(), None).unwrap_err().contains("Windows shell"));
         }
     }
 

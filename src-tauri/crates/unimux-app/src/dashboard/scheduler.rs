@@ -16,7 +16,7 @@ use unimux_dashboard::consent::{HashCache, resolve_program};
 use unimux_dashboard::model::{Card, LastRefresh, RefreshFailKind, RefreshSpec};
 use unimux_dashboard::scripts::{
     MAX_CONCURRENT, MAX_STDOUT, RUN_TIMEOUT, ScriptOutcome, ScriptOutcomeView, ScriptRef, ScriptRequest, ScriptRunner,
-    next_run_at, parse_output,
+    next_run_at, parse_output, path_of,
 };
 use unimux_dashboard::{Actor, Change};
 
@@ -248,21 +248,22 @@ impl DashboardService {
         let ctx = self.ctx.upgrade().ok_or_else(|| Blocked::Broken(CLOSING.into()))?;
         let root = project_root(&ctx, project_id).ok_or_else(|| Blocked::Broken(NO_PROJECT.into()))?;
         let (program, args) = argv.split_first().ok_or_else(|| Blocked::Broken("the command is empty".into()))?;
-        let program = resolve_program(program, &root).map_err(Blocked::Broken)?;
+        let env = (self.script_env)();
+        let program = resolve_program(program, &root, path_of(&env)).map_err(Blocked::Broken)?;
         let hash = self.hash(argv, &program, &root)?;
         if !consents.allowed(subject, &hash) {
             // The cached hash may be older than a consent given just now.
-            let script = ConsentScript::read(argv, &root).map_err(Blocked::Broken)?;
+            let script = ConsentScript::read(argv, &root, &env).map_err(Blocked::Broken)?;
             if !consents.allowed(subject, &script.hash) {
                 return Err(Blocked::NoConsent(Box::new(script)));
             }
         }
-        Ok(ScriptRequest { program, args: args.to_vec(), cwd: root, timeout: RUN_TIMEOUT, max_output: MAX_STDOUT })
+        Ok(ScriptRequest { program, args: args.to_vec(), cwd: root, env, timeout: RUN_TIMEOUT, max_output: MAX_STDOUT })
     }
 
     /// The hash of a command as it is now; `None` when it cannot be read.
     pub(super) fn current_hash(&self, argv: &[String], root: &Path) -> Option<String> {
-        let program = resolve_program(argv.first()?, root).ok()?;
+        let program = resolve_program(argv.first()?, root, path_of(&(self.script_env)())).ok()?;
         self.hash(argv, &program, root).ok()
     }
 
@@ -360,8 +361,9 @@ mod tests {
     use serde_json::json;
     use unimux_dashboard::consent::ConsentRecord;
     use unimux_dashboard::model::{BodyFrom, CardBody, Scalar};
+    use unimux_dashboard::scripts::{resolve_interpreter, scrubbed_env};
 
-    use super::super::consent_flow::tests::{Lab, SCRIPT, lab_with_scripts, script};
+    use super::super::consent_flow::tests::{Lab, SCRIPT, lab_with_env, lab_with_scripts, script};
     use super::super::tests::{add, agent, wait_for};
     use super::*;
 
@@ -390,7 +392,7 @@ mod tests {
         /// A consent for the script as it is now; the scheduler is not told.
         fn grant(&self, subject: &str) {
             let ConsentScript { hash, argv, interpreter, project_root, .. } =
-                ConsentScript::read(&script().argv, self.project.path()).unwrap();
+                ConsentScript::read(&script().argv, self.project.path(), &scrubbed_env()).unwrap();
             let record = ConsentRecord { hash, subject: subject.into(), argv, interpreter, project_root, granted_at: now_ms() };
             self.service.consents.consents().grant(record).unwrap();
         }
@@ -462,6 +464,38 @@ mod tests {
         wait_for("the timer of the next run", || lab.armed().then_some(())).await;
         assert!(lab.asked().is_empty());
         lab.rig.ctx.saver.stop();
+    }
+
+    /// Started from the Dock, unimux has another PATH than the user's shell: a script gets the one of the shell.
+    #[tokio::test]
+    async fn a_script_has_the_programs_of_its_own_path() {
+        let tools = tempfile::tempdir().unwrap();
+        let node = resolve_interpreter("node").unwrap();
+        let path = std::env::join_paths([node.parent().unwrap(), tools.path()]).unwrap();
+        let whole = move |path: std::ffi::OsString| {
+            let mut env = scrubbed_env();
+            env.retain(|(name, _)| !name.eq_ignore_ascii_case("PATH"));
+            env.push(("PATH".into(), path));
+            env
+        };
+        let empty = tools.path().as_os_str().to_owned();
+        for (path, runs) in [(path, true), (empty, false)] {
+            let of_script = path.clone();
+            let lab = lab_with_env(true, Box::new(move || whole(of_script.clone())));
+            lab.write("console.log(process.env.PATH)");
+            let asker = agent();
+            let set = lab.service.set_refresh("a", Some(script()), &asker);
+            if !runs {
+                assert!(set.await.unwrap_err().to_string().contains("node was not found"));
+                lab.rig.ctx.saver.stop();
+                continue;
+            }
+            let (set, ()) = tokio::join!(set, async { lab.answer(&lab.question(0).await, true).await });
+            assert_eq!(set, Ok(super::super::SetRefreshOutcome::Allowed));
+            let body = CardBody::Text { markdown: format!("{}\n", path.to_string_lossy()) };
+            wait_for("the run", || (lab.card().body == body).then_some(())).await;
+            lab.rig.ctx.saver.stop();
+        }
     }
 
     #[tokio::test]

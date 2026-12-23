@@ -122,7 +122,42 @@ fn find_in(dir: &Path, name: &str) -> Result<Option<PathBuf>, InterpreterError> 
 
 // ---- environment --------------------------------------------------------------------------------------------------
 
-const KEPT_VARS: [&str; 8] = ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG"];
+/// Where programs, their settings and the user's files are; without them a tool the user is signed in to (`gh`) is not.
+const KEPT_VARS: [&str; 33] = [
+    "PATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "USERPROFILE",
+    "LANG",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "SYSTEMDRIVE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "COMSPEC",
+    "PATHEXT",
+    "USERNAME",
+    "PROCESSOR_ARCHITECTURE",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "SSH_AUTH_SOCK",
+    "XDG_CONFIG_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+];
 
 /// The whole environment of a script: an allow-list, so no token or key of unimux can reach it.
 pub fn scrubbed_env() -> Vec<(OsString, OsString)> {
@@ -142,6 +177,12 @@ pub fn scrubbed_env_from(vars: impl IntoIterator<Item = (OsString, OsString)>) -
     env
 }
 
+/// The PATH of an environment.
+pub fn path_of(env: &[(OsString, OsString)]) -> Option<&OsStr> {
+    let is_path = |name: &OsStr| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name == "PATH" };
+    env.iter().find(|(name, _)| is_path(name)).map(|(_, value)| value.as_os_str())
+}
+
 // ---- runner -------------------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
@@ -150,6 +191,8 @@ pub struct ScriptRequest {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    /// The whole environment, from [`scrubbed_env_from`].
+    pub env: Vec<(OsString, OsString)>,
     pub timeout: Duration,
     pub max_output: usize,
 }
@@ -166,7 +209,7 @@ pub struct ScriptOutcome {
     pub duration_ms: u64,
 }
 
-/// Runs scripts with [`scrubbed_env`], a few at a time and never two starts at once.
+/// Runs scripts, a few at a time and never two starts at once.
 pub struct ScriptRunner {
     permits: Arc<Semaphore>,
     spacing: Duration,
@@ -216,11 +259,12 @@ impl ScriptRunner {
             let req = prepare()?;
             let program = Program::Args { program: req.program, args: req.args.into_iter().map(Into::into).collect() };
             let options = ExecOptions {
-                env: Some(scrubbed_env().into_iter().collect()),
+                env: Some(req.env.into_iter().collect()),
                 cwd: Some(req.cwd),
                 timeout: req.timeout,
                 max_output: req.max_output,
                 stderr_tail: Some(STDERR_TAIL),
+                ends_with_app: true,
                 ..ExecOptions::default()
             };
             Ok(unimux_exec::run(&program, &options).map_err(|error| error.to_string()))
@@ -375,6 +419,7 @@ mod tests {
             program: resolve_interpreter("node").unwrap(),
             args: vec!["-e".into(), script.into()],
             cwd: std::env::temp_dir(),
+            env: scrubbed_env(),
             timeout,
             max_output: MAX_STDOUT,
         }
@@ -454,13 +499,23 @@ mod tests {
                 ("GITHUB_TOKEN", "g"),
                 ("PYTHONIOENCODING", "latin-1"),
                 ("Temp", "/t"),
+                ("AppData", "/r"),
+                ("LOCALAPPDATA", "/l"),
+                ("ProgramFiles(x86)", "/p"),
+                ("SSH_AUTH_SOCK", "/s"),
+                ("XDG_CONFIG_HOME", "/c"),
             ]
             .map(|(k, v)| (OsString::from(k), OsString::from(v))),
         );
         let names: Vec<String> = env.iter().map(|(k, _)| k.to_string_lossy().to_uppercase()).collect();
         assert!(names.contains(&"PATH".into()) && names.contains(&"LC_ALL".into()));
         assert!(!names.iter().any(|n| n.contains("KEY") || n.contains("TOKEN")));
-        assert_eq!(names.contains(&"TEMP".into()), cfg!(windows));
+        for name in ["TEMP", "APPDATA", "PROGRAMFILES(X86)"] {
+            assert_eq!(names.contains(&name.into()), cfg!(windows), "{name}");
+        }
+        for name in ["LOCALAPPDATA", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME"] {
+            assert!(names.contains(&name.into()), "{name}");
+        }
         let encodings: Vec<_> = env.iter().filter(|(k, _)| k == "PYTHONIOENCODING").map(|(_, v)| v).collect();
         assert_eq!(encodings, ["utf-8"]);
     }
