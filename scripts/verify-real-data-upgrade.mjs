@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { cutPath, removeScratch } from './app-env.mjs';
+import { noPrograms, removeScratch } from './app-env.mjs';
 import { ensureShots, killAppTreeAndWait, processTree, quitApp, requireBuild, ROOT } from './real-app.mjs';
 import { fillPlaceholders } from './restart-lib.mjs';
 import { changedAfter } from './state-compare.mjs';
@@ -127,7 +127,7 @@ async function verify(name, source, { shot } = {}) {
 
     const closed = `http://${LOOPBACK}:${CLOSED_PORT}`;
     const proxy = Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'].flatMap((key) => [[key, closed], [key.toLowerCase(), closed]]));
-    const extraEnv = { ...cutPath(), ...proxy, NO_PROXY: 'localhost,127.0.0.1,tauri.localhost', no_proxy: 'localhost,127.0.0.1,tauri.localhost' };
+    const extraEnv = { ...noPrograms(), ...proxy, NO_PROXY: 'localhost,127.0.0.1,tauri.localhost', no_proxy: 'localhost,127.0.0.1,tauri.localhost' };
     const whole = (now, when) => {
       const missing = missingAfter(input, inventory(now), { snippetIdsMayChange: true });
       if (missing.length) fail(`${when}: missing: ${some(missing)}`);

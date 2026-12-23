@@ -10,12 +10,13 @@
 //
 //   npm run build:check && node scripts/verify-restart-existing-data.mjs [--keep]      (--keep leaves the scratch folder)
 //
-// No real Claude or Codex starts: PATH is cut to the system folders, so the agent cells of the seed find no CLI.
+// No real Claude or Codex starts: the PATH is cut to the system folders and the one of the registry is not read, so the agent
+// cells of the seed find no CLI.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cutPath, removeScratch } from './app-env.mjs';
+import { noPrograms, removeScratch } from './app-env.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild, ROOT } from './real-app.mjs';
 import { fillPlaceholders } from './restart-lib.mjs';
 import { connectPage, freePort, launchApp, readText, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
@@ -69,7 +70,7 @@ export async function runRestartChecks({ seed = DEFAULT_SEED, checksDir = DEFAUL
   writeFileSync(stateFile, filled);
   console.log(`scratch: ${root}`);
 
-  const env = cutPath();
+  const env = noPrograms();
   for (const c of checks) Object.assign(env, await c.prepare?.({ home, dataDir, paths }));
   Object.assign(env, extraEnv);
   const failures = [];

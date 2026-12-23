@@ -34,6 +34,12 @@ export function cutPath() {
   return Object.fromEntries([...keys].map((k) => [k, system]));
 }
 
+/**
+ * `cutPath`, and unimux does not look for more in the PATH of the registry either: without it the app finds the user's claude
+ * and codex, and a Codex that starts writes to the real ~/.codex whatever the home of its process is.
+ */
+export const noPrograms = () => ({ ...cutPath(), MC_CLI_NO_REGISTRY: '1' });
+
 /** Removes a scratch directory (root or home) after the app has exited (retries while Windows still holds its files). */
 export function removeScratch(dir) {
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (error) { console.error(`scratch dir not removed: ${dir}: ${error.message}`); }
