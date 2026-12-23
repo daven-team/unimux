@@ -1,5 +1,6 @@
 // The logic of the "Zespół AI" panel (1.1.2, AutomationPanel.tsx): tasks grouped by state, message threads per agent, the
 // agent filter, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
+import type { ChatThread } from './chat';
 import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult, type TaskStatus } from './automation';
 
 /** What the state of a task is called, and the colour role of its badge. */
@@ -153,6 +154,16 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
   if (health.runtime === 'needs_attention') return { kind: 'waiting' };
   if (task.status === 'queued' && !health.connected && now - Math.max(task.createdAt, health.startedAt ?? 0, baseline) > NEVER_STARTED_MS) return { kind: 'never-started' };
   return null;
+}
+
+/**
+ * The same for a task of an Agent mode thread, `undefined` when there is no such thread. Its status is not a reason: a session
+ * that rests or stopped starts again with its next message, and the conductor closes the tasks nobody will do.
+ */
+export function threadTaskStuck(task: AgentTask, thread: Pick<ChatThread, 'archived' | 'needsYou' | 'status'> | undefined): Stuck | null {
+  if (isClosedTask(task)) return null;
+  if (!thread || thread.archived) return { kind: 'closed' };
+  return thread.needsYou || thread.status === 'needsYou' ? { kind: 'waiting' } : null;
 }
 
 const STUCK_ORDER: Record<StuckKind, number> = { ended: 0, closed: 1, 'never-started': 2, waiting: 3 };

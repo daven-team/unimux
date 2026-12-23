@@ -14,13 +14,14 @@ vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let Panel: any; let store: any; let react: any;
+const threadListeners: Array<(change: unknown) => void> = [];
 const automation = vi.fn(async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
 
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => undefined;
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), automation,
+    platform: 'win32', on: (channel: string, cb: (change: unknown) => void) => { if (channel === 'chat:threads') threadListeners.push(cb); return () => undefined; }, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), automation,
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   store = await load('store');
   Panel = (await load('components/AutomationPanel')).AutomationPanel;
@@ -47,6 +48,17 @@ async function show({ tasks = [], messages = [], events = [], paused = false, ru
   mounted = await mount(react.createElement(Panel));
   await act(async () => { await Promise.resolve(); });
   return mounted.container;
+}
+/** The threads of Agent mode: `list` is what the index reads, `change` what it is told later. */
+function threadsOf(own: Record<string, object>) {
+  const threads: Record<string, object> = Object.fromEntries(Object.entries(own).map(([id, t]) => [id, { id, title: id, projectId: 'p', status: 'idle', archived: false, needsYou: false, createdAt: 1, updatedAt: 1, ...t }]));
+  const list = vi.fn(async (): Promise<unknown[]> => Object.values(threads));
+  Object.assign((window as any).mc, { chat: { list } });
+  const change = (parts: Record<string, object>, removed: string[] = []) => act(async () => {
+    const upserts = Object.entries(parts).map(([id, part]) => (threads[id] = { ...threads[id], ...part }));
+    for (const tell of threadListeners) tell({ upserts, removed });
+  });
+  return { list, change };
 }
 const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
 
@@ -98,6 +110,35 @@ describe('AutomationPanel', () => {
     await click(get('team-task-a')!);
     expect(get('team-stuck-callout')!.classList.contains('ui-callout--danger')).toBe(true);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('names the thread of a channel member by its agent and calls its task stuck only when nobody will do it', async () => {
+    const { change, list } = threadsOf({ t1: { agentRef: 'unimux:ala', provider: 'pi', status: 'working' }, lead: { agentRef: 'builtin:copilot', provider: 'copilot' } });
+    const all = await list();
+    let answer!: (threads: unknown[]) => void;
+    list.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    list.mockClear();
+    await show({ tasks: [task('c', 'queued')] });
+    expect(list, 'nothing is about a thread').not.toHaveBeenCalled();
+    const tasks = [task('a', 'in_progress', 'thread:t1', { fromCellId: 'thread:lead' }), task('b', 'queued', 'thread:t1')];
+    await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks } })); });
+    expect(get('team-stuck'), 'before the threads are read').toBeNull();
+    expect(get('team-task-a')!.querySelector('.team-who')!.textContent).toBe('…→…');
+    await act(async () => { answer(all); });
+    expect(get('team-task-a')!.querySelector('.team-who')!.textContent).toBe('GitHub Copilot→ala');
+    expect([get('team-stuck'), get('team-stuck-tag')]).toEqual([null, null]);
+    for (const status of ['idle', 'stopped', 'error']) {
+      await change({ t1: { status } });
+      expect(get('team-stuck'), status).toBeNull();
+    }
+    await change({ t1: { status: 'needsYou', needsYou: true } });
+    expect([get('team-stuck'), get('team-task-a')!.dataset.stuck]).toEqual([null, 'waiting']);
+    await change({ t1: { status: 'idle', needsYou: false, archived: true } });
+    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('ala');
+    expect(get('team-stuck-tag')!.title).toBe('Wątek agenta jest zamknięty. Przydziel zadanie innemu agentowi albo je anuluj.');
+    await change({}, ['t1']);
+    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Agent niedostępny');
+    expect([...get('team-stuck')!.querySelectorAll('.ui-button')].map((b) => b.textContent)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
   });
 
   it('assigns a task from the form with Ctrl+Enter and closes it with Escape', async () => {
@@ -170,14 +211,12 @@ describe('AutomationPanel', () => {
   });
 
   it('names an Agent mode thread in the activity by its title', async () => {
-    const thread = { id: 't1', title: 'Fix the login', projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', archived: true, updatedAt: 1 };
-    const list = vi.fn(async () => [thread]);
-    Object.assign((window as any).mc, { chat: { list } });
+    const { change } = threadsOf({ t1: { title: 'Fix the login', provider: 'claude', agentRef: 'builtin:claude', archived: true } });
     const event = (id: string, cellId: string) => ({ id, projectId: 'p', action: 'app_ok', detail: 'ssh addHost: web', cellId, createdAt: now });
     const box = await show({ events: [event('e1', 'lead')] });
     await click(get('team-tab-activity')!);
-    expect(list).not.toHaveBeenCalled();
     await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, events: [event('e1', 'lead'), event('e2', 'thread:t1'), event('e3', 'thread:gone')] } })); });
+    await change({ t1: {} });
     expect([...box.querySelectorAll('.team-event .team-who')].map((w) => w.textContent)).toEqual(['Agent niedostępny', 'Fix the login', 'Lead']);
   });
 

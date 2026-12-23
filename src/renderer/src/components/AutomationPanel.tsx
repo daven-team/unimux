@@ -5,17 +5,21 @@
 // The logic (groups, threads, filter, copied texts) is in shared/teamPanel.ts.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { isClosedTask, taskPrompt, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationInput, type AutomationOperation, type TaskStatus } from '../../../shared/automation';
+import { threadIdOf } from '../../../shared/conductor';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
+import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
 import {
   TASK_LABELS, TASK_TONES,
-  activityOf, agentStuck, groupTasks, messageThreads, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck, teamCounts, threadMessages,
+  activityOf, agentStuck, groupTasks, messageThreads, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck, teamCounts, threadMessages, threadTaskStuck,
   type Stuck, type StuckAgent, type TaskGroupId,
 } from '../../../shared/teamPanel';
 import type { AppState, Cell, Tab } from '../../../shared/types';
+import type { ChatThread } from '../../../shared/chat';
 import { isCliId } from '../../../shared/cliStatus';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
+import { nameOfAgent, useAgentDirectory } from '../agent/agentDirectory';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { changeAgentRole } from '../agentRoles';
 import { useI18n } from '../i18n';
@@ -45,6 +49,8 @@ import './teamPanel.css';
 type Tr = ReturnType<typeof useI18n>['tr'];
 type TabId = 'tasks' | 'messages' | 'agents' | 'activity';
 interface Agent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
+/** What the mark of an agent shows; a thread may have any provider. */
+interface Marked { cli: ProviderId }
 
 const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Gotowy', needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'zakończony' } as const;
 /** 1.1.3: the agent's state drawn with the app's status marks (the same as on its tab and cell). */
@@ -70,7 +76,7 @@ function Name({ children }: { children: string }) {
 }
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */
-function Mark({ agent }: { agent?: Pick<Agent, 'cli'> }) {
+function Mark({ agent }: { agent?: Marked }) {
   return <span className="team-mark">{agent ? <ProviderIcon provider={agent.cli} size={12} /> : <Icon name="terminal" size={12} />}</span>;
 }
 
@@ -100,7 +106,7 @@ function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label
   switch (stuck.kind) {
     case 'never-started': return { label: tr('Agent nie wystartował'), hint: tr('Agent nie połączył się z MCP od {time}. Zadanie do niego nie dotrze, dopóki agent nie wystartuje.', { time: ageText(Math.max(task.createdAt, agentStartedAt(task.cellId) ?? 0, HEALTH_BASELINE), now, tr) }) };
     case 'ended': return { label: stuck.code ? tr('Agent zakończył działanie (kod {code})', { code: stuck.code }) : tr('Agent zakończył działanie'), hint: tr('CLI agenta zakończył działanie, więc nikt nie pracuje nad zadaniem.') };
-    case 'closed': return { label: tr('Agent zamknięty'), hint: tr(stuck.archived ? 'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.' : 'Komórka agenta jest zamknięta. Przydziel zadanie innemu agentowi albo je anuluj.') };
+    case 'closed': return { label: tr('Agent zamknięty'), hint: tr(threadIdOf(task.cellId) !== null ? 'Wątek agenta jest zamknięty. Przydziel zadanie innemu agentowi albo je anuluj.' : stuck.archived ? 'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.' : 'Komórka agenta jest zamknięta. Przydziel zadanie innemu agentowi albo je anuluj.') };
     case 'waiting': return { label: tr('Czeka na Ciebie'), hint: tr('Agent czeka na Twoją odpowiedź.') };
   }
 }
@@ -157,12 +163,38 @@ export function AutomationPanel() {
       return !isCliId(profile.cli) ? [] : [[cell.id, { name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr), cli: profile.cli }] as const];
     })) ?? []);
   }, [project, profiles, shell, tr]);
-  const name = (cellId?: string) => !cellId ? tr('Ty') : agentOf.get(cellId)?.name ?? (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));
-  /** The mark of a task's agent: its CLI's icon, also in a closed grid; none for a cell that is gone. */
-  const markOf = (cellId?: string): Pick<Agent, 'cli'> | undefined => cellId ? agentOf.get(cellId) ?? archived.get(cellId) : undefined;
   const filterId = filter && agentOf.has(filter) ? filter : null;
   const tasks = useMemo(() => automation.tasks.filter((t) => t.projectId === project?.id), [automation.tasks, project?.id]);
   const messages = useMemo(() => automation.messages.filter((m) => m.projectId === project?.id), [automation.messages, project?.id]);
+  /** 1.3.0: the threads of Agent mode, the members of channels among them, are in no grid. They are read only when something is about one. */
+  const hasThreads = useMemo(() => {
+    const isThread = (...actors: Array<string | undefined>) => actors.some((actor) => threadIdOf(actor) !== null);
+    return tasks.some((t) => isThread(t.cellId, t.fromCellId)) || messages.some((m) => isThread(m.toCellId, m.fromCellId))
+      || automation.events.some((e) => e.projectId === project?.id && isThread(e.cellId));
+  }, [tasks, messages, automation.events, project?.id]);
+  const [threadsRead, setThreadsRead] = useState<'no' | 'yes' | 'failed'>('no');
+  useEffect(() => {
+    if (!hasThreads) return;
+    let disposed = false;
+    initThreadIndex().then(() => { if (!disposed) setThreadsRead('yes'); }, () => { if (!disposed) setThreadsRead('failed'); });
+    return () => { disposed = true; };
+  }, [hasThreads]);
+  const threads = useThreads({ projectId: project?.id ?? '', includeArchived: true });
+  const threadOf = useMemo(() => new Map(threads.map((t) => [`thread:${t.id}`, t])), [threads]);
+  // Renders again when the names of the agents are there.
+  useAgentDirectory();
+  const name = (cellId?: string) => {
+    if (!cellId) return tr('Ty');
+    if (threadIdOf(cellId) === null) return agentOf.get(cellId)?.name ?? (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));
+    const of = threadOf.get(cellId);
+    return of ? nameOfAgent(of.agentRef) : threadsRead === 'no' ? '…' : tr('Agent niedostępny');
+  };
+  /** The mark of a task's agent: its CLI's icon, also in a closed grid, or the provider's of a thread; none for one that is gone. */
+  const markOf = (cellId?: string): Marked | undefined => {
+    if (!cellId) return undefined;
+    const of = threadOf.get(cellId);
+    return of ? { cli: of.provider } : agentOf.get(cellId) ?? archived.get(cellId);
+  };
   const counts = teamCounts(tasks, messages, filterId);
 
   useEffect(() => { setSelectedTaskId(null); setComposing(false); setFilter(''); setThread(null); }, [project?.id]);
@@ -213,6 +245,11 @@ export function AutomationPanel() {
   const stuck = useMemo(() => {
     const map = new Map<string, Stuck>();
     for (const task of tasks) {
+      if (threadIdOf(task.cellId) !== null) {
+        const s = threadsRead === 'yes' ? threadTaskStuck(task, threadOf.get(task.cellId)) : null;
+        if (s) map.set(task.id, s);
+        continue;
+      }
       const open = agentOf.has(task.cellId);
       const exit = exits.get(task.cellId);
       const s = taskStuck(task, {
@@ -223,7 +260,7 @@ export function AutomationPanel() {
       if (s && !(s.kind === 'never-started' && !info.running)) map.set(task.id, s);
     }
     return map;
-  }, [tasks, agentOf, archived, exits, info.connectedCellIds, info.running, runtime, now]);
+  }, [tasks, agentOf, archived, threadOf, threadsRead, exits, info.connectedCellIds, info.running, runtime, now]);
   const stuckList = useMemo(() => stuckAgents(filterId ? tasks.filter((t) => t.cellId === filterId) : tasks, stuck), [tasks, stuck, filterId]);
   const stuckCells = useMemo(() => new Set(stuckAgents(tasks, stuck).map((a) => a.cellId)), [tasks, stuck]);
   const restart = (cellId: string) => { restartAgentWithTasks(cellId); toast(tr('Uruchamiam ponownie: {name}', { name: name(cellId) })); };
@@ -236,7 +273,7 @@ export function AutomationPanel() {
     toast(tr('Przydzielono: {name}', { name: name(cellId) }));
   };
   const cancel = async (ids: readonly string[]) => { for (const taskId of ids) if (!(await run('update_task', { taskId, status: 'cancelled' }))) return; };
-  const ctx: Ctx = { tr, language, now, busy, paused: automation.paused, agents, agentOf, name, run, copy, remove, removeAll, removable, filterId, stuck, restart, reassign, cancel, markOf, stuckCells };
+  const ctx: Ctx = { tr, language, now, busy, paused: automation.paused, agents, agentOf, name, run, copy, remove, removeAll, removable, filterId, stuck, restart, reassign, cancel, markOf, threadOf, stuckCells };
 
   const tabs: Array<{ id: TabId; count?: number; alert?: boolean }> = [
     { id: 'tasks', count: counts.openTasks }, { id: 'messages', count: counts.unread, alert: counts.unread > 0 }, { id: 'agents', count: agents.length }, { id: 'activity' },
@@ -289,7 +326,9 @@ interface Ctx {
   restart: (cellId: string) => void;
   reassign: (taskIds: readonly string[], cellId: string) => Promise<void>;
   cancel: (taskIds: readonly string[]) => Promise<void>;
-  markOf: (cellId?: string) => Pick<Agent, 'cli'> | undefined;
+  markOf: (cellId?: string) => Marked | undefined;
+  /** By the actor (`thread:<id>`). */
+  threadOf: ReadonlyMap<string, ChatThread>;
   /** Agents with a stuck task (not counting a wait for the user). */
   stuckCells: ReadonlySet<string>;
 }
@@ -534,7 +573,7 @@ function TaskComposer({ ctx, close, created }: { ctx: Ctx; close: () => void; cr
 // ── messages ─────────────────────────────────────────────────────────────────
 
 function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages: AgentMessage[]; thread: string | null; setThread: (id: string | null) => void }) {
-  const { tr, name, agentOf, now, language } = ctx;
+  const { tr, name, agentOf, markOf, now, language } = ctx;
   const threads = useMemo(() => messageThreads(messages), [messages]);
   const shown = useMemo(() => threadMessages(messages, thread), [messages, thread]);
   const read = shown.filter((m) => m.readAt).length;
@@ -547,7 +586,7 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
         <Item testId="team-thread-all" className="team-row" selected={thread === null} onClick={() => setThread(null)}
           media={<Icon name="threads" size={12} />} title={tr('Wszystkie wiadomości')} meta={messages.length > 0 ? <Badge>{messages.length}</Badge> : undefined} />
         {threads.map((t) => <Item key={t.cellId} testId={`team-thread-agent-${t.cellId}`} className="team-row" selected={thread === t.cellId} onClick={() => setThread(t.cellId)}
-          media={<Mark agent={agentOf.get(t.cellId)} />}
+          media={<Mark agent={ctx.markOf(t.cellId)} />}
           title={name(t.cellId)}
           description={<span className="team-row-preview" title={preview(t.last)}>{preview(t.last)}</span>}
           meta={<>{t.unread > 0 && <Badge tone="accent" role="img" aria-label={tr('Nieprzeczytane: {n}', { n: t.unread })}>{t.unread}</Badge>}<Age at={t.last.createdAt} now={now} tr={tr} language={language} /></>} />)}
@@ -556,7 +595,7 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
     </div>
     <div className="team-detail-col team-thread">
       <div className="team-thread-head">
-        {thread ? <><Mark agent={agentOf.get(thread)} /><strong><Name>{name(thread)}</Name></strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
+        {thread ? <><Mark agent={markOf(thread)} /><strong><Name>{name(thread)}</Name></strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
         <span className="team-grow" />
         {thread && agentOf.has(thread) && <Button size="sm" icon="external" onClick={() => focusCell(thread)}>{tr('Otwórz agenta')}</Button>}
         {read > 0 && <Button size="sm" variant="ghost" disabled={ctx.busy} onClick={() => thread ? ctx.remove('message', shown.filter((m) => m.readAt).map((m) => m.id)) : void ctx.removeAll('message', read)}>{tr('Usuń przeczytane')}</Button>}
@@ -575,7 +614,7 @@ function MessageItem({ ctx, message, mine }: { ctx: Ctx; message: AgentMessage; 
   const { tr, name, agentOf, busy, paused, language } = ctx;
   return <article className={cx('team-msg', mine && 'is-out', !message.readAt && 'is-unread')}>
     <div className="team-msg-head">
-      <span className="team-who"><Mark agent={message.fromCellId ? agentOf.get(message.fromCellId) : undefined} /><Name>{name(message.fromCellId)}</Name><span className="team-arrow">→</span><Name>{name(message.toCellId)}</Name></span>
+      <span className="team-who"><Mark agent={ctx.markOf(message.fromCellId)} /><Name>{name(message.fromCellId)}</Name><span className="team-arrow">→</span><Name>{name(message.toCellId)}</Name></span>
       <span className="team-grow" />
       <span className="team-msg-state">{message.readAt ? tr('Przeczytane') : tr(message.delivery === 'native' ? 'Przekazano do sesji' : 'W skrzynce agenta')}</span>
       <time className="team-age" title={new Date(message.createdAt).toLocaleString(language)}>{clock(message.createdAt, language)}</time>
@@ -664,23 +703,14 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
   </div>;
 }
 
-const ALL_THREADS = { includeArchived: true };
-/** The thread behind an actor of the app tools (`thread:<id>`); null for a cell. */
-const threadIdOf = (actor?: string): string | null => (actor?.startsWith('thread:') ? actor.slice('thread:'.length) : null);
-
 function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
   const events = useStore((s) => s.s.automation.events);
-  const { tr, name, agentOf, language } = ctx;
+  const { tr, name, language } = ctx;
   const shown = useMemo(() => activityOf(events, projectId, ctx.filterId), [events, projectId, ctx.filterId]);
-  // An Agent mode thread is in no grid: it goes by its title. The threads are read only when one of them is in the list.
-  const hasThreads = shown.some((e) => threadIdOf(e.cellId) !== null);
-  useEffect(() => { if (hasThreads) initThreadIndex().catch(() => undefined); }, [hasThreads]);
-  const threads = useThreads(ALL_THREADS);
+  // An agent may have many threads: here each goes by its title.
   const who = (cellId?: string) => {
-    const threadId = threadIdOf(cellId);
-    if (threadId === null) return <><Mark agent={cellId ? agentOf.get(cellId) : undefined} /><Name>{name(cellId)}</Name></>;
-    const thread = threads.find((t) => t.id === threadId);
-    return <><Mark agent={thread && isCliId(thread.provider) ? { cli: thread.provider } : undefined} /><Name>{thread ? thread.title || tr('Nowy wątek') : tr('Agent niedostępny')}</Name></>;
+    const thread = ctx.threadOf.get(cellId ?? '');
+    return <><Mark agent={ctx.markOf(cellId)} /><Name>{thread ? thread.title || tr('Nowy wątek') : name(cellId)}</Name></>;
   };
   if (!shown.length) return <PanelEmpty className="team-empty"><p>{tr('Brak aktywności')}</p></PanelEmpty>;
   return <div className="team-scroll"><ol className="team-events">
