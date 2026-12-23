@@ -16,10 +16,15 @@ pub const VERSION_BLOCKED: &str = "Wersja {version} dostawcy {provider} jest zab
 pub const VERSION_TOO_OLD: &str = "Tryb agenta wymaga {provider} w wersji {min} lub nowszej (zainstalowana: {version}).";
 /// `{provider}`.
 pub const NOT_INSTALLED: &str = "{provider} nie jest zainstalowany.";
+/// Nobody knows yet whether it is.
+pub const PROGRAM_UNKNOWN: &str = "Nie udało się jeszcze znaleźć programu dostawcy. Spróbuj ponownie za chwilę.";
 /// `{provider}`.
 pub const SIGN_IN: &str = "Zaloguj się do {provider}, aby kontynuować.";
 /// `{provider}`.
 pub const ACCOUNT_CHANGED: &str = "Konto {provider} zostało zmienione. Rozmowa trwa dalej na nowym koncie.";
+/// `{provider}`: also for a changed key or environment.
+pub const SIGN_IN_CHANGED: &str =
+    "Logowanie lub ustawienia {provider} się zmieniły. Od następnej wiadomości rozmowa użyje nowych.";
 pub const AUTO_CONTINUED: &str = "Wysłano „continue” na nowym koncie, aby dokończyć odpowiedź.";
 pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.";
 pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
@@ -87,8 +92,10 @@ pub const CHAT_KEYS: &[&str] = &[
     VERSION_BLOCKED,
     VERSION_TOO_OLD,
     NOT_INSTALLED,
+    PROGRAM_UNKNOWN,
     SIGN_IN,
     ACCOUNT_CHANGED,
+    SIGN_IN_CHANGED,
     AUTO_CONTINUED,
     APPROVAL_EXPIRED,
     OWNED_IN_TERMINAL,

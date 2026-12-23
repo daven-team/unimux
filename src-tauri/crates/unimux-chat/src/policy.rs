@@ -1,7 +1,7 @@
 //! Session limits and gates: the live session registry behind `maxLiveSessions` and the idle stop, the crash counter,
 //! the version gate at session start, the automatic `continue` after an account change, the spawn counts of a project
 //! and the model list of Claude. The rules are pure; `service.rs` and `actor.rs` apply them.
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -168,6 +168,15 @@ impl LiveSessions {
     /// A session is starting or busy.
     pub fn any_busy(&self) -> bool {
         self.entries.values().any(|e| !matches!(e.state, LiveState::Idle { .. }))
+    }
+
+    /// The busy (or starting) sessions per provider.
+    pub fn busy(&self) -> BTreeMap<String, usize> {
+        let mut busy = BTreeMap::new();
+        for entry in self.entries.values().filter(|e| !matches!(e.state, LiveState::Idle { .. })) {
+            *busy.entry(entry.provider.as_str().to_string()).or_insert(0) += 1;
+        }
+        busy
     }
 
     pub fn of_provider(&self, provider: &ProviderId) -> Vec<ThreadId> {

@@ -246,6 +246,80 @@ async fn a_swapped_account_stops_the_idle_session_of_that_provider_and_the_quit_
     assert_eq!(status(), ThreadStatus::Stopped);
 }
 
+/// A thread of `provider` with a scripted session, in a chat service that `ctx` has from now on.
+pub(crate) async fn scripted_thread(
+    ctx: &Arc<AppContext>,
+    provider: &ProviderId,
+) -> (Arc<ChatService>, Arc<ScriptedFactory>, ThreadId) {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(provider.clone()), ..Default::default() };
+    let t = chat.start(req).await.unwrap();
+    (chat, factory, t.id)
+}
+
+#[tokio::test(start_paused = true)]
+async fn working_agents_count_as_sessions_and_changed_settings_reach_the_idle_ones() {
+    let prefs = |gemini: Value| {
+        json!({
+            "version": 1,
+            "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
+            "settings": { "providers": { "gemini": gemini } },
+        })
+    };
+    let ctx = test_context(prefs(json!({ "enabled": true })));
+    let service = ProviderService::get(&ctx);
+    let running = || service.views(&|_| Vec::new()).iter().find(|v| v.id == "gemini").unwrap().running_sessions;
+    assert_eq!(running(), 0, "without a chat service");
+    let (chat, factory, t) = scripted_thread(&ctx, &pid("gemini")).await;
+    let status = || chat.list(&ThreadFilter::default())[0].status;
+    let settle = || tokio::time::sleep(Duration::from_millis(100));
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    chat.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    settle().await;
+    assert_eq!((status(), running()), (ThreadStatus::Working, 1));
+    factory.release_hold(TurnStatus::Completed);
+    settle().await;
+    assert_eq!((status(), running()), (ThreadStatus::Idle, 0));
+
+    let env = json!([{ "name": "GEMINI_BASE_URL", "value": "https://gw.example" }]);
+    let change = |gemini: Value| ctx.state.change(|_| Ok(prefs(gemini)), None, false).map(|_| ()).unwrap();
+    // Nothing its process was started with.
+    change(json!({ "enabled": true, "skillsHint": "seen" }));
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Idle);
+    change(json!({ "enabled": true, "env": env.clone() }));
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Stopped);
+
+    // Turned off, it ends as well.
+    chat.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Idle);
+    change(json!({ "enabled": false, "env": env }));
+    settle().await;
+    assert_eq!(status(), ThreadStatus::Stopped);
+    // And before an update the caller hears when the process is gone.
+    chat.send(&t, input("three"), SendMode::Queue).await.unwrap();
+    settle().await;
+    service.restart_sessions(&[pid("codex"), pid("gemini")], unimux_chat::RestartWhy::Program).await;
+    assert_eq!(status(), ThreadStatus::Stopped);
+    ctx.saver.stop();
+}
+
+/// A provider nobody has looked for yet is not "not installed".
+#[test]
+fn a_cli_that_was_not_looked_for_yet_is_unknown() {
+    let ctx = test_context(json!({ "version": 1, "projects": [] }));
+    let deps = AppChatDeps::new(&ctx);
+    assert_eq!(deps.provider_binary(&pid("claude")), None);
+    assert!(deps.program_unknown(&pid("claude")));
+    assert!(!deps.program_unknown(&pid("gemini")), "turned off: nobody looks for it");
+}
+
 /// The actors ask on the workers of the app's runtime; the tests above on a single thread.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn blocking_work_runs_on_every_kind_of_runtime_thread() {

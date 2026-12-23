@@ -18,6 +18,7 @@ use unimux_agents::cli::{CliDetector, ExecRequest, ExecResult, GetOptions};
 use unimux_agents::install::manager::start_result_json;
 use unimux_agents::install::{InstallDeps, InstallManager, InstallPty, InstallState, InstallTimings, PtyEvent};
 use unimux_agents::launch::{Shell, command_line};
+use unimux_chat::RestartWhy;
 use unimux_core::features::FeatureId;
 use unimux_ipc::RouterBuilder;
 use unimux_providers::{ProviderDescriptor, ProviderId};
@@ -153,12 +154,17 @@ impl InstallDeps for AppInstallDeps {
     fn recheck(&self, id: &ProviderId) -> BoxFuture<'static, CliStatusMap> {
         let (d, id) = (self.detector.clone(), id.clone());
         let ctx = self.ctx.upgrade();
-        let siblings = ctx.as_ref().and_then(|c| c.providers.get()).map_or_else(Vec::new, |s| s.program_siblings(&id));
+        let service = ctx.as_ref().and_then(|c| c.providers.get()).cloned();
+        let siblings = service.as_ref().map_or_else(Vec::new, |s| s.program_siblings(&id));
         async move {
             d.recheck_provider(Some(&id)).await;
             // OpenCode and its endpoints are one program: their rows show the new version too. The PATH just read is reused.
             let fresh = GetOptions { wait_ms: 0, force: true };
             futures::future::join_all(siblings.iter().map(|other| d.get_provider(other, fresh))).await;
+            if let Some(service) = service {
+                // The agents that run have the old program; new ones would join a process they share.
+                drop(service.restart_sessions(&[siblings, vec![id]].concat(), RestartWhy::Program));
+            }
             d.snapshot()
         }
         .boxed()

@@ -48,6 +48,7 @@ pub(crate) async fn models_of_new(
     descriptor: &ProviderDescriptor,
     provider: &ProviderId,
     binary: PathBuf,
+    base_env: Vec<(String, String)>,
     env: Vec<(String, String)>,
     cwd: &Path,
 ) -> Vec<ModelInfo> {
@@ -64,6 +65,7 @@ pub(crate) async fn models_of_new(
         fork: false,
         instructions: None,
         mcp: McpGrant::default(),
+        base_env,
         env,
         agents_json: None,
         strict_mcp: false,
@@ -496,6 +498,7 @@ mod tests {
             fork: false,
             instructions: None,
             mcp: McpGrant::default(),
+            base_env: Vec::new(),
             env: Vec::new(),
             agents_json: None,
             strict_mcp: false,

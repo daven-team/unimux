@@ -21,17 +21,19 @@ pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
-use unimux_agents::cli::status::{CliState, CliStatus, CliStatusMap, InstallMethod, Os};
-use unimux_agents::cli::{CliDetector, GetOptions};
+use unimux_agents::cli::status::{CliReason, CliState, CliStatus, CliStatusMap, InstallMethod, Os};
+use unimux_agents::cli::{CLI_WAIT_MS, CliDetector, GetOptions};
 use unimux_agents::install::manager::StartError;
 use unimux_agents::install::{InstallKind, InstallManager, Started};
+use unimux_chat::RestartWhy;
 use unimux_core::features::FeatureId;
 use unimux_providers::blocklist::{self, BlockEntry};
 use unimux_providers::status::{AgentGate, ProviderStatusKind};
@@ -239,7 +241,12 @@ pub struct UpdateAll {
     pub skipped: Vec<String>,
 }
 
+/// An update waits this long at most for the idle agents that hold its program.
+const RESTART_WAIT: Duration = Duration::from_secs(5);
+
 pub struct ProviderService {
+    /// For the chat service, which something else makes later or never.
+    ctx: Weak<AppContext>,
     state: Arc<StateController>,
     cells: Arc<Cells>,
     detector: Arc<CliDetector>,
@@ -266,6 +273,7 @@ impl ProviderService {
         let dir = ctx.data_dir.join("providers");
         let fetch: Arc<dyn fetch::JsonFetch> = Arc::new(fetch::NetFetch::default());
         let service = Arc::new(Self {
+            ctx: Arc::downgrade(ctx),
             state: ctx.state.clone(),
             cells: ctx.cells.clone(),
             detector: crate::commands::agents::cli_detector(ctx),
@@ -301,6 +309,7 @@ impl ProviderService {
         if same_provider_settings(previous, next) {
             return;
         }
+        self.sessions_follow(previous, next);
         let (was, now) = (Detection::of(previous, self.providers_on), Detection::of(next, self.providers_on));
         if was == now {
             return;
@@ -313,6 +322,64 @@ impl ProviderService {
                 detector.get_provider(&id, GetOptions::default()).await;
             });
         }
+    }
+
+    /// Agents in Agent mode do not go on with settings the user changed: another environment or gateway, or a provider that is
+    /// turned off or gone.
+    fn sessions_follow(&self, previous: &Value, next: &Value) {
+        let Some(chat) = self.ctx.upgrade().and_then(|ctx| ctx.chat.get().cloned()) else { return };
+        let started_with = |state: &Value, id: &str| {
+            let d = descriptor_of(state, id)?;
+            let prefs = prefs_of(state, id);
+            let env = compose_spawn_env(&d, prefs, Vec::new(), updates_by_unimux(state, &d), &|raw| raw.to_string());
+            view::provider_enabled(&d, prefs, true).then_some((d, env))
+        };
+        let own = own_descriptors(previous);
+        for id in registry().ids().chain(own.iter().map(|d| d.id.as_str())) {
+            let (was, now) = (started_with(previous, id), started_with(next, id));
+            if was.is_some()
+                && was != now
+                && let Some(provider) = ProviderId::new(id)
+            {
+                let why = if now.is_some() { RestartWhy::SignIn } else { RestartWhy::Program };
+                drop(chat.restart_sessions(&provider, why));
+            }
+        }
+    }
+
+    /// [`unimux_chat::ChatService::restart_sessions`] of the providers; nothing without a running chat service.
+    pub fn restart_sessions(&self, providers: &[ProviderId], why: RestartWhy) -> BoxFuture<'static, ()> {
+        let chat = self.ctx.upgrade().and_then(|ctx| ctx.chat.get().cloned());
+        let all: Vec<_> = chat.iter().flat_map(|chat| providers.iter().map(|p| chat.restart_sessions(p, why))).collect();
+        futures::future::join_all(all).map(|_| ()).boxed()
+    }
+
+    /// The sign-in of the provider or a key of it changed: agents that run do not go on with the old one.
+    pub fn sign_in_changed(&self, id: &str) {
+        if let Some(provider) = ProviderId::new(id) {
+            drop(self.restart_sessions(&[provider], RestartWhy::SignIn));
+        }
+    }
+
+    /// The variables an agent of `id` needs below [`Self::spawn_env`] (`CliDetector::program_vars`), once the detection of
+    /// its CLI has ended or taken too long.
+    pub fn program_vars(&self, id: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
+        let (detector, id) = (self.detector.clone(), id.clone());
+        async move {
+            detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+            let vars = detector.program_vars(Some(&id));
+            tokio::time::timeout(Duration::from_millis(CLI_WAIT_MS), vars).await.unwrap_or_default()
+        }
+        .boxed()
+    }
+
+    /// Whether the detection has not told yet if the CLI is there (a provider that is turned off is not looked for).
+    pub fn program_unknown(&self, id: &ProviderId) -> bool {
+        !self.detector.is_disabled(id.as_str())
+            && self
+                .detector
+                .peek_provider(id.as_str())
+                .is_none_or(|s| s.state == CliState::Unknown && s.reason != Some(CliReason::Disabled))
     }
 
     /// The registry row, or the descriptor of one of the user's custom providers and endpoints.
@@ -414,6 +481,12 @@ impl ProviderService {
     pub async fn update(&self, id: &str) -> Result<Started, StartError> {
         let manager = install_manager().ok_or(StartError::Unavailable)?;
         let (method, kind) = self.update_step(&manager, id).await?;
+        if let Some(provider) = ProviderId::new(id) {
+            // The process of an idle agent holds the program as well; its next message starts a new one.
+            let mut all = self.program_siblings(&provider);
+            all.push(provider);
+            let _ = tokio::time::timeout(RESTART_WAIT, self.restart_sessions(&all, RestartWhy::Program)).await;
+        }
         manager.start_kind(&json!({ "cli": id, "method": method.as_str() }), kind).await
     }
 
@@ -518,10 +591,11 @@ impl ProviderService {
         }
     }
 
-    /// The live cells per provider (cells whose profile runs it; not the SSH ones).
+    /// The live cells per provider (cells whose profile runs it; not the SSH ones) and its agents in Agent mode that work now.
     fn running(&self, state: &Value) -> BTreeMap<String, usize> {
         use unimux_agents::hooks::route::{cell_cli, find_cell};
-        let mut running = BTreeMap::new();
+        let chat = self.ctx.upgrade().and_then(|ctx| ctx.chat.get().cloned());
+        let mut running = chat.map(|chat| chat.busy_sessions()).unwrap_or_default();
         for id in self.cells.alive() {
             let Some(cell) = find_cell(state, &id).filter(|c| !unimux_state::normalize::js::truthy(c.get("ssh"))) else {
                 continue;

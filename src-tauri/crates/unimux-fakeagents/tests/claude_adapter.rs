@@ -208,6 +208,7 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         fork: true,
         instructions: None,
         mcp: McpGrant::default(),
+        base_env: Vec::new(),
         env: env.iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect(),
         agents_json: None,
         strict_mcp: false,

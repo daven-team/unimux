@@ -12,14 +12,13 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, mpsc, oneshot};
-use unimux_agents::launch::direct::piped_program;
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
 use unimux_providers::ProviderDescriptor;
 use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides};
 
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
-use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, SessionSpec};
+use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, SessionSpec, piped_start};
 use crate::hosts::env_hash;
 use crate::jsonrpc::{Incoming, RpcError, RpcPeer};
 use crate::redact::redact;
@@ -58,13 +57,9 @@ impl CodexHost {
         let gateway = codex_env_overrides(&spec.env);
         let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: &gateway };
         let argv = agent_argv(descriptor, &launch).ok_or_else(|| failed("Codex has no Agent mode".into()))?;
-        let program = piped_program(&spec.binary, &argv[1..])
+        let (program, extra_env) = piped_start(&spec.binary, &argv[1..], &spec.base_env, &spec.env)
             .ok_or_else(|| failed(format!("{} cannot be started with its arguments", spec.binary.display())))?;
-        let options = PipedOptions {
-            cwd: cwd.is_dir().then(|| cwd.to_path_buf()),
-            extra_env: spec.env.iter().map(|(name, value)| (name.into(), value.into())).collect(),
-            ..PipedOptions::default()
-        };
+        let options = PipedOptions { cwd: cwd.is_dir().then(|| cwd.to_path_buf()), extra_env, ..PipedOptions::default() };
         let (stdin, stdout, child) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
         let (peer, incoming) = RpcPeer::start(stdin, stdout);
         let (alive, gone) = oneshot::channel();

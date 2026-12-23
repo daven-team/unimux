@@ -292,6 +292,18 @@ impl ChatDeps for AppChatDeps {
         }
     }
 
+    fn program_vars(&self, provider: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
+        match self.ctx.upgrade().filter(|ctx| ctx.overrides.fake_providers.is_none()) {
+            Some(ctx) => ProviderService::get(&ctx).program_vars(provider),
+            None => async { Vec::new() }.boxed(),
+        }
+    }
+
+    fn program_unknown(&self, provider: &ProviderId) -> bool {
+        let ctx = self.ctx.upgrade().filter(|ctx| ctx.overrides.fake_providers.is_none());
+        ctx.is_some_and(|ctx| ProviderService::get(&ctx).program_unknown(provider))
+    }
+
     fn provider_version(&self, provider: &ProviderId) -> Option<String> {
         let ctx = self.ctx.upgrade()?;
         // The detected version is the installed CLI's; the fake that runs instead passes every version gate.

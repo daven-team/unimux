@@ -20,7 +20,6 @@ use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
-use unimux_agents::launch::direct::piped_program;
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedChild, PipedOptions, spawn_piped};
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
@@ -30,7 +29,7 @@ use uuid::Uuid;
 use super::map::{CAPS, ClaudeMapper, UsageMode, UsageTotals, encode_user, model_totals};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
-    SessionSpec, SessionStarted, UserInput,
+    SessionSpec, SessionStarted, UserInput, piped_start,
 };
 use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
@@ -230,8 +229,7 @@ fn spawn(spec: &SessionSpec, dirs: &ChatDirs, timeout_ms: u64) -> Result<Spawned
         let message = format!("{} cannot take the arguments of this thread", spec.binary.display());
         ChatError::new(ChatErrorCode::Refused, message)
     };
-    let program = piped_program(&spec.binary, &argv).ok_or_else(refused)?;
-    let mut extra_env: Vec<_> = spec.env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let (program, mut extra_env) = piped_start(&spec.binary, &argv, &spec.base_env, &spec.env).ok_or_else(refused)?;
     extra_env.push(("MCP_TOOL_TIMEOUT".into(), timeout_ms.to_string().into()));
     let options = PipedOptions { cwd: Some(spec.cwd.clone()), extra_env, ..PipedOptions::default() };
     let child = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?;
@@ -499,6 +497,7 @@ mod tests {
             fork: false,
             instructions: None,
             mcp: McpGrant { url: "http://127.0.0.1:5000/mcp".into(), token: "tok-123".into(), servers: vec![] },
+            base_env: vec![],
             env: vec![],
             agents_json: None,
             strict_mcp: false,

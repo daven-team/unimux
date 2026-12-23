@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
@@ -87,6 +87,9 @@ pub struct FakeDeps {
     settings: Mutex<AgentModeSettings>,
     roots: Mutex<HashMap<String, PathBuf>>,
     env: Mutex<Vec<(String, String)>>,
+    vars: Mutex<Vec<(String, String)>>,
+    /// The search for the program runs.
+    search: watch::Sender<bool>,
     homes: Mutex<HashMap<String, PathBuf>>,
     auto_continue: AtomicBool,
     base_ms: i64,
@@ -122,6 +125,8 @@ impl Default for FakeDeps {
             settings: Mutex::new(AgentModeSettings::default()),
             roots: Mutex::new(HashMap::from([("p1".to_string(), std::env::temp_dir())])),
             env: Mutex::new(Vec::new()),
+            vars: Mutex::new(Vec::new()),
+            search: watch::Sender::new(false),
             homes: Mutex::new(HashMap::new()),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
@@ -246,6 +251,17 @@ impl FakeDeps {
         *self.user_servers.lock() = servers;
     }
 
+    /// Sets a variable of [`ChatDeps::program_vars`].
+    pub fn with_program_var(self, name: &str, value: &str) -> Self {
+        self.vars.lock().push((name.into(), value.into()));
+        self
+    }
+
+    /// Whether the search for the program still runs: `program_vars` waits for its end, and a missing program is unknown.
+    pub fn set_searching(&self, on: bool) {
+        self.search.send_replace(on);
+    }
+
     /// The program of every session that starts from now on.
     pub fn set_binary(&self, path: Option<&str>) {
         *self.binary.lock() = path.map(PathBuf::from);
@@ -276,6 +292,19 @@ impl ChatDeps for FakeDeps {
 
     fn provider_version(&self, _provider: &ProviderId) -> Option<String> {
         self.version.lock().clone()
+    }
+
+    /// As the app: waits for the search, some seconds at most.
+    fn program_vars(&self, _provider: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
+        let (vars, mut search) = (self.vars.lock().clone(), self.search.subscribe());
+        Box::pin(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(7), search.wait_for(|on| !on)).await;
+            vars
+        })
+    }
+
+    fn program_unknown(&self, _provider: &ProviderId) -> bool {
+        *self.search.borrow()
     }
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {

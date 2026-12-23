@@ -1,12 +1,15 @@
 //! What every provider adapter implements (contract 4.5): the session spec it starts from, the user input it sends, the
 //! approval decisions it forwards and the errors it reports. Methods return `BoxFuture` (no async_trait dependency).
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use unimux_agents::launch::direct::piped_program_with_path;
+use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
 use crate::event::ThreadEvent;
@@ -104,6 +107,8 @@ pub struct SessionSpec {
     pub fork: bool,
     pub instructions: Option<String>,
     pub mcp: McpGrant,
+    /// `ChatDeps::program_vars`: the PATH and the like, no secrets. `env` wins over it.
+    pub base_env: Vec<(String, String)>,
     /// Prefs env and vault secrets: never logged (`Debug` prints the names only).
     pub env: Vec<(String, String)>,
     pub agents_json: Option<serde_json::Value>,
@@ -132,6 +137,21 @@ impl fmt::Debug for SessionSpec {
             .field("strict_mcp", &self.strict_mcp)
             .finish()
     }
+}
+
+/// How the provider's program starts with `args`, and what its process gets on top of the app's environment: `base`, then
+/// `own`. None when it cannot carry the arguments.
+pub(crate) fn piped_start(
+    binary: &Path,
+    args: &[String],
+    base: &[(String, String)],
+    own: &[(String, String)],
+) -> Option<(Program, Vec<(OsString, OsString)>)> {
+    let env: Vec<(OsString, OsString)> = base.iter().chain(own).map(|(name, value)| (name.into(), value.into())).collect();
+    let is_path = |name: &OsString| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name == "PATH" };
+    let path = env.iter().rfind(|(name, _)| is_path(name)).map(|(_, value)| value.clone());
+    let path = path.or_else(|| std::env::var_os("PATH"));
+    Some((piped_program_with_path(binary, args, path.as_deref())?, env))
 }
 
 /// The unimux MCP endpoint a session may use, plus the user's MCP servers (`McpServerDef` JSON, contract 8).
@@ -289,6 +309,39 @@ mod tests {
     }
 
     #[test]
+    fn a_provider_starts_with_the_path_of_the_user_and_node_is_looked_up_on_it() {
+        let own = |name: &str, value: &str| vec![(name.to_string(), value.to_string())];
+        let native = Path::new(if cfg!(windows) { "C:/x/codex.exe" } else { "/x/codex" });
+        let (_, env) = piped_start(native, &[], &own("PATH", "/login"), &own("KEY", "k")).unwrap();
+        assert_eq!(env, [("PATH".into(), "/login".into()), ("KEY".into(), "k".into())] as [(OsString, OsString); 2]);
+        // What the user set for the provider comes last, so it wins.
+        let (_, env) = piped_start(native, &[], &own("PATH", "/login"), &own("PATH", "/mine")).unwrap();
+        assert_eq!(env.last().unwrap().1, "/mine");
+
+        #[cfg(windows)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let (npm, node) = (dir.path().join("npm"), dir.path().join("node"));
+            let script = npm.join("node_modules/codex/bin/codex.js");
+            std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(&node).unwrap();
+            std::fs::write(&script, "").unwrap();
+            std::fs::write(node.join("node.exe"), "").unwrap();
+            let shim = npm.join("codex.cmd");
+            std::fs::write(
+                &shim,
+                "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\codex\\bin\\codex.js\" %*\r\n",
+            )
+            .unwrap();
+            let base = own("Path", &node.to_string_lossy());
+            match piped_start(&shim, &["app-server".into()], &base, &[]).unwrap().0 {
+                Program::Args { program, .. } => assert_eq!(program, node.join("node.exe")),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn debug_never_prints_secrets() {
         let spec = SessionSpec {
             thread: ThreadId("t".into()),
@@ -303,6 +356,7 @@ mod tests {
             fork: false,
             instructions: None,
             mcp: McpGrant { url: "http://127.0.0.1:1/mcp".into(), token: "tok-secret".into(), servers: vec![] },
+            base_env: vec![],
             env: vec![("API_KEY".into(), "key-secret".into())],
             agents_json: None,
             strict_mcp: true,
