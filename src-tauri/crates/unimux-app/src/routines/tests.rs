@@ -145,8 +145,8 @@ pub(super) fn untrusting_lab(factory: Arc<dyn AdapterFactory>) -> (Lab, Arc<Fold
     (lab_over(ctx, deps, factory), trust, project)
 }
 
-pub(super) fn lab_over(ctx: TestContext, deps: FakeDeps, factory: Arc<dyn AdapterFactory>) -> Lab {
-    let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory);
+pub(super) fn lab_over(ctx: TestContext, deps: impl Into<Arc<FakeDeps>>, factory: Arc<dyn AdapterFactory>) -> Lab {
+    let chat = ChatService::with_factory(deps.into(), ctx.data_dir.clone(), factory);
     chat.observe(RunObserver::new(&ctx));
     assert!(ctx.chat.set(chat.clone()).is_ok());
     let service = RoutineService::ensure(&ctx);

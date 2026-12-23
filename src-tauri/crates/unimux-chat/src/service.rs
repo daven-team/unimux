@@ -868,6 +868,13 @@ impl ChatService {
         }
     }
 
+    /// Takes back a thread that [`ChatService::start`] has just made without a message, when the first one it is sent is
+    /// refused. `worktree`: the start made one for it.
+    pub async fn discard(&self, thread: &ChatThread, worktree: bool) {
+        let made_in = worktree.then(|| self.shared.deps.project_root(&thread.project_id)).flatten();
+        self.undo_start(thread, made_in.as_deref()).await;
+    }
+
     /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
     /// and folder. No process starts before its first message; `handoff.rs` tells how the conversation gets there.
     pub async fn branch(&self, thread: &ThreadId, from_item: Option<ItemId>) -> Result<ChatThread, ChatError> {
