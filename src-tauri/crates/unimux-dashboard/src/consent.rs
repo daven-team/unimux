@@ -768,8 +768,6 @@ mod tests {
         std::fs::write(&node, "x").unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        #[cfg(unix)]
-        let node = node.canonicalize().unwrap();
         assert_eq!(resolve_program("node", p.path(), Some(tools.path().as_os_str())), Ok(node));
         assert!(resolve_program("node", p.path(), Some(p.path().as_os_str())).unwrap_err().contains("not found"));
         assert!(resolve_program(SCRIPT, p.path(), None).unwrap().ends_with(SCRIPT));
@@ -785,29 +783,42 @@ mod tests {
         }
     }
 
-    /// fnm links another folder to the same version for every shell that starts.
+    /// A folder on the PATH that is a link: of fnm, another one for every shell that starts, or of a Nix profile, which leads
+    /// to another folder after every change of the profile.
     #[cfg(unix)]
     #[test]
-    fn another_link_to_the_folder_of_the_program_keeps_the_consent() {
+    fn another_link_or_another_target_of_the_link_keeps_the_consent() {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
         let p = project();
         let tools = tempfile::tempdir().unwrap();
-        let bin = tools.path().join("v22/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("volta"), "x").unwrap();
-        std::fs::set_permissions(bin.join("volta"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        // The program itself keeps the name it is started with.
-        symlink("volta", bin.join("node")).unwrap();
-        let consented = |shell: &str| {
-            let link = tools.path().join(shell);
-            symlink(&bin, &link).unwrap();
-            let node = resolve_program("node", p.path(), Some(link.as_os_str())).unwrap();
+        let bin_of = |version: &str| {
+            let bin = tools.path().join(version).join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("volta"), "x").unwrap();
+            std::fs::set_permissions(bin.join("volta"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            // The program itself keeps the name it is started with.
+            symlink("volta", bin.join("node")).unwrap();
+            bin
+        };
+        let consented = |version: &str, link: &str| {
+            let link = tools.path().join(link);
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_file(&link);
+            symlink(tools.path().join(version), &link).unwrap();
+            let node = resolve_program("node", p.path(), Some(link.join("bin").as_os_str())).unwrap();
             let hash = consent_hash(&argv(&["node", SCRIPT]), &node, p.path()).unwrap();
             (node, hash)
         };
-        let first = consented("1_100");
+        let bin = bin_of("v22");
+        let first = consented("v22", "fnm_multishells/1_100");
         assert_eq!(first.0, bin.canonicalize().unwrap().join("node"));
-        assert_eq!(consented("2_200"), first);
+        assert_eq!(consented("v22", "fnm_multishells/2_200"), first);
+
+        bin_of("store-1");
+        bin_of("store-2");
+        let first = consented("store-1", "nix-profile");
+        assert_eq!(first.0, tools.path().join("nix-profile/bin/node"));
+        assert_eq!(consented("store-2", "nix-profile"), first);
     }
 
     /// Writes files of the project, their folders included.
