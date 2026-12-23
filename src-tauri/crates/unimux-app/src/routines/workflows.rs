@@ -808,7 +808,8 @@ pub(super) struct CellTurn {
     pub prompt: String,
     /// The CLI of the cell starts with the prompt.
     pub is_new: bool,
-    /// The prompt goes on waiting when the CLI ends: it is sent once the user starts that again.
+    /// The prompt goes on waiting when the CLI ends: it is sent once the cell starts that again (`goOnAfterStart` of the
+    /// renderer's promptQueue.ts).
     pub keep: bool,
     /// [`says_when_done`].
     pub precise: bool,

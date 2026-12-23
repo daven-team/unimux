@@ -826,7 +826,9 @@ async fn a_prompt_that_waits_in_a_cell_is_not_sent_yet() {
     drop(e);
     let (e, _) = open(dir.path(), None);
     assert_eq!(e.in_cells().iter().map(|run| &run.id).collect::<Vec<_>>(), [&first, &second]);
+    assert_eq!(e.in_cells()[0].waiting_prompt.as_deref(), Some(daily("09:00").prompt.as_str()), "the user may edit the routine");
     assert!(e.prompt_gone(&first, Ok(())) && e.prompt_gone(&second, Err("removed")));
+    assert!(e.history("r").iter().all(|run| run.waiting_prompt.is_none()));
     assert_eq!(outcomes(&e), [(RunStatus::Sent, None), (RunStatus::Failed, Some("removed".into()))]);
     // What ended stays as it is.
     assert!(e.prompt_gone(&second, Ok(())));

@@ -435,7 +435,7 @@ impl RoutineEngine {
         let origin = format!("routine:{}:{}", routine.id, job.run_id);
         let started = self.deps.start_turn(&routine.target, routine.prompt.clone(), &origin).await;
         match started {
-            Ok(id) => self.turn_started(&job.run_id, id),
+            Ok(id) => self.turn_started(&job.run_id, id, routine.prompt),
             Err(_) if self.deps.closing() => {}
             Err(error) => {
                 self.state.lock().begun.remove(&job.run_id);
@@ -492,7 +492,7 @@ impl RoutineEngine {
         begun
     }
 
-    fn turn_started(&self, run_id: &str, id: String) {
+    fn turn_started(&self, run_id: &str, id: String, prompt: String) {
         let now = self.deps.now_ms();
         self.change(|state| {
             let data = &mut state.store.data;
@@ -511,6 +511,8 @@ impl RoutineEngine {
             state.begun.remove(run_id);
             if starting && waits.is_none() {
                 run.end(RunStatus::Sent, None, now);
+            } else if starting {
+                run.waiting_prompt = Some(prompt.clone());
             }
             let routine_id = run.routine_id.clone();
             if let Some(routine) = data.routines.iter_mut().find(|routine| routine.id == routine_id)

@@ -331,17 +331,21 @@ fn has_routine(ctx: &Weak<AppContext>, id: &str) -> bool {
 pub(super) fn follow_again(ctx: &Arc<AppContext>, engine: &Arc<RoutineEngine>, team: &Arc<AutomationService>) {
     for run in engine.in_cells() {
         let Some(cell) = run.cell_id else { continue };
-        let Some(routine) = engine.list().into_iter().find(|routine| routine.id == run.routine_id) else { continue };
-        let RoutineTarget::Cell { profile_id, .. } = &routine.target else { continue };
-        let precise = says_when_done(&ctx.state.get(), profile_id);
-        let found = model::find(&ctx.state.get(), &cell).map(|(_, _, found)| found);
+        let state = ctx.state.get();
+        let found = model::find(&state, &cell).map(|(_, _, found)| found);
+        // The user may have given the routine another target or prompt since: the cell tells which CLI it is, the run its prompt.
+        let precise =
+            found.as_ref().and_then(|found| model::text(found, "profileId")).is_some_and(|id| says_when_done(&state, id));
+        let is_known = precise || run.waiting_prompt.is_some();
+        let of_routine = || engine.list().into_iter().find(|routine| routine.id == run.routine_id).map(|routine| routine.prompt);
+        let prompt = run.waiting_prompt.or_else(of_routine).unwrap_or_default();
         // The CLI of a new cell did not start yet, or its prompt has another id in the queue.
         let is_new = !precise || found.as_ref().is_some_and(|found| model::text(found, "startupPrompt").is_some());
-        let turn = CellTurn { cell, id: run.id, prompt: routine.prompt, is_new, keep: true, precise };
+        let turn = CellTurn { cell, id: run.id, prompt, is_new, keep: true, precise };
         let (ctx, engine, team) = (Arc::downgrade(ctx), engine.clone(), team.clone());
         if !found.as_ref().is_some_and(|found| waits_there(found, &turn)) {
-            // It left the queue right before unimux was closed.
-            prompt_gone(&engine, &turn.id, found.is_some());
+            // It left the queue right before unimux was closed. Nobody knows that of a prompt that an earlier version did not note.
+            prompt_gone(&engine, &turn.id, found.is_some() && is_known);
             continue;
         }
         tauri::async_runtime::spawn(async move { follow_prompt(&ctx, &engine, &team, &turn).await });

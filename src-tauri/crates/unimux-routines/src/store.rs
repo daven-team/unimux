@@ -120,6 +120,7 @@ impl Data {
             thread_id: None,
             cell_id: None,
             resume_at: None,
+            waiting_prompt: None,
             agreed: None,
         });
         let mut surplus = self.runs_of(routine_id).count().saturating_sub(KEPT_RUNS);
@@ -205,6 +206,6 @@ impl RoutineRun {
 
     pub(crate) fn end(&mut self, status: RunStatus, reason: Option<&str>, now: i64) {
         (self.status, self.reason) = (status, reason.map(Into::into));
-        (self.ended_at, self.resume_at) = (Some(now), None);
+        (self.ended_at, self.resume_at, self.waiting_prompt) = (Some(now), None, None);
     }
 }

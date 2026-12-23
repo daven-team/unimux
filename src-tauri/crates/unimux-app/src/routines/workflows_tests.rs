@@ -1104,6 +1104,42 @@ async fn a_run_whose_prompt_waits_in_a_cell_is_sent_when_the_cli_has_it() {
     assert_eq!(states().1[0], (RunStatus::Sent, None));
 }
 
+/// 1.3.0: the user may edit a routine, close unimux, and only then is the prompt sent that waited in the cell.
+#[tokio::test]
+async fn a_run_follows_the_prompt_it_put_in_a_cell_whatever_its_routine_became() {
+    for (cli, waiting, status) in
+        [("claude", Some("Run."), None), ("gemini", Some("Run."), None), ("gemini", None, Some(RunStatus::Failed))]
+    {
+        let lab = cell_lab().await;
+        let profiles = json!([{ "id": "claude", "name": "x", "cli": cli }]);
+        set(&lab.lab.ctx, "/profiles", profiles);
+        // One that a CLI without signals should start with has an id of its own.
+        lab.queue(&[if cli == "claude" { "sent" } else { "other" }]);
+        let routine = saved(&lab.lab.service, json!({ "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" }));
+        let mut routine = serde_json::to_value(routine).unwrap();
+        routine["prompt"] = json!("Something else.");
+        let mut run = json!({ "id": "sent", "routineId": routine["id"], "dueAt": 1, "startedAt": 1, "status": "queued", "cellId": lab.cell });
+        if let Some(prompt) = waiting {
+            run["waitingPrompt"] = json!(prompt);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("routines.json");
+        std::fs::write(&file, json!({ "version": 1, "routines": [routine], "runs": [run] }).to_string()).unwrap();
+        let deps = Arc::new(crate::routines::deps::AppRoutineDeps::new(&lab.lab.ctx));
+        let engine = RoutineEngine::new(unimux_routines::RoutineStore::open(file), deps);
+        crate::routines::deps::follow_again(&lab.lab.ctx, &engine, &lab.team);
+        let run = || engine.history(routine["id"].as_str().unwrap()).remove(0);
+        assert_eq!(run().status, status.unwrap_or(RunStatus::Queued), "{cli} {waiting:?}");
+        if status.is_none() {
+            lab.team.statuses.set_prompt_sent(&lab.cell, "sent");
+            lab.queue(&[]);
+            lab.status("working").await;
+            wait_for("the end of the run", || engine.in_cells().is_empty().then_some(())).await;
+            assert_eq!((run().status, run().waiting_prompt), (RunStatus::Sent, None));
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_cell_without_signals_is_done_when_its_terminal_stays_silent() {
     let lab = cell_lab().await;
