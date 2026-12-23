@@ -631,6 +631,54 @@ fn the_rest_of_an_interrupted_removal_can_be_removed() {
     });
 }
 
+/// The same when git stopped before it came to `.git`, which then leads nowhere.
+#[test]
+fn a_worktree_whose_repository_entry_is_gone_can_be_removed_or_left() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "wreck").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        assert!(!git.is_lost_worktree(&s(&repo), &wt.path).await);
+        assert_eq!(git.leave_wreck(&s(&repo), &wt).await, Ok(false));
+
+        // One git still lists (its project was moved) can be repaired: nothing in it is touched.
+        let link = std::fs::read(p.join(".git")).unwrap();
+        std::fs::write(p.join(".git"), format!("gitdir: {}\n", s(&lab.dir.join("moved/.git/worktrees/wreck")))).unwrap();
+        assert!(!git.is_lost_worktree(&s(&repo), &wt.path).await);
+        assert!(matches!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Failed(_)));
+        assert_eq!(git.leave_wreck(&s(&repo), &wt).await.ok(), None);
+        std::fs::write(p.join(".git"), link).unwrap();
+
+        std::fs::remove_dir_all(repo.join(".git/worktrees/proj-wt-wreck")).unwrap();
+        assert!(git.is_lost_worktree(&s(&repo), &wt.path).await);
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        assert_eq!(info.dirty, 1, "a.txt, not .git");
+        assert_eq!(git.leave_wreck(&s(&repo), &wt).await, Ok(true));
+        assert!(p.join("a.txt").is_file());
+        assert!(!lab.branch_exists(&repo, "mc/wreck"));
+        let info = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+    });
+}
+
+/// Commits of its branch are work: the thread keeps the worktree and its card.
+#[test]
+fn a_wreck_with_commits_of_its_own_is_not_left() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "wreck").await.unwrap();
+        lab.sh(Path::new(&wt.path), &["commit", "-q", "--allow-empty", "-m", "only here"]);
+        std::fs::remove_dir_all(repo.join(".git/worktrees/proj-wt-wreck")).unwrap();
+        assert_eq!(git.leave_wreck(&s(&repo), &wt).await, Ok(false));
+        assert!(lab.branch_exists(&repo, "mc/wreck"));
+    });
+}
+
 /// A folder of the project itself is no worktree, whatever the caller says: nothing in it is touched.
 #[test]
 fn a_folder_git_does_not_know_as_a_worktree_stays() {
@@ -648,7 +696,7 @@ fn a_folder_git_does_not_know_as_a_worktree_stays() {
     });
 }
 
-/// git stops at a file a program holds, but has deleted `.git` and forgotten the worktree by then.
+/// git stops at a file a program holds, but has forgotten the worktree by then.
 #[cfg(windows)]
 #[test]
 fn a_file_in_use_does_not_leave_a_worktree_nobody_can_remove() {
@@ -669,6 +717,35 @@ fn a_file_in_use_does_not_leave_a_worktree_nobody_can_remove() {
         assert!(!lab.sh(&repo, &["worktree", "list"]).contains("proj-wt-held"));
         drop(held);
         assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+    });
+}
+
+/// The same with a file git comes to before `.git`.
+#[cfg(windows)]
+#[test]
+fn a_file_in_use_before_the_repository_entry_does_not_leave_a_stuck_worktree() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let lab = Lab::new();
+    let repo = ignoring(&lab, ".claude/\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "held").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        let file = p.join(".claude/settings.local.json");
+        write(&file);
+        write(&p.join(".claude/agents/a.md"));
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        let result = git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await;
+        assert!(matches!(result, WorktreeRemoveResult::Folder(_)), "{result:?}");
+        assert!(!lab.branch_exists(&repo, "mc/held"));
+        assert!(!p.join("a.txt").exists() && !p.join(".claude/agents").exists(), "only what is in use stays");
+        assert_eq!(git.leave_wreck(&s(&repo), &wt).await, Ok(true));
+        drop(held);
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        assert_eq!(info.dirty, 1);
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
         assert!(!p.exists());
     });
 }

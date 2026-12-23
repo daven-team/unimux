@@ -152,3 +152,21 @@ async fn a_worktree_with_ignored_files_or_a_repository_of_its_own_stays() {
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
     assert!(!folder.exists());
 }
+
+/// What a removal left while a program held a file, also one the user confirmed: git does not know it any more.
+#[tokio::test]
+async fn a_thread_forgets_what_is_left_of_its_worktree_and_the_files_in_it_stay() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    commit(&root);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    assert!(!deps.is_worktree_lost(&root, &wt).await);
+    // `.git` stayed too, and leads nowhere.
+    std::fs::remove_dir_all(root.join(".git").join("worktrees").join(folder.file_name().unwrap())).unwrap();
+    std::fs::write(folder.join(".env"), "held").unwrap();
+    assert!(deps.is_worktree_lost(&root, &wt).await);
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::FolderStays));
+    assert!(folder.join(".env").is_file());
+}

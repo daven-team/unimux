@@ -422,6 +422,15 @@ impl ChatDeps for AppChatDeps {
         .boxed()
     }
 
+    fn is_worktree_lost(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        let (ctx, root, path) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.path.clone());
+        async move {
+            let Some(ctx) = ctx.upgrade() else { return false };
+            crate::commands::git::engine(&ctx).is_lost_worktree(&root, &path).await
+        }
+        .boxed()
+    }
+
     /// The setting of the CLI cells' automatic "continue" (on unless turned off).
     fn auto_continue_after_login_change(&self) -> bool {
         self.read_settings(|s| s.and_then(|s| s.get("resumeAfterLoginChange")) != Some(&Value::Bool(false)))

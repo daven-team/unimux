@@ -72,6 +72,10 @@ pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Re
         // Only the branch stayed: the folder is gone.
         WorktreeRemoveResult::Ok | WorktreeRemoveResult::Branch(_) => Ok(WorktreeRemoval::Removed),
         WorktreeRemoveResult::Folder(_) => Ok(WorktreeRemoval::FolderStays),
+        // Also right after a removal the user confirmed: what a program held is still there.
+        WorktreeRemoveResult::Unsafe(_) if git.leave_wreck(project_root, &wt).await == Ok(true) => {
+            Ok(WorktreeRemoval::FolderStays)
+        }
         WorktreeRemoveResult::Unsafe(i) if i.dirty + i.unmerged + i.detached + i.submodule_commits == 0 => {
             Ok(WorktreeRemoval::KeptContents)
         }

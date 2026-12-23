@@ -293,9 +293,37 @@ fn is_own_work(root: &Path, entry: &Path) -> bool {
     false
 }
 
-/// Whether `path` still has the `.git` that makes it a worktree or a repository. git deletes it first.
+/// Whether `path` still has the `.git` that makes it a worktree or a repository.
 fn has_git(path: &str) -> bool {
     std::fs::symlink_metadata(Path::new(path).join(".git")).is_ok()
+}
+
+/// Whether the `.git` file of `path` points to a repository that is gone. git deletes the files of a worktree in the order of
+/// the folder and stops at the first one in use, which may come before `.git`, and then drops its registration all the same.
+fn leads_nowhere(path: &str) -> bool {
+    let Ok(link) = std::fs::read_to_string(Path::new(path).join(".git")) else { return false };
+    let target = link.strip_prefix("gitdir:").map(|target| Path::new(path).join(target.trim()));
+    target.is_some_and(|target| matches!(target.try_exists(), Ok(false)))
+}
+
+/// Deletes `folder` or, when a program holds something in it, everything else, never through a link.
+fn delete_all(folder: &Path) -> std::io::Result<()> {
+    let error = match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != ErrorKind::NotFound => e,
+        _ => return Ok(()),
+    };
+    if is_dir_link(folder) {
+        return Err(error);
+    }
+    for entry in std::fs::read_dir(folder)?.flatten() {
+        let path = entry.path();
+        let _ = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            delete_all(&path)
+        } else {
+            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
+        };
+    }
+    std::fs::remove_dir(folder).map_err(|_| error)
 }
 
 /// The repositories in `folders` and the ones of their submodules, which git keeps in `modules` under the submodule's name.
@@ -346,10 +374,10 @@ async fn delete_folder(path: &str) -> Result<(), String> {
     let path = PathBuf::from(path);
     let work = move || {
         for left in (0..FOLDER_TRIES).rev() {
-            match std::fs::remove_dir_all(&path) {
-                Err(e) if e.kind() != ErrorKind::NotFound && left == 0 => return Err(e.to_string()),
-                Err(e) if e.kind() != ErrorKind::NotFound => std::thread::sleep(FOLDER_BREAK),
-                _ => break,
+            match delete_all(&path) {
+                Err(e) if left == 0 => return Err(e.to_string()),
+                Err(_) => std::thread::sleep(FOLDER_BREAK),
+                Ok(()) => break,
             }
         }
         Ok(())
@@ -668,10 +696,30 @@ impl Git {
         Ok(count(&self.wt_read(folder, &args).await?))
     }
 
+    /// Whether `path` is no worktree any more: without its `.git`, or with one that leads nowhere and unknown to the project
+    /// (after a project was moved git still lists its worktrees and can repair them).
+    pub async fn is_lost_worktree(&self, project_path: &str, path: &str) -> bool {
+        !has_git(path) || (leads_nowhere(path) && matches!(self.listed_worktree(project_path, path).await, Ok(None)))
+    }
+
+    /// Whether the folder of `wt` is only what a removal left, with files in it and no commit to lose: nothing is left to
+    /// remove but these files, which stay. Its branch goes.
+    pub async fn leave_wreck(&self, project_path: &str, wt: &Worktree) -> Result<bool, String> {
+        let Inspected { inspection, wreck, .. } = self.inspect(project_path, wt).await.map_err(|e| e.text())?;
+        // The HEAD of a wreck is the one git lists: its registration is still there.
+        if !wreck || !inspection.head.is_empty() || inspection.unmerged > 0 {
+            return Ok(false);
+        }
+        if owns_branch(wt) && !inspection.tip.is_empty() {
+            let _ = self.wt_write(project_path, &["branch", "-d", &wt.branch]).await;
+        }
+        Ok(true)
+    }
+
     async fn inspect(&self, project_path: &str, wt: &Worktree) -> Result<Inspected, WtError> {
         let exists = Path::new(&wt.path).exists();
         // Without its own `.git` a folder in another repository would answer for that one.
-        let wreck = exists && !has_git(&wt.path) && !self.is_git_repo(&wt.path).await;
+        let wreck = exists && self.is_lost_worktree(project_path, &wt.path).await && !self.is_git_repo(&wt.path).await;
         let mut dirty = 0;
         let mut head = String::new();
         let mut ignored = Vec::new();

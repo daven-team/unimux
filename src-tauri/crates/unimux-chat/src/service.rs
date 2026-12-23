@@ -128,6 +128,11 @@ pub trait ChatDeps: Send + Sync {
     fn remove_worktree(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         async { Err(NO_WORKTREES.to_string()) }.boxed()
     }
+    /// Whether the folder of a worktree is none any more: deleted by hand, or left by a removal that stopped halfway.
+    fn is_worktree_lost(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        let lost = !Path::new(&wt.path).join(".git").exists();
+        async move { lost }.boxed()
+    }
     fn auto_continue_after_login_change(&self) -> bool;
     /// A text of the message tables in the user's language (for titles; notices are translated where they are shown).
     fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
@@ -472,13 +477,14 @@ impl Shared {
         let _ = self.dispatch(id, Cmd::Notice { level: NoticeLevel::Warning, key: key.into(), params });
     }
 
-    /// Lets an archived thread forget a worktree that is none any more (deleted by hand, or left without its `.git` by a
-    /// removal that stopped halfway): brought back it would work in what is left of it.
-    fn forget_lost_worktree(&self, id: &ThreadId) {
+    /// Lets an archived thread forget a worktree that is none any more ([`ChatDeps::is_worktree_lost`]): brought back it would
+    /// work in what is left of it.
+    async fn forget_lost_worktree(&self, id: &ThreadId) {
         let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
         let (Some(worktree), Some(root)) = (thread.worktree, self.deps.project_root(&thread.project_id)) else { return };
         // One that is being removed right now makes `reopen` refuse.
-        if self.removing.lock().contains(&worktree.path) || Path::new(&worktree.path).join(".git").exists() {
+        let is_going = || self.removing.lock().contains(&worktree.path);
+        if is_going() || !self.deps.is_worktree_lost(&root, &worktree).await || is_going() {
             return;
         }
         self.index.update(id, |t| {
@@ -1205,7 +1211,7 @@ impl ChatService {
             return Err(unknown_thread(thread));
         }
         if !archived {
-            self.shared.forget_lost_worktree(thread);
+            self.shared.forget_lost_worktree(thread).await;
             return self.shared.reopen(thread, None);
         }
         self.close(thread).await?;
@@ -1219,7 +1225,7 @@ impl ChatService {
     /// with the archiving, else it would go on in the project's folder.
     pub async fn bring_back_in_worktree(&self, thread: &ThreadId) -> Result<(), ChatError> {
         let shared = &self.shared;
-        shared.forget_lost_worktree(thread);
+        shared.forget_lost_worktree(thread).await;
         let known = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if !known.archived || known.worktree.is_some() {
             return shared.reopen(thread, None);
