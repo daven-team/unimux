@@ -91,21 +91,12 @@ pub fn agent_name(agent_ref: &str) -> &str {
     agent_ref.rsplit(':').next().unwrap_or(agent_ref)
 }
 
-/// Where a message to `channel` goes; `available` are the members that are free. The first rule that applies wins: the
-/// mentions the text starts with, the only open task, the only free member, the lead. With a mention nobody or more than one
-/// member answers to the message goes to the lead, never to a guessed member.
-pub fn route_message(text: &str, channel: &ConductorChannel, open_tasks: &[OpenTask], available: &[String]) -> RouteDecision {
+/// Where a message to `channel` goes: to the members the mentions it starts with name, any other one to the lead, also in a
+/// channel with a single member and while only one works. With a mention nobody or more than one member answers to the
+/// message goes to the lead, never to a guessed member.
+pub fn route_message(text: &str, channel: &ConductorChannel) -> RouteDecision {
     let mentions = leading_mentions(text);
-    if !mentions.is_empty() {
-        return route_mentions(&mentions, &channel.member_agent_refs);
-    }
-    if let [task] = open_tasks {
-        return RouteDecision::Members(vec![task.member_ref.clone()]);
-    }
-    if let [member] = available {
-        return RouteDecision::Members(vec![member.clone()]);
-    }
-    RouteDecision::Lead
+    if mentions.is_empty() { RouteDecision::Lead } else { route_mentions(&mentions, &channel.member_agent_refs) }
 }
 
 /// The names of the `@name` words `text` starts with, separated by spaces or commas.
@@ -377,9 +368,9 @@ mod tests {
     #[test]
     fn mentions_route_to_members() {
         let both = members(&["unimux:reviewer", "project:p:tester"]);
-        assert_eq!(route_message("@Reviewer, @tester please check", &ch(), &[], &[]), both);
-        assert_eq!(route_message("@wszyscy status?", &ch(), &[], &[]), RouteDecision::All);
-        assert_eq!(route_message("@all status?", &ch(), &[], &[]), RouteDecision::All);
+        assert_eq!(route_message("@Reviewer, @tester please check", &ch()), both);
+        assert_eq!(route_message("@wszyscy status?", &ch()), RouteDecision::All);
+        assert_eq!(route_message("@all status?", &ch()), RouteDecision::All);
     }
 
     #[test]
@@ -387,42 +378,37 @@ mod tests {
         let mut channel = ch();
         channel.member_agent_refs.push("user:code-reviewer".into());
         for text in ["@CodeReviewer look", "@code_reviewer: look", " @Code-Reviewer,@codereviewer\nlook"] {
-            assert_eq!(route_message(text, &channel, &[], &[]), members(&["user:code-reviewer"]), "{text}");
+            assert_eq!(route_message(text, &channel), members(&["user:code-reviewer"]), "{text}");
         }
-        assert_eq!(route_message("@ all", &channel, &[], &[]), RouteDecision::Lead);
+        assert_eq!(route_message("@ all", &channel), RouteDecision::Lead);
     }
 
     #[test]
     fn unknown_or_ambiguous_mention_goes_to_lead() {
-        assert_eq!(route_message("@rev look", &ch(), &[], &[]), RouteDecision::Lead);
+        assert_eq!(route_message("@rev look", &ch()), RouteDecision::Lead);
         let mut twin = ch();
         twin.member_agent_refs.push("user:tester".into());
-        assert_eq!(route_message("@tester go", &twin, &[], &[]), RouteDecision::Lead);
-        assert_eq!(route_message("@reviewer @tester go", &twin, &[], &[]), RouteDecision::Lead);
-        assert_eq!(route_message("@all @rev go", &twin, &[], &[]), RouteDecision::Lead);
-        // Not even to the only member at work or the only free one.
-        let open = [OpenTask { task_id: "t".into(), member_ref: "builtin:codex".into() }];
-        for text in ["@rev look", "@tester go"] {
-            assert_eq!(route_message(text, &twin, &open, &["builtin:codex".into()]), RouteDecision::Lead, "{text}");
-        }
+        assert_eq!(route_message("@tester go", &twin), RouteDecision::Lead);
+        assert_eq!(route_message("@reviewer @tester go", &twin), RouteDecision::Lead);
+        assert_eq!(route_message("@all @rev go", &twin), RouteDecision::Lead);
         // The name of a file is no mention.
-        assert_eq!(route_message("@src/main.rs too", &twin, &open, &[]), members(&["builtin:codex"]));
-        assert_eq!(route_message("@reviewer @main.rs too", &twin, &[], &[]), members(&["unimux:reviewer"]));
+        assert_eq!(route_message("@src/main.rs too", &twin), RouteDecision::Lead);
+        assert_eq!(route_message("@reviewer @main.rs too", &twin), members(&["unimux:reviewer"]));
         assert_eq!(strip_mentions("@reviewer @main.rs too"), "@main.rs too");
     }
 
     #[test]
     fn mention_in_the_middle_is_not_routing() {
-        assert_eq!(route_message("ask @Reviewer later", &ch(), &[], &[]), RouteDecision::Lead);
+        assert_eq!(route_message("ask @Reviewer later", &ch()), RouteDecision::Lead);
     }
 
     #[test]
-    fn follow_up_and_single_available() {
-        let open = [OpenTask { task_id: "t".into(), member_ref: "builtin:codex".into() }];
-        let (reviewer, codex) = ("unimux:reviewer".to_string(), "builtin:codex".to_string());
-        assert_eq!(route_message("and the tests?", &ch(), &open, &[]), members(&["builtin:codex"]));
-        assert_eq!(route_message("next", &ch(), &[], std::slice::from_ref(&reviewer)), members(&["unimux:reviewer"]));
-        assert_eq!(route_message("next", &ch(), &[], &[reviewer, codex]), RouteDecision::Lead);
+    fn a_message_without_a_mention_goes_to_the_lead_in_a_small_channel_too() {
+        let single = ConductorChannel { member_agent_refs: vec!["builtin:codex".into()], ..ch() };
+        for channel in [ch(), single] {
+            assert_eq!(route_message("and the tests?", &channel), RouteDecision::Lead);
+            assert_eq!(route_message("@codex and the tests?", &channel), members(&["builtin:codex"]));
+        }
     }
 
     #[test]

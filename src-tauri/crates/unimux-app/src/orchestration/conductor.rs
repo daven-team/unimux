@@ -21,7 +21,7 @@ use unimux_chat::conductor::{agent_name, cut_text, members_digest, plan_assignme
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AgentModeSettings, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService, ChatThread, ConductorChannel,
-    ConductorRequest, NoticeLevel, OpenTask, RequestStore, RouteDecision, SendDecision, SendInterceptor, SendMode, SpawnRequest,
+    ConductorRequest, NoticeLevel, RequestStore, RouteDecision, SendDecision, SendInterceptor, SendMode, SpawnRequest,
     StartThreadRequest, ThreadFilter, ThreadId, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus, UserInput,
     Withdrawal, decide, route_message,
 };
@@ -394,29 +394,17 @@ impl Conductor {
     async fn route(&self, thread: ChatThread, input: UserInput) -> SendDecision {
         let Some(channel) = self.led_channel(&thread) else { return SendDecision::Continue };
         let _gate = self.gate.lock().await;
-        // A lost task is no open one: the message would go to a member that is not at it.
+        // The lead decides by what its members do: a lost task is no open one.
         self.drop_lost().await;
-        let threads = self.ports.threads(&channel);
-        let team = self.ports.team(&channel.project_id);
-        let open = team.tasks.iter().filter(|t| !t.closed());
-        let open = open.filter_map(|t| Some(OpenTask { task_id: t.id.clone(), member_ref: member_of(&channel, &threads, t)? }));
-        let open: Vec<OpenTask> = open.collect();
-        let free = |member: &&String| {
-            let status = thread_of_member(&threads, member).map(|t| t.status);
-            matches!(status, None | Some(ThreadStatus::Idle | ThreadStatus::Stopped))
-        };
-        let available: Vec<String> = channel.member_agent_refs.iter().filter(free).cloned().collect();
-        let members = match route_message(&input.text, &channel, &open, &available) {
+        let members = match route_message(&input.text, &channel) {
             RouteDecision::Lead => {
-                self.start_members(&channel, &thread.id, &threads).await;
+                self.start_members(&channel, &thread.id, &self.ports.threads(&channel)).await;
                 return SendDecision::Continue;
             }
             RouteDecision::All => channel.member_agent_refs.clone(),
             RouteDecision::Members(members) => members,
         };
-        // Words that merely look like mentions stay in the prompt.
-        let mentioned = route_message(&input.text, &channel, &[], &[]) != RouteDecision::Lead;
-        let text = if mentioned { strip_mentions(&input.text) } else { input.text.as_str() };
+        let text = strip_mentions(&input.text);
         let text = if text.is_empty() && input.attachments.is_empty() { input.text.as_str() } else { text };
         let route = Route { prompt: prompt_of(text, &input), channel, members };
         self.runs.lock().routes.entry(thread.id).or_default().push_back(route);

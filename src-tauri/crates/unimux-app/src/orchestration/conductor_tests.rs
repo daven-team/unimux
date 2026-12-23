@@ -352,6 +352,18 @@ async fn mention_creates_tasks_without_a_lead_turn() {
 }
 
 #[tokio::test]
+async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    assert_eq!(t.user_sends("plan the work").await, SendDecision::Continue, "the only member is free");
+    assert!(t.tasks().is_empty());
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@a do X").await;
+    t.ports.threads.change("unimux:a", |thread| thread.status = ThreadStatus::Working);
+    assert_eq!(t.user_sends("now review the docs").await, SendDecision::Continue, "only one member works, only one is free");
+    assert_eq!(t.assigned_members(), ["unimux:a"]);
+}
+
+#[tokio::test]
 async fn max_parallel_queues_and_delivers_on_completion() {
     let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 2).await;
     t.user_sends("@all status").await;
@@ -552,9 +564,6 @@ async fn a_member_whose_session_does_not_start_loses_its_task() {
     let (_, key, params) = t.ports.notices.lock().last().unwrap().clone();
     assert_eq!((key.as_str(), params["name"].as_str(), params["reason"].as_str()), (NOT_STARTED, "a", "sign in"));
     assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b"], "its place goes to the next one");
-    // The only open task is the one of b, so that is where the next message goes.
-    t.hand_out("and this").await;
-    assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b", "unimux:b"]);
     let notices = t.ports.notices.lock().len();
     t.conductor.tasks_changed().await;
     assert_eq!(t.ports.notices.lock().len(), notices, "it is said once");
@@ -740,8 +749,8 @@ async fn attachments_and_words_like_mentions_reach_the_member() {
     assert_eq!(t.conductor.intercept(&t.lead(), &input).await, SendDecision::Handled);
     t.conductor.handled(&t.lead(), &input).await;
     assert_eq!(t.task_of("unimux:b")["prompt"], "look\n\nAttached files:\n- D:/p/x.log");
-    // The only open task gets it, with the file it names.
-    t.user_sends("@src/main.rs too").await;
+    // The name of a file after the mention is a part of the text.
+    t.user_sends("@b @src/main.rs too").await;
     assert_eq!(t.task_of("unimux:b")["prompt"], "@src/main.rs too");
     let long = prompt_of(&"\u{1f600}".repeat(20_000), &UserInput::default());
     assert!(utf16::len(&long) <= PROMPT_UNITS && long.ends_with("[...]"));
