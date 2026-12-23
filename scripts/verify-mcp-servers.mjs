@@ -91,7 +91,7 @@ async function fill(id, value) {
 }
 async function start() {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, extraEnv: pathEnv() });
+  child = launchApp({ dataDir, scratch, port, extraEnv: { ...pathEnv(), CLAUDE_CONFIG_DIR: null } });
   page = await connectPage(port, { timeoutMs: 60000 });
   await until('window.__mc?.useStore?.getState?.().ready === true', 'renderer ready', 60000);
 }

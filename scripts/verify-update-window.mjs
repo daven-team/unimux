@@ -48,6 +48,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
+import { guardEnv, watchPrograms } from './cli-guard.mjs';
 import { connectPage, freePort, realProfileMarkers, sha256, sleep } from './tauri-app.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -349,11 +350,12 @@ async function runCase(name) {
     const appPort = await freePort();
     const windowPort = await freePort();
     const { env: homeEnv } = scratchHome(caseDir);
-    const env = scrubAppEnv({ ...process.env, ...homeEnv, TEMP: tempDir, TMP: tempDir, MC_DATA_DIR: dataDir, MC_DEBUG_PORT: String(appPort), MC_OFFSCREEN: '1', MC_UPDATE_DEBUG_PORT: String(windowPort) });
+    const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...homeEnv, TEMP: tempDir, TMP: tempDir, MC_DATA_DIR: dataDir, MC_DEBUG_PORT: String(appPort), MC_OFFSCREEN: '1', MC_UPDATE_DEBUG_PORT: String(windowPort) });
     // A swap renames the bundle: the old app (and its WebView2 processes) must not have it as the working directory (macOS
     // renames open folders, Windows does not).
     const old = spawn(installedExe, [], { env, stdio: 'ignore', windowsHide: true, cwd: c.swap ? caseDir : installDir });
     children.push(old);
+    watchPrograms(old);
     const oldExit = new Promise((res) => old.once('exit', (code) => res({ code, at: at() })));
     const page = await connectPage(appPort, { timeoutMs: 45000 });
     await sleep(1000);

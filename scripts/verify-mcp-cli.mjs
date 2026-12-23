@@ -122,7 +122,10 @@ const run = (file, args, options) => new Promise((resolveRun) => {
   const child = execFile(file, args, { timeout: 120000, windowsHide: true, maxBuffer: 16 << 20, ...options }, (error, stdout, stderr) => resolveRun({ code: error?.code ?? 0, stdout, stderr }));
   child.stdin?.end(); // `codex exec` reads extra input from an open stdin
 });
-const installed = async (file) => (await run(file, ['--version'], { env: process.env })).code === 0;
+// Codex writes to the home it finds even for `--version`: never the user's.
+const scratchCli = { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex') };
+for (const dir of [scratchCli.CLAUDE_CONFIG_DIR, scratchCli.CODEX_HOME]) mkdirSync(dir, { recursive: true });
+const installed = async (file) => (await run(file, ['--version'], { env: scratchCli })).code === 0;
 
 /** Claude's tool calls, one assistant turn after another (ToolSearch first: Claude Code 2.1.x defers MCP tools). */
 function claudeMock(turns) {
@@ -274,7 +277,7 @@ try {
     });
     servers.push(mock);
     const base = await listen(mock);
-    const version = (await run('codex', ['--version'], { env: process.env })).stdout.trim();
+    const version = (await run('codex', ['--version'], { env: scratchCli })).stdout.trim();
     report.push(version);
     const token = await h.issueToken(h.worker);
     // The same overrides buildCliCommand gives a Codex cell (src/shared/profiles.ts).

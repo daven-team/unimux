@@ -513,6 +513,10 @@ async fn dot_sources_the_test_profile_instead_of_the_real_one_when_asked() {
     let probe = t.calls().into_iter().find(is_win_probe).unwrap();
     assert!(probe.args.contains(&"-NoProfile".to_string()));
     assert!(probe.args.last().unwrap().contains(". 'D:\\lab\\profile.ps1'; "));
+    let off =
+        detector(World { probe_profile: Some("none".into()), ..probed() }, probed_exec("Application|C:\\Tools\\claude.exe"));
+    assert_eq!(off.get(Claude).await.state, CliState::Missing);
+    assert!(off.calls().is_empty());
 }
 
 // ── applyEnv on POSIX ────────────────────────────────────────────────────────

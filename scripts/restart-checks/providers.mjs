@@ -1,9 +1,10 @@
 // Restart check of the providers (scripts/verify-restart-existing-data.mjs, plan 04 PR-4d): a 1.2.8 seed keeps its Claude and
 // Codex profiles and cells, gets no provider settings or profiles of its own accord, and Settings > Dostawcy lists every
-// provider with Claude as the default. The edit turns Gemini on with its switch, gives Claude a plain variable and makes Codex the
-// default provider; it also saves settings and a profile of a provider this build does not know, as a newer version would.
-// After a quit and a restart all of it holds, and state.json still has version 1 and every key of the seed.
-import { readFileSync } from 'node:fs';
+// provider with Claude as the default. Stand-ins of both are installed, so either can be the default. The edit turns Gemini on
+// with its switch, gives Claude a plain variable and makes Codex the default provider; it also saves settings and a profile of a
+// provider this build does not know, as a newer version would. After a quit and a restart all of it holds, and state.json still
+// has version 1 and every key of the seed.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { missingPaths } from '../restart-lib.mjs';
 import { ROOT } from '../real-app.mjs';
@@ -64,6 +65,21 @@ async function pageLists(page, defaultProvider) {
   const chosen = await page.evaluate(`document.querySelector(${js(tid('provider-default-select'))})?.textContent.trim() ?? null`);
   const expected = providers.find((p) => p.id === defaultProvider).displayName;
   if (chosen !== expected) fail(`the default provider is ${js(chosen)}, expected ${expected}`);
+}
+
+/** Claude and Codex are installed: `--version` answers as theirs, and a cell of the seed that starts one has a program that waits. */
+export function prepare({ home }) {
+  const dir = join(home, 'stand-ins');
+  const windows = process.platform === 'win32';
+  mkdirSync(dir, { recursive: true });
+  const standIn = (name, version) => {
+    const file = join(dir, windows ? `${name}.cmd` : name);
+    writeFileSync(file, windows
+      ? `@echo off\r\nif "%~1"=="--version" (echo ${version}& exit /b 0)\r\npause >nul\r\n`
+      : `#!/bin/sh\nif [ "$1" = --version ]; then echo '${version}'; exit 0; fi\nread -r _\n`, { mode: 0o755 });
+    return file;
+  };
+  return { UNIMUX_CLAUDE_PATH: standIn('claude', '2.1.318 [Claude Code]'), UNIMUX_CODEX_PATH: standIn('codex', 'codex-cli 0.174.0') };
 }
 
 export async function check(page, phase) {

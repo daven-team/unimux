@@ -37,7 +37,7 @@ export function pacedScenario(dir, name, rate) {
 }
 
 /**
- * Makes Claude's session `id` one that can be resumed. The harness takes CLAUDE_CONFIG_DIR away, so fake-claude saves no
+ * Makes Claude's session `id` one that can be resumed. `startChatApp` takes CLAUDE_CONFIG_DIR away, so fake-claude saves no
  * transcript, and Claude is not asked to resume a session without the file of it.
  */
 export function saveClaudeSession(scratch, id) {
@@ -64,7 +64,7 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   const port = await freePort();
   const child = launchApp({
     dataDir: seed.dataDir, scratch: seed.scratch, port,
-    extraEnv: { MC_FAKE_PROVIDERS: fakes, ...env },
+    extraEnv: { MC_FAKE_PROVIDERS: fakes, CLAUDE_CONFIG_DIR: null, ...env },
   });
   onChild(child);
   const page = await connectPage(port, { timeoutMs: 60000 });
