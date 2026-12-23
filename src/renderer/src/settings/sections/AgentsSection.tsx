@@ -107,7 +107,7 @@ export function AgentsSection() {
     </SettingsGroup>
     {/* 1.3.0: the threads agents start (orchestration/worktrees.rs); applies to threads started from then on. */}
     {featureOn('agentMode') && <SettingsGroup title={tr('Tryb Agent')}>
-      <SettingRow rowId="memberWorktrees" title={tr('Osobny worktree dla agentów pomocniczych')} htmlFor="settings-memberWorktrees" hint={tr('Agenci uruchomieni przez innych agentów, członkowie kanałów Dyrygenta i równoległe kroki przepływów pracy zmieniają pliki we własnym git worktree. Agenci, którzy tylko czytają, i wątki uruchomione przez Ciebie pracują w folderze projektu.')}>
+      <SettingRow rowId="memberWorktrees" title={tr('Osobny worktree dla agentów pomocniczych')} htmlFor="settings-memberWorktrees" hint={tr('Agenci uruchomieni przez innych agentów, członkowie kanałów Dyrygenta i równoległe kroki przepływów pracy zmieniają pliki we własnym git worktree. Wątki uruchomione przez Ciebie pracują w folderze projektu.')}>
         <Switch id="settings-memberWorktrees" label={tr('Osobny worktree dla agentów pomocniczych')} checked={memberWorktreesOn(settings)}
           onChange={(on) => setSetting({ memberWorktrees: on ? undefined : false })} />
       </SettingRow>
