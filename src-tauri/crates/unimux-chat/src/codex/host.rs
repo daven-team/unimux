@@ -9,6 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::FutureExt;
+use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, mpsc, oneshot};
@@ -43,7 +45,8 @@ pub struct CodexHost {
     peer: Arc<RpcPeer>,
     routes: Arc<Routes>,
     child: Arc<Mutex<ChildHandle>>,
-    ready: OnceCell<()>,
+    /// The handshake. The callers of [`CodexHost::ready`] share it: one that gives up leaves it to the others.
+    ready: Shared<BoxFuture<'static, Result<(), RpcError>>>,
     models: OnceCell<Vec<ModelInfo>>,
     /// Dropped with the host, which tells its task.
     _alive: oneshot::Sender<()>,
@@ -74,27 +77,22 @@ impl CodexHost {
         let (routes, child) = (Arc::new(Routes::default()), Arc::new(Mutex::new(child)));
         let task = HostTask { peer: Arc::downgrade(&peer), routes: routes.clone(), child: child.clone() };
         tokio::spawn(task.run(incoming, gone));
+        let ready = handshake(peer.clone()).boxed().shared();
         Ok(Arc::new(CodexHost {
             argv,
             env_hash: env_hash(&spec.env),
             peer,
             routes,
             child,
-            ready: OnceCell::new(),
+            ready,
             models: OnceCell::new(),
             _alive: alive,
         }))
     }
 
-    /// Waits for the handshake, which the first caller does.
+    /// Waits for the handshake, which the first caller begins.
     pub(super) async fn ready(&self) -> Result<(), RpcError> {
-        let handshake = async || {
-            let client = json!({ "name": "unimux", "version": env!("CARGO_PKG_VERSION") });
-            self.call("initialize", json!({ "clientInfo": client })).await?;
-            self.peer.notify("initialized", Value::Null);
-            Ok(())
-        };
-        self.ready.get_or_try_init(handshake).await.copied()
+        self.ready.clone().await
     }
 
     pub(super) async fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
@@ -185,6 +183,14 @@ impl CodexHost {
             child.stderr_tail(),
         )
     }
+}
+
+/// The server takes `initialize` once: a second one is an error, also while the first has no answer yet.
+async fn handshake(peer: Arc<RpcPeer>) -> Result<(), RpcError> {
+    let client = json!({ "name": "unimux", "version": env!("CARGO_PKG_VERSION") });
+    peer.call("initialize", json!({ "clientInfo": client }), Some(CALL_TIMEOUT)).await?;
+    peer.notify("initialized", Value::Null);
+    Ok(())
 }
 
 fn model_info(model: &Value) -> Option<ModelInfo> {

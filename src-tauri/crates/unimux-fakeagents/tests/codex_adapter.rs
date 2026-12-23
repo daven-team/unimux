@@ -219,6 +219,25 @@ async fn two_threads_share_one_app_server() {
 }
 
 #[tokio::test]
+async fn a_start_that_is_stopped_leaves_the_handshake_to_the_other_threads() {
+    let h = Harness::codex("stream-text");
+    let slow = h.dir.path().join("slow.jsonl");
+    let turn = json!({ "phase": "turn", "n": "*", "steps": [{ "text": "Hi." }, { "end": {} }] });
+    std::fs::write(&slow, format!("{}\n{turn}\n", json!({ "phase": "init", "steps": [{ "sleepMs": 1500 }] }))).unwrap();
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", slow.to_str().unwrap());
+    let (a, b) = (h.thread().await, h.thread().await);
+    // The first one begins the handshake, the other waits for it too.
+    for t in [&a, &b] {
+        h.svc.send(t, input("x"), SendMode::Queue).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    h.svc.close(&a).await.unwrap();
+    assert!(h.params("thread/start").is_empty(), "the process still starts");
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+    assert_eq!((h.processes(), h.params("initialize").len(), h.params("thread/start").len()), (1, 1, 1));
+}
+
+#[tokio::test]
 async fn codex_process_key_changes_with_user_servers() {
     let h = Harness::codex("stream-text");
     let mut threads = Vec::new();
