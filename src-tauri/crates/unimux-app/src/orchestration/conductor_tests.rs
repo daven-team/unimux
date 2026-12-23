@@ -1326,7 +1326,9 @@ async fn an_agent_that_asks_nobody_gets_only_the_text_of_the_user_and_of_the_lea
     t.factory.push_turn(vec![unimux_chat::testing::ScriptStep::Hold]);
     let of_cell = t.team.execute_op("create_task", of_cell, Some("w1"), None).await.unwrap();
     let moved = json!({ "taskId": of_cell["id"], "cellId": pi });
-    assert_eq!(t.run("update_task", moved, Some(&t.lead)).await.unwrap_err().describe(), error);
+    let to_lead = t.run("update_task", moved.clone(), Some(&t.lead)).await.unwrap_err().describe();
+    assert!(to_lead.starts_with("This task was written by another agent"), "{to_lead}");
+    assert_eq!(t.team.execute_op("update_task", moved, Some("w1"), None).await.unwrap_err().describe(), error);
     t.factory.release_hold(TurnStatus::Completed);
     settle().await;
     assert!(t.got(&t.pi).await.is_empty());
@@ -1382,6 +1384,45 @@ async fn the_text_of_a_member_that_waits_since_an_earlier_build_never_reaches_an
     let events = t.chat.read(&t.pi, None).await.unwrap().events.into_iter();
     let says = events.filter(|e| matches!(&e.event, ThreadEvent::Notice { key, .. } if key == NO_FOREIGN_TEXT)).count();
     assert_eq!(says, 2);
+}
+
+/// What the lead wrote waits while the user changes the channel, here or before unimux starts again.
+#[tokio::test(start_paused = true)]
+async fn the_text_of_a_lead_that_waits_is_asked_about_again_when_its_turn_comes() {
+    use unimux_chat::testing::ScriptStep;
+    for (how, restarts) in ["stays", "other lead", "taken out", "no channel"].into_iter().flat_map(|h| [(h, false), (h, true)]) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = Crew::in_dir(dir.path()).await;
+        t.factory.push_turn(vec![ScriptStep::Hold]);
+        t.user_says(&t.pi, "mine").await;
+        let pi = thread_actor(&t.pi.0);
+        t.run("send_message", json!({ "toCellId": pi, "text": "a message" }), Some(&t.lead)).await.unwrap();
+        let task = json!({ "cellId": pi, "title": "t", "prompt": "a task" });
+        t.run("create_task", task, Some(&t.lead)).await.unwrap();
+        settle().await;
+        assert_eq!(t.got(&t.pi).await.len(), 1);
+        match how {
+            "stays" => {}
+            "other lead" => {
+                let channel = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:codex",
+                    "memberAgentRefs": ["builtin:pi", "builtin:claude"] });
+                channel_store(&t.ctx).save(unimux_chat::normalize_channel(&channel).unwrap()).unwrap();
+            }
+            "taken out" => crew_channel(&t.ctx, &["builtin:codex"]),
+            _ => channel_store(&t.ctx).remove("ch").unwrap(),
+        }
+        if restarts {
+            t = t.restart(dir.path(), |_| {}).await;
+        } else {
+            t.factory.release_hold(TurnStatus::Completed);
+        }
+        settle().await;
+        t.user_says(&t.pi, "go on").await;
+        let got = t.got(&t.pi).await;
+        let of_lead = got.iter().filter(|text| text.contains(LEAD_TEXT)).count();
+        assert_eq!(of_lead, if how == "stays" { 2 } else { 0 }, "{how}, restarts: {restarts}: {got:?}");
+        assert_eq!(got.last().unwrap(), "go on", "{how}, restarts: {restarts}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

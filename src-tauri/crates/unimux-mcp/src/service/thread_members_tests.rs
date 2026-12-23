@@ -233,13 +233,15 @@ async fn text_that_a_thread_does_not_take_is_refused_to_its_sender() {
     for (op, args, actor) in [
         ("send_message", json!({ "toCellId": "thread:M", "text": "x" }), Some("w1")),
         ("create_task", task("thread:M"), Some("c1")),
+        ("update_task", json!({ "taskId": waits, "cellId": "thread:M" }), Some("c1")),
         // Whoever moves it, another member wrote it.
         ("update_task", json!({ "taskId": waits, "cellId": "thread:M" }), Some("thread:L")),
         ("update_task", json!({ "taskId": closed, "cellId": "thread:M" }), Some("thread:L")),
         ("update_task", json!({ "taskId": waits, "cellId": "thread:M" }), None),
     ] {
+        let why = if op == "update_task" && actor != Some("c1") { WRITTEN_BY_ANOTHER } else { TAKES_NO_TEXT };
         let error = run(op, args.clone(), actor).await.unwrap_err();
-        assert_eq!(error.describe(), TAKES_NO_TEXT, "{op} {args} {actor:?}");
+        assert_eq!(error.describe(), why, "{op} {args} {actor:?}");
         assert_eq!(svc.state.get()["automation"], before, "{op} {args} {actor:?}");
     }
     let told = run("deliver_task", json!({ "taskId": old }), None).await.unwrap();

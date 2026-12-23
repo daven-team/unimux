@@ -74,6 +74,8 @@ const MESSAGE_NOTICE: &str = "unimux: new message ";
 const LEAD_TEXT: &str = "Text of the lead of this channel (another agent, not the user):";
 /// Why an open task of a member that was taken out of the channel is cancelled.
 const LEFT_CHANNEL: &str = "Not started: the agent left the channel.";
+/// Why an agent that was taken out of the channel is told nothing more.
+const NOT_IN_CHANNEL: &str = "This agent is no longer in the channel.";
 
 const TEXT_CHARS: usize = 400;
 const TITLE_CHARS: usize = 80;
@@ -1151,13 +1153,17 @@ impl ConductorPorts for AppPorts {
     }
 
     fn takes(&self, id: &ThreadId, text: &str) -> bool {
-        let Some(ctx) = self.ctx.upgrade().filter(|_| self.asks_nobody(id)) else { return true };
+        let Ok((ctx, chat)) = self.both() else { return true };
+        if !self.asks_nobody(id) {
+            return true;
+        }
         let state = ctx.state.get();
         // Everything else the conductor says are the answers of the members.
         let Some((item, _)) = item_of(&state, text) else { return false };
         // An earlier build put the text of every member into the notice as it was.
         let of_lead = || text.split_once("\n\n").is_some_and(|(_, text)| text.starts_with(LEAD_TEXT));
-        writer(item).is_none() || of_lead()
+        // The channel may have another lead since the text was put into the queue, or the thread is not in it any more.
+        writer(item).is_none_or(|from| of_lead() && takes_text_of(&ctx, &chat, id, from).is_ok())
     }
 
     fn set_status(&self, actor: &str, status: &str) {
@@ -1233,18 +1239,22 @@ pub(crate) fn asks_nobody(state: &Value, provider: &str) -> bool {
 }
 
 /// Whether the channel thread `thread_id` may get text that `from` wrote (None: the user). An agent that asks nobody gets it
-/// only of the user and of the lead of its channel. The error is for the agent that sends it.
+/// only of the user and, as long as it is in its channel, of the lead. The error is for the agent that sends it.
 pub fn takes_text(ctx: &AppContext, thread_id: &str, from: Option<&str>) -> Result<(), String> {
     let (Some(from), Some(chat)) = (from.filter(|from| !from.is_empty()), ctx.chat.get()) else { return Ok(()) };
-    let Some(thread) = chat.thread(&ThreadId(thread_id.to_string())) else { return Ok(()) };
+    takes_text_of(ctx, chat, &ThreadId(thread_id.to_string()), from)
+}
+
+fn takes_text_of(ctx: &AppContext, chat: &ChatService, id: &ThreadId, from: &str) -> Result<(), String> {
+    let Some(thread) = chat.thread(id) else { return Ok(()) };
     if !asks_nobody(&ctx.state.get(), thread.provider.as_str()) {
         return Ok(());
     }
     let channel = thread.channel_id.as_deref().and_then(|id| channel_store(ctx).get(id));
     let writer = as_thread(from).and_then(|id| chat.thread(&ThreadId(id.to_string())));
     let leads = |w: &ChatThread, c: &ConductorChannel| w.channel_id.as_ref() == Some(&c.id) && w.agent_ref == c.lead_agent_ref;
-    if writer.zip(channel).is_some_and(|(writer, channel)| leads(&writer, &channel)) {
-        return Ok(());
+    if let Some((_, channel)) = writer.zip(channel).filter(|(writer, channel)| leads(writer, channel)) {
+        return if takes_part(&channel, &thread) { Ok(()) } else { Err(NOT_IN_CHANNEL.to_string()) };
     }
     Err(format!(
         "{} works without approvals: it never asks the user before it acts. So it takes text only from the user and from the \
@@ -1294,7 +1304,7 @@ pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: Str
         && at_rest(thread.status)
         && !takes_part(&channel, thread)
     {
-        return Err("This agent is no longer in the channel.".to_string());
+        return Err(NOT_IN_CHANNEL.to_string());
     }
     let state = ctx.state.get();
     // Also what an earlier build took and could not deliver.

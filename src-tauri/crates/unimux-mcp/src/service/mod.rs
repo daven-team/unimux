@@ -146,6 +146,11 @@ pub trait AutomationDeps: Send + Sync + 'static {
     }
 }
 
+/// 1.3.0: the answer to the one who moves a task and may send text to the agent, when the author of the task may not.
+const WRITTEN_BY_ANOTHER: &str = "This task was written by another agent, and the agent you chose works without approvals, so \
+    it cannot get that text. Nothing was moved. Create a new task for it in your own words with create_task, or choose \
+    another agent.";
+
 /// 1.3.0: the answer to a thread that calls a grid operation (grids hold terminal cells).
 pub const THREADS_NO_GRID: &str = "Agent-mode threads start helpers with the agents tool (action start), not create_grid.";
 const NOT_A_THREAD: &str = "This agent is not an Agent-mode thread that can take messages.";
@@ -1286,8 +1291,11 @@ impl AutomationService {
         if status == "completed" {
             return fail("Task is already completed; use create_task for new work.");
         }
-        // Who moves it did not write it.
-        self.takes_text(cell, text(task, "fromCellId"))?;
+        // Who moves it may not be who wrote it.
+        if self.takes_text(cell, text(task, "fromCellId")).is_err() {
+            self.takes_text(cell, actor)?;
+            return fail(WRITTEN_BY_ANOTHER);
+        }
         if status == "cancelled" {
             let mut input = json!({ "cellId": cell, "title": task.get("title"), "prompt": task.get("prompt") });
             if !list(task, "dependsOn").is_empty() {
