@@ -847,7 +847,7 @@ impl Actor {
                 Some(cmd) = self.rx.recv() => {
                     self.handle_while_starting(cmd);
                     if self.stop_waits() {
-                        let stopped = ChatError::new(ChatErrorCode::Refused, "stopped before the agent started");
+                        let stopped = ChatError::new(ChatErrorCode::Refused, notices::STOPPED_BEFORE_START);
                         return Err(stopped.with_key(notices::STOPPED));
                     }
                 }
@@ -1141,6 +1141,9 @@ impl Actor {
     /// Starts a turn, first applying a model or permission change (a session that cannot switch is restarted with
     /// resume) and starting a session when none lives. `id` is the one the message had in the queue.
     async fn dispatch_turn(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
+        if !self.may_begin(&input, origin) {
+            return;
+        }
         if let Some(model) = self.pending_model.take()
             && let Some(adapter) = self.adapter.as_mut()
         {
@@ -1182,6 +1185,16 @@ impl Actor {
             }
         }
         self.open_turn(input, origin).await;
+    }
+
+    /// Whether a turn may still begin with a message; one that may not is dropped.
+    fn may_begin(&mut self, input: &UserInput, origin: TurnOrigin) -> bool {
+        let may = self.shared.may_begin(&self.thread, origin, &input.text);
+        if !may {
+            self.held = None;
+            self.save_queue();
+        }
+        may
     }
 
     /// After a command: the rules of a turn that just ended, then the queue (a turn may end at once and queue more).
@@ -1827,8 +1840,11 @@ impl Actor {
         self.emit(ThreadEvent::TitleChanged { title, source: TitleSource::User });
     }
 
-    /// Opens a turn and sends its first message.
+    /// Opens a turn and sends its first message, unless what it is about ended while the session started.
     async fn open_turn(&mut self, input: UserInput, origin: TurnOrigin) {
+        if !self.may_begin(&input, origin) {
+            return;
+        }
         let turn_id = self.begin_turn(origin);
         self.shared.notify(|observer| observer.turn_started(&self.thread, origin, &input.text));
         self.emit(ThreadEvent::UserMessage {
@@ -2030,6 +2046,10 @@ impl Actor {
     /// Puts a message that could not start its turn back at the head of the queue (the next send retries it), as the one it
     /// was there.
     fn requeue_front(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
+        if !self.may_begin(&input, origin) {
+            self.pump = false;
+            return;
+        }
         let mut message = self.queued(input, origin);
         if let Some(id) = id {
             self.sent_ids.retain(|sent| *sent != id);

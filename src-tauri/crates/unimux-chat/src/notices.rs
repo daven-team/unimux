@@ -22,6 +22,8 @@ pub const PROGRAM_UNKNOWN: &str = "Nie udało się jeszcze znaleźć programu do
 pub const PROGRAM_ONLY_IN_A_CELL: &str = "Program dostawcy działa tylko w terminalu: to alias, funkcja powłoki albo ścieżka względna. Podaj jego pełną ścieżkę w ustawieniach dostawcy.";
 /// The user stopped the thread before its session started. In `src/shared/orchestrationMessages.ts`.
 pub const STOPPED: &str = "Zatrzymano";
+/// The message of the error with the key [`STOPPED`]: the agents read it.
+pub const STOPPED_BEFORE_START: &str = "stopped before the agent started";
 /// `{provider}`.
 pub const SIGN_IN: &str = "Zaloguj się do {provider}, aby kontynuować.";
 /// `{provider}`.

@@ -114,11 +114,17 @@ struct FakePorts {
     broken: Mutex<Vec<String>>,
     /// Members whose thread does nothing any more, and why.
     lost: Mutex<BTreeMap<String, Option<String>>>,
+    /// Members without the team tools.
+    bare: Mutex<Vec<String>>,
     /// How often the windows were told that the requests changed.
     changes: Mutex<u32>,
 }
 
 impl FakePorts {
+    fn is_bare(&self, id: &ThreadId) -> bool {
+        self.threads.get(&id.0).is_some_and(|t| self.bare.lock().contains(&t.agent_ref))
+    }
+
     fn lead_turns(&self) -> Vec<String> {
         self.lead_turns.lock().iter().map(|(_, text)| text.clone()).collect()
     }
@@ -179,6 +185,9 @@ impl ConductorPorts for FakePorts {
     fn has_heard(&self, actor: &str, task: &str) -> bool {
         self.service.has_heard(actor, task)
     }
+    fn has_tools(&self, id: &ThreadId) -> bool {
+        !self.is_bare(id)
+    }
     fn set_status(&self, actor: &str, status: &str) {
         self.service.statuses.set(actor, status);
     }
@@ -229,6 +238,7 @@ impl Harness {
             notices: Mutex::default(),
             broken: Mutex::default(),
             lost: Mutex::default(),
+            bare: Mutex::default(),
             changes: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
@@ -807,6 +817,68 @@ async fn a_task_that_waits_for_another_one_is_not_lost() {
     assert!(t.ports.threads.delivered.lock().iter().any(|(member, _)| member == "unimux:b"));
 }
 
+/// Its message left the queue, so `take_back` finds nothing, but no turn began: the session still starts.
+#[tokio::test]
+async fn a_member_that_leaves_while_its_session_starts_does_not_begin() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.hand_out("@all go").await;
+    let notices = std::mem::take(&mut *t.ports.threads.delivered.lock());
+    let (a, notice) = (t.ports.threads.of("unimux:a").unwrap().id, &notices[0].1);
+    assert!(t.conductor.may_begin(&a, TurnOrigin::Conductor, notice));
+    t.ports.channel.lock().member_agent_refs.remove(0);
+    // Before the channel that was saved reached the requests.
+    assert!(!t.conductor.may_begin(&a, TurnOrigin::Conductor, notice));
+    t.conductor.tasks_changed().await;
+    assert_eq!((t.task_of("unimux:a")["status"].clone(), t.open_tasks_for("unimux:b").len()), (json!("cancelled"), 1));
+    assert_eq!(t.conductor.requests("c")[0].routed_to, ["unimux:b"]);
+    assert!(!t.conductor.may_begin(&a, TurnOrigin::Conductor, notice));
+    // One that has begun goes on.
+    t.ports.threads.delivered.lock().push(notices[1].clone());
+    t.member_turn_starts("unimux:b");
+    t.ports.channel.lock().member_agent_refs = vec!["unimux:c".into()];
+    t.conductor.tasks_changed().await;
+    assert_eq!(t.open_tasks_for("unimux:b").len(), 1);
+}
+
+#[tokio::test]
+async fn a_task_a_member_without_the_team_tools_works_on_cannot_move() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.ports.bare.lock().push("unimux:a".into());
+    t.ports.ensure_member(&t.ports.channel("c").unwrap(), "unimux:b").await.unwrap();
+    t.hand_out("@a go").await;
+    t.member_turn_starts("unimux:a");
+    let begun = async {
+        while t.task_of("unimux:a")["status"] != "in_progress" {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), begun).await.unwrap();
+    let moved = json!({ "taskId": t.task_of("unimux:a")["id"], "cellId": t.actor("unimux:b") });
+    assert!(t.ports.execute("update_task", moved, Some(t.actor(LEAD))).await.is_err());
+    t.turn_ends("unimux:a", TurnOrigin::Conductor, TurnStatus::Completed, Some("Fine")).await;
+    assert_eq!(t.task_of("unimux:a")["result"]["summary"], "Fine");
+}
+
+/// "Stop" while unimux looked for the program: the message was refused, and telling the member again would start it.
+#[tokio::test]
+async fn a_task_of_a_member_the_user_stopped_is_not_told_again() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    t.user_sends("plan it").await;
+    let task = t.lead_creates_task("unimux:a").await.unwrap()["id"].clone();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["automation"]["tasks"][0]["delivery"] = json!("pending");
+        s["automation"]["tasks"][0]["deliveryError"] = json!(STOPPED_BEFORE_START);
+        Ok(s)
+    };
+    t.ports.service.state.change(edit, None, false).unwrap();
+    t.ports.threads.delivered.lock().clear();
+    t.lead_turn_creates_tasks(&[]).await;
+    assert!(t.ports.threads.delivered.lock().is_empty());
+    let after = t.task_of("unimux:a");
+    assert_eq!((&after["id"], &after["status"]), (&task, &json!("cancelled")));
+}
+
 #[tokio::test]
 async fn the_lead_hears_when_every_member_failed() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
@@ -1118,6 +1190,194 @@ async fn a_busy_member_does_not_begin_a_task_that_was_cancelled_or_moved() {
     let begun = texts(&pi).await;
     assert!(begun.len() == 2 && begun[0].ends_with("one in full") && begun[1].ends_with("four in full"), "{begun:?}");
     assert_eq!(texts(&codex).await.len(), 1);
+}
+
+/// The app with the lead Claude and the members Pi, which asks nobody and cannot read its inbox, and Codex, over a real chat
+/// service and a real team service.
+struct Crew {
+    ctx: Arc<AppContext>,
+    chat: Arc<ChatService>,
+    team: Arc<AutomationService>,
+    factory: Arc<unimux_chat::testing::ScriptedFactory>,
+    lead: ThreadId,
+    pi: ThreadId,
+    codex: ThreadId,
+}
+
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+}
+
+fn crew_channel(ctx: &AppContext, members: &[&str]) {
+    let channel = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude",
+        "memberAgentRefs": members });
+    channel_store(ctx).save(unimux_chat::normalize_channel(&channel).unwrap()).unwrap();
+}
+
+impl Crew {
+    async fn in_dir(dir: &std::path::Path) -> Crew {
+        let cell = json!({ "id": "w1", "name": "Builder", "profileId": "claude", "role": "coordinator" });
+        let state = json!({ "version": 1, "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }],
+            "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [{ "id": "g", "cells": [cell] }], "archive": [] }] });
+        let (ctx, chat, factory) = Crew::parts(dir, state);
+        crew_channel(&ctx, &["builtin:pi", "builtin:codex"]);
+        let start = async |agent: &str| {
+            let request = json!({ "projectId": "p1", "agentRef": agent, "channelId": "ch" });
+            chat.start(serde_json::from_value(request).unwrap()).await.unwrap().id
+        };
+        let (lead, pi, codex) = (start("builtin:claude").await, start("builtin:pi").await, start("builtin:codex").await);
+        let team = crate::commands::automation::create(&ctx);
+        settle().await;
+        Crew { ctx, chat, team, factory, lead, pi, codex }
+    }
+
+    fn parts(
+        dir: &std::path::Path,
+        state: Value,
+    ) -> (Arc<AppContext>, Arc<ChatService>, Arc<unimux_chat::testing::ScriptedFactory>) {
+        use unimux_chat::testing::{FakeDeps, ScriptedFactory};
+        let ctx = crate::chat_wiring::tests::context_in(dir, DevOverrides::default(), state);
+        let factory = ScriptedFactory::new(unimux_chat::AdapterCaps::all());
+        let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+        assert!(ctx.chat.set(chat.clone()).is_ok());
+        Conductor::install(&ctx, &chat);
+        (ctx, chat, factory)
+    }
+
+    /// Unimux is closed and started again; `edit` is what becomes of the state before the chat service runs.
+    async fn restart(self, dir: &std::path::Path, edit: impl FnOnce(&mut Value)) -> Crew {
+        self.chat.shutdown(std::time::Duration::ZERO).await;
+        let mut state = Value::clone(&self.ctx.state.get());
+        edit(&mut state);
+        let (ctx, chat, factory) = Crew::parts(dir, state);
+        let team = crate::commands::automation::create(&ctx);
+        Crew { ctx, chat, team, factory, ..self }
+    }
+
+    async fn run(&self, op: &str, args: Value, actor: Option<&ThreadId>) -> Result<Value, OpError> {
+        self.team.execute_op(op, args, actor.map(|id| thread_actor(&id.0)).as_deref(), None).await
+    }
+
+    /// The id of a task of the user for Pi.
+    async fn task(&self, title: &str) -> Value {
+        let args = json!({ "cellId": thread_actor(&self.pi.0), "title": title, "prompt": format!("{title} in full") });
+        let task = self.run("create_task", args, None).await.unwrap();
+        assert_eq!(task["delivery"], "native", "{task}");
+        task["id"].clone()
+    }
+
+    async fn cancel(&self, task: &Value) {
+        self.run("update_task", json!({ "taskId": task, "status": "cancelled" }), None).await.unwrap();
+    }
+
+    async fn move_to_codex(&self, task: &Value) {
+        let args = json!({ "taskId": task, "cellId": thread_actor(&self.codex.0) });
+        self.run("update_task", args, Some(&self.lead)).await.unwrap();
+    }
+
+    async fn user_says(&self, id: &ThreadId, text: &str) {
+        self.chat.send(id, UserInput { text: text.into(), attachments: vec![] }, SendMode::Queue).await.unwrap();
+        settle().await;
+    }
+
+    /// The messages of the turns of a thread.
+    async fn got(&self, id: &ThreadId) -> Vec<String> {
+        let events = self.chat.read(id, None).await.unwrap().events;
+        let text = |e| if let unimux_chat::ThreadEvent::UserMessage { text, .. } = e { Some(text) } else { None };
+        events.into_iter().filter_map(|e| text(e.event)).collect()
+    }
+
+    /// The titles of the tasks Pi began, and what the user said to it.
+    async fn pi_got(&self) -> Vec<String> {
+        let last = |text: String| text.lines().last().unwrap().trim_end_matches(" in full").to_string();
+        self.got(&self.pi).await.into_iter().map(last).collect()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_task_that_ends_while_the_session_of_its_member_starts_never_begins() {
+    for (cancel, starts) in [(true, true), (false, true), (true, false), (false, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let t = Crew::in_dir(dir.path()).await;
+        t.factory.delay_start(std::time::Duration::from_secs(60));
+        let task = t.task("one").await;
+        settle().await;
+        assert_eq!(t.chat.thread(&t.pi).unwrap().status, ThreadStatus::Starting);
+        if cancel {
+            t.cancel(&task).await
+        } else {
+            t.move_to_codex(&task).await
+        }
+        if !starts {
+            // The start does not get there: its message would wait in the queue.
+            t.chat.interrupt(&t.pi).await.unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        assert!(!t.chat.has_queued(&t.pi).await);
+        t.factory.delay_start(std::time::Duration::ZERO);
+        t.user_says(&t.pi, "hello").await;
+        assert_eq!(t.pi_got().await, ["hello"], "cancel: {cancel}, starts: {starts}");
+        assert_eq!(t.got(&t.codex).await.len(), usize::from(!cancel));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn tasks_that_ended_before_or_after_a_restart_never_begin() {
+    use unimux_chat::testing::ScriptStep;
+    let dir = tempfile::tempdir().unwrap();
+    let t = Crew::in_dir(dir.path()).await;
+    t.factory.push_turn(vec![ScriptStep::Hold]);
+    t.user_says(&t.pi, "mine").await;
+    let mut tasks = Vec::new();
+    for title in ["before", "closed", "moved", "gone", "after", "stays"] {
+        tasks.push(t.task(title).await);
+    }
+    t.cancel(&tasks[0]).await;
+    let codex = thread_actor(&t.codex.0);
+    // The window changes the tasks while no chat service runs yet, or the state was saved and the queue was not.
+    let t = t.restart(dir.path(), |state| {
+        let all = state["automation"]["tasks"].as_array_mut().unwrap();
+        for task in all.iter_mut() {
+            if task["id"] == tasks[1] {
+                task["status"] = json!("cancelled");
+            } else if task["id"] == tasks[2] {
+                task["cellId"] = json!(codex);
+            }
+        }
+        all.retain(|task| task["id"] != tasks[3]);
+    });
+    let t = t.await;
+    // The thread has no actor yet: its queue is only on the disk.
+    t.cancel(&tasks[4]).await;
+    settle().await;
+    t.user_says(&t.pi, "go on").await;
+    assert_eq!(t.pi_got().await, ["mine", "stays", "go on"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_the_archive_and_leaving_the_channel_leave_no_task_behind() {
+    use unimux_chat::testing::ScriptStep;
+    for how in ["stop", "archive", "leave"] {
+        let dir = tempfile::tempdir().unwrap();
+        let t = Crew::in_dir(dir.path()).await;
+        t.factory.push_turn(vec![ScriptStep::Hold]);
+        t.user_says(&t.pi, "mine").await;
+        t.task("one").await;
+        match how {
+            "stop" => t.chat.close(&t.pi).await.unwrap(),
+            "archive" => {
+                t.chat.archive(&t.pi, true).await.unwrap();
+                t.chat.archive(&t.pi, false).await.unwrap();
+            }
+            _ => {
+                crew_channel(&t.ctx, &["builtin:codex"]);
+                t.factory.release_hold(TurnStatus::Completed);
+            }
+        }
+        settle().await;
+        t.user_says(&t.pi, "hello").await;
+        assert_eq!(t.pi_got().await, ["mine", "hello"], "{how}");
+    }
 }
 
 #[test]

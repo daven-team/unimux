@@ -46,6 +46,11 @@ pub trait SendInterceptor: Send + Sync {
     fn handled(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, ()> {
         Box::pin(async {})
     }
+    /// Whether a turn may still begin with `text`, which may have waited since the thread took it, also through a restart. A
+    /// message that may not is gone. Asked on the task of the thread, so an implementation must not block.
+    fn may_begin(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) -> bool {
+        true
+    }
 }
 
 /// A turn that ended.

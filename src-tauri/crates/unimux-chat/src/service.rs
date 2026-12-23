@@ -622,6 +622,12 @@ impl Shared {
         Ok(())
     }
 
+    /// See [`SendInterceptor::may_begin`]; what the user or the thread itself sends always may.
+    pub fn may_begin(&self, thread: &ThreadId, origin: TurnOrigin, text: &str) -> bool {
+        let interceptor = self.interceptor.lock().clone().filter(|_| origin == TurnOrigin::Conductor);
+        interceptor.is_none_or(|interceptor| interceptor.may_begin(thread, origin, text))
+    }
+
     /// The state of `thread`'s session (`None`: no session any more).
     pub fn set_live_state(&self, thread: &ThreadId, state: Option<LiveState>) {
         self.live.lock().set_state(thread, state);

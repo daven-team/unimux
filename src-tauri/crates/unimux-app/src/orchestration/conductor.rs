@@ -18,6 +18,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::conductor::{agent_name, cut_text, members_digest, plan_assignments, prune_requests, strip_mentions};
+use unimux_chat::notices::STOPPED_BEFORE_START;
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AgentModeSettings, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService, ChatThread, ConductorChannel,
@@ -67,6 +68,8 @@ pub(crate) const CHANNELS_READ_ONLY: &str =
 const TASK_NOTICE: &str = "unimux: new task ";
 /// The same for a message.
 const MESSAGE_NOTICE: &str = "unimux: new message ";
+/// Why an open task of a member that was taken out of the channel is cancelled.
+const LEFT_CHANNEL: &str = "Not started: the agent left the channel.";
 
 const TEXT_CHARS: usize = 400;
 const TITLE_CHARS: usize = 80;
@@ -89,6 +92,8 @@ pub struct TeamTask {
     pub outcome: Option<String>,
     /// The member was not told about it: it waits for other tasks or the notice failed.
     pub undelivered: bool,
+    /// The user stopped the member before it began: it is not told again.
+    pub stopped: bool,
 }
 
 impl TeamTask {
@@ -125,6 +130,7 @@ impl Team {
                 created_at: t.get("createdAt").and_then(Value::as_f64).unwrap_or_default() as i64,
                 outcome: summary.or_else(|| text(t, "blockedReason")).or_else(|| text(t, "cancelReason")),
                 undelivered: model::text(t, "delivery") == Some("pending"),
+                stopped: model::text(t, "deliveryError") == Some(STOPPED_BEFORE_START),
             }
         });
         Team { paused: model::paused(state), tasks: tasks.collect() }
@@ -158,6 +164,10 @@ pub trait ConductorPorts: Send + Sync {
     fn team(&self, project_id: &str) -> Team;
     /// Whether an agent knows how a task ended: it waited for it or closed it itself.
     fn has_heard(&self, actor: &str, task: &str) -> bool;
+    /// Whether the agent of a thread has the tools of the team; without them nobody but unimux says how its tasks go.
+    fn has_tools(&self, _id: &ThreadId) -> bool {
+        true
+    }
     /// The status the team service shows for an agent.
     fn set_status(&self, actor: &str, status: &str);
     /// The requests of a channel changed: the windows read them again.
@@ -674,7 +684,9 @@ impl Conductor {
                     continue;
                 }
                 let begun = task.status == "in_progress";
-                let reason = if task.undelivered && !begun {
+                let reason = if task.undelivered && task.stopped {
+                    None
+                } else if task.undelivered && !begun {
                     if team.paused {
                         continue;
                     }
@@ -757,14 +769,21 @@ impl Conductor {
             let thread = as_thread(&task.cell).and_then(|id| self.ports.thread(&ThreadId(id.to_string())));
             let of = |t: &ChatThread| self.ports.channel(t.channel_id.as_deref()?);
             let Some(thread) = thread.filter(|t| of(t).is_some_and(|c| !takes_part(&c, t))) else { continue };
-            let begun = !task.undelivered && !self.ports.take_back(&thread.id, &id).await;
-            if !begun && self.cancel_task(&id, Some("Not started: the agent left the channel.")).await {
+            // A message that is not in the queue any more may still wait for the session: `may_begin` drops it then.
+            let taken = task.undelivered || self.ports.take_back(&thread.id, &id).await;
+            if (taken || !self.has_begun(&id)) && self.cancel_task(&id, Some(LEFT_CHANNEL)).await {
                 request.tasks.remove(&member);
                 dropped.push(member);
             }
         }
         request.queued.retain(|m| !dropped.contains(m));
         request.routed_to.retain(|m| !dropped.contains(m));
+    }
+
+    /// Whether a turn is about the task, or was until now.
+    fn has_begun(&self, task: &str) -> bool {
+        let runs = self.runs.lock();
+        runs.ending.contains(task) || runs.tasks.values().any(|t| t == task)
     }
 
     /// The thread that gets the results of a request: the one it came from, or the one of the agent that leads the channel
@@ -880,6 +899,33 @@ impl SendInterceptor for Conductor {
         }
         .boxed()
     }
+
+    /// The task may have been closed or moved while its message was on the way, and unimux may have been closed since.
+    fn may_begin(&self, id: &ThreadId, origin: TurnOrigin, text: &str) -> bool {
+        let thread = self.ports.thread(id).filter(|_| origin == TurnOrigin::Conductor);
+        let Some(why) = thread.and_then(|thread| self.refusal(&thread, text)) else { return true };
+        if let (Some(why), Some(task), Some(me)) = (why, task_of_notice(text), self.me.upgrade()) {
+            tokio::spawn(async move { me.cancel_task(&task, Some(why)).await });
+        }
+        false
+    }
+}
+
+impl Conductor {
+    /// Why a turn must not begin with `text`, a notice of the team service; for a task also what is said about it.
+    fn refusal(&self, thread: &ChatThread, text: &str) -> Option<Option<&'static str>> {
+        if let Some(task) = task_of_notice(text) {
+            let team = self.ports.team(&thread.project_id);
+            if !team.task(&task).is_some_and(|t| !t.closed() && t.cell == thread_actor(&thread.id.0)) {
+                return Some(None);
+            }
+            let channel = thread.channel_id.as_deref().and_then(|id| self.ports.channel(id));
+            if channel.is_some_and(|channel| !takes_part(&channel, thread)) {
+                return Some(Some(LEFT_CHANNEL));
+            }
+        }
+        None
+    }
 }
 
 impl ThreadObserver for Conductor {
@@ -900,11 +946,18 @@ impl ThreadObserver for Conductor {
                 }
             });
         }
-        let mut runs = self.runs.lock();
-        match task {
-            Some(task) => runs.tasks.insert(id.clone(), task),
-            None => runs.tasks.remove(id),
-        };
+        {
+            let mut runs = self.runs.lock();
+            match task.clone() {
+                Some(task) => runs.tasks.insert(id.clone(), task),
+                None => runs.tasks.remove(id),
+            };
+        }
+        if let Some(task) = task.filter(|_| !self.ports.has_tools(id)) {
+            // Queued it could still go to another agent, which would do it too.
+            let args = json!({ "taskId": task, "status": "in_progress" });
+            tokio::spawn(self.ports.execute("update_task", args, Some(thread_actor(&id.0))));
+        }
     }
 
     fn turn_ended(&self, end: &TurnEnd) {
@@ -1066,6 +1119,11 @@ impl ConductorPorts for AppPorts {
 
     fn has_heard(&self, actor: &str, task: &str) -> bool {
         crate::commands::mcp::automation().is_some_and(|service| service.has_heard(actor, task))
+    }
+
+    fn has_tools(&self, id: &ThreadId) -> bool {
+        let ctx = self.ctx.upgrade();
+        ctx.zip(self.thread(id)).is_none_or(|(ctx, t)| has_team_tools(&ctx.state.get(), t.provider.as_str()))
     }
 
     fn set_status(&self, actor: &str, status: &str) {
