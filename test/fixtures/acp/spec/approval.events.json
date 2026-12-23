@@ -90,6 +90,17 @@
     }
   },
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
     "type": "textDelta",
     "itemId": "local:text:1",
     "text": "Tests and lint pass; the build was not run."

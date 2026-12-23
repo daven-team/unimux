@@ -1,5 +1,16 @@
 [
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
     "type": "textDelta",
     "itemId": "local:text:1",
     "text": "Hello, nice to meet you."
@@ -13,6 +24,17 @@
       "endedAt": 0,
       "kind": "agentMessage",
       "text": "Hello, nice to meet you."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:text:2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
     }
   },
   {

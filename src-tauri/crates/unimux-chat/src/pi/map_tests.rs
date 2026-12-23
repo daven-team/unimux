@@ -140,6 +140,29 @@ fn a_message_that_was_not_streamed_is_shown_whole() {
     assert_eq!(bodies(events), [ItemBody::Reasoning { text: "hm".into() }, ItemBody::AgentMessage { text: "yes".into() },]);
 }
 
+/// Without its start the window, and whoever opens the thread in the middle of the answer, drops the text.
+#[test]
+fn a_text_starts_before_its_first_part() {
+    let mut m = mapper(Path::new("/p"));
+    let delta = |kind: &str, index: u64, text: &str| update(json!({ "type": kind, "contentIndex": index, "delta": text }));
+    let parts = [delta("thinking_delta", 0, "hm"), delta("text_delta", 1, "one"), delta("text_delta", 1, " two")];
+    let events = feed(&mut m, &parts);
+    let shown = |e: &ThreadEvent| match e {
+        ThreadEvent::ItemStarted { item } => format!("start {} {}", item.id.0, item.body.kind_name()),
+        ThreadEvent::TextDelta { item_id, text } => format!("text {} {text}", item_id.0),
+        ThreadEvent::ReasoningDelta { item_id, text } => format!("reasoning {} {text}", item_id.0),
+        other => other.type_name().to_string(),
+    };
+    let expected = [
+        "start local:1:0 reasoning",
+        "reasoning local:1:0 hm",
+        "start local:1:1 agentMessage",
+        "text local:1:1 one",
+        "text local:1:1  two",
+    ];
+    assert_eq!(events.iter().map(shown).collect::<Vec<_>>(), expected);
+}
+
 #[test]
 fn a_run_that_ends_early_keeps_what_was_streamed() {
     let mut m = mapper(Path::new("/p"));

@@ -1,5 +1,16 @@
 [
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:text:1",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "reasoning",
+      "text": ""
+    }
+  },
+  {
     "type": "reasoningDelta",
     "itemId": "local:text:1",
     "text": "A short greeting is enough."
@@ -13,6 +24,17 @@
       "endedAt": 0,
       "kind": "reasoning",
       "text": "A short greeting is enough."
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:text:2",
+      "turnId": "",
+      "startedAt": 0,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
     }
   },
   {

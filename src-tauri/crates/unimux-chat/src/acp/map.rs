@@ -287,6 +287,13 @@ fn local(key: &str) -> ItemId {
     ItemId(format!("local:{key}"))
 }
 
+fn text_body(reasoning: bool, text: String) -> ItemBody {
+    match reasoning {
+        true => ItemBody::Reasoning { text },
+        false => ItemBody::AgentMessage { text },
+    }
+}
+
 fn item(id: ItemId, started_at: i64, ended_at: Option<i64>, body: ItemBody) -> ChatItem {
     ChatItem { id, turn_id: TurnId(String::new()), started_at, ended_at, body }
 }
@@ -380,8 +387,10 @@ impl AcpMapper {
             events.extend(self.close_text());
         }
         if self.text.is_none() {
-            let id = self.new_id("text");
-            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at: (self.now)() });
+            let (id, started_at) = (self.new_id("text"), (self.now)());
+            // The thread shows the text of an item only when it knows its start.
+            events.push(ThreadEvent::ItemStarted { item: item(local(&id), started_at, None, text_body(reasoning, String::new())) });
+            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at });
         }
         let open = self.text.as_mut().expect("opened above");
         open.text.push_str(text);
@@ -395,10 +404,7 @@ impl AcpMapper {
 
     fn close_text(&mut self) -> Option<ThreadEvent> {
         let open = self.text.take()?;
-        let body = match open.reasoning {
-            true => ItemBody::Reasoning { text: open.text },
-            false => ItemBody::AgentMessage { text: open.text },
-        };
+        let body = text_body(open.reasoning, open.text);
         Some(ThreadEvent::ItemCompleted { item: item(local(&open.id), open.started_at, Some((self.now)()), body) })
     }
 
@@ -742,6 +748,31 @@ mod tests {
             .collect();
         assert_eq!(texts, ["one two", "three", "four", "toolCall"]);
         assert!(m.finish_turn().is_empty());
+    }
+
+    /// Without its start the window, and whoever opens the thread in the middle of the answer, drops the text.
+    #[test]
+    fn a_text_starts_before_its_first_part() {
+        let mut m = AcpMapper::new();
+        let mut events = update(
+            &mut m,
+            json!({ "sessionUpdate": "agent_thought_chunk", "messageId": "a", "content": { "type": "text", "text": "hm" } }),
+        );
+        for text in ["one", " two"] {
+            events.extend(update(&mut m, chunk("a", text)));
+        }
+        let started = |key: &str, body| ThreadEvent::ItemStarted { item: item(local(key), 0, None, body) };
+        let ended = |key: &str, body| ThreadEvent::ItemCompleted { item: item(local(key), 0, Some(0), body) };
+        let delta = |text: &str| ThreadEvent::TextDelta { item_id: local("text:2"), text: text.into() };
+        let expected = [
+            started("text:1", ItemBody::Reasoning { text: String::new() }),
+            ThreadEvent::ReasoningDelta { item_id: local("text:1"), text: "hm".into() },
+            ended("text:1", ItemBody::Reasoning { text: "hm".into() }),
+            started("text:2", ItemBody::AgentMessage { text: String::new() }),
+            delta("one"),
+            delta(" two"),
+        ];
+        assert_eq!(events, expected);
     }
 
     #[test]

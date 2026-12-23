@@ -5,6 +5,17 @@
     "origin": "agent"
   },
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
     "type": "textDelta",
     "itemId": "local:1:0",
     "text": "Here is "
