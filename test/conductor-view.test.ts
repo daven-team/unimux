@@ -253,8 +253,8 @@ describe('the header of a channel', () => {
     expect(field.value).toBe('');
     await reply('@src/a.ts too');
     expect(chat.send.mock.calls).toEqual([
-      ['lead', { text: '@reviewer And the tests?', attachments: [] }, 'queue'],
-      ['lead', { text: '@reviewer And the tests?', attachments: [] }, 'queue'],
+      ['lead', { text: '@reviewer: And the tests?', attachments: [] }, 'queue'],
+      ['lead', { text: '@reviewer: And the tests?', attachments: [] }, 'queue'],
       ['rev', { text: '@src/a.ts too', attachments: [] }, 'queue'],
     ]);
   });

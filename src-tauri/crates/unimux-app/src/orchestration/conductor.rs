@@ -37,6 +37,7 @@ use unimux_mcp::service::{AgentThreadInfo, model};
 use crate::commands::chat::channel_store;
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
+use crate::providers::descriptor_of;
 
 /// The keys of `src/shared/orchestrationMessages.ts` used here.
 const ROUTED: &str = "Przekazuję do: {names}";
@@ -133,6 +134,8 @@ impl Team {
 /// The chat service, the team service and the app as the conductor needs them.
 pub trait ConductorPorts: Send + Sync {
     fn channel(&self, id: &str) -> Option<ConductorChannel>;
+    /// What the window calls the members whose names are not in their refs: the built-in agents.
+    fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
     /// The threads of a channel that are not archived, the last used first.
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread>;
     /// The thread of a member, started when it has none.
@@ -396,7 +399,8 @@ impl Conductor {
         let _gate = self.gate.lock().await;
         // The lead decides by what its members do: a lost task is no open one.
         self.drop_lost().await;
-        let members = match route_message(&input.text, &channel) {
+        let names = self.ports.shown_names(&channel);
+        let members = match route_message(&input.text, &channel, &names) {
             RouteDecision::Lead => {
                 self.start_members(&channel, &thread.id, &self.ports.threads(&channel)).await;
                 return SendDecision::Continue;
@@ -404,7 +408,7 @@ impl Conductor {
             RouteDecision::All => channel.member_agent_refs.clone(),
             RouteDecision::Members(members) => members,
         };
-        let text = strip_mentions(&input.text);
+        let text = strip_mentions(&input.text, &channel, &names);
         let text = if text.is_empty() && input.attachments.is_empty() { input.text.as_str() } else { text };
         let route = Route { prompt: prompt_of(text, &input), channel, members };
         self.runs.lock().routes.entry(thread.id).or_default().push_back(route);
@@ -932,6 +936,12 @@ async fn start_member(
 impl ConductorPorts for AppPorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
         channel_store(&*self.ctx.upgrade()?).get(id)
+    }
+
+    fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {
+        let Some(state) = self.ctx.upgrade().map(|ctx| ctx.state.get()) else { return BTreeMap::new() };
+        let builtin = channel.member_agent_refs.iter().filter_map(|member| Some((member, member.strip_prefix("builtin:")?)));
+        builtin.filter_map(|(member, id)| Some((member.clone(), descriptor_of(&state, id)?.display_name))).collect()
     }
 
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread> {

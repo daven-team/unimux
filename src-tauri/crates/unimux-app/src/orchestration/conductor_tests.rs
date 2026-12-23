@@ -121,6 +121,9 @@ impl ConductorPorts for FakePorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
         (id == self.channel.id).then(|| self.channel.clone())
     }
+    fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
+        [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
+    }
     fn threads(&self, _: &ConductorChannel) -> Vec<ChatThread> {
         self.threads.all.lock().iter().filter(|t| !t.archived).cloned().collect()
     }
@@ -361,6 +364,13 @@ async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
     t.ports.threads.change("unimux:a", |thread| thread.status = ThreadStatus::Working);
     assert_eq!(t.user_sends("now review the docs").await, SendDecision::Continue, "only one member works, only one is free");
     assert_eq!(t.assigned_members(), ["unimux:a"]);
+}
+
+#[tokio::test]
+async fn the_name_the_window_shows_reaches_a_built_in_agent() {
+    let t = Harness::channel(&["builtin:copilot", "unimux:a"], 2).await;
+    assert_eq!(t.user_sends("@GitHub Copilot check the tests").await, SendDecision::Handled);
+    assert_eq!((t.assigned_members(), &t.task_of("builtin:copilot")["prompt"]), (vec!["builtin:copilot".into()], &json!("check the tests")));
 }
 
 #[tokio::test]
@@ -820,6 +830,11 @@ async fn the_app_sees_channel_threads_as_team_members() {
     };
     let (lead, plain) = (start(Some("ch")).await, start(None).await);
     assert!(agent_thread(&ctx, &plain.0).is_none());
+
+    let names = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) }
+        .shown_names(&serde_json::from_value(json!({ "id": "ch", "name": "T", "projectId": "p1", "leadAgentRef": "builtin:codex",
+            "memberAgentRefs": ["builtin:claude", "unimux:a"], "maxParallel": 1, "maxAutoAssignmentsPerRequest": 1 })).unwrap());
+    assert_eq!(names, BTreeMap::from([("builtin:claude".to_string(), "Claude Code".to_string())]));
 
     let input = UserInput { text: "@codex look".into(), attachments: vec![] };
     chat.send(&lead, input, SendMode::Queue).await.unwrap();

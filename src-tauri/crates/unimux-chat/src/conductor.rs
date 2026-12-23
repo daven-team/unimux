@@ -93,40 +93,88 @@ pub fn agent_name(agent_ref: &str) -> &str {
 
 /// Where a message to `channel` goes: to the members the mentions it starts with name, any other one to the lead, also in a
 /// channel with a single member and while only one works. With a mention nobody or more than one member answers to the
-/// message goes to the lead, never to a guessed member.
-pub fn route_message(text: &str, channel: &ConductorChannel) -> RouteDecision {
-    let mentions = leading_mentions(text);
-    if mentions.is_empty() { RouteDecision::Lead } else { route_mentions(&mentions, &channel.member_agent_refs) }
+/// message goes to the lead, never to a guessed member. A member answers to the name in its ref and to the one in `names`
+/// (ref -> what the window calls it).
+pub fn route_message(text: &str, channel: &ConductorChannel, names: &BTreeMap<String, String>) -> RouteDecision {
+    let (mut all, mut to, mut rest) = (false, Vec::new(), text);
+    while let Some((mention, after)) = next_mention(rest, &channel.member_agent_refs, names) {
+        rest = after;
+        match mention {
+            Mention::All => all = true,
+            Mention::Member(member) if to.contains(&member) => {}
+            Mention::Member(member) => to.push(member),
+            Mention::Unclear => return RouteDecision::Lead,
+        }
+    }
+    match (all, to.is_empty()) {
+        (true, _) => RouteDecision::All,
+        (false, true) => RouteDecision::Lead,
+        (false, false) => RouteDecision::Members(to),
+    }
 }
 
-/// The names of the `@name` words `text` starts with, separated by spaces or commas.
-fn leading_mentions(text: &str) -> Vec<&str> {
-    let separator = |c: char| c.is_whitespace() || c == ',';
-    text.split(separator).filter(|word| !word.is_empty()).map_while(mentioned).collect()
+enum Mention {
+    All,
+    Member(String),
+    /// Nobody or more than one member has this name.
+    Unclear,
+}
+
+/// What separates the mentions a text starts with.
+fn separates(c: char) -> bool {
+    c.is_whitespace() || c == ','
+}
+
+/// The mention `text` starts with and what follows it. A shown name of more words wins ("@Claude Code look"), then the name
+/// in a ref, then a shown name of one word.
+fn next_mention<'a>(text: &'a str, members: &[String], names: &BTreeMap<String, String>) -> Option<(Mention, &'a str)> {
+    let text = text.trim_start_matches(separates);
+    let (word, after) = text.split_at(text.find(separates).unwrap_or(text.len()));
+    let name = mention_key(mentioned(word)?);
+    let one = |mut found: Vec<&String>| match found.pop() {
+        Some(member) if found.is_empty() => Mention::Member(member.clone()),
+        _ => Mention::Unclear,
+    };
+    let shown = members.iter().filter_map(|m| Some((m, after_name(&text[1..], names.get(m)?)?)));
+    let shown: Vec<(&String, &str)> = shown.collect();
+    let after_shown = shown.iter().map(|(_, rest)| *rest).min_by_key(|rest| rest.len());
+    let longest = || shown.iter().filter(|(_, rest)| Some(*rest) == after_shown).map(|(member, _)| *member).collect();
+    if let Some(rest) = after_shown.filter(|rest| rest.len() < after.len()) {
+        return Some((one(longest()), rest));
+    }
+    if name == "wszyscy" || name == "all" {
+        return Some((Mention::All, after));
+    }
+    let named: Vec<&String> = members.iter().filter(|m| mention_key(agent_name(m)) == name).collect();
+    Some((one(if named.is_empty() { longest() } else { named }), after))
 }
 
 /// The name in the word `@name`; None for any other word, also for a file (`@src/main.rs`). "@reviewer: look" means the
 /// reviewer too: no agent name ends with punctuation.
 fn mentioned(word: &str) -> Option<&str> {
-    let name = word.strip_prefix('@')?.trim_end_matches([':', ';', '.', '!', '?']);
+    let name = word.strip_prefix('@')?.trim_end_matches(ENDS_MENTION);
     (!name.contains(['/', '\\', '.'])).then_some(name)
 }
 
-fn route_mentions(mentions: &[&str], members: &[String]) -> RouteDecision {
-    let (mut all, mut to) = (false, Vec::new());
-    for mention in mentions {
-        let name = mention_key(mention);
-        if name == "wszyscy" || name == "all" {
-            all = true;
-            continue;
+/// The punctuation that may follow a mention.
+const ENDS_MENTION: [char; 5] = [':', ';', '.', '!', '?'];
+
+/// What follows `name` at the start of `text`, whatever the case; between the words of the name there may be a space, a dash
+/// or nothing.
+fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let between = [' ', '-', '_'];
+    let mut rest = text;
+    for (n, word) in name.split(between).filter(|word| !word.is_empty()).enumerate() {
+        if n > 0 {
+            rest = rest.trim_start_matches(between);
         }
-        let mut matching = members.iter().filter(|member| mention_key(agent_name(member)) == name);
-        let (Some(member), None) = (matching.next(), matching.next()) else { return RouteDecision::Lead };
-        if !to.contains(member) {
-            to.push(member.clone());
+        for wanted in word.chars() {
+            let c = rest.chars().next().filter(|c| c.to_lowercase().eq(wanted.to_lowercase()))?;
+            rest = &rest[c.len_utf8()..];
         }
     }
-    if all { RouteDecision::All } else { RouteDecision::Members(to) }
+    let rest = rest.trim_start_matches(ENDS_MENTION);
+    (rest.len() < text.len() && (rest.is_empty() || rest.starts_with(separates))).then_some(rest)
 }
 
 /// A name as mentions compare it: without case, `-`, `_` and spaces.
@@ -134,18 +182,13 @@ fn mention_key(name: &str) -> String {
     name.chars().filter(|c| !matches!(c, '-' | '_') && !c.is_whitespace()).flat_map(char::to_lowercase).collect()
 }
 
-/// `text` without the mentions it starts with.
-pub fn strip_mentions(text: &str) -> &str {
-    let separator = |c: char| c.is_whitespace() || c == ',';
-    let mut rest = text.trim_start_matches(separator);
-    loop {
-        let (word, after) = rest.split_at(rest.find(separator).unwrap_or(rest.len()));
-        if mentioned(word).is_none() {
-            break;
-        }
-        rest = after.trim_start_matches(separator);
+/// `text` without the mentions it starts with, as [`route_message`] reads them.
+pub fn strip_mentions<'a>(text: &'a str, channel: &ConductorChannel, names: &BTreeMap<String, String>) -> &'a str {
+    let mut rest = text;
+    while let Some((_, after)) = next_mention(rest, &channel.member_agent_refs, names) {
+        rest = after;
     }
-    rest.trim_end()
+    rest.trim_start_matches(separates).trim_end()
 }
 
 /// Which of `members` get their task now and which wait, while `busy` other members work.
@@ -361,6 +404,15 @@ mod tests {
         }
     }
 
+    /// Without shown names.
+    fn route(text: &str, channel: &ConductorChannel) -> RouteDecision {
+        route_message(text, channel, &BTreeMap::new())
+    }
+
+    fn strip(text: &str) -> &str {
+        strip_mentions(text, &ch(), &BTreeMap::new())
+    }
+
     fn members(refs: &[&str]) -> RouteDecision {
         RouteDecision::Members(refs.iter().map(|r| r.to_string()).collect())
     }
@@ -368,9 +420,9 @@ mod tests {
     #[test]
     fn mentions_route_to_members() {
         let both = members(&["unimux:reviewer", "project:p:tester"]);
-        assert_eq!(route_message("@Reviewer, @tester please check", &ch()), both);
-        assert_eq!(route_message("@wszyscy status?", &ch()), RouteDecision::All);
-        assert_eq!(route_message("@all status?", &ch()), RouteDecision::All);
+        assert_eq!(route("@Reviewer, @tester please check", &ch()), both);
+        assert_eq!(route("@wszyscy status?", &ch()), RouteDecision::All);
+        assert_eq!(route("@all status?", &ch()), RouteDecision::All);
     }
 
     #[test]
@@ -378,36 +430,73 @@ mod tests {
         let mut channel = ch();
         channel.member_agent_refs.push("user:code-reviewer".into());
         for text in ["@CodeReviewer look", "@code_reviewer: look", " @Code-Reviewer,@codereviewer\nlook"] {
-            assert_eq!(route_message(text, &channel), members(&["user:code-reviewer"]), "{text}");
+            assert_eq!(route(text, &channel), members(&["user:code-reviewer"]), "{text}");
         }
-        assert_eq!(route_message("@ all", &channel), RouteDecision::Lead);
+        assert_eq!(route("@ all", &channel), RouteDecision::Lead);
     }
 
     #[test]
     fn unknown_or_ambiguous_mention_goes_to_lead() {
-        assert_eq!(route_message("@rev look", &ch()), RouteDecision::Lead);
+        assert_eq!(route("@rev look", &ch()), RouteDecision::Lead);
         let mut twin = ch();
         twin.member_agent_refs.push("user:tester".into());
-        assert_eq!(route_message("@tester go", &twin), RouteDecision::Lead);
-        assert_eq!(route_message("@reviewer @tester go", &twin), RouteDecision::Lead);
-        assert_eq!(route_message("@all @rev go", &twin), RouteDecision::Lead);
+        assert_eq!(route("@tester go", &twin), RouteDecision::Lead);
+        assert_eq!(route("@reviewer @tester go", &twin), RouteDecision::Lead);
+        assert_eq!(route("@all @rev go", &twin), RouteDecision::Lead);
         // The name of a file is no mention.
-        assert_eq!(route_message("@src/main.rs too", &twin), RouteDecision::Lead);
-        assert_eq!(route_message("@reviewer @main.rs too", &twin), members(&["unimux:reviewer"]));
-        assert_eq!(strip_mentions("@reviewer @main.rs too"), "@main.rs too");
+        assert_eq!(route("@src/main.rs too", &twin), RouteDecision::Lead);
+        assert_eq!(route("@reviewer @main.rs too", &twin), members(&["unimux:reviewer"]));
+        assert_eq!(strip("@reviewer @main.rs too"), "@main.rs too");
+    }
+
+    #[test]
+    fn a_mention_with_the_shown_name_reaches_the_member_and_is_cut_whole() {
+        let refs = ["builtin:claude", "builtin:copilot", "builtin:antigravity", "builtin:codex", "user:claude-code"];
+        let channel = |refs: &[&str]| ConductorChannel { member_agent_refs: refs.iter().map(|r| r.to_string()).collect(), ..ch() };
+        let shown = [
+            ("builtin:claude", "Claude Code"),
+            ("builtin:copilot", "GitHub Copilot"),
+            ("builtin:antigravity", "Gemini (Antigravity)"),
+            ("builtin:codex", "Codex"),
+        ];
+        let names: BTreeMap<String, String> = shown.map(|(r, name)| (r.to_string(), name.to_string())).into();
+        let all = channel(&refs[..4]);
+        for (text, to, rest) in [
+            ("@Claude Code check the tests", &["builtin:claude"][..], "check the tests"),
+            ("@claude check the tests", &["builtin:claude"], "check the tests"),
+            ("@claude: Code is wrong", &["builtin:claude"], "Code is wrong"),
+            ("@claude codes too", &["builtin:claude"], "codes too"),
+            ("@claude\nCode is wrong", &["builtin:claude"], "Code is wrong"),
+            ("@GitHub Copilot: check", &["builtin:copilot"], "check"),
+            ("@github-copilot check", &["builtin:copilot"], "check"),
+            ("@GitHubCopilot check", &["builtin:copilot"], "check"),
+            ("@Gemini (Antigravity) check", &["builtin:antigravity"], "check"),
+            ("@Claude Code, @Codex, @src/main.rs check", &["builtin:claude", "builtin:codex"], "@src/main.rs check"),
+            ("@Claude Code", &["builtin:claude"], ""),
+        ] {
+            assert_eq!(route_message(text, &all, &names), members(to), "{text}");
+            assert_eq!(strip_mentions(text, &all, &names), rest, "{text}");
+        }
+        for text in ["@GitHub check", "@Gemini check", "@Claude Code @nobody check"] {
+            assert_eq!(route_message(text, &all, &names), RouteDecision::Lead, "{text}");
+        }
+        // The name in a ref is still the one of an own agent.
+        let own = channel(&refs);
+        assert_eq!(route_message("@claude-code go", &own, &names), members(&["user:claude-code"]));
+        assert_eq!(route_message("@Claude Code go", &own, &names), members(&["builtin:claude"]));
     }
 
     #[test]
     fn mention_in_the_middle_is_not_routing() {
-        assert_eq!(route_message("ask @Reviewer later", &ch()), RouteDecision::Lead);
+        assert_eq!(route("ask @Reviewer later", &ch()), RouteDecision::Lead);
     }
 
     #[test]
     fn a_message_without_a_mention_goes_to_the_lead_in_a_small_channel_too() {
         let single = ConductorChannel { member_agent_refs: vec!["builtin:codex".into()], ..ch() };
         for channel in [ch(), single] {
-            assert_eq!(route_message("and the tests?", &channel), RouteDecision::Lead);
-            assert_eq!(route_message("@codex and the tests?", &channel), members(&["builtin:codex"]));
+            assert_eq!(route("and the tests?", &channel), RouteDecision::Lead);
+            assert_eq!(route("@codex and the tests?", &channel), members(&["builtin:codex"]));
         }
     }
 
@@ -497,9 +586,9 @@ mod tests {
         assert_eq!(plan_assignments(&["a".into()], 3, 2), (vec![], vec!["a".to_string()]));
         let d = members_digest("H", &[("A".into(), "x".repeat(5000))]);
         assert!(d.starts_with("H\n\n### A\n```text\n") && d.len() < 4200);
-        assert_eq!(strip_mentions("@a, @b  do it"), "do it");
-        assert_eq!(strip_mentions(" @a:\nlook at @b "), "look at @b");
-        assert_eq!((strip_mentions("@a"), strip_mentions("do it @a")), ("", "do it @a"));
+        assert_eq!(strip("@a, @b  do it"), "do it");
+        assert_eq!(strip(" @a:\nlook at @b "), "look at @b");
+        assert_eq!((strip("@a"), strip("do it @a")), ("", "do it @a"));
     }
 
     #[test]

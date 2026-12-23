@@ -88,7 +88,7 @@ export const requestMembers = ({ routedTo, tasks }: ConductorRequestView): strin
 const mentionKey = (ref: string): string => agentName(ref).replace(/[-_\s]/g, '').toLowerCase();
 
 /**
- * Whether "@name text" reaches just this member: not when the name is shared, means everyone, or the text goes on with a
+ * Whether "@name: text" reaches just this member: not when the name is shared, means everyone, or the text goes on with a
  * mention of its own (Rust `route_message` ignores them all when one is unknown).
  */
 export function canMention(ref: string, members: readonly string[], text: string): boolean {
@@ -157,6 +157,7 @@ export const reroute = (channelId: string, requestId: string, members: string[])
 /** Sends a message to one member: through the thread of the lead, so that it becomes a request, else to its own thread. */
 export function replyToMember({ memberAgentRefs }: ConductorChannel, lead: ChatThread, member: { ref: string; thread?: ChatThread }, text: string): Promise<boolean> {
   const isMention = canMention(member.ref, memberAgentRefs, text) || !member.thread;
-  const [threadId, message] = isMention ? [lead.id, `@${agentName(member.ref)} ${text}`] : [member.thread!.id, text];
+  // The colon ends the name: "@claude Code is wrong" would name Claude Code and lose a word.
+  const [threadId, message] = isMention ? [lead.id, `@${agentName(member.ref)}: ${text}`] : [member.thread!.id, text];
   return ran(() => withFolderTrust(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue')), (failure) => tr('Nie udało się wysłać: {error}', { error: tr(failureText(failure)) }));
 }
