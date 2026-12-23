@@ -201,10 +201,12 @@ impl PtyHost {
     }
 
     /// A spawn that ended before or instead of its terminal (index.ts cell:spawn: a missing CLI, a failed spawn):
-    /// `endCellMcp`, `alive.delete`, the automation status `exited`.
+    /// `endCellMcp`, `alive.delete`, the automation status `exited`. A restart is refused while the old terminal of the cell
+    /// still runs: it ends too, or its agent would work on behind the error, counted as not running.
     pub(crate) fn spawn_refused(&self, ctx: &AppContext, cell: &str) {
         end_cell_mcp(ctx, cell);
         ctx.cells.set_alive(cell, false);
+        service().kill(cell);
         self.cell_event(CellEvent::SpawnFailed { cell: cell.to_string() });
     }
 
@@ -810,6 +812,36 @@ mod tests {
         assert!(!ctx.cells.is_alive("c"));
         assert_eq!(h.verified_codex("c"), None);
         assert_eq!(*killed.lock(), ["c", "c"]);
+        ctx.saver.stop();
+    }
+
+    #[test]
+    fn a_refused_restart_ends_the_terminal_that_still_runs() {
+        use unimux_pty::manager::SpawnRequest;
+        use unimux_pty::shell::ShellKind;
+        let _one = crate::commands::REGISTER_LOCK.lock();
+        let (dir, ctx, _router) = crate::cells::test_ctx(state());
+        let has = |id: &str| service().ids().iter().any(|i| i == id);
+        let until = |done: &dyn Fn() -> bool| {
+            let start = std::time::Instant::now();
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(20), "the terminals did not change in time");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let shell = if cfg!(windows) { ShellKind::Cmd } else { ShellKind::Bash };
+        for id in ["refused-1", "refused-2"] {
+            let mut req = SpawnRequest::new(id, dir.path().to_str().unwrap(), shell);
+            req.env = std::env::vars().collect();
+            assert!(service().spawn(req, false));
+        }
+        until(&|| has("refused-1") && has("refused-2") && ctx.cells.is_alive("refused-1"));
+        host().spawn_refused(&ctx, "refused-1");
+        assert!(!ctx.cells.is_alive("refused-1"));
+        until(&|| !has("refused-1"));
+        assert!(has("refused-2"), "only the cell of the refused start");
+        service().kill("refused-2");
+        until(&|| !has("refused-2"));
         ctx.saver.stop();
     }
 

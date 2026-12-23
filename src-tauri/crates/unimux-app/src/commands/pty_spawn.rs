@@ -473,7 +473,6 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     ctx.ownership.release_cell(cell);
     if claim_for_spawn(ctx.ownership.as_ref(), cell, req.resume, req.session_id.as_deref()).is_err() {
         host().spawn_refused(ctx, cell);
-        service().kill(cell);
         let error =
             tr(ctx, "Ta rozmowa jest otwarta jako czat w trybie Agent. Otwórz ją tam albo użyj „Otwórz w terminalu”.", &[]);
         return Ok(json!({ "ok": false, "error": error }));
