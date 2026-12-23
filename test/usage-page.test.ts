@@ -67,10 +67,15 @@ describe('UsagePageView', () => {
     expect(html).not.toMatch(/[\u2013\u2014]/);
   });
   it('shows the empty state without data, but still says that the history is being read', () => {
-    const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, tokens: 0 } }, status: { ...status, backfill: { running: true, filesDone: 2, filesTotal: 9 } } });
+    const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, tokens: 0, apiUsd: null } }, status: { ...status, backfill: { running: true, filesDone: 2, filesTotal: 9 } } });
     expect(html).toContain('Brak danych o użyciu w tym okresie');
     expect(html).toContain('Wczytywanie historii: 2 z 9 plików');
     expect(html).not.toContain('data-testid="usage-hero"');
+  });
+  it('shows the figures of usage that has a cost but no tokens', () => {
+    const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, tokens: 0 } } });
+    expect(html).toContain('data-testid="usage-hero"');
+    expect(html).not.toContain('data-testid="usage-page-empty"');
   });
   it('holds the place of the figures while the first report loads', () => {
     const html = render(UsagePageView, { ...props, report: null });

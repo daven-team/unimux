@@ -62,7 +62,8 @@ export function UsagePageView({ report, status, query, metric, onQuery, onMetric
   const banners = report ? usageBanners(report, status, providerName) : [];
   const history = banners.find((b) => b.key === 'Historia od {date}');
   const filter = (dim: UsageFilterDim) => (value: string) => onQuery(withUsageFilter(query, dim, value));
-  const empty = report !== null && report.totals.tokens === 0;
+  // Some agents (OpenCode, endpoints) report what a turn cost without its tokens.
+  const empty = report !== null && report.totals.tokens === 0 && report.totals.apiUsd === null;
   return (
     <div className="usage-page" data-testid="usage-page">
       <header className="usage-page-head">
