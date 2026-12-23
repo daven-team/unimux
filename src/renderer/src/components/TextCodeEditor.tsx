@@ -14,6 +14,7 @@ import type { CodeLanguage } from '../../../shared/codeLanguages';
 import { snippetVarPattern } from '../../../shared/snippetVars';
 import { minimalChange } from '../../../shared/textDiff';
 import { codeLanguage } from '../codeHighlight';
+import { mayTakeFocus } from '../ui/layers';
 import { colors, theme } from './CodeEditor';
 
 const varMarks = new MatchDecorator({ regexp: snippetVarPattern(), decoration: Decoration.mark({ class: 'snip-var' }) });
@@ -98,7 +99,7 @@ export default function TextCodeEditor({ value, language, onChange, onBlur, aria
       }),
     ] }) });
     view.current = editor;
-    if (autoFocus) editor.focus();
+    if (autoFocus && mayTakeFocus(host.current)) editor.focus();
     onApi?.({
       focus: (at) => {
         const end = editor.state.doc.length;

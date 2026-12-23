@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { registerEditorFocus, treeOpen } from '../files';
+import { mayTakeFocus } from '../ui/layers';
 import { basicSetup } from 'codemirror';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -154,7 +155,8 @@ export function CodeEditor({ id, path, text, wrap, onChange, finder }: { id: str
     ] }) });
     view.current = editor;
     // Opening or renaming a file from the Files panel keeps the keyboard in the tree (F2, Delete, Ctrl+C...), unless it was opened with Enter.
-    if (treeOpen.keyboard || !(treeOpen.hold || document.activeElement?.closest?.('.project-explorer'))) editor.focus();
+    const wanted = treeOpen.keyboard || !(treeOpen.hold || document.activeElement?.closest?.('.project-explorer'));
+    if (wanted && mayTakeFocus(host.current)) editor.focus();
     treeOpen.keyboard = false;
     return () => { view.current = null; editor.destroy(); };
   }, [path]);

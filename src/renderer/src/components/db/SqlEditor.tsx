@@ -9,6 +9,7 @@ import { indentWithTab } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import { MariaSQL, MySQL, PostgreSQL, SQLite, sql, type SQLDialect, type SQLNamespace } from '@codemirror/lang-sql';
 import { colors, theme } from '../CodeEditor';
+import { mayTakeFocus } from '../../ui/layers';
 import { minimalChange } from '../../../../shared/textDiff';
 
 export interface SqlRunRequest { kind: 'auto' | 'script'; text: string; from: number; to: number; cursor: number }
@@ -86,7 +87,7 @@ export function SqlEditor({ text, onChange, onRun, readOnly = false, schema, lab
         return { from, to: from + text.length };
       },
     });
-    if (!readOnly) editor.focus();
+    if (!readOnly && mayTakeFocus(host.current)) editor.focus();
     return () => { onApi?.(null); view.current = null; editor.destroy(); };
   }, [readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

@@ -26,6 +26,7 @@ import { openMenu } from '../ui/ContextMenu';
 import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
+import { mayTakeFocus } from '../ui/layers';
 import { Input } from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
@@ -161,7 +162,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
     window.addEventListener('beforeunload', flush);
     return () => { window.removeEventListener('beforeunload', flush); if (timer.current !== undefined || draft.current.tagsDirty) flush(); };
   }, []);
-  useEffect(() => { if (focusSeq && !rename && mode !== 'preview') editor.current?.focus(); }, [focusSeq]);
+  useEffect(() => { if (focusSeq && !rename && mode !== 'preview' && mayTakeFocus(nameInput.current)) editor.current?.focus(); }, [focusSeq]);
   const back = () => { flush(); onBack?.(); };
   const escapeBack = (e: KeyboardEvent) => { if (onBack && e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); back(); } };
   const languageName = (lang: CodeLanguage) => lang === 'text' ? tr('Zwykły tekst') : codeLanguageLabel(lang);
