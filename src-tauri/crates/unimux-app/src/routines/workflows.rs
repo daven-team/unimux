@@ -26,15 +26,15 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
-    AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, ScriptOutcomeView, ScriptRef, Step, Workflow,
-    WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
+    AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, SAME_RESET_MS, ScriptOutcomeView, ScriptRef, Step,
+    Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
 };
 
 use super::agreed;
-use super::deps::{known_reset, read_usage_now};
+use super::deps::{AccountLimit, MainAccount, known_reset, main_account, read_usage_now};
 use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
 use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
-use crate::chat_wiring::chat_if_running;
+use crate::chat_wiring::{blocking, chat_if_running};
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 
@@ -66,6 +66,9 @@ const LIMIT_ERRORS: [&str; 2] = ["rate_limit", "usage-limit"];
 /// How often the reset of a limit is looked for while the usage of the account does not show it yet.
 const RESET_CHECK: Duration = Duration::from_secs(5);
 
+/// How often a step in a thread that waits for the reset of a limit looks whether it still has to.
+const LIMIT_CHECK_MS: i64 = if cfg!(test) { 20 } else { 60_000 };
+
 /// How often the usage is read again meanwhile. An account that was read less than 30 s ago is not read.
 const USAGE_AGAIN: Duration = Duration::from_secs(31);
 
@@ -95,6 +98,8 @@ impl Workflows {
             clock_offset_ms: ctx.overrides.clock_offset_ms.unwrap_or(0),
             grids: tokio::sync::Mutex::default(),
             turns: Mutex::default(),
+            #[cfg(test)]
+            main: Mutex::default(),
         });
         let runner = WorkflowRunner::new(runs_dir(ctx), deps.clone());
         let _ = deps.runner.set(Arc::downgrade(&runner));
@@ -221,7 +226,7 @@ impl Workflows {
         };
         let Some(turn) = turn else { return };
         let limited = matches!(end.status, TurnStatus::Failed { kind: FailKind::Limit, .. });
-        match limited.then(|| self.deps.thread_reset(end.thread.provider.as_str())).flatten() {
+        match limited.then(|| self.deps.thread_reset(end.thread.provider.as_str(), &turn)).flatten() {
             Some(at) => self.deps.wait_for_reset(&end.thread.id, turn, at),
             None => self.deps.finish(turn, end.last_text.clone(), end.status == TurnStatus::Completed),
         }
@@ -232,7 +237,7 @@ impl Workflows {
         if at_rest(thread) {
             self.deps.look_for_turn(&thread.id);
         } else {
-            self.deps.goes_on(&thread.id);
+            self.deps.goes_on(thread);
         }
     }
 }
@@ -266,6 +271,8 @@ struct SentTurn {
     arrived: bool,
     /// The turn stopped at a usage limit that resets at this time.
     limited: Option<i64>,
+    /// The email of the account the turn runs on.
+    account: Option<String>,
 }
 
 impl SentTurn {
@@ -285,6 +292,9 @@ struct AppWorkflowDeps {
     grids: tokio::sync::Mutex<()>,
     /// The turns that did not end yet, by thread.
     turns: Mutex<HashMap<ThreadId, SentTurn>>,
+    /// Instead of the one of the accounts hub, which no test has.
+    #[cfg(test)]
+    main: Mutex<Option<MainAccount>>,
 }
 
 impl WorkflowDeps for AppWorkflowDeps {
@@ -327,6 +337,24 @@ impl WorkflowDeps for AppWorkflowDeps {
         let Some(ctx) = self.ctx.upgrade() else { return };
         if let Some(os) = ctx.os.get() {
             os.notice(&self.name_of(&run.workflow_id), text, Vec::new(), None, None);
+        }
+    }
+
+    fn limit_reset_at(&self, run: &WorkflowRunState, step: &Step, at: i64) -> Option<i64> {
+        let Step::Prompt { target, .. } = step else { return Some(at) };
+        let Some(ctx) = self.ctx.upgrade() else { return Some(at) };
+        let provider = match target {
+            // Reads the definition of the agent.
+            PromptTarget::Agent { agent_ref } => {
+                let spec = blocking(|| crate::catalog_wiring::launch_spec(&ctx, agent_ref, &run.project_id));
+                spec.map(|spec| spec.provider.as_str().to_string())
+            }
+            PromptTarget::Cell { profile_id } => cli_of(&ctx.state.get(), profile_id),
+        };
+        match provider.map(|provider| self.main_account(&provider).limit) {
+            Some(AccountLimit::Room) => None,
+            Some(AccountLimit::Until(known)) if is_other_reset(known, at) => Some(known),
+            _ => Some(at),
         }
     }
 
@@ -405,7 +433,8 @@ impl AppWorkflowDeps {
                 };
                 let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
                 let (run_id, step_id) = (run.run_id.clone(), id.clone());
-                self.send(&chat, &thread, SentTurn { run_id, step_id, prompt, arrived: false, limited: None }).await?;
+                self.send(&chat, &thread, SentTurn { run_id, step_id, prompt, arrived: false, limited: None, account: None })
+                    .await?;
                 Ok(thread.0)
             }
             PromptTarget::Cell { profile_id } => {
@@ -446,7 +475,7 @@ impl AppWorkflowDeps {
                         waits
                     };
                     if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still, at_limit, read_usage_now).await {
-                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None }, None, ok);
+                        me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None, account: None }, None, ok);
                     }
                 });
                 Ok(sent)
@@ -524,6 +553,8 @@ impl AppWorkflowDeps {
         if self.closing() {
             return Err(CLOSING.into());
         }
+        let account = chat.thread(thread).and_then(|thread| self.main_account(thread.provider.as_str()).email);
+        let turn = SentTurn { account, ..turn };
         self.turns.lock().insert(thread.clone(), turn.clone());
         let input = UserInput { text: turn.prompt.clone(), attachments: Vec::new() };
         if let Err(error) = chat.send_as(thread, input, SendMode::Queue, TurnOrigin::Workflow).await {
@@ -543,11 +574,24 @@ impl AppWorkflowDeps {
         Ok(())
     }
 
-    /// When the usage limit of the provider's account resets, as its threads or the accounts hub know it.
-    fn thread_reset(&self, provider: &str) -> Option<i64> {
+    fn main_account(&self, provider: &str) -> MainAccount {
+        #[cfg(test)]
+        if let Some(main) = self.main.lock().clone() {
+            return main;
+        }
+        main_account(provider, self.now_ms())
+    }
+
+    /// When the usage limit resets at which a turn stopped. The provider tells it before the accounts hub reads it.
+    fn thread_reset(&self, provider: &str, turn: &SentTurn) -> Option<i64> {
         let chat = chat_if_running(&*self.ctx.upgrade()?)?;
-        let now = self.now_ms();
-        chat.limits().get(provider).and_then(|windows| reset_of(windows, now)).or_else(|| known_reset(provider, now))
+        let (now, main) = (self.now_ms(), self.main_account(provider));
+        match main.limit {
+            AccountLimit::Until(at) => Some(at),
+            // The account changed during the turn.
+            AccountLimit::Room if main.is_not(turn.account.as_deref()) => Some(now),
+            _ => chat.limits().get(provider).and_then(|windows| reset_of(windows, now)),
+        }
     }
 
     /// The turn of a step stopped at a usage limit: the step waits for the reset, and the agent is told to go on after it
@@ -563,27 +607,68 @@ impl AppWorkflowDeps {
             if waits {
                 return;
             }
-            sleep_until(at + AFTER_RESET_MS, || me.now_ms()).await;
-            let Some(chat) = me.ctx.upgrade().filter(|_| !me.closing()).and_then(|ctx| chat_if_running(&ctx)) else { return };
-            let known = chat.thread(&thread).filter(|thread| !thread.archived);
-            let gone = known.is_none();
-            let stands = match known {
-                Some(known) => at_rest(&known) && me.turns.lock().get(&thread).is_some_and(|sent| sent.is(&turn)),
-                None => me.take(&thread, &turn),
-            };
-            if stands {
+            let (run_id, step_id) = (turn.run_id.clone(), turn.step_id.clone());
+            if let Some((at, gone)) = me.limit_ends(&runner, &thread, turn, at).await {
                 // The mark is gone when the agent only began to go on.
-                runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
-                runner.limit_over(&turn.run_id, &turn.step_id, gone).await;
+                runner.at_limit(&run_id, &step_id, Some(at));
+                runner.limit_over(&run_id, &step_id, gone).await;
             }
         });
     }
 
+    /// Waits until the limit at which `turn` stands holds it back no more: it was reset, or another main account has room.
+    /// Answers the reset that was waited for last and whether the thread is gone; `None` when the turn went on by itself.
+    async fn limit_ends(
+        &self,
+        runner: &WorkflowRunner,
+        thread: &ThreadId,
+        mut turn: SentTurn,
+        mut at: i64,
+    ) -> Option<(i64, bool)> {
+        let chat = || self.ctx.upgrade().filter(|_| !self.closing()).and_then(|ctx| chat_if_running(&ctx));
+        let provider = chat()?.thread(thread)?.provider;
+        let limit = || self.main_account(provider.as_str());
+        // Until the hub showed the limit, its numbers of the same account may be older than the limit.
+        let mut shown = matches!(limit().limit, AccountLimit::Until(_));
+        if !shown {
+            read_usage_now();
+        }
+        loop {
+            let over = at + AFTER_RESET_MS;
+            sleep_until(over.min(self.now_ms() + LIMIT_CHECK_MS), || self.now_ms()).await;
+            let (known, main) = (chat()?.thread(thread).filter(|thread| !thread.archived), limit());
+            let gone = known.is_none();
+            let account = self.turns.lock().get(thread).filter(|sent| sent.is(&turn)).map(|sent| sent.account.clone());
+            let stands = account.is_some() && known.is_none_or(|known| at_rest(&known));
+            let room = main.limit == AccountLimit::Room && (shown || main.is_not(account.flatten().as_deref()));
+            if self.now_ms() >= over || (stands && room) {
+                return (stands && (!gone || self.take(thread, &turn))).then_some((at, gone));
+            }
+            let AccountLimit::Until(reset) = main.limit else { continue };
+            shown = true;
+            if stands && is_other_reset(reset, at) {
+                if let Some(sent) = self.turns.lock().get_mut(thread).filter(|sent| sent.is(&turn)) {
+                    sent.limited = Some(reset);
+                }
+                (turn.limited, at) = (Some(reset), reset);
+                runner.at_limit(&turn.run_id, &turn.step_id, Some(at));
+            }
+        }
+    }
+
     /// The thread works again after its turn stopped at a usage limit.
-    fn goes_on(&self, thread: &ThreadId) {
-        let turn = self.turns.lock().get(thread).filter(|turn| turn.limited.is_some()).cloned();
-        if let (Some(turn), Some(runner)) = (turn, self.runner()) {
-            tauri::async_runtime::spawn(async move { runner.at_limit(&turn.run_id, &turn.step_id, None) });
+    fn goes_on(&self, thread: &ChatThread) {
+        let turn = self.turns.lock().get(&thread.id).filter(|turn| turn.limited.is_some()).cloned();
+        if let (Some(turn), Some(runner), Some(me)) = (turn, self.runner(), self.me.upgrade()) {
+            let (id, account) = (thread.id.clone(), self.main_account(thread.provider.as_str()).email);
+            tauri::async_runtime::spawn(async move {
+                if runner.waits_for_reset(&turn.run_id)
+                    && let Some(sent) = me.turns.lock().get_mut(&id).filter(|sent| sent.is(&turn))
+                {
+                    sent.account = account;
+                }
+                runner.at_limit(&turn.run_id, &turn.step_id, None);
+            });
         }
     }
 
@@ -634,6 +719,11 @@ impl AppWorkflowDeps {
             tauri::async_runtime::spawn(async move { runner.turn_finished(&turn.run_id, &turn.step_id, last_text, ok).await });
         }
     }
+}
+
+/// Whether `reset` is not only another reading of `at`.
+fn is_other_reset(reset: i64, at: i64) -> bool {
+    (reset - at).abs() >= SAME_RESET_MS
 }
 
 /// When the used up windows of an account reset (ms).

@@ -199,6 +199,97 @@ async fn a_turn_at_the_usage_limit_waits_for_the_reset() {
     assert_eq!(ended(&lab, &start(&lab, &workflow)).await.status, RunState::Failed);
 }
 
+/// The user makes another account the main one while a step waits, and nothing tells the stopped session to go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_at_the_usage_limit_follows_the_main_account() {
+    let (lab, factory) = lab("agentMode=on");
+    let main = |email: &str, limit: AccountLimit| {
+        *lab.service.workflows.deps.main.lock() = Some(MainAccount { limit, email: Some(email.into()) });
+    };
+    let told = || factory.calls().iter().filter(|call| call.contains("usage limit was reset")).count();
+    let workflow = save(&lab, json!([ask("a")]));
+    let hour = 3_600_000;
+    let reset = (now_ms() / 1_000 + 96 * 3_600) * 1_000;
+    let waits = |run: &str, at: i64| (run_of(&lab, run).waits_for == Some(WaitsFor::LimitReset { at })).then_some(());
+
+    // The hub read the account before it reached the limit: its numbers do not end the wait.
+    main("a@x.test", AccountLimit::Room);
+    factory.push_turn(limited(reset / 1_000));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || waits(&run, reset)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((told(), waits(&run, reset)), (0, Some(())));
+    // The other account is at its limit too, which resets earlier.
+    main("b@x.test", AccountLimit::Until(reset - hour));
+    wait_for("the other reset", || waits(&run, reset - hour)).await;
+    main("b@x.test", AccountLimit::Unknown);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((told(), waits(&run, reset - hour)), (0, Some(())));
+    // The next one has room.
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    main("c@x.test", AccountLimit::Room);
+    assert_eq!((ended(&lab, &run).await.status, told()), (RunState::Completed, 1));
+
+    // What the hub says about the main account counts more than the last report of a thread.
+    main("a@x.test", AccountLimit::Until(reset + hour));
+    factory.push_turn(limited(reset / 1_000));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || waits(&run, reset + hour)).await;
+    // The limit of the same account was lifted.
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    main("a@x.test", AccountLimit::Room);
+    assert_eq!((ended(&lab, &run).await.status, told()), (RunState::Completed, 2));
+}
+
+/// The account changes while the turn runs, which then stops at the limit of the old one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_stops_at_the_limit_of_the_old_account_does_not_wait_for_its_reset() {
+    let (lab, factory) = lab("agentMode=on");
+    let main = |email: &str| {
+        *lab.service.workflows.deps.main.lock() = Some(MainAccount { limit: AccountLimit::Room, email: Some(email.into()) });
+    };
+    main("a@x.test");
+    let workflow = save(&lab, json!([ask("a")]));
+    let reset = now_ms() / 1_000 + 96 * 3_600;
+    let windows = vec![LimitWindow { kind: "7d".into(), used_percent: 100.0, resets_at: reset, label: None }];
+    let provider = ProviderId::new("claude").unwrap();
+    factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Limits { provider, windows }), ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    wait_for("the report", || lab.chat.limits().get("claude").map(drop)).await;
+    main("b@x.test");
+    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    let at = || match run_of(&lab, &run).waits_for {
+        Some(WaitsFor::LimitReset { at }) => Some(at),
+        _ => None,
+    };
+    assert!(wait_for("the run to wait", at).await <= now_ms());
+}
+
+/// After a restart nobody knows which account a run waited for, only whether the main one has room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interrupted_step_asks_for_the_limit_of_its_provider() {
+    let (lab, _) = lab("agentMode=on");
+    let workflow = save(&lab, json!([approval("ok")]));
+    let run = run_of(&lab, &start(&lab, &workflow));
+    let step = |step: Value| serde_json::from_value::<Step>(step).unwrap();
+    let (agent, other) = (step(ask("a")), step(approval("b")));
+    let cell = json!({ "kind": "prompt", "id": "c", "title": "", "template": "x", "outputs": "",
+        "target": { "kind": "cell", "profileId": "claude" } });
+    let deps = &lab.service.workflows.deps;
+    let hour = 3_600_000;
+    let known = |limit: AccountLimit, step: &Step| {
+        *deps.main.lock() = Some(MainAccount { limit, email: None });
+        deps.limit_reset_at(&run, step, hour)
+    };
+    for step in [&agent, &step(cell)] {
+        assert_eq!(known(AccountLimit::Room, step), None);
+        assert_eq!(known(AccountLimit::Unknown, step), Some(hour));
+        assert_eq!(known(AccountLimit::Until(2 * hour), step), Some(2 * hour));
+        assert_eq!(known(AccountLimit::Until(hour + 5), step), Some(hour), "only another reading");
+    }
+    assert_eq!(known(AccountLimit::Room, &other), Some(hour));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_whose_thread_was_archived_before_the_reset_begins_again_in_a_new_one() {
     let (lab, factory) = lab("agentMode=on");

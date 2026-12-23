@@ -21,7 +21,7 @@ const GRACE_MS: i64 = 2 * 60_000;
 /// A computer that wakes up, or a clock that was changed, is noticed after this time.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// Two readings of the same reset differ by less than this.
-const SAME_RESET_MS: i64 = 60_000;
+pub const SAME_RESET_MS: i64 = 60_000;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego zadania w harmonogramie.";

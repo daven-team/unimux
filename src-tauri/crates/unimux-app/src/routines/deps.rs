@@ -11,7 +11,7 @@ use serde_json::Value;
 use unimux_accounts::auto_switch::{AutoSwitchSettings, auto_switch_on, main_card};
 use unimux_accounts::results::{SwapError, SwapResult};
 use unimux_accounts::usage::UsageState;
-use unimux_accounts::usage::types::{Provider, Status};
+use unimux_accounts::usage::types::{Provider, ProviderUsage, Status};
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
@@ -47,12 +47,30 @@ pub enum AccountLimit {
     Until(i64),
 }
 
-/// The limit of the provider's main account: the latest reset of the windows that are used up.
-pub fn limit_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> AccountLimit {
+/// The main account of a provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MainAccount {
+    pub limit: AccountLimit,
+    /// Tells it from the other accounts of the provider.
+    pub email: Option<String>,
+}
+
+impl MainAccount {
+    /// Whether it is another one than the account with `email`, as far as both are known.
+    pub fn is_not(&self, email: Option<&str>) -> bool {
+        self.email.as_deref().zip(email).is_some_and(|(mine, other)| !mine.eq_ignore_ascii_case(other))
+    }
+}
+
+fn card_of<'a>(state: &'a UsageState, provider: &str) -> Option<&'a ProviderUsage> {
     // A provider with one login and no saved accounts has no card that is marked as the active one.
     let only = || state.providers.iter().find(|card| card.account_id == format!("{provider}:main"));
-    let card = Provider::parse(provider).and_then(|provider| main_card(&state.providers, provider)).or_else(only);
-    let Some(card) = card.filter(|card| !card.windows.is_empty()) else { return AccountLimit::Unknown };
+    Provider::parse(provider).and_then(|provider| main_card(&state.providers, provider)).or_else(only)
+}
+
+/// The limit of the provider's main account: the latest reset of the windows that are used up.
+pub fn limit_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> AccountLimit {
+    let Some(card) = card_of(state, provider).filter(|card| !card.windows.is_empty()) else { return AccountLimit::Unknown };
     let used_up = || card.windows.iter().filter(|window| window.used_percent >= 100.0);
     match used_up().map(|window| (window.resets_at * 1000.0) as i64).filter(|at| *at > now_ms).max() {
         Some(at) => AccountLimit::Until(at),
@@ -61,9 +79,17 @@ pub fn limit_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> Acco
     }
 }
 
-/// [`limit_from_usage`] of the accounts hub. Routines and workflows ask nothing else about the limit of an account.
+/// The main account of a provider as the accounts hub knows it. Routines and workflows ask it about every limit; only a step
+/// in a thread also takes the word of its provider, while the hub does not show the limit yet.
+pub fn main_account(provider: &str, now_ms: i64) -> MainAccount {
+    let Some(hub) = usage::existing() else { return MainAccount { limit: AccountLimit::Unknown, email: None } };
+    let state = hub.usage.state();
+    let email = card_of(&state, provider).and_then(|card| card.email.clone());
+    MainAccount { limit: limit_from_usage(&state, provider, now_ms), email }
+}
+
 pub fn account_limit(provider: &str, now_ms: i64) -> AccountLimit {
-    usage::existing().map_or(AccountLimit::Unknown, |hub| limit_from_usage(&hub.usage.state(), provider, now_ms))
+    main_account(provider, now_ms).limit
 }
 
 /// When the limit of the provider's main account resets (ms); `None` when it can work or the usage is not read.
@@ -288,7 +314,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
-    use unimux_accounts::usage::types::{ProviderUsage, Source, UsageWindow, WindowId};
+    use unimux_accounts::usage::types::{Source, UsageWindow, WindowId};
 
     fn card(provider: &str, active: bool, windows: &[(f64, f64)]) -> ProviderUsage {
         let mut card = ProviderUsage::new("a", Provider::parse(provider).unwrap(), Status::Ok, 0.0, Source::Live);
@@ -323,6 +349,14 @@ mod tests {
         assert_eq!(of("codex:main", 100.0), AccountLimit::Until(1_800_000_000_000));
         assert_eq!(of("codex:main", 40.0), AccountLimit::Room);
         assert_eq!(of("codex:0f8e", 100.0), AccountLimit::Unknown, "a saved account is not the one that works");
+    }
+
+    #[test]
+    fn an_account_is_another_one_only_when_both_are_known() {
+        let main = |email: Option<&str>| MainAccount { limit: AccountLimit::Room, email: email.map(str::to_string) };
+        assert!(main(Some("b@x.test")).is_not(Some("a@x.test")));
+        assert!(!main(Some("A@x.test")).is_not(Some("a@x.test")));
+        assert!(!main(None).is_not(Some("a@x.test")) && !main(Some("a@x.test")).is_not(None));
     }
 
     #[test]

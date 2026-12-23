@@ -436,6 +436,10 @@ async fn models_and_limits() {
     h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.svc.limits().get("claude"), Some(&windows));
+    h.svc.account_changed(&pid("codex"));
+    assert!(!h.svc.limits().is_empty());
+    h.svc.account_changed(&pid("claude"));
+    assert!(h.svc.limits().is_empty(), "they were the ones of the other account");
 }
 
 #[tokio::test(start_paused = true)]

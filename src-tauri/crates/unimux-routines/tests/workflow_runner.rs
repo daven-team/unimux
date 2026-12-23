@@ -33,6 +33,8 @@ struct FakeWfDeps {
     gate: Arc<Semaphore>,
     closing: AtomicBool,
     paused: AtomicBool,
+    /// What `limit_reset_at` answers instead of the known reset.
+    limit: Mutex<Option<Option<i64>>>,
 }
 
 impl FakeWfDeps {
@@ -104,6 +106,10 @@ impl WorkflowDeps for FakeWfDeps {
         self.paused.load(Ordering::Relaxed)
     }
 
+    fn limit_reset_at(&self, _: &WorkflowRunState, _: &Step, at: i64) -> Option<i64> {
+        self.limit.lock().unwrap_or(Some(at))
+    }
+
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         self.keep_file(run);
         self.notifications.lock().push(text.into());
@@ -130,6 +136,7 @@ fn fake(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<WorkflowRunner>,
         gate: Arc::new(Semaphore::new(1_000)),
         closing: AtomicBool::new(false),
         paused: AtomicBool::new(false),
+        limit: Mutex::default(),
     });
     (WorkflowRunner::new(dir.into(), deps.clone()), deps)
 }
@@ -438,6 +445,30 @@ async fn a_turn_at_the_usage_limit_is_told_to_go_on_after_the_reset() {
     assert_eq!((d.prompts().len(), waits(&r)), (1, (RunState::WaitingTurn, None)));
     r.turn_finished(&id, "a", None, true).await;
     assert_eq!(waits(&r), (RunState::Completed, None));
+}
+
+/// The user changed the account after a restart: the run does not wait for the reset of the old one.
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_run_follows_the_account_that_works_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let id = r.start(&wf(vec![prompt("a", "one", "")]), vars(&[])).await.unwrap();
+    let days = 4 * 86_400_000;
+    r.at_limit(&id, "a", Some(days));
+
+    let (r, d) = runner_in(dir.path());
+    let minutes = || tokio::time::sleep(Duration::from_secs(150));
+    let look = async {
+        minutes().await;
+        assert_eq!((d.prompts().len(), r.runs(None)[0].waits_for), (0, Some(WaitsFor::LimitReset { at: days })));
+        *d.limit.lock() = Some(Some(days / 2));
+        minutes().await;
+        assert_eq!((d.prompts().len(), r.runs(None)[0].waits_for), (0, Some(WaitsFor::LimitReset { at: days / 2 })));
+        *d.limit.lock() = Some(None);
+        minutes().await;
+        assert_eq!((d.prompts().len(), r.runs(None)[0].waits_for), (1, None));
+    };
+    futures::join!(r.resume_all(), look);
 }
 
 /// A caller gets the id of the run at once, and the first step only follows.

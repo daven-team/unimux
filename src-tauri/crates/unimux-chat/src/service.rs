@@ -1290,7 +1290,7 @@ impl ChatService {
         self.shared.is_visible(thread)
     }
 
-    /// The newest limit windows each provider reported.
+    /// The newest limit windows each provider reported since its main account changed.
     pub fn limits(&self) -> BTreeMap<String, Vec<LimitWindow>> {
         self.shared.limits.lock().clone()
     }
@@ -1320,6 +1320,8 @@ impl ChatService {
         // A session that starts from now on must not join a process that still runs with the old account.
         self.shared.pools.codex.forget(provider.as_str());
         self.shared.pools.acp.forget(provider.as_str());
+        // The windows of the old account.
+        self.shared.limits.lock().remove(provider.as_str());
         {
             let mut models = self.shared.codex_models.lock();
             models.account += 1;
