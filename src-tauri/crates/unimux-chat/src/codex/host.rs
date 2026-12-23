@@ -17,7 +17,7 @@ use tokio::sync::{OnceCell, mpsc, oneshot};
 use unimux_agents::launch::direct::piped_program;
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
 use unimux_providers::ProviderDescriptor;
-use unimux_providers::flavor::{AgentLaunch, agent_argv};
+use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides, codex_gateway_config};
 
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
@@ -93,6 +93,13 @@ impl CodexHost {
     /// Waits for the handshake, which the first caller begins.
     pub(super) async fn ready(&self) -> Result<(), RpcError> {
         self.ready.clone().await
+    }
+
+    /// The gateway in `env` for the config of a thread; empty when the command line of the process has it already.
+    pub(super) fn gateway_config(&self, env: &[(String, String)]) -> Vec<(String, String)> {
+        let args = codex_env_overrides(env);
+        let given = !args.is_empty() && self.argv.windows(args.len()).any(|part| part == args);
+        if given { Vec::new() } else { codex_gateway_config(env) }
     }
 
     pub(super) async fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {

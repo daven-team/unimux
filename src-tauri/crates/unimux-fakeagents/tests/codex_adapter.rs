@@ -10,6 +10,7 @@ use unimux_chat::{
     EventSink, FailKind, HostPools, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest,
     ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
 };
+use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
 
@@ -404,10 +405,34 @@ async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
         assert!(argv.iter().all(|line| line.contains("tok-s3cr3t") != secret), "{argv:?}");
         // The thread works through the gateway all the same.
         let config = &h.params("thread/start")[0]["config"];
-        assert_eq!(
-            (&config["model_provider"], &config["model_providers.unimux-gateway.base_url"]),
-            (&json!("unimux-gateway"), &json!(URL))
-        );
+        let gateway = [&config["model_provider"], &config["model_providers.unimux-gateway.base_url"]].map(Value::as_str);
+        assert_eq!(gateway, if secret { [Some("unimux-gateway"), Some(URL)] } else { [None, None] });
+    }
+}
+
+/// Codex restores both by itself for a resume that names no provider, else they have to be named.
+#[tokio::test]
+async fn a_thread_resumed_through_a_gateway_keeps_its_model_and_effort() {
+    for secret in [false, true] {
+        let h = Harness::codex("stream-text");
+        match secret {
+            true => h.deps.set_secret_env("OPENAI_BASE_URL", "https://gw.example/v1"),
+            false => h.deps.set_env("OPENAI_BASE_URL", "https://gw.example/v1"),
+        }
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+        h.svc.close(&t).await.unwrap();
+        // The user went on with it in a terminal, with another model.
+        let rollout = find_codex_rollout(&h.dir.path().join("codex-home"), &h.provider_session(&t)).unwrap();
+        let other = json!({ "type": "turn_context", "payload": { "model": "gpt-fake-mini", "effort": "high" } });
+        append_jsonl(&rollout, &[other]).unwrap();
+        h.say(&t, "y").await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let resume = &h.params("thread/resume")[0];
+        let sent = [&resume["config"]["model_provider"], &resume["model"], &resume["config"]["model_reasoning_effort"]];
+        let named = ["unimux-gateway", "gpt-fake-mini", "high"].map(Some);
+        assert_eq!(sent.map(Value::as_str), if secret { named } else { [None; 3] });
     }
 }
 

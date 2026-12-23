@@ -10,7 +10,6 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
-use unimux_providers::flavor::codex_gateway_config;
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use super::host::CodexHost;
@@ -338,7 +337,11 @@ async fn open_thread(
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Live, SessionStarted), RpcError> {
     host.ready().await?;
-    let params = open_params(spec);
+    let mut params = open_params(spec);
+    let gateway = host.gateway_config(&spec.env);
+    for (key, value) in &gateway {
+        params["config"][key] = value.as_str().into();
+    }
     let session = |mapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper));
     let new_thread = async || {
         let answer = host.call("thread/start", params.clone()).await?;
@@ -353,6 +356,9 @@ async fn open_thread(
         let answer = host.call("thread/fork", params).await?;
         return attach_opened(host, session(CodexMapper::resumed()), &answer);
     }
+    if !gateway.is_empty() && spec.model.is_none() {
+        keep_model(host, known, &mut params).await;
+    }
     let session = session(CodexMapper::resumed());
     // Before the call: the server may repeat the usage of the thread right after its answer.
     let live = Live::attach(host, known, &session)?;
@@ -366,6 +372,19 @@ async fn open_thread(
             Ok(opened)
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Codex restores the model and the effort of a thread only for a resume whose config names no provider: with the gateway in
+/// it they have to be named too. A thread that cannot be read gets the defaults.
+async fn keep_model(host: &CodexHost, known: &str, params: &mut Value) {
+    let Ok(answer) = host.call("thread/read", json!({ "threadId": known, "includeTurns": false })).await else { return };
+    let saved = &answer["thread"];
+    if saved["model"].is_string() {
+        params["model"] = saved["model"].clone();
+    }
+    if saved["reasoningEffort"].is_string() {
+        params["config"]["model_reasoning_effort"] = saved["reasoningEffort"].clone();
     }
 }
 
@@ -426,8 +445,6 @@ fn thread_config(spec: &SessionSpec) -> Map<String, Value> {
         let roots: Value = spec.extra_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
         config.insert("sandbox_workspace_write.writable_roots".into(), roots);
     }
-    // The process has it on its command line, for its list of models, only while the user keeps none of it as a secret.
-    config.extend(codex_gateway_config(&spec.env).into_iter().map(|(key, value)| (key, value.into())));
     config.extend(mcp_inject::codex_overrides(&spec.mcp.servers));
     config
 }
@@ -553,20 +570,6 @@ mod tests {
             "mcp_servers.gh.env": { "LOG": "1" },
             "mcp_servers.gh.env_vars": ["GH_TOKEN"],
             "mcp_servers.gh.enabled": true,
-        });
-        assert_eq!(open_params(&spec)["config"], config);
-    }
-
-    #[test]
-    fn a_thread_gets_the_gateway_of_the_provider() {
-        let mut spec = spec();
-        spec.env = vec![("OPENAI_BASE_URL".into(), "https://gw.example/v1".into())];
-        let config = json!({
-            "projects": { "/work": { "trust_level": "trusted" } },
-            "model_provider": "unimux-gateway",
-            "model_providers.unimux-gateway.name": "unimux-gateway",
-            "model_providers.unimux-gateway.base_url": "https://gw.example/v1",
-            "model_providers.unimux-gateway.env_key": "OPENAI_API_KEY",
         });
         assert_eq!(open_params(&spec)["config"], config);
     }

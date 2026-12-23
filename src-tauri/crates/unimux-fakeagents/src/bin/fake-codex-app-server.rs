@@ -122,6 +122,7 @@ impl Server {
                 let known = self.threads.contains_key(text_param(params, "threadId")?);
                 json!({ "status": if known { "unsubscribed" } else { "notLoaded" } })
             }
+            "thread/read" => self.read_thread(params)?,
             "model/list" => codex::models(),
             "account/read" => codex::read_account(self.init.signed_out),
             "account/rateLimits/read" if self.init.signed_out => {
@@ -162,12 +163,7 @@ impl Server {
                     return Ok(());
                 }
                 let mut thread = self.new_thread("thread/resume", known.to_string());
-                if let Some(path) = self.home.as_ref().and_then(|home| find_codex_rollout(home, known)) {
-                    let (cwd, model, total) = rollout::read(&path);
-                    thread.info.apply(&json!({ "cwd": cwd, "model": model }));
-                    thread.info.path = Some(path);
-                    thread.total = total;
-                }
+                self.read_saved(&mut thread);
                 thread
             }
             _ => {
@@ -194,6 +190,30 @@ impl Server {
         }
         self.threads.insert(thread.info.id.clone(), Arc::new(Mutex::new(thread)));
         Ok(())
+    }
+
+    /// Takes over what the rollout of an earlier process says about the thread; `false` without one.
+    fn read_saved(&self, thread: &mut Thread) -> bool {
+        let saved = self.home.as_ref().and_then(|home| find_codex_rollout(home, &thread.info.id));
+        let Some(path) = saved else { return false };
+        let (cwd, model, effort, total) = rollout::read(&path);
+        thread.info.apply(&json!({ "cwd": cwd, "model": model }));
+        thread.info.effort = effort;
+        thread.info.path = Some(path);
+        thread.total = total;
+        true
+    }
+
+    /// What `thread/read` tells about a thread, which it does not load.
+    fn read_thread(&self, params: &Value) -> Result<Value, RpcError> {
+        let id = text_param(params, "threadId")?;
+        if let Some(loaded) = self.threads.get(id) {
+            let thread = loaded.lock().unwrap();
+            return Ok(json!({ "thread": thread.info.thread(thread.active.is_some()) }));
+        }
+        let mut thread = self.new_thread("thread/read", id.to_string());
+        let known = self.read_saved(&mut thread);
+        known.then(|| json!({ "thread": thread.info.thread(false) })).ok_or_else(|| refused(format!("thread not loaded: {id}")))
     }
 
     fn new_thread(&self, opened_by: &'static str, id: String) -> Thread {
