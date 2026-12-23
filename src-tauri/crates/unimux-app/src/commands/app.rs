@@ -37,6 +37,16 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
+    // The notices of the backend ([`AppContext::app_notice`]), taken by the main window at its start and on every `app:notice`.
+    let c = ctx.clone();
+    r.invoke("app:takeNotices", move |call| {
+        let c = c.clone();
+        async move {
+            let texts = if call.caller.is_main() { c.take_notices() } else { Vec::new() };
+            Ok(Value::from(texts))
+        }
+    });
+
     let c = ctx.clone();
     r.send("app:startupMark", move |call| {
         let c = c.clone();
@@ -119,6 +129,28 @@ mod tests {
         assert_eq!(take("detached-1"), json!([]));
         assert_eq!(take("main"), json!(["C:\\a.txt", "C:\\b.md"]));
         assert_eq!(take("main"), json!([]));
+        ctx.saver.stop();
+    }
+
+    /// A cell that starts before the page listens, or while it reloads, must not lose its notice.
+    #[test]
+    fn notices_wait_for_the_main_window_and_are_taken_once() {
+        let (_dir, ctx, router) = test_ctx(json!({ "version": 1, "projects": [] }));
+        let take = |label: &str| {
+            let caller = Caller::new(label, "http://tauri.localhost/index.html");
+            match tauri::async_runtime::block_on(router.invoke(Call::new("app:takeNotices", caller, vec![]))) {
+                Ok(unimux_ipc::Reply::Json(v)) => v,
+                _ => json!([]),
+            }
+        };
+        ctx.app_notice("one");
+        ctx.app_notice("two");
+        ctx.app_notice("one");
+        assert_eq!(take("detached-1"), json!([]), "they stay for the main window");
+        assert_eq!(take("main"), json!(["one", "two"]));
+        assert_eq!(take("main"), json!([]));
+        ctx.app_notice("one");
+        assert_eq!(take("main"), json!(["one"]), "the reloaded page gets what came since");
         ctx.saver.stop();
     }
 

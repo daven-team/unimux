@@ -31,6 +31,9 @@ pub fn app_origins() -> Vec<String> {
     origins
 }
 
+/// At most this many notices wait for the page.
+const MAX_NOTICES: usize = 50;
+
 /// Emits through Tauri once the app exists (events before that are dropped: no window can listen yet).
 #[derive(Default)]
 pub struct TauriSink {
@@ -134,6 +137,8 @@ pub struct AppContext {
     pub main_page_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
     /// Files the OS asked to open (command line, a second start, Finder), waiting for the main window's renderer.
     pub open_files: crate::open_files::OpenFiles,
+    /// The notices the main window's page has not shown yet ([`Self::app_notice`]).
+    notices: Mutex<Vec<String>>,
     /// Check build only: not-yet calls and recorded calls for the real-app harness (test_bridge `notYet`, `record`).
     #[cfg(feature = "test-bridge")]
     pub test_record: crate::test_record::TestRecorder,
@@ -295,6 +300,7 @@ impl AppContext {
             test_marks: Mutex::new(Vec::new()),
             main_page_hooks: Mutex::new(Vec::new()),
             open_files: Default::default(),
+            notices: Default::default(),
             #[cfg(feature = "test-bridge")]
             test_record: crate::test_record::TestRecorder::from_env(),
             #[cfg(feature = "test-bridge")]
@@ -373,10 +379,22 @@ impl AppContext {
         self.app_start_unclaimed.store(false, Ordering::SeqCst);
     }
 
-    /// `send('app:notice', text)`: a one-line notice the main window shows as a toast (H2's hook fallback and later notices).
-    #[cfg_attr(not(feature = "test-bridge"), allow(dead_code, reason = "the HTTP hook fallback notice (H2) sends through it"))]
+    /// A one-line notice the main window shows as a toast. It waits here until the page takes it (`app:takeNotices`, at its
+    /// start and on every `app:notice`): a cell may start before the page listens, and a page that reloads hears nothing. The
+    /// same text waits only once.
     pub fn app_notice(&self, text: &str) {
-        self.events.emit(Scope::Main, "app:notice", vec![Value::String(text.to_string())]);
+        {
+            let mut waiting = self.notices.lock();
+            if waiting.len() < MAX_NOTICES && !waiting.iter().any(|w| w == text) {
+                waiting.push(text.to_string());
+            }
+        }
+        self.events.emit(Scope::Main, "app:notice", vec![]);
+    }
+
+    /// The notices that wait, oldest first; each is handed over once.
+    pub fn take_notices(&self) -> Vec<String> {
+        std::mem::take(&mut *self.notices.lock())
     }
 }
 

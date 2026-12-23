@@ -321,7 +321,7 @@ fn watch_hooks(ctx: &Arc<AppContext>) {
     *ctx.hooks.notice.write() = Some(Arc::new(move || {
         let Some(ctx) = weak.upgrade() else { return };
         let text = translate(&crate::commands::os::language(&ctx.state.get()), FALLBACK_NOTICE, &[]);
-        ctx.events.emit(Scope::Main, "app:notice", vec![json!(text)]);
+        ctx.app_notice(&text);
     }));
 }
 

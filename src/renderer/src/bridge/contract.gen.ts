@@ -20,6 +20,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "app:quitGuard": "send",
   "app:reportError": "send",
   "app:startupMark": "send",
+  "app:takeNotices": "invoke",
   "app:takeOpenFiles": "invoke",
   "attention:flash": "send",
   "auth:cancel": "send",

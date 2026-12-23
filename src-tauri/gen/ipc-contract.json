@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 349,
-  "invokeMethods": 301,
+  "methods": 350,
+  "invokeMethods": 302,
   "sendMethods": 45,
   "syncMembers": 3,
-  "channels": 316,
-  "invokeChannels": 271,
+  "channels": 317,
+  "invokeChannels": 272,
   "sendChannels": 45,
   "events": 64
  },
@@ -160,6 +160,13 @@
    "domain": "app",
    "methods": [
     "startupMark"
+   ]
+  },
+  "app:takeNotices": {
+   "kind": "invoke",
+   "domain": "app",
+   "methods": [
+    "takeNotices"
    ]
   },
   "app:takeOpenFiles": {
@@ -2512,13 +2519,7 @@
   {
    "name": "app:notice",
    "domain": "app",
-   "params": [
-    {
-     "name": "text",
-     "type": "string",
-     "optional": false
-    }
-   ]
+   "params": []
   },
   {
    "name": "app:open-files",
@@ -3351,6 +3352,15 @@
    "params": [],
    "returns": "Promise<string[]>",
    "call": "t.invoke('app:takeOpenFiles')"
+  },
+  {
+   "path": "takeNotices",
+   "kind": "invoke",
+   "channel": "app:takeNotices",
+   "domain": "app",
+   "params": [],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('app:takeNotices')"
   },
   {
    "path": "features",

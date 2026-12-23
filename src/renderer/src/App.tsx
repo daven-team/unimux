@@ -14,6 +14,7 @@ import { handleCellHook, initLoginResume } from './loginResume';
 import { initWaitTracking, revealCell } from './waiting';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
+import { initNotices, showNotices } from './notices';
 import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
 import { noteAgentTurnEnd } from './turnRefresh';
@@ -125,6 +126,7 @@ function followScrollback(): void {
 let scrollbackFollowed = false;
 
 function listenEarly(): void {
+  initNotices();
   terminals.setWindowsBuild(window.mc.windowsBuild);
   window.mc.on('state:changed', (change) => useStore.getState().applyChange(change));
   // A cell that disappears from the state (closed by main, MCP, a resync) loses its terminal, whichever way the state arrived.
@@ -222,8 +224,8 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   window.mc.on('usage:open', showLimits);
   // 1.3.0: the limits that Agent-mode sessions report, for the rings of providers without accounts.
   bootStep(initProviderLimits);
-  // A one-time notice from the main process, already in the app language (http hooks found blocked).
-  window.mc.on('app:notice', (text: string) => toast(text));
+  // Once more: a notice that came while the listener of listenEarly was still being registered said nothing.
+  bootStep(showNotices);
   window.mc.on('ptyhost:crashed', (resumes) => {
     // D1: SSH cells do not resume (D5), so the toast promises conversations only when a Claude or Codex cell was running.
     toast(tr(ptyHostRestartToast(resumes !== false)), 'error');
