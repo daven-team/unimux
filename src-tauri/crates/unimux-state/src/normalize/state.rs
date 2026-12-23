@@ -187,7 +187,10 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "sshStatusBarItems", settings::normalize_bar_items(g("sshStatusBarItems")));
     s.insert("stripScope".into(), settings::normalize_strip_scope(g("stripScope")));
     put_opt(&mut s, "sidePanels", settings::normalize_side_panels(g("sidePanels")));
-    s.insert("shortcuts".into(), shortcuts::normalize_overrides(g("shortcuts"), platform));
+    // 1.3.0: with the key of the mode switch, which 1.2.8 drops from the overrides, and its copy.
+    let overrides = shortcuts::normalize_saved(g("shortcuts"), g("modeToggleKey"), platform);
+    put_opt(&mut s, "modeToggleKey", overrides.get(shortcuts::MODE_SHORTCUT).cloned());
+    s.insert("shortcuts".into(), overrides);
     s.insert("alerts".into(), alerts);
     s.insert("accountSwitch".into(), settings::normalize_auto_switch(g("accountSwitch")));
     s.insert("delegation".into(), settings::normalize_delegation(g("delegation")));

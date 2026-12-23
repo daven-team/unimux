@@ -119,7 +119,7 @@ export const RULES = [
     'alerts.events.error.sound.kind', 'alerts.events.error.sound.id', 'alerts.notificationActions', 'alerts.flashWindow', 'alerts.taskbarBadge',
     'alerts.limits.enabled', 'alerts.limits.fiveHour.enabled', 'alerts.limits.sevenDay.enabled', 'alerts.limits.resets',
     'accountSwitch.fiveHour.enabled', 'accountSwitch.sevenDay.enabled', 'accountSwitch.returnHome', 'accountSwitch.mode', 'accountSwitch.strategy',
-    'language', 'shell', 'showAiUsage', 'usageCollapsed', 'shortcuts{}', 'confirmCloseWorking', 'sshTheme', 'sshAutocomplete', 'sshPathComplete', 'sshStatusBar',
+    'language', 'shell', 'showAiUsage', 'usageCollapsed', 'shortcuts{}', 'modeToggleKey', 'confirmCloseWorking', 'sshTheme', 'sshAutocomplete', 'sshPathComplete', 'sshStatusBar',
     'sshStatusBarItems.*', 'stripScope', 'sidePanels.*', 'delegation.mode', 'agentTools', 'agentToolsConfirm', 'agentSqlAskFunctions[]', 'appMode',
     'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission',
     'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'memberWorktrees'].map((field) => [`settings.${field}`, 'keep']),

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decideShortcut, type DispatchContext, type DispatchEvent } from '../src/shared/shortcutDispatch';
 import {
   checkAssignment, comboParts, defaultCombo, displayCombo, eventToCombo, formatCombo, keyFromCode, matchCombo, normalizeCombo,
-  normalizeShortcutOverrides, parseCombo, parseDefault, reservedReason, resolveShortcuts, scopesOverlap, setOverride, shortcutDef,
+  normalizeShortcutOverrides, normalizeShortcutSettings, shortcutSettings, parseCombo, parseDefault, reservedReason, resolveShortcuts, scopesOverlap, setOverride, shortcutDef,
   SHORTCUT_DEFS, SHORTCUT_GROUPS, swapShortcut, type Combo, type ShortcutDef,
 } from '../src/shared/shortcuts';
 import { messages } from '../src/shared/messages';
@@ -254,6 +254,22 @@ describe('the Library key and the 1.2.8 snippets key', () => {
     expect(setOverride(both, 'library.toggle', undefined, 'win32')).toEqual({});
     expect(setOverride({}, 'library.toggle', parseCombo('Ctrl+Shift+Y'), 'win32')).toEqual({ 'library.toggle': 'Ctrl+Shift+Y', 'snippets.toggle': 'Ctrl+Shift+Y' });
     expect(setOverride({}, 'library.toggle', null, 'win32')).toEqual({ 'library.toggle': null, 'snippets.toggle': null });
+  });
+});
+
+describe('the mode key and its copy for 1.2.8', () => {
+  it('comes back from the copy after 1.2.8 dropped it', () => {
+    const saved = { shortcuts: { 'palette.open': 'Ctrl+Shift+Y' }, modeToggleKey: 'ctrl+shift+j' };
+    expect(normalizeShortcutSettings(saved, 'win32')).toEqual({ shortcuts: { 'palette.open': 'Ctrl+Shift+Y', 'mode.toggle': 'Ctrl+Shift+J' }, modeToggleKey: 'Ctrl+Shift+J' });
+    expect(normalizeShortcutSettings({ shortcuts: {}, modeToggleKey: null }, 'win32')).toEqual({ shortcuts: { 'mode.toggle': null }, modeToggleKey: null });
+  });
+  it('loses to the override itself and to an action that got the key in 1.2.8', () => {
+    expect(normalizeShortcutSettings({ shortcuts: { 'mode.toggle': null }, modeToggleKey: 'Ctrl+Shift+J' }, 'win32')).toEqual({ shortcuts: { 'mode.toggle': null }, modeToggleKey: null });
+    expect(normalizeShortcutSettings({ shortcuts: { 'palette.open': 'Ctrl+Shift+J' }, modeToggleKey: 'Ctrl+Shift+J' }, 'win32')).toEqual({ shortcuts: { 'palette.open': 'Ctrl+Shift+J' } });
+    expect(normalizeShortcutSettings(undefined, 'win32')).toEqual({ shortcuts: {} });
+  });
+  it('goes with the override', () => {
+    expect(shortcutSettings(setOverride({ 'mode.toggle': 'Ctrl+Shift+J' }, 'mode.toggle', undefined, 'win32'))).toEqual({ shortcuts: {} });
   });
 });
 

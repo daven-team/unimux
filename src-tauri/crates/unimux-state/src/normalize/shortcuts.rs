@@ -437,6 +437,19 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
     Value::Object(out)
 }
 
+/// `MODE_SHORTCUT`: the key of the Agent / CLI mode switch (1.3.0).
+pub const MODE_SHORTCUT: &str = "mode.toggle";
+
+/// `normalizeShortcutSettings`: the saved overrides; the mode key comes back from its copy `settings.modeToggleKey` when 1.2.8,
+/// which drops an action it does not know, saved the settings in between.
+pub fn normalize_saved(raw: Option<&Value>, mode_key: Option<&Value>, platform: Platform) -> Value {
+    let mut stored = js::record(raw).cloned().unwrap_or_default();
+    if let Some(key) = mode_key {
+        stored.entry(MODE_SHORTCUT).or_insert_with(|| key.clone());
+    }
+    normalize_overrides(Some(&Value::Object(stored)), platform)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +500,17 @@ mod tests {
         // Ctrl+Alt+letter is AltGr on Windows (reserved), so a free Ctrl+Shift combo stands in for a user's key.
         let raw = json!({ "mode.toggle": "Ctrl+Shift+J" });
         assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), json!({ "mode.toggle": "Ctrl+Shift+J" }));
+    }
+
+    #[test]
+    fn the_mode_key_comes_back_from_its_copy() {
+        let saved = |shortcuts: Value, copy: Value| normalize_saved(Some(&shortcuts), Some(&copy), Platform::Win32);
+        // 1.2.8 dropped it.
+        assert_eq!(saved(json!({}), json!("Ctrl+Shift+J")), json!({ "mode.toggle": "Ctrl+Shift+J" }));
+        assert_eq!(saved(json!({}), Value::Null), json!({ "mode.toggle": null }));
+        assert_eq!(saved(json!({ "mode.toggle": null }), json!("Ctrl+Shift+J")), json!({ "mode.toggle": null }));
+        // The user gave the key to something else in 1.2.8.
+        assert_eq!(saved(json!({ "palette.open": "Ctrl+Shift+J" }), json!("Ctrl+Shift+J")), json!({ "palette.open": "Ctrl+Shift+J" }));
+        assert_eq!(normalize_saved(None, None, Platform::Win32), json!({}));
     }
 }
