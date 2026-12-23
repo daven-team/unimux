@@ -59,7 +59,7 @@ async fn a_member_gets_a_worktree_in_a_repository_with_a_commit() {
     git(package.path(), &["init", "-q", "."]);
     commit(package.path());
     assert!(engine(&ctx).is_git_repo(&root.to_string_lossy()).await);
-    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "builtin:claude", "p1").await);
+    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "p1").await);
 
     let off = tempfile::tempdir().unwrap();
     let (ctx, root) = project(off.path(), json!({ "memberWorktrees": false }), json!([]));
