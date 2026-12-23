@@ -140,6 +140,8 @@ export interface CellSignals {
   reason?: StatusReason;
   hooked?: boolean;
   error?: string;
+  /** Claude's last turn ended while background work still ran (stopbg): whether a workflow is part of it, and for how long. */
+  background?: { workflow: boolean; forMs: number };
 }
 
 export const ECHO_MS = 250;
@@ -387,7 +389,15 @@ export class StatusTracker {
     const { status, reason } = known;
     if (status !== 'working' && status !== 'waiting') return;
     this.turnObserved = true;
-    if (status === 'working') return this.set('working', 'heuristic');
+    if (status === 'working') {
+      if (known.background && this.hooked) {
+        this.background = true;
+        this.longBackground = known.background.workflow;
+        this.backgroundSince = now - known.background.forMs;
+        this.detail = { kind: 'background' };
+      }
+      return this.set('working', 'heuristic');
+    }
     if (reason === 'attention') {
       this.detail = { kind: 'input' };
       this.waitingFromNotify = this.hooked;

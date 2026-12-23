@@ -48,9 +48,8 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     ctx.hooks.observe(move |signal| {
         let Some(c) = c.upgrade() else { return };
         match signal {
-            HookSignal::Hook { cell, .. } | HookSignal::SessionStart { cell, .. } if c.cells.is_alive(cell) => {
-                c.cells.cli_is_up(cell);
-            }
+            HookSignal::Hook { cell, event, info } if c.cells.is_alive(cell) => c.cells.cli_hook(cell, event, info.as_ref()),
+            HookSignal::SessionStart { cell, .. } if c.cells.is_alive(cell) => c.cells.cli_hook(cell, "session", None),
             HookSignal::CliExit { cell, .. } => c.cells.cli_ended(cell),
             _ => {}
         }
@@ -342,6 +341,32 @@ mod tests {
         draft(true);
         says("waiting", Some("done"));
         assert_eq!(known()["draft"], true, "the next window repeats what it took over");
+        // Background work goes on after a turn: tool hooks and a compaction leave it, a turn of its own or the silence net end it.
+        let hook = |event: &str, info: Value| {
+            ctx.hooks.route(&ctx, HookSignal::Hook { cell: "w7-s".into(), event: event.into(), info: Some(info) });
+        };
+        let workflow = || known().get("background").map(|b| b["workflow"].clone());
+        says("working", None);
+        assert_eq!(workflow(), None);
+        hook("stopbg", json!({ "workflows": 1 }));
+        assert!(known()["background"]["forMs"].is_u64());
+        for event in ["busy", "idle", "compact", "compacted"] {
+            hook(event, json!({}));
+        }
+        says("working", None);
+        assert_eq!(workflow(), Some(json!(true)));
+        for event in ["prompt", "stop", "fail", "notify"] {
+            hook("stopbg", json!({ "workflows": 0 }));
+            assert_eq!(workflow(), Some(json!(false)));
+            hook(event, json!({}));
+            assert_eq!(workflow(), None, "{event}");
+        }
+        hook("stopbg", json!({}));
+        ctx.hooks.route(&ctx, HookSignal::SessionStart { cell: "w7-s".into(), source: None });
+        assert_eq!(workflow(), None, "a new session has none of it");
+        hook("stopbg", json!({}));
+        says("waiting", Some("done"));
+        assert_eq!(workflow(), None, "the window gave up on it");
         runtime(&ctx, "main", &[json!("w7-s"), json!("idle"), Value::Null, json!(false), json!(true), json!(0)]);
         assert_eq!(known(), Value::Null, "the CLI ended");
         ctx.saver.stop();

@@ -7,7 +7,8 @@ import { automationStatusFor } from '../src/shared/runtimeStatus';
 import { layoutForCount } from '../src/shared/layout';
 import { addProject, addTab, defaultState, findCell, normalizeState, updateCell } from '../src/shared/state';
 import {
-  CODEX_GAP_MS, CODEX_QUIET_MS, CODEX_WINDOW_MS, ENV_QUIET_MS, FAILURE_QUIET_MS, shouldNotify, StatusTracker, SUSPEND_MS,
+  BG_STALL_MS, CODEX_GAP_MS, CODEX_QUIET_MS, CODEX_WINDOW_MS, ENV_QUIET_MS, FAILURE_QUIET_MS, shouldNotify, STALL_MS,
+  StatusTracker, SUSPEND_MS, WORKFLOW_STALL_MS,
   type CellSignals, type CellStatus, type HookInfo,
 } from '../src/shared/status';
 
@@ -875,5 +876,33 @@ describe('a terminal that another window takes over', () => {
     t.hook('stop', 0);
     t.takeOver({ hooked: true, status: 'working' }, 10);
     expect(t.status).toBe('waiting');
+  });
+
+  it('goes on waiting for the background work of Claude Code', () => {
+    const inBackground = (workflow: boolean, forMs = 0) =>
+      taken({ up: true, hooked: true, status: 'working', background: { workflow, forMs } }, false);
+    const tasks = inBackground(false);
+    let shows = true;
+    tasks.t.bgGuard = () => shows;
+    tasks.run(100, STALL_MS + 5000);
+    expect([tasks.t.status, tasks.t.detail]).toEqual(['working', { kind: 'background' }]);
+    tasks.run(STALL_MS + 5000, BG_STALL_MS + 60_000);
+    expect(tasks.t.status).toBe('working');
+    shows = false; // the row is gone and no Stop came: the net ends it
+    tasks.run(BG_STALL_MS + 60_000, 2 * BG_STALL_MS + 60_000);
+    expect(tasks.t.status).toBe('waiting');
+
+    // A workflow is silent for hours, and its real end is Claude's next Stop.
+    const workflow = inBackground(true);
+    workflow.run(100, 2 * BG_STALL_MS);
+    expect(workflow.t.status).toBe('working');
+    workflow.t.hook('stop', 2 * BG_STALL_MS);
+    expect([workflow.t.status, workflow.t.lastCause]).toEqual(['waiting', 'hook']);
+
+    // How long the screen may hold it counts from its begin, not from the move.
+    const old = inBackground(false, WORKFLOW_STALL_MS);
+    old.t.bgGuard = () => true;
+    old.run(100, BG_STALL_MS + 1000);
+    expect(old.t.status).toBe('waiting');
   });
 });

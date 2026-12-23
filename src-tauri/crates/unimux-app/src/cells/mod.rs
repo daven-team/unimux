@@ -21,9 +21,10 @@ pub mod startup;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
 
 use parking_lot::RwLock;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 type CellFn = Arc<dyn Fn(&str) + Send + Sync>;
@@ -74,6 +75,22 @@ pub struct CellSignals {
     hooked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// Claude's last turn ended while background work still ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<Background>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Background {
+    /// A dynamic workflow is part of it: it may be silent for hours.
+    workflow: bool,
+    #[serde(rename = "forMs", serialize_with = "elapsed_ms")]
+    since: Instant,
+}
+
+fn elapsed_ms<S: Serializer>(since: &Instant, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u64(u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Default)]
@@ -174,9 +191,20 @@ impl Cells {
         self.signals.write().insert(cell.to_string(), new);
     }
 
-    /// A hook of the CLI in the cell arrived.
-    pub fn cli_is_up(&self, cell: &str) {
-        self.signals.write().entry(cell.to_string()).or_default().up = true;
+    /// A hook of the CLI in the cell arrived. Which of them begin and end its background work: as `StatusTracker.hook`.
+    pub fn cli_hook(&self, cell: &str, event: &str, info: Option<&Value>) {
+        let mut signals = self.signals.write();
+        let known = signals.entry(cell.to_string()).or_default();
+        known.up = true;
+        match event {
+            "stopbg" => {
+                let workflow = info.and_then(|i| i.get("workflows")).and_then(Value::as_u64).is_some_and(|n| n > 0);
+                let since = known.background.as_ref().map_or_else(Instant::now, |b| b.since);
+                known.background = Some(Background { workflow, since });
+            }
+            "prompt" | "stop" | "fail" | "notify" | "session" => known.background = None,
+            _ => {}
+        }
     }
 
     /// Its shell is back.
@@ -206,6 +234,9 @@ impl Cells {
             // What was typed before the end of a turn counts no more, as in the window. A window that took the terminal over
             // repeats the last report: that is no end.
             known.draft &= known.status.as_deref() == Some("waiting");
+        }
+        if report.status == "waiting" {
+            known.background = None; // also when nothing but silence ended it
         }
         known.status = Some(report.status.clone());
         (known.reason, known.hooked, known.error) = (report.reason.clone(), report.hooked, report.error.clone());
