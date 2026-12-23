@@ -127,6 +127,7 @@ export async function importNoteFiles(files: readonly File[]): Promise<void> {
   const importable = files.filter((f) => isImportableNoteFile(f.name));
   const usable = importable.filter((f) => f.size <= IMPORT_MAX_BYTES);
   let tooLong = importable.length - usable.length;
+  let namedTooLong = 0;
   let isFull = false;
   let added = 0;
   let last: Note | null = null;
@@ -134,6 +135,7 @@ export async function importNoteFiles(files: readonly File[]): Promise<void> {
     try {
       const { name, text, language } = noteFromFile(file.name, await file.text());
       if (text.length > NOTE_LIMITS.text) { tooLong++; continue; }
+      if (name.length > NOTE_LIMITS.name) { namedTooLong++; continue; }
       const note = addNote({ name: name || tr('Notatka bez nazwy'), text, ...(language ? { language } : {}) }, last?.id);
       if (!note) { isFull = true; break; }
       last = note;
@@ -144,6 +146,7 @@ export async function importNoteFiles(files: readonly File[]): Promise<void> {
   const missed = files.length - added;
   const reasons = [
     ...(tooLong ? [tr('Pliki za długie na notatkę (najwyżej {limit} znaków): {count}.', { limit: noteTextLimit(), count: tooLong })] : []),
+    ...(namedTooLong ? [tr('Pliki z nazwą za długą dla notatki (najwyżej {limit} znaków): {count}. Skróć nazwy i spróbuj ponownie.', { limit: NOTE_LIMITS.name, count: namedTooLong })] : []),
     ...(isFull ? [noteLimitText()] : []),
   ];
   if (added) toast([missed ? tr('Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.', { count: added, skipped: missed }) : tr('Zaimportowano notatki: {count}.', { count: added }), ...reasons].join(' '));

@@ -190,6 +190,16 @@ describe('note limits', () => {
     expect(store.getS().notes).toHaveLength(3);
     expect(toasts().at(-1)).toBe('Files too long for a note (200,000 characters at most): 1.');
   });
+  it('skips a file whose name is too long for a note instead of cutting it', async () => {
+    const long = 'n'.repeat(121);
+    await notesUi.importNoteFiles([file(`${long}.md`, 'a'), file(`${'m'.repeat(120)}.md`, 'b')]);
+    expect(store.getS().notes.map((n: any) => n.name)).toEqual(['m'.repeat(120), 'One', 'Two']);
+    const reason = 'Files with a name too long for a note (120 characters at most): 1. Shorten the names and try again.';
+    expect(toasts().at(-1)).toBe(`Imported notes: 1. Skipped files: 1. ${reason}`);
+    await notesUi.importNoteFiles([file(`${long}.txt`, 'a')]);
+    expect(store.getS().notes).toHaveLength(3);
+    expect(toasts().at(-1)).toBe(reason);
+  });
   it('refuses a selection too long for a note', () => {
     window.getSelection = () => ({ toString: () => 'x'.repeat(200_000) }) as unknown as Selection;
     notesUi.captureSelectionToNote();

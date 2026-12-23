@@ -358,7 +358,7 @@ export function noteFromFile(fileName: string, text: string): { name: string; te
   const base = fileName.split(/[\\/]/).pop() ?? fileName;
   const dot = base.lastIndexOf('.');
   const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
-  const name = (dot > 0 ? base.slice(0, dot) : base).trim().slice(0, NOTE_LIMITS.name);
+  const name = (dot > 0 ? base.slice(0, dot) : base).trim();
   const body = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   return { name, text: body, ...(ext === 'txt' || ext === 'text' ? { language: 'text' as const } : {}) };
 }
