@@ -188,12 +188,13 @@ async function limit(run) {
 
 async function heldBack(run) {
   await run.start(answers);
-  const cells = Array.from({ length: 6 }, (_, i) => ({ profileId: run.profileId, name: `Helper ${i + 1}` }));
+  // So many that the last ones have not started when the stop comes.
+  const cells = Array.from({ length: 20 }, (_, i) => ({ profileId: run.profileId, name: `Helper ${i + 1}` }));
   const held = () => run.page.evaluate(`window.mc.loadSnapshot().then(({ state }) => state.projects.flatMap((p) => p.tabs).flatMap((t) => t.cells).filter((c) => c.heldBack).map((c) => c.id))`);
   const stopAll = 'window.mc.chat.stopAgentStarted()';
   // The stop has to come before the terminals: sent at the moment the cells are in the state.
   const ids = `window.mc.loadSnapshot().then(({ state }) => state.projects.flatMap((p) => p.tabs).flatMap((t) => t.cells).length)`;
-  const stopped = run.page.evaluate(`(async () => { while ((await ${ids}) < 7) await new Promise((r) => setTimeout(r, 5)); return ${stopAll}; })()`);
+  const stopped = run.page.evaluate(`(async () => { while ((await ${ids}) < ${cells.length + 1}) await new Promise((r) => setTimeout(r, 5)); return ${stopAll}; })()`);
   const made = await run.tool('create_grid', { name: 'Helpers', cells });
   assert(made.cellIds.length === cells.length, `create_grid answered ${js(made)}`);
   assert((await stopped) === cells.length, `the stop ended ${await stopped} agents`);
