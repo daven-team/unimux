@@ -314,6 +314,7 @@ impl Runner {
             stop_at_cap: read,
             stderr_tail: None,
             stdin: Some(options.input.clone().unwrap_or_default().into_bytes()),
+            ..ExecOptions::default()
         };
         let started = SystemTime::now();
         let out = match unimux_exec::run_async(program, exec).await {

@@ -21,6 +21,8 @@ use super::status::*;
 pub const FOUND_TTL_MS: i64 = 10 * 60_000;
 pub const MISSING_TTL_MS: i64 = 30_000;
 pub const EXEC_TIMEOUT_MS: u64 = 5000;
+/// A login shell that failed so often in a row, and never gave a PATH, is taken for one that gives none.
+const LOGIN_TRIES: u32 = 3;
 /// The registry PATH changes only when something is installed: re-read after a minute, on a window focus, on "check again"
 /// and after an install; a failed read is retried on the next spawn.
 pub const REGISTRY_TTL_MS: i64 = 60_000;
@@ -82,6 +84,14 @@ struct ProbeResult {
     path: Vec<String>,
     found: BTreeMap<CliId, String>,
     aliased: BTreeSet<CliId>,
+    vars: Env,
+}
+
+/// What the user's login shell gives the programs it starts (macOS: an app opened from Finder or the Dock has none of it).
+#[derive(Debug, Default)]
+struct LoginShell {
+    path: Vec<String>,
+    vars: Env,
 }
 
 impl ProbeResult {
@@ -117,6 +127,12 @@ struct Inner {
     next_id: u64,
     listeners: Vec<(u64, Listener)>,
     probe: Option<(i64, Task<ProbeResult>)>,
+    /// (asked at, answer) of the last login shell that ended; an empty answer when it failed.
+    login: Option<(i64, Arc<LoginShell>)>,
+    /// The next program waits for a new answer of the login shell; `login` is only what it gets when that one fails.
+    login_old: bool,
+    /// The login shells in a row that failed.
+    login_failures: u32,
     /// (read at, id, task) of the registry PATH read.
     registry: Option<(i64, u64, RegistryTask)>,
     win_probe: Option<(i64, Task<ProbeResult>)>,
@@ -253,7 +269,7 @@ impl CliDetector {
     }
 
     /// Claude and Codex are never gated; the others only once [`Self::set_enabled_providers`] was called.
-    fn is_disabled(&self, id: &str) -> bool {
+    pub fn is_disabled(&self, id: &str) -> bool {
         !is_claude_or_codex(id) && self.enabled.lock().as_ref().is_some_and(|set| !set.contains(id))
     }
 
@@ -345,6 +361,8 @@ impl CliDetector {
     fn forget(&self, ids: &[&str]) {
         let mut g = self.inner.lock();
         g.probe = None;
+        g.login_old = true;
+        g.login_failures = 0;
         g.win_probe = None;
         g.registry = None;
         for id in ids {
@@ -407,6 +425,82 @@ impl CliDetector {
             entries = prepend_dir(&entries, &dirname(os, path), os);
         }
         if entries.is_empty() { env } else { with_path(&env, &join_path(&entries, os), os) }
+    }
+
+    /// [`Self::apply_env_for`] for a program that no shell of the user starts (Agent mode, scripts, a CLI's own commands): with
+    /// [`Self::program_vars`] on top.
+    pub async fn program_env(self: &Arc<Self>, env: Env, id: Option<&ProviderId>) -> Env {
+        let os = self.os();
+        self.program_vars(id).await.into_iter().fold(env, |mut env, (name, value)| {
+            if name == "PATH" {
+                return with_path(&env, &value, os);
+            }
+            if get_env(&env, &name, os).is_none() {
+                env.push((name, value));
+            }
+            env
+        })
+    }
+
+    /// [`Self::program_env`] for a script, whose consent names the program that the PATH finds. `false`: the login shell has
+    /// only failed so far, so its part of the PATH is missing and the program may be another one than usual. Then the next
+    /// call waits for one more try of it, [`LOGIN_TRIES`] in all.
+    pub async fn script_env(self: &Arc<Self>, env: Env) -> (Env, bool) {
+        if self.login_is_late() {
+            self.shell_probe(&clean_env(&self.deps.env())).await;
+        }
+        let late = self.login_is_late();
+        let env = self.program_env(env, None).await;
+        (env, !late && !self.login_is_late())
+    }
+
+    fn login_is_late(&self) -> bool {
+        let g = self.inner.lock();
+        (1..LOGIN_TRIES).contains(&g.login_failures) && g.login.as_ref().is_none_or(|(_, login)| login.path.is_empty())
+    }
+
+    /// The variables a program needs on top of the app's own environment to find what it finds in a cell. The PATH has, in this
+    /// order, the folder of the CLI of `id` when no other entry is it, the user's login shell (macOS), the app's PATH, the
+    /// registry (Windows) and the usual folders of command line tools. The login shell runs once: later calls get its last
+    /// answer, and an old one is read again in the background.
+    pub async fn program_vars(self: &Arc<Self>, id: Option<&ProviderId>) -> Env {
+        let os = self.os();
+        let env = clean_env(&self.deps.env());
+        let login = self.login_shell(&env).await;
+        let own = merge_paths(&login.path, &self.path_entries(&env).await.0, os);
+        let mut entries = merge_paths(&own, &self.known_dirs(&env).await, os);
+        // A relative one would depend on the folder of the program.
+        entries.retain(|dir| is_absolute(os, dir));
+        let status = id.and_then(|id| self.peek_provider(id.as_str())).filter(|s| s.state == CliState::Found);
+        if let Some(path) = status.and_then(|s| s.path) {
+            entries = prepend_dir(&entries, &dirname(os, &path), os);
+        }
+        let mut vars = vec![("PATH".to_string(), join_path(&entries, os))];
+        vars.extend(login.vars.iter().filter(|(name, _)| get_env(&env, name, os).is_none()).cloned());
+        vars
+    }
+
+    async fn login_shell(self: &Arc<Self>, env: &Env) -> Arc<LoginShell> {
+        if self.os().is_windows() {
+            return Arc::default();
+        }
+        let known = {
+            let g = self.inner.lock();
+            g.login.clone().filter(|_| !g.login_old)
+        };
+        match known {
+            Some((at, login)) => {
+                let ttl = if login.path.is_empty() { MISSING_TTL_MS } else { FOUND_TTL_MS };
+                if self.deps.now() - at > ttl {
+                    drop(self.shell_probe(env));
+                }
+                login
+            }
+            None => {
+                self.shell_probe(env).await;
+                self.inner.lock().login.clone().map(|(_, login)| login).unwrap_or_default()
+            }
+        }
     }
 
     /// Version of the binary a cell started with `env` really runs (the first one on its PATH may be an older install than the
@@ -593,6 +687,14 @@ impl CliDetector {
             return CliStatus::new(cli, CliState::Unknown, Some(CliReason::RegistryFailed), checked_at);
         }
         CliStatus::new(cli, CliState::Missing, Some(CliReason::NotOnPath), checked_at)
+    }
+
+    /// Whether only a cell can start the command of `id`: an alias or a function of the user's shell, or a path that depends
+    /// on the folder. Looking for it again does not change that.
+    pub fn only_in_a_cell(&self, id: &str) -> bool {
+        let Some(status) = self.peek_provider(id).filter(|s| s.state == CliState::Unknown) else { return false };
+        let relative = |d: ProviderDescriptor| d.binary.contains(['/', '\\']) && !is_absolute(self.os(), &d.binary);
+        status.reason == Some(CliReason::ShellAlias) || self.descriptor(id).is_some_and(relative)
     }
 
     /// The binary path the user set for a provider: settings first, then `UNIMUX_<ID>_PATH`.
@@ -860,8 +962,21 @@ impl CliDetector {
         }
         let me = self.clone();
         let env = env.clone();
-        let task = eager(async move { me.run_probe(env).await }, ProbeResult::failed(CliReason::ProbeFailed));
-        g.probe = Some((self.deps.now(), task.clone()));
+        let at = self.deps.now();
+        let probe = async move {
+            let probe = me.run_probe(env).await;
+            let mut g = me.inner.lock();
+            g.login_old = false;
+            g.login_failures = if probe.ok { 0 } else { g.login_failures.saturating_add(1) };
+            // A shell that fails now and then does not take the last good answer away.
+            if probe.ok || g.login.as_ref().is_none_or(|(_, last)| last.path.is_empty()) {
+                g.login = Some((at, Arc::new(LoginShell { path: probe.path.clone(), vars: probe.vars.clone() })));
+            }
+            drop(g);
+            probe
+        };
+        let task = eager(probe, ProbeResult::failed(CliReason::ProbeFailed));
+        g.probe = Some((at, task.clone()));
         task
     }
 
@@ -889,7 +1004,7 @@ impl CliDetector {
             })
             .await;
         match run {
-            Ok(parsed) => ProbeResult { ok: true, reason: None, path: vec![], found: parsed.found, aliased: parsed.aliased },
+            Ok(parsed) => ProbeResult { ok: true, found: parsed.found, aliased: parsed.aliased, ..ProbeResult::default() },
             Err(reason) => ProbeResult::failed(reason),
         }
     }
@@ -979,7 +1094,8 @@ impl CliDetector {
         if parsed.path.is_empty() {
             return ProbeResult::failed(if result.timed_out { CliReason::Timeout } else { CliReason::ProbeFailed });
         }
-        ProbeResult { ok: true, reason: None, path: parsed.path, found: parsed.found, aliased: parsed.aliased }
+        let ShellProbe { path, found, aliased, vars } = parsed;
+        ProbeResult { ok: true, reason: None, path, found, aliased, vars }
     }
 
     /// `command -v <binary>` in the login shell (only shells the 1.2.8 probe supports); Err when no marker came back.
@@ -1004,7 +1120,7 @@ impl CliDetector {
 
     /// `<bin> --version` (or the descriptor's `versionArgs`; empty = `--version`); the file existing is what makes it
     /// `found`, the version is a bonus (fail open).
-    async fn verify(&self, cli: ProviderId, path: String, source: CliSource, version_args: &[String]) -> CliStatus {
+    async fn verify(self: &Arc<Self>, cli: ProviderId, path: String, source: CliSource, version_args: &[String]) -> CliStatus {
         let os = self.os();
         let base = |reason: Option<CliReason>, version: Option<String>, now: i64| CliStatus {
             cli: cli.clone(),
@@ -1018,8 +1134,11 @@ impl CliDetector {
         let checked_at = self.deps.now();
         let env = clean_env(&self.deps.env());
         // Shims (npm, nvm) start `node` from the PATH, which usually sits next to them.
-        let entries = prepend_dir(&split_path(get_env(&env, "PATH", os), os), &dirname(os, &path), os);
-        let exec_env = with_path(&env, &join_path(&entries, os), os);
+        let beside = |env: &Env| {
+            let entries = prepend_dir(&split_path(get_env(env, "PATH", os), os), &dirname(os, &path), os);
+            with_path(env, &join_path(&entries, os), os)
+        };
+        let exec_env = beside(&env);
         let mut file = path.clone();
         let version_args: Vec<String> =
             if version_args.is_empty() { vec!["--version".to_string()] } else { version_args.to_vec() };
@@ -1037,12 +1156,22 @@ impl CliDetector {
             args = vec!["/d".into(), "/s".into(), "/c".into(), format!("\"{quoted} {}\"", version_args.join(" "))];
             verbatim = true;
         }
-        let result = self.deps.exec(ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim }).await;
         let descriptor = registry().get(cli.as_str());
-        let parsed = match descriptor {
+        let parse = |result: &ExecResult| match descriptor {
             Some(d) => unimux_providers::version::parse_version(d, &result.stdout),
             None => parse_version(&result.stdout),
         };
+        let request = ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim };
+        let mut result = self.deps.exec(request.clone()).await;
+        let mut parsed = parse(&result);
+        if parsed.is_none() && !result.ok && !result.timed_out {
+            // `node` may be somewhere else: only the user's shell or a newer PATH knows.
+            let env = beside(&self.program_env(env, None).await);
+            if env != request.env {
+                result = self.deps.exec(ExecRequest { env, ..request }).await;
+                parsed = parse(&result);
+            }
+        }
         if let Some(version) = parsed {
             return base(None, Some(version), checked_at);
         }

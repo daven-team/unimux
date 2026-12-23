@@ -17,10 +17,12 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
 
 #[cfg(windows)]
 mod job;
@@ -32,6 +34,10 @@ pub use piped::{ChildHandle, PipedChild, PipedOptions, spawn_piped};
 
 /// Output kept per stream by default (EXEC_MAX_BUFFER of offMainExec.ts).
 pub const DEFAULT_MAX_OUTPUT: usize = 256 * 1024;
+
+/// The output of a program that ended is waited for this long. What it started outside its own tree (a daemon with a session of
+/// its own) can keep the pipes open for as long as it runs.
+const PIPE_WAIT: Duration = Duration::from_secs(2);
 
 /// `SESSION_ENV` of src/shared/env.ts: variables describing the session that launched us (a parent Claude Code). Leaking them
 /// makes child `claude` instances think they are sub-sessions.
@@ -97,6 +103,8 @@ pub struct ExecOptions {
     /// stderr has the same cap as stdout.
     pub stderr_tail: Option<usize>,
     pub stdin: Option<Vec<u8>>,
+    /// [`kill_running`] ends the tree. Only for a program that may be stopped half way (a git write may not).
+    pub ends_with_app: bool,
 }
 
 impl Default for ExecOptions {
@@ -109,6 +117,7 @@ impl Default for ExecOptions {
             stop_at_cap: true,
             stderr_tail: None,
             stdin: None,
+            ends_with_app: false,
         }
     }
 }
@@ -248,42 +257,119 @@ fn spawn_tree(program: &Program, options: &ExecOptions) -> Result<Tree, ExecErro
     }
 }
 
-fn read_capped(mut r: impl Read + Send + 'static, cap: usize, over: Arc<AtomicBool>) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut out = Vec::new();
-        let mut buf = [0u8; 16 * 1024];
-        loop {
-            match r.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let room = cap.saturating_sub(out.len());
-                    out.extend_from_slice(&buf[..n.min(room)]);
-                    if n > room {
-                        over.store(true, Ordering::Relaxed);
-                        // Keep draining so the child never blocks on a full pipe; with stop_at_cap the waiter ends the tree.
-                    }
-                }
-            }
+/// The process groups of the runs with `ends_with_app` whose leader is not reaped yet, so their ids are not used again.
+#[cfg(unix)]
+static ENDED_WITH_APP: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// Ends the programs of the runs with `ends_with_app` that still run: the app quits, and nobody is left to stop them at their
+/// timeout. Windows does it by itself, their jobs close with the app.
+pub fn kill_running() {
+    #[cfg(unix)]
+    for group in std::mem::take(&mut *ENDED_WITH_APP.lock()) {
+        // SAFETY: a plain syscall on a process group of our own.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
         }
-        out
+    }
+}
+
+/// The child of a run, listed for [`kill_running`] until it is reaped.
+struct Listed {
+    #[cfg(unix)]
+    group: Option<i32>,
+}
+
+impl Listed {
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn new(tree: &Tree, options: &ExecOptions) -> Listed {
+        #[cfg(unix)]
+        {
+            let group = options.ends_with_app.then(|| tree.child.id() as i32);
+            ENDED_WITH_APP.lock().extend(group);
+            Listed { group }
+        }
+        #[cfg(windows)]
+        Listed {}
+    }
+
+    /// `reap` may reap the child; its group leaves the list under the same lock then.
+    fn reap<T>(&mut self, reap: impl FnOnce() -> io::Result<Option<T>>) -> io::Result<Option<T>> {
+        #[cfg(unix)]
+        if let Some(group) = self.group {
+            let mut groups = ENDED_WITH_APP.lock();
+            let reaped = reap()?;
+            if reaped.is_some() {
+                groups.retain(|other| *other != group);
+                self.group = None;
+            }
+            return Ok(reaped);
+        }
+        reap()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Listed {
+    fn drop(&mut self) {
+        if let Some(group) = self.group {
+            ENDED_WITH_APP.lock().retain(|other| *other != group);
+        }
+    }
+}
+
+/// A stream of the child, read on a thread of its own until it closes.
+struct Reader {
+    out: Arc<Mutex<Vec<u8>>>,
+    /// Closes when the thread ends.
+    ended: mpsc::Receiver<()>,
+}
+
+impl Reader {
+    /// `keep` takes each chunk into the output.
+    fn new(mut r: impl Read + Send + 'static, mut keep: impl FnMut(&mut Vec<u8>, &[u8]) + Send + 'static) -> Reader {
+        let out = Arc::<Mutex<Vec<u8>>>::default();
+        let (end, ended) = mpsc::channel();
+        let into = out.clone();
+        thread::spawn(move || {
+            let _end: mpsc::Sender<()> = end;
+            let mut buf = [0u8; 16 * 1024];
+            while let Ok(n @ 1..) = r.read(&mut buf) {
+                keep(&mut into.lock(), &buf[..n]);
+            }
+        });
+        Reader { out, ended }
+    }
+
+    /// The output once the stream closed, at `deadline` at the latest: what came until then. A thread that is still blocked
+    /// ends with the program that holds the stream.
+    fn finish(self, deadline: Instant) -> Vec<u8> {
+        let _ = self.ended.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        std::mem::take(&mut *self.out.lock())
+    }
+}
+
+fn read_capped(r: impl Read + Send + 'static, cap: usize, over: Arc<AtomicBool>) -> Reader {
+    Reader::new(r, move |out, chunk| {
+        let room = cap.saturating_sub(out.len());
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if chunk.len() > room {
+            // It keeps draining so the child never blocks on a full pipe; with stop_at_cap the waiter ends the tree.
+            over.store(true, Ordering::Relaxed);
+        }
     })
 }
 
-fn read_tail(mut r: impl Read + Send + 'static, keep: usize) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut out = Vec::new();
-        let mut buf = [0u8; 16 * 1024];
-        while let Ok(n @ 1..) = r.read(&mut buf) {
-            out.extend_from_slice(&buf[..n]);
-            out.drain(..out.len().saturating_sub(keep));
-        }
-        out
+fn read_tail(r: impl Read + Send + 'static, keep: usize) -> Reader {
+    Reader::new(r, move |out, chunk| {
+        out.extend_from_slice(chunk);
+        out.drain(..out.len().saturating_sub(keep));
     })
 }
 
 /// Runs a program to its end (or its timeout, or its output cap with `stop_at_cap`, which kill the whole tree). Blocking.
 pub fn run(program: &Program, options: &ExecOptions) -> Result<ExecOutput, ExecError> {
     let mut tree = spawn_tree(program, options)?;
+    let mut listed = Listed::new(&tree, options);
     if let Some(input) = &options.stdin
         && let Some(mut stdin) = tree.child.stdin.take()
     {
@@ -302,25 +388,25 @@ pub fn run(program: &Program, options: &ExecOptions) -> Result<ExecOutput, ExecE
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
-        if let Some(status) = tree.child.try_wait()? {
+        if let Some(status) = listed.reap(|| tree.child.try_wait())? {
             break Some(status);
         }
         if options.stop_at_cap && over.load(Ordering::Relaxed) {
             tree.kill();
-            break tree.child.wait().ok();
+            break listed.reap(|| tree.child.wait().map(Some)).ok().flatten();
         }
         if start.elapsed() >= options.timeout {
             timed_out = true;
             tree.kill();
-            let _ = tree.child.wait();
+            let _ = listed.reap(|| tree.child.wait().map(Some));
             break None;
         }
         thread::sleep(Duration::from_millis(5));
     };
     // The tree may still hold the pipes (a grandchild): end it so the readers finish.
     tree.kill();
-    let stdout = out.join().unwrap_or_default();
-    let stderr = err.join().unwrap_or_default();
+    let deadline = Instant::now() + PIPE_WAIT;
+    let (stdout, stderr) = (out.finish(deadline), err.finish(deadline));
     Ok(ExecOutput {
         code: if timed_out { None } else { status.and_then(|s| s.code()) },
         stdout,
@@ -512,6 +598,85 @@ mod tests {
         assert_eq!(out.stdout.len(), 1024);
         // ran to its end: the exit code is the program's own
         assert_eq!(out.code, Some(7));
+    }
+
+    /// A stream that stays open: a program outside the tree holds it.
+    #[test]
+    fn a_stream_that_stays_open_is_not_waited_for() {
+        struct Held(Option<&'static [u8]>, mpsc::Receiver<()>);
+        impl Read for Held {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                match self.0.take() {
+                    Some(text) => {
+                        buf[..text.len()].copy_from_slice(text);
+                        Ok(text.len())
+                    }
+                    None => {
+                        let _ = self.1.recv();
+                        Ok(0)
+                    }
+                }
+            }
+        }
+        let start = Instant::now();
+        let mut holders = Vec::new();
+        let mut held = || {
+            let (holder, closed) = mpsc::channel();
+            holders.push(holder);
+            Held(Some(b"said"), closed)
+        };
+        let over = Arc::new(AtomicBool::new(false));
+        let readers = [read_capped(held(), 100, over.clone()), read_tail(held(), 2)];
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let read = readers.map(|reader| reader.finish(deadline));
+        assert_eq!(read, [b"said".to_vec(), b"id".to_vec()]);
+        assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+        assert!(!over.load(Ordering::Relaxed));
+    }
+
+    /// Starts a helper in a session of its own that prints its pid and holds stdout, then goes on with `then`.
+    #[cfg(unix)]
+    fn with_a_helper(then: &str) -> Program {
+        let helper = r#"if (fork == 0) { setsid(); $| = 1; print "$$\n"; sleep 30 }"#;
+        shell(&format!("perl -MPOSIX -e '{helper}'; sleep 0.5; {then}"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_with_its_own_session_does_not_hold_the_run() {
+        for (then, timeout, code) in [("exit 3", 20, Some(3)), ("sleep 30", 2, None)] {
+            let start = Instant::now();
+            let options = ExecOptions { timeout: Duration::from_secs(timeout), ..Default::default() };
+            let out = run(&with_a_helper(then), &options).unwrap();
+            assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
+            assert_eq!((out.code, out.timed_out), (code, code.is_none()));
+            let helper: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+            // SAFETY: the helper of this test, which nothing else ends.
+            assert_eq!(unsafe { libc::kill(helper, libc::SIGKILL) }, 0, "the helper is gone");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_quit_ends_only_the_runs_that_may_be_stopped() {
+        let start = |ends_with_app, seconds| {
+            thread::spawn(move || {
+                let options = ExecOptions { ends_with_app, timeout: Duration::from_secs(60), ..Default::default() };
+                run(&shell(&format!("sleep {seconds} & wait; echo end")), &options).unwrap()
+            })
+        };
+        let (script, write) = (start(true, 30), start(false, 3));
+        let began = Instant::now();
+        while ENDED_WITH_APP.lock().is_empty() {
+            assert!(began.elapsed() < Duration::from_secs(20));
+            thread::sleep(Duration::from_millis(20));
+        }
+        kill_running();
+        let script = script.join().unwrap();
+        assert!(began.elapsed() < Duration::from_secs(25));
+        assert_eq!((script.code, script.timed_out), (None, false));
+        assert_eq!(write.join().unwrap().stdout, b"end\n");
+        assert!(ENDED_WITH_APP.lock().is_empty());
     }
 
     #[test]

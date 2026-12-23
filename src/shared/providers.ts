@@ -58,7 +58,7 @@ export interface ProviderView {
   signedIn: boolean | null;
   agentReady: boolean;
   installMethods: InstallOption[];
-  /** Cells and Agent mode sessions of this provider that run now. */
+  /** The cells of this provider that run and its Agent mode sessions that work now (an idle one gives way by itself). */
   runningSessions: number;
   /** The sessions of every provider that runs the same program (OpenCode and its endpoints); absent when no other one runs. */
   programSessions?: number;

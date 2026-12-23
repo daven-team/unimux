@@ -16,10 +16,19 @@ pub const VERSION_BLOCKED: &str = "Wersja {version} dostawcy {provider} jest zab
 pub const VERSION_TOO_OLD: &str = "Tryb agenta wymaga {provider} w wersji {min} lub nowszej (zainstalowana: {version}).";
 /// `{provider}`.
 pub const NOT_INSTALLED: &str = "{provider} nie jest zainstalowany.";
+/// Nobody knows yet whether it is.
+pub const PROGRAM_UNKNOWN: &str = "Nie udało się jeszcze znaleźć programu dostawcy. Spróbuj ponownie za chwilę.";
+/// Looking again does not help: an alias, a function or a path relative to the folder of a cell.
+pub const PROGRAM_ONLY_IN_A_CELL: &str = "Program dostawcy działa tylko w terminalu: to alias, funkcja powłoki albo ścieżka względna. Podaj jego pełną ścieżkę w ustawieniach dostawcy.";
+/// The user stopped the thread before its session started. In `src/shared/orchestrationMessages.ts`.
+pub const STOPPED: &str = "Zatrzymano";
 /// `{provider}`.
 pub const SIGN_IN: &str = "Zaloguj się do {provider}, aby kontynuować.";
 /// `{provider}`.
 pub const ACCOUNT_CHANGED: &str = "Konto {provider} zostało zmienione. Rozmowa trwa dalej na nowym koncie.";
+/// `{provider}`: also for a changed key or environment.
+pub const SIGN_IN_CHANGED: &str =
+    "Logowanie lub ustawienia {provider} się zmieniły. Od następnej wiadomości rozmowa użyje nowych.";
 pub const AUTO_CONTINUED: &str = "Wysłano „continue” na nowym koncie, aby dokończyć odpowiedź.";
 pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.";
 pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
@@ -91,8 +100,11 @@ pub const CHAT_KEYS: &[&str] = &[
     VERSION_BLOCKED,
     VERSION_TOO_OLD,
     NOT_INSTALLED,
+    PROGRAM_UNKNOWN,
+    PROGRAM_ONLY_IN_A_CELL,
     SIGN_IN,
     ACCOUNT_CHANGED,
+    SIGN_IN_CHANGED,
     AUTO_CONTINUED,
     APPROVAL_EXPIRED,
     OWNED_IN_TERMINAL,
@@ -149,6 +161,7 @@ mod tests {
             ("safetyMessages.ts", WORKTREE_CONTENTS),
             ("safetyMessages.ts", WORKTREE_FOLDER),
             ("orchestrationMessages.ts", WORKTREE_KEPT),
+            ("orchestrationMessages.ts", STOPPED),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
         }

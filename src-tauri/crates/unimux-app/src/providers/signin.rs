@@ -368,6 +368,7 @@ impl ProviderService {
         active.session.phase = phase;
         if phase == "done" {
             self.sign_ins.known.lock().insert(active.session.provider.clone(), true);
+            self.sign_in_changed(&active.session.provider);
         }
         self.emit_sign_in(active.session.event(message));
     }
@@ -422,8 +423,14 @@ impl ProviderService {
     }
 
     /// Signs the provider's CLI out (its terminal sessions too: they share the sign-in). A provider without a sign-out
-    /// command forgets its stored API key.
+    /// command forgets its stored API key. Agents in Agent mode do not go on with the old sign-in.
     pub async fn sign_out(self: &Arc<Self>, id: &str) -> Result<(), &'static str> {
+        self.forget_sign_in(id).await?;
+        self.sign_in_changed(id);
+        Ok(())
+    }
+
+    async fn forget_sign_in(self: &Arc<Self>, id: &str) -> Result<(), &'static str> {
         if is_claude_or_codex(id) {
             return Err("accounts");
         }
@@ -454,10 +461,10 @@ impl ProviderService {
         Ok(())
     }
 
-    /// The complete environment of a provider's own command: the app's (cleaned, with the CLI's folder on the PATH) and what
-    /// its cells get on top.
+    /// The complete environment of a provider's own command: the app's (cleaned, with the PATH of the user's shell) and what its
+    /// cells get on top.
     async fn cli_env(self: &Arc<Self>, id: &ProviderId) -> Env {
-        let mut env = self.detector.apply_env_for(clean_env(&process_env()), Some(id)).await;
+        let mut env = self.detector.program_env(clean_env(&process_env()), Some(id)).await;
         let (me, provider) = (self.clone(), id.clone());
         // The secrets are decrypted off the async threads.
         for (name, value) in tauri::async_runtime::spawn_blocking(move || me.spawn_env(&provider)).await.unwrap_or_default() {
@@ -487,6 +494,26 @@ mod tests {
         assert_eq!(s.on_tick(15_000, Some(false), Some(1)), None, "it is over");
         let mut slow = SignInSession::new("s2", "cursor", true, 0);
         assert_eq!(slow.on_tick(10 * 60_000 + 1, Some(false), None), Some("timeout"));
+    }
+
+    /// An agent that runs would go on with the account from before.
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_sign_in_restarts_the_idle_agents_of_the_provider() {
+        use crate::chat_wiring::tests::{scripted_thread, test_context_with};
+        use unimux_chat::{SendMode, ThreadFilter, ThreadStatus, testing::input};
+
+        let ctx = test_context_with(Default::default(), json!({ "version": 1, "projects": [] }));
+        let service = ProviderService::get(&ctx);
+        let (chat, _factory, thread) = scripted_thread(&ctx, &ProviderId::new("cursor").unwrap()).await;
+        chat.send(&thread, input("one"), SendMode::Queue).await.unwrap();
+        let settle = || tokio::time::sleep(Duration::from_millis(100));
+        settle().await;
+        for (end, status) in [("failed", ThreadStatus::Idle), ("done", ThreadStatus::Stopped)] {
+            service.begin(SignInSession::new("s1", "cursor", false, 0), None, None);
+            service.end("s1", end, None);
+            settle().await;
+            assert_eq!(chat.list(&ThreadFilter::default())[0].status, status, "{end}");
+        }
     }
 
     #[test]

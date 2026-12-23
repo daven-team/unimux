@@ -404,8 +404,8 @@ pub fn piped_program(path: &Path, args: &[String]) -> Option<unimux_exec::Progra
     piped_program_with_path(path, args, std::env::var_os("PATH").as_deref())
 }
 
-/// [`piped_program`] with the PATH that `node.exe` is looked up on.
-fn piped_program_with_path(path: &Path, args: &[String], path_var: Option<&std::ffi::OsStr>) -> Option<unimux_exec::Program> {
+/// [`piped_program`] with the PATH that `node.exe` is looked up on: the one the process will have.
+pub fn piped_program_with_path(path: &Path, args: &[String], path_var: Option<&std::ffi::OsStr>) -> Option<unimux_exec::Program> {
     use std::ffi::OsString;
     let argv = |first: Option<OsString>| first.into_iter().chain(args.iter().map(OsString::from)).collect::<Vec<_>>();
     let batch = cfg!(windows) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));

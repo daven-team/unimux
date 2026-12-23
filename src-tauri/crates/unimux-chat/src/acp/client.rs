@@ -30,7 +30,7 @@ use super::fs::FsGate;
 use super::map::{AcpMapper, permission_request};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
-    ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput,
+    ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput, piped_start,
 };
 use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::factory::AdapterContext;
@@ -102,6 +102,8 @@ pub(super) struct AgentStart<'a> {
     pub binary: &'a Path,
     /// Where it runs: the project's folder (each session has its own `cwd`).
     pub root: &'a Path,
+    /// `ChatDeps::program_vars`.
+    pub base_env: &'a [(String, String)],
     pub env: &'a [(String, String)],
     /// The account's CLI home, when it is known.
     pub home: Option<&'a Path>,
@@ -541,7 +543,7 @@ fn outgoing<W: AsyncWrite + Send + Unpin + 'static>(
 impl AcpHost {
     /// Starts the agent and shakes hands.
     pub(super) async fn spawn(start: AgentStart<'_>, deps: &dyn ChatDeps) -> Result<AcpHost, ChatError> {
-        let AgentStart { provider, binary, root, env, home } = start;
+        let AgentStart { provider, binary, root, base_env, env, home } = start;
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
         let launch = AgentLaunch { cwd: root, model: None, resume: None, extra: &[] };
         let argv = deps.descriptor(provider).and_then(|d| agent_argv(&d, &launch));
@@ -555,13 +557,9 @@ impl AcpHost {
                 None => (!a.contains("{accountHome}")).then(|| a.clone()),
             })
             .collect();
-        let program = unimux_agents::launch::direct::piped_program(binary, &args)
+        let (program, extra_env) = piped_start(binary, &args, base_env, env)
             .ok_or_else(|| failed(format!("{} cannot be started safely", binary.display())))?;
-        let options = PipedOptions {
-            cwd: Some(root.to_path_buf()),
-            extra_env: env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
-            ..PipedOptions::default()
-        };
+        let options = PipedOptions { cwd: Some(root.to_path_buf()), extra_env, ..PipedOptions::default() };
         let (stdin, stdout, mut handle) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
         let command = format!("{} {}", binary.display(), args.join(" "));
         match AcpHost::connect(stdout, stdin).await {
@@ -895,6 +893,7 @@ impl AcpAdapter {
             provider: &spec.provider,
             binary: &spec.binary,
             root: &spec.project_root,
+            base_env: &spec.base_env,
             env: &spec.env,
             home: home.as_deref(),
         };

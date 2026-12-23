@@ -357,7 +357,7 @@ export const PROVIDER_INSTALL: Readonly<Record<BuiltinProviderId, readonly Provi
   ],
   mistral: [
     { method: 'script', os: 'darwin', command: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash', needs: null },
-    { method: 'script', os: 'win32', command: 'uv tool install --python 3.14 mistral-vibe', needs: 'uv' },
+    { method: 'script', os: 'win32', command: 'uv tool install --upgrade --python 3.14 mistral-vibe', needs: 'uv' },
   ],
   devin: [
     { method: 'script', os: 'darwin', command: 'curl -fsSL https://cli.devin.ai/install.sh | bash', needs: null },

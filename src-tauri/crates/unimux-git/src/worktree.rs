@@ -543,6 +543,7 @@ impl Git {
             stop_at_cap: true,
             stderr_tail: None,
             stdin: Some(Vec::new()),
+            ..ExecOptions::default()
         };
         let command = format!("git {}", args.join(" "));
         let out = match unimux_exec::run_async(program, options).await {

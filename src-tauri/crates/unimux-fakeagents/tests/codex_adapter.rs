@@ -160,6 +160,7 @@ impl Harness {
             fork: true,
             instructions: None,
             mcp: self.deps.issue_mcp(&thread, McpClientKind::Codex),
+            base_env: Vec::new(),
             env: self.deps.spawn_env(&provider),
             agents_json: None,
             strict_mcp: false,

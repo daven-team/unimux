@@ -246,13 +246,17 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let name: String = call.arg_as(1)?;
             let value = value_arg(&call.command, call.arg(2))?;
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
-            let state = ctx.state.get();
+            let (state, provider, app) = (ctx.state.get(), id.clone(), ctx.clone());
             let set = move || {
                 let answer = set_secret(&state, &vault, &id, &name, value.as_deref());
-                tell(&ctx, &vault, true);
+                tell(&app, &vault, true);
                 answer
             };
-            blocking(&call.command, set).await
+            let answer = blocking(&call.command, set).await?;
+            if answer["ok"] == true {
+                ProviderService::get(&ctx).sign_in_changed(&provider);
+            }
+            Ok(answer)
         }
     });
     let (c, vault) = (Arc::downgrade(ctx), vault_for(ctx));

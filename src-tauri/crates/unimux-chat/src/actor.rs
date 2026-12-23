@@ -45,7 +45,7 @@ use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::orchestration::{TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
-use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, SessionClaims, Shared, unknown_thread};
+use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, unknown_thread};
 use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{next_title, title_from_message};
@@ -143,8 +143,12 @@ pub(crate) enum Cmd {
     Stop {
         why: StopWhy,
     },
-    /// The main account of the thread's provider changed.
-    AccountChanged,
+    /// The session must not go on with the process it has.
+    Restart {
+        why: RestartWhy,
+        /// Answered once an idle session has stopped, at once for a working one.
+        reply: Reply<()>,
+    },
     /// "Stop all agents": like `Close`; answers whether a session was live.
     StopByUser {
         reply: Reply<bool>,
@@ -498,7 +502,7 @@ struct Actor {
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
     just_ended: Option<TurnStatus>,
     /// The account changed while a turn ran: stop the session once it ends.
-    account_restart: bool,
+    restart: Option<RestartWhy>,
     /// The last turn ended on a usage limit.
     last_turn_limited: bool,
 }
@@ -556,7 +560,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         halted: None,
         status,
         just_ended: None,
-        account_restart: false,
+        restart: None,
         last_turn_limited: false,
     };
     tokio::spawn(actor.run());
@@ -722,7 +726,10 @@ impl Actor {
                 let _ = reply.send(live);
             }
             Cmd::Stop { why } => self.on_stop(why).await,
-            Cmd::AccountChanged => self.on_account_changed().await,
+            Cmd::Restart { why, reply } => {
+                self.on_restart(why).await;
+                let _ = reply.send(());
+            }
             Cmd::Shutdown { reply } => {
                 self.on_shutdown().await;
                 let _ = reply.send(());
@@ -748,6 +755,40 @@ impl Actor {
                 }
             }
             Cmd::ToolApproval { tool, request, reply } => self.on_tool_approval(tool, request, reply),
+        }
+    }
+
+    /// The variables for the thread's provider, after the search for its program. The thread answers meanwhile; `None` when the
+    /// user or the app stopped it.
+    async fn wait_for_program(&mut self) -> Option<Vec<(String, String)>> {
+        let known = self.shared.index.get(&self.thread);
+        let Some(thread) = known.filter(|_| !self.shared.shutting_down.load(Ordering::SeqCst)) else { return Some(Vec::new()) };
+        let mut search = self.shared.deps.program_vars(&thread.provider);
+        loop {
+            let cmd = tokio::select! {
+                biased;
+                vars = &mut search => return Some(vars),
+                Some(cmd) = self.rx.recv() => cmd,
+            };
+            match cmd {
+                Cmd::Interrupt { .. }
+                | Cmd::Close { .. }
+                | Cmd::HandOver { .. }
+                | Cmd::StopByUser { .. }
+                | Cmd::Shutdown { .. } => {
+                    // Next, before what else waits: a message would search again.
+                    self.deferred.push_front(cmd);
+                    self.pump = false;
+                    return None;
+                }
+                Cmd::SetModel { reply, .. } | Cmd::SetPermission { reply, .. } => {
+                    // The start reads both from the index.
+                    let _ = reply.send(Ok(()));
+                }
+                // The gates answer these too, unless the start before them goes well (`try_start` queues them then).
+                Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::Event { .. } => self.deferred.push_back(cmd),
+                other => self.handle_while_starting(other),
+            }
         }
     }
 
@@ -826,7 +867,7 @@ impl Actor {
             return;
         }
         // No session: the gates answer the caller, the start itself runs while later messages queue up.
-        let prepared = match self.prepare_start() {
+        let prepared = match self.prepare_start().await {
             Ok(p) => p,
             Err(e) => {
                 // The window asks the user; what an automation wanted to say has nobody to tell.
@@ -917,7 +958,7 @@ impl Actor {
         }
         self.forgive_crashes();
         if self.adapter.is_none() {
-            let prepared = match self.prepare_start() {
+            let prepared = match self.prepare_start().await {
                 Ok(p) => p,
                 Err(e) => {
                     let _ = reply.send(Err(e));
@@ -961,7 +1002,7 @@ impl Actor {
             }
         }
         if self.adapter.is_none() {
-            let started = match self.prepare_start() {
+            let started = match self.prepare_start().await {
                 Ok(prepared) => self.run_start(prepared).await.is_ok(),
                 Err(e) => {
                     self.start_failed(&e);
@@ -1013,18 +1054,32 @@ impl Actor {
     }
 
     /// Builds the session spec and the adapter; checks run here answer `send` directly. Gates, in order: the app is not
-    /// closing, the binary exists, the version is neither blocked nor below `agent.minVersion`, the user trusts the folder,
-    /// the session id is not held elsewhere, a live session slot is free.
-    fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
+    /// closing, the user did not stop the start while the search for the binary ran, the binary exists, the version is neither
+    /// blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not held elsewhere, a live session
+    /// slot is free.
+    async fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
+        let searched = self.wait_for_program().await;
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             return Err(ChatError::new(ChatErrorCode::Refused, "the app is closing"));
         }
+        let stopped = || ChatError::new(ChatErrorCode::Refused, "stopped before the agent started").with_key(notices::STOPPED);
+        let base_env = searched.ok_or_else(stopped)?;
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
         let deps = self.shared.deps.clone();
         let provider = thread.provider.clone();
         let descriptor = deps.descriptor(&provider);
         let name = descriptor.as_ref().map(|d| d.display_name.clone()).unwrap_or_else(|| provider.as_str().into());
         let Some(binary) = deps.provider_binary(&provider) else {
+            if deps.program_unknown(&provider) {
+                let message = format!("nobody knows yet whether {} is installed", provider.as_str());
+                let refused = self.refuse(ChatErrorCode::Failed, message, notices::PROGRAM_UNKNOWN, &[]);
+                return Err(refused.with_key(notices::PROGRAM_UNKNOWN));
+            }
+            if deps.program_only_in_a_cell(&provider) {
+                let message = format!("the command of {} works in a terminal only", provider.as_str());
+                let refused = self.refuse(ChatErrorCode::Refused, message, notices::PROGRAM_ONLY_IN_A_CELL, &[]);
+                return Err(refused.with_key(notices::PROGRAM_ONLY_IN_A_CELL));
+            }
             let message = format!("{} is not installed", provider.as_str());
             return Err(self.refuse(ChatErrorCode::NotInstalled, message, notices::NOT_INSTALLED, &[("provider", name)]));
         };
@@ -1140,6 +1195,7 @@ impl Actor {
             resume: fork.or_else(|| resume.clone()),
             instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
             mcp,
+            base_env,
             env,
             strict_mcp,
             agents_json,
@@ -1181,7 +1237,7 @@ impl Actor {
         {
             // The provider has lost the session or cannot copy it: the packet holds the conversation too.
             branch.fork_session = None;
-            result = match self.prepare_start() {
+            result = match self.prepare_start().await {
                 Ok(prepared) => self.try_start(prepared).await,
                 Err(e) => Err(e),
             };
@@ -1199,6 +1255,10 @@ impl Actor {
         self.refresh_status();
         let cwd = spec.cwd.to_string_lossy().into_owned();
         let (model, permission) = (spec.model.clone(), spec.permission);
+        // What came during the search for the program, before anything that comes now.
+        for cmd in std::mem::take(&mut self.deferred) {
+            self.handle_while_starting(cmd);
+        }
         let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
         let result = {
             let start = adapter.start(spec, sink);
@@ -1274,7 +1334,8 @@ impl Actor {
 
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
     fn start_failed(&mut self, e: &ChatError) {
-        let keeps = e.code == ChatErrorCode::CapReached || self.shared.shutting_down.load(Ordering::SeqCst);
+        let stopped = e.key.as_deref() == Some(notices::STOPPED);
+        let keeps = stopped || e.code == ChatErrorCode::CapReached || self.shared.shutting_down.load(Ordering::SeqCst);
         self.phase = match self.phase {
             Phase::Down(status) if keeps => Phase::Down(status),
             _ if keeps => Phase::Down(ThreadStatus::Stopped),
@@ -1288,7 +1349,10 @@ impl Actor {
                 | ChatErrorCode::VersionTooOld
                 | ChatErrorCode::CapReached
                 | ChatErrorCode::OwnedElsewhere
-        ) || e.key.as_deref() == Some(notices::AGENT_UNREADABLE);
+        ) || matches!(
+            e.key.as_deref(),
+            Some(notices::AGENT_UNREADABLE | notices::PROGRAM_UNKNOWN | notices::PROGRAM_ONLY_IN_A_CELL | notices::STOPPED)
+        );
         if e.code == ChatErrorCode::SignedOut {
             self.halt_with(notices::SIGN_IN);
         } else if e.message == notices::FOLDER_NOT_TRUSTED {
@@ -1358,7 +1422,7 @@ impl Actor {
         self.dying = false;
         self.pending_model = None;
         self.pending_permission = None;
-        self.account_restart = false;
+        self.restart = None;
         self.allowed_tools.clear();
         self.tool_requests.clear();
         if !self.approvals.is_empty() {
@@ -1423,27 +1487,32 @@ impl Actor {
         self.flush();
     }
 
-    /// The account changed: an idle session stops now, a busy one after its turn.
-    async fn on_account_changed(&mut self) {
+    /// An idle session stops now, a busy one after its turn.
+    async fn on_restart(&mut self, why: RestartWhy) {
         if self.adapter.is_none() {
             return;
         }
         if self.turn.is_none() && self.approvals.is_empty() {
-            self.restart_for_account(self.last_turn_limited).await;
+            self.restart_session(why, self.last_turn_limited).await;
         } else {
-            self.account_restart = true;
+            self.restart = self.restart.max(Some(why));
         }
     }
 
-    /// Stops the session so the next turn resumes on the new account; after a turn that ended on a limit a `continue`
-    /// turn is queued (setting `resumeAfterLoginChange`, at most once per thread per `AUTO_CONTINUE_EVERY`).
-    async fn restart_for_account(&mut self, limited: bool) {
-        self.account_restart = false;
+    /// Stops the session so the next turn resumes on a new process; with a new account, after a turn that ended on a limit, a
+    /// `continue` turn is queued (setting `resumeAfterLoginChange`, at most once per thread per `AUTO_CONTINUE_EVERY`).
+    async fn restart_session(&mut self, why: RestartWhy, limited: bool) {
+        self.restart = None;
         self.stop_session().await;
         self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Exit });
         let provider = self.provider_name();
-        self.notice_with(NoticeLevel::Info, notices::ACCOUNT_CHANGED, &[("provider", provider)]);
-        if limited
+        match why {
+            RestartWhy::Program => {}
+            RestartWhy::SignIn => self.notice_with(NoticeLevel::Info, notices::SIGN_IN_CHANGED, &[("provider", provider)]),
+            RestartWhy::Account => self.notice_with(NoticeLevel::Info, notices::ACCOUNT_CHANGED, &[("provider", provider)]),
+        }
+        if why == RestartWhy::Account
+            && limited
             && self.shared.deps.auto_continue_after_login_change()
             && self.shared.policy.lock().may_continue(&self.thread, Instant::now())
         {
@@ -1479,8 +1548,11 @@ impl Actor {
             self.flush();
             return;
         }
-        if self.account_restart && self.adapter.is_some() && self.turn.is_none() {
-            self.restart_for_account(limited).await;
+        if let Some(why) = self.restart
+            && self.adapter.is_some()
+            && self.turn.is_none()
+        {
+            self.restart_session(why, limited).await;
         }
     }
 

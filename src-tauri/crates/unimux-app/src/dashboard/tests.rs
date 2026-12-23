@@ -57,8 +57,13 @@ pub(super) fn rig_with(features: &str, state: Value) -> (Rig, Arc<Seen>) {
 
 /// Gives a context a service whose events are recorded.
 pub(crate) fn watched(ctx: &Arc<AppContext>) -> Arc<Seen> {
+    watched_with(ctx, Box::new(|| ScriptVars { vars: unimux_dashboard::scripts::scrubbed_env(), late: false }))
+}
+
+/// [`watched`] whose scripts have the environment `env` gives.
+pub(super) fn watched_with(ctx: &Arc<AppContext>, env: ScriptEnv) -> Arc<Seen> {
     let seen = Arc::new(Seen::default());
-    assert!(ctx.dashboard.set(DashboardService::new(ctx, Arc::new(Events::new(seen.clone())))).is_ok());
+    assert!(ctx.dashboard.set(DashboardService::new(ctx, Arc::new(Events::new(seen.clone())), env)).is_ok());
     seen
 }
 
@@ -74,7 +79,7 @@ pub(crate) async fn wait_for<T>(what: &str, found: impl Fn() -> Option<T>) -> T 
     }
 }
 
-fn rig_over(features: &str, state: Value) -> Rig {
+pub(super) fn rig_over(features: &str, state: Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),

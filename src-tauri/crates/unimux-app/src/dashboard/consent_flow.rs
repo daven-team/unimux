@@ -3,6 +3,7 @@
 //! until the user answers or until what it asks about is gone, and a reloaded window gets the open ones again. Consents are
 //! given for the hash of what was shown, so a script that changes while the user reads needs another one.
 
+use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore, Preview, ShownFile, consent_preview, resolve_program};
+use unimux_dashboard::scripts::path_of;
 
 use crate::mcp_app::{Emit, Focus};
 
@@ -31,10 +33,11 @@ pub struct ConsentScript {
 }
 
 impl ConsentScript {
-    /// Finds the program and reads the files of the command. The error is a text for the agent.
-    pub fn read(argv: &[String], project_root: &Path) -> Result<ConsentScript, String> {
+    /// Finds the program with the environment the script will have and reads the files of the command. The error is a text for
+    /// the agent.
+    pub fn read(argv: &[String], project_root: &Path, env: &[(OsString, OsString)]) -> Result<ConsentScript, String> {
         let program = argv.first().ok_or("argv must start with a program")?;
-        let interpreter = resolve_program(program, project_root)?;
+        let interpreter = resolve_program(program, project_root, path_of(env))?;
         let Preview { hash, files, uncovered_folders } =
             consent_preview(argv, &interpreter, project_root).map_err(|e| e.to_string())?;
         Ok(ConsentScript {
@@ -222,10 +225,11 @@ pub(super) mod tests {
     use std::sync::Arc;
 
     use unimux_dashboard::model::{Card, OwnerKind, ParseMode, RefreshSpec};
+    use unimux_dashboard::scripts::scrubbed_env;
     use unimux_dashboard::{Actor, Change, Refusal};
 
-    use super::super::tests::{Rig, Seen, add, agent, rig_with, wait_for};
-    use super::super::{DashboardService, SetRefreshOutcome};
+    use super::super::tests::{Rig, Seen, add, agent, rig_over, wait_for, watched_with};
+    use super::super::{DashboardService, ScriptEnv, ScriptVars, SetRefreshOutcome};
     use super::*;
 
     pub(in crate::dashboard) const SCRIPT: &str = ".unimux/dashboard/prs.js";
@@ -244,13 +248,18 @@ pub(super) mod tests {
     }
 
     pub(in crate::dashboard) fn lab_with_scripts(run: bool) -> Lab {
+        lab_with_env(run, Box::new(|| ScriptVars { vars: scrubbed_env(), late: false }))
+    }
+
+    pub(in crate::dashboard) fn lab_with_env(run: bool, env: ScriptEnv) -> Lab {
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project.path().join(".unimux/dashboard")).unwrap();
         std::fs::write(project.path().join(SCRIPT), "console.log(7)").unwrap();
         let cell = json!({ "id": "c1", "name": "Builder", "profileId": "claude" });
         let state = json!({ "version": 1, "settings": { "dashboardScriptsPaused": !run }, "projects": [{ "id": "p", "name": "Shop", "path": project.path(),
             "tabs": [{ "id": "g", "name": "Team", "cells": [cell] }] }] });
-        let (rig, seen) = rig_with("dashboard=on", state);
+        let rig = rig_over("dashboard=on", state);
+        let seen = watched_with(&rig.ctx, env);
         let service = rig.ctx.dashboard.get().unwrap().clone();
         service.apply(add("a"), &agent()).unwrap();
         Lab { rig, seen, service, project }
@@ -294,7 +303,7 @@ pub(super) mod tests {
         }
 
         fn hash(&self) -> String {
-            ConsentScript::read(&script().argv, self.project.path()).unwrap().hash
+            ConsentScript::read(&script().argv, self.project.path(), &scrubbed_env()).unwrap().hash
         }
 
         fn allowed(&self) -> bool {

@@ -785,15 +785,52 @@ pub struct ShellProbe {
     pub path: Vec<String>,
     pub found: BTreeMap<CliId, String>,
     pub aliased: BTreeSet<CliId>,
+    /// The variables of [`taken_from_shell`] the login shell sets.
+    pub vars: Env,
+}
+
+/// Whether a program that no shell starts gets the variable from the user's login shell: where programs keep their files, the
+/// language, certificates and proxies. Keys and tokens are not among them: the user gives those to a provider in the settings.
+fn taken_from_shell(name: &str) -> bool {
+    const NAMES: [&str; 14] = [
+        "LANG",
+        "SSH_AUTH_SOCK",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "NVM_DIR",
+        "VOLTA_HOME",
+        "PNPM_HOME",
+        "BUN_INSTALL",
+        "JAVA_HOME",
+    ];
+    NAMES.contains(&name)
+        || name.starts_with("LC_")
+        || name.starts_with("XDG_")
+        || matches!(name, "http_proxy" | "https_proxy" | "all_proxy" | "no_proxy")
 }
 
 /// `parseShellProbe`: only the marker lines count; rc-file noise around them is ignored.
 pub fn parse_shell_probe(output: &str) -> ShellProbe {
     let mut probe = ShellProbe::default();
+    let mut in_env = false;
     for raw in output.split('\n') {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
         let clean = strip_ansi(raw);
         let line = clean.trim();
+        // The last part: everything after it is the output of `env`.
+        if in_env {
+            if let Some((name, value)) = line.split_once('=').filter(|(name, value)| taken_from_shell(name) && !value.is_empty())
+            {
+                probe.vars.push((name.to_string(), value.to_string()));
+            }
+            continue;
+        }
+        in_env = line == "__AJZ_ENV__=";
         if let Some(value) = line.strip_prefix("__AJZ_PATH__=") {
             probe.path = split_path(Some(value), Os::Linux).into_iter().filter(|d| d.starts_with('/')).collect();
         }
@@ -895,14 +932,14 @@ pub fn shell_probe_script(shell_path: &str) -> Option<&'static str> {
     let name = shell_path.rsplit('/').next().unwrap_or("");
     if name == "fish" {
         return Some(
-            "printf '__AJZ_PATH__=%s\\n' (string join : $PATH); printf '__AJZ_CLAUDE__=%s\\n' (command -v claude); printf '__AJZ_CODEX__=%s\\n' (command -v codex)",
+            "printf '__AJZ_PATH__=%s\\n' (string join : $PATH); printf '__AJZ_CLAUDE__=%s\\n' (command -v claude); printf '__AJZ_CODEX__=%s\\n' (command -v codex); printf '__AJZ_ENV__=\\n'; command env",
         );
     }
     if !["zsh", "bash", "sh", "dash", "ksh"].contains(&name) {
         return None;
     }
     Some(
-        "printf '__AJZ_PATH__=%s\\n' \"$PATH\"; printf '__AJZ_CLAUDE__=%s\\n' \"$(command -v claude 2>/dev/null)\"; printf '__AJZ_CODEX__=%s\\n' \"$(command -v codex 2>/dev/null)\"",
+        "printf '__AJZ_PATH__=%s\\n' \"$PATH\"; printf '__AJZ_CLAUDE__=%s\\n' \"$(command -v claude 2>/dev/null)\"; printf '__AJZ_CODEX__=%s\\n' \"$(command -v codex 2>/dev/null)\"; printf '__AJZ_ENV__=\\n'; command env",
     )
 }
 

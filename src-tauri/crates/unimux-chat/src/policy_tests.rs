@@ -10,6 +10,7 @@ use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, Per
 use crate::event::{ApprovedBy, FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::notices;
+use crate::service::RestartWhy;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
@@ -200,6 +201,127 @@ async fn version_gates_refuse_before_spawning() {
     }
 }
 
+/// Right after the start of the app the program is still being looked for: a message waits for it.
+#[tokio::test(start_paused = true)]
+async fn a_start_waits_for_the_search_for_the_program() {
+    let h = harness_deps(FakeDeps::default().without_binary().with_program_var("PATH", "/login/bin"), AdapterCaps::all());
+    let t = h.started_thread().await;
+    h.deps.set_searching(true);
+    let (sent, ()) = tokio::join!(h.svc.send(&t.id, input("x"), SendMode::Queue), async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(h.calls().is_empty());
+        h.deps.set_binary(Some("found"));
+        h.deps.set_searching(false);
+    });
+    sent.unwrap();
+    h.settle().await;
+    let spec = h.factory.specs().remove(0);
+    assert_eq!((spec.binary.to_str(), spec.base_env), (Some("found"), vec![("PATH".to_string(), "/login/bin".to_string())]));
+
+    // A search without an end says nothing about the program, and the next try may find it.
+    let h = harness_deps(FakeDeps::default().without_binary(), AdapterCaps::all());
+    let t = h.started_thread().await;
+    h.deps.set_searching(true);
+    let refused = h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Failed, Some(notices::PROGRAM_UNKNOWN)));
+    h.settle().await;
+    let found = notice_keys(&h.events(&t.id));
+    assert_eq!(found, [(notices::PROGRAM_UNKNOWN.to_string(), BTreeMap::new())]);
+    h.deps.set_binary(Some("found"));
+    h.deps.set_searching(false);
+    h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:x"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_only_a_terminal_can_start_is_no_search_to_repeat() {
+    let h = harness_deps(FakeDeps::default().with_alias(), AdapterCaps::all());
+    let t = h.started_thread().await;
+    let refused = h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(notices::PROGRAM_ONLY_IN_A_CELL)));
+    h.settle().await;
+    let found = notice_keys(&h.events(&t.id));
+    assert_eq!(found, [(notices::PROGRAM_ONLY_IN_A_CELL.to_string(), BTreeMap::new())]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_answers_during_the_search_for_its_program() {
+    let h = harness(AdapterCaps { steer: false, ..AdapterCaps::all() });
+    let t = h.started_thread().await.id;
+    h.deps.set_searching(true);
+    let send = |text: &'static str| h.svc.send(&t, input(text), SendMode::Queue);
+    let (one, two, three, ()) = tokio::join!(
+        send("one"),
+        send("two"),
+        async {
+            // The session starts by now.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            send("three").await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let asked = Instant::now();
+            h.svc.read(&t, None).await.unwrap();
+            h.svc.rename(&t, "Name".into()).await.unwrap();
+            h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+            assert_eq!(asked.elapsed(), Duration::ZERO);
+            assert!(h.calls().is_empty());
+            h.deps.set_searching(false);
+        }
+    );
+    assert!(one.is_ok() && two.is_ok() && three.is_ok());
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two", "send:queue:three"]);
+    assert_eq!(h.factory.specs()[0].model.as_deref(), Some("opus"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_search_for_the_program_ends_the_start() {
+    for close in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await.id;
+        h.deps.set_searching(true);
+        let asked = Instant::now();
+        let (sent, ()) = tokio::join!(h.svc.send(&t, input("x"), SendMode::Queue), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if close { h.svc.close(&t).await.unwrap() } else { h.svc.interrupt(&t).await.unwrap() }
+        });
+        let stopped = sent.unwrap_err();
+        assert_eq!((stopped.code, stopped.key.as_deref()), (ChatErrorCode::Refused, Some(notices::STOPPED)));
+        assert_eq!(asked.elapsed(), Duration::from_secs(1));
+        h.deps.set_searching(false);
+        h.settle().await;
+        assert!(h.calls().is_empty() && notice_keys(&h.events(&t)).is_empty());
+        // The next message starts it.
+        h.svc.send(&t, input("y"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls(), ["start", "send:queue:y"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_stopped_during_the_search_for_its_program_does_not_start() {
+    let h = harness(AdapterCaps::all());
+    h.deps.set_searching(true);
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(TurnOrigin::Agent),
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    let (started, stopped) = tokio::join!(h.svc.start(request), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let stopped = h.svc.stop_agent_started().await;
+        h.deps.set_searching(false);
+        stopped
+    });
+    assert_eq!((started.unwrap_err().code, stopped), (ChatErrorCode::Refused, 1));
+    h.settle().await;
+    assert!(h.calls().is_empty() && h.svc.list(&ThreadFilter::default()).is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_signed_out_turn_marks_the_thread_errored_with_a_sign_in_notice() {
     let h = harness(AdapterCaps::all());
@@ -233,6 +355,37 @@ async fn account_change_restarts_and_continues_after_a_limit() {
     let keys: Vec<_> = notice_keys(&h.events(&busy.id)).into_iter().map(|(k, _)| k).collect();
     assert_eq!(keys, [notices::ACCOUNT_CHANGED, notices::AUTO_CONTINUED]);
     assert_eq!(notice_keys(&h.events(&idle.id)).len(), 1);
+}
+
+/// An update of the program and a new key end the old process too, but nothing goes on by itself.
+#[tokio::test(start_paused = true)]
+async fn an_update_or_a_new_key_restarts_the_sessions_without_a_continue() {
+    for (why, notice) in [(RestartWhy::Program, None), (RestartWhy::SignIn, Some(notices::SIGN_IN_CHANGED))] {
+        let h = harness(AdapterCaps::all());
+        let idle = h.thread_after_one_turn("s-idle").await;
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let busy = h.started_thread().await;
+        h.svc.send(&busy.id, input("work"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.svc.busy_sessions(), BTreeMap::from([("claude".to_string(), 1)]), "an idle one holds nobody up");
+        h.svc.restart_sessions(&pid("codex"), why).await;
+        assert_eq!(h.thread(&idle.id).status, ThreadStatus::Idle);
+
+        // The answer comes once the idle session is gone; the working one ends its turn first.
+        h.svc.restart_sessions(&pid("claude"), why).await;
+        assert_eq!((h.thread(&idle.id).status, h.thread(&busy.id).status), (ThreadStatus::Stopped, ThreadStatus::Working));
+        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+        h.settle_for(Duration::from_secs(5)).await;
+        assert_eq!(h.thread(&busy.id).status, ThreadStatus::Stopped);
+        assert_eq!(h.calls().last().unwrap(), "stop", "nothing goes on by itself");
+        for id in [&idle.id, &busy.id] {
+            let keys: Vec<_> = notice_keys(&h.events(id)).into_iter().map(|(k, _)| k).collect();
+            assert_eq!(keys, notice.into_iter().collect::<Vec<_>>());
+        }
+        h.svc.send(&idle.id, input("again"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert!(h.calls().iter().any(|c| c.starts_with("start:resume=")));
+    }
 }
 
 #[tokio::test(start_paused = true)]

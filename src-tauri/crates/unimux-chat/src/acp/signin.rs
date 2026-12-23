@@ -17,11 +17,13 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 
 async fn host(deps: &dyn ChatDeps, provider: &ProviderId, cwd: &Path) -> Result<AcpHost, ChatError> {
+    let base_env = deps.program_vars(provider).await;
     let binary = deps
         .provider_binary(provider)
         .ok_or_else(|| ChatError::new(ChatErrorCode::NotInstalled, format!("{} is not installed", provider.as_str())))?;
     let (env, home) = (deps.spawn_env(provider), deps.account_home(provider));
-    AcpHost::spawn(AgentStart { provider, binary: &binary, root: cwd, env: &env, home: home.as_deref() }, deps).await
+    let start = AgentStart { provider, binary: &binary, root: cwd, base_env: &base_env, env: &env, home: home.as_deref() };
+    AcpHost::spawn(start, deps).await
 }
 
 /// Runs `authenticate` with `method_id`, calling `waiting` once the agent has the request (it opens the browser itself).

@@ -78,7 +78,7 @@ describe('commands per shell', () => {
 
   it('runs the PowerShell scripts of the other vendors in a child PowerShell too, and never a manual step', () => {
     expect(installCommandFor('cursor', 'script', 'win32', 'cmd')).toBe(childPowerShell("irm 'https://cursor.com/install?win32=true' | iex"));
-    expect(installCommandFor('mistral', 'script', 'win32', 'powershell')).toBe('uv tool install --python 3.14 mistral-vibe');
+    expect(installCommandFor('mistral', 'script', 'win32', 'powershell')).toBe('uv tool install --upgrade --python 3.14 mistral-vibe');
     expect(installCommandFor('antigravity', 'manual', 'win32', 'powershell')).toBeNull();
   });
 

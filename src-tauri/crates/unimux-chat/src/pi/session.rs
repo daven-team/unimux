@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{Notify, mpsc, oneshot};
-use unimux_agents::launch::direct::piped_program;
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
 use unimux_providers::ProviderDescriptor;
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
@@ -23,7 +22,7 @@ use unimux_providers::flavor::{AgentLaunch, agent_argv};
 use super::map::{PiCommand, PiMapper, command_value, failure, message_parts, model_name};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode, SessionSpec, SessionStarted,
-    UserInput,
+    UserInput, piped_start,
 };
 use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
@@ -124,13 +123,9 @@ impl Process {
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
         let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra };
         let argv = agent_argv(descriptor, &launch).ok_or_else(|| failed("Pi has no Agent mode".into()))?;
-        let program = piped_program(&spec.binary, &argv[1..])
+        let (program, extra_env) = piped_start(&spec.binary, &argv[1..], &spec.base_env, &spec.env)
             .ok_or_else(|| failed(format!("{} cannot be started with its arguments", spec.binary.display())))?;
-        let options = PipedOptions {
-            cwd: Some(spec.cwd.clone()),
-            extra_env: spec.env.iter().map(|(name, value)| (name.into(), value.into())).collect(),
-            ..PipedOptions::default()
-        };
+        let options = PipedOptions { cwd: Some(spec.cwd.clone()), extra_env, ..PipedOptions::default() };
         let (stdin, stdout, child) = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?.split();
         let secrets = spec.env.iter().map(|(_, v)| v.clone()).filter(|v| v.chars().count() >= MIN_SECRET_CHARS).collect();
         let (out, lines) = mpsc::unbounded_channel();

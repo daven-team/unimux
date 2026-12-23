@@ -2,17 +2,21 @@
 //! the `dashboard` switch on. Every change, of an agent or of the user, goes through [`DashboardService::apply`], which
 //! tells the main window the new revision.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use serde_json::json;
+use unimux_agents::cli::status::clean_env;
+use unimux_agents::cli::system::process_env;
 use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
 use unimux_dashboard::model::{Card, RefreshSpec};
+use unimux_dashboard::scripts::scrubbed_env_from;
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
 
@@ -68,6 +72,27 @@ fn card_question(ctx: &AppContext, card: Card, spec: &RefreshSpec, script: Conse
     }
 }
 
+/// The whole environment of a script.
+struct ScriptVars {
+    vars: Vec<(OsString, OsString)>,
+    /// The user's login shell is slow and its part of the PATH still missing (`CliDetector::script_env`).
+    late: bool,
+}
+
+/// May wait for the user's login shell.
+type ScriptEnv = Box<dyn Fn() -> ScriptVars + Send + Sync>;
+
+/// The environment in which a script finds the programs a cell finds.
+fn script_env(ctx: &Arc<AppContext>) -> ScriptEnv {
+    let detector = crate::commands::agents::cli_detector(ctx);
+    Box::new(move || {
+        let env = detector.script_env(clean_env(&process_env()));
+        let (env, whole) = crate::chat_wiring::blocking(|| tauri::async_runtime::block_on(env));
+        let vars = scrubbed_env_from(env.into_iter().map(|(name, value)| (name.into(), value.into())));
+        ScriptVars { vars, late: !whole }
+    })
+}
+
 /// Also from a thread outside the runtime (a change of the state).
 fn spawn(task: impl Future<Output = ()> + Send + 'static) {
     match tokio::runtime::Handle::try_current() {
@@ -83,6 +108,7 @@ pub struct DashboardService {
     /// The questions about scripts and the consents given.
     consents: ConsentAsker,
     scheduler: scheduler::Scheduler,
+    script_env: ScriptEnv,
     events: Arc<Events>,
     crash: Arc<RollingLog>,
     /// A task that will flush the store is waiting.
@@ -99,18 +125,20 @@ impl DashboardService {
             return None;
         }
         let service = ctx.dashboard.get_or_init(|| {
-            let service = Self::new(ctx, ctx.events.clone());
+            let service = Self::new(ctx, ctx.events.clone(), script_env(ctx));
             let flushed = service.clone();
             ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "dashboard flush", FLUSH_BUDGET, move || async move {
                 flushed.stop_scheduler();
                 let _ = tokio::task::spawn_blocking(move || flushed.flush()).await;
             });
+            // Where no job ends a script with the app (macOS), nobody would stop one that hangs.
+            ctx.lifecycle.on_exit(unimux_exec::kill_running);
             service
         });
         Some(service.clone())
     }
 
-    fn new(ctx: &Arc<AppContext>, events: Arc<Events>) -> Arc<DashboardService> {
+    fn new(ctx: &Arc<AppContext>, events: Arc<Events>, script_env: ScriptEnv) -> Arc<DashboardService> {
         let (dir, crash) = (ctx.data_dir.join("dashboard"), ctx.crash.clone());
         let store = DashboardStore::open(&dir);
         if let Some(cause) = store.read_only() {
@@ -134,6 +162,7 @@ impl DashboardService {
                 store,
                 consents: ConsentAsker::new(emit, focus, ConsentStore::open(&dir), on_deny),
                 scheduler: scheduler::Scheduler::default(),
+                script_env,
                 events,
                 crash,
                 flush_waits: AtomicBool::new(false),
@@ -232,7 +261,7 @@ impl DashboardService {
         }
         let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
         let root = project_root(&ctx, card.project_id.as_deref()).ok_or_else(|| Refusal::Refresh(NO_PROJECT.into()))?;
-        let script = ConsentScript::read(&spec.argv, &root).map_err(Refusal::Refresh)?;
+        let script = ConsentScript::read(&spec.argv, &root, &(self.script_env)().vars).map_err(Refusal::Refresh)?;
 
         let subject = card_subject(id);
         let before = self.consents.consents().hash_of(&subject);

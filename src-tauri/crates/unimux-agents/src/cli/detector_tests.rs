@@ -1062,3 +1062,147 @@ async fn changing_one_provider_keeps_the_result_of_another_one_that_is_still_bei
     assert_eq!(t.d.peek_provider("custom-gw"), None, "the result of the old settings is not kept");
     assert_eq!(t.d.peek_provider("custom-other").map(|s| s.state), Some(CliState::Found));
 }
+
+// ── programs that no shell of the user starts (Agent mode, scripts) ──────────
+
+fn login_out(path: &str, env: &str) -> ExecResult {
+    res(true, &format!("__AJZ_PATH__={path}\n__AJZ_CLAUDE__=\n__AJZ_CODEX__=\n__AJZ_ENV__=\n{env}\n"), false)
+}
+
+#[tokio::test]
+async fn a_program_without_a_shell_gets_the_login_shell_path_from_one_run() {
+    let login = "/Users/a/.volta/bin:/opt/homebrew/bin:/usr/bin";
+    let files = set(&["/Users/a/.npm-global/bin/gemini"]);
+    let t = detector(
+        World { files, env: env(&[("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/zsh"), ("LANG", "C")]), ..world() },
+        sync_exec(move |r| {
+            if is_probe(r) { login_out(login, "LANG=pl_PL.UTF-8\nHTTPS_PROXY=http://p:1\nGH_TOKEN=t") } else { version_ok() }
+        }),
+    );
+    let gemini = pid("gemini");
+    assert_eq!(t.d.get_provider(&gemini, GetOptions::default()).await.state, CliState::Found);
+    let vars = t.d.program_vars(Some(&gemini)).await;
+    let path = get_path(&vars, Os::Mac);
+    assert!(path.starts_with(&format!("{login}:/bin:")), "{path}");
+    // The folder of the CLI and the usual ones are there even when the shell does not name them.
+    assert!(path.split(':').any(|dir| dir == "/Users/a/.npm-global/bin") && path.contains(":/usr/local/bin"), "{path}");
+    assert_eq!(vars[1..], [("HTTPS_PROXY".to_string(), "http://p:1".to_string())], "the app's own LANG stays, no token comes");
+    // Everything else asks for it too: the shell does not run again, not even for an answer that got old.
+    let probes = || t.calls().iter().filter(|c| is_probe(c)).count();
+    for _ in 0..3 {
+        t.w().clock += MISSING_TTL_MS + 1;
+        assert_eq!(t.d.program_vars(Some(&gemini)).await, vars);
+    }
+    assert_eq!(probes(), 1);
+    t.w().clock += FOUND_TTL_MS;
+    assert_eq!(t.d.program_vars(None).await[0], vars[0]);
+    wait_until(|| probes() == 2).await;
+    let whole = t.d.program_env(env(&[("PATH", "/bin"), ("X", "1")]), None).await;
+    assert_eq!(whole, [vars[0].clone(), ("X".into(), "1".into()), vars[1].clone()]);
+}
+
+#[tokio::test]
+async fn a_login_shell_that_fails_is_waited_for_once() {
+    let t = detector(world(), sync_exec(|_| res(false, "", true)));
+    let path = get_path(&t.d.program_vars(None).await, Os::Mac);
+    assert!(path.starts_with("/usr/bin:/bin:") && path.contains("/opt/homebrew/bin"), "{path}");
+    t.w().clock += MISSING_TTL_MS + 1;
+    // Now it works: the next program does not wait for it, the ones after it have its PATH.
+    *t.fake.exec.lock() = sync_exec(|_| login_out("/Users/a/bin:/usr/bin", ""));
+    assert_eq!(get_path(&t.d.program_vars(None).await, Os::Mac), path);
+    let start = std::time::Instant::now();
+    while !get_path(&t.d.program_vars(None).await, Os::Mac).starts_with("/Users/a/bin:") {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn a_relative_command_and_an_alias_are_only_for_a_cell() {
+    let t = plain(world());
+    let of = |id: &str, binary: &str| {
+        let mut d = unimux_providers::registry().get("gemini").unwrap().clone();
+        (d.id, d.binary) = (id.into(), binary.into());
+        (id.to_string(), d)
+    };
+    t.d.set_custom_descriptors([of("custom-rel", "~/x"), of("custom-abs", "/opt/x"), of("custom-name", "x")].into());
+    assert!(!t.d.only_in_a_cell("custom-rel"), "nobody has looked yet");
+    for (id, only) in [("custom-rel", true), ("custom-abs", false), ("custom-name", false)] {
+        t.d.get_provider(&pid(id), GetOptions::default()).await;
+        assert_eq!(t.d.only_in_a_cell(id), only, "{id}");
+    }
+    let alias = detector(
+        world(),
+        sync_exec(|r| {
+            if r.args.iter().any(|a| a.contains(PROBE_ONE_MARKER)) {
+                return res(true, "__AJZ_BIN__=alias gemini='npx gemini'\n", false);
+            }
+            login_out("/usr/bin", "")
+        }),
+    );
+    let status = alias.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!(status.reason, Some(CliReason::ShellAlias));
+    assert!(alias.d.only_in_a_cell("gemini"));
+}
+
+#[tokio::test]
+async fn the_last_good_login_path_outlives_a_check_that_fails() {
+    let t = detector(world(), sync_exec(|_| login_out("/Users/a/bin:/usr/bin", "")));
+    let path = async || get_path(&t.d.program_vars(None).await, Os::Mac);
+    let good = path().await;
+    assert!(good.starts_with("/Users/a/bin:"), "{good}");
+    // "Check again" and an install wait for a new answer, and without one keep the last.
+    *t.fake.exec.lock() = sync_exec(|_| res(false, "", true));
+    t.d.invalidate(None);
+    assert_eq!(path().await, good);
+    assert!(t.d.script_env(vec![]).await.1);
+    *t.fake.exec.lock() = sync_exec(|_| login_out("/Users/a/new:/usr/bin", ""));
+    t.d.invalidate(None);
+    assert!(path().await.starts_with("/Users/a/new:"));
+}
+
+#[tokio::test]
+async fn a_script_waits_for_a_slow_login_shell_again_but_not_forever() {
+    for (answers, tries) in [(true, 2), (false, 3)] {
+        let t = detector(world(), sync_exec(|_| res(false, "", true)));
+        assert!(!t.d.script_env(vec![]).await.1);
+        t.w().clock += MISSING_TTL_MS + 1;
+        if answers {
+            *t.fake.exec.lock() = sync_exec(|_| login_out("/Users/a/bin:/usr/bin", ""));
+            let (env, whole) = t.d.script_env(vec![]).await;
+            assert!(whole && get_path(&env, Os::Mac).starts_with("/Users/a/bin:"), "{env:?}");
+        } else {
+            assert!(!t.d.script_env(vec![]).await.1);
+            t.w().clock += MISSING_TTL_MS + 1;
+            assert!(t.d.script_env(vec![]).await.1, "a shell that never answers has no PATH to wait for");
+        }
+        assert_eq!(t.calls().iter().filter(|c| is_probe(c)).count(), tries);
+    }
+}
+
+#[tokio::test]
+async fn a_program_without_a_shell_gets_the_registry_path_on_windows() {
+    let registry = RegistryPath { machine: Some("C:\\Program Files\\nodejs".into()), user: Some("D:\\tools".into()) };
+    let t = plain(World { registry: Some(Some(registry)), ..win() });
+    let path = get_path(&t.d.program_vars(None).await, Os::Windows);
+    assert!(path.starts_with("C:\\Windows;C:\\Program Files\\nodejs;D:\\tools;"), "{path}");
+    assert!(t.calls().is_empty(), "no shell is asked");
+}
+
+/// `#!/usr/bin/env node` with a node that only the login shell knows.
+#[tokio::test]
+async fn the_version_of_a_script_is_read_with_the_login_shell_path() {
+    let t = detector(
+        World { files: set(&["/Users/a/.npm-global/bin/claude"]), ..world() },
+        sync_exec(|r| {
+            if is_probe(r) {
+                return login_out("/Users/a/.asdf/shims:/usr/bin", "");
+            }
+            let node = get_path(&r.env, Os::Mac).split(':').any(|dir| dir == "/Users/a/.asdf/shims");
+            if node { version_ok() } else { res(false, "", false) }
+        }),
+    );
+    let status = t.get(Claude).await;
+    assert_eq!((status.version.as_deref(), status.reason), (Some("2.1.211"), None));
+    assert_eq!(t.calls().len(), 3);
+}

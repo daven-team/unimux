@@ -89,6 +89,21 @@ pub enum WorktreeRemoval {
 pub trait ChatDeps: Send + Sync {
     fn provider_binary(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn provider_version(&self, provider: &ProviderId) -> Option<String>;
+    /// What a provider process gets below [`Self::spawn_env`] to find what it finds in a terminal: the PATH and the like, no
+    /// secrets. Waits (some seconds at most) for a search for the provider's program that still runs, so it comes before
+    /// [`Self::provider_binary`].
+    fn program_vars(&self, _provider: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
+        async { Vec::new() }.boxed()
+    }
+    /// Whether a missing [`Self::provider_binary`] only means that nobody knows yet: the search runs or gave no answer.
+    fn program_unknown(&self, _provider: &ProviderId) -> bool {
+        false
+    }
+    /// Whether a missing [`Self::provider_binary`] is a command that only a shell can start: an alias, a function or a path
+    /// relative to its folder.
+    fn program_only_in_a_cell(&self, _provider: &ProviderId) -> bool {
+        false
+    }
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
@@ -138,6 +153,17 @@ pub trait ChatDeps: Send + Sync {
     fn tr(&self, key: &str, params: &[(&str, &str)]) -> String {
         translate("pl", key, params)
     }
+}
+
+/// Why the sessions of a provider restart. Of two reasons that come during one turn the greater one counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RestartWhy {
+    /// Its program was installed, updated or turned off.
+    Program,
+    /// The user signed in or out, or changed a key or the environment.
+    SignIn,
+    /// The main account was swapped: a turn that ended on a limit goes on by itself when the setting allows.
+    Account,
 }
 
 /// Who holds which provider session id: a session runs in terminal cells or in one thread, never both.
@@ -392,6 +418,7 @@ impl Shared {
         {
             return list.clone();
         }
+        let base_env = self.deps.program_vars(provider).await;
         let (Some(descriptor), Some(binary)) = (descriptor, self.deps.provider_binary(provider)) else {
             return Vec::new();
         };
@@ -400,7 +427,7 @@ impl Shared {
         if !allowed || self.shutting_down.load(Ordering::SeqCst) {
             return Vec::new();
         }
-        keep(codex::models_of_new(&descriptor, provider, binary, env, &self.data_dir).await)
+        keep(codex::models_of_new(&descriptor, provider, binary, base_env, env, &self.data_dir).await)
     }
 
     /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
@@ -784,6 +811,11 @@ impl ChatService {
         }
         let id = ThreadId::new();
         let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
+        if req.initial_message.is_some() {
+            // The session waits for the search for the program. Here the user can still stop the thread meanwhile.
+            deps.program_vars(&provider).await;
+            place.check()?;
+        }
         let (cwd, worktree) = if req.worktree {
             let worktree =
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
@@ -1309,7 +1341,13 @@ impl ChatService {
     /// The main account of `provider` changed: idle sessions stop now, working ones after their turn (a turn that ended
     /// on a limit gets an automatic `continue` when the setting allows); the next turn resumes on the new account.
     pub fn account_changed(&self, provider: &ProviderId) {
-        // A session that starts from now on must not join a process that still runs with the old account.
+        drop(self.restart_sessions(provider, RestartWhy::Account));
+    }
+
+    /// The sessions of `provider` must not go on with the process they have: idle ones stop now, working ones after their
+    /// turn, and the next message resumes them. The answer waits until the idle ones have stopped; nobody has to wait for it.
+    pub fn restart_sessions(&self, provider: &ProviderId, why: RestartWhy) -> BoxFuture<'static, ()> {
+        // A session that starts from now on must not join a process that still runs with the old account or version.
         self.shared.pools.codex.forget(provider.as_str());
         self.shared.pools.acp.forget(provider.as_str());
         {
@@ -1318,9 +1356,17 @@ impl ChatService {
             models.lists.remove(provider.as_str());
         }
         let threads = self.shared.live.lock().of_provider(provider);
-        for thread in threads {
-            let _ = self.shared.dispatch(&thread, Cmd::AccountChanged);
-        }
+        let stopped = threads.into_iter().filter_map(|thread| {
+            let (reply, stopped) = oneshot::channel();
+            self.shared.dispatch(&thread, Cmd::Restart { why, reply }).ok().map(|()| stopped)
+        });
+        futures::future::join_all(stopped.collect::<Vec<_>>()).map(|_| ()).boxed()
+    }
+
+    /// The sessions per provider that start or work now. An idle one has a process too, but it holds nobody up: it stops when
+    /// it is in the way ([`Self::restart_sessions`]).
+    pub fn busy_sessions(&self) -> BTreeMap<String, usize> {
+        self.shared.live.lock().busy()
     }
 
     /// The threads an agent started that have a live session.
