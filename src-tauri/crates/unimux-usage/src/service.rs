@@ -978,9 +978,9 @@ mod tests {
     #[test]
     fn start_returns_at_once_and_backfill_resumes_from_checkpoints() {
         let w = World::with_transcripts(40); // 40 Claude files, 3 lines each
-        let t0 = std::time::Instant::now();
         let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { file_pause_ms: 30, ..LedgerTuning::default() });
-        assert!(t0.elapsed() < std::time::Duration::from_millis(100));
+        // All files take 1.2 s with the pauses alone: a start that waited for them would have read every one.
+        assert!(s.status().backfill.files_done < 40);
         w.wait(|| s.status().backfill.files_done >= 10);
         s.stop();
         let done_before = s.status().backfill.files_done;
