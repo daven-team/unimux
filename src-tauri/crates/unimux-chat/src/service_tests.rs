@@ -1230,6 +1230,48 @@ async fn a_start_with_work_in_an_untrusted_folder_leaves_no_thread() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_start_whose_first_message_is_refused_leaves_nothing() {
+    use crate::thread_rules::MAX_OPEN_AGENT_STARTED;
+
+    let deps = FakeDeps::default().with_settings(|s| s.max_live_sessions = 1);
+    let h = harness_deps(deps, AdapterCaps::all());
+    let busy = working_thread(&h).await;
+    let request = |origin| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin,
+        worktree: origin.is_some(),
+        initial_message: Some(input("work")),
+        ..Default::default()
+    };
+    let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+    let ids = || h.svc.list(&all).into_iter().map(|t| t.id).collect::<Vec<_>>();
+    // More often than an agent may have threads: none of them counts.
+    for tried in 1..=MAX_OPEN_AGENT_STARTED + 1 {
+        for (origin, worktrees) in [(None, tried - 1), (Some(TurnOrigin::Agent), tried)] {
+            let refused = h.svc.start(request(origin)).await.unwrap_err();
+            assert_eq!(refused.code, ChatErrorCode::CapReached, "{}", refused.message);
+            assert_eq!((ids(), h.deps.removals.lock().len()), (vec![busy.clone()], worktrees));
+        }
+    }
+    h.deps.set_binary(None);
+    // The worktree of another thread is not its own.
+    let shared = h.svc.start(StartThreadRequest { initial_message: None, ..request(Some(TurnOrigin::Agent)) }).await.unwrap();
+    let removals = h.deps.removals.lock().len();
+    let there = StartThreadRequest { cwd: Some(shared.cwd.clone()), worktree: false, ..request(Some(TurnOrigin::Agent)) };
+    assert_eq!(h.svc.start(there).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    h.settle().await;
+    let mut left = ids();
+    left.sort();
+    let mut known = vec![busy.clone(), shared.id.clone()];
+    known.sort();
+    assert_eq!((left, h.deps.removals.lock().len()), (known, removals));
+    let logs = std::fs::read_dir(h.svc.shared.dirs.threads_dir()).unwrap();
+    let logs: Vec<_> = logs.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(logs, [crate::store::log_file_name(&busy)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_automation_is_refused_in_an_untrusted_folder_and_the_thread_says_so() {
     let (h, ..) = asking_harness();
     let t = h.started_thread().await.id;

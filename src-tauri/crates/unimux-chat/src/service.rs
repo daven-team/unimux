@@ -716,7 +716,7 @@ impl ChatService {
     }
 
     /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
-    /// starts at once.
+    /// starts at once; when that is refused nothing of the thread stays.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -754,6 +754,7 @@ impl ChatService {
         }
         let id = ThreadId::new();
         let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
+        let made_in = req.worktree.then(|| root.clone());
         let (cwd, worktree) = if req.worktree {
             let worktree =
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
@@ -823,10 +824,14 @@ impl ChatService {
         self.shared.index.schedule_save();
         self.warn_without_approvals(&thread)?;
         if let Some(message) = req.initial_message {
-            place.check()?;
-            match req.origin.unwrap_or(TurnOrigin::User) {
-                TurnOrigin::User => self.send(&id, message, SendMode::Queue).await?,
-                origin => self.send_as(&id, message, SendMode::Queue, origin).await?,
+            let sent = match (place.check(), req.origin.unwrap_or(TurnOrigin::User)) {
+                (Err(stopped), _) => Err(stopped),
+                (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
+                (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
+            };
+            if let Err(refused) = sent {
+                self.undo_start(&thread, made_in.as_deref()).await;
+                return Err(refused);
             }
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
@@ -837,6 +842,24 @@ impl ChatService {
             return self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id));
         }
         Ok(thread)
+    }
+
+    /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has
+    /// the reason. `made_in`: where its worktree was made for it (`None`: it has none or shares the one of another thread).
+    async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) {
+        let shared = &self.shared;
+        // An actor writes its log before it answers.
+        let _ = self.close(&thread.id).await;
+        shared.forget_session(&thread.id);
+        shared.index.remove(&thread.id);
+        shared.index.schedule_save();
+        for file in [shared.dirs.log(&thread.id), shared.dirs.queue(&thread.id)] {
+            let _ = std::fs::remove_file(file);
+        }
+        if let (Some(root), Some(worktree)) = (made_in, &thread.worktree) {
+            // One that cannot be removed is still in the list of the project's worktrees.
+            let _ = shared.deps.remove_worktree(root, worktree).await;
+        }
     }
 
     /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
