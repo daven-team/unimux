@@ -155,10 +155,17 @@ function writeScenario(file) {
   ];
   const report = 'Zbieram dane do raportu. Najpierw **zamówienia z ostatniego tygodnia**, potem zwroty, a na końcu porównanie z poprzednim tygodniem. ';
   const writing = [{ rate: 6 }, { text: `## Raport tygodniowy\n\n${report.repeat(12)}`, chunks: 200 }];
-  writeFileSync(file, `${js({ phase: 'turn', n: '*', steps: [
-    { flag: '--resume', cases: { present: command, absent: [{ flag: '--model', cases: { present: question, absent: writing } }] } }, end,
-  ] })}\n`);
+  // The later turns of the thread with the question: `LIVE_APPROVALS`.
+  const fields = [{ toolUse: { name: 'Bash', input: { command: 'npm run dev -- --port 5180', description: 'Podgląd sklepu do sprawdzenia koszyka', timeout: 600000, run_in_background: true, env: { SKLEP_BAZA: 'kopia-robocza', SKLEP_JEZYK: 'pl' } } } }, allowed([])];
+  const long = [{ toolUse: { name: 'Bash', input: { command: LONG_COMMAND, description: 'Przeliczenie starych zamówień' } } }, allowed([])];
+  const turn = (n, withModel) => js({ phase: 'turn', n, steps: [
+    { flag: '--resume', cases: { present: command, absent: [{ flag: '--model', cases: { present: withModel, absent: writing } }] } }, end,
+  ] });
+  writeFileSync(file, `${turn(2, fields)}\n${turn(3, long)}\n${turn('*', question)}\n`);
 }
+
+/** Over 4000 characters: the card shows a part of it first. */
+const LONG_COMMAND = `node scripts/recalculate.mjs --od 2026-01-01 --do 2026-12-31 ${Array.from({ length: 220 }, (_, i) => `--zamowienie=ZAM-${String(20417 + i * 7)}`).join(' ')} && npm run report`;
 
 const PAGE = 'strona-sprzedaz';
 /** A page as an agent would write it: static it shows the table, running it also draws the bars with the colours of the theme. */
@@ -216,6 +223,9 @@ export async function prepareAgentDemo(ws) {
   mkdirSync(agents, { recursive: true });
   writeFileSync(join(agents, 'recenzent.md'), `${AGENT('recenzent', 'Sprawdza zmiany przed połączeniem gałęzi.', 'claude', 'model: sonnet\n')}Przeglądasz zmiany w kodzie.\n\n- Najpierw błędy, potem styl.\n- Każdą uwagę poprzyj numerem linii.\n`);
   writeFileSync(join(agents, 'dokumentalista.md'), `${AGENT('dokumentalista', 'Pisze i poprawia dokumentację.', 'codex')}Piszesz krótko i prosto.\n`);
+  // One of the project's own agents, on a provider that never asks: it is not started.
+  mkdirSync(join(ws.project, '.claude', 'agents'), { recursive: true });
+  writeFileSync(join(ws.project, '.claude', 'agents', 'tester.md'), `${AGENT('tester', 'Uruchamia testy sklepu.', 'pi')}Uruchamiasz testy i opisujesz błędy.\n`);
   for (const [dir, name, description] of [
     [join(ws.project, '.claude', 'skills'), 'wydanie', 'Przygotowuje wydanie: wersja, opis zmian i znacznik.'],
     [join(ws.project, '.claude', 'skills'), 'przeglad-cen', 'Sprawdza ceny w katalogu i zaokrąglenia.'],
@@ -234,7 +244,7 @@ export async function prepareAgentDemo(ws) {
 }
 
 // ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const live = { question: null, report: null };
+const live = { question: null, report: null, approvals: null };
 
 export async function toAgent(app) {
   const button = tid('mode-switch-agent');
@@ -265,6 +275,25 @@ async function startLive(app) {
   live.question = (await chat(app, 'start', { projectId: 'atlas', provider: 'claude', model: 'sonnet', permission: 'ask', title: 'Eksport raportu', initialMessage: input('Dodaj eksport raportu sprzedaży.') })).thread.id;
   live.report = (await chat(app, 'start', { projectId: 'atlas', provider: 'claude', permission: 'auto', title: 'Raport tygodniowy', initialMessage: input('Przygotuj raport tygodniowy.') })).thread.id;
   await app.until(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(live.question)}).needsYou)`, 'the question');
+}
+
+/** A thread of its own that waits with the command of its turn `n`: 2 has more fields than the command, 3 is a very long one. */
+async function openApproval(app, n) {
+  const input = (text) => ({ text, attachments: [] });
+  const waits = (yes) => app.until(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(live.approvals?.id)}).needsYou === ${yes})`, `the request of turn ${n}`);
+  if (!live.approvals) {
+    const { thread: { id } } = await chat(app, 'start', { projectId: 'atlas', provider: 'claude', model: 'opus', permission: 'ask', title: 'Podgląd i przeliczenie', initialMessage: input('Przygotuj podgląd sklepu.') });
+    live.approvals = { id, turn: 1 };
+    await waits(true);
+  }
+  while (live.approvals.turn < n) {
+    await chat(app, 'interrupt', live.approvals.id);
+    await waits(false);
+    await chat(app, 'send', live.approvals.id, input('Dalej.'), 'queue');
+    await waits(true);
+    live.approvals.turn++;
+  }
+  await openThread(app, live.approvals.id);
 }
 
 export async function openThread(app, id, agent = 'builtin-claude') {
@@ -301,6 +330,29 @@ export async function openPage(app, id, ready) {
   await sleep(800);
 }
 
+/** Answers a call of the chat with `answer` until `restoreChat`: the paths in the pictures are not those of this computer. */
+const fakeChat = (app, method, answer) => app.evaluate(`((window.__tourChat ??= {}).${method} ??= window.mc.chat.${method}, window.mc.chat.${method} = async () => (${js(answer)}), true)`);
+const restoreChat = (app) => app.evaluate('(Object.assign(window.mc.chat, window.__tourChat), delete window.__tourChat, true)');
+
+/** The question about a folder, asked for the first message of a thread. */
+async function askTrust(app, folder) {
+  await fakeChat(app, 'start', { ok: false, code: 'folderUntrusted', folder });
+  await toAgent(app);
+  await app.click(tid('agent-item-builtin-claude'));
+  await app.click(tid('thread-new'));
+  await app.setValue(tid('chat-composer'), 'Sprawdź, dlaczego testy nie przechodzą.');
+  await app.click(tid('chat-send'));
+  await app.until(has(tid('folder-trust-path')), 'the question about the folder');
+  await app.parkMouse();
+  await sleep(400);
+}
+async function endTrust(app) {
+  if (await app.evaluate(has(tid('confirm-cancel')))) await app.click(tid('confirm-cancel'));
+  await restoreChat(app);
+  await sleep(300);
+  await app.setValue(tid('chat-composer'), '');
+}
+
 const emit = (app, event, payload) => bridgeCall(app.evaluate, 'emit', { event, args: [payload], label: 'main' });
 
 const SKILL_DIFF = `--- a/SKILL.md
@@ -322,6 +374,22 @@ console.log(JSON.stringify({ kind: 'table', columns: ['Numer', 'Klient', 'Kwota'
 
 const dashboardScreen = (name, open, close) => ({ ...screen(name, open, close), name, feature: 'dashboard' });
 const screen = (name, open, close) => ({ name: `agent-${name}`, mode: 'agent', feature: 'agentMode', prepare: prepareAgentDemo, open, ...(close ? { close } : {}) });
+
+/** What an agent asks for with the unimux tools, as the core sends it. */
+const confirmScreen = (name, question) => screen(name, async (app) => {
+  await toAgent(app);
+  await emit(app, 'mcp:confirm', { id: 'tour-confirm', cell: 'readme-claude-coordinator', cellName: 'Claude Code', cellColor: '#d97757', ...question });
+  await app.until(has(tid('dialog-mcp-app-allow')), 'the question');
+  await sleep(300);
+}, (app) => emit(app, 'mcp:confirm', { id: 'tour-confirm', done: true }));
+
+const consentScreen = (name, question) => dashboardScreen(name, async (app) => {
+  await toAgent(app);
+  await emit(app, 'dashboard:consent', { id: 'tour-consent', subject: 'card:zwroty', reason: 'new', ownerLabel: 'Claude Code', cardId: 'zwroty', cardTitle: 'Zwroty do sprawdzenia', everySeconds: 1800, interpreter: 'C:/Program Files/nodejs/node.exe', projectRoot: 'C:/Projekty/atlas', uncoveredFolders: [], ...question });
+  await app.until(`${has(tid('consent-allow'))} && !${q(tid('consent-allow'))}.disabled`, 'the question about the script');
+  await sleep(300);
+}, (app) => emit(app, 'dashboard:consent', { id: 'tour-consent', done: true }));
+const scriptFile = (path, text) => ({ path, text, bytes: Buffer.byteLength(text), truncated: false, binary: false });
 
 /** @type {import('./tour.d.mts').ScreenDef[]} */
 export const AGENT_SCREENS = [
@@ -411,16 +479,41 @@ export const AGENT_SCREENS = [
     await app.until(`${has(tid('mcp-app-diff'))} && ${has(tid('git-diff-line'))}`, 'the diff in the question');
     await sleep(300);
   }, (app) => emit(app, 'mcp:confirm', { id: 'tour-confirm', done: true })),
-  dashboardScreen('consent', async (app) => {
+  confirmScreen('confirm-full', {
+    actionKey: 'zmienić harmonogram {target}, w którym profil {profile} ma pełny dostęp i po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})', target: 'Nowe zwroty',
+    params: { profile: 'Claude bez pytania', workflows: 'Sprawdzenie zwrotów po raporcie, Wydanie sklepu' },
+    prompt: 'Sprawdź nowe zwroty i odpisz klientom.', input: { action: 'update', routineId: 'rutyna-zwroty', enabled: true, schedule: { kind: 'interval', minutes: 30 } },
+  }),
+  screen('approval-fields', (app) => openApproval(app, 2)),
+  screen('approval-long', (app) => openApproval(app, 3)),
+  screen('trust', (app) => askTrust(app, { path: 'C:/Projekty/sklep-www', files: ['.mcp.json'] }), endTrust),
+  screen('trust-long', (app) => askTrust(app, {
+    path: 'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/sklep-internetowy/aplikacje/panel-administracyjny',
+    files: ['.claude/settings.json', '.claude/settings.local.json', '.claude/settings.zespol.json', '.mcp.json', '.codex/', '.cursor/', '.gemini/', '.pi/', 'opencode.json',
+      'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/.claude/settings.json', 'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/.mcp.json'],
+  }), endTrust),
+  screen('refused', async (app) => {
     await toAgent(app);
-    const files = [
-      { path: 'scripts/returns.mjs', text: RETURNS_SCRIPT, truncated: false, binary: false },
-      { path: 'scripts/lib/db.mjs', text: "export const open = () => new URL(process.env.SHOP_DB);\n", truncated: false, binary: false },
-    ].map((file) => ({ ...file, bytes: Buffer.byteLength(file.text) }));
-    await emit(app, 'dashboard:consent', { id: 'tour-consent', subject: 'card:zwroty', reason: 'changed', ownerLabel: 'Claude Code', cardId: 'zwroty', cardTitle: 'Zwroty do sprawdzenia', everySeconds: 1800, argv: ['node', 'scripts/returns.mjs', '--od', 'ostatni tydzień'], interpreter: 'C:/Program Files/nodejs/node.exe', projectRoot: 'C:/Projekty/atlas', files, uncoveredFolders: [] });
-    await app.until(`${has(tid('consent-allow'))} && !${q(tid('consent-allow'))}.disabled`, 'the question about the script');
-    await sleep(300);
-  }, (app) => emit(app, 'dashboard:consent', { id: 'tour-consent', done: true })),
+    await app.click(tid('agent-item-project-atlas-tester'));
+    await app.click(tid('thread-new'));
+    await app.setValue(tid('chat-composer'), 'Uruchom testy koszyka.');
+    await app.click(tid('chat-send'));
+    await sleep(1500);
+  }, (app) => app.setValue(tid('chat-composer'), '')),
+  screen('settings-trusted', async (app) => {
+    await fakeChat(app, 'trustedFolders', ['C:/Projekty/atlas', 'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/sklep-internetowy/aplikacje/panel-administracyjny', 'D:/Praca/raporty']);
+    await toAgent(app);
+    await settingsSection(app, 'agents');
+    await app.until(has(tid('trusted-folder')), 'the trusted folders');
+    await app.evaluate(`(${q('[data-settings-row="agents.trustedFolders"]')}.scrollIntoView({ block: 'center' }), true)`);
+    await sleep(500);
+  }, restoreChat),
+  consentScreen('consent-folder', { argv: ['node', 'scripts/returns.mjs', '--szablony', 'szablony/zwroty'], files: [scriptFile('scripts/returns.mjs', RETURNS_SCRIPT)], uncoveredFolders: ['szablony/zwroty'] }),
+  consentScreen('consent-command', { argv: ['node', '--version'], files: [] }),
+  consentScreen('consent', {
+    reason: 'changed', argv: ['node', 'scripts/returns.mjs', '--od', 'ostatni tydzień'],
+    files: [scriptFile('scripts/returns.mjs', RETURNS_SCRIPT), scriptFile('scripts/lib/db.mjs', 'export const open = () => new URL(process.env.SHOP_DB);\n')],
+  }),
   dashboardScreen('dashboard', async (app) => {
     await openPage(app, 'dashboard', tid('dashboard-tab-cards'));
     await app.click(tid('dashboard-tab-cards'));

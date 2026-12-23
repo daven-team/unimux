@@ -187,6 +187,8 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
   const slug = agentRefSlug(member);
   const thread = threadOf(member);
   const status = workStatus(request, member, task, thread);
+  const waitsForUser = status === 'in_progress' && thread !== undefined && agentStatus([thread]) === 'needsYou';
+  const badge = waitsForUser ? STATUS.needsYou : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
   const outcome = task && (task.result?.summary ?? task.blockedReason ?? task.cancelReason);
   return (
     <li className="conductor-work">
@@ -194,7 +196,7 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
         {thread
           ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
           : <span className="conductor-work__name">{name}</span>}
-        {status && <Badge dot tone={TASK_TONES[status]} testId={`conductor-task-${slug}`}>{tr(TASK_LABELS[status])}</Badge>}
+        {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
       </div>
       {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}
       {channel.memberAgentRefs.includes(member) && (

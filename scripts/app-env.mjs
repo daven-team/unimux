@@ -35,8 +35,8 @@ export function cutPath() {
 }
 
 /**
- * `cutPath`, and unimux does not look for more in the PATH of the registry either: without it the app finds the user's claude
- * and codex, and a Codex that starts writes to the real ~/.codex whatever the home of its process is.
+ * For a check that starts no program at all: only the system folders are left, not even git or a stand-in. The CLIs of the
+ * user are out of reach in every script (cli-guard.mjs).
  */
 export const noPrograms = () => ({ ...cutPath(), MC_CLI_NO_REGISTRY: '1' });
 

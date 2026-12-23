@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scratchHome, scrubAppEnv } from './app-env.mjs';
+import { checkPrograms, guardEnv, watchPrograms } from './cli-guard.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -37,15 +38,19 @@ export function freePort() {
   });
 }
 
-/** Starts the app; `dataDir` and `scratch` (a root for the scratch home) must exist. `binary`: another check build (an older version). */
-export function launchApp({ dataDir, scratch, port, offscreen = true, extraEnv = {}, binary = appBinary() }) {
+/**
+ * Starts the app; `dataDir` and `scratch` (a root for the scratch home) must exist. `binary`: another check build (an older
+ * version). No agent CLI of this computer can start, except the ones of `realPrograms` (cli-guard.mjs).
+ */
+export function launchApp({ dataDir, scratch, port, offscreen = true, extraEnv = {}, binary = appBinary(), realPrograms = [] }) {
   const { env: homeEnv } = scratchHome(scratch);
   // macOS: the safeStorage key is a login Keychain item named after the app, not a file in the data dir; a scratch name
   // keeps harness runs away from the real `unimux Safe Storage` item (MC_SAFE_STORAGE_NAME, check build only).
   const keychain = process.platform === 'darwin' ? { MC_SAFE_STORAGE_NAME: 'unimux-check' } : {};
-  const env = scrubAppEnv({ ...process.env, ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, ...(port ? { MC_DEBUG_PORT: String(port) } : {}), ...(offscreen ? { MC_OFFSCREEN: '1' } : {}), ...keychain, ...extraEnv });
+  const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, ...(port ? { MC_DEBUG_PORT: String(port) } : {}), ...(offscreen ? { MC_OFFSCREEN: '1' } : {}), ...keychain, ...extraEnv }, { realPrograms });
   // Never inherit and pipe at once: everything is ignored (the app logs to crash.log).
   const child = spawn(binary, [], { env, stdio: 'ignore', windowsHide: true });
+  watchPrograms(child, { realPrograms });
   return child;
 }
 
@@ -61,6 +66,7 @@ export function waitExit(child, ms) {
 /** Ends the process tree we started (unimux.exe and its msedgewebview2.exe children), never anything else. */
 export function killTree(child) {
   if (!child || child.exitCode !== null) return;
+  checkPrograms();
   try {
     if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     else process.kill(-child.pid, 'SIGKILL');

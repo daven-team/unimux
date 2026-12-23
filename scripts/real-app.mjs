@@ -20,9 +20,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cachedBaseline } from './real-app-baseline.mjs';
 import { BRIDGE_OP_OWNERS, SCRIPT_PACKAGES, blockedBy, classifyRun, formatBlocked } from './real-app-owners.mjs';
+import { checkPrograms, guardEnv, processTree, watchOnlyAtTheEnd, watchPrograms } from './cli-guard.mjs';
 import { appBinary, freePort, sleep } from './tauri-app.mjs';
 
-export { appBinary, freePort, sleep };
+export { appBinary, freePort, processTree, sleep };
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // The Electron target (MC_APP_TARGET=electron / --target=electron, the 1.1.4 reference) was removed with Electron (R1); a
@@ -106,7 +107,10 @@ let strict = false;
  * For measurements (perf-*, bench-*, measure-startup): numbers taken while the app answered MC_NOT_YET mean nothing, so any
  * not-yet call makes the run "blocked" even when the script itself ended with 0.
  */
-export function measurementNeedsCompleteApp() { strict = true; }
+export function measurementNeedsCompleteApp() {
+  strict = true;
+  watchOnlyAtTheEnd();
+}
 
 /**
  * The not-yet commands of a bare launch of the check build under test (real-app-baseline.mjs), null when they cannot be had.
@@ -150,16 +154,17 @@ process.on('exit', (code) => {
 // ── launching ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
  * Starts the app under test with `env` (the full environment: scripts build it from scrubAppEnv(process.env) plus the
- * scratch home, MC_DATA_DIR, MC_OFFSCREEN, MC_DEBUG_PORT). A key set to null removes an inherited variable.
+ * scratch home, MC_DATA_DIR, MC_OFFSCREEN, MC_DEBUG_PORT). A key set to null removes an inherited variable. No agent CLI of
+ * this computer can start, except the ones of `realPrograms` (cli-guard.mjs).
  */
-export function spawnApp({ env, args = [], cwd = ROOT, stdio = 'ignore' } = {}) {
-  const e = { ...env };
-  for (const [key, value] of Object.entries(e)) if (value === null || value === undefined) delete e[key];
+export function spawnApp({ env, args = [], cwd = ROOT, stdio = 'ignore', realPrograms = [] } = {}) {
+  const e = guardEnv(env, { realPrograms });
   e.MC_NOT_YET_LOG = notYetLogPath();
   // OS notifications of a harness run go to the test bridge (`toasts`), never to the desktop (W4 honours it).
   e.MC_TEST_TOASTS = '1';
   const child = spawn(appBinary(), args, { cwd, env: e, windowsHide: true, stdio });
   children.push(child);
+  watchPrograms(child, { realPrograms });
   return child;
 }
 
@@ -170,20 +175,6 @@ export function killAppTree(pid) {
     if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     else process.kill(pid, 'SIGTERM');
   } catch { /* already gone */ }
-}
-
-/**
- * The process tree of a process this script started (Windows): [{pid, ppid, name, workingSet}], the root first: unimux.exe,
- * its msedgewebview2.exe processes and the shells of the cells.
- */
-export function processTree(pid) {
-  if (process.platform !== 'win32') return [];
-  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.WorkingSetSize)|$($_.Name)" }'], { encoding: 'utf8', windowsHide: true });
-  const rows = out.split(/\r?\n/).filter(Boolean).map((line) => { const [p, pp, ws, name] = line.split('|'); return { pid: Number(p), ppid: Number(pp), workingSet: Number(ws), name }; });
-  const tree = rows.filter((r) => r.pid === pid);
-  for (let i = 0; i < tree.length; i++) for (const r of rows) if (r.ppid === tree[i].pid && r.pid !== r.ppid && !tree.includes(r)) tree.push(r);
-  return tree;
 }
 
 /** Waits until the DevTools port lists the main window's page; returns that target. */
@@ -222,7 +213,13 @@ export async function quitApp({ child, evaluate, ms = 10000 }) {
   return exited;
 }
 
-const treePids = (child) => { try { return processTree(child.pid).map((p) => p.pid); } catch { return [child.pid]; } };
+/** One look at the processes: it is also the last check that none of them is a real agent CLI. */
+const treePids = (child) => {
+  try {
+    const watched = checkPrograms(child.pid);
+    return watched.length ? watched : processTree(child.pid).map((p) => p.pid);
+  } catch { return [child.pid]; }
+};
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 /**
@@ -240,7 +237,7 @@ async function waitForPidsGone(pids, ms) {
 /** Ends the process tree of an app this script started and waits until all of it is gone (scratch folders can go then). */
 export async function killAppTreeAndWait(child, ms = 10000) {
   if (!child?.pid) return;
-  const tree = treePids(child);
+  const tree = child.exitCode === null ? treePids(child) : [child.pid];
   killAppTree(child.pid);
   await waitForExit(child, ms);
   await waitForPidsGone(tree, ms);

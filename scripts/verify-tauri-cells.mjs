@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
+import { lookEnv } from './look-surfaces.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitExit, waitFor } from './tauri-app.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,7 +53,7 @@ writeFileSync(join(dataDir, 'state.json'), JSON.stringify(state));
 let child;
 try {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port });
+  child = launchApp({ dataDir, scratch, port, extraEnv: lookEnv({ scratch }) }); // a stand-in for claude
   const page = await connectPage(port, { timeoutMs: 45000 });
   await waitFor(page, `typeof window.__TAURI_INTERNALS__?.invoke === 'function'`, 30000, 'Tauri IPC');
   await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'renderer ready');

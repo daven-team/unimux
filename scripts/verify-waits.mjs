@@ -18,6 +18,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
+import { guardEnv } from './cli-guard.mjs';
 import { appBinary, connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
 
 requireBuild();
@@ -53,7 +54,7 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 /** The command of a wait as a script on this computer runs it, but against the scratch data dir. */
 function notify(waitId, ...more) {
-  const env = scrubAppEnv({ ...process.env, ...scratchHome(scratch).env, MC_DATA_DIR: data });
+  const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...scratchHome(scratch).env, MC_DATA_DIR: data });
   const run = spawnSync(appBinary(), ['--notify', waitId, ...more], { env, encoding: 'utf8', windowsHide: true, timeout: 20000 });
   if (run.error) throw run.error;
   return { code: run.status, output: `${run.stdout}${run.stderr}`.trim() };

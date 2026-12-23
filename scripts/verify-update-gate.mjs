@@ -26,6 +26,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
+import { guardEnv, watchPrograms } from './cli-guard.mjs';
 import { freePort, realProfileMarkers, sleep } from './tauri-app.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -232,8 +233,9 @@ function prepare(name, updateMode) {
 async function launch({ dir, installDir, dataDir }) {
   const port = await freePort();
   const { env: homeEnv } = scratchHome(dir);
-  const env = scrubAppEnv({ ...process.env, ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, MC_DEBUG_PORT: String(port), MC_OFFSCREEN: '1', MC_UPDATE_FEED: base, MC_UPDATE_PUBKEY: pubkey });
+  const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, MC_DEBUG_PORT: String(port), MC_OFFSCREEN: '1', MC_UPDATE_FEED: base, MC_UPDATE_PUBKEY: pubkey });
   const child = spawn(join(installDir, 'unimux.exe'), [], { env, stdio: 'ignore', windowsHide: true, cwd: dir });
+  watchPrograms(child);
   return { child, port, updaterRoot: join(homeEnv.LOCALAPPDATA, 'unimux-updater') };
 }
 

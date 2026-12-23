@@ -189,7 +189,7 @@ export function ApprovalCard({ request, cwd }: RequestProps) {
 const OUTCOMES: Record<ApprovalOutcome['kind'], MessageKey> = {
   allowOnce: 'Zezwolono', allowSession: 'Zezwolono', allowAlways: 'Zezwolono', deny: 'Odmówiono', cancel: 'Odmówiono', answer: 'Odpowiedziano',
 };
-const SETTLED_BY: Record<ApprovalOutcome['by'], MessageKey | null> = { user: null, timeout: '(limit czasu)', closed: '(wątek zamknięty)' };
+const SETTLED_BY: Record<ApprovalOutcome['by'], MessageKey | null> = { user: null, timeout: '(limit czasu)', closed: '(przerwano)' };
 
 /** What is left of a request in the list. One that still waits is drawn above the composer (`PendingApprovals`). */
 export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Entry, { kind: 'approval' }> }) {

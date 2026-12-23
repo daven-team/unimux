@@ -350,7 +350,7 @@ describe('pending approval cards', () => {
     await done('r4', 'deny', 'closed');
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
     expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual([
-      'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (thread closed)curl',
+      'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (interrupted)curl',
     ]);
   });
 

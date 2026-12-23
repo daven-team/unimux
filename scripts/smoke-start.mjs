@@ -14,6 +14,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { scrubAppEnv } from './app-env.mjs';
+import { guardEnv } from './cli-guard.mjs';
 import { appBinary } from './real-app.mjs';
 
 if (process.platform !== 'win32') {
@@ -152,7 +154,7 @@ let status = 1;
 try {
   checkLegacyEvalCall();
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', launcher,
-    '-Exe', executable, '-HomeDir', home, '-StartupLog', startupLog, '-PidFile', pidFile, '-Ready1', readyMarks[0], '-Ready2', readyMarks[1], ...(checkBuild ? ['-DataDir', profile] : [])], { encoding: 'utf8', windowsHide: true, timeout: 180_000 });
+    '-Exe', executable, '-HomeDir', home, '-StartupLog', startupLog, '-PidFile', pidFile, '-Ready1', readyMarks[0], '-Ready2', readyMarks[1], ...(checkBuild ? ['-DataDir', profile] : [])], { env: guardEnv({ ...scrubAppEnv({ ...process.env }), USERPROFILE: home }), encoding: 'utf8', windowsHide: true, timeout: 180_000 });
   process.stdout.write(result.stdout ?? '');
   process.stderr.write(result.stderr ?? '');
   status = result.status ?? 1;

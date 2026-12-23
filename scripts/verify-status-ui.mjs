@@ -84,7 +84,7 @@ const env = {
   CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_BASE_URL: `http://127.0.0.1:${api.address().port}`, ANTHROPIC_API_KEY: key,
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
 };
-const child = spawnApp({ cwd: process.cwd(), env, stdio: ['ignore', 'ignore', 'pipe'] });
+const child = spawnApp({ cwd: process.cwd(), env, stdio: ['ignore', 'ignore', 'pipe'], realPrograms: ['claude'] });
 let stderr = '';
 child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
 

@@ -515,6 +515,7 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
   else { writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(bin, 'gh'), 0o755); }
   env.GH_CONFIG_DIR = join(home, 'gh');
   for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_HOST']) delete env[key];
+  env.CLAUDE_CONFIG_DIR = null; // the login of the demo is in ~/.claude.json of its home
   let stopped = false;
   return {
     root, data, home, project, bin, env, language,
@@ -637,7 +638,7 @@ export async function launchDemoApp(ws, opts = {}) {
   const child = spawnApp({ cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '', exited = false;
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  child.on('error', (e) => { log += e.message; exited = true; }); child.on('exit', () => { exited = true; });
+  child.on('error', (e) => { log += e.message; exited = true; }); child.on('exit', (code) => { log += `exit code ${code}\n`; exited = true; });
   const proc = { exited: () => exited, log: () => log };
   let main;
   try {
@@ -657,8 +658,10 @@ export async function launchDemoApp(ws, opts = {}) {
     async page(match, label = 'page') {
       return connectPage(await waitForTarget(port, (t) => t.type === 'page' && match(t), proc, label), proc);
     },
-    /** A normal quit through the test bridge, then our own tree kill. */
+    /** A normal quit through the test bridge, then our own tree kill. An agent of the demo works: the app asks first. */
     async quit() {
+      const yes = `document.querySelector(${js(tid('confirm-ok'))})`;
+      if (main.socket.readyState === WebSocket.OPEN) void main.until(`(${yes}?.click(), false)`, 'the end of the page', 10000).catch(() => undefined);
       if (main.socket.readyState === WebSocket.OPEN) { await quitApp({ child, evaluate: main.evaluate }).catch(() => {}); main.close(); }
       for (let i = 0; i < 50 && !exited; i++) await sleep(100);
       if (!exited) killTree(child.pid);

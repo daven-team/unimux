@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 /// Every override the app reads, in one place (INVENTORY: the 16 MC_* switches of 1.1.x, plus MC_SAFE_STORAGE_NAME of 1.2.0,
-/// plus the five 1.3.0 switches at the end).
+/// plus the 1.3.0 switches).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DevOverrides {
     pub data_dir: Option<PathBuf>,
@@ -22,6 +22,9 @@ pub struct DevOverrides {
     pub notes_export_dir: Option<PathBuf>,
     pub cli_no_registry: bool,
     pub cli_probe_profile: Option<String>,
+    /// 1.3.0: `MC_CLI_ROOTS`, a list of folders: an agent CLI outside them counts as not installed, so a harness run never
+    /// starts one of the person running it from an install folder no other variable hides.
+    pub cli_roots: Option<Vec<PathBuf>>,
     pub install_command_override: Option<String>,
     pub usage_claude_url: Option<String>,
     pub usage_codex_url: Option<String>,
@@ -46,7 +49,7 @@ pub struct DevOverrides {
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 24] = [
+pub const OVERRIDE_NAMES: [&str; 25] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -59,6 +62,7 @@ pub const OVERRIDE_NAMES: [&str; 24] = [
     "MC_NOTES_EXPORT_DIR",
     "MC_CLI_NO_REGISTRY",
     "MC_CLI_PROBE_PROFILE",
+    "MC_CLI_ROOTS",
     "MC_INSTALL_COMMAND_OVERRIDE",
     "MC_USAGE_CLAUDE_URL",
     "MC_USAGE_CODEX_URL",
@@ -102,6 +106,7 @@ impl DevOverrides {
             notes_export_dir: s("MC_NOTES_EXPORT_DIR").map(PathBuf::from),
             cli_no_registry: one("MC_CLI_NO_REGISTRY"),
             cli_probe_profile: s("MC_CLI_PROBE_PROFILE"),
+            cli_roots: s("MC_CLI_ROOTS").map(|v| std::env::split_paths(&v).collect()),
             install_command_override: s("MC_INSTALL_COMMAND_OVERRIDE"),
             usage_claude_url: s("MC_USAGE_CLAUDE_URL"),
             usage_codex_url: s("MC_USAGE_CODEX_URL"),
@@ -199,6 +204,7 @@ mod tests {
         let o = DevOverrides::from_lookup_enabled(true, |k| match k {
             "MC_FEATURES" => Some("agentMode=on".into()),
             "MC_FAKE_PROVIDERS" => Some("C:/fake".into()),
+            "MC_CLI_ROOTS" => std::env::join_paths(["/tmp/a", "/work/b"]).ok().and_then(|v| v.into_string().ok()),
             "MC_CLOCK_OFFSET_MS" => Some("-60000".into()),
             "MC_PROVIDER_BLOCKLIST_URL" => Some("http://127.0.0.1:9/b.json".into()),
             "MC_PROVIDER_VERSIONS_FILE" => Some("C:/v.json".into()),
@@ -206,10 +212,11 @@ mod tests {
         });
         assert_eq!(o.features.as_deref(), Some("agentMode=on"));
         assert_eq!(o.fake_providers, Some(std::path::PathBuf::from("C:/fake")));
+        assert_eq!(o.cli_roots, Some(vec![PathBuf::from("/tmp/a"), PathBuf::from("/work/b")]));
         assert_eq!(o.clock_offset_ms, Some(-60000));
         assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
         assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
-        assert_eq!(OVERRIDE_NAMES.len(), 24);
+        assert_eq!(OVERRIDE_NAMES.len(), 25);
     }
 
     #[test]

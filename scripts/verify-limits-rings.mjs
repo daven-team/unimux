@@ -85,7 +85,7 @@ const cardText = `document.querySelector(${js(USAGE_HOVERCARD)})?.textContent ??
 let failed = false;
 try {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, extraEnv: { MC_USAGE_CLAUDE_URL: `${base}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `${base}/token`, MC_USAGE_CODEX_URL: `${base}/codex` } });
+  child = launchApp({ dataDir, scratch, port, extraEnv: { CLAUDE_CONFIG_DIR: null, MC_USAGE_CLAUDE_URL: `${base}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `${base}/token`, MC_USAGE_CODEX_URL: `${base}/codex` } });
   page = await connectPage(port, { timeoutMs: 60000 });
   await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'renderer ready');
 

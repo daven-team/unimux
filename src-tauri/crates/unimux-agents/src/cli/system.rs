@@ -3,7 +3,7 @@
 //! through RegGetValueW with RRF_NOEXPAND (the raw REG_EXPAND_SZ text `reg query` printed in 1.1.4, without a cmd.exe run).
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,6 +53,8 @@ const MAX_TEXT: usize = 64 * 1024;
 pub struct SystemOptions {
     /// `MC_CLI_NO_REGISTRY` (dev-overrides builds): UI checks run against a sanitized PATH.
     pub disable_registry: bool,
+    /// `MC_CLI_ROOTS` (dev-overrides builds): only programs below these folders are found.
+    pub roots: Option<Vec<PathBuf>>,
     /// settings.shell of the current state.
     pub shell: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
     /// `MC_CLI_PROBE_PROFILE` (dev-overrides builds).
@@ -104,6 +106,16 @@ pub async fn run_program(request: ExecRequest) -> ExecResult {
     }
 }
 
+/// `path` lies below one of `roots` (Windows: in any letter case; a `..` in it never does).
+fn is_below(path: &str, roots: &[PathBuf]) -> bool {
+    let parts = |p: &Path| -> Vec<String> {
+        let text = |c: std::path::Component| c.as_os_str().to_string_lossy().into_owned();
+        p.components().map(text).map(|c| if cfg!(windows) { c.to_lowercase() } else { c }).collect()
+    };
+    let path = parts(Path::new(path));
+    !path.iter().any(|c| c == "..") && roots.iter().any(|root| path.starts_with(&parts(root)))
+}
+
 impl CliDeps for SystemCliDeps {
     fn os(&self) -> Os {
         Os::current()
@@ -118,6 +130,9 @@ impl CliDeps for SystemCliDeps {
         unimux_core::time::now_ms()
     }
     fn is_file(&self, path: String) -> BoxFuture<'static, bool> {
+        if self.options.roots.as_ref().is_some_and(|roots| !is_below(&path, roots)) {
+            return async { false }.boxed();
+        }
         async move { tokio::fs::metadata(&path).await.map(|m| m.is_file()).unwrap_or(false) }.boxed()
     }
     fn read_dir(&self, path: String) -> BoxFuture<'static, Vec<String>> {
@@ -234,6 +249,26 @@ mod tests {
             ("/bin/sh", vec!["-c".into(), unix])
         };
         ExecRequest { file: file.into(), args, timeout_ms: 60_000, env: process_env(), verbatim: false }
+    }
+
+    /// `MC_CLI_ROOTS`: a program outside the folders is not there for the detector, one below them is.
+    #[tokio::test]
+    async fn only_programs_below_the_roots_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ours, theirs) = (dir.path().join("ours"), dir.path().join("ours-not"));
+        for folder in [&ours, &theirs] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("codex.cmd"), "").unwrap();
+        }
+        let file = |folder: &Path| folder.join("codex.cmd").to_string_lossy().into_owned();
+        let deps = SystemCliDeps::new(SystemOptions { roots: Some(vec![ours.clone()]), ..SystemOptions::default() });
+        assert!(deps.is_file(file(&ours)).await);
+        assert!(!deps.is_file(file(&theirs)).await);
+        assert!(!deps.is_file(file(&ours.join("..").join("ours-not"))).await);
+        if cfg!(windows) {
+            assert!(deps.is_file(file(&ours).to_uppercase()).await);
+        }
+        assert!(SystemCliDeps::new(SystemOptions::default()).is_file(file(&theirs)).await);
     }
 
     /// A probe whose profile writes far more than OUTPUT_LIMIT to stderr still runs to its end and prints its markers

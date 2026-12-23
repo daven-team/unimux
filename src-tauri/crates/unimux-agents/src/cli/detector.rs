@@ -67,7 +67,8 @@ pub trait CliDeps: Send + Sync + 'static {
     fn read_windows_path(&self) -> BoxFuture<'static, Option<RegistryPath>>;
     /// The shell kind cells run (settings.shell).
     fn shell(&self) -> Option<String>;
-    /// Test hook (dev-overrides builds): a PowerShell script dot-sourced instead of the user's profile.
+    /// Test hook (dev-overrides builds): a PowerShell script dot-sourced instead of the user's profile; `none`: no
+    /// PowerShell is asked.
     fn probe_profile(&self) -> Option<String>;
     /// Resolves once the main window was painted (or gave up waiting): providers other than Claude and Codex are never
     /// detected before it.
@@ -838,8 +839,11 @@ impl CliDetector {
         task.await
     }
 
-    /// Cells use PowerShell kinds with their profile; cmd.exe has no profile worth asking.
+    /// Cells use PowerShell kinds with their profile; cmd.exe has no profile worth asking, and a harness run asks none.
     fn windows_probe_shell(&self) -> Option<&'static str> {
+        if self.deps.probe_profile().as_deref() == Some("none") {
+            return None;
+        }
         match self.deps.shell().as_deref() {
             Some("cmd") => None,
             Some("pwsh") => Some("pwsh"),

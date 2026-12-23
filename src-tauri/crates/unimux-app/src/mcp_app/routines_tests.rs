@@ -223,6 +223,48 @@ async fn a_change_names_the_workflows_with_full_access_that_follow() {
     saved.unwrap();
 }
 
+/// An id says nothing to the user, and such a profile asks nobody later.
+#[tokio::test]
+async fn a_change_names_the_profile_and_its_full_access() {
+    let lab = lab();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        let full = "--dangerously-skip-permissions";
+        let profile = |id: &str, name: &str| json!({ "id": id, "name": name, "cli": "claude", "args": full });
+        s["profiles"].as_array_mut().unwrap().extend([profile("x1", "Free hand"), profile("x2", "Twin"), profile("x3", "Twin")]);
+        Ok(s)
+    };
+    lab.ctx.state.change(edit, None, false).unwrap();
+    let create = |profile: &str| json!({ "action": "create", "name": "N", "prompt": "p", "scheduleKind": "daily", "time": "02:00", "profileId": profile });
+    let (question, _) = lab.asked(create("claude"), false).await;
+    assert_eq!(question["actionKey"], "zmienić harmonogram {target}");
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("+profile: Claude (reuse)\n"), "{diff}");
+
+    let (question, made) = lab.asked(create("x1"), true).await;
+    assert_eq!(
+        (&question["actionKey"], &question["params"]["profile"]),
+        (&json!(CONFIRM_ROUTINE_PROFILE_FULL), &json!("Free hand"))
+    );
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("+profile: Free hand, full access (reuse)\n") && !diff.contains("x1"), "{diff}");
+
+    // Every change of it says so, and names what follows too.
+    let id = made.unwrap()["routineId"].clone();
+    let step =
+        json!({ "kind": "prompt", "id": "a", "title": "A", "template": "Go.", "target": { "kind": "cell", "profileId": "x1" } });
+    let trigger = format!("routine:{}", id.as_str().unwrap());
+    let workflow = json!({ "id": "", "name": "Deploy", "projectId": "p", "trigger": trigger, "steps": [step] });
+    lab.service().workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    let (question, _) = lab.asked(json!({ "action": "update", "routineId": id, "time": "03:00" }), false).await;
+    assert_eq!(question["actionKey"], json!(CONFIRM_ROUTINE_BOTH_FULL));
+    assert_eq!((&question["params"]["profile"], &question["params"]["workflows"]), (&json!("Free hand"), &json!("Deploy")));
+
+    // Two profiles of one name are not the same one.
+    let (question, _) = lab.asked(create("x3"), false).await;
+    assert_eq!(question["params"]["profile"], "Twin (x3)");
+}
+
 /// The user agreed to the change they saw, not to one of a routine they changed since.
 #[tokio::test]
 async fn a_routine_that_changed_during_the_question_is_not_written() {

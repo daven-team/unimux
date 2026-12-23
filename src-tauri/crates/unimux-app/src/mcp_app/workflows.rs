@@ -11,14 +11,16 @@ use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::CONFIRM_WORKFLOW_RUN_FULL;
+use unimux_mcp::apptools::registry::{CONFIRM_WORKFLOW_CREATE_FULL, CONFIRM_WORKFLOW_RUN_FULL};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
     Agreed, CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, WaitsFor, Workflow, WorkflowRunState,
     validate_workflow,
 };
 
-use super::routines::{OFF, arg, blocking, check_target, english, own_project, project_of, service_of};
+use super::routines::{
+    OFF, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of, service_of,
+};
 use super::{AppBridge, not_implemented};
 use crate::routines::agreed::{self, targets};
 use crate::routines::workflows::BUSY;
@@ -102,8 +104,24 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         return Ok(ConfirmText { target: existing(&service, call, &project)?.name, ..text });
     }
     let draft = drafted(bridge, &service, call, &project).await?;
-    let diff = CatalogStore::text_diff("", &whole_text(&draft));
-    Ok(ConfirmText { target: draft.name, ..text }.with_diff(diff))
+    let state = bridge.state();
+    let diff = CatalogStore::text_diff("", &whole_text(&state, &draft));
+    let mut profiles: Vec<String> = Vec::new();
+    for target in targets(&draft.steps) {
+        if let PromptTarget::Cell { profile_id } = target
+            && agreed::has_full_access(&state, profile_id)
+            && let name = profile_name(&state, profile_id)
+            && !profiles.contains(&name)
+        {
+            profiles.push(name);
+        }
+    }
+    let mut question = ConfirmText { target: draft.name, ..text }.with_diff(diff);
+    if !profiles.is_empty() {
+        question.action_key = CONFIRM_WORKFLOW_CREATE_FULL;
+        question = question.with("profiles", profiles.join(", "));
+    }
+    Ok(question)
 }
 
 /// A workflow of another project counts as not there.
@@ -224,7 +242,7 @@ fn status_of(run: &WorkflowRunState) -> Value {
 }
 
 /// A workflow as the question shows it.
-fn whole_text(workflow: &Workflow) -> String {
+fn whole_text(state: &Value, workflow: &Workflow) -> String {
     let mut lines = vec![
         format!("name: {}", workflow.name.split_whitespace().collect::<Vec<_>>().join(" ")),
         format!("trigger: {}", String::from(workflow.trigger.clone())),
@@ -232,21 +250,21 @@ fn whole_text(workflow: &Workflow) -> String {
     if !workflow.inputs.is_empty() {
         lines.push(format!("inputs: {}", workflow.inputs.join(", ")));
     }
-    lines.extend(step_lines(&workflow.steps, 0));
+    lines.extend(step_lines(state, &workflow.steps, 0));
     lines.join("\n") + "\n"
 }
 
-fn step_lines(steps: &[Step], depth: usize) -> Vec<String> {
-    steps.iter().flat_map(|step| step_text(step, depth)).collect()
+fn step_lines(state: &Value, steps: &[Step], depth: usize) -> Vec<String> {
+    steps.iter().flat_map(|step| step_text(state, step, depth)).collect()
 }
 
 /// A step with every field that decides what it does, indented by its depth.
-fn step_text(step: &Step, depth: usize) -> Vec<String> {
+fn step_text(state: &Value, step: &Step, depth: usize) -> Vec<String> {
     let (kind, title, fields): (_, _, Vec<(&str, String)>) = match step {
         Step::Prompt { title, target, template, outputs, .. } => {
             let target = match target {
                 PromptTarget::Agent { agent_ref } => ("agentRef", agent_ref.clone()),
-                PromptTarget::Cell { profile_id } => ("profileId", profile_id.clone()),
+                PromptTarget::Cell { profile_id } => ("profile", profile_text(state, profile_id)),
             };
             ("prompt", title, vec![target, ("template", template.clone()), ("outputs", outputs.clone())])
         }
@@ -268,7 +286,7 @@ fn step_text(step: &Step, depth: usize) -> Vec<String> {
     if let Step::Branch { then_steps, else_steps, .. } = step {
         for (name, steps) in [("then", then_steps), ("else", else_steps)].into_iter().filter(|(_, steps)| !steps.is_empty()) {
             lines.push(format!("{indent}  {name}:"));
-            lines.extend(step_lines(steps, depth + 2));
+            lines.extend(step_lines(state, steps, depth + 2));
         }
     }
     lines

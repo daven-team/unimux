@@ -45,7 +45,7 @@ use crate::context::AppContext;
 static DETECTOR: OnceLock<Arc<CliDetector>> = OnceLock::new();
 
 /// The detector, created on first use with the real I/O: settings.shell of the live state decides the probe shell;
-/// `MC_CLI_NO_REGISTRY` / `MC_CLI_PROBE_PROFILE` only in dev-overrides builds (the struct is empty in release). Which
+/// `MC_CLI_NO_REGISTRY`, `MC_CLI_ROOTS` and `MC_CLI_PROBE_PROFILE` only in dev-overrides builds (the struct is empty in release). Which
 /// providers it may probe and the binaries the user set come from `crate::providers::ProviderService` (1.3.0).
 pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
     DETECTOR
@@ -53,6 +53,7 @@ pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
             let state = ctx.state.clone();
             let detector = CliDetector::new(SystemCliDeps::new(SystemOptions {
                 disable_registry: ctx.overrides.cli_no_registry,
+                roots: ctx.overrides.cli_roots.clone(),
                 shell: Some(Arc::new(move || {
                     state.get().get("settings").and_then(|s| s.get("shell")).and_then(Value::as_str).map(str::to_string)
                 })),

@@ -158,6 +158,29 @@ async fn mcp_create_asks_and_validates() {
 }
 
 #[tokio::test]
+async fn create_names_the_profiles_with_full_access() {
+    let lab = lab();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        let free = json!({ "id": "x1", "name": "Free hand", "cli": "claude", "args": "--dangerously-skip-permissions" });
+        s["profiles"].as_array_mut().unwrap().extend([free, json!({ "id": "x2", "name": "Pi", "cli": "pi", "args": "" })]);
+        Ok(s)
+    };
+    lab.ctx.state.change(edit, None, false).unwrap();
+    let step = |id: &str, profile: &str| json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "cell", "profileId": profile }, "template": "Go." });
+    let (question, _) = lab.asked(create("W", "manual", &json!([step("a", "claude")])), false).await;
+    assert_eq!(question["actionKey"], "utworzyć przepływ pracy {target}");
+    assert!(question["diff"].as_str().unwrap().contains("    profile: Claude\n"), "{question}");
+
+    let inner = json!({ "kind": "branch", "id": "b", "title": "", "expr": "x", "thenSteps": [step("c", "x2")], "elseSteps": [step("d", "x1")] });
+    let (question, _) = lab.asked(create("W", "manual", &json!([step("a", "x1"), inner])), false).await;
+    assert_eq!(question["actionKey"], json!(CONFIRM_WORKFLOW_CREATE_FULL));
+    assert_eq!(question["params"]["profiles"], "Free hand, Pi");
+    let diff = question["diff"].as_str().unwrap();
+    assert!(diff.contains("    profile: Free hand, full access\n") && !diff.contains("x1"), "{diff}");
+}
+
+#[tokio::test]
 async fn the_examples_of_the_help_are_a_workflow() {
     let lab = lab();
     let steps = help_steps();

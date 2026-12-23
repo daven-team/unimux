@@ -72,7 +72,7 @@ export const agentModeChatMessages = {
   'Odmówiono': ['Denied', 'Abgelehnt', 'Denegado', 'Refusé', 'Recusado'],
   'Odpowiedziano': ['Answered', 'Beantwortet', 'Respondido', 'Répondu', 'Respondido'],
   '(limit czasu)': ['(timed out)', '(Zeit abgelaufen)', '(tiempo agotado)', '(délai dépassé)', '(tempo esgotado)'],
-  '(wątek zamknięty)': ['(thread closed)', '(Thread geschlossen)', '(hilo cerrado)', '(fil fermé)', '(tópico fechado)'],
+  '(przerwano)': ['(interrupted)', '(abgebrochen)', '(interrumpido)', '(interrompu)', '(interrompido)'],
   'Nie udało się przekazać odpowiedzi agentowi: {error}': ['The answer could not be sent to the agent: {error}', 'Die Antwort konnte nicht an den Agenten gesendet werden: {error}', 'No se pudo enviar la respuesta al agente: {error}', 'Impossible d\'envoyer la réponse à l\'agent : {error}', 'Não foi possível enviar a resposta ao agente: {error}'],
   'Napisz wiadomość': ['Write a message', 'Nachricht schreiben', 'Escribe un mensaje', 'Écrivez un message', 'Escreva uma mensagem'],
   'Zatrzymaj': ['Stop', 'Stopp', 'Detener', 'Arrêter', 'Parar'],

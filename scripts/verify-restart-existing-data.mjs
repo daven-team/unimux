@@ -70,7 +70,8 @@ export async function runRestartChecks({ seed = DEFAULT_SEED, checksDir = DEFAUL
   writeFileSync(stateFile, filled);
   console.log(`scratch: ${root}`);
 
-  const env = noPrograms();
+  // The checks seed the ~/.claude.json of the scratch home.
+  const env = { ...noPrograms(), CLAUDE_CONFIG_DIR: null };
   for (const c of checks) Object.assign(env, await c.prepare?.({ home, dataDir, paths }));
   Object.assign(env, extraEnv);
   const failures = [];

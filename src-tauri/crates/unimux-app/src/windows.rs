@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tauri::webview::PageLoadEvent;
@@ -109,7 +109,8 @@ pub(crate) fn allow_navigation(url: &tauri::Url) -> bool {
     false
 }
 
-pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<WebviewWindow> {
+/// The main window as [`create_main`] builds it.
+fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let offscreen = ctx.overrides.offscreen;
     let (w, h) = if offscreen { (1100.0, 700.0) } else { (1600.0, 1000.0) };
     let page_ctx = ctx.clone();
@@ -158,7 +159,27 @@ pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<Webv
     } else {
         builder = builder.center();
     }
-    let window = builder.build()?;
+    builder
+}
+
+/// Builds a window again while the browser of the last unimux still holds the WebView2 folder: it ends a moment after the
+/// process it belongs to, so a start right after a quit found the folder busy and failed.
+fn while_folder_is_busy<T, E: std::fmt::Display>(limit: Duration, mut build: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    /// ERROR_BUSY, and ERROR_INVALID_STATE of a browser that runs with the arguments of another version.
+    const HELD: [&str; 2] = ["0x800700AA", "0x8007139F"];
+    let end = Instant::now() + limit;
+    loop {
+        match build() {
+            Err(e) if Instant::now() < end && HELD.iter().any(|code| e.to_string().contains(code)) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            built => return built,
+        }
+    }
+}
+
+pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<WebviewWindow> {
+    let window = while_folder_is_busy(Duration::from_secs(10), || main_builder(app, ctx).build())?;
     ctx.mark("window-created");
     apply_webview_settings(&window);
     crate::file_drop::install(&window, ctx.clone());
@@ -384,6 +405,25 @@ pub(crate) fn apply_webview_settings(_window: &WebviewWindow) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first `failures` builds fail with `error`: how the window came out, and after how many builds.
+    fn built(failures: usize, error: &str, limit: Duration) -> (Result<(), String>, usize) {
+        let mut builds = 0;
+        let window = while_folder_is_busy(limit, || {
+            builds += 1;
+            if builds > failures { Ok(()) } else { Err(error.to_string()) }
+        });
+        (window, builds)
+    }
+
+    #[test]
+    fn a_window_waits_for_the_browser_of_the_last_run() {
+        let busy = "failed to create webview: WebView2 error: WindowsError(Error { code: HRESULT(0x800700AA) })";
+        let minute = Duration::from_secs(60);
+        assert_eq!(built(2, busy, minute), (Ok(()), 3));
+        assert_eq!(built(2, busy, Duration::ZERO), (Err(busy.into()), 1));
+        assert_eq!(built(2, "no runtime", minute), (Err("no runtime".into()), 1));
+    }
 
     #[test]
     fn browser_args_are_the_same_for_every_webview() {
