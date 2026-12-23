@@ -7,6 +7,7 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | Shortcut | Action |
 |---|---|
 | `Ctrl+K` / `Ctrl+Shift+P` | Command palette |
+| `Ctrl+Shift+A` | Switch between Agent and CLI mode (`Cmd+Shift+A` on macOS) |
 | `Ctrl+Shift+T` | New tab with a single terminal |
 | `Ctrl+Shift+G` | New grid or grid template |
 | `Ctrl+Shift+N` | Add an agent to the current grid |
@@ -17,7 +18,8 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Alt+Arrows` | Move between cells |
 | `Ctrl+Alt+Shift+Arrows` | Swap the focused cell with its neighbour (or drag a cell by its header onto another one) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Recently used tab of the strip (grids of all projects, files): a tap toggles between the last two, holding `Ctrl` and pressing `Tab` again walks further with a switcher, releasing `Ctrl` switches (also `Ctrl` on macOS). "Next tab" / "Previous tab" in strip order have no key by default and can be bound in Settings |
-| `Ctrl+Shift+B` / `Ctrl+Shift+O` | Show or hide snippets / notes |
+| `Ctrl+Shift+B` | Show or hide the library, your notes and prompts (`Cmd+Shift+B` on macOS) |
+| `Ctrl+Shift+O` | Show or hide the notes of the library |
 | `Ctrl+Shift+L` | New note from the selected text (for example a terminal selection) |
 | `Ctrl+Shift+E` | Show or hide the side panel |
 | `Ctrl+Shift+K` | New project folder |
@@ -25,6 +27,7 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+U` | Send one prompt to several agents (Claude and Codex cells of every grid and window) |
 | `Ctrl+Shift+D` | Add a prompt to the queue of the focused agent cell |
 | `Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` | Next / previous cell that waits for you (also from a detached window) |
+| `Ctrl+Shift+F` | Find in the terminal of the focused cell |
 | `Ctrl+Wheel` | Zoom a single cell |
 
 Plain `Ctrl+T`, `Ctrl+B` and `Ctrl+W` in terminals are left alone on purpose: Claude Code and Codex use them.

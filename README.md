@@ -4,7 +4,7 @@
 
 <br />
 
-**Run many Claude Code and Codex agents side by side in one terminal grid, on Windows and macOS.**
+**Run Claude Code, Codex and other coding agents side by side, in a terminal grid or as a chat, on Windows and macOS.**
 
 [![Release](https://img.shields.io/github/v/release/daven-team/unimux?style=flat-square&color=f4f4f5&labelColor=18181b)](https://github.com/daven-team/unimux/releases/latest)
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdaven-team%2Funimux%2Fbadges%2Fdownloads.json&style=flat-square)](https://github.com/daven-team/unimux/releases)
@@ -16,29 +16,38 @@
 
 <br />
 
-<img src="docs/screenshots/main.png" alt="The Agents grid: a Claude Code cell at work with its context meter and turn timer, a Codex cell, a Claude cell asking to approve a Bash command, a shell with test output and an SSH session with its server status bar" width="100%" />
+<img src="docs/screenshots/main.png" alt="The Agents grid: a Claude Code cell at work with its context meter and turn timer, a Codex cell, a Claude cell asking to approve a Bash command, a shell with test output and an SSH session with its server status bar, with the limit rings at the bottom of the left rail" width="100%" />
 
 </div>
 
 ## What it is
 
-unimux is a desktop app for people who run several AI coding agents at once. Every project gets its own grids of
-terminals; each cell runs Claude Code, Codex, a shell or an SSH session. The agents keep running in the background, the
-app tells you which one is working, which one waits for you and why, and every conversation comes back after a restart.
+unimux is a desktop app for people who run several AI coding agents at once. It has two modes, and a switch in the title
+bar changes between them:
 
-Around the agents it has the tools you reach for while they work: files and an editor, Git, SSH and SFTP, databases,
-notes and snippets, and a panel with the limits of all your Claude and Codex accounts.
+- **CLI**: every project gets its own grids of terminals. Each cell runs Claude Code, Codex, another agent, a shell or an SSH session.
+- **Agent**: a chat with the same agents. Answers, commands and file changes appear as cards, and you approve what an agent asks for.
 
-It is a native app built with Tauri 2 and Rust (an installer of about 16 MB, no bundled browser), with real terminals:
+The agents keep running in the background, the app tells you which one is working, which one waits for you and why, and
+every conversation comes back after a restart. Around the agents it has the tools you reach for while they work: files and
+an editor, Git, SSH and SFTP, databases, a library of notes and prompts, and the limits and usage of your accounts.
+
+unimux starts the agent CLIs installed on your computer, with the sign-in they already have. It does not come with a model
+or a subscription of its own.
+
+It is a native app built with Tauri 2 and Rust (a small installer, no bundled browser), with real terminals:
 ConPTY on Windows and login shells on macOS. The interface is in English, Polish, German, Spanish, French and Portuguese.
 
 ## Features
 
-- **Agents in a grid**: Claude Code, Codex, shell and SSH cells as cards, from 1 cell up to 5×4, with live statuses, the reason a cell waits, context usage and a turn timer
+- **Agents in a grid**: agent, shell and SSH cells as cards, from 1 cell up to 5×4, with live statuses, the reason a cell waits, context usage and a turn timer
 - **Nothing gets lost**: conversations resume after a restart, closed grids go to History, tabs can move to their own windows
-- **Accounts & limits**: the 5-hour and weekly limits of every Claude and Codex account, and a switcher that changes the Claude account at a limit
+- **Agent mode**: a chat with your agents, one board for everything that waits for you, your own agents, skills, workflows and a schedule
+- **Many agent CLIs**: install, update and sign in to them from Settings, and choose the default one
+- **Limits, usage and cost**: a ring for each limit, a switcher that changes the Claude account at a limit, and what your tokens are worth next to what you pay
+- **Dashboard**: cards and pages that agents build when you ask for them
 - **AI team (optional MCP)**: a coordinator that splits work between worker agents, with tasks, messages and a panel that shows a stuck team
-- **Prompts at scale**: a prompt queue per cell, one prompt to many agents, snippets with variables, search across every past conversation
+- **Prompts at scale**: a prompt queue per cell, one prompt to many agents, saved prompts with variables, search across every past conversation
 - **Files beside the agents**: a file tree, editor tabs, Markdown preview, CSV and Parquet tables; drop a file beside the grid to read it next to the agents
 - **Git panel**: changes, commit, history graph, publish to GitHub and clone
 - **SSH and SFTP**: saved hosts and keys, SSH cells with a server status bar, a two-pane file manager and remote file editing
@@ -48,7 +57,7 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 
 - **Grids** from 1 cell up to 5×4, row layouts like `3+2`, merged cells and several grids per project. Projects can be grouped in folders; the tab strip shows the grids and files of every project (or only the active one) and `Ctrl+Tab` goes back to the tab you used last.
 - **Cells as cards**: each cell has a header with the agent's icon, its status, name, details such as profile, model, worktree branch or user@host, and its own color. `Ctrl+1` to `Ctrl+9` focus a cell; the command palette finds any agent of any project by name or conversation title.
-- **Per-cell setup**: name, color, startup prompt, Claude Code / Codex / shell profile, model, MCP role, start folder and an optional isolated `git worktree`. Closing a worktree cell checks for uncommitted files and unmerged commits first. Grids can be saved as templates and opened in any project.
+- **Per-cell setup**: name, color, startup prompt, agent or shell profile, model, MCP role, start folder and an optional isolated `git worktree`. Closing a worktree cell checks for uncommitted files and unmerged commits first. Grids can be saved as templates and opened in any project.
 - **Statuses with a reason**: working ("working: Edit 3:12", with the time of the turn), waiting for you, "needs approval: Bash" the moment a permission question opens, and a red mark with the exit code when a command or CLI fails. A desktop notification and a sound say which agent finished or needs you; `Ctrl+Alt+PageDown` jumps to the next one that waits, and an optional **Waiting for you** panel lists them across all grids and windows.
 - **Context usage** in the header of Claude and Codex cells ("32%") with a small bar, amber over 70% and red over 90%. It is read from the conversation files when the agent reports, never by polling.
 - **Prompts**: queue prompts for a busy agent (`Ctrl+Shift+D`), send one prompt to several agents in every grid and window (`Ctrl+Shift+U`), and interrupt, restart or mute every agent of a grid at once.
@@ -66,31 +75,102 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
     <td align="center"><sub>Drop a file on the zone at the grid's edge</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/palette.png" alt="Command palette searching for new: actions for projects, snippets, folders, grids, templates, SSH, notes and databases, and new terminals" /></td>
+    <td width="50%"><img src="docs/screenshots/palette.png" alt="Command palette searching for new: actions for projects, folders, grids, templates, SSH, notes, prompts and databases, and new terminals" /></td>
     <td width="50%"><img src="docs/screenshots/detached.png" alt="The Development grid of four shells in its own window with Add and Attach back" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><code>Ctrl+K</code>: actions, tabs, agents, notes, snippets and past conversations</sub></td>
+    <td align="center"><sub><code>Ctrl+K</code>: actions, tabs, agents, notes, prompts and past conversations</sub></td>
     <td align="center"><sub>A grid in its own window</sub></td>
   </tr>
 </table>
 
-### Accounts, limits and the AI team
+### Agent mode
 
-- **Accounts & limits**: the 5-hour and weekly limits of every Claude account the app knows and of Codex, with the time of each reset, the plan, and a clear card when a sign-in expired, a subscription ended or is unpaid. On Windows you can save several Claude accounts and choose the one Claude Code uses; several Codex accounts work on Windows and macOS.
-- **Switcher**: at a threshold of the 5-hour or weekly limit (95% and 98% by default) it moves Claude Code to the saved account with the most room, or the one whose weekly limit resets soonest, right away or after you confirm. It comes back to your primary account after its reset, and sessions stopped by the account change are continued for you.
-- **Limit warnings**: a notification at a share of a limit you choose, and optionally when a limit is available again.
-- **AI team**: give cells a **Coordinator** or **Worker** role and they get local MCP tools for tasks, messages, snippets and background grids. A coordinator can split a large task between workers it starts itself and wait for their results; the AI team panel shows tasks, threads and agents that never started or stopped, with one click to restart them. See [Agents and local MCP](docs/MCP.en.md).
-- **Agents can run unimux**: every Claude Code and Codex agent, with or without a role, can manage unimux through its MCP tools the way you do with the mouse: create and open projects and grids, generate an SSH key, add a host, put the key on the server and open it in a grid, add databases and query them, init, clone, commit and push with git, and write notes and snippets. Removing, pushing and writing to servers wait for your **Allow** in unimux, passwords are typed only in unimux's own dialog and never reach the agent, and every action is listed in Activity. A switch in **Settings > Agents** turns it off. See [unimux tools for agents](docs/MCP.en.md#unimux-tools-for-agents).
+Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mode keep working while you are away.
+
+- **Chat**: answers, commands and file changes appear as cards with their diffs. When an agent asks for permission, you allow or deny it in the chat. Write the next message while the agent works: it waits in a queue, or you steer the current turn with it. A thread can be branched from an earlier answer.
+- **From the grid to the chat and back**: a Claude Code or Codex conversation moves between the modes with **Open as chat** and **Open in terminal**.
+- **Trusted folders**: the first message in a new folder asks whether you trust it, because the files of a project can make an agent start programs. Folders you already trust in Claude Code or Codex count too.
+- **Threads**: one board with chat threads and terminal agents together: who needs you, who works, who waits, what is unread and what is done.
+- **Your own agents**: a name, instructions, a model, a permission level, skills and MCP servers. Agents are saved in Claude Code's own file format, in unimux only, in a project or for all your projects, and also start in a terminal cell.
+- **Skills and MCP servers**: see, create, edit and turn off skills. Add your own MCP servers once, test them, or import the ones you already have, and choose which projects and agents get them. Secrets are stored encrypted.
+- **Agents that start agents**: an agent can hand work to others within limits you set per project. unimux asks you when a new agent would run on another provider, work in another project or get more permissions, and **Stop all agents** stops everything that agents started.
+- **Conductor**: put several agents in one channel and write to all of them. The lead decides who takes the request, and `@name` sends a message straight to one agent.
+- **Workflows**: a sequence of prompts, conditions, your approvals, notifications and scripts. A run continues where it stopped after a restart.
+- **Schedule**: send an agent a prompt every hour, day, week or month, at your own interval, or once. It is off until you turn it on, works only while unimux runs, and uses your subscription without you watching.
+
+A script of a dashboard card, a routine or a workflow runs only after you saw its exact content and allowed it, and any change of it asks again.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/accounts.png" alt="Accounts and limits panel under the project list: three Claude accounts and a Codex account with their 5-hour and 7-day limits, the main account marked, and the Switcher watching" /></td>
-    <td width="50%"><img src="docs/screenshots/grid-dialog.png" alt="New grid dialog with a review-team template: a 2x2 layout, Claude Code and Codex profiles, coordinator and worker roles and startup prompts" /></td>
+    <td width="50%"><img src="docs/screenshots/agent-chat.png" alt="A chat with Claude Code: the diff of a changed file, a passing test run and a request to allow a command, with Allow once and Deny" /></td>
+    <td width="50%"><img src="docs/screenshots/threads.png" alt="The Threads board with chats and terminal agents in the columns Needs you, Working, Waiting and Unread, and finished threads below" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Accounts & limits with the Switcher</sub></td>
+    <td align="center"><sub>Chat: a file change and a command that waits for your permission</sub></td>
+    <td align="center"><sub>Threads: chats and terminal agents on one board</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/agent-editor.png" alt="Editor of an agent called reviewer: description, provider and model, permissions, a skill, an MCP server and its instructions" /></td>
+    <td width="50%"><img src="docs/screenshots/workflows.png" alt="Editor of the workflow Prepare a release: a review step, a condition with an approval, release notes and a notification, with the prompt of the first step" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Your own agent</sub></td>
+    <td align="center"><sub>A workflow with a condition and an approval</sub></td>
+  </tr>
+</table>
+
+### Providers
+
+- **Built in**: Claude Code, Codex, OpenCode, Gemini, GitHub Copilot, Grok, Cline, Kimi, Mistral Vibe, Devin, Pi, Qwen Code, Goose and more. You can add your own commands and compatible endpoints.
+- **Settings > Providers** shows which ones are installed and signed in. Install, update and sign in or out there, and choose the default provider and model for new cells and agents.
+- The context meter, conversation search and exact statuses in terminal cells work with Claude Code and Codex. For the other agents the working and waiting status in a terminal cell is approximate.
+
+### Limits, usage and cost
+
+- **Limit rings**: the left rail shows what is left of each limit as a ring, with a mark for an even pace. Point at a ring for every account, its plan, the time of each reset, Claude's weekly limits per model and extra usage. It also says when a sign-in expired, or a subscription ended or is unpaid.
+- **Several accounts**: on Windows you can save several Claude accounts and choose the one Claude Code uses; several Codex accounts work on Windows and macOS.
+- **Switcher**: at a threshold of the 5-hour or weekly limit (95% and 98% by default) it moves Claude Code to the saved account with the most room, or the one whose weekly limit resets soonest, right away or after you confirm. It comes back to your primary account after its reset, and sessions stopped by the account change are continued for you.
+- **Limit warnings**: a notification at a share of a limit you choose, and optionally when a limit is available again.
+- **Usage**: tokens, their value at API prices and the cache hit rate over 7, 30 or 90 days, by model, project, agent and more, next to what you actually pay for your plans. Claude Code and Codex conversations already on your disk are counted too. The values are estimates, not a bill.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/limits.png" alt="The view of a limit ring: three Claude accounts with their plans, 5-hour and 7-day limits and reset times, and automatic account switching turned on" /></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="The Usage page over 30 days: value at API prices, tokens, cache hit rate and the amount paid, a daily chart of Claude Code and Codex, and a table by model" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Limit rings with every account</sub></td>
+    <td align="center"><sub>Usage: tokens, their value and what you pay</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/providers.png" alt="Settings, Providers section: the default provider and thirteen connected agents with their versions, one with an update available" /></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="The Dashboard of a shop: orders today, tests, store figures, a chart of the week, returns to check, a list for today and sales by category" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Providers in Settings</sub></td>
+    <td align="center"><sub>A dashboard built by an agent</sub></td>
+  </tr>
+</table>
+
+### Dashboard
+
+- **Cards**: ask an agent for a number, a chart, a table or a text, and it appears on the Dashboard. You move, resize or remove cards, or ask the agent for a change. A card can refresh itself with a script, without using a model.
+- **Pages**: agents can also add whole pages in Markdown or HTML. HTML pages have no access to unimux or the network, and their scripts stay off until you click **Run page**. This isolation was checked in the app on Windows, but not yet by hand on a Mac.
+
+### AI team and unimux tools for agents
+
+- **AI team**: give Claude Code or Codex cells a **Coordinator** or **Worker** role and they get local MCP tools for tasks, messages and background grids. A coordinator can split a large task between workers it starts itself and wait for their results; the AI team panel shows tasks, messages and agents that never started or stopped, with one click to restart them. See [Agents and local MCP](docs/MCP.en.md).
+- **Agents can run unimux**: every Claude Code and Codex cell, with or without a role, and every agent in Agent mode can manage unimux through its MCP tools the way you do with the mouse: open projects and grids, add an SSH host and connect to it, query databases, commit and push with git, use the library, read your usage, and build dashboard cards and workflows. Removing, pushing and writing to servers wait for your **Allow** in unimux, passwords are typed only in unimux's own dialog and never reach the agent, and every action is listed in Activity. A switch in **Settings > Agents** turns it off. See [unimux tools for agents](docs/MCP.en.md#unimux-tools-for-agents).
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/grid-dialog.png" alt="New grid dialog with a review-team template: a 2x2 layout, Claude Code and Codex profiles, coordinator and worker roles and startup prompts" /></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings, SSH section: vault, session restore, seven terminal themes and the status bar items" /></td>
+  </tr>
+  <tr>
     <td align="center"><sub>A review team: roles, profiles and startup prompts</sub></td>
+    <td align="center"><sub>Settings, with a search that finds a single option</sub></td>
   </tr>
 </table>
 
@@ -99,7 +179,7 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 - **SSH view** in the left rail: saved hosts as colored cards in groups with tags, keys (generate Ed25519, ECDSA or RSA, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
 - **SSH cells in any grid**, or a whole group opened as a grid. A cell connects behind a **connect card** with the steps, the host key and password questions and a log, with **Reconnect** when it fails.
 - **Status bar** under every connected SSH terminal: the server's system and name, CPU with a small graph, memory, network, uptime, logged-in users and the root disk (amber over 80%, red over 90%), with details on hover.
-- **In the terminal**: command suggestions from the host's history and your snippets, **Tab** completion of paths that exist on the server, seven color themes (per host if you like) and **Bulk send** of one command to every checked session.
+- **In the terminal**: command suggestions from the host's history and your saved prompts, **Tab** completion of paths that exist on the server, seven color themes (per host if you like) and **Bulk send** of one command to every checked session.
 - **SFTP**: your computer on the left, the server on the right. Drag files and folders between them, move, rename, delete, set permissions and run SFTP through sudo, with a transfer queue that asks Replace, Skip or Keep both.
 - **Remote files in tabs**: open a server file in an editor tab and `Ctrl+S` writes it back with its permissions; when it changed on the server meanwhile, you choose to reload it, see the differences or overwrite it.
 
@@ -113,12 +193,10 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
     <td align="center"><sub>SFTP: two panes, typed paths, marquee selection, transfers</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/ssh.png" alt="SSH view: colored host cards grouped by production, staging and no group, with the details of web-1" /></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings, SSH section: vault, session restore, seven terminal themes and the status bar items" /></td>
+    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH view: colored host cards grouped by production, staging and no group, with the details of web-1" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>SSH view: hosts, keys, identities and known hosts</sub></td>
-    <td align="center"><sub>Settings in seven sections with a search</sub></td>
+    <td colspan="2" align="center"><sub>SSH view: hosts, keys, identities and known hosts</sub></td>
   </tr>
 </table>
 
@@ -166,30 +244,29 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
   </tr>
 </table>
 
-### Files, notes and snippets
+### Files and library
 
 - **Files and editor**: a fast file tree with git markers, preview tabs, a code editor with syntax highlighting, a Markdown preview, CSV tables (up to 200,000 rows) and Parquet files. Files changed by an agent reload by themselves. `Ctrl+N` opens an untitled file, and "Open in unimux" from Explorer (or "Open With" in Finder) opens any text file in the editor.
 - **Find everywhere**: `Ctrl+F` in the editor (`Ctrl+H` adds replace), the Markdown preview, diffs, CSV and Parquet tables and large files, and `Ctrl+Shift+F` in a terminal.
-- **Notes** (`Ctrl+Shift+O`) for every project or one: Markdown with highlighted code, #tags with filters, checklists you tick in the preview, pinned notes, templates, a note as a full tab and quick capture of a terminal selection (`Ctrl+Shift+L`).
-- **Snippets** (`Ctrl+Shift+B`): reusable prompts for one cell or the whole grid, with variables like `{{focus}}` or `{{focus:default}}` that are asked before pasting, plus `{{project}}`, `{{path}}`, `{{branch}}`, `{{date}}` and `{{clipboard}}`.
+- **Library** (`Ctrl+Shift+B`): notes and prompts in one list with shared search, tags and pins, for every project or one. A note can become a prompt and back, and either can be sent to a cell or a chat.
+- **Notes** (`Ctrl+Shift+O`): Markdown with highlighted code, checklists you tick in the preview, templates, a note as a full tab and quick capture of a terminal selection (`Ctrl+Shift+L`).
+- **Prompts**: reusable texts for one cell or the whole grid, with variables like `{{focus}}` or `{{focus:default}}` that are asked before pasting, plus `{{project}}`, `{{path}}`, `{{branch}}`, `{{date}}` and `{{clipboard}}`.
 - **Monitor**: the CPU and memory of every cell's processes and of the app itself, and ending a process inside a cell.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/notes.png" alt="Snippets and Notes in the right column; a release checklist note in preview with ticked tasks and a code block" /></td>
-    <td width="50%"><img src="docs/screenshots/snippets.png" alt="Insert snippet dialog asking for the focus variable, with the text to be sent" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Notes with tags, checklists and preview</sub></td>
-    <td align="center"><sub>Snippet variables</sub></td>
-  </tr>
-  <tr>
+    <td width="50%"><img src="docs/screenshots/library.png" alt="The Library panel beside the grid: pinned and other notes and prompts with their tags, search and filters" /></td>
     <td width="50%"><img src="docs/screenshots/find.png" alt="Code editor with the find box: match case, whole word and regular expression toggles and 12 matches" /></td>
-    <td width="50%"><img src="docs/screenshots/monitor.png" alt="Monitor panel listing the processes of every cell with CPU and memory" /></td>
   </tr>
   <tr>
+    <td align="center"><sub>Library: notes and prompts beside the grid</sub></td>
     <td align="center"><sub>Editor with the find box</sub></td>
-    <td align="center"><sub>Monitor: processes of every cell</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Monitor panel listing the processes of every cell with CPU and memory" /></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Monitor: processes of every cell</sub></td>
   </tr>
 </table>
 
@@ -209,7 +286,7 @@ The builds are not signed with a paid certificate. On Windows, SmartScreen may a
 
 ### Requirements
 
-- **The agents you want to run** on your shell's `PATH`: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) and/or the [Codex CLI](https://github.com/openai/codex) (`codex`). When one is missing, unimux offers to install it.
+- **The agents you want to run** on your shell's `PATH`: for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) or the [Codex CLI](https://github.com/openai/codex) (`codex`), signed in to your own account. When one is missing, unimux offers to install it.
 - **Windows**: [PowerShell 7](https://aka.ms/powershell) is the default shell of new cells (Windows PowerShell and cmd work too).
 - **git** 2.26 or newer, only for the Git panel and worktree cells.
 
@@ -222,6 +299,7 @@ Updates are never installed without your click. The status bar offers a new vers
 1. Add a project (any folder), or drag a folder from Explorer or Finder onto the Projects panel. Agents run in that folder.
 2. Press `Ctrl+Shift+G` (`Cmd+Shift+G` on macOS) to create a grid and pick a profile for each cell, or start from a template.
 3. Work. Status marks show which agent is waiting for you and why; `Ctrl+K` finds anything.
+4. Press `Ctrl+Shift+A` to try Agent mode: choose an agent, write a message and confirm that you trust the folder.
 
 ## Keyboard shortcuts
 
@@ -230,6 +308,7 @@ On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`. Every short
 | Shortcut | Action |
 |---|---|
 | `Ctrl+K` | Command palette |
+| `Ctrl+Shift+A` | Switch between Agent and CLI mode |
 | `Ctrl+Shift+G` | New grid or grid template |
 | `Ctrl+Shift+T` | New tab with a single terminal |
 | `Ctrl+Shift+N` | Add an agent to the current grid |
@@ -242,7 +321,8 @@ On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`. Every short
 | `Ctrl+Shift+D` | Prompt queue of the focused cell |
 | `Ctrl+Shift+U` | One prompt to several agents |
 | `Ctrl+Alt+F` | Search all Claude and Codex conversations |
-| `Ctrl+Shift+B` / `Ctrl+Shift+O` | Snippets / Notes |
+| `Ctrl+Shift+B` | Library |
+| `Ctrl+Shift+O` | Library, notes only |
 | `Ctrl+Shift+F` | Find in a terminal |
 
 The full list is in [Keyboard shortcuts](docs/SHORTCUTS.md).
@@ -277,4 +357,4 @@ Ideas and bug reports are welcome in [Issues](https://github.com/daven-team/unim
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE), see [NOTICE](NOTICE): free for any noncommercial use. Versions up to and including 1.2.8 were released under the MIT License and remain available under it. Not affiliated with Anthropic or OpenAI. Claude Code and Codex are their respective owners' products.
+[PolyForm Noncommercial 1.0.0](LICENSE), see [NOTICE](NOTICE): free for any noncommercial use. Versions up to and including 1.2.8 were released under the MIT License and remain available under it. Not affiliated with Anthropic or OpenAI. Claude Code, Codex and the other agents are their respective owners' products.

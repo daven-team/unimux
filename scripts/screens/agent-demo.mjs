@@ -69,7 +69,7 @@ const USAGE = { inputUncached: 1200, inputCached: 38_400, cacheWrite5m: 2100, ca
 const MODELS = { claude: 'claude-sonnet-5-5', codex: 'gpt-5.6-codex', gemini: 'gemini-3-pro', opencode: 'glm-5' };
 
 /** Writes the log of a thread and gives its row of the index. `turns` are lists of `{ user }` and item bodies. */
-function writeThread(dataDir, cwd, t, turns) {
+export function writeThread(dataDir, cwd, t, turns) {
   const dir = join(dataDir, 'chat', 'threads');
   mkdirSync(dir, { recursive: true });
   const lines = [];
@@ -187,8 +187,8 @@ function writeDashboard(dataDir) {
   writeFileSync(join(dataDir, 'dashboard', 'dashboard-v1.json'), js({ version: 1, revision: 1, cards, pages: [{ ...own, id: PAGE, title: 'Sprzedaż', kind: 'html', content: HTML_PAGE, rev: 1 }] }));
 }
 
-const AGENT = (name, description, provider, extra = '') => `---\nname: ${name}\ndescription: ${description}\n${extra}unimux:\n  provider: ${provider}\n---\n`;
-const SKILL = (name, description, body) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
+export const AGENT = (name, description, provider, extra = '') => `---\nname: ${name}\ndescription: ${description}\n${extra}unimux:\n  provider: ${provider}\n---\n`;
+export const SKILL = (name, description, body) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 
 /** Seeds the copy of the demo data and gives the variables the app starts with (`ScreenDef.prepare`). */
 export async function prepareAgentDemo(ws) {
@@ -236,7 +236,7 @@ export async function prepareAgentDemo(ws) {
 // ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const live = { question: null, report: null };
 
-async function toAgent(app) {
+export async function toAgent(app) {
   const button = tid('mode-switch-agent');
   await app.until(has(button), 'the mode switch');
   if (!(await app.evaluate(`${q(button)}.getAttribute('aria-checked') === 'true'`))) await app.click(button);
@@ -248,7 +248,7 @@ async function toAgent(app) {
   await app.until(`${has(tid('agent-main'))} && ${has(tid('agent-item-builtin-claude'))}`, 'Agent mode');
 }
 
-const chat = async (app, method, ...args) => {
+export const chat = async (app, method, ...args) => {
   const answer = await app.evaluate(`window.mc.chat.${method}(...${js(args)})`);
   if (answer?.ok === false) throw new Error(`chat.${method}: ${js(answer)}`);
   return answer;
@@ -267,7 +267,7 @@ async function startLive(app) {
   await app.until(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(live.question)}).needsYou)`, 'the question');
 }
 
-async function openThread(app, id, agent = 'builtin-claude') {
+export async function openThread(app, id, agent = 'builtin-claude') {
   await toAgent(app);
   const row = tid(`thread-item-${id}`);
   if (!(await app.evaluate(has(row)))) await app.click(tid(`agent-item-${agent}`));
@@ -278,7 +278,7 @@ async function openThread(app, id, agent = 'builtin-claude') {
   await sleep(700);
 }
 
-const scrollTo = (app, top) => app.evaluate(`(${q(tid('chat-list'))}.scrollTop = ${top}, true)`);
+export const scrollTo = (app, top) => app.evaluate(`(${q(tid('chat-list'))}.scrollTop = ${top}, true)`);
 const closeMenu = (app) => app.key('Escape');
 
 async function settingsSection(app, section) {
@@ -288,7 +288,7 @@ async function settingsSection(app, section) {
   await app.parkMouse();
 }
 
-async function openPage(app, id, ready) {
+export async function openPage(app, id, ready) {
   await toAgent(app);
   const tile = tid(`rail-tile-${id}`);
   if (!(await app.evaluate(has(tile)))) {

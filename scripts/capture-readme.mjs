@@ -1,7 +1,8 @@
 // Capture the README screenshots from the real built app (the Tauri check build). Never uses an installed app's data or AI models.
 // Run: npm run build:check && node scripts/capture-readme.mjs [output dir] [--only name,name] [--hold] [--verify]
 // The demo data (an "Atlas storefront" project, scripted claude and codex stand-ins, SSH, SQLite, Postgres and Redis test
-// servers, notes, snippets and demo accounts, all in a temporary folder) and the app launch live in scripts/demo-workspace.mjs.
+// servers, notes, prompts and demo accounts, all in a temporary folder) and the app launch live in scripts/demo-workspace.mjs.
+// The screens of scripts/screens/readme-demo.mjs (Agent mode, usage, dashboard, providers) run on a second app over a copy of it.
 // --only captures the named images only (the rest of the run is skipped); --hold keeps the app running after the setup and
 // prints its debug port (for trying steps by hand), --verify runs scripts/verify-workspace-ui.mjs at the end.
 // Requires Node >=22, installed dependencies, and a desktop session (the window is placed off screen).
@@ -11,6 +12,8 @@ import { join, resolve } from 'node:path';
 import { verifyWorkspaceUI } from './verify-workspace-ui.mjs';
 import { CELL, CTRL, STORE, closeFileTabs, createDemoWorkspace, isMac, launchDemoApp, openPanel, resetView, selectGrid } from './demo-workspace.mjs';
 import { appVersion, requireBuild, sleep } from './real-app.mjs';
+import { resetAgentView } from './screens/agent-demo.mjs';
+import { copyDemoData, README_SCREENS, prepareReadmeDemo } from './screens/readme-demo.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from './usage-rings-lib.mjs';
 
@@ -149,31 +152,17 @@ step('sftp', async () => {
   await press('Escape');
 });
 
-// 1.3.0: notes and prompts are cards of the one Library column (libraryOpen; the 1.2.8 flags follow it as setLibraryOpen writes them).
+// Notes and prompts are cards of the one Library column (the 1.2.8 flags follow libraryOpen as setLibraryOpen writes them).
 const LIBRARY_OPEN = 'libraryOpen: true, notesOpen: true, snippetsOpen: false';
 /** Back from an item open in the Library column to its list. */
 const libraryList = async () => { if (await evaluate(`!!document.querySelector(${js(tid('library-back'))})`)) await click(tid('library-back')); };
 
-step('notes', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 340 }))`);
+step('library', async () => {
+  await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 360 }))`);
   await libraryList();
-  await until(`document.querySelector(${js(tid('library-card-note-release'))})?.textContent.includes('Release checklist')`, 'notes list');
-  await click(tid('library-card-note-release'));
-  await until(`!!document.querySelector(${js(tid('library-editor'))})`, 'note editor');
-  await click(tid('note-mode-preview'));
-  await until(`!!document.querySelector(${js(`${tid('note-preview')} input[type=checkbox]`)})`, 'note preview');
-  await screenshot('notes');
-});
-
-step('snippets', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 340 }))`);
-  await libraryList();
-  await evaluate(`window.__mc.actions.focusCell('readme-claude-coordinator')`);
-  await until(`document.querySelectorAll(${js(`${tidStart('library-card-')}[data-kind="prompt"]`)}).length === 3`, 'prompts');
-  await click(tid('library-card-review'));
-  await until(`[...document.querySelectorAll(${js(`${tid('dialog-snippet-vars')}, [role=dialog]`)})].some(d => d.textContent.includes('Review changes'))`, 'snippet variables');
-  await screenshot('snippets');
-  await press('Escape');
+  await until(`document.querySelectorAll(${js(`${tidStart('library-card-')}[data-kind="prompt"]`)}).length === 3 && !!document.querySelector(${js(tid('library-card-note-release'))})`, 'notes and prompts');
+  await parkMouse();
+  await screenshot('library');
 });
 
 step('git', async () => {
@@ -394,23 +383,18 @@ step('file-drop', async () => {
   await until(`!document.querySelector(${js(tid('file-drop-zone'))})`, 'the drop zone gone', 5000).catch(() => undefined);
 });
 
-// Accounts & limits: demo Claude and Codex accounts (fake logins, limits from the local usage stand-in) and the Switcher on. The
-// picture shows the hover card of the Claude ring; the Codex ring sits next to it in the rail.
-step('accounts', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } }))`);
-  try {
-    const cards = js(USAGE_CARD);
-    const shown = (names) => `${js(names)}.every((n) => [...document.querySelectorAll(${cards})].some((c) => c.textContent.includes(n + '@example.com') && /\\d+%/.test(c.textContent)))`;
-    await openUsageCard(app, 'codex');
-    await until(shown(['jordan']), 'the Codex account with limits', 30000);
-    await openUsageCard(app, 'claude');
-    await until(shown(['alex', 'sam', 'robin']), 'the Claude accounts with limits', 30000);
-    await sleep(1500);
-    await screenshot('accounts');
-  } finally {
-    await closeUsageCard(app).catch(() => undefined);
-    await evaluate(`${store}.update((st) => ({ ...st, settings: { ...st.settings, showAiUsage: false } }))`);
-  }
+// The limit rings of the rail with the hover card of the Claude ring: demo accounts (fake logins, limits from the local usage
+// stand-in).
+step('limits', async () => {
+  const cards = js(USAGE_CARD);
+  const shown = (names) => `${js(names)}.every((n) => [...document.querySelectorAll(${cards})].some((c) => c.textContent.includes(n + '@example.com') && /\\d+%/.test(c.textContent)))`;
+  await openUsageCard(app, 'codex');
+  await until(shown(['jordan']), 'the Codex account with limits', 30000);
+  await openUsageCard(app, 'claude');
+  await until(shown(['alex', 'sam', 'robin']), 'the Claude accounts with limits', 30000);
+  await sleep(1500);
+  await screenshot('limits');
+  await closeUsageCard(app).catch(() => undefined);
 });
 
 step('detached', async () => {
@@ -428,21 +412,36 @@ step('detached', async () => {
   await until(`!!document.querySelector(${js(tid('workspace-tab-development'))})`, 'grid back in the main window');
 });
 
+for (const [name, open] of Object.entries(README_SCREENS)) steps.push({ name, demo: true, run: async () => { await open(app); await screenshot(name); } });
+
 // The SSH view comes after the sessions, so its host cards show which hosts are connected.
-const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'notes', 'snippets', 'monitor', 'accounts', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached'];
+const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'library', 'monitor', 'limits', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached', 'agent-chat', 'threads', 'agent-editor', 'workflows', 'dashboard', 'usage', 'providers'];
 steps.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
 const runSteps = steps.filter(s => !only || only.includes(s.name));
 if (only && runSteps.length !== only.length) throw new Error(`Unknown step in --only: ${only.filter(n => !steps.some(s => s.name === n)).join(', ')} (steps: ${steps.map(s => s.name).join(', ')})`);
+/** Runs the steps on the app in front, each from the view `reset` brings back. */
+async function capture(list, reset) {
+  for (const { name, run } of list) {
+    await reset(app);
+    try { await run(); } catch (error) { throw new Error(`Step ${name}: ${error.message}`); }
+  }
+  if (app.exceptions.length) throw new Error(`Renderer exceptions: ${app.exceptions.join('; ')}`);
+}
 // Set MC_CAPTURE_ROOT to a generic path if your OS temp path contains a personal name.
 const temporaryBase = resolve(process.env.MC_CAPTURE_ROOT ?? tmpdir());
 mkdirSync(temporaryBase, { recursive: true });
 ws = await createDemoWorkspace({ root: mkdtempSync(join(temporaryBase, 'unimux-readme-')), language: 'en' });
 ({ project, state: appState, agentCells, devCells: cells, git } = ws);
-try {
-  app = await launchDemoApp(ws);
+/** Starts the app on the demo workspace and points the helpers above at it. */
+async function launch(extraEnv = {}) {
+  app = await launchDemoApp(ws, { extraEnv });
   ({ cdp, evaluate, until, click, insertText, setValue, center, hover, contextMenu, menuItem, parkMouse } = app);
   key = app.keydown; // the app shortcut as a synthetic keydown (key, code, modifiers)
   press = app.key; // a real key press through CDP (key, modifier bits)
+}
+try {
+  copyDemoData(ws);
+  await launch();
   if (hold) {
     console.log(JSON.stringify({ port: app.port, pid: process.pid, root: ws.root, ssh: ws.ports.ssh, pg: ws.ports.pg, redis: ws.ports.redis }));
     await new Promise(() => {});
@@ -455,18 +454,25 @@ try {
   console.log(`Capturing with version ${version}`);
   // Since 1.2.4 the title bar shows only the logo (a button named unimux), no "unimux" text.
   if (await evaluate(`document.title !== "unimux" || !document.querySelector(${js(`${tid('brand-trigger')}[aria-label=unimux]`)})`)) throw new Error('Expected Unimux branding');
-  for (const { name, run } of runSteps) {
-    await resetView(app);
-    try { await run(); } catch (error) { throw new Error(`Step ${name}: ${error.message}`); }
-  }
+  // The limit rings are on in the app by default; the demo workspace of the screen tour starts without them.
+  await evaluate(`${store}.update((st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } }))`);
+  await until(`!!document.querySelector(${js(tid('usage-ring-claude'))}) && !!document.querySelector(${js(tid('usage-ring-codex'))})`, 'the limit rings');
+  await capture(runSteps.filter((s) => !s.demo), resetView);
   if (argv.includes('--verify')) {
     await resetView(app);
     await selectGrid(app, 'development');
     await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 260 }))`);
     await libraryList();
     await verifyWorkspaceUI({ cdp, evaluate, click, key, until, project, cells, screenshot });
+    if (app.exceptions.length) throw new Error(`Renderer exceptions: ${app.exceptions.join('; ')}`);
   }
-  if (app.exceptions.length) throw new Error(`Renderer exceptions: ${app.exceptions.join('; ')}`);
+  const demoSteps = runSteps.filter((s) => s.demo);
+  if (demoSteps.length) {
+    await app.quit();
+    await launch(await prepareReadmeDemo(ws));
+    await until(`!!window.__mc && ${store}.ready === true`, 'the app on the copy of the demo workspace', 60000);
+    await capture(demoSteps, resetAgentView);
+  }
   console.log(`Screenshots: ${output}\nIsolated demo data: ${ws.root}`);
 } catch (error) {
   console.error(error); process.exitCode = 1;
