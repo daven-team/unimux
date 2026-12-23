@@ -443,8 +443,8 @@ impl AppWorkflowDeps {
                 let sent = self.send(&chat, &thread.id, turn).await;
                 if let (Err(_), Some(worktree)) = (&sent, made) {
                     // Nobody worked in it, and each run that is refused would leave one more.
-                    chat.discard(&thread, worktree).await;
-                    if let (true, Some(runner)) = (worktree, self.runner()) {
+                    let gone = chat.discard(&thread, worktree).await;
+                    if let (true, Some(runner)) = (worktree && gone, self.runner()) {
                         runner.set_worktree(&run.run_id, None);
                     }
                 }

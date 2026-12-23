@@ -1379,6 +1379,47 @@ async fn a_start_whose_first_message_is_refused_leaves_nothing() {
     assert_eq!(logs, [crate::store::log_file_name(&busy)]);
 }
 
+/// Its sender heard "Ok" and has the message no more. The refused one is still with the caller of the start.
+#[tokio::test(start_paused = true)]
+async fn a_message_that_a_new_thread_took_stays_when_its_first_one_is_refused() {
+    for (worktree, live) in [(true, false), (false, false), (true, true)] {
+        let h = harness(AdapterCaps::all());
+        h.deps.set_searching(true);
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid("claude")),
+            worktree,
+            initial_message: Some(input("first")),
+            ..Default::default()
+        };
+        let svc = h.svc.clone();
+        let starting = tokio::spawn(async move { svc.start(request).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        let id = h.svc.list(&ThreadFilter::default())[0].id.clone();
+        h.svc.send(&id, input("second"), SendMode::Queue).await.unwrap();
+        h.deps.set_binary(None);
+        if live {
+            // The search takes too long for the first message only.
+            h.settle_for(Duration::from_secs(8)).await;
+            h.deps.set_binary(Some("fake-provider"));
+        }
+        h.deps.set_searching(false);
+        starting.await.unwrap().unwrap_err();
+        h.settle().await;
+        assert_eq!(h.thread(&id).worktree.is_some(), worktree);
+        assert!(h.deps.removals.lock().is_empty());
+        if !live {
+            assert_eq!(shown_queue(&h, &id).iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["second"]);
+            h.deps.set_binary(Some("fake-provider"));
+            h.svc.send(&id, input("third"), SendMode::Queue).await.unwrap();
+            h.settle().await;
+        }
+        let sent: Vec<_> = h.calls().into_iter().filter(|call| call.starts_with("send:")).collect();
+        assert_eq!(sent.iter().filter(|call| call.ends_with(":second")).count(), 1, "{sent:?}");
+        assert!(!sent.iter().any(|call| call.ends_with(":first")), "{sent:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_automation_is_refused_in_an_untrusted_folder_and_the_thread_says_so() {
     let (h, ..) = asking_harness();

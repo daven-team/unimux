@@ -116,6 +116,11 @@ pub(crate) enum Cmd {
     Close {
         reply: Reply<()>,
     },
+    /// Takes the thread out of the index when it has nothing: its first message was refused. Whether it is gone; `false` when
+    /// it took another message meanwhile, which then goes on.
+    Discard {
+        reply: Reply<bool>,
+    },
     /// A terminal cell takes the conversation over.
     HandOver {
         reply: Reply<Result<TerminalHandoff, ChatError>>,
@@ -791,6 +796,15 @@ impl Actor {
             Cmd::Close { reply } => {
                 self.on_close("the thread was closed").await;
                 let _ = reply.send(());
+            }
+            Cmd::Discard { reply } => {
+                // Here and not in the service: no message can be taken between the look and the removal.
+                let empty = self.turn_seq == 0 && self.queue.is_empty() && self.held.is_none() && self.adapter.is_none();
+                if empty {
+                    self.on_close("the thread was closed").await;
+                    self.shared.index.remove(&self.thread);
+                }
+                let _ = reply.send(empty);
             }
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);

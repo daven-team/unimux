@@ -829,7 +829,7 @@ impl ChatService {
     }
 
     /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
-    /// starts at once; when that is refused nothing of the thread stays.
+    /// starts at once; when that is refused nothing of the thread stays, unless it took another message meanwhile.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
@@ -961,10 +961,13 @@ impl ChatService {
 
     /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has
     /// the reason. `made_in`: where its worktree was made for it (`None`: it has none or shares the one of another thread).
-    async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) {
+    /// Whether it is gone: a thread that took another message meanwhile stays with it.
+    async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) -> bool {
         let shared = &self.shared;
         // An actor writes its log before it answers.
-        let _ = self.close(&thread.id).await;
+        if let Ok(false) = self.ask(&thread.id, |reply| Cmd::Discard { reply }).await {
+            return false;
+        }
         shared.forget_session(&thread.id);
         shared.index.remove(&thread.id);
         shared.index.schedule_save();
@@ -975,13 +978,14 @@ impl ChatService {
             // One that cannot be removed is still in the list of the project's worktrees.
             let _ = shared.deps.remove_worktree(root, worktree).await;
         }
+        true
     }
 
     /// Takes back a thread that [`ChatService::start`] has just made without a message, when the first one it is sent is
-    /// refused. `worktree`: the start made one for it.
-    pub async fn discard(&self, thread: &ChatThread, worktree: bool) {
+    /// refused. `worktree`: the start made one for it. Whether it is gone; it stays when it took another message meanwhile.
+    pub async fn discard(&self, thread: &ChatThread, worktree: bool) -> bool {
         let made_in = worktree.then(|| self.shared.deps.project_root(&thread.project_id)).flatten();
-        self.undo_start(thread, made_in.as_deref()).await;
+        self.undo_start(thread, made_in.as_deref()).await
     }
 
     /// A new thread that goes on from `from_item` of `thread` (`None`: from its end) with the same agent, model, permission
