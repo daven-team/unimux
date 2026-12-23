@@ -15,7 +15,7 @@ import {
   duplicateRoutine, removeRoutine, routineOf, runRoutine, setRoutineEnabled, setRoutinesOn, showRunThread, useRoutineData, useRoutinesOn,
 } from './routineActions';
 import { RoutineEditor } from './RoutineEditor';
-import { runTime } from './runText';
+import { cellWaitText, runTime } from './runText';
 import { WaitsList } from './WaitsList';
 import './routines.css';
 
@@ -74,10 +74,13 @@ const RunBadge = ({ run, testId }: { run: RoutineRun; testId?: string }) => {
   return <Badge dot tone={runStatusTone(run.status)} data-status={run.status} testId={testId}>{tr(RUN_STATUS_TEXT[run.status])}</Badge>;
 };
 
-/** Why a run did not go through, or when it goes on. */
+/** Why a run did not go through, or what it waits for. */
 function useRunNote(): (run: RoutineRun) => string | null {
   const { tr, language, errorText } = useI18n();
+  const state = useStore((st) => st.s);
   return (run) => {
+    const cell = run.status === 'queued' && run.cellId ? findCell(state, run.cellId)?.cell : undefined;
+    if (cell) return cellWaitText(state, cell, tr);
     if (run.status === 'waitingForReset' && run.resumeAt) return tr('Wznowienie: {time}', { time: runTime(run.resumeAt, language) });
     const reason = runReason(run);
     return reason === null ? null : errorText(reason);

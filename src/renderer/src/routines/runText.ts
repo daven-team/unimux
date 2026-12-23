@@ -1,5 +1,9 @@
 /** How the runs of routines and workflows are shown. */
+import { isCliId } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
+import { PAUSE_LABEL } from '../../../shared/promptQueue';
+import { getProfile } from '../../../shared/state';
+import type { AppState, Cell } from '../../../shared/types';
 import type { WorkflowRunState, WorkflowRunStatus, WorkflowStepRecord } from '../../../shared/workflows';
 import type { tr as translator } from '../i18n';
 import type { Tone } from '../ui/types';
@@ -41,6 +45,19 @@ export const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending'
 };
 
 export const isOpenRun = ({ status }: WorkflowRunState): boolean => status === 'running' || status === 'waitingTurn' || status === 'waitingApproval';
+
+/** What the prompt of a run that waits in a cell waits for; null when none does. */
+export function cellWaitText(state: AppState, cell: Cell, tr: Tr): string | null {
+  const waits = tr('Polecenie czeka w komórce, aż agent będzie mógł je przyjąć.');
+  if (cell.startupPrompt !== undefined) return waits;
+  const { items = [], paused } = cell.promptQueue ?? {};
+  // Without signals of its CLI no prompt is sent by itself. One that such a CLI should start with is not marked as `auto`.
+  if (items.length > 0 && !isCliId(getProfile(state, cell.profileId).cli)) {
+    return tr('Ten agent nie zgłasza, kiedy jest gotowy, więc polecenie czeka w kolejce komórki. Kliknij tam „Wyślij teraz”.');
+  }
+  if (!items.some((item) => item.auto)) return null;
+  return paused ? tr('Kolejka komórki jest {state}. Wznów ją w komórce, żeby wysłać polecenie.', { state: tr(PAUSE_LABEL[paused]) }) : waits;
+}
 
 function valueText(value: unknown, tr: Tr): string {
   if (typeof value === 'boolean') return tr(value ? 'Tak' : 'Nie');

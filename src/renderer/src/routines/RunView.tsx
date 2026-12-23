@@ -7,7 +7,7 @@ import { useStore } from '../store';
 import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
 import { showRunThread } from './routineActions';
-import { isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
+import { cellWaitText, isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
 import { STEP_KINDS } from './workflowForm';
 
@@ -43,11 +43,11 @@ function CellNote({ run, step }: { run: WorkflowRunState; step: Step }) {
   const isWorking = useStore((st) => st.ui.statuses[cellId] === 'working');
   const cell = cellId ? findCell(state, cellId)?.cell : undefined;
   if (!cell) return null;
-  const isQueued = cell.startupPrompt !== undefined || cell.promptQueue?.items.some((item) => item.auto);
-  if (!isQueued && isWorking) return null;
+  const waits = cellWaitText(state, cell, tr);
+  if (!waits && isWorking) return null;
   return (
     <div className="workflow-run-step__text" data-testid={`workflow-run-cell-${run.runId}-${step.id}`}>
-      {tr(isQueued ? 'Polecenie czeka w komórce, aż agent będzie mógł je przyjąć.' : 'Agent w komórce teraz nie pracuje. Jeśli o coś pyta, odpowiedz mu tam.')}
+      {waits ?? tr('Agent w komórce teraz nie pracuje. Jeśli o coś pyta, odpowiedz mu tam.')}
     </div>
   );
 }

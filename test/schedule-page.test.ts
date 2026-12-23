@@ -174,6 +174,18 @@ describe('Schedule page', () => {
     expect(ids()).toEqual([]);
     expect(await axeViolations(mounted!.container)).toEqual([]);
   });
+
+  it('says what a prompt waits for in its cell', async () => {
+    routines.history.mockResolvedValue([{ id: 'new', routineId: 'r', dueAt: 1, status: 'queued', cellId: 'k' }]);
+    await show([view('r')]);
+    const cell = { id: 'k', profileId: 'c1', promptQueue: { items: [{ id: 'new', text: 'Go.', auto: true }], paused: 'question' } };
+    await act(async () => store.useStore.setState((st: any) => ({
+      s: { ...st.s, projects: [{ ...st.s.projects[0], tabs: [{ id: 't', name: 'T', layout: { cols: 1, rows: 1 }, cells: [cell] }] }] },
+    })));
+    await click('routine-history-toggle-r');
+    await settle();
+    expect($('routine-history-run-new')!.textContent).toContain('The queue of the cell is paused: the agent asked a question.');
+  });
 });
 
 describe('dialog of a routine', () => {
