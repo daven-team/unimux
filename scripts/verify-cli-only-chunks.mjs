@@ -51,6 +51,8 @@ function seed() {
       id: 't', name: 'Grid', layout: { cols: 2, rows: 2, areas }, cells: CELLS.map((id) => ({ id, name: id, profileId: 'shell' })),
     }] }],
     profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
+    // The Library starts closed: without these flags it is open and the click of step 1 would close it.
+    snippetsOpen: false, notesOpen: false, libraryOpen: false,
     snippets: [], presets: [], notes: [],
     settings: { language: 'en', fontSize: 13, shell: process.platform === 'win32' ? 'cmd' : 'zsh', lastProfileId: 'shell', backgroundLoad: 'off', showAiUsage: true, appMode: 'cli', agentModeNoticeSeen: true },
   }));

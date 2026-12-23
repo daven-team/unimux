@@ -8,7 +8,7 @@ const runs = {
   grid: { frames: { p95: 16.9 } },
   latency: { 'local/spaced': { drawn: { p95: 9 } }, 'local/burst': { drawn: { p95: 11 } }, 'ssh/spaced': { drawn: { p95: 10 } }, 'ssh/burst': { drawn: { p95: 12 } } },
   jank: { scenarios: { tabs: { p95: 20 }, scroll: { p95: 18 } } },
-  startup: { medians: { 'ready-to-show': 400, 'first-output': 900 } },
+  startup: { medians: { 'page-loaded': 400, 'first-output': 900 } },
 };
 
 describe('perf budgets', () => {

@@ -31,7 +31,7 @@ export const PERF_CHAT_BUDGETS = {
 };
 
 /** Startup marks of measure-startup.mjs behind the budgeted startup metrics. */
-const STARTUP_MARKS = { 'startup.firstPaintMs': 'ready-to-show', 'startup.firstOutputMs': 'first-output' };
+const STARTUP_MARKS = { 'startup.firstPaintMs': 'page-loaded', 'startup.firstOutputMs': 'first-output' };
 
 /** Idle runs measured on a machine busier than this (percent of all cores) are noise. */
 export const MAX_MACHINE_BUSY = 25;
