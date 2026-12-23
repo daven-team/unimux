@@ -309,7 +309,7 @@ setInterval(() => {}, 1 << 30);
     { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 150_000, output_tokens: 7_800, total_tokens: 157_800 }, model_context_window: 272_000 } } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
 
-  // Demo AI accounts for the Accounts & limits panel (fake tokens; their limits come from the local usage stand-in below).
+  // Demo AI accounts for the limit rings (fake tokens; their limits come from the local usage stand-in below).
   // Claude: alex is signed in to Claude Code (main), sam and robin are saved accounts; Codex: jordan.
   const claudeLogin = (name, plan, tier) => ({ claudeAiOauth: { accessToken: `fake-access-${name}`, refreshToken: `fake-refresh-${name}`, expiresAt: Date.now() + 30 * 86_400_000, scopes: ['user:inference'], subscriptionType: plan, rateLimitTier: tier } });
   const claudeWho = (name, org) => ({ emailAddress: `${name}@example.com`, organizationName: org, accountUuid: `demo-uuid-${name}`, organizationUuid: `demo-org-${name}` });
@@ -397,7 +397,7 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
     client.disconnect();
   }
   // A local stand-in for the Claude and Codex usage endpoints (the app reads them through MC_USAGE_*_URL, check build only), so the
-  // Accounts & limits panel shows demo accounts without contacting Anthropic or OpenAI. The answer follows the fake bearer token.
+  // limit rings show demo accounts without contacting Anthropic or OpenAI. The answer follows the fake bearer token.
   const usagePercents = { alex: [38, 61], sam: [12, 24], robin: [83, 47], jordan: [22, 9] };
   const usageServer = createHttpServer((req, res) => {
     const auth = String(req.headers.authorization ?? '');
@@ -407,7 +407,9 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
     const [five, seven] = usagePercents[name];
     res.setHeader('content-type', 'application/json');
     if (req.url === '/claude/usage') {
-      res.end(JSON.stringify({ five_hour: { utilization: five, resets_at: new Date(Date.now() + 2.4 * 3_600_000).toISOString() }, seven_day: { utilization: seven, resets_at: new Date(Date.now() + 3.2 * 86_400_000).toISOString() } }));
+      // The account in use also has a weekly limit of one model and paid usage beyond the plan.
+      const more = name === 'alex' ? { seven_day_opus: { utilization: 44, resets_at: new Date(Date.now() + 3.2 * 86_400_000).toISOString() }, extra_usage: { is_enabled: true, monthly_limit: 5000, used_credits: 900, utilization: 18 } } : {};
+      res.end(JSON.stringify({ ...more, five_hour: { utilization: five, resets_at: new Date(Date.now() + 2.4 * 3_600_000).toISOString() }, seven_day: { utilization: seven, resets_at: new Date(Date.now() + 3.2 * 86_400_000).toISOString() } }));
     } else if (req.url === '/codex') {
       res.end(JSON.stringify({ plan_type: 'plus', rate_limit: { primary_window: { used_percent: five, limit_window_seconds: 18_000, reset_after_seconds: 3 * 3600 }, secondary_window: { used_percent: seven, limit_window_seconds: 604_800, reset_after_seconds: 4 * 86_400 } } }));
     } else { res.writeHead(404); res.end('{}'); }
@@ -468,14 +470,14 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
   ] };
   const notes = [
     { id: 'note-release', name: 'Release checklist', projectId: 'atlas', pinned: true, updatedAt: now - 3600e3, text: '# Release checklist #release\n\n- [x] Tests pass on Windows and macOS\n- [x] Update the changelog\n- [ ] Tag the release\n- [ ] Announce in #storefront\n\n```sh\nnpm test && npm run build\n```\n' },
-    { id: 'note-api', name: 'Catalog API ideas', projectId: 'atlas', updatedAt: now - 86400e3, text: '# Catalog API ideas #api #backlog\n\n- Filter by **category** and price range\n- Cursor paging for large catalogs\n- Cache `formatPrice` per locale\n' },
+    { id: 'note-api', name: 'Catalog API ideas', projectId: 'atlas', updatedAt: now - 86400e3, text: '# Catalog API ideas #api #backlog\n\n- Filter by **category** and price range\n- Load large catalogs page by page\n- Cache `formatPrice` per locale\n' },
     { id: 'note-standup', name: 'Standup 2026-10-24', updatedAt: now - 7200e3, text: '# Standup #daily\n\n- Coordinator finished the category filter\n- Review the API notes from Codex\n- [ ] Pair on the storefront build\n' },
     { id: 'note-servers', name: 'Server access', updatedAt: now - 3 * 86400e3, text: '# Server access #ops\n\nweb-1 and web-2 serve the storefront, db-1 runs Postgres.\n' },
   ];
   const snippets = [
-    { id: 'review', name: 'Review changes', icon: '🔎', color: '#60a5fa', text: 'Review the diff on {{branch}}. Focus on {{focus:correctness and missing tests}}.', autoSend: false },
-    { id: 'test', name: 'Add focused tests', icon: '🧪', color: '#10b981', text: 'Add focused tests for {{area}} in {{project}}.', autoSend: false },
-    { id: 'plan', name: 'Plan the next step', icon: '📋', color: '#c084fc', text: 'Explain the next implementation step before editing.', autoSend: false },
+    { id: 'review', name: 'Review changes', icon: '🔎', color: '#60a5fa', tags: ['review'], pinned: true, text: 'Review the diff on {{branch}}. Focus on {{focus:correctness and missing tests}}.', autoSend: false },
+    { id: 'test', name: 'Add focused tests', icon: '🧪', color: '#10b981', tags: ['tests'], text: 'Add focused tests for {{area}} in {{project}}.', autoSend: false },
+    { id: 'plan', name: 'Plan the next step', icon: '📋', color: '#c084fc', tags: ['planning'], text: 'Explain the next implementation step before editing.', autoSend: false },
   ];
   const dbConnection = (patch) => ({ id: randomUUID(), host: '127.0.0.1', port: 0, user: '', tls: 'disable', ssh: null, readOnly: false, createdAt: now, updatedAt: now, ...patch });
   const dbConnections = [
