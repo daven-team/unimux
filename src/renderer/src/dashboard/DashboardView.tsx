@@ -210,7 +210,7 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
       <Head count={cards.length} pages={pages} tab={page ? page.id : CARDS_TAB} onTab={setTab} />
       <Notes dashboard={dashboard} />
       {/* While nothing can be written, agents cannot add cards either: no use telling the user to ask for one. */}
-      {page ? <PageView key={page.id} page={page} /> : cards.length > 0 ? <CardGrid cards={cards} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
+      {page ? <PageView key={page.id} page={page} readOnly={readOnly} /> : cards.length > 0 ? <CardGrid cards={cards} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
     </>
   );
 }

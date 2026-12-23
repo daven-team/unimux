@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyDashboard, type Dashboard, type Page } from '../src/shared/dashboard';
+import { emptyDashboard, userChangeToChange, type Dashboard, type Page } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
@@ -16,12 +16,13 @@ vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: opene
 
 const en = (key: string, params?: Record<string, string>): string => translate('en', key as never, params);
 const clipboardWrite = vi.fn();
+const userChange = vi.fn(async () => ({ ok: true, dashboard: emptyDashboard() }));
 const mc: Record<string, unknown> = {
   platform: 'win32',
   chat: { list: async () => [] },
   clipboardWrite,
   // As with the `htmlPages` switch off: no HTML page has an address.
-  dashboard: { pageUrl: async () => null },
+  dashboard: { pageUrl: async () => null, userChange },
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
   on: () => () => undefined,
@@ -131,6 +132,25 @@ describe('page tabs', () => {
     expect(selected()).toEqual(['dashboard-tab-p1']);
     await mounted.rerender(body(withPages(pageOf('p2', { main: true }))));
     expect(selected()).toEqual(['dashboard-tab-cards']);
+  });
+});
+
+describe('removing a page', () => {
+  it('asks first, then the user removes the page of an owner that is gone', async () => {
+    const gone = pageOf('p1', { main: true, ownerKind: 'cell', ownerId: 'closed' });
+    const { ConfirmHost } = await import(/* @vite-ignore */ `${base}ui/ConfirmDialog`);
+    mounted = await mount(h('div', { children: [h(view.DashboardBody, { key: 'body', dashboard: withPages(gone) }), h(ConfirmHost, { key: 'confirm' })] }));
+    await press(find('dashboard-page-remove')!);
+    expect(document.querySelector('[role="alertdialog"], [role="dialog"]')!.textContent).toContain(en('Usunąć stronę „{title}”?', { title: 'P1' }));
+    expect(userChange).not.toHaveBeenCalled();
+    await press([...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent === en('Usuń stronę'))!);
+    expect(userChange.mock.calls).toEqual([[{ kind: 'pageRemove', id: 'p1' }]]);
+    expect(userChangeToChange({ kind: 'pageRemove', id: 'p1' })).toEqual({ kind: 'pageRemove', id: 'p1' });
+  });
+  it('is not offered while the dashboard is read-only', async () => {
+    mounted = await mount(body({ ...withPages(pageOf('p1', { main: true })), readOnly: true }));
+    expect(find('dashboard-page-p1')).not.toBeNull();
+    expect(find('dashboard-page-remove')).toBeNull();
   });
 });
 
