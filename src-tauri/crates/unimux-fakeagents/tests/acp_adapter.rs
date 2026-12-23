@@ -450,9 +450,13 @@ async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
         let ended = h.until_turn_end(&t).await;
         match status(&ended) {
             TurnStatus::Interrupted => assert_eq!(end, "stop"),
-            TurnStatus::Failed { kind: FailKind::Limit, .. } => assert_eq!(end, error),
+            // After a limit or a crash they wait for the user's next message, which goes behind them.
+            TurnStatus::Failed { kind: FailKind::Limit, .. } => {
+                assert_eq!(end, error);
+                assert_eq!(h.sent("session/prompt").len(), 1);
+                h.say(&t, "/scenario stream-text\nthree").await;
+            }
             TurnStatus::Failed { kind: FailKind::ProcessExited, .. } => {
-                // A crash waits for the user's next message, which goes behind them.
                 h.has_notice(&t, "Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.").await;
                 assert_eq!(h.sent("session/prompt").len(), 1);
                 h.say(&t, "/scenario stream-text\nthree").await;
@@ -461,7 +465,7 @@ async fn a_message_for_a_turn_that_fails_or_stops_starts_the_next_one() {
         }
         let queued = |e: &ThreadEvent| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 2 && items[0].text.ends_with("one"));
         assert!(h.events(&t).iter().any(queued), "{end}");
-        let wanted: &[&str] = if end.contains("exit") { &["x", "one", "two", "three"] } else { &["x", "one", "two"] };
+        let wanted: &[&str] = if end == "stop" { &["x", "one", "two"] } else { &["x", "one", "two", "three"] };
         for _ in &wanted[1..] {
             assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{end}");
         }

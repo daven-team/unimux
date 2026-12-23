@@ -10,6 +10,7 @@ use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, McpGrant, Per
 use crate::event::{ApprovedBy, FailKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::notices;
+use crate::orchestration::Withdrawal;
 use crate::testing::{FakeDeps, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
 
@@ -233,6 +234,43 @@ async fn account_change_restarts_and_continues_after_a_limit() {
     let keys: Vec<_> = notice_keys(&h.events(&busy.id)).into_iter().map(|(k, _)| k).collect();
     assert_eq!(keys, [notices::ACCOUNT_CHANGED, notices::AUTO_CONTINUED]);
     assert_eq!(notice_keys(&h.events(&idle.id)).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_failed_leaves_the_queue_waiting() {
+    for kind in [FailKind::Limit, FailKind::Provider] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+        h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+        h.settle().await;
+        h.factory.release_hold(TurnStatus::Failed { kind, message: "no more".into() });
+        h.settle_for(Duration::from_secs(5)).await;
+        assert_eq!(h.calls(), ["start", "send:queue:one"]);
+        // Whoever queued the step hears why it does not go on.
+        let gone = Withdrawal::Gone { reason: Some("no more".into()) };
+        assert_eq!(h.svc.withdraw(&t, "step".into()).await.unwrap(), gone);
+        h.svc.send(&t, input("three"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls()[2..], ["send:queue:two", "send:queue:three"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_a_limit_held_follows_the_continue_on_the_new_account() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.settle().await;
+    h.svc.account_changed(&pid("claude"));
+    h.settle().await;
+    assert!(h.calls().ends_with(&["send:queue:continue".to_string(), "send:queue:two".to_string()]), "{:?}", h.calls());
 }
 
 #[tokio::test(start_paused = true)]

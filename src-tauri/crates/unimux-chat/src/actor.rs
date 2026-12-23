@@ -492,7 +492,7 @@ struct Actor {
     pending_permission: Option<PermissionLevel>,
     /// Start the next queued message when no turn runs.
     pump: bool,
-    /// Why the last session did not start or stopped, when the user has to do something about it; gone once one lives.
+    /// Why the last session did not start or stopped, or its last turn failed; gone once one lives or a turn ends well.
     halted: Option<String>,
     status: ThreadStatus,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
@@ -1671,7 +1671,12 @@ impl Actor {
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
         self.flush();
-        self.pump = true;
+        // After a turn that failed the queue waits: the next message would only run into the same limit or error.
+        self.halted = match &status {
+            TurnStatus::Failed { message, .. } => Some(message.clone()),
+            _ => None,
+        };
+        self.pump = self.halted.is_none();
         self.refresh_status();
         self.snapshot_diagnostics();
         self.just_ended = Some(status.clone());
