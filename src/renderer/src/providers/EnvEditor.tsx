@@ -37,6 +37,9 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
   /** The rows as they are now, for work that continues after the app answered. */
   const latest = useRef(rows);
   const [unread, setUnread] = useState(false);
+  /** `unread` for work that continues after the app answered; the editor may be gone then. */
+  const mustRead = useRef(false);
+  const alive = useRef(true);
 
   const change = (edit: (rows: Row[]) => Row[]) => {
     latest.current = edit(latest.current);
@@ -45,17 +48,24 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
   const patch = (key: number, fields: Partial<Row>) => change((list) => list.map((row) => (row.key === key ? { ...row, ...fields } : row)));
   const rowOf = (key: number) => latest.current.find((row) => row.key === key);
 
+  /** Lists the secrets the vault has; it may be out of reach for a while. */
+  const readNames = async () => {
+    const names = await window.mc.providers.secretNames(id).catch(() => null);
+    if (!alive.current) return;
+    mustRead.current = names === null;
+    setUnread(names === null);
+    if (names === null) return;
+    const set = new Set(names);
+    change((list) => [
+      ...list.map((row) => (row.secret && set.delete(row.name) ? { ...row, isSet: true } : row)),
+      ...withKeys([...set].map((name) => ({ name, value: '', secret: true, isSet: true }))),
+    ]);
+  };
+
   useEffect(() => {
-    let alive = true;
-    window.mc.providers.secretNames(id).then((names) => {
-      if (!alive) return;
-      const set = new Set(names);
-      change((list) => [
-        ...list.map((row) => (row.secret && set.delete(row.name) ? { ...row, isSet: true } : row)),
-        ...withKeys([...set].map((name) => ({ name, value: '', secret: true, isSet: true }))),
-      ]);
-    }).catch(() => { if (alive) setUnread(true); });
-    return () => { alive = false; };
+    alive.current = true;
+    void readNames();
+    return () => { alive.current = false; };
     // The editor of another provider is another instance (its key is the provider id).
   }, []);
 
@@ -85,10 +95,14 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
     }
   };
 
+  /** The vault took a change, so it can be read again too. After the row has it: the names are merged into the rows. */
+  const readAgain = () => { if (mustRead.current) void readNames(); };
+
   const saveSecret = async (row: Row) => {
     patch(row.key, { busy: true, problem: undefined });
     const problem = await store(row.name, row.value, NOT_SAVED);
     patch(row.key, { busy: false, value: '', ...(problem ? { problem } : { isSet: true }) });
+    if (!problem) readAgain();
   };
 
   const save = (key: number) => {
@@ -106,7 +120,10 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
       patch(key, { busy: true });
       const problem = await store(row.name, row.value, NOT_SAVED);
       if (problem) patch(key, { busy: false, problem, ...(plain ? { secret: false } : { value: '' }) });
-      else patch(key, { busy: false, value: '', isSet: true });
+      else {
+        patch(key, { busy: false, value: '', isSet: true });
+        readAgain();
+      }
     }
     savePlain();
   };
@@ -118,6 +135,7 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
       if (problem) { patch(row.key, { busy: false, problem }); return; }
     }
     change((list) => list.filter((r) => r.key !== row.key));
+    if (row.isSet) readAgain();
     savePlain();
   };
 

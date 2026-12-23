@@ -273,6 +273,29 @@ describe('provider environment', () => {
     await unmount();
   });
 
+  it('lists the earlier secrets once the vault can be read again', async () => {
+    const UNREAD = 'Nie udało się odczytać listy sekretów.';
+    secretNames.mockRejectedValueOnce(new Error('unread')).mockResolvedValue(['GEMINI_API_KEY', 'GEMINI_NEW']);
+    setSecret.mockResolvedValueOnce({ ok: false, error: 'unread' });
+    const { container, unmount } = await openDetail('gemini');
+    expect(container.textContent).toContain(UNREAD);
+    await click('provider-env-add');
+    await fill('provider-env-name', 'GEMINI_NEW');
+    await click('provider-env-secret');
+    await fill('provider-env-value', 's3cret');
+    const reads = secretNames.mock.calls.length;
+    await leaveRow();
+    // Not saved: the vault is still out of reach.
+    expect(container.textContent).toContain(UNREAD);
+    expect(secretNames.mock.calls.length).toBe(reads);
+    await fill('provider-env-value', 's3cret');
+    await leaveRow();
+    expect(container.textContent).not.toContain(UNREAD);
+    expect(all('provider-env-name').map((el) => (el as HTMLInputElement).value).sort()).toEqual(['GEMINI_API_KEY', 'GEMINI_NEW']);
+    expect(all('provider-env-value').map((el) => (el as HTMLInputElement).placeholder)).toEqual(['ustawiono', 'ustawiono']);
+    await unmount();
+  });
+
   it('keeps a saved plain variable that the vault refuses to take over', async () => {
     store.update((s: any) => updateProviderPrefs(s, 'gemini', { env: [{ name: 'A', value: '1' }] }));
     setSecret.mockRejectedValue(new Error('closed'));
