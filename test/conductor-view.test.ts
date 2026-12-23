@@ -174,13 +174,13 @@ describe('the header of a channel', () => {
     await tasks({ id: 't1', status: 'queued' }, { id: 't2', status: 'queued' });
     await show(view.ConductorHeader, { thread: LEAD });
     const status = () => [q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent];
-    expect(status()).toEqual(['W trakcie', 'W kolejce']);
+    expect(status()).toEqual(['Potrzebuje Ciebie', 'W kolejce']);
     await upsert(thread('test', 'unimux:tester', { status: 'working' }));
-    expect(status()).toEqual(['W trakcie', 'W trakcie']);
+    expect(status()).toEqual(['Potrzebuje Ciebie', 'W trakcie']);
     const badges = [...q('conductor-members').querySelectorAll('[role="img"]')];
     expect(badges.map((el) => /ui-(?:tone|badge|chip)-+(accent|warning)/.exec(el.className)?.[1])).toEqual(['accent', 'warning']);
-    const tone = () => /ui-chip--(\w+)/.exec(q('conductor-task-unimux-tester').className)?.[1];
-    expect(tone(), 'the task has the colour of the member that works on it').toBe('warning');
+    const tone = (member: string) => /ui-chip--(\w+)/.exec(q(`conductor-task-unimux-${member}`).className)?.[1];
+    expect([tone('reviewer'), tone('tester')], 'the task has the colour of the member that works on it').toEqual(['accent', 'warning']);
   });
 
   it('keeps the answer of the last read when an earlier one comes later', async () => {
