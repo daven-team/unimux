@@ -1,8 +1,8 @@
 // The rules scripts/verify-cli-contract.mjs checks the provider CLIs with.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
-import { expectedInHelp, findProviderCli, mentions, parseVersion, providerCliEnv } from '../scripts/cli-contract-lib.mjs';
+import { accountHomes, acpAnswer, agentProgram, arity, arityOfMissingValue, expectedInHelp, findProviderCli, mentions, parseVersion, providerCliEnv, schemaDiff, schemaVersion, usedCodexMethods } from '../scripts/cli-contract-lib.mjs';
 
 const { providers } = JSON.parse(readFileSync('src-tauri/crates/unimux-providers/registry.json', 'utf8'));
 const row = (id: string) => providers.find((p: { id: string }) => p.id === id);
@@ -65,5 +65,75 @@ describe('the environment of a check', () => {
     expect(Object.values(env)).not.toContain('real');
     expect(Object.values(env)).not.toContain('k');
     expect(env).not.toHaveProperty('CLAUDECODE');
+  });
+  it('gives every CLI the scratch folders of Claude Code and Codex', () => {
+    const homes = accountHomes(providers, '/s');
+    expect(homes).toMatchObject({ CLAUDE_CONFIG_DIR: '/s/.claude', CODEX_HOME: '/s/.codex' });
+    for (const p of providers) {
+      const env = providerCliEnv(p, providers, { CODEX_HOME: 'real', Claude_Config_Dir: 'real' }, homes);
+      expect(env, p.id).toMatchObject(homes);
+      expect(Object.values(env), p.id).not.toContain('real');
+    }
+  });
+});
+
+describe('arity', () => {
+  it('reads the option column of a help', () => {
+    const help = '  -p, --print            Print and exit\n  --mcp-config <configs...>  Load servers\n  -r, --resume [value]   Resume\n      --model <MODEL>\n  --mcp-config-x';
+    expect(['--print', '--mcp-config', '--resume', '--model', '--mcp'].map((flag) => arity(help, flag))).toEqual(['none', 'many', 'one', 'one', null]);
+  });
+  it('reads a flag the help leaves out from what commander says about its missing value', () => {
+    expect(arityOfMissingValue("error: option '--permission-prompt-tool <tool>' argument missing", '--permission-prompt-tool')).toBe('one');
+    expect(arityOfMissingValue("error: option '-x, --dirs <dirs...>' argument missing", '--dirs')).toBe('many');
+    expect(arityOfMissingValue("error: unknown option '--permission-prompt-tool'", '--permission-prompt-tool')).toBeNull();
+  });
+});
+
+describe('Agent mode', () => {
+  it('finds the program that speaks it', () => {
+    const at = (files: string[], platform = 'win32') => ({ platform, isFile: (file: string) => files.includes(file), realPath: (file: string) => file.replace('/bin/', '/tool/') });
+    expect(agentProgram(row('gemini'), 'C:\\a\\gemini.cmd', at([]))).toBe('C:\\a\\gemini.cmd');
+    expect(agentProgram(row('mistral'), 'C:\\a\\vibe.exe', at(['C:\\a\\vibe-acp.exe']))).toBe('C:\\a\\vibe-acp.exe');
+    expect(agentProgram(row('mistral'), '/u/bin/vibe', at(['/u/tool/vibe-acp'], 'darwin'))).toBe('/u/tool/vibe-acp');
+    expect(agentProgram(row('mistral'), 'C:\\a\\vibe.exe', at([]))).toBeNull();
+  });
+  it('takes the recorded handshakes and refuses another protocol version', () => {
+    for (const id of ['cline', 'copilot', 'gemini', 'opencode', 'qwen']) {
+      const lines = readFileSync(`test/fixtures/acp/${id}/initialize.jsonl`, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      expect(acpAnswer(lines.find((line) => line.dir === 'recv' && line.msg?.id === 1).msg).ok, id).toMatch(/^protocol 1, auth methods: \w/);
+    }
+    expect(acpAnswer({ result: { protocolVersion: 1 } }).ok).toBe('protocol 1, auth methods: none');
+    expect(acpAnswer({ result: { protocolVersion: 2 } }).problem).toContain('version 2');
+    expect(acpAnswer({ error: { code: -32601 } }).problem).toContain('-32601');
+  });
+});
+
+describe('the Codex app-server schema', () => {
+  const dir = 'test/fixtures/codex-app-server-schema';
+  const load = (version: string) => Object.fromEntries(readdirSync(`${dir}/${version}`).map((name) => [name, JSON.parse(readFileSync(`${dir}/${version}/${name}`, 'utf8'))]));
+  const codex = (name: string) => readFileSync(`src-tauri/crates/unimux-chat/src/codex/${name}.rs`, 'utf8');
+  const used = usedCodexMethods(codex('map'), codex('approval'));
+
+  it('reads the methods unimux uses, and finds all of them in the committed schema', () => {
+    expect(used).toEqual(expect.arrayContaining(['initialize', 'turn/start', 'item/commandExecution/requestApproval', 'mcpServer/elicitation/request']));
+    const ours = load(schemaVersion(readdirSync(dir), 'none'));
+    expect(schemaDiff(ours, ours, used)).toEqual({ removed: [], added: [], gone: [] });
+    expect(() => usedCodexMethods('', '')).toThrow(/USED_METHODS/);
+  });
+  it('compares with the installed version, else with the newest', () => {
+    expect(schemaVersion(['0.99.0', '0.174.0'], '0.99.0')).toBe('0.99.0');
+    expect(schemaVersion(['0.99.0', '0.174.0'], '0.180.0')).toBe('0.174.0');
+  });
+  it('tells removed methods from new fields', () => {
+    const request = (method: string) => ({ title: `${method}Request`, properties: { method: { enum: [method] } } });
+    const file = (methods: string[], params: object) => ({ 'ClientRequest.json': { title: 'ClientRequest', oneOf: methods.map(request), definitions: { TurnParams: params } } });
+    const ours = file(['turn/start', 'old'], { properties: { input: { enum: ['a'] }, model: {} }, required: ['input'] });
+    const theirs = file(['new'], { properties: { input: { enum: ['a', 'b'] }, model: {}, title: { type: 'string' } }, required: ['input', 'model'] });
+    expect(schemaDiff(ours, theirs, ['turn/start'])).toEqual({
+      removed: ['turn/start'],
+      added: ['method new', 'TurnParams.input = b', 'TurnParams.model (required)', 'TurnParams.title'],
+      gone: ['method old', 'TurnParams.model'],
+    });
+    expect(schemaDiff(ours, {}, ['turn/start'])).toMatchObject({ removed: ['turn/start'], gone: expect.arrayContaining(['file ClientRequest.json']) });
   });
 });

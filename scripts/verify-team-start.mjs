@@ -1,6 +1,7 @@
 // Real-app check (npm run build:check first): workers a coordinator creates with create_grid start in the background with their
-// task, exactly once, and showing their grid later does not start them again without it. Scratch data dir and home, a
-// stand-in `claude` that records every start (its arguments, with the prompt when one came along) and stays running.
+// task, exactly once, and showing their grid later does not start them again without it. Scratch data dir and home (with
+// CODEX_HOME and CLAUDE_CONFIG_DIR, cli-guard.mjs; the real ~/.claude and ~/.codex are compared before and after), a stand-in
+// `claude` that records every start (its arguments, with the prompt when one came along) and stays running.
 // Shell: Windows PowerShell (the `pwsh` kind without PowerShell 7 installed), so the prompt goes through Get-Content.
 // Usage: npm run build:check && node scripts/verify-team-start.mjs   (and TEAM_SHELL=cmd for the order of the arguments)
 import { spawn } from 'node:child_process';
@@ -11,6 +12,7 @@ import { delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
+import { watchCliHomes } from './cli-guard.mjs';
 import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
 import { tidStart } from './testids.mjs';
 
@@ -19,6 +21,7 @@ const CELL = `${tidStart('cell-')}[data-cell-id]`;
 
 if (process.platform !== 'win32') { console.log('skip: Windows only'); process.exit(0); }
 requireBuild();
+const homesChanged = watchCliHomes();
 const root = mkdtempSync(join(tmpdir(), 'unimux-team-start-'));
 const data = join(root, 'data'), agents = join(root, 'fake-agents'), project = join(root, 'project');
 for (const dir of [data, agents, project]) mkdirSync(dir, { recursive: true });
@@ -152,6 +155,7 @@ try {
   try { socket?.close(); } catch { /* closed */ }
   spawn('taskkill', ['/F', '/T', '/PID', String(child.pid)], { windowsHide: true, stdio: 'ignore' });
   await sleep(2000);
+  for (const line of homesChanged()) console.log(line);
   removeScratch(root);
 }
 process.exit(failed ? 1 : 0);

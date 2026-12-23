@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
-import { AGENT_PROGRAMS, guardEnv, isOurs, realAgent, safePath, treeOf } from '../scripts/cli-guard.mjs';
+import { AGENT_PROGRAMS, guardEnv, isOurs, realAgent, realCliHomes, safePath, treeOf, watchCliHomes } from '../scripts/cli-guard.mjs';
 
 const windows = process.platform === 'win32';
 const HOME_KEY = windows ? 'USERPROFILE' : 'HOME';
@@ -115,5 +115,32 @@ describe('the scripts', () => {
 
   it('let the app start an installed CLI in two checks only, against a mock of the API', () => {
     expect(files.filter((file) => file !== 'cli-guard.mjs' && read(file).includes("realPrograms: ['"))).toEqual(['verify-prompt-queue.mjs', 'verify-status-ui.mjs']);
+  });
+});
+
+describe('watchCliHomes', () => {
+  it('knows the folders of the profile and the ones the environment names', () => {
+    const [a, b, c] = [join(scratch, 'a'), join(scratch, 'b'), join(scratch, 'c')];
+    expect(realCliHomes({ CODEX_HOME: c, CLAUDE_CONFIG_DIR: join(a, '.claude') }, [a, a, b]))
+      .toEqual([join(a, '.claude'), join(a, '.claude.json'), join(a, '.codex'), join(b, '.claude'), join(b, '.claude.json'), join(b, '.codex'), c]);
+    expect(realCliHomes()).toEqual(expect.arrayContaining([join(homedir(), '.claude'), join(homedir(), '.codex')]));
+  });
+
+  it('says what is new, changed or gone, and nothing when nothing is', () => {
+    const codex = join(scratch, 'watched', '.codex');
+    mkdirSync(join(codex, 'log'), { recursive: true });
+    for (const name of ['keep', 'edit', 'drop']) writeFileSync(join(codex, name), 'x');
+    const roots = [codex, join(scratch, 'watched', '.claude.json')];
+    const report = watchCliHomes(roots);
+    expect(report()).toEqual(roots.map((root) => `The real ${root} did not change.`));
+    writeFileSync(join(codex, 'log', 'new'), 'x');
+    writeFileSync(join(codex, 'edit'), 'xy');
+    rmSync(join(codex, 'drop'));
+    writeFileSync(roots[1], '{}');
+    const lines = report();
+    expect(lines).toEqual([
+      expect.stringMatching(/^WARNING: 3 change/), `  gone ${join(codex, 'drop')}`, `  changed ${join(codex, 'edit')}`, `  new ${join(codex, 'log', 'new')}`,
+      expect.stringMatching(/^WARNING: 1 change/), `  new ${roots[1]}`, expect.stringContaining('run the script again'),
+    ]);
   });
 });
