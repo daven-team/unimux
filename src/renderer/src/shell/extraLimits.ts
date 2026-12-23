@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import type { ProviderId } from '../../../shared/providers';
 import type { LimitWindow } from '../../../shared/usage';
+import { featureOn } from '../features';
 
 const useLimits = create<{ limits: Readonly<Record<ProviderId, LimitWindow[]>> }>(() => ({ limits: {} }));
 
@@ -12,6 +13,15 @@ export function setProviderLimits(provider: ProviderId, windows: LimitWindow[]):
     const { [provider]: _previous, ...rest } = limits;
     return { limits: windows.length ? { ...rest, [provider]: windows } : rest };
   });
+}
+
+/** Boot: follows what the sessions report, from what they reported so far (a window that was loaded again). */
+export async function initProviderLimits(): Promise<void> {
+  window.mc.on('chat:limits', setProviderLimits);
+  if (!featureOn('agentMode')) return;
+  const known = await window.mc.chat.limits().catch(() => ({}));
+  // What came as an event meanwhile is newer.
+  useLimits.setState(({ limits }) => ({ limits: { ...known, ...limits } }));
 }
 
 export function useProviderLimits(): Readonly<Record<ProviderId, LimitWindow[]>> {

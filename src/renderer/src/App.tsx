@@ -68,6 +68,7 @@ import { useRailView } from './shell/railView';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { AgentEditorHost } from './catalog/agentEditorHost';
+import { initProviderLimits } from './shell/extraLimits';
 import { showLimits } from './shell/usageActions';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import './shell/shell.css';
@@ -218,7 +219,9 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   window.mc.on('notify:answer', (cellId, token, answer) => { if (!isPermissionAnswer(answer) || !terminals.answerPermission(cellId, token, answer)) window.mc.showCell(cellId); });
   window.mc.on('focus-cell', (cellId) => revealCell(cellId));
   // 1.1.1: a limit warning was clicked: the limits come to the front.
-  window.mc.on('usage:open', () => showLimits());
+  window.mc.on('usage:open', showLimits);
+  // 1.3.0: the limits that Agent-mode sessions report, for the rings of providers without accounts.
+  bootStep(initProviderLimits);
   // A one-time notice from the main process, already in the app language (http hooks found blocked).
   window.mc.on('app:notice', (text: string) => toast(text));
   window.mc.on('ptyhost:crashed', (resumes) => {

@@ -48,12 +48,13 @@ export function RailUsage({ slots, onCount }: RailUsageProps) {
   const now = useWaitClock(show);
   const { usage, swapPending } = actions;
   const rings = useMemo(() => (show ? withAttentionRing(buildRings({ usage, extra, nowMs: now }), attentionCount(usage, 'claude', swapPending)) : []), [show, usage, extra, now, swapPending]);
+  const wanted = useCardRequest((s) => s.provider);
   const count = rings.length;
   useLayoutEffect(() => onCount(count), [count, onCount]);
   // No place at all: nothing is drawn (fitRings has no such case, it would put every ring into the overflow one).
   if (!count || slots === 0) return null;
   const { shown, overflow } = fitRings(rings, slots ?? count);
-  const front = mostCritical(rings);
+  const front = rings.find((r) => r.provider === wanted) ?? mostCritical(rings);
   const ring = (group: readonly RingModel[], label: string, shared = false) => (
     <RailRing key={shared ? 'overflow' : `ring-${group[0]!.provider}`} shared={shared} label={label} rings={group} front={group.includes(front)} actions={actions} extra={extra} now={now} />
   );
@@ -73,7 +74,7 @@ function RailRing({ shared, label, rings, front, actions, extra, now }: {
   label: string;
   /** The provider of the ring, or every provider of the overflow ring. */
   rings: readonly RingModel[];
-  /** The ring a request to show the limits opens (the most critical one is in it). */
+  /** The ring a request to show the limits opens (the provider it asks for is in it, else the most critical one). */
   front: boolean;
   actions: AccountActions;
   extra: Readonly<Record<ProviderId, LimitWindow[]>>;

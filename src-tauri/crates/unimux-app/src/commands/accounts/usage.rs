@@ -664,12 +664,12 @@ fn send_usage_state(ctx: &AppContext) {
     }
 }
 
-/// Shows the main window with the AI account limits panel open.
-fn open_panel(ctx: &Arc<AppContext>) {
+/// Shows the main window with the AI account limits of `provider` open.
+fn open_panel(ctx: &Arc<AppContext>, provider: Provider) {
     if let Some(os) = ctx.os.get() {
         os.show_cell(None);
     }
-    ctx.events.send("usage:open", vec![]);
+    ctx.events.send("usage:open", vec![json!(provider.as_str())]);
 }
 
 /// A limit warning (1.1.1): a click brings the app to the front with the limits panel open.
@@ -677,9 +677,10 @@ fn show_limit_notice(ctx: &Arc<AppContext>, notice: &LimitNotice) {
     let Some(os) = ctx.os.get().cloned() else { return };
     let (title, body) = limit_notice_text(notice, &language(ctx), now_ms());
     let weak = Arc::downgrade(ctx);
+    let provider = notice.provider;
     let on_click: crate::commands::os::NoticeAction = Arc::new(move |_| {
         if let Some(c) = weak.upgrade() {
-            open_panel(&c);
+            open_panel(&c, provider);
         }
     });
     os.notice_with(&title, &body, Vec::new(), None, Some(on_click.clone()), Some(on_click));
@@ -695,9 +696,10 @@ fn show_switch_notice(ctx: &Arc<AppContext>, event: &SwitchNotice) {
     let buttons =
         if offer && (cfg!(windows) || cfg!(target_os = "macos")) { vec![switch_button_text(event, &lang)] } else { Vec::new() };
     let weak = Arc::downgrade(ctx);
+    let provider = event.provider;
     let on_click: crate::commands::os::NoticeAction = Arc::new(move |_| {
         if let Some(c) = weak.upgrade() {
-            open_panel(&c);
+            open_panel(&c, provider);
         }
     });
     let weak = Arc::downgrade(ctx);
@@ -717,7 +719,7 @@ fn show_switch_notice(ctx: &Arc<AppContext>, event: &SwitchNotice) {
                 n.dead = event.dead;
                 show_switch_notice(&c, &n);
             } else {
-                open_panel(&c);
+                open_panel(&c, event.provider);
                 let mut n = SwitchNotice::new(NoticeKind::Failed, event.provider);
                 n.to_email = event.to_email.clone();
                 show_switch_notice(&c, &n);

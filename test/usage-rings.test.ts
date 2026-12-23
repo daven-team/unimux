@@ -1,7 +1,7 @@
 // test/usage-rings.test.ts
 import { describe, expect, it } from 'vitest';
 import { attentionCount, buildRings, fitRings, paceRemaining, ringAccount, ringTone, withAttentionRing } from '../src/shared/usageRings';
-import type { ProviderUsage } from '../src/shared/usage';
+import type { LimitWindow, ProviderUsage } from '../src/shared/usage';
 
 const NOW = 1_800_000_000_000;
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -46,6 +46,12 @@ describe('usage rings', () => {
     expect(fitRings(rings, 2).shown.map((r) => r.provider)).toEqual(['claude', 'gemini']);
     const three = [...rings, { ...rings[0], provider: 'codex', critical: 50 }];
     expect(fitRings(three, 2)).toMatchObject({ shown: [{ provider: 'gemini' }], overflow: [{ provider: 'claude' }, { provider: 'codex' }] });
+  });
+  it('shows the credits of a provider that reports nothing else, and prefers a window with a length', () => {
+    const credits = { kind: 'credits' as const, usedPercent: 75, resetsAt: 0 };
+    const ring = (windows: LimitWindow[]) => buildRings({ usage: { providers: [] }, extra: { grok: windows }, nowMs: NOW })[0];
+    expect(ring([credits])).toMatchObject({ provider: 'grok', outer: 25, inner: null, outerKind: 'credits', tone: 'warning', pace: null, critical: 25 });
+    expect(ring([credits, { kind: 'daily', usedPercent: 10, resetsAt: sec(NOW + 3600e3) }])).toMatchObject({ outer: 90, outerKind: 'daily', inner: null });
   });
   it('keeps a Claude ring while the accounts have something to say, also without an account', () => {
     const quiet = { providers: [] };

@@ -2737,7 +2737,13 @@
   {
    "name": "usage:open",
    "domain": "accounts",
-   "params": []
+   "params": [
+    {
+     "name": "provider",
+     "type": "ProviderId",
+     "optional": true
+    }
+   ]
   },
   {
    "name": "accounts:swapPending",
