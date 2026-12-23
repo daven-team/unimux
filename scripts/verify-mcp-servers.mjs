@@ -165,7 +165,7 @@ async function run() {
   expect('the cell has no server that is off', !config.includes('imported'));
   await untilFile(secretArrived, 'FAKE_KEY in the environment of the cell');
   expect('the value is in the environment of the cell', true);
-  expect('mcp/vault.json has no plain value', !readText(join(dataDir, 'mcp', 'vault.json')).includes(SECRET));
+  expect('mcp-servers/vault.json has no plain value', !readText(join(dataDir, 'mcp-servers', 'vault.json')).includes(SECRET));
   const leaks = [...filesWith(SECRET), ...filesWith(IMPORTED_SECRET)];
   expect('no file of the data dir has a value', leaks.length === 0, leaks.join(', '));
   await stop();
