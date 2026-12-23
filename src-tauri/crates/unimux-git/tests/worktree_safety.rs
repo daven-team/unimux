@@ -379,6 +379,197 @@ fn folder_symlinks_do_not_keep_a_worktree() {
     });
 }
 
+/// The repository of [`Lab::repo`] that ignores `patterns`.
+fn ignoring(lab: &Lab, patterns: &str) -> PathBuf {
+    let repo = lab.repo();
+    std::fs::write(repo.join(".gitignore"), patterns).unwrap();
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "ignore"]);
+    repo
+}
+
+fn write(file: &Path) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "x\n").unwrap();
+}
+
+#[test]
+fn ignored_files_count_as_work_except_what_a_build_makes_again() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, "node_modules\nbuild\nout/\n.env\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "ignored").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        write(&p.join("node_modules/pkg/index.js"));
+        write(&p.join("app/build/app.js"));
+        std::fs::create_dir_all(p.join("out/empty")).unwrap();
+        let clean = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!((clean.dirty, clean.ignored), (0, 0), "{clean:?}");
+
+        write(&p.join("out/report.txt"));
+        write(&p.join(".env"));
+        write(&p.join("build/clone/.git/HEAD"));
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        let mut names = info.ignored_names.clone();
+        names.sort();
+        assert_eq!((info.dirty, info.ignored, names), (0, 3, vec![".env".to_string(), "build".into(), "out".into()]));
+        // A confirmation from before they were there does not cover them.
+        unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, Some(&clean)).await);
+        assert!(p.join("out/report.txt").is_file() && p.join(".env").is_file());
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+        assert!(!lab.branch_exists(&repo, "mc/ignored"));
+    });
+}
+
+#[test]
+fn a_worktree_with_another_one_inside_is_never_removed() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, ".claude/\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "outer").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        let inner = p.join(".claude").join("worktrees").join("x");
+        lab.sh(&p, &["worktree", "add", "-q", "--detach", &s(&inner)]);
+        write(&inner.join("new.txt"));
+        let info = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!(info.worktrees.len(), 1, "{info:?}");
+        for confirmed in [None, Some(&info)] {
+            let result = git.remove_worktree(&s(&repo), &wt, true, confirmed).await;
+            assert_eq!(result, WorktreeRemoveResult::Failed(unimux_git::worktree::HOLDS_WORKTREES.into()));
+        }
+        assert!(inner.join("new.txt").is_file());
+    });
+}
+
+/// git refuses a worktree with submodules without --force, and their repositories go with it.
+#[test]
+fn a_worktree_with_submodules_goes_unless_a_commit_or_a_file_is_only_there() {
+    let lab = Lab::new();
+    let library = lab.dir.join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    lab.sh(&library, &["init", "-q", "-b", "main", "."]);
+    std::fs::write(library.join(".gitignore"), "*.db\n").unwrap();
+    lab.sh(&library, &["add", "."]);
+    lab.sh(&library, &["commit", "-q", "-m", "library"]);
+    let repo = ignoring(&lab, "node_modules\n");
+    lab.sh(&repo, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", &s(&library), "lib"]);
+    lab.sh(&repo, &["commit", "-q", "-m", "submodule"]);
+    let modules = lab.dir.join("modules");
+    write(&modules.join("index.js"));
+    let git = lab.git();
+    rt().block_on(async {
+        let make = async |name: &str| {
+            let wt = git.create_worktree(&s(&repo), name).await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            lab.sh(&p, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init"]);
+            link(&modules, &p.join("node_modules"));
+            (wt, p)
+        };
+        let (wt, p) = make("clean").await;
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists() && !lab.branch_exists(&repo, "mc/clean"));
+
+        let (wt, p) = make("work").await;
+        let lib = p.join("lib");
+        lab.sh(&lib, &["checkout", "-q", "-b", "fix"]);
+        lab.sh(&lib, &["commit", "-q", "--allow-empty", "-m", "only here"]);
+        lab.sh(&lib, &["checkout", "-q", "--detach", "origin/main"]);
+        write(&lib.join("local.db"));
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        assert_eq!((info.dirty, info.submodule_commits, info.ignored_names.clone()), (0, 1, vec!["lib/local.db".to_string()]));
+        assert!(p.join("node_modules/index.js").is_file(), "a worktree that stays keeps its links");
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+        assert!(modules.join("index.js").is_file(), "the linked folder survives");
+    });
+}
+
+/// What a removal of an earlier version left: no `.git`, and git does not know it.
+#[test]
+fn the_rest_of_an_interrupted_removal_can_be_removed() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "wreck").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        lab.sh(&repo, &["worktree", "remove", &wt.path]);
+        write(&p.join("node_modules/a/index.js"));
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+        assert!(!lab.branch_exists(&repo, "mc/wreck"));
+
+        // Anything else in it is asked about: the folder may be a new one of the user.
+        write(&p.join("notes.txt"));
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        assert_eq!(info.dirty, 1);
+        assert!(p.join("notes.txt").is_file());
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+    });
+}
+
+/// A folder of the project itself is no worktree, whatever the caller says: nothing in it is touched.
+#[test]
+fn a_folder_git_does_not_know_as_a_worktree_stays() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, "node_modules\n");
+    let target = lab.dir.join("modules");
+    write(&target.join("index.js"));
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    link(&target, &repo.join("sub").join("node_modules"));
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = Worktree { path: s(&repo.join("sub")), branch: String::new(), adopted: Some(true) };
+        assert!(matches!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Failed(_)));
+        assert!(repo.join("sub/node_modules/index.js").is_file());
+    });
+}
+
+/// git stops at a file a program holds, but has deleted `.git` and forgotten the worktree by then.
+#[cfg(windows)]
+#[test]
+fn a_file_in_use_does_not_leave_a_worktree_nobody_can_remove() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let lab = Lab::new();
+    let repo = ignoring(&lab, "node_modules\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "held").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        let file = p.join("node_modules/held.txt");
+        write(&file);
+        // Shared for reading only: nobody can delete it.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        let result = git.remove_worktree(&s(&repo), &wt, true, None).await;
+        assert!(matches!(result, WorktreeRemoveResult::Folder(_)), "{result:?}");
+        assert!(!lab.branch_exists(&repo, "mc/held"));
+        assert!(!lab.sh(&repo, &["worktree", "list"]).contains("proj-wt-held"));
+        drop(held);
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+    });
+}
+
+#[cfg(windows)]
+#[test]
+fn paths_over_260_characters_go_with_the_worktree() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, "node_modules\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "long").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        let deep = (0..6).fold(p.join("node_modules"), |dir, _| dir.join("d".repeat(50)));
+        write(&deep.join("index.js"));
+        assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+        assert!(!p.exists());
+    });
+}
+
 #[test]
 fn has_commits_needs_a_first_commit() {
     let lab = Lab::new();

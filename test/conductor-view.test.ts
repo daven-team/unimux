@@ -272,7 +272,7 @@ describe('the header of a channel', () => {
 describe('the card of a worktree that stayed', () => {
   const worktree = { path: 'C:\\p-wt-chat-1', branch: 'mc/chat-1' };
   const kept = thread('kept', 'unimux:reviewer', { archived: true, worktree });
-  const inspection = { exists: true, dirty: 1, unmerged: 0, detached: 0, base: 'main', head: 'a', tip: 'a' };
+  const inspection = { exists: true, dirty: 1, unmerged: 0, detached: 0, base: 'main', head: 'a', tip: 'a', ignored: 0, ignoredNames: [], submoduleCommits: 0, worktrees: [] };
   const choose = async (value: string) => act(async () => { store.getUi().dialog.onChoose(value, false); });
 
   it('asks twice before work is lost, removes the worktree and lets the thread forget it', async () => {

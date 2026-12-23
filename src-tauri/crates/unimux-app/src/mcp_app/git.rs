@@ -910,9 +910,10 @@ async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
         let i = &reply["inspection"];
         if !flag(&call.args, "force") {
             return fail(format!(
-                "The worktree has {} changed files, {} commits no other branch has and {} detached commits: they would be \
-                 lost. Pass force: true to remove it anyway.",
-                i["dirty"], i["unmerged"], i["detached"]
+                "The worktree has {} changed files, {} files or folders git ignores, {} commits no other branch has, {} \
+                 detached commits and {} commits only in its submodules: they would be lost. Pass force: true to remove it \
+                 anyway.",
+                i["dirty"], i["ignored"], i["unmerged"], i["detached"], i["submoduleCommits"]
             ));
         }
         reply = remove(i.clone()).await?;
@@ -921,6 +922,8 @@ async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
         None => Ok(json!({ "removed": true, "path": found.path, "branchDeleted": delete_branch })),
         Some("branch") => Ok(json!({ "removed": true, "path": found.path, "branchDeleted": false,
             "note": format!("The branch {branch} stayed: {}", reply["error"].as_str().unwrap_or_default()) })),
+        Some("folder") => Ok(json!({ "removed": true, "path": found.path, "branchDeleted": delete_branch,
+            "note": format!("The folder stayed on disk: {}", reply["error"].as_str().unwrap_or_default()) })),
         Some(_) => fail(reply["error"].as_str().unwrap_or("Removing the worktree failed.").to_string()),
     }
 }

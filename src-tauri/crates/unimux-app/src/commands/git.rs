@@ -124,7 +124,7 @@ pub async fn remove_worktree(ctx: &AppContext, project_path: &str, wt: &Worktree
     match engine(ctx).remove_worktree(project_path, wt, true, None).await {
         WorktreeRemoveResult::Ok => Ok(()),
         WorktreeRemoveResult::Unsafe(_) => Err("unsafe".into()),
-        WorktreeRemoveResult::Failed(e) | WorktreeRemoveResult::Branch(e) => Err(e),
+        WorktreeRemoveResult::Failed(e) | WorktreeRemoveResult::Branch(e) | WorktreeRemoveResult::Folder(e) => Err(e),
     }
 }
 

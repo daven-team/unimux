@@ -57,7 +57,7 @@ export interface Worktree {
 export interface WorktreeInspection {
   /** The folder is still on disk. */
   exists: boolean;
-  /** Files with uncommitted changes, untracked ones included (ignored ones not). */
+  /** Files with uncommitted changes, untracked ones included (ignored ones are in `ignored`). */
   dirty: number;
   /** Commits of the worktree branch that the project's current HEAD cannot reach. */
   unmerged: number;
@@ -68,12 +68,19 @@ export interface WorktreeInspection {
   /** The worktree's HEAD and the branch tip (commit ids, '' when none): a confirmed removal checks they did not move. */
   head: string;
   tip: string;
+  /** Files and folders git ignores that no build makes again, or that hold a repository; the names of the first few. */
+  ignored: number;
+  ignoredNames: string[];
+  /** Commits of its submodules that no remote has. */
+  submoduleCommits: number;
+  /** Other worktrees inside this one: main does not remove it before them. */
+  worktrees: string[];
 }
 
 export type WorktreeInspectResult = { ok: true; inspection: WorktreeInspection } | { ok: false; error: string };
 
-/** 'unsafe': work would be lost and the removal was not forced (nothing removed); 'branch': the worktree is gone, its branch stayed. */
-export type WorktreeRemoveResult = { ok: true } | { ok: false; code: 'unsafe' | 'failed' | 'branch'; error: string; inspection?: WorktreeInspection };
+/** 'unsafe': work would be lost and the removal was not forced (nothing removed); 'branch': the worktree is gone, its branch stayed; 'folder': only its folder stayed. */
+export type WorktreeRemoveResult = { ok: true } | { ok: false; code: 'unsafe' | 'failed' | 'branch' | 'folder'; error: string; inspection?: WorktreeInspection };
 
 export interface Cell {
   id: string;

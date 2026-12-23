@@ -461,11 +461,13 @@ export async function removeCell(cellId: string): Promise<void> {
 /** Only branches unimux created for a cell go with its worktree (the same rule as ownsBranch in src/main/worktree.ts). */
 const ownsBranch = (wt: Worktree): boolean => !wt.adopted && wt.branch.startsWith('mc/');
 /** Commits removing the worktree would drop: its branch's own ones only when the branch goes too. */
-const lostCommits = (wt: Worktree, i: WorktreeInspection): number => i.detached + (ownsBranch(wt) ? i.unmerged : 0);
+const lostCommits = (wt: Worktree, i: WorktreeInspection): number => i.detached + i.submoduleCommits + (ownsBranch(wt) ? i.unmerged : 0);
+const lostFiles = (i: WorktreeInspection): number => i.dirty + i.ignored;
 
 /**
- * What goes before the removal of a worktree (`title` asks about it): shows what removing it would lose (uncommitted files,
- * commits the project's branch does not have) and asks a second time when that is anything. null = cancelled, false = keep it.
+ * What goes before the removal of a worktree (`title` asks about it): shows what removing it would lose (uncommitted and
+ * ignored files, commits the project's branch does not have) and asks a second time when that is anything. One that holds
+ * other worktrees can only stay. null = cancelled, false = keep it.
  */
 async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: string): Promise<false | { confirmed?: WorktreeInspection } | null> {
   let checked: WorktreeInspectResult;
@@ -479,12 +481,22 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: stri
     return choice ? false : null;
   }
   const info = checked.inspection;
-  const commits = lostCommits(wt, info);
-  if (!info.dirty && !commits) lines.push(owned ? tr('Brak niezatwierdzonych plików i commitów spoza {base}.', { base: info.base }) : tr('Brak niezatwierdzonych plików i commitów, które by przepadły.'));
+  if (info.worktrees.length > 0) {
+    lines.push(tr('W tym worktree są inne. Najpierw usuń: {paths}', { paths: info.worktrees.join(', ') }), tr('Worktree zostanie na dysku.'));
+    const choice = await askChoice(title, lines.join('\n'), [{ label: tr("Zostaw worktree"), value: 'keep', primary: true }]);
+    return choice ? false : null;
+  }
+  const losesNothing = !lostFiles(info) && !lostCommits(wt, info);
+  if (losesNothing) lines.push(owned ? tr('Brak niezatwierdzonych plików i commitów spoza {base}.', { base: info.base }) : tr('Brak niezatwierdzonych plików i commitów, które by przepadły.'));
   else {
     lines.push(tr('Niezatwierdzone pliki: {count}', { count: info.dirty }));
+    if (info.ignored) {
+      const names = info.ignoredNames.join(', ') + (info.ignored > info.ignoredNames.length ? ', ...' : '');
+      lines.push(tr('Pliki i foldery pomijane przez gita: {count} ({names})', { count: info.ignored, names }));
+    }
     if (owned) lines.push(tr('Commity, których nie ma w {base}: {count}', { base: info.base, count: info.unmerged }));
     if (info.detached) lines.push(tr('Commity poza każdym branchem (odłączony HEAD): {count}', { count: info.detached }));
+    if (info.submoduleCommits) lines.push(tr('Commity w submodułach, których nie ma na żadnym serwerze: {count}', { count: info.submoduleCommits }));
   }
   if (!owned) {
     // An adopted worktree (a resumed conversation) may well have an mc/ branch from an earlier cell: no claim about who made it.
@@ -496,7 +508,7 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: stri
   ]);
   if (!choice) return null;
   if (choice !== 'remove') return false;
-  if (!info.dirty && !commits) return {};
+  if (losesNothing) return {};
   const again = await confirmLoss(wt, info, tr('Usunąć worktree z niezapisaną pracą?'));
   if (again === null) return null;
   return again ? { confirmed: info } : false;
@@ -506,7 +518,7 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: stri
 async function confirmLoss(wt: Worktree, info: WorktreeInspection, title: string): Promise<boolean | null> {
   const answer = await askChoice(title, `${wt.path}\n\n${tr('Tej pracy nie da się potem odzyskać.')}`, [
     { label: tr("Zostaw worktree"), value: 'keep', primary: true },
-    { label: tr('Usuń mimo to: przepadną pliki ({files}) i commity ({commits})', { files: info.dirty, commits: lostCommits(wt, info) }), value: 'force', danger: true },
+    { label: tr('Usuń mimo to: przepadną pliki ({files}) i commity ({commits})', { files: lostFiles(info), commits: lostCommits(wt, info) }), value: 'force', danger: true },
   ]);
   return answer === null ? null : answer === 'force';
 }
@@ -529,6 +541,10 @@ async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: Wor
     }
     if (result.code === 'branch') {
       toast(tr('Usunięto worktree, ale branch {branch} został: {error}', { branch: wt.branch, error: result.error }), 'error');
+      return true;
+    }
+    if (result.code === 'folder') {
+      toast(tr('Usunięto worktree, ale jego folder został na dysku: {path}', { path: wt.path }), 'error');
       return true;
     }
     if (result.code !== 'unsafe' || !result.inspection) {

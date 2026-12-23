@@ -44,7 +44,11 @@ pub const CANNOT_ASK: &str = "Serwer MCP unimux nie działa, więc {provider} ni
 
 /// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
 pub const WORKTREE_KEPT: &str = "Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
-/// In `src/shared/safetyMessages.ts`.
+/// `{path}`. This and the next two in `src/shared/safetyMessages.ts`.
+pub const WORKTREE_CONTENTS: &str =
+    "Worktree {path} zostaje: są w nim pliki pomijane przez gita, inne worktree albo repozytoria.";
+/// `{path}`.
+pub const WORKTREE_FOLDER: &str = "Usunięto worktree, ale jego folder został na dysku: {path}";
 pub const WORKTREE_IN_USE: &str = "Worktree zostaje: używa go inna komórka lub zamknięty grid.";
 /// `{error}`. In `src/shared/messages.ts`.
 pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
@@ -142,6 +146,8 @@ mod tests {
             ("messages.ts", CANCEL),
             ("messages.ts", WORKTREE_FAILED),
             ("safetyMessages.ts", WORKTREE_IN_USE),
+            ("safetyMessages.ts", WORKTREE_CONTENTS),
+            ("safetyMessages.ts", WORKTREE_FOLDER),
             ("orchestrationMessages.ts", WORKTREE_KEPT),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");

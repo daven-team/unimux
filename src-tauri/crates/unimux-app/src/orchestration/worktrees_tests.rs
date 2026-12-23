@@ -113,9 +113,33 @@ async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {
     let helper = folder.join("node_modules").join("helper");
     git(&folder, &["worktree", "add", "-q", "--detach", &helper.to_string_lossy()]);
     std::fs::write(helper.join("new.txt"), "work").unwrap();
-    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptUnsafe));
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptContents));
     assert!(helper.join("new.txt").is_file());
     git(&folder, &["worktree", "remove", "--force", &helper.to_string_lossy()]);
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+    assert!(!folder.exists());
+}
+
+/// Archiving asks nobody, so what git ignores may only go when a build makes it again.
+#[tokio::test]
+async fn a_worktree_with_ignored_files_or_a_repository_of_its_own_stays() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    std::fs::write(root.join(".gitignore"), "node_modules\nout/\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member").await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    for file in ["out/report.txt", "node_modules/clone/.git/HEAD"] {
+        let file = folder.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "work").unwrap();
+        assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptContents));
+        assert!(file.is_file());
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+    std::fs::write(folder.join("node_modules/index.js"), "again").unwrap();
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
     assert!(!folder.exists());
 }
