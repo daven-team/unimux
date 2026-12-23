@@ -85,12 +85,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await ui.see(tid('dialog-channel'), 'the dialog of the channel');
   await page.evaluate(`(document.querySelector(${js(tid('channel-name'))}).focus(), true)`);
   await page.send('Input.insertText', { text: 'Reviews' });
-  await page.evaluate(`(() => {
-    const select = document.querySelector(${js(tid('channel-lead'))});
-    select.value = ${js(LEAD)};
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return select.value === ${js(LEAD)};
-  })()`);
+  await ui.choose('channel-lead', LEAD);
   for (const name of MEMBERS) {
     await ui.see(tid(`channel-member-unimux-${name}`), `${name} among the members`);
     await ui.click(tid(`channel-member-unimux-${name}`));
