@@ -31,6 +31,14 @@ export function hasModalLayer(): boolean {
   return false;
 }
 
+/**
+ * Whether an editor that appears may take the keyboard: not from a dialog it is not part of. An agent can open a file or a
+ * query while the user types in a form, and the rest of the typing would go there.
+ */
+export function mayTakeFocus(el: Element | null): boolean {
+  return !hasModalLayer() || !!el?.closest('[aria-modal="true"]');
+}
+
 /** The layer opened last (of those `among` takes). */
 function topLayer(among: (layer: Layer) => boolean = () => true): Layer | null {
   let top: Layer | null = null;

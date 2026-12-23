@@ -64,6 +64,11 @@ const actionTones: Record<string, string> = {
   agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
 
+/** The name of an agent or a grid: a long one ends with an ellipsis and is whole in its tooltip. */
+function Name({ children }: { children: string }) {
+  return <span className="team-name" title={children}>{children}</span>;
+}
+
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */
 function Mark({ agent }: { agent?: Pick<Agent, 'cli'> }) {
   return <span className="team-mark">{agent ? <ProviderIcon provider={agent.cli} size={12} /> : <Icon name="terminal" size={12} />}</span>;
@@ -336,7 +341,7 @@ function StuckBanner({ ctx, list, tasks }: { ctx: Ctx; list: StuckAgent[]; tasks
         const first = byId.get(a.taskIds[0])!;
         const titles = a.taskIds.map((id) => byId.get(id)?.title).filter(Boolean).join('\n');
         return <li key={a.cellId} data-testid={`team-stuck-row-${a.cellId}`} className="team-stuck-row">
-          <span className="team-who"><Mark agent={ctx.markOf(a.cellId)} /><span className="team-stuck-name">{name(a.cellId)}</span></span>
+          <span className="team-who"><Mark agent={ctx.markOf(a.cellId)} /><Name>{name(a.cellId)}</Name></span>
           <StuckTag stuck={a} task={first} now={now} tr={tr} />
           <span className="team-stuck-count" title={titles}>{tr('zadania: {n}', { n: a.taskIds.length })}</span>
           <span className="team-grow" />
@@ -433,7 +438,7 @@ function TaskRow({ ctx, task, tasks, selected, onSelect }: { ctx: Ctx; task: Age
     title={<span title={task.title}>{task.title}</span>}
     meta={<StateAge task={task} now={ctx.now} tr={tr} language={ctx.language} />}
     description={<>
-      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}</span>
+      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} /><Name>{name(task.fromCellId)}</Name><span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} /><Name>{name(task.cellId)}</Name></span>
       {stuck && <StuckTag stuck={stuck} task={task} now={ctx.now} tr={tr} />}
       {task.status === 'blocked' && <Badge tone={TASK_TONES.blocked}>{tr('Zablokowane')}</Badge>}
       {waits > 0 && <Badge>{tr('czeka na zadania: {n}', { n: waits })}</Badge>}
@@ -458,7 +463,7 @@ function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; t
       <IconButton testId="team-detail-close" icon="close" size="sm" label={tr('Zamknij')} onClick={() => select(null)} />
     </div>
     <div className="team-detail-meta">
-      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} />{name(task.fromCellId)}<span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} />{name(task.cellId)}{agent ? <span> · {agent.grid.name}</span> : null}</span>
+      <span className="team-who"><Mark agent={ctx.markOf(task.fromCellId)} /><Name>{name(task.fromCellId)}</Name><span className="team-arrow">→</span><Mark agent={ctx.markOf(task.cellId)} /><Name>{name(task.cellId)}</Name>{agent ? <><span className="team-arrow">·</span><Name>{agent.grid.name}</Name></> : null}</span>
       {open && <StateAge task={task} now={ctx.now} tr={tr} language={language} />}
       <span>{tr('Utworzono {time}', { time: clock(task.createdAt, language) })}</span>
       {task.updatedAt !== task.createdAt && <span>{tr('Zmieniono {time}', { time: clock(task.updatedAt, language) })}</span>}
@@ -551,7 +556,7 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
     </div>
     <div className="team-detail-col team-thread">
       <div className="team-thread-head">
-        {thread ? <><Mark agent={agentOf.get(thread)} /><strong>{name(thread)}</strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
+        {thread ? <><Mark agent={agentOf.get(thread)} /><strong><Name>{name(thread)}</Name></strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
         <span className="team-grow" />
         {thread && agentOf.has(thread) && <Button size="sm" icon="external" onClick={() => focusCell(thread)}>{tr('Otwórz agenta')}</Button>}
         {read > 0 && <Button size="sm" variant="ghost" disabled={ctx.busy} onClick={() => thread ? ctx.remove('message', shown.filter((m) => m.readAt).map((m) => m.id)) : void ctx.removeAll('message', read)}>{tr('Usuń przeczytane')}</Button>}
@@ -570,7 +575,7 @@ function MessageItem({ ctx, message, mine }: { ctx: Ctx; message: AgentMessage; 
   const { tr, name, agentOf, busy, paused, language } = ctx;
   return <article className={cx('team-msg', mine && 'is-out', !message.readAt && 'is-unread')}>
     <div className="team-msg-head">
-      <span className="team-who"><Mark agent={message.fromCellId ? agentOf.get(message.fromCellId) : undefined} />{name(message.fromCellId)}<span className="team-arrow">→</span>{name(message.toCellId)}</span>
+      <span className="team-who"><Mark agent={message.fromCellId ? agentOf.get(message.fromCellId) : undefined} /><Name>{name(message.fromCellId)}</Name><span className="team-arrow">→</span><Name>{name(message.toCellId)}</Name></span>
       <span className="team-grow" />
       <span className="team-msg-state">{message.readAt ? tr('Przeczytane') : tr(message.delivery === 'native' ? 'Przekazano do sesji' : 'W skrzynce agenta')}</span>
       <time className="team-age" title={new Date(message.createdAt).toLocaleString(language)}>{clock(message.createdAt, language)}</time>
@@ -673,9 +678,9 @@ function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
   const threads = useThreads(ALL_THREADS);
   const who = (cellId?: string) => {
     const threadId = threadIdOf(cellId);
-    if (threadId === null) return <><Mark agent={cellId ? agentOf.get(cellId) : undefined} />{name(cellId)}</>;
+    if (threadId === null) return <><Mark agent={cellId ? agentOf.get(cellId) : undefined} /><Name>{name(cellId)}</Name></>;
     const thread = threads.find((t) => t.id === threadId);
-    return <><Mark agent={thread && isCliId(thread.provider) ? { cli: thread.provider } : undefined} />{thread ? thread.title || tr('Nowy wątek') : tr('Agent niedostępny')}</>;
+    return <><Mark agent={thread && isCliId(thread.provider) ? { cli: thread.provider } : undefined} /><Name>{thread ? thread.title || tr('Nowy wątek') : tr('Agent niedostępny')}</Name></>;
   };
   if (!shown.length) return <PanelEmpty className="team-empty"><p>{tr('Brak aktywności')}</p></PanelEmpty>;
   return <div className="team-scroll"><ol className="team-events">

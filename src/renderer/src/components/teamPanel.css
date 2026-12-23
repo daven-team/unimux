@@ -67,8 +67,9 @@
 .team-row.is-asking:not(.is-selected)::before { background: var(--status-waiting); }
 .team-row-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-age { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.team-who { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team-arrow { color: var(--text-muted); }
+.team-who { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; overflow: hidden; }
+.team-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-arrow { flex: none; color: var(--text-muted); }
 .team-mark { display: inline-grid; flex: none; place-items: center; width: var(--icon-md); height: var(--icon-md); }
 
 .team-status { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--text-muted); }
@@ -116,7 +117,7 @@
 /* ── messages ───────────────────────────────────────────────────────────── */
 .team-thread { display: flex; flex-direction: column; overflow: hidden; }
 .team-thread-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-5); border-bottom: 1px solid var(--border-subtle); }
-.team-thread-head strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.team-thread-head strong { min-width: 0; color: var(--text-primary); font-weight: var(--weight-semibold); }
 .team-messages { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-5); overflow-y: auto; }
 .team-msg {
   position: relative; display: flex; flex-direction: column; gap: var(--space-1); max-width: min(760px, 92%); padding: var(--space-3) var(--space-4);
@@ -177,7 +178,7 @@
 .team-stuck-list { display: flex; flex-direction: column; gap: var(--space-2); max-height: 92px; margin: var(--space-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
 .team-stuck-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--control-h-md); color: var(--text-secondary); }
 .team-stuck-row > .team-who { flex: 0 1 auto; max-width: 220px; }
-.team-stuck-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); font-weight: var(--weight-medium); }
+.team-stuck-row .team-name { color: var(--text-primary); font-weight: var(--weight-medium); }
 .team-stuck-count { font-size: var(--text-xs); white-space: nowrap; }
 .team-reassign { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .ui-select.team-reassign-agent { max-width: 190px; min-height: var(--control-h-sm); font-size: var(--text-sm); }

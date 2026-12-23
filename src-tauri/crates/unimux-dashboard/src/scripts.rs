@@ -115,9 +115,12 @@ fn is_store_alias(path: &Path) -> bool {
 #[cfg(unix)]
 fn find_in(dir: &Path, name: &str) -> Result<Option<PathBuf>, InterpreterError> {
     use std::os::unix::fs::PermissionsExt as _;
-    // A version manager (fnm) gives every shell a link of its own to the same folder, and a consent names the program. The
-    // name in the folder stays: one file under many names (Volta) does what the name says.
-    let path = dir.canonicalize().unwrap_or_else(|_| dir.to_owned()).join(name);
+    // A consent names the program, and fnm gives every shell a link of its own to the same folder. Any other link stays: a
+    // Nix profile leads to another folder after every change of its packages. The name in the folder stays too: one file under
+    // many names (Volta) does what the name says.
+    let per_shell = dir.components().any(|part| part.as_os_str() == "fnm_multishells");
+    let real = if per_shell { dir.canonicalize().ok() } else { None };
+    let path = real.as_deref().unwrap_or(dir).join(name);
     let runs = std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
     Ok(runs.then_some(path))
 }
@@ -473,8 +476,7 @@ mod tests {
         mode(0o644);
         assert!(resolve_interpreter_in("tool", Some(dir.path().as_os_str())).is_err());
         mode(0o755);
-        let real = dir.path().canonicalize().unwrap();
-        assert_eq!(resolve_interpreter_in("tool", Some(dir.path().as_os_str())), Ok(real.join("tool")));
+        assert_eq!(resolve_interpreter_in("tool", Some(dir.path().as_os_str())), Ok(file));
     }
 
     #[test]

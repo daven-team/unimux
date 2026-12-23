@@ -448,6 +448,48 @@ fn what_a_build_makes_again_is_no_work_when_the_pattern_names_its_contents() {
     });
 }
 
+/// A project may keep its own files in a folder named like build output: an ignored one there may be nowhere else.
+#[test]
+fn an_ignored_file_in_a_folder_with_files_of_the_project_is_work() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, ".env\n*.pfx\n**/node_modules/*\n/dist/*\n!/dist/.gitkeep\n/tools/target/*\n");
+    for file in ["build/icon.txt", "dist/.gitkeep", "build/scripts/dist/run.js"] {
+        write(&repo.join(file));
+    }
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "resources"]);
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "resources").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        // Output next to a placeholder, and in a folder of its own inside the one of the project.
+        for file in ["dist/app.js", "build/node_modules/pkg/index.js", "tools/target/app.exe"] {
+            write(&p.join(file));
+        }
+        let clean = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!((clean.dirty, clean.ignored), (0, 0), "{clean:?}");
+
+        for file in ["build/.env", "build/certs/cert.pfx", "build/scripts/dist/.env"] {
+            write(&p.join(file));
+        }
+        let info = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+        let mut names = info.ignored_names;
+        names.sort();
+        assert_eq!(
+            (info.dirty, names),
+            (0, ["build/.env", "build/certs/cert.pfx", "build/scripts/dist/.env"].map(String::from).into())
+        );
+        assert!(p.join("build/.env").is_file());
+
+        // A new file of the user makes it a folder of the project too.
+        write(&p.join("tools/target/.env"));
+        std::fs::write(p.join(".gitignore"), ".env\n*.pfx\n/tools/target/*\n!/tools/target/notes.txt\n").unwrap();
+        write(&p.join("tools/target/notes.txt"));
+        let info = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert!(info.ignored_names.contains(&"tools/target/.env".to_string()), "{info:?}");
+    });
+}
+
 #[test]
 fn a_worktree_with_another_one_inside_is_never_removed() {
     let lab = Lab::new();
