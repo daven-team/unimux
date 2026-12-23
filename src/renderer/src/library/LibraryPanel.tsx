@@ -86,7 +86,8 @@ interface CardHandlers {
   };
 }
 
-export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
+/** `onHide`: how the place that shows the panel hides it (the column closes itself). */
+export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; onHide?: () => void }) {
   const { tr, language } = useI18n();
   useShortcutText();
   const notes = useStore((st) => st.s.notes);
@@ -239,7 +240,7 @@ export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
     return made;
   };
 
-  const hide = () => showLibrary(null);
+  const hide = onHide ?? (() => showLibrary(null));
   const newItems = (): MenuItem[] => [
     { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
     { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
@@ -269,7 +270,7 @@ export function LibraryPanel({ resize }: { resize?: PanelResizeProps }) {
       ...sortItems(),
       { separator: true },
       ...(resize ? [{ id: 'width', label: tr('Przywróć szerokość panelu'), icon: 'width' as const, onSelect: () => resize.onFinish(PANEL_LIMITS.snippets.default) }] : []),
-      { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: shortcutText('library.toggle') || undefined, onSelect: hide },
+      { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: (!onHide && shortcutText('library.toggle')) || undefined, onSelect: hide },
     ]);
   };
   // Markdown and text files dropped anywhere on the panel become notes.
