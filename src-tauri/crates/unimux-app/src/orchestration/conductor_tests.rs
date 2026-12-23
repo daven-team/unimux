@@ -43,6 +43,16 @@ impl Threads {
     }
 }
 
+impl Threads {
+    fn take_back(&self, id: &str, task: &str) -> bool {
+        let (agent, start) = (self.get(id).unwrap().agent_ref, format!("{TASK_NOTICE}{task} "));
+        let mut delivered = self.delivered.lock();
+        let before = delivered.len();
+        delivered.retain(|(to, notice)| *to != agent || !notice.starts_with(&start));
+        delivered.len() < before
+    }
+}
+
 struct TeamDeps(Arc<Threads>);
 
 impl TeamDeps {
@@ -81,6 +91,10 @@ impl AutomationDeps for TeamDeps {
         self.0.delivered.lock().push((agent, notice.to_string()));
         Box::pin(async { Ok(()) })
     }
+    fn take_back_thread(&self, id: &str, task: &str) -> tools::BoxFuture<'static, ()> {
+        self.0.take_back(id, task);
+        Box::pin(async {})
+    }
     fn thread_task_allowed(&self, lead: &str) -> Result<(), String> {
         self.0.conductor.lock().upgrade().map_or(Ok(()), |c| c.task_allowed(lead))
     }
@@ -90,10 +104,11 @@ impl AutomationDeps for TeamDeps {
 type Notice = (ThreadId, String, BTreeMap<String, String>);
 
 struct FakePorts {
-    channel: ConductorChannel,
+    channel: Mutex<ConductorChannel>,
     threads: Arc<Threads>,
     service: Arc<AutomationService>,
-    lead_turns: Mutex<Vec<String>>,
+    /// The results that started a turn: the thread and the text.
+    lead_turns: Mutex<Vec<(String, String)>>,
     notices: Mutex<Vec<Notice>>,
     /// Members that cannot start.
     broken: Mutex<Vec<String>>,
@@ -105,7 +120,7 @@ struct FakePorts {
 
 impl FakePorts {
     fn lead_turns(&self) -> Vec<String> {
-        self.lead_turns.lock().clone()
+        self.lead_turns.lock().iter().map(|(_, text)| text.clone()).collect()
     }
 
     /// The notices in the thread of the lead: the key and the names or the name in it.
@@ -119,10 +134,14 @@ impl FakePorts {
 
 impl ConductorPorts for FakePorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
-        (id == self.channel.id).then(|| self.channel.clone())
+        Some(self.channel.lock().clone()).filter(|c| c.id == id)
     }
-    fn threads(&self, _: &ConductorChannel) -> Vec<ChatThread> {
-        self.threads.all.lock().iter().filter(|t| !t.archived).cloned().collect()
+    fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
+        [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
+    }
+    fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread> {
+        let all = self.threads.all.lock();
+        all.iter().filter(|t| !t.archived && t.channel_id.as_ref() == Some(&channel.id)).cloned().collect()
     }
     fn ensure_member(&self, _: &ConductorChannel, member: &str) -> BoxFuture<'static, Result<ThreadId, ChatError>> {
         let result = if self.broken.lock().iter().any(|m| m == member) {
@@ -136,13 +155,17 @@ impl ConductorPorts for FakePorts {
         self.threads.get(&id.0)
     }
     fn send_as(&self, id: &ThreadId, text: String, origin: TurnOrigin) -> BoxFuture<'static, Result<(), ChatError>> {
-        assert_eq!((id, origin), (&self.threads.of(LEAD).unwrap().id, TurnOrigin::Conductor));
-        self.lead_turns.lock().push(text);
+        assert_eq!(origin, TurnOrigin::Conductor);
+        self.lead_turns.lock().push((id.0.clone(), text));
         async { Ok(()) }.boxed()
     }
     fn withdraw(&self, id: &ThreadId, _task: &str) -> BoxFuture<'static, Withdrawal> {
         let reason = self.lost.lock().get(&self.threads.get(&id.0).unwrap().agent_ref).cloned();
         async { reason.map_or(Withdrawal::Busy, |reason| Withdrawal::Gone { reason }) }.boxed()
+    }
+    fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool> {
+        let taken = self.threads.take_back(&id.0, task);
+        async move { taken }.boxed()
     }
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>) {
         self.notices.lock().push((id.clone(), key.to_string(), params));
@@ -153,11 +176,14 @@ impl ConductorPorts for FakePorts {
     fn team(&self, project: &str) -> Team {
         Team::of(&self.service.state.get(), project)
     }
+    fn has_heard(&self, actor: &str, task: &str) -> bool {
+        self.service.has_heard(actor, task)
+    }
     fn set_status(&self, actor: &str, status: &str) {
         self.service.statuses.set(actor, status);
     }
     fn changed(&self, channel: &str) {
-        assert_eq!(channel, self.channel.id);
+        assert_eq!(channel, self.channel.lock().id);
         *self.changes.lock() += 1;
     }
     fn tr(&self, key: &str) -> String {
@@ -196,7 +222,7 @@ impl Harness {
             max_auto_assignments_per_request: 8,
         };
         let ports = FakePorts {
-            channel,
+            channel: Mutex::new(channel),
             threads,
             service,
             lead_turns: Mutex::default(),
@@ -352,6 +378,28 @@ async fn mention_creates_tasks_without_a_lead_turn() {
 }
 
 #[tokio::test]
+async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    assert_eq!(t.user_sends("plan the work").await, SendDecision::Continue, "the only member is free");
+    assert!(t.tasks().is_empty());
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@a do X").await;
+    t.ports.threads.change("unimux:a", |thread| thread.status = ThreadStatus::Working);
+    assert_eq!(t.user_sends("now review the docs").await, SendDecision::Continue, "only one member works, only one is free");
+    assert_eq!(t.assigned_members(), ["unimux:a"]);
+}
+
+#[tokio::test]
+async fn the_name_the_window_shows_reaches_a_built_in_agent() {
+    let t = Harness::channel(&["builtin:copilot", "unimux:a"], 2).await;
+    assert_eq!(t.user_sends("@GitHub Copilot check the tests").await, SendDecision::Handled);
+    assert_eq!(
+        (t.assigned_members(), &t.task_of("builtin:copilot")["prompt"]),
+        (vec!["builtin:copilot".into()], &json!("check the tests"))
+    );
+}
+
+#[tokio::test]
 async fn max_parallel_queues_and_delivers_on_completion() {
     let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 2).await;
     t.user_sends("@all status").await;
@@ -360,6 +408,118 @@ async fn max_parallel_queues_and_delivers_on_completion() {
     t.member_completes("unimux:a", "done").await;
     assert_eq!(t.assigned_members(), vec!["unimux:a", "unimux:b", "unimux:c"]);
     assert!(t.conductor.requests("c")[0].queued.is_empty());
+}
+
+#[tokio::test]
+async fn a_member_taken_out_of_the_channel_never_starts() {
+    let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 1).await;
+    t.user_sends("@all go").await;
+    t.ports.channel.lock().member_agent_refs.pop();
+    t.conductor.tasks_changed().await; // what a saved channel sets off
+    let request = t.conductor.requests("c").remove(0);
+    assert_eq!((request.routed_to, request.queued), (vec!["unimux:a".into(), "unimux:b".into()], vec!["unimux:b".to_string()]));
+    t.member_completes("unimux:a", "A is done").await;
+    t.member_completes("unimux:b", "B is done").await;
+    assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b"]);
+    assert!(t.ports.threads.of("unimux:c").is_none() && t.conductor.requests("c")[0].done);
+}
+
+#[tokio::test]
+async fn a_member_taken_out_loses_a_task_it_has_not_begun_and_ends_the_one_it_has() {
+    let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 3).await;
+    t.hand_out("@a @b go").await;
+    t.user_sends("split it").await;
+    t.lead_creates_task_at("w1").await.unwrap();
+    t.lead_turn_creates_tasks(&[]).await;
+    t.member_turn_starts("unimux:a");
+    t.ports.channel.lock().member_agent_refs = vec!["unimux:c".into()];
+    t.conductor.tasks_changed().await;
+    assert_eq!(t.task_of("unimux:b")["status"], "cancelled");
+    assert_eq!(t.conductor.requests("c")[0].routed_to, ["unimux:a"]);
+    assert_eq!(t.open_tasks_for("unimux:a").len(), 1, "it works on it");
+    t.turn_ends("unimux:a", TurnOrigin::Conductor, TurnStatus::Completed, Some("A is done")).await;
+    assert_eq!(t.task_of("unimux:a")["result"]["summary"], "A is done");
+    assert!(t.conductor.requests("c")[0].done);
+    assert_eq!(t.conductor.requests("c")[1].routed_to, ["w1"], "a terminal cell is no member");
+}
+
+#[tokio::test]
+async fn the_agents_of_another_channel_keep_what_the_lead_gave_them() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    for other in ["unimux:x", "unimux:y"] {
+        t.ports.threads.start(other);
+        t.ports.threads.change(other, |thread| thread.channel_id = Some("d".into()));
+    }
+    t.user_sends("split it").await;
+    let first = t.lead_creates_task("unimux:a").await.unwrap();
+    let args = json!({ "cellId": t.actor("unimux:y"), "title": "Then", "prompt": "go on", "dependsOn": [first["id"]] });
+    t.ports.execute("create_task", args, Some(t.actor(LEAD))).await.unwrap();
+    // `x` is busy: the notice waits in its queue.
+    t.lead_turn_creates_tasks(&["unimux:x"]).await;
+    t.conductor.tasks_changed().await;
+    assert_eq!((t.open_tasks_for("unimux:x").len(), t.open_tasks_for("unimux:y").len()), (1, 1));
+    t.member_completes("unimux:a", "A is done").await;
+    let told = |other: &str| t.ports.threads.delivered.lock().iter().any(|(agent, _)| agent == other);
+    assert!(told("unimux:x") && told("unimux:y"));
+}
+
+#[tokio::test]
+async fn a_member_made_the_lead_keeps_the_task_that_waits_for_its_turn() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.hand_out("@a @b go").await;
+    {
+        let mut channel = t.ports.channel.lock();
+        channel.lead_agent_ref = "unimux:b".into();
+        channel.member_agent_refs = vec!["unimux:a".into()];
+    }
+    t.conductor.tasks_changed().await;
+    assert_eq!(t.open_tasks_for("unimux:b").len(), 1);
+}
+
+#[tokio::test]
+async fn a_member_made_the_lead_while_it_works_still_gives_its_answer() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    let make_lead = |agent: &str, members: &[&str]| {
+        let mut channel = t.ports.channel.lock();
+        channel.lead_agent_ref = agent.into();
+        channel.member_agent_refs = members.iter().map(|m| m.to_string()).collect();
+    };
+    t.user_sends("@all go").await;
+    t.member_turn_starts("unimux:b");
+    make_lead("unimux:b", &["unimux:a", LEAD]);
+    t.turn_ends("unimux:b", TurnOrigin::Conductor, TurnStatus::Completed, Some("B is done")).await;
+    assert_eq!(t.task_of("unimux:b")["result"]["summary"], "B is done");
+    // The turn of `a` starts only when it is the lead.
+    make_lead("unimux:a", &["unimux:b", LEAD]);
+    t.member_turn_ends("unimux:a", Some("A is done")).await;
+    let turns = t.ports.lead_turns();
+    assert!(turns.len() == 1 && turns[0].contains("A is done") && turns[0].contains("B is done"), "{turns:?}");
+    assert_eq!(t.ports.lead_turns.lock()[0].0, "t-a", "the one that leads now");
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_lead_any_more_gets_no_results() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@all go").await;
+    t.ports.channel.lock().lead_agent_ref = "unimux:c".into();
+    t.member_completes("unimux:a", "A is done").await;
+    t.member_completes("unimux:b", "B is done").await;
+    let request = t.conductor.requests("c").remove(0);
+    assert_eq!((request.done, request.digest_sent, t.ports.lead_turns().len()), (true, false, 0), "the new one has no thread");
+}
+
+#[tokio::test]
+async fn the_tasks_of_a_lead_that_another_one_replaced_are_followed() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("split it").await;
+    t.lead_creates_task("unimux:a").await.unwrap();
+    {
+        let mut channel = t.ports.channel.lock();
+        channel.lead_agent_ref = "unimux:b".into();
+        channel.member_agent_refs = vec!["unimux:a".into(), LEAD.into()];
+    }
+    t.lead_turn_creates_tasks(&[]).await;
+    assert_eq!(t.conductor.requests("c")[0].routed_to, ["unimux:a"]);
 }
 
 #[tokio::test]
@@ -478,8 +638,40 @@ async fn digest_goes_to_the_lead_once() {
     t.member_completes("unimux:b", "B says ok").await;
     t.member_completes("unimux:b", "again").await; // a late duplicate close changes nothing
     let turns = t.ports.lead_turns();
-    assert_eq!(turns.len(), 1);
+    assert_eq!((turns.len(), t.ports.lead_turns.lock()[0].0.as_str()), (1, "t-lead"));
     assert!(turns[0].contains("Odpowiedzi członków") && turns[0].contains("A says ok") && turns[0].contains("B says ok"));
+}
+
+#[tokio::test]
+async fn the_lead_hears_from_a_single_member_it_asked() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    t.user_sends("plan the work").await;
+    t.lead_turn_creates_tasks(&["unimux:a"]).await;
+    // The lead works on something else meanwhile; it could still wait for the answer.
+    t.conductor.turn_started(&t.lead().id, TurnOrigin::User, "and the docs?");
+    t.member_completes("unimux:a", "A is done").await;
+    assert!(t.ports.lead_turns().is_empty() && !t.conductor.requests("c")[0].done);
+    t.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, None).await;
+    t.conductor.tasks_changed().await;
+    let turns = t.ports.lead_turns();
+    assert!(turns.len() == 1 && turns[0].contains("A is done"), "{turns:?}");
+    assert!(t.conductor.requests("c")[0].done);
+}
+
+#[tokio::test]
+async fn the_lead_hears_nothing_twice() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    t.user_sends("plan the work").await;
+    let task = t.lead_creates_task("unimux:a").await.unwrap();
+    let wait = t.ports.execute("wait_for", json!({ "taskIds": [task["id"]] }), Some(t.actor(LEAD)));
+    let (waited, ()) = tokio::join!(wait, t.member_completes("unimux:a", "A is done"));
+    assert_eq!(waited.unwrap()["tasks"][0]["summary"], "A is done");
+    // It gives up on another one itself.
+    let task = t.lead_creates_task("unimux:a").await.unwrap();
+    t.update(&t.actor(LEAD), json!({ "taskId": task["id"], "status": "cancelled" })).await.unwrap();
+    t.lead_turn_creates_tasks(&[]).await;
+    assert!(t.conductor.requests("c").iter().all(|r| r.done) && t.ports.lead_turns().is_empty());
+    assert_eq!(t.conductor.requests("c").len(), 2);
 }
 
 #[tokio::test]
@@ -510,6 +702,7 @@ async fn reroute_takes_back_what_nobody_began_and_refuses_strangers() {
     }
     t.conductor.reroute("c", &req, vec!["unimux:b".into(), "unimux:c".into()]).await.unwrap();
     assert_eq!(t.task_of("unimux:a")["status"], "cancelled");
+    assert!(t.ports.threads.delivered.lock().iter().all(|(member, _)| member != "unimux:a"), "its thread is not told any more");
     assert_eq!((t.task_of("unimux:b")["prompt"].as_str(), t.assigned_members().len()), (Some("go"), 2));
     let request = t.conductor.requests("c").remove(0);
     assert_eq!((request.routed_to, request.queued), (vec!["unimux:b".into(), "unimux:c".into()], vec!["unimux:c".to_string()]));
@@ -552,9 +745,6 @@ async fn a_member_whose_session_does_not_start_loses_its_task() {
     let (_, key, params) = t.ports.notices.lock().last().unwrap().clone();
     assert_eq!((key.as_str(), params["name"].as_str(), params["reason"].as_str()), (NOT_STARTED, "a", "sign in"));
     assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b"], "its place goes to the next one");
-    // The only open task is the one of b, so that is where the next message goes.
-    t.hand_out("and this").await;
-    assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b", "unimux:b"]);
     let notices = t.ports.notices.lock().len();
     t.conductor.tasks_changed().await;
     assert_eq!(t.ports.notices.lock().len(), notices, "it is said once");
@@ -740,8 +930,8 @@ async fn attachments_and_words_like_mentions_reach_the_member() {
     assert_eq!(t.conductor.intercept(&t.lead(), &input).await, SendDecision::Handled);
     t.conductor.handled(&t.lead(), &input).await;
     assert_eq!(t.task_of("unimux:b")["prompt"], "look\n\nAttached files:\n- D:/p/x.log");
-    // The only open task gets it, with the file it names.
-    t.user_sends("@src/main.rs too").await;
+    // The name of a file after the mention is a part of the text.
+    t.user_sends("@b @src/main.rs too").await;
     assert_eq!(t.task_of("unimux:b")["prompt"], "@src/main.rs too");
     let long = prompt_of(&"\u{1f600}".repeat(20_000), &UserInput::default());
     assert!(utf16::len(&long) <= PROMPT_UNITS && long.ends_with("[...]"));
@@ -812,6 +1002,13 @@ async fn the_app_sees_channel_threads_as_team_members() {
     let (lead, plain) = (start(Some("ch")).await, start(None).await);
     assert!(agent_thread(&ctx, &plain.0).is_none());
 
+    let names = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) }.shown_names(
+        &serde_json::from_value(json!({ "id": "ch", "name": "T", "projectId": "p1", "leadAgentRef": "builtin:codex",
+            "memberAgentRefs": ["builtin:claude", "unimux:a"], "maxParallel": 1, "maxAutoAssignmentsPerRequest": 1 }))
+        .unwrap(),
+    );
+    assert_eq!(names, BTreeMap::from([("builtin:claude".to_string(), "Claude Code".to_string())]));
+
     let input = UserInput { text: "@codex look".into(), attachments: vec![] };
     chat.send(&lead, input, SendMode::Queue).await.unwrap();
     let threads = agent_threads(&ctx, "p1");
@@ -827,8 +1024,100 @@ async fn the_app_sees_channel_threads_as_team_members() {
     assert_eq!(conductor.task_allowed(&lead.0), Ok(()));
     assert!(conductor.task_allowed(&lead.0).is_err());
     assert_eq!(conductor.task_allowed(&member.thread_id), Ok(()));
+    // Taken out of the channel: the lead does not see it and nothing new starts it.
+    let without = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude",
+        "memberAgentRefs": ["builtin:gemini"] });
+    channel_store(&ctx).save(unimux_chat::normalize_channel(&without).unwrap()).unwrap();
+    assert_eq!(agent_threads(&ctx, "p1").iter().map(|t| &t.thread_id).collect::<Vec<_>>(), [&lead.0]);
+    assert!(agent_thread(&ctx, &member.thread_id).is_some());
+    assert!(deliver_thread(Arc::clone(&ctx), member.thread_id.clone(), "unimux: new task t".into()).await.is_err());
+    channel_store(&ctx).save(unimux_chat::normalize_channel(&channel).unwrap()).unwrap();
     chat.archive(&ThreadId(member.thread_id.clone()), true).await.unwrap();
     assert_eq!(agent_threads(&ctx, "p1").len(), 1);
+}
+
+/// Pi takes no MCP servers, so it cannot read its inbox.
+#[tokio::test(start_paused = true)]
+async fn a_member_without_the_team_tools_gets_the_whole_text() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_chat::testing::{FakeDeps, ScriptedFactory};
+    use unimux_chat::{AdapterCaps, ThreadEvent};
+
+    let prompt = "Check src/a.rs\nand the tests\n\nAttached files:\n- D:/p/x.log";
+    let state = json!({
+        "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
+        "automation": { "tasks": [{ "id": "t1", "projectId": "p1", "title": "Check src/a.rs", "prompt": prompt }],
+            "messages": [{ "id": "m1", "projectId": "p1", "text": "Also b.rs" }] },
+    });
+    let ctx = test_context_with(Default::default(), state);
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let task = "unimux: new task t1 \"Check src/a.rs\" from the user";
+    let message = "unimux: new message m1 from Lead";
+    let told = async |agent: &str| {
+        let request = json!({ "projectId": "p1", "agentRef": agent, "channelId": "ch" });
+        let id = chat.start(serde_json::from_value(request).unwrap()).await.unwrap().id;
+        for notice in [task, message] {
+            deliver_thread(Arc::clone(&ctx), id.0.clone(), format!("{notice}: read_inbox")).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        let events = chat.read(&id, None).await.unwrap().events;
+        let text = |e: ThreadEvent| if let ThreadEvent::UserMessage { text, .. } = e { Some(text) } else { None };
+        events.into_iter().filter_map(|e| text(e.event)).collect::<Vec<_>>()
+    };
+    assert_eq!(told("builtin:pi").await, [format!("{task}\n\n{prompt}"), format!("{message}\n\nAlso b.rs")]);
+    assert_eq!(told("builtin:codex").await, [task, message].map(|notice| format!("{notice}: read_inbox")));
+}
+
+/// The team service of the app over a real chat service: a busy member that gets the whole text does not do a task that was
+/// cancelled or went to another agent meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_busy_member_does_not_begin_a_task_that_was_cancelled_or_moved() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
+    use unimux_chat::{AdapterCaps, ThreadEvent};
+
+    let state = json!({ "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }] });
+    let ctx = test_context_with(Default::default(), state);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let channel = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude",
+        "memberAgentRefs": ["builtin:pi", "builtin:codex"] });
+    channel_store(&ctx).save(unimux_chat::normalize_channel(&channel).unwrap()).unwrap();
+    let start = async |agent: &str| {
+        let request = json!({ "projectId": "p1", "agentRef": agent, "channelId": "ch" });
+        chat.start(serde_json::from_value(request).unwrap()).await.unwrap().id
+    };
+    let (pi, codex) = (start("builtin:pi").await, start("builtin:codex").await);
+    let service = crate::commands::automation::create(&ctx);
+    let settle = || tokio::time::sleep(std::time::Duration::from_secs(5));
+    let create = async |title: &str| {
+        let args = json!({ "cellId": thread_actor(&pi.0), "title": title, "prompt": format!("{title} in full") });
+        let task = service.execute_op("create_task", args, None, None).await.unwrap();
+        assert_eq!(task["delivery"], "native", "{task}");
+        settle().await;
+        task["id"].clone()
+    };
+    factory.push_turn(vec![ScriptStep::Hold]);
+    create("one").await;
+    let (two, three) = (create("two").await, create("three").await);
+    create("four").await;
+    let cancel = json!({ "taskId": two, "status": "cancelled" });
+    service.execute_op("update_task", cancel, None, None).await.unwrap();
+    let moved = json!({ "taskId": three, "cellId": thread_actor(&codex.0) });
+    service.execute_op("update_task", moved, None, None).await.unwrap();
+    factory.release_hold(TurnStatus::Completed);
+    settle().await;
+    let texts = async |id: &ThreadId| {
+        let events = chat.read(id, None).await.unwrap().events;
+        let text = |e: ThreadEvent| if let ThreadEvent::UserMessage { text, .. } = e { Some(text) } else { None };
+        events.into_iter().filter_map(|e| text(e.event)).collect::<Vec<_>>()
+    };
+    let begun = texts(&pi).await;
+    assert!(begun.len() == 2 && begun[0].ends_with("one in full") && begun[1].ends_with("four in full"), "{begun:?}");
+    assert_eq!(texts(&codex).await.len(), 1);
 }
 
 #[test]
@@ -837,7 +1126,7 @@ fn every_key_is_in_the_message_table() {
     let table = std::fs::read_to_string(path).unwrap();
     let notices = [ROUTED, NOT_STARTED, INTERRUPTED, DIGEST_HEADER, PAUSED, NO_AGENT, NO_SESSION];
     let requests = [NO_CHANNEL, NO_REQUEST, REQUEST_DONE, NOT_A_MEMBER, NO_MEMBERS];
-    let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CHANNELS_READ_ONLY];
+    let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CANNOT_LEAD, CHANNELS_READ_ONLY];
     for key in notices.into_iter().chain(requests).chain(channels) {
         assert!(table.contains(&format!("'{key}': [")), "{key}");
     }

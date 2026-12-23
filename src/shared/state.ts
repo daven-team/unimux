@@ -548,7 +548,7 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
     // 1.1.1: the folder a cell starts in survives only as an absolute path.
     const dir = normalizeCellDir(rawDir);
     const ref = normalizeSshCellRef(ssh);
-    // 1.0.9: queued prompts survive a restart, paused: nothing is sent by itself right after a launch.
+    // 1.0.9: queued prompts survive a restart, paused: what the user wrote is not sent by itself right after a launch.
     const promptQueue = normalizePromptQueue(rawQueue, true);
     return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}) };
   });

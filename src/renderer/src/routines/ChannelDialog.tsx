@@ -2,6 +2,7 @@
 import { useState, type JSX } from 'react';
 import { agentRefSlug } from '../../../shared/catalog';
 import { agentName, CHANNEL_LIMITS, type ConductorChannel } from '../../../shared/conductor';
+import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { useAgentDirectory } from '../agent/agentDirectory';
 import { KEPT_IN } from '../catalog/agentActions';
 import { useI18n } from '../i18n';
@@ -13,14 +14,21 @@ const [MIN_PARALLEL, MAX_PARALLEL, PARALLEL] = CHANNEL_LIMITS.maxParallel;
 const [MIN_ASSIGNMENTS, MAX_ASSIGNMENTS, ASSIGNMENTS] = CHANNEL_LIMITS.maxAutoAssignmentsPerRequest;
 const [, MAX_MEMBERS] = CHANNEL_LIMITS.members;
 
-/** The agents to choose from, `[ref, label]`; those of `channel` also when the list has them no more. */
-function useChoices(channel: ConductorChannel | undefined): [ref: string, label: string][] {
+type Choice = [ref: string, label: string];
+
+/** The providers without MCP servers, so without the team tools: their agents work on a task but cannot hand one out. */
+const CANNOT_LEAD = PROVIDER_REGISTRY.filter((p) => p.agentTransport === 'pi-rpc').map((p): string => p.id);
+
+/** The agents to choose from, for the members and for the lead; those of `channel` also when the list has them no more. */
+function useChoices(channel: ConductorChannel | undefined): { choices: Choice[]; leads: Choice[] } {
   const { tr } = useI18n();
   const agents = useAgentDirectory().filter((a) => !a.broken);
   const label = ({ name, scope }: (typeof agents)[number]) =>
     (scope && agents.filter((a) => a.name === name).length > 1 ? `${name} (${tr(KEPT_IN[scope])})` : name);
   const gone = (channel ? [channel.leadAgentRef, ...channel.memberAgentRefs] : []).filter((ref) => !agents.some((a) => a.agentRef === ref));
-  return [...agents.map((a): [string, string] => [a.agentRef, label(a)]), ...gone.map((ref): [string, string] => [ref, agentName(ref)])];
+  const choices = [...agents.map((a): Choice => [a.agentRef, label(a)]), ...gone.map((ref): Choice => [ref, agentName(ref)])];
+  const noLeads = agents.filter((a) => CANNOT_LEAD.includes(a.provider) && a.agentRef !== channel?.leadAgentRef).map((a) => a.agentRef);
+  return { choices, leads: choices.filter(([ref]) => !noLeads.includes(ref)) };
 }
 
 export interface ChannelDialogProps {
@@ -32,7 +40,7 @@ export interface ChannelDialogProps {
 
 export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProps): JSX.Element {
   const { tr } = useI18n();
-  const choices = useChoices(channel);
+  const { choices, leads } = useChoices(channel);
   const [name, setName] = useState(channel?.name ?? '');
   const [chosenLead, setLead] = useState(channel?.leadAgentRef);
   const [picked, setPicked] = useState<readonly string[]>(channel?.memberAgentRefs ?? []);
@@ -42,7 +50,7 @@ export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProp
   const [error, setError] = useState<string | null>(null);
 
   // The agents may still be on their way when the dialog opens.
-  const lead = chosenLead ?? choices[0]?.[0] ?? '';
+  const lead = chosenLead ?? leads[0]?.[0] ?? '';
   const members = picked.filter((ref) => ref !== lead);
   const canSave = name.trim() !== '' && lead !== '' && members.length > 0 && !isSaving;
 
@@ -85,7 +93,7 @@ export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProp
         </Field>
         <Field label={tr('Prowadzący')}>
           <Select value={lead} testId="channel-lead" onChange={(e) => setLead(e.target.value)}>
-            {choices.map(([ref, label]) => <option key={ref} value={ref}>{label}</option>)}
+            {leads.map(([ref, label]) => <option key={ref} value={ref}>{label}</option>)}
           </Select>
         </Field>
         <fieldset className="channel-form__members">

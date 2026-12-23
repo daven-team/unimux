@@ -76,7 +76,7 @@ A thread of Agent mode is an agent like a cell, with these differences:
 - **Permission questions.** A Claude thread has one more tool, `approval`: Claude Code itself calls it when a tool needs a permission, and the card in the chat answers (allow or deny). Terminal cells and other providers never see it; Codex and ACP agents ask through their own protocol.
 - **How the token gets there.** Claude reads it from the private `--mcp-config` file of the thread (`chat/mcp/<thread>.json`), Codex gets it over the pipe to its app server, and an ACP agent in the protocol. An ACP agent that takes only stdio MCP servers starts `unimux --mcp-stdio-bridge <file>` instead, which passes the messages on to the running app; the token is in that file (`chat/bridge/<thread>.token`). Both files have mode 0600 on macOS and Linux and lie under the user profile on Windows. A token never stands in a command line.
 
-Providers other than Claude Code and Codex get the unimux tools in Agent mode only, not in terminal cells. Pi takes no MCP servers at all.
+Providers other than Claude Code and Codex get the unimux tools in Agent mode only, not in terminal cells. Pi takes no MCP servers at all: in a channel of the Conductor it gets the whole text of its task as the message, and it cannot be the lead.
 
 ### Agents that start agents
 

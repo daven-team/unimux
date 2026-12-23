@@ -183,6 +183,7 @@ class TerminalManager {
   private exitListeners = new Set<(cellId: string) => void>();
   private bindListeners = new Set<(cellId: string, thread: BoundThread) => void>();
   private detailListeners = new Set<(cellId: string, detail: StatusDetail | undefined) => void>();
+  private hookedListeners = new Set<(cellId: string) => void>();
   private floodListeners = new Set<(cellId: string) => void>();
   private startListeners = new Set<(cellId: string) => void>();
   /** Where a terminal is opened (xterm measures its glyphs there, so it has a real size). */
@@ -1619,6 +1620,12 @@ class TerminalManager {
     return () => this.detailListeners.delete(l);
   }
 
+  /** The first precise signal of a cell came without a status change: the agent has sat at its first prompt since it started. */
+  onHooked(l: (cellId: string) => void): () => void {
+    this.hookedListeners.add(l);
+    return () => this.hookedListeners.delete(l);
+  }
+
   /** The current status detail of a cell (undefined when there is none). */
   detail(cellId: string): StatusDetail | undefined {
     return this.entries.get(cellId)?.tracker.detail;
@@ -1686,6 +1693,7 @@ class TerminalManager {
   private setStatus(e: Entry, change: () => unknown, trigger: StatusTrigger, info?: HookInfo): void {
     const prev = e.tracker.status;
     const prevDetail = e.tracker.detail;
+    const prevHooked = e.tracker.isHooked;
     const result = change();
     const { status, lastCause, lastReason, lastError } = e.tracker;
     // Any change (or keystroke, or a new Codex approval) makes an open notification's Allow / Deny stale (see permissionToken).
@@ -1711,7 +1719,7 @@ class TerminalManager {
       const failure = status === 'waiting' && lastReason === 'error' && lastError ? { error: lastError } : undefined;
       const detailInfo: HookInfo = { ...failure, ...info, turn: e.tracker.turnKey };
       this.statusListeners.forEach((l) => l(e.id, status, changed ? prev : 'working', lastCause, lastReason, e.tracker.isHooked, detailInfo));
-    }
+    } else if (e.tracker.isHooked && !prevHooked) this.hookedListeners.forEach((l) => l(e.id));
   }
 
   // ── agent inference (shell cells) ─────────────────────────────────────────

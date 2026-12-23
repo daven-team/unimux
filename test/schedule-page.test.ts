@@ -236,6 +236,20 @@ describe('dialog of a routine', () => {
     expect(routines.save).toHaveBeenCalledOnce();
   });
 
+  it('says that the routine changed while its dialog was open', async () => {
+    await show([view('r', { updatedAt: 7 })]);
+    await click('routine-menu-r');
+    await click('routine-menu-edit');
+    await settle();
+    const changed = 'To zadanie zmieniło się w międzyczasie. Otwórz je ponownie i wprowadź zmiany jeszcze raz.';
+    routines.save.mockResolvedValue({ ok: false, error: changed });
+    await click('routine-save');
+    await settle();
+    // The app compares it with the time of the routine it has.
+    expect(routines.save.mock.calls[0][0].updatedAt).toBe(7);
+    expect($('routine-error')!.textContent).toContain('This routine has changed in the meantime.');
+  });
+
   it('changes an existing routine and keeps what the form does not show', async () => {
     const script = { argv: ['node', '-e', 'a\nb', ''], projectId: 'q' };
     await show([view('r', { target: { kind: 'cell', projectId: 'p', profileId: 'c1', cellMode: 'reuse' }, schedule: { kind: 'interval', minutes: 90, anchor: 12 }, checkScript: script, cellId: 'k', enabled: false })]);

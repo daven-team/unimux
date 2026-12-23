@@ -1129,6 +1129,35 @@ async fn an_archived_thread_comes_back_only_when_its_agent_has_room() {
     assert_eq!(h.svc.archive(&open[0], false).await.unwrap_err().code, ChatErrorCode::CapReached);
 }
 
+/// A schedule never keeps the user from a new thread, and the user's threads never stop a schedule.
+#[tokio::test(start_paused = true)]
+async fn threads_of_routines_and_workflows_leave_the_room_of_their_agent_to_the_user() {
+    use crate::orchestration::AutomationOrigin;
+    use crate::thread_rules::MAX_OPEN_PER_AGENT;
+
+    let h = harness(AdapterCaps::all());
+    let of = |automation| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        automation: Some(automation),
+        ..Default::default()
+    };
+    let routine = |n: usize| of(AutomationOrigin::Routine { routine_id: "r".into(), run_id: n.to_string() });
+    let workflow = |n: usize| of(AutomationOrigin::Workflow { run_id: n.to_string(), step_id: "a".into() });
+    let first = h.svc.start(routine(0)).await.unwrap().id;
+    for n in 1..MAX_OPEN_PER_AGENT {
+        h.svc.start(if n % 2 == 0 { routine(n) } else { workflow(n) }).await.unwrap();
+    }
+    h.svc.archive(&first, true).await.unwrap();
+    for _ in 0..MAX_OPEN_PER_AGENT {
+        h.started_thread().await;
+    }
+    h.svc.start(routine(99)).await.unwrap();
+    // The history of the routine opens it again.
+    h.svc.archive(&first, false).await.unwrap();
+    assert!(!h.thread(&first).archived);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_text_that_was_never_finished_stays_in_the_log() {
     use crate::event::{FailKind, ItemBody};

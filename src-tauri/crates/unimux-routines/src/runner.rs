@@ -4,7 +4,7 @@
 use crate::condition::{eval_condition, parse_condition};
 use crate::model::{Agreed, ScriptOutcomeView, ScriptRef};
 use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs, value_text};
-use crate::timer::sleep_until;
+use crate::timer::sleep_for;
 use crate::waits::wrap_payload;
 use crate::workflow::{PromptTarget, Step, Workflow, mentions, render_template, validate_workflow};
 use futures::future::{BoxFuture, join_all};
@@ -154,6 +154,11 @@ pub trait WorkflowDeps: Send + Sync {
     fn paused(&self) -> bool {
         false
     }
+    /// When the usage limit at which `step` stands resets, as far as it is known now; `None` when it holds the step back no more.
+    /// `at` is what the run waits for.
+    fn limit_reset_at(&self, _run: &WorkflowRunState, _step: &Step, at: i64) -> Option<i64> {
+        Some(at)
+    }
     /// Called one at a time, in the order of the changes; it must not change a run itself.
     fn changed(&self, run: &WorkflowRunState);
 }
@@ -292,10 +297,8 @@ impl WorkflowRunner {
     }
 
     async fn resume(&self, run_id: &str) {
-        if let Some(at) = self.run(run_id).filter(WorkflowRunState::is_open).and_then(|run| run.limit_reset()) {
-            // Before the reset the turn would only stop again.
-            sleep_until(at + AFTER_RESET_MS, || self.deps.now_ms()).await;
-        }
+        // Before the reset the turn would only stop again.
+        self.limit_resets(run_id).await;
         let Some(gate) = self.gate(run_id) else { return };
         let _held = gate.lock().await;
         if self.deps.closing() || self.stays_interrupted(run_id) || !self.take_interrupted(run_id) {
@@ -316,6 +319,21 @@ impl WorkflowRunner {
         });
         if let Some(effect) = effect {
             self.drive(run_id, effect).await;
+        }
+    }
+
+    /// Waits until the usage limit of an interrupted run is reset. The account may be another one by then.
+    async fn limit_resets(&self, run_id: &str) {
+        while let Some(run) = self.run(run_id).filter(|run| run.is_open() && !self.deps.closing()) {
+            let (Some(at), Some(step), now) = (run.limit_reset(), run.step(), self.deps.now_ms()) else { return };
+            let over = at + AFTER_RESET_MS;
+            let Some(left) = sleep_for(Some(over), now).filter(|_| over > now) else { return };
+            tokio::time::sleep(left).await;
+            match self.deps.limit_reset_at(&run, step, at) {
+                None => return,
+                Some(known) if known != at => self.at_limit(run_id, step.id(), Some(known)),
+                Some(_) => {}
+            }
         }
     }
 

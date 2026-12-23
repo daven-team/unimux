@@ -28,7 +28,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let routine: Value = call.arg_as(0)?;
             let save = move |s: &RoutineService| {
                 let parsed = serde_json::from_value::<Routine>(routine).map_err(|_| NOT_SAVED.to_string());
-                match parsed.and_then(|routine| s.save(routine)) {
+                match parsed.and_then(|routine| s.save_edited(routine)) {
                     Ok(routine) => json!({ "ok": true, "routine": routine }),
                     Err(error) => json!({ "ok": false, "error": error }),
                 }

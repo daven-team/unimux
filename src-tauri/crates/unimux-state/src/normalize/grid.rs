@@ -282,7 +282,8 @@ pub fn normalize_prompt_queue(raw: Option<&Value>, launch: bool) -> Option<Value
         }
         let Some(text) = js::string(o.get("text")).filter(|t| !js::trim(t).is_empty()) else { continue };
         let auto = js::is_true(o.get("auto"));
-        if auto && launch {
+        let keep = auto && js::is_true(o.get("keep"));
+        if auto && launch && !keep {
             continue;
         }
         seen.push(id);
@@ -292,13 +293,18 @@ pub fn normalize_prompt_queue(raw: Option<&Value>, launch: bool) -> Option<Value
         if auto {
             q.insert("auto".into(), Value::Bool(true));
         }
+        if keep {
+            q.insert("keep".into(), Value::Bool(true));
+        }
         items.push(Value::Object(q));
     }
     if items.is_empty() {
         return None;
     }
     let saved = js::string(r.get("paused")).filter(|p| QUEUE_PAUSES.contains(p));
-    let paused = saved.or(if launch { Some("restart") } else { None });
+    // Nobody is there to resume a queue with nothing but `keep` items, and only the pause of the user outlives the terminal.
+    let goes_on = launch && saved != Some("user") && items.iter().all(|item| js::is_true(item.get("keep")));
+    let paused = if goes_on { None } else { saved.or(launch.then_some("restart")) };
     let mut out = Map::new();
     out.insert("items".into(), Value::Array(items));
     if let Some(p) = paused {
@@ -384,6 +390,31 @@ mod tests {
             {"col": 0, "row": 1, "colSpan": 2, "rowSpan": 1}]})
         );
         assert_eq!(layout_for_count(25.0)["areas"].as_array().unwrap().len(), 20);
+    }
+
+    #[test]
+    fn a_launch_drops_the_notices_but_not_what_exists_nowhere_else() {
+        let wait = json!({ "id": "w", "text": "wait woke up", "auto": true, "keep": true });
+        let notice = json!({ "id": "n", "text": "unimux: read_inbox", "auto": true });
+        let mine = json!({ "id": "u", "text": "mine" });
+        let raw = json!({ "items": [notice, wait, { "id": "u", "text": "mine", "keep": true }] });
+        let launched = normalize_prompt_queue(Some(&raw), true);
+        assert_eq!(launched, Some(json!({ "items": [wait, mine], "paused": "restart" })));
+        assert_eq!(normalize_prompt_queue(Some(&raw), false), Some(json!({ "items": [notice, wait, mine] })));
+    }
+
+    #[test]
+    fn a_launch_pauses_a_queue_only_for_the_prompts_of_the_user() {
+        let wait = json!({ "id": "w", "text": "wait woke up", "auto": true, "keep": true });
+        let notice = json!({ "id": "n", "text": "unimux: read_inbox", "auto": true });
+        let launched =
+            |paused: Value| normalize_prompt_queue(Some(&json!({ "items": [notice, wait], "paused": paused })), true).unwrap();
+        for ended in [Value::Null, json!("restart"), json!("limit"), json!("exited")] {
+            assert_eq!(launched(ended), json!({ "items": [wait] }));
+        }
+        assert_eq!(launched(json!("user")), json!({ "items": [wait], "paused": "user" }));
+        let running = json!({ "items": [wait], "paused": "limit" });
+        assert_eq!(normalize_prompt_queue(Some(&running), false), Some(running));
     }
 
     #[test]

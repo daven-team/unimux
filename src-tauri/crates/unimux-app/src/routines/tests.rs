@@ -5,8 +5,8 @@ use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
     AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
-    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, TRUST_FILE, ThreadFilter, TrustPlaces, UntrustedFolder,
-    UserInput,
+    ProviderAdapter, QueuedMessage, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, TRUST_FILE,
+    ThreadFilter, ThreadId, TrustPlaces, UntrustedFolder, UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
@@ -14,6 +14,7 @@ use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::AgentTransport;
+use unimux_routines::WaitOwner;
 
 use super::starts::{CellPrompt, GRID_NAME, send_to_cell};
 use super::*;
@@ -43,6 +44,65 @@ fn routine(target: Value) -> Value {
 
 pub(super) fn saved(service: &RoutineService, target: Value) -> Routine {
     service.save(serde_json::from_value(routine(target)).unwrap()).unwrap()
+}
+
+/// A frequent routine keeps its last threads open and archives the older ones, which its history still opens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_archives_its_own_old_threads() {
+    let (lab, factory) = roomy_lab();
+    let routine = saved(&lab.service, agent_target());
+    let mine =
+        StartThreadRequest { agent_ref: Some("builtin:claude".into()), project_id: "p".into(), ..StartThreadRequest::default() };
+    let mine = lab.chat.start(mine).await.unwrap().id;
+    let mut threads = Vec::new();
+    for _ in 0..starts::KEPT_OPEN + 2 {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        lab.service.engine.run_now(&routine.id).await.unwrap();
+        lab.status(&routine, RunStatus::Completed).await;
+        threads.push(ThreadId(lab.run(&routine).thread_id.unwrap()));
+        // The clock of the threads has milliseconds.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the old threads to be archived", || (archived(&threads[0]) && archived(&threads[1])).then_some(())).await;
+    assert!(threads[2..].iter().chain([&mine]).all(|id| !archived(id)));
+}
+
+/// Archived, an agent that a wait wakes would work where nobody sees it, and a queued message would be lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thread_with_work_to_come_is_not_archived() {
+    let (lab, factory) = roomy_lab();
+    let routine = saved(&lab.service, agent_target());
+    let run = async || {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        lab.service.engine.run_now(&routine.id).await.unwrap();
+        lab.status(&routine, RunStatus::Completed).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        ThreadId(lab.run(&routine).thread_id.unwrap())
+    };
+    let (waiting, queued, plain) = (run().await, run().await, run().await);
+    let owner = WaitOwner::Thread { thread_id: waiting.0.clone() };
+    let wait = lab.service.waits.create("ci", 5, owner, "p", vec![]).unwrap();
+    // The process dies on the first message, and the second one waits for the user.
+    let message = |id: &str| QueuedMessage { id: id.into(), text: "And then?".into(), attachments: Vec::new(), created_at: 1 };
+    factory.push_turn(vec![ScriptStep::DieOnSend]);
+    lab.chat.set_queue(&queued, vec![message("a"), message("b")]).await.unwrap();
+    let stopped = || (lab.chat.thread(&queued)?.status == ThreadStatus::Stopped).then_some(());
+    wait_for("the end of the process", stopped).await;
+    for _ in 0..starts::KEPT_OPEN {
+        run().await;
+    }
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the plain thread to be archived", || archived(&plain).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((archived(&waiting), archived(&queued)), (false, false));
+    assert!(lab.chat.has_queued(&queued).await);
+
+    // Nothing holds them any more.
+    assert!(lab.service.waits.close(&wait.id));
+    lab.chat.set_queue(&queued, Vec::new()).await.unwrap();
+    run().await;
+    wait_for("the others to be archived", || (archived(&waiting) && archived(&queued)).then_some(())).await;
 }
 
 struct Open;
@@ -84,6 +144,13 @@ async fn routine_ipc_round_trip_and_clock_offset() {
     let next = list[0]["nextRuns"].as_array().unwrap();
     assert!((7..=8).contains(&next.len()), "{next:?}");
     assert!(next[0].as_i64().unwrap() > service.deps.now());
+
+    // A window whose dialog was opened before a change does not undo it.
+    let mut stale = answer["routine"].clone();
+    stale["updatedAt"] = json!(1);
+    let refused = invoke(&router, "routines:save", vec![stale]).await;
+    let changed = "To zadanie zmieniło się w międzyczasie. Otwórz je ponownie i wprowadź zmiany jeszcze raz.";
+    assert_eq!(refused, json!({ "ok": false, "error": changed }));
 
     let bad = invoke(&router, "routines:save", vec![json!({ "name": "x" })]).await;
     assert_eq!(bad, json!({ "ok": false, "error": "Nie udało się zapisać harmonogramu." }));
@@ -128,6 +195,13 @@ pub(super) struct Lab {
 pub(super) fn lab(features: &str) -> (Lab, Arc<ScriptedFactory>) {
     let factory = ScriptedFactory::new(AdapterCaps::all());
     (lab_with(features, factory.clone()), factory)
+}
+
+/// A lab in which no session has to make room for another: a thread that is stopped counts as used at that moment.
+pub(super) fn roomy_lab() -> (Lab, Arc<ScriptedFactory>) {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", "C:/work/p").with_settings(|s| s.max_live_sessions = 100);
+    (lab_over(context("agentMode=on"), deps, factory.clone()), factory)
 }
 
 pub(super) fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab {
@@ -196,6 +270,18 @@ async fn a_run_with_nothing_to_tell_archives_its_thread() {
     let thread = wait_for("the archived thread", archived).await;
     assert_eq!(Some(thread.id.0), lab.run(&routine).thread_id);
     assert_eq!(lab.run(&routine).status, RunStatus::NoUpdate);
+
+    // Its agent still waits for something.
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run_id = lab.service.engine.run_now(&routine.id).await.unwrap();
+    let waiting = wait_for("the thread", || lab.run(&routine).thread_id).await;
+    lab.service.waits.create("ci", 5, WaitOwner::Thread { thread_id: waiting.clone() }, "p", vec![]).unwrap();
+    assert!(lab.service.engine.no_update(&run_id));
+    factory.release_hold(TurnStatus::Completed);
+    let id = ThreadId(waiting);
+    wait_for("the end of the turn", || workflows::at_rest(&lab.chat.thread(&id)?).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!lab.chat.thread(&id).unwrap().archived);
 }
 
 /// What the agent of a run is told when it ends the run without news.
@@ -323,8 +409,15 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let to_claude =
-        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+    let to_claude = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Report",
+        grid: GRID_NAME,
+        prompt: "x",
+        keep: true,
+    };
     let send = async |last: Option<&str>, prompt: &str| {
         let prompt = CellPrompt { last, prompt, ..to_claude };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|id| id.replace("cell:", ""))
@@ -340,7 +433,8 @@ async fn a_cell_is_used_again_only_while_it_works() {
     // It works: the prompt waits in its queue.
     lab.ctx.cells.set_alive(&first, true);
     assert_eq!(send(Some(&first), "Two").await.unwrap(), first);
-    assert_eq!(cell(&first).2["promptQueue"]["items"][0]["text"], json!("Two"));
+    let queued = cell(&first).2["promptQueue"]["items"][0].clone();
+    assert_eq!((&queued["text"], &queued["auto"], &queued["keep"]), (&json!("Two"), &json!(true), &json!(true)));
     let long = send(Some(&first), &"x".repeat(20_001)).await;
     assert!(long.unwrap_err().starts_with("Polecenie jest za długie"));
 
@@ -380,8 +474,15 @@ async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits()
         AutomationService::new(lab.ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))))
     };
     let send = async |team| {
-        let prompt =
-            CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", grid: GRID_NAME, prompt: "x" };
+        let prompt = CellPrompt {
+            project_id: "p",
+            profile_id: "claude",
+            last: None,
+            name: "Report",
+            grid: GRID_NAME,
+            prompt: "x",
+            keep: true,
+        };
         send_to_cell(&lab.ctx, &team, prompt).await.unwrap_err()
     };
     assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");

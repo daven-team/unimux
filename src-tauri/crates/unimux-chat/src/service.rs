@@ -50,7 +50,7 @@ use crate::thread::{
     ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{
-    MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, title_from_message,
+    MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, title_from_message,
 };
 use crate::trust::{FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
@@ -239,6 +239,8 @@ struct Starting {
     id: ThreadId,
     agent_ref: String,
     by_agent: bool,
+    /// See [`is_scheduled`].
+    scheduled: bool,
     project_id: String,
     /// The user stopped all agents meanwhile: it must not start.
     stopped: bool,
@@ -347,11 +349,20 @@ impl Shared {
 
     /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held at least until the index has the
     /// thread.
-    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool, project: &str) -> Result<StartPlace<'_>, ChatError> {
+    fn take_place(
+        &self,
+        id: &ThreadId,
+        agent_ref: &str,
+        by_agent: bool,
+        scheduled: bool,
+        project: &str,
+    ) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
-        self.check_open(&starting, agent_ref, by_agent)?;
+        if !scheduled {
+            self.check_open(&starting, agent_ref, by_agent)?;
+        }
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
-        starting.push(Starting { id: id.clone(), agent_ref, by_agent, project_id, stopped: false, shown: None });
+        starting.push(Starting { id: id.clone(), agent_ref, by_agent, scheduled, project_id, stopped: false, shown: None });
         Ok(StartPlace { shared: self, id: id.clone() })
     }
 
@@ -360,7 +371,7 @@ impl Shared {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
-        if known.archived {
+        if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.check_open(&starting, &known.agent_ref, false)?;
         }
         if known.worktree.is_some_and(|w| self.removing.lock().contains(&w.path)) {
@@ -389,6 +400,7 @@ impl Shared {
             agent_ref: &s.agent_ref,
             archived: false,
             started_by_agent: s.by_agent,
+            scheduled: s.scheduled,
             updated_at_ms: 0,
             busy: true,
             title_source: TitleSource::Auto,
@@ -848,7 +860,8 @@ impl ChatService {
             self.shared.check_folder(&provider, &req.project_id, &root)?;
         }
         let id = ThreadId::new();
-        let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
+        let scheduled = is_scheduled(req.automation.as_ref());
+        let place = self.shared.take_place(&id, &agent_ref, by_agent, scheduled, &req.project_id)?;
         place.show(&req);
         let made_in = req.worktree.then(|| root.clone());
         let (cwd, worktree) = if req.worktree {
@@ -977,7 +990,7 @@ impl ChatService {
         self.newest_page(thread).await?;
         let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         let id = ThreadId::new();
-        let place = shared.take_place(&id, &parent.agent_ref, false, &parent.project_id)?;
+        let place = shared.take_place(&id, &parent.agent_ref, false, false, &parent.project_id)?;
         let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
         let can_fork = self.can_fork(&parent.provider);
         let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
@@ -1070,7 +1083,7 @@ impl ChatService {
             (deps.agent_spec(&agent, &req.project_id), agent)
         });
         let permission = spec.as_ref().map_or_else(|| deps.settings().default_permission, |s| s.permission);
-        let place = shared.take_place(&id, &agent_ref, false, &req.project_id).inspect_err(|_| {
+        let place = shared.take_place(&id, &agent_ref, false, false, &req.project_id).inspect_err(|_| {
             deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
         })?;
         let now = deps.now_ms();
@@ -1164,12 +1177,34 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, reply }).await?
+    }
+
+    /// `send_as` for a message that was refused before: the thread already says why it could not start, so it does not say so
+    /// each time.
+    pub async fn send_again_as(
+        &self,
+        thread: &ThreadId,
+        input: UserInput,
+        mode: SendMode,
+        origin: TurnOrigin,
+    ) -> Result<(), ChatError> {
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, reply }).await?
     }
 
     /// Replaces the queue of `thread`.
     pub async fn set_queue(&self, thread: &ThreadId, items: Vec<QueuedMessage>) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::SetQueue { items, reply }).await?
+    }
+
+    /// Whether messages wait in the queue of `thread`.
+    pub async fn has_queued(&self, thread: &ThreadId) -> bool {
+        // Without an actor there is no queue.
+        let Some(actor) = self.shared.actors.lock().get(thread).map(|actor| actor.tx.clone()) else { return false };
+        let (reply, answer) = oneshot::channel();
+        let _ = actor.send(Cmd::Tail { reply });
+        let waits = |event: &ThreadEvent| matches!(event, ThreadEvent::QueueChanged { items } if !items.is_empty());
+        answer.await.is_ok_and(|tail| tail.standing.iter().any(waits))
     }
 
     /// The user sends the message `id` of the queue now: into the running turn, or as the next one when it came from an
@@ -1185,7 +1220,7 @@ impl ChatService {
     }
 
     /// Takes back the queued messages of `thread` that begin with `start`, also while a turn runs or the session starts;
-    /// whether there was one. One that is no longer in the queue stays with the agent.
+    /// whether there was one. One whose turn is starting is not in the queue any more and stays with the agent.
     pub async fn unqueue(&self, thread: &ThreadId, start: String) -> Result<bool, ChatError> {
         self.ask(thread, |reply| Cmd::Unqueue { start, reply }).await
     }
@@ -1335,7 +1370,9 @@ impl ChatService {
         let root = shared.deps.project_root(&known.project_id);
         let root = root.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "unknown project"))?;
         // Before git works for nothing; `reopen` asks again.
-        shared.check_open(&shared.starting.lock(), &known.agent_ref, false)?;
+        if !is_scheduled(known.automation.as_ref()) {
+            shared.check_open(&shared.starting.lock(), &known.agent_ref, false)?;
+        }
         let made = shared.deps.create_worktree(&root, &worktree_name(thread)).await;
         let made = made.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
         let result = shared.reopen(thread, Some(&made));
@@ -1384,7 +1421,12 @@ impl ChatService {
         }
     }
 
-    /// The newest limit windows each provider reported.
+    /// Whether a window shows `thread`.
+    pub fn is_visible(&self, thread: &ThreadId) -> bool {
+        self.shared.is_visible(thread)
+    }
+
+    /// The newest limit windows each provider reported since its main account changed.
     pub fn limits(&self) -> BTreeMap<String, Vec<LimitWindow>> {
         self.shared.limits.lock().clone()
     }
@@ -1420,6 +1462,8 @@ impl ChatService {
         // A session that starts from now on must not join a process that still runs with the old account or version.
         self.shared.pools.codex.forget(provider.as_str());
         self.shared.pools.acp.forget(provider.as_str());
+        // The windows of the old account.
+        self.shared.limits.lock().remove(provider.as_str());
         {
             let mut models = self.shared.codex_models.lock();
             models.account += 1;

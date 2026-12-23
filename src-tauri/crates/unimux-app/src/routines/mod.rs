@@ -128,8 +128,21 @@ impl RoutineService {
 
     /// [`RoutineEngine::save`]. A consent holds for one check script, so it ends with it.
     pub fn save(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_with(routine, RoutineEngine::save)
+    }
+
+    /// [`RoutineEngine::save_edited`], for the window.
+    pub fn save_edited(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_with(routine, RoutineEngine::save_edited)
+    }
+
+    fn save_with(
+        &self,
+        routine: Routine,
+        save: impl Fn(&RoutineEngine, Routine) -> Result<Routine, String>,
+    ) -> Result<Routine, String> {
         let before = self.engine.list().into_iter().find(|old| old.id == routine.id).and_then(|old| old.check_script);
-        let saved = self.engine.save(routine)?;
+        let saved = save(&self.engine, routine)?;
         if before.is_some() && before != saved.check_script {
             self.forget_script(&saved.id);
         }
@@ -195,7 +208,7 @@ impl RoutineService {
                     continue;
                 }
                 // One run at a time: the last one may still wait for the user.
-                if let Err(why) = service.run_with(&workflow.id, vars.clone(), Vec::new(), agreed.clone())
+                if let Err(why) = service.run_triggered(&workflow.id, vars.clone(), agreed.clone())
                     && why != workflows::BUSY
                 {
                     ctx.crash.warn(&format!("workflows: a trigger did not start {}: {why}", workflow.id));
@@ -385,6 +398,9 @@ async fn follow_ends(ctx: Weak<AppContext>, engine: Weak<RoutineEngine>, mut end
         let Some(ctx) = ctx.upgrade() else { return };
         let Some(chat) = chat_if_running(&ctx) else { continue };
         tauri::async_runtime::spawn(async move {
+            if starts::more_to_do(&ctx, &chat, &thread.id).await {
+                return;
+            }
             if let Err(error) = chat.archive(&thread.id, true).await {
                 ctx.crash.warn(&format!("routines: could not archive the thread of a quiet run: {error}"));
             }

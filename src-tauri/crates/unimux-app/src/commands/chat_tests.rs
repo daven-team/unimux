@@ -238,6 +238,8 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let agents = ctx.data_dir.join("agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(agents.join("lead.md"), "---\nname: lead\ndescription: Leads\n---\nLead.\n").unwrap();
+    let on_pi = "---\nname: small\ndescription: Works\nunimux:\n  provider: pi\n---\nWork.\n";
+    std::fs::write(agents.join("small.md"), on_pi).unwrap();
     let save = async |project: &str, lead: &str, member: &str| {
         let channel =
             json!({ "id": "ch", "name": "Team", "projectId": project, "leadAgentRef": lead, "memberAgentRefs": [member] });
@@ -246,12 +248,16 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let codex = "builtin:codex";
     let language = crate::lifecycle::language(&ctx);
     let (gone, nonsense) = ([("name", "gone")], [("name", "nonsense")]);
+    // Pi takes no MCP servers, so it has nothing to hand out tasks with.
+    let (pi, small) = ([("name", "pi")], [("name", "small")]);
     for (project, lead, member, key, params) in [
         ("p2", "unimux:lead", codex, NO_PROJECT, &[][..]),
         ("p1", "unimux:gone", codex, NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "user:gone", NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "nonsense", NO_NAMED_AGENT, &nonsense[..]),
         ("p1", codex, codex, INVALID_CHANNEL, &[][..]),
+        ("p1", "builtin:pi", codex, CANNOT_LEAD, &pi[..]),
+        ("p1", "unimux:small", codex, CANNOT_LEAD, &small[..]),
     ] {
         let refused = json!({ "ok": false, "code": "refused", "message": translate(&language, key, params) });
         assert_eq!(save(project, lead, member).await, refused, "{project} {lead} {member}");
@@ -266,6 +272,9 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p1")]).await.unwrap(), json!([saved]));
     assert_eq!(router.invoke_json("chat:channels:list", vec![json!("p2")]).await.unwrap(), json!([]));
     assert!(ctx.data_dir.join("chat").join("channels.json").is_file());
+    for member in ["builtin:pi", "unimux:small"] {
+        assert_eq!(save("p1", "unimux:lead", member).await["ok"], true, "{member}");
+    }
 }
 
 #[test]
@@ -322,6 +331,39 @@ async fn removing_a_channel_waits_for_its_agents_and_archives_its_threads() {
     assert_eq!(router.invoke_json("chat:channels:list", vec![]).await.unwrap(), json!([]));
     let left = router.invoke_json("chat:list", vec![]).await.unwrap();
     assert_eq!(left.as_array().unwrap().iter().map(|t| &t["id"]).collect::<Vec<_>>(), [&outside]);
+}
+
+#[tokio::test]
+async fn a_saved_channel_lets_go_of_the_waiting_member_it_no_longer_has() {
+    use crate::orchestration::conductor::Conductor;
+    use unimux_chat::RequestStore;
+
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    seed_project(&ctx, "p1");
+    let waiting = ConductorRequest {
+        id: "r".into(),
+        channel_id: "ch".into(),
+        lead_thread_id: "t".into(),
+        routed_to: vec!["builtin:codex".into()],
+        queued: vec!["builtin:codex".into()],
+        ..Default::default()
+    };
+    RequestStore::open(ChatDirs::in_data_dir(&ctx.data_dir).conductor_json()).0.save(&[waiting]).unwrap();
+    let chat =
+        ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let conductor = Conductor::install(&ctx, &chat);
+    let channel = json!({
+        "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude", "memberAgentRefs": ["builtin:gemini"],
+    });
+    assert_eq!(router.invoke_json("chat:channels:save", vec![channel]).await.unwrap()["ok"], true);
+    let settled = async {
+        while !conductor.requests("ch")[0].done {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), settled).await.unwrap();
+    assert!(conductor.requests("ch")[0].queued.is_empty() && chat.list(&ThreadFilter::default()).is_empty());
 }
 
 /// Its worktree went with the archiving: without a new one a member would change the files of the project itself.

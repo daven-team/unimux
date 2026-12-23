@@ -74,6 +74,8 @@ pub(crate) enum Cmd {
         input: UserInput,
         mode: SendMode,
         origin: TurnOrigin,
+        /// It was refused before, and the thread said why.
+        again: bool,
         reply: Reply<Result<(), ChatError>>,
     },
     /// A message of the user that went elsewhere: the thread only shows it.
@@ -533,6 +535,8 @@ struct Actor {
     restart: Option<RestartWhy>,
     /// The last turn ended on a usage limit.
     last_turn_limited: bool,
+    /// A refused start is not written into the thread: it was before.
+    quiet: bool,
 }
 
 /// Starts the actor of `thread` (status and turn numbering from the store).
@@ -600,6 +604,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         just_ended: None,
         restart: None,
         last_turn_limited: false,
+        quiet: false,
     };
     tokio::spawn(actor.run());
     ActorHandle { tx, id, open }
@@ -750,7 +755,11 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, mode, origin, reply } => self.on_send(input, mode, origin, reply).await,
+            Cmd::Send { input, mode, origin, again, reply } => {
+                self.quiet = again;
+                self.on_send(input, mode, origin, reply).await;
+                self.quiet = false;
+            }
             Cmd::Record { input, reply } => {
                 self.record(input);
                 let _ = reply.send(());
@@ -1001,13 +1010,14 @@ impl Actor {
                 }
                 self.take_back(queued);
                 // The window asks the user; what an automation wanted to say has nobody to tell.
-                if origin != TurnOrigin::User && is_about_folder(&e) {
+                if origin != TurnOrigin::User && !self.quiet && is_about_folder(&e) {
                     self.notice(NoticeLevel::Error, e.key.as_deref().unwrap_or(&e.message));
                 }
                 let _ = reply.send(Err(e));
                 return;
             }
         };
+        self.quiet = false;
         self.release_queue(origin);
         if self.unanswered.take().is_some() {
             self.save_queue();
@@ -1210,7 +1220,9 @@ impl Actor {
 
     /// A refused start: the notice `key` with `params` and the error for the caller.
     fn refuse(&mut self, code: ChatErrorCode, message: String, key: &str, params: &[(&str, String)]) -> ChatError {
-        self.notice_with(NoticeLevel::Error, key, params);
+        if !self.quiet {
+            self.notice_with(NoticeLevel::Error, key, params);
+        }
         ChatError::new(code, message)
     }
 
@@ -1560,7 +1572,9 @@ impl Actor {
             SessionOwner::Cell(_) => notices::OWNED_IN_TERMINAL,
             SessionOwner::Thread(_) => notices::OWNED_IN_CHAT,
         };
-        self.notice(NoticeLevel::Error, key);
+        if !self.quiet {
+            self.notice(NoticeLevel::Error, key);
+        }
         owned_elsewhere(session_id, holder)
     }
 

@@ -17,7 +17,7 @@ use crate::routines::agreed;
 use crate::routines::deps::follow_cell;
 use crate::routines::starts::StartedRun;
 use crate::routines::tests::{
-    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, router, saved, untrusting_lab,
+    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, roomy_lab, router, saved, untrusting_lab,
 };
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
@@ -199,6 +199,97 @@ async fn a_turn_at_the_usage_limit_waits_for_the_reset() {
     assert_eq!(ended(&lab, &start(&lab, &workflow)).await.status, RunState::Failed);
 }
 
+/// The user makes another account the main one while a step waits, and nothing tells the stopped session to go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_at_the_usage_limit_follows_the_main_account() {
+    let (lab, factory) = lab("agentMode=on");
+    let main = |email: &str, limit: AccountLimit| {
+        *lab.service.workflows.deps.main.lock() = Some(MainAccount { limit, email: Some(email.into()) });
+    };
+    let told = || factory.calls().iter().filter(|call| call.contains("usage limit was reset")).count();
+    let workflow = save(&lab, json!([ask("a")]));
+    let hour = 3_600_000;
+    let reset = (now_ms() / 1_000 + 96 * 3_600) * 1_000;
+    let waits = |run: &str, at: i64| (run_of(&lab, run).waits_for == Some(WaitsFor::LimitReset { at })).then_some(());
+
+    // The hub read the account before it reached the limit: its numbers do not end the wait.
+    main("a@x.test", AccountLimit::Room);
+    factory.push_turn(limited(reset / 1_000));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || waits(&run, reset)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((told(), waits(&run, reset)), (0, Some(())));
+    // The other account is at its limit too, which resets earlier.
+    main("b@x.test", AccountLimit::Until(reset - hour));
+    wait_for("the other reset", || waits(&run, reset - hour)).await;
+    main("b@x.test", AccountLimit::Unknown);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((told(), waits(&run, reset - hour)), (0, Some(())));
+    // The next one has room.
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    main("c@x.test", AccountLimit::Room);
+    assert_eq!((ended(&lab, &run).await.status, told()), (RunState::Completed, 1));
+
+    // What the hub says about the main account counts more than the last report of a thread.
+    main("a@x.test", AccountLimit::Until(reset + hour));
+    factory.push_turn(limited(reset / 1_000));
+    let run = start(&lab, &workflow);
+    wait_for("the run to wait", || waits(&run, reset + hour)).await;
+    // The limit of the same account was lifted.
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    main("a@x.test", AccountLimit::Room);
+    assert_eq!((ended(&lab, &run).await.status, told()), (RunState::Completed, 2));
+}
+
+/// The account changes while the turn runs, which then stops at the limit of the old one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_stops_at_the_limit_of_the_old_account_does_not_wait_for_its_reset() {
+    let (lab, factory) = lab("agentMode=on");
+    let main = |email: &str| {
+        *lab.service.workflows.deps.main.lock() = Some(MainAccount { limit: AccountLimit::Room, email: Some(email.into()) });
+    };
+    main("a@x.test");
+    let workflow = save(&lab, json!([ask("a")]));
+    let reset = now_ms() / 1_000 + 96 * 3_600;
+    let windows = vec![LimitWindow { kind: "7d".into(), used_percent: 100.0, resets_at: reset, label: None }];
+    let provider = ProviderId::new("claude").unwrap();
+    factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Limits { provider, windows }), ScriptStep::Hold]);
+    let run = start(&lab, &workflow);
+    wait_for("the report", || lab.chat.limits().get("claude").map(drop)).await;
+    main("b@x.test");
+    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    let at = || match run_of(&lab, &run).waits_for {
+        Some(WaitsFor::LimitReset { at }) => Some(at),
+        _ => None,
+    };
+    assert!(wait_for("the run to wait", at).await <= now_ms());
+}
+
+/// After a restart nobody knows which account a run waited for, only whether the main one has room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interrupted_step_asks_for_the_limit_of_its_provider() {
+    let (lab, _) = lab("agentMode=on");
+    let workflow = save(&lab, json!([approval("ok")]));
+    let run = run_of(&lab, &start(&lab, &workflow));
+    let step = |step: Value| serde_json::from_value::<Step>(step).unwrap();
+    let (agent, other) = (step(ask("a")), step(approval("b")));
+    let cell = json!({ "kind": "prompt", "id": "c", "title": "", "template": "x", "outputs": "",
+        "target": { "kind": "cell", "profileId": "claude" } });
+    let deps = &lab.service.workflows.deps;
+    let hour = 3_600_000;
+    let known = |limit: AccountLimit, step: &Step| {
+        *deps.main.lock() = Some(MainAccount { limit, email: None });
+        deps.limit_reset_at(&run, step, hour)
+    };
+    for step in [&agent, &step(cell)] {
+        assert_eq!(known(AccountLimit::Room, step), None);
+        assert_eq!(known(AccountLimit::Unknown, step), Some(hour));
+        assert_eq!(known(AccountLimit::Until(2 * hour), step), Some(2 * hour));
+        assert_eq!(known(AccountLimit::Until(hour + 5), step), Some(hour), "only another reading");
+    }
+    assert_eq!(known(AccountLimit::Room, &other), Some(hour));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_whose_thread_was_archived_before_the_reset_begins_again_in_a_new_one() {
     let (lab, factory) = lab("agentMode=on");
@@ -368,6 +459,51 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     lab.service.workflows.cancel(&run.run_id).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(runs().len(), 1);
+}
+
+/// The end of a routine comes only once, so its follower waits for the end of the pause where the user sees it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_that_ends_during_a_pause_starts_its_workflow_after_it() {
+    let (lab, factory) = lab("agentMode=on");
+    crate::routines::wire(&lab.ctx);
+    set(&lab.ctx, "", {
+        let mut state = Value::clone(&lab.ctx.state.get());
+        state["settings"]["routinesEnabled"] = json!(true);
+        state["automation"] = json!({ "paused": false });
+        state
+    });
+    let routine = saved(&lab.service, agent_target());
+    let workflow = save_as(&lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    wait_for("the turn", || factory.calls().iter().any(|call| call.starts_with("send")).then_some(())).await;
+    set(&lab.ctx, "/automation/paused", json!(true));
+    factory.release_hold(TurnStatus::Completed);
+    let runs = || lab.service.workflows.runner.runs(None);
+    let parked = || runs().pop().filter(|run| run.waits_for == Some(WaitsFor::PauseEnd));
+    let run = wait_for("the run to wait", parked).await;
+    assert_eq!((&run.workflow_id, run.status, run.log.len()), (&workflow.id, RunState::Running, 0));
+    // What the user or an agent starts is still refused.
+    assert_eq!(lab.service.workflows.run(&workflow.id, BTreeMap::new()), Err(PAUSED.into()));
+    set(&lab.ctx, "/automation/paused", json!(false));
+    wait_for("the approval", || (runs()[0].status == RunState::WaitingApproval).then_some(())).await;
+    assert_eq!(runs().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_threads_of_old_runs_are_archived() {
+    let (lab, factory) = roomy_lab();
+    let workflow = save(&lab, json!([ask("a")]));
+    let mut threads = Vec::new();
+    for _ in 0..starts::KEPT_OPEN + 2 {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let run = ended(&lab, &start(&lab, &workflow)).await;
+        threads.push(ThreadId(run.thread_ids["builtin:claude"].clone()));
+    }
+    // The last run began when one more than the kept ones had ended.
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the first thread to be archived", || archived(&threads[0]).then_some(())).await;
+    assert!(threads[1..].iter().all(|id| !archived(id)));
 }
 
 /// The end of a run that an agent started looks at what the user agreed to, the end of one the user started does not.
@@ -691,7 +827,15 @@ async fn cell_lab() -> CellLab {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Tests", grid: GRID_NAME, prompt: "Run." };
+    let prompt = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Tests",
+        grid: GRID_NAME,
+        prompt: "Run.",
+        keep: false,
+    };
     let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().replace("cell:", "");
     CellLab { lab, team, cell }
 }
@@ -699,7 +843,7 @@ async fn cell_lab() -> CellLab {
 impl CellLab {
     fn turn(&self, precise: bool) -> tokio::task::JoinHandle<Option<bool>> {
         let (ctx, team, cell) = (Arc::downgrade(&self.lab.ctx), self.team.clone(), self.cell.clone());
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false).await })
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false, || ()).await })
     }
 
     async fn status(&self, status: &str) {
@@ -738,7 +882,15 @@ impl CellLab {
 async fn a_cell_that_the_pause_refused_is_no_failed_step() {
     let lab = cell_lab().await;
     set(&lab.lab.ctx, "/automation/paused", json!(true));
-    let prompt = CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Two", grid: GRID_NAME, prompt: "Run." };
+    let prompt = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Two",
+        grid: GRID_NAME,
+        prompt: "Run.",
+        keep: false,
+    };
     let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
     assert_eq!(refused, Err(PAUSED.to_string()));
     assert_eq!(of_the_runner("Other.".into()), "Other.");
@@ -819,10 +971,15 @@ async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_know
     lab.prompt_given();
     tokio::time::pause();
     let known = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reads = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let turn = || {
         let (ctx, team, cell, known) = (Arc::downgrade(&lab.lab.ctx), lab.team.clone(), lab.cell.clone(), known.clone());
         let at_limit = move |stands: bool| stands && known.load(std::sync::atomic::Ordering::SeqCst);
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit).await })
+        let reads = reads.clone();
+        let read = move || {
+            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit, read).await })
     };
     let first = turn();
     lab.status("working").await;
@@ -832,6 +989,8 @@ async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_know
     known.store(true, std::sync::atomic::Ordering::SeqCst);
     tokio::time::sleep(FAILED_TURN_GRACE * 100).await;
     assert!(!first.is_finished());
+    // The first reading may be refused, because the account was read a moment before. Nobody reads once the reset is known.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
     lab.status("working").await;
     lab.status("ready").await;
     assert_eq!(first.await.unwrap(), Some(true));

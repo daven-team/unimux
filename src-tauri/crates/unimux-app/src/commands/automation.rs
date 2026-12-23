@@ -319,6 +319,15 @@ impl AutomationDeps for AppDeps {
         Box::pin(async move { conductor::deliver_thread(ctx?, thread, notice).await })
     }
 
+    fn take_back_thread(&self, thread_id: &str, task: &str) -> BoxFuture<'static, ()> {
+        let (ctx, thread, task) = (self.ctx(), thread_id.to_string(), task.to_string());
+        Box::pin(async move {
+            if let Some(chat) = ctx.ok().and_then(|ctx| ctx.chat.get().cloned()) {
+                conductor::take_back_notice(&chat, &unimux_chat::ThreadId(thread), &task).await;
+            }
+        })
+    }
+
     fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
         self.ctx()?.conductor.get().map_or(Ok(()), |c| c.task_allowed(lead_thread_id))
     }

@@ -8,7 +8,7 @@ import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { Button, Callout, Dialog, Field, Icon, IconButton, Input, openMenuAt, Select, useConfirm } from '../ui';
 import { useAgents } from './agentChoice';
 import { setRoutinesOn, useRoutineData, useRoutinesOn } from './routineActions';
-import { StepForm, usualTarget } from './StepForm';
+import { StepForm, usualTarget, type LastTargets } from './StepForm';
 import {
   formFromWorkflow, nextPlace, pathOf, replaceStep, scriptText, stepAt, STEP_KINDS, workflowFromForm, type TriggerKind, type WorkflowForm,
 } from './workflowForm';
@@ -160,6 +160,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   const [drop, setDrop] = useState<StepPath | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
+  const lastTargets = useRef<LastTargets>(new Map());
   /** What the next change of the steps gives the focus to, as the element that had it may be gone or a new one then. */
   const nextFocus = useRef<{ stepId: string } | { endOf: StepPath } | null>(null);
 
@@ -328,7 +329,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
         <section className="workflow-editor__form" data-testid="workflow-form-step" aria-label={tr('Ustawienia kroku')}>
           {error !== null && <div ref={alert}><Callout tone="danger" testId="workflow-error">{errorText(error)}</Callout></div>}
           {selected
-            ? <StepForm key={selected.id} step={selected} agents={agents} onChange={(step) => change({ steps: replaceStep(steps, step) })} />
+            ? <StepForm key={selected.id} step={selected} agents={agents} lastTargets={lastTargets.current} onChange={(step) => change({ steps: replaceStep(steps, step) })} />
             : <p className="schedule-note">{tr(steps.length > 0 ? 'Wybierz krok z listy.' : 'Dodaj pierwszy krok.')}</p>}
         </section>
       </div>
