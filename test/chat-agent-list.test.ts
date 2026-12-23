@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -128,6 +129,13 @@ describe('agent list', () => {
     expect(rows.every((r) => !r.querySelector('.ui-item-description'))).toBe(true);
     expect(labels(rows[0])).toEqual([]);
     expect(labels(rows[1])).toEqual([['Provider not ready', 'Provider not ready']]);
+    // The yellow of the tokens is work: a provider that is not ready has a mark of another colour and shape.
+    const css = readFileSync('src/renderer/src/agent/agentMode.css', 'utf8');
+    const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => selector!.includes('.agent-mark--notReady')).map(([, , body]) => body!).join(' ');
+    expect(rows[1].querySelector('.agent-mark--notReady')).not.toBeNull();
+    expect(rules).toContain('color: var(--text-muted)');
+    expect(rules).toContain('background: transparent');
+    expect(rules).not.toMatch(/--status-(working|warning)/);
     expect(rows[0].querySelector('[title]')?.getAttribute('title')).toBe('Claude (built-in)');
     expect(rows[2].querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nOwn agent, runs on Codex');
     expect(await axeViolations(q('agent-list'))).toEqual([]);

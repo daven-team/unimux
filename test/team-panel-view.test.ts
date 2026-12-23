@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The "Zespół AI" panel on the design system (1.3.0, plan 02 DS-6.6): Tabs with counts, tasks, threads and agents as Items, the
 // stuck tasks in a Callout. Mounted over the real store and a stub of the bridge; the logic is in test/team-panel.test.ts.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -140,6 +141,32 @@ describe('AutomationPanel', () => {
     expect(focusCell).toHaveBeenCalledWith('lead');
     expect(row.querySelector('[data-testid="role-select"]')).not.toBeNull();
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('ends a long agent name with an ellipsis and keeps it whole in the tooltip', async () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/renderer/src/components/teamPanel.css', 'utf8');
+    document.head.append(style);
+    try {
+      const box = await show({ tasks: [task('a', 'in_progress')], messages: [message('m')], events: [{ id: 'e', projectId: 'p', action: 'app_ok', detail: 'x', cellId: 'lead', createdAt: now }] });
+      // An ellipsis needs a box of its own around the text: `text-overflow` does nothing for text right in a flex container.
+      const names = (scope: string) => [...box.querySelectorAll<HTMLElement>(`${scope} .team-who`)].flatMap((who) => {
+        expect([...who.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)).toEqual([]);
+        return [...who.querySelectorAll<HTMLElement>('[title]')].map((el) => {
+          const { display, overflow, textOverflow, whiteSpace } = getComputedStyle(el);
+          expect([display, overflow, textOverflow, whiteSpace]).toEqual(['block', 'hidden', 'ellipsis', 'nowrap']);
+          expect(el.title).toBe(el.textContent);
+          return el.title;
+        });
+      });
+      expect(names('[data-testid="team-task-a"]')).toEqual(['Lead', 'API']);
+      await click(get('team-task-a')!);
+      expect(names('[data-testid="team-detail"]')).toEqual(['Lead', 'API', 'Zespół']);
+      await click(get('team-tab-messages')!);
+      expect(names('[data-testid="team-messages"]')).toEqual(['Lead', 'API']);
+      await click(get('team-tab-activity')!);
+      expect(names('.team-event')).toEqual(['Lead']);
+    } finally { style.remove(); }
   });
 
   it('names an Agent mode thread in the activity by its title', async () => {
