@@ -1,6 +1,5 @@
 export const uxMessages = {
   "Nowe zadanie": ["New task", "Neue Aufgabe", "Nueva tarea", "Nouvelle tâche", "Nova tarefa"],
-  "Wróć do zadań": ["Back to tasks", "Zurück zu Aufgaben", "Volver a tareas", "Retour aux tâches", "Voltar às tarefas"],
   "Gridy i pliki": [
     "Grids and files",
     "Grids und Dateien",
@@ -14,13 +13,6 @@ export const uxMessages = {
     "Cambios sin guardar",
     "Modifications non enregistrées",
     "Alterações por guardar"
-  ],
-  "Włącz MCP": [
-    "Enable MCP",
-    "MCP aktivieren",
-    "Activar MCP",
-    "Activer MCP",
-    "Ativar MCP"
   ],
   "Zastosuj rolę i uruchom agenta ponownie": [
     "Apply role and restart agent",
@@ -91,20 +83,6 @@ export const uxMessages = {
     "¿Abrir enlace en el navegador?",
     "Ouvrir le lien dans le navigateur ?",
     "Abrir ligação no navegador?"
-  ],
-  "Otwórz link": [
-    "Open link",
-    "Link öffnen",
-    "Abrir enlace",
-    "Ouvrir le lien",
-    "Abrir ligação"
-  ],
-  "Link pochodzi z terminala. Sprawdź adres przed otwarciem.": [
-    "This link comes from the terminal. Check the address before opening it.",
-    "Dieser Link stammt aus dem Terminal. Prüfe die Adresse vor dem Öffnen.",
-    "Este enlace viene del terminal. Comprueba la dirección antes de abrirlo.",
-    "Ce lien provient du terminal. Vérifiez l’adresse avant de l’ouvrir.",
-    "Esta ligação vem do terminal. Verifica o endereço antes de a abrir."
   ],
   "Nieobsługiwany adres linku.": [
     "Unsupported link address.",

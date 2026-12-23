@@ -1,13 +1,6 @@
 // Settings pages: group titles, hints and the colour picker. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const settingsMessages = {
   'Zdarzenia agentów': ['Agent events', 'Agent-Ereignisse', 'Eventos de agentes', 'Événements des agents', 'Eventos dos agentes'],
-  'Dla każdego zdarzenia wybierz powiadomienie systemowe i dźwięk. Dotyczy agentów Claude i Codex. Test odtwarza wybrany dźwięk i wysyła przykładowe powiadomienie; dźwięk systemowy ignoruje głośność.': [
-    'Pick a system notification and a sound for each event. Applies to Claude and Codex agents. Test plays the chosen sound and sends a sample notification; the system sound ignores the volume.',
-    'Wähle für jedes Ereignis eine Systembenachrichtigung und einen Ton. Gilt für Claude- und Codex-Agenten. Test spielt den gewählten Ton und sendet eine Beispielbenachrichtigung; der Systemton ignoriert die Lautstärke.',
-    'Elige una notificación del sistema y un sonido para cada evento. Se aplica a los agentes Claude y Codex. Probar reproduce el sonido elegido y envía una notificación de ejemplo; el sonido del sistema ignora el volumen.',
-    'Choisissez une notification système et un son pour chaque événement. S’applique aux agents Claude et Codex. Test joue le son choisi et envoie une notification d’exemple ; le son système ignore le volume.',
-    'Escolha uma notificação do sistema e um som para cada evento. Aplica-se aos agentes Claude e Codex. Testar reproduz o som escolhido e envia uma notificação de exemplo; o som do sistema ignora o volume.',
-  ],
   'Powiadomienie': ['Notification', 'Benachrichtigung', 'Notificación', 'Notification', 'Notificação'],
   'Dźwięk': ['Sound', 'Ton', 'Sonido', 'Son', 'Som'],
   'Ogólne': ['General', 'Allgemein', 'General', 'Général', 'Geral'],
@@ -17,8 +10,6 @@ export const settingsMessages = {
   'Powłoka uruchamiana w nowych komórkach shell.': ['The shell started in new shell cells.', 'Die Shell, die in neuen Shell-Zellen startet.', 'El shell que se inicia en las celdas shell nuevas.', 'Le shell lancé dans les nouvelles cellules shell.', 'A shell iniciada nas novas células shell.'],
   'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.': ['How much is left of the limits of the connected providers, in the bar on the left side of the window.', 'Wie viel von den Limits der verbundenen Anbieter übrig ist, in der Leiste am linken Fensterrand.', 'Cuánto queda de los límites de los proveedores conectados, en la barra del lado izquierdo de la ventana.', 'Ce qu’il reste des limites des fournisseurs connectés, dans la barre à gauche de la fenêtre.', 'Quanto resta dos limites dos fornecedores ligados, na barra do lado esquerdo da janela.'],
   'Jak często odświeżać zużycie limitów.': ['How often the usage limits are refreshed.', 'Wie oft die Limits aktualisiert werden.', 'Con qué frecuencia se actualizan los límites de uso.', 'Fréquence d’actualisation des limites d’utilisation.', 'Com que frequência os limites de utilização são atualizados.'],
-  'Język interfejsu aplikacji.': ['The language of the app interface.', 'Die Sprache der App-Oberfläche.', 'El idioma de la interfaz de la aplicación.', 'La langue de l’interface de l’application.', 'O idioma da interface da aplicação.'],
-  'Chmura': ['Remote', 'Remote', 'Remoto', 'Distant', 'Remoto'],
   'Profil to gotowy sposób uruchamiania agenta: wybierasz polecenie (Claude, Codex lub zwykła powłoka), nazwę, kolor i opcje startowe. Każda nowa komórka z tym profilem startuje z tymi opcjami.': [
     'A profile is a ready-made way to start an agent: pick the command (Claude, Codex or a plain shell), a name, a colour and start options. Every new cell with this profile starts with those options.',
     'Ein Profil ist eine fertige Art, einen Agenten zu starten: Befehl (Claude, Codex oder eine normale Shell), Name, Farbe und Startoptionen. Jede neue Zelle mit diesem Profil startet mit diesen Optionen.',

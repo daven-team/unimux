@@ -79,7 +79,6 @@ describe('PanelEmpty', () => {
       expect(text, code).toContain('{mysql}');
       expect(text, code).toContain('{redis}');
       expect(text, code).toContain('{sqlite}');
-      expect(translate(code, 'Możesz też {link}.'), code).toContain('{link}');
     }
   });
 

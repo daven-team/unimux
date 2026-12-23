@@ -60,7 +60,6 @@ export const sftpViewMessages = {
   // actions
   'Otwórz w Eksploratorze': ['Open in Explorer', 'Im Explorer öffnen', 'Abrir en el Explorador', 'Ouvrir dans l\'Explorateur', 'Abrir no Explorador'],
   'Pokaż w Finderze': ['Show in Finder', 'Im Finder zeigen', 'Mostrar en Finder', 'Afficher dans le Finder', 'Mostrar no Finder'],
-  'Wyślij': ['Upload', 'Hochladen', 'Subir', 'Envoyer', 'Enviar'],
   'Wyślij na serwer': ['Upload to the server', 'Auf den Server hochladen', 'Subir al servidor', 'Envoyer sur le serveur', 'Enviar para o servidor'],
   'Pobierz': ['Download', 'Herunterladen', 'Descargar', 'Télécharger', 'Transferir'],
   'Przenieść do kosza ({count})?': ['Move to the trash ({count})?', 'In den Papierkorb verschieben ({count})?', '¿Mover a la papelera ({count})?', 'Mettre à la corbeille ({count}) ?', 'Mover para o lixo ({count})?'],

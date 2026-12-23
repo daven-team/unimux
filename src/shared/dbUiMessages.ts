@@ -1,7 +1,6 @@
 // Texts of the database panel and tabs (1.0.0): connections, the tree, table data, the SQL editor. Each row: English, German,
 // Spanish, French, Portuguese. Polish is the key.
 export const dbUiMessages = {
-  'Adres bazy widziany z serwera': ['Database address as seen from the server', 'Datenbankadresse aus Sicht des Servers', 'Dirección de la base vista desde el servidor', 'Adresse de la base vue depuis le serveur', 'Endereço da base visto a partir do servidor'],
   'Baza danych': ['Database', 'Datenbank', 'Base de datos', 'Base de données', 'Base de dados'],
   'Bazy danych': ['Databases', 'Datenbanken', 'Bases de datos', 'Bases de données', 'Bases de dados'],
   'Bazy danych: nowe połączenie': ['Databases: new connection', 'Datenbanken: neue Verbindung', 'Bases de datos: nueva conexión', 'Bases de données : nouvelle connexion', 'Bases de dados: nova ligação'],

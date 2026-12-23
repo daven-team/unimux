@@ -4,7 +4,6 @@ export const alertMessages = {
   'Skończył pracę': ['Finished', 'Fertig', 'Terminó', 'Terminé', 'Terminou'],
   'Potrzebuje Ciebie': ['Needs you', 'Braucht dich', 'Te necesita', 'A besoin de vous', 'Precisa de si'],
   'Błąd': ['Error', 'Fehler', 'Error', 'Erreur', 'Erro'],
-  'Powiadomienie systemowe': ['System notification', 'Systembenachrichtigung', 'Notificación del sistema', 'Notification système', 'Notificação do sistema'],
   'Test: {event}': ['Test: {event}', 'Testen: {event}', 'Probar: {event}', 'Tester : {event}', 'Testar: {event}'],
   'Powiadomienie systemowe: {event}': ['System notification: {event}', 'Systembenachrichtigung: {event}', 'Notificación del sistema: {event}', 'Notification système : {event}', 'Notificação do sistema: {event}'],
   'Wybierz plik dla zdarzenia: {event}': ['Choose file for event: {event}', 'Datei wählen für Ereignis: {event}', 'Elegir archivo para el evento: {event}', 'Choisir un fichier pour l’événement : {event}', 'Escolher ficheiro para o evento: {event}'],
@@ -17,13 +16,6 @@ export const alertMessages = {
   'Od': ['From', 'Von', 'Desde', 'De', 'Das'],
   'Do': ['To', 'Bis', 'Hasta', 'À', 'Às'],
   'Ciche godziny mogą przechodzić przez północ, np. od 22:00 do 07:00.': ['Quiet hours may wrap past midnight, e.g. from 22:00 to 07:00.', 'Ruhezeiten können über Mitternacht gehen, z. B. von 22:00 bis 07:00.', 'Las horas de silencio pueden cruzar la medianoche, p. ej. de 22:00 a 07:00.', 'Les heures calmes peuvent passer minuit, par ex. de 22:00 à 07:00.', 'As horas de silêncio podem passar da meia-noite, por exemplo das 22:00 às 07:00.'],
-  'Dotyczy agentów Claude i Codex: gdy skończą pracę, potrzebują Twojej odpowiedzi albo tura kończy się błędem. Przycisk testu odtwarza dokładnie wybrany dźwięk i wysyła przykładowe powiadomienie, jeśli jest włączone. Dźwięk systemowy ignoruje głośność.': [
-    'Applies to Claude and Codex agents: when they finish, need your answer or a turn ends with an error. The test button plays exactly the chosen sound and sends a sample notification when it is on. The system sound ignores the volume.',
-    'Gilt für Claude- und Codex-Agenten: wenn sie fertig sind, deine Antwort brauchen oder ein Durchgang mit einem Fehler endet. Die Test-Schaltfläche spielt genau den gewählten Ton ab und sendet eine Beispielbenachrichtigung, wenn sie aktiv ist. Der Systemton ignoriert die Lautstärke.',
-    'Se aplica a los agentes Claude y Codex: cuando terminan, necesitan tu respuesta o un turno acaba con un error. El botón de prueba reproduce exactamente el sonido elegido y envía una notificación de ejemplo si está activada. El sonido del sistema ignora el volumen.',
-    'S’applique aux agents Claude et Codex : lorsqu’ils ont terminé, ont besoin de votre réponse ou qu’un tour se termine par une erreur. Le bouton de test joue exactement le son choisi et envoie un exemple de notification si elle est activée. Le son système ignore le volume.',
-    'Aplica-se aos agentes Claude e Codex: quando terminam, precisam da sua resposta ou um turno acaba com um erro. O botão de teste reproduz exatamente o som escolhido e envia uma notificação de exemplo, se estiver ativa. O som do sistema ignora o volume.',
-  ],
   'Domyślnie, gdy patrzysz na komórkę w aktywnym oknie aplikacji, nie dostajesz ani powiadomienia, ani dźwięku. Po włączeniu dostaniesz je zawsze, gdy agent skończy pracę, potrzebuje Ciebie albo zgłosi błąd.': [
     'By default you get neither a notification nor a sound while you are looking at the cell in the active app window. When on, you get them whenever an agent finishes, needs you or reports an error.',
     'Standardmäßig gibt es weder Benachrichtigung noch Ton, solange du die Zelle im aktiven App-Fenster ansiehst. Wenn aktiviert, erhältst du beides immer, wenn ein Agent fertig ist, dich braucht oder einen Fehler meldet.',

@@ -44,7 +44,6 @@ export const sftpManageMessages = {
   'Dowiązania są pomijane': ['Symbolic links are skipped', 'Symbolische Links werden übersprungen', 'Los enlaces simbólicos se omiten', 'Les liens symboliques sont ignorés', 'As ligações simbólicas são ignoradas'],
   'Te elementy już są w tym folderze': ['These items are already in this folder', 'Diese Elemente sind schon in diesem Ordner', 'Estos elementos ya están en esta carpeta', 'Ces éléments sont déjà dans ce dossier', 'Estes itens já estão nesta pasta'],
   'Przenoszenie': ['Moving', 'Verschieben', 'Moviendo', 'Déplacement', 'A mover'],
-  'Wklej tutaj': ['Paste here', 'Hier einfügen', 'Pegar aquí', 'Coller ici', 'Colar aqui'],
   'Wycięte: {count}': ['Cut: {count}', 'Ausgeschnitten: {count}', 'Cortados: {count}', 'Coupés : {count}', 'Cortados: {count}'],
   'Folder nadrzędny': ['Parent folder', 'Übergeordneter Ordner', 'Carpeta superior', 'Dossier parent', 'Pasta superior'],
   // permissions
@@ -98,15 +97,7 @@ export const sftpManageMessages = {
   ],
   'Nie udało się uruchomić SFTP przez sudo': ['Could not start SFTP through sudo', 'SFTP über sudo konnte nicht gestartet werden', 'No se pudo iniciar SFTP con sudo', 'Impossible de démarrer SFTP via sudo', 'Não foi possível iniciar o SFTP através do sudo'],
   'Uruchamiaj SFTP przez sudo': ['Run SFTP through sudo', 'SFTP über sudo starten', 'Ejecutar SFTP con sudo', 'Lancer SFTP via sudo', 'Executar o SFTP através do sudo'],
-  'Pliki w widoku SFTP są wtedy widoczne i zmieniane jako root. Hasło sudo, jeśli jest potrzebne, zostanie zapytane w widoku SFTP i nie jest zapisywane.': [
-    'Files in the SFTP view are then seen and changed as root. The sudo password, if needed, is asked in the SFTP view and never saved.',
-    'Dateien in der SFTP-Ansicht werden dann als root gelesen und geändert. Das sudo-Passwort wird bei Bedarf in der SFTP-Ansicht abgefragt und nie gespeichert.',
-    'Los archivos de la vista SFTP se ven y modifican entonces como root. La contraseña de sudo, si hace falta, se pide en la vista SFTP y nunca se guarda.',
-    'Les fichiers de la vue SFTP sont alors lus et modifiés en tant que root. Le mot de passe sudo, si nécessaire, est demandé dans la vue SFTP et jamais enregistré.',
-    'Os ficheiros na vista SFTP são então vistos e alterados como root. A palavra-passe do sudo, se necessária, é pedida na vista SFTP e nunca é guardada.',
-  ],
   'Polecenie serwera SFTP': ['SFTP server command', 'SFTP-Serverbefehl', 'Comando del servidor SFTP', 'Commande du serveur SFTP', 'Comando do servidor SFTP'],
-  'Puste: sudo -n z typowymi ścieżkami sftp-server': ['Empty: sudo -n with the usual sftp-server paths', 'Leer: sudo -n mit den üblichen sftp-server-Pfaden', 'Vacío: sudo -n con las rutas habituales de sftp-server', 'Vide : sudo -n avec les chemins habituels de sftp-server', 'Vazio: sudo -n com os caminhos habituais do sftp-server'],
   'Hasło sudo dla {user}@{endpoint}': ['sudo password for {user}@{endpoint}', 'sudo-Passwort für {user}@{endpoint}', 'Contraseña de sudo para {user}@{endpoint}', 'Mot de passe sudo pour {user}@{endpoint}', 'Palavra-passe do sudo para {user}@{endpoint}'],
   'Hasło sudo nie jest zapisywane.': ['The sudo password is never saved.', 'Das sudo-Passwort wird nie gespeichert.', 'La contraseña de sudo nunca se guarda.', 'Le mot de passe sudo n\'est jamais enregistré.', 'A palavra-passe do sudo nunca é guardada.'],
   'Użyj zapisanego hasła logowania': ['Use the saved login password', 'Gespeichertes Anmeldepasswort verwenden', 'Usar la contraseña de inicio de sesión guardada', 'Utiliser le mot de passe de connexion enregistré', 'Usar a palavra-passe de início de sessão guardada'],

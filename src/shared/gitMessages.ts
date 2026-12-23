@@ -1,8 +1,6 @@
 // The Git panel (left rail) and the messages main sends for it. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const gitMessages = {
   'Git': ['Git', 'Git', 'Git', 'Git', 'Git'],
-  'To nie jest repozytorium git': ['This is not a git repository', 'Dies ist kein Git-Repository', 'Esto no es un repositorio git', 'Ce n’est pas un dépôt git', 'Isto não é um repositório git'],
-  'Nie znaleziono gita. Zainstaluj Git (git-scm.com).': ['Git was not found. Install Git (git-scm.com).', 'Git wurde nicht gefunden. Installiere Git (git-scm.com).', 'No se encontró git. Instala Git (git-scm.com).', 'Git est introuvable. Installez Git (git-scm.com).', 'O git não foi encontrado. Instale o Git (git-scm.com).'],
   'Nie znaleziono polecenia git. Zainstaluj Git (git-scm.com) i uruchom aplikację ponownie.': [
     'The git command was not found. Install Git (git-scm.com) and restart the app.',
     'Der Befehl git wurde nicht gefunden. Installiere Git (git-scm.com) und starte die App neu.',
@@ -54,7 +52,6 @@ export const gitMessages = {
   'Commit': ['Commit', 'Commit', 'Commit', 'Commit', 'Commit'],
   'Commit i push': ['Commit & Push', 'Commit & Push', 'Commit y push', 'Commit et push', 'Commit e push'],
   'Więcej opcji commita': ['More commit options', 'Weitere Commit-Optionen', 'Más opciones de commit', 'Plus d’options de commit', 'Mais opções de commit'],
-  'Zatwierdź dodane pliki (Ctrl+Enter)': ['Commit the added files (Ctrl+Enter)', 'Hinzugefügte Dateien committen (Strg+Enter)', 'Confirmar los archivos añadidos (Ctrl+Enter)', 'Valider les fichiers ajoutés (Ctrl+Entrée)', 'Confirmar os ficheiros adicionados (Ctrl+Enter)'],
   'Pokaż zmiany': ['Show changes', 'Änderungen anzeigen', 'Mostrar cambios', 'Afficher les changements', 'Mostrar alterações'],
   'Zmodyfikowany': ['Modified', 'Geändert', 'Modificado', 'Modifié', 'Modificado'],
   'Dodany': ['Added', 'Hinzugefügt', 'Añadido', 'Ajouté', 'Adicionado'],
