@@ -8,7 +8,7 @@ const runs = {
   grid: { frames: { p95: 16.9 } },
   latency: { 'local/spaced': { drawn: { p95: 9 } }, 'local/burst': { drawn: { p95: 11 } }, 'ssh/spaced': { drawn: { p95: 10 } }, 'ssh/burst': { drawn: { p95: 12 } } },
   jank: { scenarios: { tabs: { p95: 20 }, scroll: { p95: 18 } } },
-  startup: { medians: { 'ready-to-show': 400, 'first-output': 900 } },
+  startup: { medians: { 'page-loaded': 400, 'first-output': 900 } },
 };
 
 describe('perf budgets', () => {
@@ -18,6 +18,11 @@ describe('perf budgets', () => {
       'latency.local/spaced.p95': 9, 'latency.local/burst.p95': 11, 'latency.ssh/spaced.p95': 10, 'latency.ssh/burst.p95': 12,
       'jank.tabs.p95': 20, 'jank.scroll.p95': 18, 'startup.firstPaintMs': 400, 'startup.firstOutputMs': 900,
     });
+  });
+  it('leaves out a jank scenario whose actions failed: it recorded idle frames', () => {
+    const jank = { scenarios: { ...runs.jank.scenarios, tabs: { p95: 16.7, error: 'not found: tab' } } };
+    expect(extractMetrics({ ...runs, jank })).not.toHaveProperty(['jank.tabs.p95']);
+    expect(extractMetrics({ ...runs, jank })).toHaveProperty(['jank.scroll.p95'], 18);
   });
   it('applies the spec budgets', () => {
     const base = extractMetrics(runs);

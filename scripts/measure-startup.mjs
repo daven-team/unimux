@@ -15,7 +15,7 @@ measurementNeedsCompleteApp();
 
 const runs = Number(process.argv[2]) || 5;
 // Electron and Tauri marks (startup.log of either build); a mark one of them does not write is left out.
-const SHOWN = ['modules-loaded', 'instance-lock', 'state-loaded', 'app-ready', 'window-created', 'ready-to-show', 'renderer-boot', 'first-spawn', 'first-output'];
+const SHOWN = ['modules-loaded', 'instance-lock', 'state-loaded', 'app-ready', 'window-created', 'ready-to-show', 'page-loaded', 'renderer-boot', 'first-spawn', 'first-output'];
 
 function writeScratchState(root) {
   const projects = [0, 1].map((n) => {

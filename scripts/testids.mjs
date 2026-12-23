@@ -11,11 +11,43 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = 'test/fixtures/class-selectors-baseline.json';
 
+/**
+ * 1.2.8 rendered no test ids. The scripts that measure it next to a current build (scripts/perf-baseline.mjs sets
+ * MC_APP_DOM=1.2.8 for them) find the same elements by the classes it had; other ids match nothing there.
+ */
+const SELECTORS_1_2_8 = {
+  sidebar: '.sidebar',
+  'project-name': '.name',
+  'workspace-tabs': '.app .workspace-tabs',
+  'workspace-tabs-all': '.tabs-all',
+  'titlebar-settings': '.tb-btn[aria-label="Settings"]',
+  'team-toggle': '.team-toggle',
+  'git-log': '.git-log',
+  'panel-resize-sidebar': '.panel-resize.edge-sidebar',
+  'grid-divider': '.grid-divider',
+  'ssh-card': '.ssh-card',
+};
+const PREFIXES_1_2_8 = {
+  'cell-': '.cell',
+  'workspace-tab-': '.tab.grid-tab',
+  'project-item-': '.project',
+  'settings-section-': '.settings-nav [role=tab]',
+  'git-commit-': '.git-commit',
+};
+/** The app under test is 1.2.8. */
+export const isApp128 = () => process.env.MC_APP_DOM === '1.2.8';
+
+function selector128(id) {
+  if (Object.hasOwn(SELECTORS_1_2_8, id)) return SELECTORS_1_2_8[id];
+  const grid = /^workspace-tab-(.+)$/.exec(id)?.[1];
+  return grid && `.tab.grid-tab[data-workspace-id="grid:${grid}"]`;
+}
+
 /** `[data-testid="<id>"]` */
-export const tid = (id) => `[data-testid="${id}"]`;
+export const tid = (id) => (isApp128() && selector128(id)) || `[data-testid="${id}"]`;
 
 /** `[data-testid^="<prefix>"]` */
-export const tidStart = (prefix) => `[data-testid^="${prefix}"]`;
+export const tidStart = (prefix) => (isApp128() && PREFIXES_1_2_8[prefix]) || `[data-testid^="${prefix}"]`;
 
 /**
  * Call names whose first string argument is a CSS selector. A script that adds

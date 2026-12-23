@@ -28,7 +28,7 @@ import { isMainPage, measurementNeedsCompleteApp } from './real-app.mjs';
 // Numbers from an app that still answers MC_NOT_YET mean nothing: blocked until every package it calls landed.
 measurementNeedsCompleteApp();
 import { launchApp, sleep } from './ssh-ui-lib.mjs';
-import { tid, tidStart } from './testids.mjs';
+import { isApp128, tid, tidStart } from './testids.mjs';
 import { closeUsageCard, openUsageCard } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
@@ -269,9 +269,12 @@ try {
     const metrics = async () => Object.fromEntries((await app.cdp('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
     const m0 = await metrics();
     await ev('__jank.start()');
-    try { await body(); } catch (error) { console.error(`${name}: ${error.message}`); }
+    let failed = null;
+    try { await body(); } catch (error) { failed = error.message; console.error(`${name}: ${failed}`); }
     await sleep(400);
     const r = await ev(`__jank.stop(${vsync})`);
+    // Its frames are (partly) those of an idle window: perf-budget.mjs does not count them.
+    if (failed) r.error = failed;
     const m1 = await metrics();
     // Main-thread time of the scenario by kind (ms): script, style, layout and all tasks.
     r.ms = Object.fromEntries([['script', 'ScriptDuration'], ['style', 'RecalcStyleDuration'], ['layout', 'LayoutDuration'], ['task', 'TaskDuration']].map(([k, m]) => [k, Math.round((m1[m] - m0[m]) * 1000)]));
@@ -393,9 +396,15 @@ try {
     await measure('command palette', async () => { for (let i = 0; i < reps; i++) { await key('k', 'KeyK', 75, 2); await sleep(500); await app.insertText('gr'); await sleep(400); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('conversation search', async () => { for (let i = 0; i < reps; i++) { await key('f', 'KeyF', 70, 3); await sleep(700); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
-    // The scratch home has no account: limits a session would report bring the ring up.
-    await ev(`window.__mc.setProviderLimits('claude', [{ kind: '5h', usedPercent: 40, resetsAt: Math.floor(Date.now() / 1000) + 7200 }]), true`);
-    await measure('limits card', async () => { for (let i = 0; i < reps; i++) { await openUsageCard(app, 'claude'); await sleep(400); await closeUsageCard(app); await sleep(400); } });
+    if (isApp128()) {
+      // The limits were a panel of the sidebar: hiding and showing it is what the card is now.
+      const limitsHead = '[class~="usage-title"]';
+      await measure('limits card', async () => { for (let i = 0; i < reps; i++) { await click(limitsHead); await sleep(400); await click(limitsHead); await sleep(400); } });
+    } else {
+      // The scratch home has no account: limits a session would report bring the ring up.
+      await ev(`window.__mc.setProviderLimits('claude', [{ kind: '5h', usedPercent: 40, resetsAt: Math.floor(Date.now() / 1000) + 7200 }]), true`);
+      await measure('limits card', async () => { for (let i = 0; i < reps; i++) { await openUsageCard(app, 'claude'); await sleep(400); await closeUsageCard(app); await sleep(400); } });
+    }
   }
   if (only.has('resize')) {
     await measure('resize window', async () => {

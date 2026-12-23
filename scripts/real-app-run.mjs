@@ -66,6 +66,8 @@ export const SCRIPTS = [
   { file: 'verify-real-data-upgrade.mjs' },
   // 1.2.8 on the data folder of this version, and this version again after it.
   { file: 'verify-downgrade.mjs', windowsOnly: true, timeout: 20, missing: () => (process.env.MC_OLD_APP_BINARY ? null : 'the 1.2.8 check build (MC_OLD_APP_BINARY)') },
+  // A user who stays in CLI mode loads no code of Agent mode, the Dashboard or the Usage page.
+  { file: 'verify-cli-only-chunks.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },
   // the other real-app scripts
   { file: 'smoke-tauri.mjs', only: 'tauri' },
@@ -80,6 +82,8 @@ export const SCRIPTS = [
   { file: 'perf-grid.mjs', args: () => ['x1', '8'], windowsOnly: true },
   { file: 'perf-hidden.mjs', args: () => ['x1'], timeout: 15, windowsOnly: true },
   { file: 'perf-profile.mjs', args: () => ['x1'] },
+  // The first start with a long history of agent sessions (nine starts and two idle windows).
+  { file: 'perf-backfill.mjs', args: () => ['--files=40'], timeout: 15, windowsOnly: true },
 ];
 
 const opt = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);

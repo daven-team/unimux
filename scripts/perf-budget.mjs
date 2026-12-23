@@ -17,8 +17,21 @@ export const PERF_BUDGETS = {
   'startup.firstOutputMs': { kind: 'absolute', limit: 40 },
 };
 
+/**
+ * What each measurement of perf-chat.mjs must be: at most `max`, or less than `below`.
+ * @type {Record<string, { max: number } | { below: number }>}
+ */
+export const PERF_CHAT_BUDGETS = {
+  longTasksOver50: { max: 0 },
+  p95FrameMs: { below: 16.7 },
+  maxPostsPer16ms: { max: 1 },
+  openFirstPaintMs: { below: 200 },
+  rustSessionBytes: { below: 2 * 1024 * 1024 },
+  rendererItemsMax: { max: 300 },
+};
+
 /** Startup marks of measure-startup.mjs behind the budgeted startup metrics. */
-const STARTUP_MARKS = { 'startup.firstPaintMs': 'ready-to-show', 'startup.firstOutputMs': 'first-output' };
+const STARTUP_MARKS = { 'startup.firstPaintMs': 'page-loaded', 'startup.firstOutputMs': 'first-output' };
 
 /** Idle runs measured on a machine busier than this (percent of all cores) are noise. */
 export const MAX_MACHINE_BUSY = 25;
@@ -47,7 +60,7 @@ export function budgetFor(metric) {
 
 /**
  * The budgeted metrics of one set of runs. Idle metrics are the median of the idle runs; a metric a run did not
- * produce is left out.
+ * produce is left out, and so is a jank scenario whose actions failed (it recorded an idle window).
  * @param {{ idle: object[]; grid: object; latency: object; jank: object; startup: { medians: Record<string, number> } }} runs
  * @returns {Record<string, number>}
  */
@@ -60,7 +73,7 @@ export function extractMetrics(runs) {
   put('idle.rssMb', median(idle.map((r) => r?.memShown?.ws)));
   put('grid.frameP95', runs.grid?.frames?.p95);
   for (const [cell, v] of Object.entries(runs.latency ?? {})) put(`latency.${cell}.p95`, v?.drawn?.p95);
-  for (const [name, v] of Object.entries(runs.jank?.scenarios ?? {})) put(`jank.${name}.p95`, v?.p95);
+  for (const [name, v] of Object.entries(runs.jank?.scenarios ?? {})) if (!v?.error) put(`jank.${name}.p95`, v?.p95);
   for (const [key, mark] of Object.entries(STARTUP_MARKS)) put(key, runs.startup?.medians?.[mark]);
   return out;
 }
