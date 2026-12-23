@@ -897,6 +897,12 @@ fn kill_all_ends_an_agent_and_what_it_started_in_its_console() {
     let children: Vec<u32> = tree(pid).into_iter().skip(1).collect();
     assert!(!children.is_empty());
     assert!(m.kill_all(Duration::from_secs(3)));
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!alive(pid) && children.iter().all(|p| !alive(*p)));
+    // The closed console tells what ran in it to end, and each program does so in its own time (the ping would run for minutes).
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut left = children.clone();
+    while Instant::now() < deadline && !left.is_empty() {
+        left.retain(|p| alive(*p));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(left.is_empty() && !alive(pid), "still alive after the kill: {left:?}");
 }

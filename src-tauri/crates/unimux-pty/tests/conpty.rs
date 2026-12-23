@@ -277,7 +277,10 @@ fn only_kill_tree_ends_what_the_job_holds() {
         let pty = out.spawn(bundled(), &opts);
         assert!(out.wait_text(Duration::from_secs(10), ">"));
         // A background grandchild (what a dev server started by an agent looks like).
-        pty.write(b"start /b ping -n 120 127.0.0.1 >nul\r");
+        pty.write(b"start /b ping -n 120 127.0.0.1\r");
+        // Its first answer shows that it runs in its console: closing a console misses a process that is still starting, and
+        // that one then holds the output open.
+        assert!(out.wait_text(Duration::from_secs(10), "TTL="), "no answer yet: {:?}", out.text());
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut descendants = Vec::new();
         while Instant::now() < deadline {
