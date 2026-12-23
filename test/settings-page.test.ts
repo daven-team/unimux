@@ -78,6 +78,10 @@ it('a long section name takes a second line and the hint of the search fits the 
   expect(input.getAttribute('aria-label')).toBe('Szukaj w ustawieniach');
 });
 
+it('the hidden status lines of the rows belong to the scroll box of the open section, not to the window', () => {
+  expect(rule(sheet('settings/settings.css'), '.settings-content')).toContain('position: relative');
+});
+
 it('the quiet hours, the sliders and the shortcut buttons fit a narrow row', () => {
   const alerts = sheet('components/alertsSettings.css');
   expect(rule(narrowRules(alerts, 600), '.alert-quiet')).toMatch(/display: grid; grid-template-columns: auto auto/);

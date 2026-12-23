@@ -3,6 +3,7 @@
 //   - the search lists the rows of every section without the old DOM filter, ignoring diacritics;
 //   - Enter opens the first hit, marks its row with data-search-match and the mark goes away after 1.5 s;
 //   - a click on a hit opens its section and focuses the control of the row;
+//   - at the minimum window a hit scrolls its section, never the window (the title bar stays in it);
 //   - a keyboard shortcut is found, and a query without hits says so.
 // Each check prints `OK <name>`; the last line is `verify-settings-search: all checks passed`.
 //
@@ -86,6 +87,14 @@ try {
   await page.evaluate(`document.querySelector(${js(tid('settings-hit-providers.switch-enabled'))}).click()`);
   await waitFor(page, `document.activeElement?.id === 'settings-switch-enabled'`, 5000, 'the switcher control focused');
   ok('a click on a hit focuses the control of its row');
+
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 500, deviceScaleFactor: 1, mobile: false });
+  await search('Godziny ciszy');
+  await waitFor(page, hit('alerts.quiet-enabled'), 5000, 'the quiet hours hit');
+  await page.evaluate(`document.querySelector(${js(tid('settings-hit-alerts.quiet-enabled'))}).click()`);
+  await waitFor(page, `!!document.querySelector('[data-settings-row="alerts.quiet-enabled"]${MARKED}')`, 5000, 'the quiet hours row marked');
+  assert(await page.evaluate('document.documentElement.scrollTop === 0 && document.documentElement.scrollHeight <= innerHeight'), 'a hit at 800x500 does not scroll the window');
+  await page.send('Emulation.clearDeviceMetricsOverride');
 
   await search('paleta');
   await waitFor(page, hit('shortcuts.palette.open'), 5000, 'the palette shortcut hit');
