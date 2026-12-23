@@ -257,15 +257,20 @@ impl DashboardService {
             // The cached hash may be older than a consent given just now.
             let script = ConsentScript::read(argv, &root, &env).map_err(Blocked::Broken)?;
             if !consents.allowed(subject, &script.hash) {
-                // Without the PATH of the login shell another node may come first: that is no change the user has to allow.
-                let other = |(name, path)| Some(&name) == argv.first() && path != script.interpreter;
-                if late && consents.program_of(subject).is_some_and(other) {
+                if late && self.has_other_program(subject, &script) {
                     return Err(Blocked::Broken(SHELL_LATE.into()));
                 }
                 return Err(Blocked::NoConsent(Box::new(script)));
             }
         }
         Ok(ScriptRequest { program, args: args.to_vec(), cwd: root, env, timeout: RUN_TIMEOUT, max_output: MAX_STDOUT })
+    }
+
+    /// Whether the consent of the subject is for the same program in another folder. Without the PATH of the login shell another
+    /// node may come first: that is no change the user has to allow.
+    pub(super) fn has_other_program(&self, subject: &str, script: &ConsentScript) -> bool {
+        let other = |(name, path)| Some(&name) == script.argv.first() && path != script.interpreter;
+        self.consents.consents().program_of(subject).is_some_and(other)
     }
 
     /// The hash of a command as it is now; `None` when it cannot be read or its program is not known yet.
@@ -530,6 +535,12 @@ mod tests {
         assert_eq!((lab.fail_kind(), lab.asked().len()), (Some(RefreshFailKind::Start), 0));
         let ran = lab.service.run_script_ref("card:a", "x", &ScriptRef { argv: script().argv, project_id: "p".into() }).await;
         assert_eq!((ran.fail, lab.asked().len()), (Some(RefreshFailKind::Start), 0));
+        // Nor does the agent that sets the same refresh again.
+        let asker = agent();
+        let set = lab.service.set_refresh("a", Some(script()), &asker);
+        let set = tokio::time::timeout(Duration::from_secs(5), set).await.unwrap();
+        assert_eq!((set, lab.asked().len()), (Ok(super::super::SetRefreshOutcome::Pending), 0));
+        assert_ne!(lab.fail_kind(), Some(RefreshFailKind::Consent));
         // It is due again by itself, and once the shell has answered, another node is a change.
         assert!(lab.service.due_at(&lab.card(), now_ms()).is_some());
         late.store(false, std::sync::atomic::Ordering::SeqCst);

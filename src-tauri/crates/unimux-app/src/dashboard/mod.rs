@@ -261,13 +261,18 @@ impl DashboardService {
         }
         let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
         let root = project_root(&ctx, card.project_id.as_deref()).ok_or_else(|| Refusal::Refresh(NO_PROJECT.into()))?;
-        let script = ConsentScript::read(&spec.argv, &root, &(self.script_env)().vars).map_err(Refusal::Refresh)?;
+        let ScriptVars { vars, late } = (self.script_env)();
+        let script = ConsentScript::read(&spec.argv, &root, &vars).map_err(Refusal::Refresh)?;
 
         let subject = card_subject(id);
         let before = self.consents.consents().hash_of(&subject);
         self.apply(change, actor)?;
         if self.consents.consents().hash_of(&subject).as_ref() == Some(&script.hash) {
             return Ok(PutRefresh::Settled(SetRefreshOutcome::Allowed));
+        }
+        if late && self.has_other_program(&subject, &script) {
+            // The next run waits for the shell too, and asks when something did change.
+            return Ok(PutRefresh::Settled(SetRefreshOutcome::Pending));
         }
         self.needs_consent(&card, &spec, "the user has not allowed this script yet");
         let changed = before.is_some_and(|hash| hash != script.hash);
