@@ -1504,12 +1504,12 @@
 {"language":"es","key":"Przesuń niżej","params":{},"out":"Mover abajo"}
 {"language":"fr","key":"Przesuń niżej","params":{},"out":"Descendre"}
 {"language":"pt","key":"Przesuń niżej","params":{},"out":"Mover para baixo"}
-{"language":"en","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Stop v251 sessions of v251 to update."}
-{"language":"pl","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Zatrzymaj v251 sesji v251, aby zaktualizować."}
-{"language":"de","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Beende v251 Sitzungen von v251, um zu aktualisieren."}
-{"language":"es","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Detén v251 sesiones de v251 para actualizar."}
-{"language":"fr","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Arrêtez v251 sessions de v251 pour mettre à jour."}
-{"language":"pt","key":"Zatrzymaj {count} sesji {name}, aby zaktualizować.","params":{"count":"v251","name":"v251"},"out":"Pare v251 sessões de v251 para atualizar."}
+{"language":"en","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Stop the running sessions of v251 (v251) to update."}
+{"language":"pl","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Zatrzymaj działające sesje v251 (v251), aby zaktualizować."}
+{"language":"de","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Beende die laufenden Sitzungen von v251 (v251), um zu aktualisieren."}
+{"language":"es","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Detén las sesiones en curso de v251 (v251) para actualizar."}
+{"language":"fr","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Arrêtez les sessions en cours de v251 (v251) pour mettre à jour."}
+{"language":"pt","key":"Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.","params":{"name":"v251","count":"v251"},"out":"Pare as sessões em curso de v251 (v251) para atualizar."}
 {"language":"en","key":"Instrukcje","params":{},"out":"Instructions"}
 {"language":"pl","key":"Instrukcje","params":{},"out":"Instrukcje"}
 {"language":"de","key":"Instrukcje","params":{},"out":"Anweisungen"}

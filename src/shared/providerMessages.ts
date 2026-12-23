@@ -85,12 +85,12 @@ export const providerMessages = {
   // Updates of the programs (Task PR-4b).
   'Aktualizuj': ['Update', 'Aktualisieren', 'Actualizar', 'Mettre à jour', 'Atualizar'],
   'Aktualizuj wszystkie': ['Update all', 'Alle aktualisieren', 'Actualizar todos', 'Tout mettre à jour', 'Atualizar todos'],
-  'Zatrzymaj {count} sesji {name}, aby zaktualizować.': [
-    'Stop {count} sessions of {name} to update.',
-    'Beende {count} Sitzungen von {name}, um zu aktualisieren.',
-    'Detén {count} sesiones de {name} para actualizar.',
-    'Arrêtez {count} sessions de {name} pour mettre à jour.',
-    'Pare {count} sessões de {name} para atualizar.',
+  'Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.': [
+    'Stop the running sessions of {name} ({count}) to update.',
+    'Beende die laufenden Sitzungen von {name} ({count}), um zu aktualisieren.',
+    'Detén las sesiones en curso de {name} ({count}) para actualizar.',
+    'Arrêtez les sessions en cours de {name} ({count}) pour mettre à jour.',
+    'Pare as sessões em curso de {name} ({count}) para atualizar.',
   ],
   'Działające sesje użyją nowej wersji po ponownym uruchomieniu.': [
     'Running sessions use the new version after a restart.',

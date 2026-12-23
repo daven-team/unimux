@@ -88,13 +88,13 @@ describe('the update of one provider', () => {
 
   it('asks to stop the sessions that hold the program and reports other refusals', async () => {
     updateOne.mockResolvedValue({ ok: false, error: 'running' });
-    const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 3 }));
+    const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 1 }));
     await click('provider-update-claude');
-    expect(tid('provider-detail-claude')!.textContent).toContain('Zatrzymaj 3 sesji Claude Code, aby zaktualizować.');
+    expect(tid('provider-detail-claude')!.textContent).toContain('Zatrzymaj działające sesje Claude Code (1), aby zaktualizować.');
     expect([store.getUi().install, toasts()]).toEqual([null, []]);
     updateOne.mockResolvedValue({ ok: false, error: 'busy' });
     await click('provider-update-claude');
-    expect(tid('provider-detail-claude')!.textContent).not.toContain('Zatrzymaj 3 sesji');
+    expect(tid('provider-detail-claude')!.textContent).not.toContain('Zatrzymaj działające sesje');
     expect(toasts()).toEqual(['Inna instalacja jest w toku. Poczekaj, aż się zakończy.']);
     await unmount();
   });
@@ -103,7 +103,7 @@ describe('the update of one provider', () => {
     updateOne.mockResolvedValue({ ok: false, error: 'running' });
     const { unmount } = await openDetail(v('opencode', 'OpenCode', { programSessions: 2 }));
     await click('provider-update-opencode');
-    expect(tid('provider-detail-opencode')!.textContent).toContain('Zatrzymaj 2 sesji OpenCode, aby zaktualizować.');
+    expect(tid('provider-detail-opencode')!.textContent).toContain('Zatrzymaj działające sesje OpenCode (2), aby zaktualizować.');
     await unmount();
   });
 
