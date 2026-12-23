@@ -1106,6 +1106,9 @@ impl Actor {
             }
             user_servers = kept;
         }
+        if client == McpClientKind::Codex {
+            user_servers = user_mcp::beside_codex_config(user_servers, &env, Path::new(&thread.cwd));
+        }
         let user_secrets = match client {
             McpClientKind::Codex => user_mcp::codex_env(&user_servers),
             _ => user_mcp::process_env(&user_servers),

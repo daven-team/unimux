@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -325,6 +326,44 @@ pub fn split_taken(servers: Vec<ResolvedMcpServer>, taken: &[String]) -> (Vec<Re
 pub fn split_for_codex(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
     let (kept, left_out): (Vec<_>, Vec<_>) = servers.into_iter().partition(ResolvedMcpServer::fits_codex);
     (kept, left_out.into_iter().map(|s| s.def.name).collect())
+}
+
+/// The names of the MCP servers Codex finds by itself: in `config.toml` of its home and in `.codex/config.toml` of `cwd` and
+/// of every folder above it (Codex stops at the root of the repository; a name too many does no harm).
+pub fn codex_config_names(codex_home: &Path, cwd: &Path) -> HashSet<String> {
+    let files = cwd.ancestors().map(|dir| dir.join(".codex")).chain([codex_home.to_path_buf()]);
+    let tables = files.filter_map(|dir| {
+        let text = std::fs::read_to_string(dir.join("config.toml")).ok()?;
+        text.trim_start_matches('\u{feff}').parse::<toml::Table>().ok()
+    });
+    tables
+        .filter_map(|config| Some(config.get("mcp_servers")?.as_table()?.keys().cloned().collect::<Vec<_>>()))
+        .flatten()
+        .collect()
+}
+
+/// The servers under names that are not in `taken` ([`codex_config_names`]). Codex merges its overrides into the table of the
+/// same name: with another transport there it does not start at all, with the same one it mixes the two definitions.
+pub fn with_free_codex_names(mut servers: Vec<ResolvedMcpServer>, taken: &HashSet<String>) -> Vec<ResolvedMcpServer> {
+    let mut used: HashSet<String> = servers.iter().map(|s| s.def.name.clone()).chain(taken.iter().cloned()).collect();
+    for server in servers.iter_mut().filter(|s| taken.contains(&s.def.name)) {
+        let base = format!("{}-unimux", server.def.name);
+        let numbered = (2..).map(|n| format!("{base}-{n}"));
+        let free = std::iter::once(base.clone()).chain(numbered).find(|name| !used.contains(name));
+        server.def.name = free.unwrap_or(base);
+        used.insert(server.def.name.clone());
+    }
+    servers
+}
+
+/// [`with_free_codex_names`] for a Codex that starts in `cwd` with `env` on top of unimux's own environment.
+pub fn beside_codex_config(servers: Vec<ResolvedMcpServer>, env: &[(String, String)], cwd: &Path) -> Vec<ResolvedMcpServer> {
+    if servers.is_empty() {
+        return servers;
+    }
+    let home = env.iter().rfind(|(name, value)| name.eq_ignore_ascii_case("CODEX_HOME") && !value.is_empty());
+    let home = home.map_or_else(unimux_core::home::codex_dir, |(_, value)| value.into());
+    with_free_codex_names(servers, &codex_config_names(&home, cwd))
 }
 
 /// The entries of `mcpServers` in Claude's `--mcp-config` file.
@@ -771,6 +810,34 @@ mod tests {
         let (kept, left_out) = split_taken(servers, &["PATH".into(), "GATEWAY_KEY".into()]);
         assert_eq!(kept.iter().map(|s| s.def.name.as_str()).collect::<Vec<_>>(), ["two"]);
         assert_eq!(left_out, [("one".to_string(), "Gateway_Key".to_string())]);
+    }
+
+    #[test]
+    fn codex_gets_no_server_under_a_name_of_its_own_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, cwd) = (dir.path().join("codex"), dir.path().join("repo").join("sub"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::create_dir_all(dir.path().join("repo/.codex")).unwrap();
+        std::fs::write(home.join("config.toml"), "\u{feff}[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"--a\"]\n").unwrap();
+        std::fs::write(dir.path().join("repo/.codex/config.toml"), "mcp_servers.docs.url = \"https://x.example\"\n").unwrap();
+        let taken = codex_config_names(&home, &cwd);
+        assert!(taken.contains("github") && taken.contains("docs"), "{taken:?}");
+
+        let servers = vec![
+            resolved_http("github", "https://x.example/mcp", &[("Authorization", "TOKEN")], "s3cr3t"),
+            resolved_stdio("github-unimux", &[], &[]),
+            resolved_stdio("docs", &[], &[]),
+            resolved_stdio("free", &[], &[]),
+        ];
+        let servers = with_free_codex_names(servers, &taken);
+        let names: Vec<&str> = servers.iter().map(|s| s.def.name.as_str()).collect();
+        assert_eq!(names, ["github-unimux-2", "github-unimux", "docs-unimux", "free"]);
+        let overrides = codex_overrides(&servers);
+        let clash = |o: &&String| o.starts_with("mcp_servers.github.") || o.starts_with("mcp_servers.docs.");
+        assert_eq!(overrides.iter().find(clash), None);
+        // Without a config of its own nothing changes.
+        assert!(with_free_codex_names(servers.clone(), &HashSet::new()) == servers);
     }
 
     #[test]

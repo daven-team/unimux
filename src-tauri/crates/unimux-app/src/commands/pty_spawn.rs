@@ -44,7 +44,7 @@
 //! id that is not a plain id is dropped (it is typed into the shell); the model is checked by the launch builder; prompts
 //! reach the shell through a file (cmd: inline in double quotes with the quotes replaced, as in 1.1.4).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -430,7 +430,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // The user's own MCP servers for the cell; their secrets are decrypted off the async threads too.
     let user_servers = match (is_claude, is_codex) {
         (true, _) => user_servers(ctx, cell, McpClientKind::Claude, taken).await?,
-        (_, true) => user_servers(ctx, cell, McpClientKind::Codex, taken).await?,
+        (_, true) => {
+            let servers = user_servers(ctx, cell, McpClientKind::Codex, taken).await?;
+            user_mcp::beside_codex_config(servers, &base, Path::new(&req.cwd))
+        }
         _ => Vec::new(),
     };
     // From here to the terminal without an await: the token, the files and the terminal of the cell come from one start.

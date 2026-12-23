@@ -946,6 +946,25 @@ async fn a_secret_of_an_mcp_server_never_replaces_a_variable_of_the_provider() {
     assert!(h.events(&t.id).iter().any(told));
 }
 
+/// Codex merges the overrides of a session into the table of the same name in its own config.
+#[tokio::test(start_paused = true)]
+async fn codex_gets_an_mcp_server_under_a_name_its_own_config_does_not_have() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "[mcp_servers.github]\nurl = \"https://x.example\"\n").unwrap();
+    let mut server = user_server();
+    server["def"]["name"] = "github".into();
+    let deps = FakeDeps::default().with_env("CODEX_HOME", &home.path().to_string_lossy());
+    deps.set_user_servers(vec![server]);
+    let h = harness_deps(deps, AdapterCaps::all());
+    for (provider, name) in [("codex", "github-unimux"), ("claude", "github")] {
+        let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid(provider)), ..Default::default() };
+        let t = h.svc.start(request).await.unwrap();
+        h.svc.send(&t.id, input("go"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.factory.specs().last().unwrap().mcp.servers[0]["def"]["name"], name, "{provider}");
+    }
+}
+
 /// A harness whose folders wait for the user's yes: its trust, the folder of its project and the one the trust is kept in.
 fn asking_harness() -> (Harness, std::sync::Arc<crate::trust::FolderTrust>, String, tempfile::TempDir) {
     use crate::trust::{FolderTrust, TrustPlaces, UntrustedFolder};
