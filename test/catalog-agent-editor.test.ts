@@ -122,7 +122,7 @@ describe('agents with files in the list', () => {
   it('starts a chat with the permission level of the file', async () => {
     files = [entry('unimux:wide', {}, { unimux: fields({ permission: 'auto' }) }), entry('project:p:full', {}, { unimux: fields({ permission: 'full' }) }), entry('user:open')];
     await changed();
-    const level = async (slug: string) => { await click(q(`agent-item-${slug}`)); return ui.useAgentUi.getState().draft.permission; };
+    const level = async (slug: string) => { await click(q(`agent-item-${slug}`)); return ui.permissionOfDraft(ui.useAgentUi.getState().draft); };
     expect([await level('unimux-wide'), await level('project-p-full'), await level('user-open')]).toEqual(['auto', 'ask', 'ask']);
   });
 
