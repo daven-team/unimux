@@ -2,7 +2,7 @@
 // MCP servers, and the fake provider CLIs in place of the real ones. The texts are Polish: the screenshots are for the checks of
 // the Polish UI. The app runs on a copy of the demo data, so the CLI screens never see any of it.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { STORE } from '../demo-workspace.mjs';
 import { seedTrust } from '../chat-seed.mjs';
 import { fakeProvidersDir } from '../fake-providers.mjs';
@@ -200,7 +200,8 @@ const SKILL = (name, description, body) => `---\nname: ${name}\ndescription: ${d
 /** Seeds the copy of the demo data and gives the variables the app starts with (`ScreenDef.prepare`). */
 export async function prepareAgentDemo(ws) {
   const dataDir = join(ws.root, 'agent-data');
-  cpSync(ws.data, dataDir, { recursive: true });
+  // Without the browser's own files: it holds some of them for a moment after the app quit.
+  cpSync(ws.data, dataDir, { recursive: true, filter: (from) => basename(from) !== 'webview2' });
   const stateFile = join(dataDir, 'state.json');
   const state = JSON.parse(readFileSync(stateFile, 'utf8'));
   Object.assign(state.settings, {
