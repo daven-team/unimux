@@ -71,6 +71,8 @@ const NAMED_IGNORED: usize = 5;
 /// How often, and with what break, the rest of a folder is deleted while a program still holds it.
 const FOLDER_TRIES: u32 = 5;
 const FOLDER_BREAK: Duration = Duration::from_millis(200);
+/// How many of the first commits a repository checked out are left out of its own ones.
+const CLONED_COMMITS: usize = 50;
 
 /// `Worktree` of src/shared/types.ts (a cell's worktree in state.json).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,13 +109,14 @@ pub struct WorktreeInspection {
     /// The worktree's HEAD and the branch tip (commit ids, '' when none).
     pub head: String,
     pub tip: String,
-    /// Files and folders git ignores that no build makes again ([`REBUILT_FOLDERS`]), and any with a repository in it.
+    /// Files and folders git ignores that no build makes again (outside [`REBUILT_FOLDERS`]), and any with a repository in it.
     #[serde(default)]
     pub ignored: u64,
     /// The first of them, relative to the worktree.
     #[serde(default)]
     pub ignored_names: Vec<String>,
-    /// Commits of its submodules that no remote has: their repositories go with the worktree.
+    /// Commits of its submodules, also of ones it no longer uses, that came from no remote: their repositories go with the
+    /// worktree.
     #[serde(default)]
     pub submodule_commits: u64,
     /// Other worktrees inside this one: it cannot go before them.
@@ -249,24 +252,28 @@ fn untracked_links(stdout: &str, root: &Path) -> u64 {
 /// The ignored entries of a listing with `--ignored=matching` that would be lost with the folder `root`.
 fn lost_ignored(stdout: &str, root: &Path) -> Vec<String> {
     let ignored = stdout.split('\0').filter_map(|f| f.strip_prefix("!! ")).map(|path| path.trim_end_matches('/'));
-    ignored.filter(|path| is_own_work(&root.join(path))).map(str::to_string).collect()
+    ignored.filter(|path| is_own_work(root, Path::new(path))).map(str::to_string).collect()
 }
 
-/// Whether deleting `path` loses something: a file, a folder with one, or a repository, which counts also in a folder that a
-/// build makes again. Links to folders are nothing of their own; what cannot be read counts.
-fn is_own_work(path: &Path) -> bool {
+/// Whether deleting `entry` of the folder `root` loses something: a file, a folder with one, or a repository, which counts
+/// also in a folder that a build makes again. Such a folder may be anywhere on the way to the entry: with a pattern like
+/// `node_modules/*` git names what is in it. Links to folders are nothing of their own; what cannot be read counts.
+fn is_own_work(root: &Path, entry: &Path) -> bool {
+    let path = &root.join(entry);
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) => return e.kind() != ErrorKind::NotFound,
     };
     let named = |names: &[&str]| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n));
+    let mut folders = entry.parent().into_iter().flat_map(Path::iter);
+    let in_rebuilt = folders.any(|part| part.to_str().is_some_and(|part| REBUILT_FOLDERS.contains(&part)));
     if links_dir(path, meta.file_type()) {
         return false;
     }
     if !meta.is_dir() {
-        return !named(&SYSTEM_FILES);
+        return !in_rebuilt && !named(&SYSTEM_FILES);
     }
-    let rebuilt = named(&REBUILT_FOLDERS);
+    let rebuilt = in_rebuilt || named(&REBUILT_FOLDERS);
     let mut folders = vec![path.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else { return true };
@@ -289,6 +296,49 @@ fn is_own_work(path: &Path) -> bool {
 /// Whether `path` still has the `.git` that makes it a worktree or a repository. git deletes it first.
 fn has_git(path: &str) -> bool {
     std::fs::symlink_metadata(Path::new(path).join(".git")).is_ok()
+}
+
+/// The repositories in `folders` and the ones of their submodules, which git keeps in `modules` under the submodule's name.
+fn repositories(mut folders: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    while let Some(folder) = folders.pop() {
+        if folder.join("HEAD").is_file() && folder.join("objects").is_dir() {
+            folders.push(folder.join("modules"));
+            found.push(folder);
+            continue;
+        }
+        match std::fs::read_dir(&folder) {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry?;
+                    folders.extend(entry.file_type()?.is_dir().then(|| entry.path()));
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(found)
+}
+
+/// Commits a cloned repository got from its remote though maybe no remote branch has them (a submodule pinned to a tag, or a
+/// shallow one): the ones checked out right after the clone, before anything was committed. Tags do not tell: they may be
+/// local. Empty when the log no longer goes back to the clone.
+fn cloned_commits(git_dir: &Path) -> Vec<String> {
+    let Ok(log) = std::fs::read(git_dir.join("logs").join("HEAD")) else { return Vec::new() };
+    let log = String::from_utf8_lossy(&log);
+    let mut commits = Vec::new();
+    for line in log.lines() {
+        let Some((ids, message)) = line.split_once('\t') else { break };
+        let mut ids = ids.split(' ');
+        let (Some(old), Some(new)) = (ids.next(), ids.next()) else { break };
+        let cloned = message.starts_with("clone: ") && old.bytes().all(|b| b == b'0');
+        if commits.len() == CLONED_COMMITS || !(cloned || (!commits.is_empty() && message.starts_with("checkout: "))) {
+            break;
+        }
+        commits.push(new.to_string());
+    }
+    commits
 }
 
 /// Deletes what is left of a worktree git took apart, never through a link.
@@ -404,7 +454,7 @@ struct Inspected {
     inspection: WorktreeInspection,
     /// The folder is what an interrupted removal left: git does not know it any more.
     wreck: bool,
-    /// It has submodules with their files: git removes it only with `--force`.
+    /// It has submodules with their files, or repositories of former ones: git removes it only with `--force`.
     submodules: bool,
 }
 
@@ -414,6 +464,12 @@ pub struct WtError {
     stderr: String,
     message: String,
     timed_out: bool,
+}
+
+impl From<std::io::Error> for WtError {
+    fn from(e: std::io::Error) -> Self {
+        WtError { stderr: String::new(), message: e.to_string(), timed_out: false }
+    }
 }
 
 impl WtError {
@@ -598,6 +654,20 @@ impl Git {
         Ok(found)
     }
 
+    /// Commits of the repository `git_dir` that would go with it: on no remote, and not cloned from one. The folder of its
+    /// files may be gone, so git gets another one.
+    async fn local_commits(&self, git_dir: &Path, folder: &str) -> Result<u64, WtError> {
+        let (dir, files) = (format!("--git-dir={}", git_dir.display()), format!("--work-tree={folder}"));
+        let cloned = cloned_commits(git_dir);
+        let mut args = [&LONG_PATHS[..], &[&dir, &files]].concat();
+        // The glob is the stash, when there is one. A HEAD without a commit is no error.
+        args.extend(["rev-list", "--ignore-missing", "--count", "HEAD", "--branches", "--glob=refs/stas[h]", "--not"]);
+        args.push("--remotes");
+        args.extend(cloned.iter().map(String::as_str));
+        args.push("--");
+        Ok(count(&self.wt_read(folder, &args).await?))
+    }
+
     async fn inspect(&self, project_path: &str, wt: &Worktree) -> Result<Inspected, WtError> {
         let exists = Path::new(&wt.path).exists();
         // Without its own `.git` a folder in another repository would answer for that one.
@@ -605,7 +675,7 @@ impl Git {
         let mut dirty = 0;
         let mut head = String::new();
         let mut ignored = Vec::new();
-        let (mut submodule_commits, mut submodules, mut worktrees) = (0, Vec::new(), Vec::new());
+        let (mut submodule_commits, mut submodules, mut worktrees) = (0, false, Vec::new());
         if exists {
             worktrees = self.worktrees_inside(project_path, &wt.path).await?;
         }
@@ -614,17 +684,23 @@ impl Git {
             dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
             let root = PathBuf::from(&wt.path);
             ignored = on_disk(move || lost_ignored(&status, &root)).await?;
-            submodules = self.submodules(&wt.path).await?;
-            for sub in &submodules {
+            let git_dir = self.wt_read(&wt.path, &["rev-parse", "--absolute-git-dir"]).await?;
+            let modules = Path::new(js_trim(&git_dir)).join("modules");
+            let used = self.submodules(&wt.path).await?;
+            submodules = !used.is_empty() || modules.is_dir();
+            let mut git_dirs = vec![modules];
+            for sub in &used {
                 // The status above has its changed files, but neither its ignored ones nor its commits.
                 let root = Path::new(&wt.path).join(sub);
                 let at = root.to_string_lossy().into_owned();
                 let status = self.full_status(&at).await?;
+                // One that was not cloned by `git submodule` has its repository in its folder.
+                git_dirs.extend(Some(root.join(".git")).filter(|dir| dir.is_dir()));
                 let lost = on_disk(move || lost_ignored(&status, &root)).await?;
                 ignored.extend(lost.into_iter().map(|file| format!("{sub}/{file}")));
-                // The glob is the stash, when there is one.
-                let own = ["rev-list", "--count", "HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"];
-                submodule_commits += count(&self.wt_read(&at, &own).await?);
+            }
+            for git_dir in on_disk(move || repositories(git_dirs)).await?? {
+                submodule_commits += self.local_commits(&git_dir, &wt.path).await?;
             }
             if let Ok(out) = self.wt_read(&wt.path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await {
                 head = js_trim(&out).to_string();
@@ -633,11 +709,11 @@ impl Git {
             if wreck {
                 let root = PathBuf::from(&wt.path);
                 let own = move || {
-                    let entries = std::fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
-                    Ok::<_, std::io::Error>(entries.iter().filter(|e| is_own_work(&e.path())).count())
+                    let entries = std::fs::read_dir(&root)?.collect::<std::io::Result<Vec<_>>>()?;
+                    let names = entries.iter().map(|e| e.file_name()).filter(|name| name != ".git");
+                    Ok::<_, std::io::Error>(names.filter(|name| is_own_work(&root, Path::new(name))).count())
                 };
-                let left = on_disk(own).await?;
-                dirty = left.map_err(|e| WtError { stderr: String::new(), message: e.to_string(), timed_out: false })? as u64;
+                dirty = on_disk(own).await?? as u64;
             }
             if let Some(listed) = self.listed_worktree(project_path, &wt.path).await? {
                 head = listed.head;
@@ -677,7 +753,7 @@ impl Git {
             submodule_commits,
             worktrees,
         };
-        Ok(Inspected { inspection, wreck, submodules: !submodules.is_empty() })
+        Ok(Inspected { inspection, wreck, submodules })
     }
 
     /// `removeWorktree(projectPath, wt, deleteBranch, confirmed)`: removes a worktree (and its branch, only when unimux

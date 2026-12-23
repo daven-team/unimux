@@ -423,6 +423,31 @@ fn ignored_files_count_as_work_except_what_a_build_makes_again() {
     });
 }
 
+/// With such patterns git names what is in the folder, not the folder.
+#[test]
+fn what_a_build_makes_again_is_no_work_when_the_pattern_names_its_contents() {
+    let lab = Lab::new();
+    let repo = ignoring(&lab, "node_modules/*\n/dist/*\n!/dist/.gitkeep\n*.pyc\n.env\n");
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = git.create_worktree(&s(&repo), "contents").await.unwrap();
+        let p = PathBuf::from(&wt.path);
+        for file in ["node_modules/pkg/index.js", "node_modules/.package-lock.json", "dist/app.js", "src/__pycache__/a.pyc"] {
+            write(&p.join(file));
+        }
+        let clean = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+        assert_eq!((clean.dirty, clean.ignored), (0, 0), "{clean:?}");
+        write(&p.join("src/.env"));
+        write(&p.join("node_modules/clone/.git/HEAD"));
+        // A file with the name of such a folder is no folder.
+        std::fs::write(repo.join(".git/info/exclude"), "/target\n").unwrap();
+        write(&p.join("target"));
+        let mut names = unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await).ignored_names;
+        names.sort();
+        assert_eq!(names, ["node_modules/clone", "src/.env", "target"]);
+    });
+}
+
 #[test]
 fn a_worktree_with_another_one_inside_is_never_removed() {
     let lab = Lab::new();
@@ -484,6 +509,100 @@ fn a_worktree_with_submodules_goes_unless_a_commit_or_a_file_is_only_there() {
         assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
         assert!(!p.exists());
         assert!(modules.join("index.js").is_file(), "the linked folder survives");
+    });
+}
+
+/// The library of [`with_submodule`]: its first commit has the tag `v1` and is on no branch.
+fn library(lab: &Lab) -> PathBuf {
+    let library = lab.dir.join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    lab.sh(&library, &["init", "-q", "-b", "main", "."]);
+    for message in ["base", "release"] {
+        lab.sh(&library, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    lab.sh(&library, &["tag", "v1"]);
+    lab.sh(&library, &["reset", "-q", "--hard", "HEAD~1"]);
+    for message in ["two", "three", "four"] {
+        lab.sh(&library, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    library
+}
+
+/// A repository with the submodule `lib` at `commit`.
+fn with_submodule(lab: &Lab, library: &Path, commit: &str) -> PathBuf {
+    let repo = lab.repo();
+    // Only over a protocol is a clone shallow.
+    let url = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, s(library).replace('\\', "/"));
+    lab.sh(&repo, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", &url, "lib"]);
+    lab.sh(&repo.join("lib"), &["checkout", "-q", commit]);
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "submodule"]);
+    repo
+}
+
+const INIT_SUBMODULE: [&str; 6] = ["-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init"];
+
+#[test]
+fn a_submodule_commit_from_the_server_that_no_branch_has_is_no_work() {
+    for (commit, shallow) in [("v1", false), ("origin/main~1", true)] {
+        let lab = Lab::new();
+        let library = library(&lab);
+        let repo = with_submodule(&lab, &library, commit);
+        if shallow {
+            lab.sh(&repo, &["config", "-f", ".gitmodules", "submodule.lib.shallow", "true"]);
+            lab.sh(&repo, &["commit", "-q", "-a", "-m", "shallow"]);
+        }
+        let git = lab.git();
+        rt().block_on(async {
+            let wt = git.create_worktree(&s(&repo), "pinned").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            let lib = p.join("lib");
+            lab.sh(&p, &INIT_SUBMODULE);
+            assert_eq!(lab.sh(&lib, &["rev-parse", "--is-shallow-repository"]).trim(), shallow.to_string());
+            assert_eq!(git.inspect_worktree(&s(&repo), &wt).await.unwrap().submodule_commits, 0, "{commit}");
+
+            // One made here counts, also with a tag.
+            lab.sh(&lib, &["commit", "-q", "--allow-empty", "-m", "only here"]);
+            lab.sh(&lib, &["tag", "local"]);
+            lab.sh(&lib, &["checkout", "-q", "-b", "fix"]);
+            assert_eq!(git.inspect_worktree(&s(&repo), &wt).await.unwrap().submodule_commits, 1, "{commit}");
+            lab.sh(&lib, &["checkout", "-q", "--detach", "HEAD~1"]);
+            lab.sh(&lib, &["branch", "-q", "-D", "fix"]);
+            assert_eq!(git.remove_worktree(&s(&repo), &wt, true, None).await, WorktreeRemoveResult::Ok);
+            assert!(!p.exists());
+        });
+    }
+}
+
+/// git keeps the repository of a submodule the worktree no longer uses, and refuses to remove the worktree because of it.
+#[test]
+fn the_repository_of_a_former_submodule_counts_too() {
+    let lab = Lab::new();
+    let library = library(&lab);
+    let repo = with_submodule(&lab, &library, "main");
+    let git = lab.git();
+    rt().block_on(async {
+        for own in [0, 1] {
+            let wt = git.create_worktree(&s(&repo), "former").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            lab.sh(&p, &INIT_SUBMODULE);
+            if own > 0 {
+                lab.sh(&p.join("lib"), &["checkout", "-q", "-b", "fix"]);
+                lab.sh(&p.join("lib"), &["commit", "-q", "--allow-empty", "-m", "only here"]);
+            }
+            lab.sh(&p, &["submodule", "--quiet", "deinit", "-f", "lib"]);
+            let info = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+            assert_eq!((info.dirty, info.submodule_commits), (0, own), "{info:?}");
+            if own > 0 {
+                unsafe_inspection(git.remove_worktree(&s(&repo), &wt, true, None).await);
+                std::fs::remove_dir(p.join("lib")).unwrap();
+                let gone = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
+                assert_eq!(gone.submodule_commits, own, "also without its folder");
+                std::fs::create_dir(p.join("lib")).unwrap();
+            }
+            assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
+            assert!(!p.exists());
+        }
     });
 }
 
