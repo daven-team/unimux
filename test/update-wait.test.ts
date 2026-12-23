@@ -76,7 +76,8 @@ describe('what an update would interrupt', () => {
     const only = collect({ threads: [thread('1')], runs: [] });
     expect(stepUpdateWait({ startedAt: 0, quietSince: 0 }, only, SETTLE_MS * 2).action).toBe('wait');
     expect(updateBlockers(collect({ threads: [thread('2', 1000)], runs: [] }), 0, 1000 + ASK_GRACE_MS)).toEqual([]);
-    expect(hasUpdateWork(collect({ threads: [], runs: [] }))).toBe(false);
+    // A run that waits goes on after the restart.
+    expect(hasUpdateWork(collect({ threads: [], runs: [{ ...run('w'), waits: true }] }))).toBe(false);
 
     // The cell that does the step of a run counts for it, whether it works or asks.
     const byCell = { threads: [], runs: [run('r', 'cell:a')] };

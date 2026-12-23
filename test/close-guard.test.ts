@@ -118,7 +118,8 @@ describe('quit question about agents outside the cells', () => {
     expect(answers).toEqual(['asking', 'quit']);
 
     store.setUi({ waits: { a: { kind: 'permission', since: 1 } } });
-    ask({ threads: [thread('t2', 'Asks', 5)], runs: [{ id: 'r', projectId: 'p1', label: 'By the cell', worker: 'cell:a' }] });
+    ask({ threads: [thread('t2', 'Asks', 5)], runs: [
+      { id: 'r', projectId: 'p1', label: 'By the cell', worker: 'cell:a' }, { id: 'w', projectId: 'p1', label: 'Approval', waits: true }] });
     expect(store.getUi().dialog).toBeNull();
     await flush();
     expect(answers).toEqual(['asking', 'quit']);

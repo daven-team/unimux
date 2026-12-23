@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, command_request, input, pid};
-use unimux_chat::{AdapterCaps, ChatService, StartThreadRequest, ThreadId, TurnStatus};
+use unimux_chat::{AdapterCaps, ChatService, SendMode, StartThreadRequest, ThreadId, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_routines::Workflow;
 
@@ -111,20 +111,24 @@ async fn a_run_counts_while_it_goes_on_and_not_while_it_waits_for_the_user() {
     let runner = &service.workflows.runner;
     let status = |run: &str, wanted| (runner.run(run).unwrap().status == wanted).then_some(());
     wait_for("the approval", || status(&waits, RunState::WaitingApproval)).await;
-    assert_eq!(collect(&lab.ctx), ChatWork::default());
+    let work = collect(&lab.ctx);
+    assert_eq!(json!(work.runs), json!([{ "id": waits, "projectId": "p", "label": "Waits", "waits": true }]));
+    assert_eq!(work.names_in("p"), ["Waits"], "it ends with its project");
+    assert!(!holds_quit(&lab.ctx), "it outlives the restart");
 
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     let runs = lab.workflow("p", "Release", json!([prompt()]));
     let worker = wait_for("the thread of the step", || runner.run(&runs).unwrap().worker().map(str::to_string)).await;
     lab.status(&ThreadId(worker.clone()), ThreadStatus::Working).await;
-    let work = collect(&lab.ctx);
-    let run = BusyRun { id: runs.clone(), project_id: "p".into(), label: "Release".into(), worker: Some(worker) };
+    let mut work = collect(&lab.ctx);
+    work.runs.retain(|run| !run.waits);
+    let run = BusyRun { id: runs.clone(), project_id: "p".into(), label: "Release".into(), worker: Some(worker), waits: false };
     assert_eq!(work.runs, [run]);
     assert_eq!(work.names_in("p").len(), 1, "the run and its thread are one");
     assert!(holds_quit(&lab.ctx));
     lab.factory.release_hold(TurnStatus::Completed);
     wait_for("the end", || status(&runs, RunState::Completed)).await;
-    assert!(collect(&lab.ctx).runs.is_empty());
+    assert!(collect(&lab.ctx).runs.iter().all(|run| run.waits));
 }
 
 #[tokio::test]
@@ -171,4 +175,37 @@ async fn a_removed_project_takes_its_threads_and_runs_with_it() {
     assert_eq!(runner.run(&run).unwrap().status, RunState::Cancelled);
     let other = lab.chat.thread(&other).unwrap();
     assert!(!other.archived && other.status == ThreadStatus::Working, "{other:?}");
+}
+
+/// The list leaves archived threads out, but the user can open one and write in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archived_thread_that_works_counts_and_ends_with_its_project() {
+    let lab = lab();
+    let mut threads = Vec::new();
+    for title in ["Works", "Waits for a message", "Closed"] {
+        let thread = lab.thread("p", title, ScriptStep::EndTurn(TurnStatus::Completed)).await;
+        lab.status(&thread, ThreadStatus::Idle).await;
+        lab.chat.archive(&thread, true).await.unwrap();
+        threads.push(thread);
+    }
+    let [works, rests, closed] = threads.try_into().unwrap();
+    assert!(!holds_quit(&lab.ctx));
+    lab.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    lab.chat.send(&rests, input("go"), SendMode::Queue).await.unwrap();
+    lab.status(&rests, ThreadStatus::Idle).await;
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    lab.chat.send(&works, input("go"), SendMode::Queue).await.unwrap();
+    lab.status(&works, ThreadStatus::Working).await;
+    assert!(lab.chat.thread(&works).unwrap().archived);
+    assert!(holds_quit(&lab.ctx));
+    assert_eq!(collect(&lab.ctx).names_in("p"), ["Works"]);
+
+    let before = lab.chat.thread(&closed).unwrap();
+    lab.change(|s| {
+        s["projects"].as_array_mut().unwrap().remove(0);
+    });
+    lab.status(&works, ThreadStatus::Stopped).await;
+    wait_for("the end of the sessions", || [&works, &rests].iter().all(|t| !lab.chat.is_live(t)).then_some(())).await;
+    assert_eq!(lab.chat.thread(&closed).unwrap(), before);
+    assert_eq!(collect(&lab.ctx), ChatWork::default());
 }

@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::Value;
-use unimux_chat::{AutomationOrigin, ChatThread, ThreadFilter, ThreadStatus};
+use unimux_chat::{AutomationOrigin, ChatService, ChatThread, ThreadFilter, ThreadStatus};
 use unimux_core::i18n::translate;
 use unimux_routines::{RoutineTarget, RunState, RunStatus};
 
@@ -28,7 +28,7 @@ pub struct BusyThread {
     pub asking_since: Option<i64>,
 }
 
-/// A run that goes on by itself: not one that waits for an approval, for the reset of a limit or for the end of the pause.
+/// An open run of a workflow, or a start of a routine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BusyRun {
@@ -38,6 +38,10 @@ pub struct BusyRun {
     /// Who does its step now: a thread id or "cell:<id>".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// It does not go on by itself: it waits for an approval, for the reset of a limit or for the end of the pause. It
+    /// outlives a restart and ends only with its project.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -50,10 +54,10 @@ impl ChatWork {
     /// Whether something works and does not only wait for the user. What a cell does for a run counts; the window knows better.
     fn works(&self) -> bool {
         let thread_of = |run: &BusyRun| self.threads.iter().any(|t| Some(&t.id) == run.worker.as_ref());
-        self.threads.iter().any(|t| t.asking_since.is_none()) || self.runs.iter().any(|run| !thread_of(run))
+        self.threads.iter().any(|t| t.asking_since.is_none()) || self.runs.iter().any(|run| !run.waits && !thread_of(run))
     }
 
-    /// The names of what is in `project`; a run whose thread is there goes by the thread.
+    /// The names of what ends with `project`, also of the runs that wait; a run whose thread is there goes by the thread.
     pub fn names_in(&self, project: &str) -> Vec<String> {
         let threads = self.threads.iter().filter(|t| t.project_id == project).map(|t| t.label.clone());
         let runs = self.runs.iter().filter(|run| run.project_id == project);
@@ -62,7 +66,12 @@ impl ChatWork {
     }
 }
 
-/// What works now.
+/// Every thread: an archived one works too when the user writes in it.
+fn every_thread(chat: &ChatService) -> Vec<ChatThread> {
+    chat.list(&ThreadFilter { include_archived: true, ..ThreadFilter::default() })
+}
+
+/// What works now, and the runs that wait.
 pub fn collect(ctx: &AppContext) -> ChatWork {
     let mut work = ChatWork::default();
     // The busy thread that a run made: its id is noted in the run only once the turn was sent.
@@ -73,7 +82,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
             use ThreadStatus::{NeedsYou, Resuming, Starting, Working};
             matches!(t.status, Starting | Resuming | Working | NeedsYou)
         };
-        for t in chat.list(&ThreadFilter::default()).into_iter().filter(busy) {
+        for t in every_thread(&chat).into_iter().filter(busy) {
             if let Some(AutomationOrigin::Routine { run_id, .. } | AutomationOrigin::Workflow { run_id, .. }) = t.automation {
                 made_by.insert(run_id, t.id.0.clone());
             }
@@ -87,13 +96,12 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
     }
     let Some(service) = ctx.routines.get() else { return work };
     for run in service.workflows.runner.runs(None) {
-        let goes_on =
-            matches!(run.status, RunState::Running | RunState::WaitingTurn) && run.waits_for.is_none() && !run.read_only;
-        if goes_on {
+        if run.is_open() && !run.read_only {
+            let waits = run.status == RunState::WaitingApproval || run.waits_for.is_some();
             let label = service.workflows.store.get(&run.workflow_id).map(|w| w.name).unwrap_or_default();
             let made = || made_by.get(&run.run_id).filter(|_| run.status == RunState::WaitingTurn).cloned();
             let worker = run.worker().map(str::to_string).or_else(made);
-            work.runs.push(BusyRun { id: run.run_id, project_id: run.project_id, label, worker });
+            work.runs.push(BusyRun { id: run.run_id, project_id: run.project_id, label, worker, waits });
         }
     }
     for routine in service.engine.list() {
@@ -102,7 +110,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
         if let Some(run) = service.engine.history(&routine.id).into_iter().find(starting) {
             let (RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. }) = routine.target;
             let worker = made_by.get(&run.id).cloned();
-            work.runs.push(BusyRun { id: run.id, project_id, label: routine.name, worker });
+            work.runs.push(BusyRun { id: run.id, project_id, label: routine.name, worker, waits: false });
         }
     }
     work
@@ -142,8 +150,9 @@ async fn stop_in(ctx: Weak<AppContext>, projects: HashSet<String>) {
         }
     }
     let Some(chat) = chat_if_running(&ctx) else { return };
-    let threads = chat.list(&ThreadFilter::default()).into_iter().filter(|t| projects.contains(&t.project_id));
-    let threads: Vec<ChatThread> = threads.collect();
+    // An archived thread may have been opened again; a project that is gone starts no new session (`ChatDeps::project_root`).
+    let its = |t: &ChatThread| projects.contains(&t.project_id) && (!t.archived || chat.is_live(&t.id));
+    let threads: Vec<ChatThread> = every_thread(&chat).into_iter().filter(its).collect();
     let stops = futures::future::join_all(threads.iter().map(|t| chat.archive(&t.id, true))).await;
     for error in stops.into_iter().filter_map(Result::err) {
         ctx.crash.warn(&format!("chat: could not stop a thread of a removed project: {error}"));

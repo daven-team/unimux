@@ -137,7 +137,8 @@ describe('projects', () => {
   it('the question of the panel names the threads and runs that end with the project', async () => {
     const chat = {
       threads: [{ id: 't1', projectId: 'p2', label: 'Refactor' }, { id: 't2', projectId: 'p2', label: 'Asks', askingSince: 5 }, { id: 't3', projectId: 'p3', label: 'Other' }],
-      runs: [{ id: 'r1', projectId: 'p2', label: 'Release', worker: 't1' }, { id: 'r2', projectId: 'p2', label: 'Nightly' }],
+      runs: [{ id: 'r1', projectId: 'p2', label: 'Release', worker: 't1' }, { id: 'r2', projectId: 'p2', label: 'Nightly' },
+        { id: 'r3', projectId: 'p2', label: 'Release notes', waits: true }, { id: 'r4', projectId: 'p3', label: 'Elsewhere', waits: true }],
     };
     const mc = (window as any).mc;
     const question = async () => {
@@ -148,6 +149,7 @@ describe('projects', () => {
     mc.updateBusy = async () => ({ swap: false, login: false, chat });
     const asked = await question();
     expect(asked.dialog.body).toContain('Working agents (3): Refactor, Nightly, Asks.');
+    expect(asked.dialog.body).toContain('Waiting workflows (1): Release notes. They will be cancelled.');
     asked.dialog.onChoose(null);
     await asked.removed;
     expect((store.getS() as AppState).projects).toHaveLength(3);

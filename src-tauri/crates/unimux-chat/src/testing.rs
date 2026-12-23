@@ -187,6 +187,11 @@ impl FakeDeps {
         self
     }
 
+    /// The user removes the project.
+    pub fn remove_project(&self, project_id: &str) {
+        self.roots.lock().remove(project_id);
+    }
+
     pub fn with_env(self, name: &str, value: &str) -> Self {
         self.env.lock().push((name.into(), value.into()));
         self
