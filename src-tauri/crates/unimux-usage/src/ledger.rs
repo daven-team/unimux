@@ -12,6 +12,7 @@
 //!
 //! A record of a model without a price has no cost; `price_unpriced` gives it one once the price table knows the model.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +33,11 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
 /// The `meta` key with the id of the price table the records without a cost were last looked up in.
 const PRICES_ID: &str = "prices_id";
+/// The `meta` key with the projects (hashes, a JSON list) the transcripts were read with.
+const PROJECTS_READ: &str = "projects_read";
+/// Part of every hash in `PROJECTS_READ`: another number when the rule that finds the project of a folder changes, so the
+/// history is read again with the new one.
+const PROJECT_RULE: u32 = 1;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS records (
@@ -490,6 +496,28 @@ impl Ledger {
                 params![key, to_i64(c.size), c.mtime_ms, to_i64(c.offset), c.last_record, c.state_json],
             )
             .map(|_| ())
+        })
+    }
+
+    /// Notes the projects (`(id, path)`) a pass reads with. When one is there that the history was not read with, every
+    /// checkpoint is forgotten, so the pass reads all of it again and the records without a project get theirs. True when
+    /// there was something to forget.
+    pub fn note_projects(&self, projects: &[(String, String)]) -> Result<bool, LedgerError> {
+        let hash =
+            |(id, path): &(String, String)| sha256_hex(&format!("{PROJECT_RULE}|{id}|{}", cwd_hash(path)))[..16].to_string();
+        let now: BTreeSet<String> = projects.iter().map(hash).collect();
+        let before: Option<BTreeSet<String>> = self.meta(PROJECTS_READ).and_then(|text| serde_json::from_str(&text).ok());
+        if before.as_ref() == Some(&now) {
+            return Ok(false);
+        }
+        let new = !now.is_subset(&before.unwrap_or_default());
+        let text = serde_json::json!(now).to_string();
+        self.write(|conn| {
+            let tx = conn.transaction()?;
+            let forgotten = if new { tx.execute("DELETE FROM checkpoints", [])? } else { 0 };
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![PROJECTS_READ, text])?;
+            tx.commit()?;
+            Ok(forgotten > 0)
         })
     }
 

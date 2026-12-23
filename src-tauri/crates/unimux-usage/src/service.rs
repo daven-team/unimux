@@ -44,6 +44,8 @@ pub trait LedgerDeps: Send + Sync + 'static {
     fn plan_overrides(&self) -> BTreeMap<String, PlanOverride>;
     /// The project whose folder holds `cwd`.
     fn project_of(&self, cwd: &str) -> Option<String>;
+    /// `(id, path)` of the projects `project_of` knows. A pass that finds a new one reads the history again for it.
+    fn projects(&self) -> Vec<(String, String)>;
     /// The shown name of a project.
     fn project_label(&self, project_id: &str) -> Option<String>;
     /// The ledger day (`YYYY-MM-DD`) of a Unix time in ms.
@@ -425,6 +427,8 @@ struct Pass {
     threads: Vec<JoinHandle<()>>,
     /// Ended early by a stop: the backfill is not done.
     cut: bool,
+    /// Reads everything again for a new project: records change without new ones coming in.
+    again: bool,
 }
 
 /// The changes collected for the next `changed` call.
@@ -446,11 +450,13 @@ struct Worker {
     generation: u64,
     stopping: bool,
     changes: Changes,
+    /// A pass was asked for while one ran, which may have gone past what is new.
+    pass_wanted: bool,
 }
 
 impl Worker {
     fn new(inner: Arc<Inner>, tx: Sender<Cmd>) -> Worker {
-        Worker { inner, tx, pass: None, generation: 0, stopping: false, changes: Changes::default() }
+        Worker { inner, tx, pass: None, generation: 0, stopping: false, changes: Changes::default(), pass_wanted: false }
     }
 
     fn run(mut self, rx: Receiver<Cmd>) {
@@ -516,7 +522,10 @@ impl Worker {
                     self.inner.version.fetch_add(1, Ordering::SeqCst);
                 }
             }
-            Cmd::Pass => self.start_pass(),
+            Cmd::Pass => {
+                self.pass_wanted = self.pass.is_some();
+                self.start_pass();
+            }
             Cmd::Reset(reply) => {
                 self.abandon_pass();
                 let result = ledger.reset();
@@ -550,6 +559,8 @@ impl Worker {
     /// Fills a missing project from the folder and drops transcript lines of sessions that are fed live at their time.
     fn prepare(&self, batch: Vec<UsageObservation>) -> Vec<UsageObservation> {
         let ledger = &self.inner.ledger;
+        // A batch is mostly one conversation, in one folder.
+        let mut projects: HashMap<String, Option<String>> = HashMap::new();
         batch
             .into_iter()
             .filter(|o| {
@@ -560,7 +571,10 @@ impl Worker {
                 if o.project_id.is_none()
                     && let Some(cwd) = o.cwd.as_deref()
                 {
-                    o.project_id = self.inner.deps.project_of(cwd);
+                    o.project_id = match projects.get(cwd) {
+                        Some(known) => known.clone(),
+                        None => projects.entry(cwd.to_string()).or_insert(self.inner.deps.project_of(cwd)).clone(),
+                    };
                 }
                 o
             })
@@ -623,6 +637,7 @@ impl Worker {
             return;
         }
         ledger.set_backfill(BackfillStatus { running: true, files_done: 0, files_total: 0 });
+        let again = ledger.note_projects(&self.inner.deps.projects()).unwrap_or(false);
         let listed = list_transcripts(&self.inner.deps.roots());
         let mut jobs = VecDeque::new();
         let mut unchanged = 0u64;
@@ -666,11 +681,11 @@ impl Worker {
         if threads.is_empty() {
             // Nothing to read (or no thread could start): the pass is over.
             queue.lock().clear();
-            self.pass = Some(Pass { generation: self.generation, queue, remaining: 0, status, threads, cut: remaining > 0 });
+            self.pass = Some(Pass { generation: self.generation, queue, remaining: 0, status, threads, cut: remaining > 0, again });
             self.finish_pass();
             return;
         }
-        self.pass = Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false });
+        self.pass = Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false, again });
     }
 
     fn scanned(&mut self, generation: u64, job: Job, result: ScanResult) {
@@ -694,6 +709,9 @@ impl Worker {
         self.inner.ledger.set_backfill(pass.status);
         if pass.remaining == 0 {
             self.finish_pass();
+            if std::mem::take(&mut self.pass_wanted) {
+                self.start_pass();
+            }
         }
     }
 
@@ -706,6 +724,10 @@ impl Worker {
         ledger.set_backfill(BackfillStatus { running: false, ..pass.status });
         if !pass.cut {
             let _ = ledger.set_meta(BACKFILL_DONE, Some(&self.inner.deps.now_ms().to_string()));
+        }
+        if pass.again {
+            self.changes.all = true;
+            self.note_change(std::iter::empty(), std::iter::empty());
         }
     }
 
@@ -770,6 +792,7 @@ mod tests {
         accounts: Mutex<Vec<AccountBilling>>,
         clock: Mutex<i64>,
         changes: Mutex<Vec<LedgerChange>>,
+        projects: Mutex<Vec<(String, String)>>,
     }
 
     impl LedgerDeps for FakeDeps {
@@ -783,7 +806,10 @@ mod tests {
             BTreeMap::new()
         }
         fn project_of(&self, cwd: &str) -> Option<String> {
-            (cwd == P1_CWD).then(|| "p1".to_string())
+            self.projects.lock().iter().find(|(_, path)| path == cwd).map(|(id, _)| id.clone())
+        }
+        fn projects(&self) -> Vec<(String, String)> {
+            self.projects.lock().clone()
         }
         fn project_label(&self, project_id: &str) -> Option<String> {
             Some(format!("Project {project_id}"))
@@ -815,6 +841,7 @@ mod tests {
                 accounts: Mutex::new(Vec::new()),
                 clock: Mutex::new(noon_today()),
                 changes: Mutex::new(Vec::new()),
+                projects: Mutex::new(vec![("p1".to_string(), P1_CWD.to_string())]),
             });
             let data = dir.path().join("data");
             World { dir, data, deps }
@@ -999,6 +1026,37 @@ mod tests {
         w.wait(|| w.changes().len() == 1);
         s.report(&q(30)).unwrap();
         assert!(s.query_count() > queries);
+    }
+
+    #[test]
+    fn a_project_added_later_gets_the_history_of_its_folder() {
+        let w = World::with_transcripts(2); // in D:\p, which is no project yet
+        let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { throttle_ms: 50, ..LedgerTuning::default() });
+        w.wait_backfill(&s);
+        let project = |s: &LedgerService| s.ledger().column_str("claude:m0-0:r0-0", "project_id");
+        assert_eq!((s.ledger().count("records"), project(&s)), (6, None));
+        w.deps.projects.lock().push(("p2".into(), "D:\\p".into()));
+        s.catch_up();
+        w.wait(|| project(&s).is_some());
+        assert_eq!(project(&s).as_deref(), Some("p2"));
+        w.wait(|| w.changes().iter().any(|c| c.session_ids.is_empty() && c.thread_ids.is_empty()));
+        assert_eq!((s.ledger().count("records"), s.stats().files_read), (6, 4));
+        drop(s);
+        // The project is known now: another pass has nothing to read.
+        let s = w.started();
+        s.catch_up();
+        w.wait(|| s.status().backfill == BackfillStatus { running: false, files_done: 2, files_total: 2 });
+        assert_eq!(s.stats().files_read, 0);
+    }
+
+    #[test]
+    fn a_pass_asked_for_while_one_runs_follows_it() {
+        let w = World::with_transcripts(3);
+        let s = LedgerService::start_with(w.data(), w.deps(), LedgerTuning { file_pause_ms: 100, ..LedgerTuning::default() });
+        w.wait(|| s.status().backfill.files_done >= 1);
+        w.deps.projects.lock().push(("p2".into(), "D:\\p".into()));
+        s.catch_up();
+        w.wait(|| (0..3).all(|i| s.ledger().column_str(&format!("claude:m{i}-0:r{i}-0"), "project_id").is_some()));
     }
 
     #[test]

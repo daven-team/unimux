@@ -16,6 +16,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::Value;
 use unimux_accounts::usage::types::{ProviderUsage, Status};
+use unimux_agents::sessions::normalize_project_path;
+use unimux_agents::sessions::state::project_worktrees;
 use unimux_core::features::FeatureId;
 use unimux_core::usage::{TurnActivity, UsageObservation, UsageSink};
 use unimux_ipc::Scope;
@@ -68,6 +70,16 @@ pub fn start_after_first_paint(ctx: &Arc<AppContext>) {
     if !ctx.features.on(FeatureId::UsageLedger) {
         return;
     }
+    // The history of a project that was just added (or moved) is already in the ledger, without the project.
+    let weak = Arc::downgrade(ctx);
+    ctx.cells.on_state_changed("usage projects", move |previous, next| {
+        let before = projects_of(previous);
+        if projects_of(next).iter().any(|p| !before.contains(p))
+            && let Some(ledger) = weak.upgrade().and_then(|ctx| ctx.ledger.get().cloned())
+        {
+            ledger.catch_up();
+        }
+    });
     let weak = Arc::downgrade(ctx);
     ctx.startup_steps.on_accounts_ready("ledger", move || {
         let weak = weak.clone();
@@ -161,20 +173,52 @@ pub fn billing_of(usage: &ProviderUsage) -> Billing {
     }
 }
 
-/// The project whose folder is `cwd` or holds it: the longest matching project path (paths compared as
-/// `normalize_project_path` gives them: separators unified, Windows drive and UNC paths case-insensitive).
-pub fn project_of(projects: &[(String, String)], cwd: &str) -> Option<String> {
-    let cwd = unimux_agents::sessions::normalize_project_path(cwd);
-    projects
+/// A folder whose work belongs to a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFolder {
+    pub project_id: String,
+    pub path: String,
+    /// A worktree of the project (a cell's), not the project folder itself.
+    pub worktree: bool,
+}
+
+/// The project `cwd` belongs to: the one with the longest matching folder. Folders match when `cwd` is them or is inside:
+/// a project folder, a known worktree, and a sibling named `<project folder>-wt-<name>` the way unimux names worktrees, so
+/// removed ones count too (a project in that very folder comes first). Paths are compared as `normalize_project_path`
+/// gives them: separators unified, Windows drive and UNC paths case-insensitive.
+pub fn project_of(folders: &[ProjectFolder], cwd: &str) -> Option<String> {
+    let cwd = normalize_project_path(cwd);
+    let ends_at = |len: usize| cwd.len() == len || cwd.as_bytes().get(len) == Some(&b'/');
+    folders
         .iter()
-        .filter_map(|(id, path)| {
-            let path = unimux_agents::sessions::normalize_project_path(path);
-            let inside =
-                !path.is_empty() && (cwd == path || (cwd.starts_with(&path) && cwd.as_bytes().get(path.len()) == Some(&b'/')));
-            inside.then_some((path.len(), id))
+        .filter_map(|folder| {
+            let path = normalize_project_path(&folder.path);
+            let rest = cwd.strip_prefix(&path).filter(|_| !path.is_empty())?;
+            if ends_at(path.len()) {
+                return Some((path.len(), !folder.worktree, path.len(), &folder.project_id));
+            }
+            let name = rest.strip_prefix("-wt-").filter(|_| !folder.worktree)?;
+            let name = name.split('/').next().filter(|n| !n.is_empty())?;
+            // Of two projects the name could come from, the one with the longer folder made it.
+            Some((path.len() + "-wt-".len() + name.len(), false, path.len(), &folder.project_id))
         })
-        .max_by_key(|(len, _)| *len)
-        .map(|(_, id)| id.clone())
+        .max_by_key(|(len, own, project, _)| (*len, *own, *project))
+        .map(|(.., id)| id.clone())
+}
+
+/// The folder of every project of the state and the worktrees of its cells.
+fn project_folders(state: &Value) -> Vec<ProjectFolder> {
+    projects_of(state)
+        .into_iter()
+        .flat_map(|(project_id, path)| {
+            let mut folders: Vec<ProjectFolder> = project_worktrees(state, &path)
+                .into_iter()
+                .map(|w| ProjectFolder { project_id: project_id.clone(), path: w.path, worktree: true })
+                .collect();
+            folders.push(ProjectFolder { project_id, path, worktree: false });
+            folders
+        })
+        .collect()
 }
 
 /// `(id, path)` of every project of the state.
@@ -303,7 +347,11 @@ impl LedgerDeps for AppLedgerDeps {
 
     fn project_of(&self, cwd: &str) -> Option<String> {
         let ctx = self.ctx.upgrade()?;
-        project_of(&projects_of(&ctx.state.get()), cwd)
+        project_of(&project_folders(&ctx.state.get()), cwd)
+    }
+
+    fn projects(&self) -> Vec<(String, String)> {
+        self.ctx.upgrade().map(|ctx| projects_of(&ctx.state.get())).unwrap_or_default()
     }
 
     fn project_label(&self, project_id: &str) -> Option<String> {
@@ -338,6 +386,7 @@ impl LedgerDeps for AppLedgerDeps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use unimux_accounts::usage::types::{Provider, Source};
 
     #[test]
@@ -356,14 +405,38 @@ mod tests {
         assert_eq!(billing_of(&u), Billing::Unknown);
     }
 
+    fn folder(id: &str, path: &str) -> ProjectFolder {
+        ProjectFolder { project_id: id.into(), path: path.into(), worktree: false }
+    }
+
+    #[test]
+    fn work_in_a_worktree_belongs_to_its_project() {
+        // The parent folder of the worktrees is a project too.
+        let state = json!({ "projects": [
+            { "id": "parent", "path": "D:\\x" },
+            { "id": "app", "path": "D:\\x\\app", "tabs": [{ "cells": [{ "id": "c", "worktree": { "path": "E:\\old\\app-wt-1", "branch": "mc/1" } }] }] },
+            { "id": "old", "path": "D:\\x\\app-wt-old" },
+        ] });
+        let folders = project_folders(&state);
+        let of = |cwd: &str| project_of(&folders, cwd);
+        assert_eq!(of("D:\\x\\app-wt-foo").as_deref(), Some("app"));
+        assert_eq!(of("d:/x/app-wt-foo/src/lib").as_deref(), Some("app"));
+        assert_eq!(of("E:\\old\\app-wt-1\\src").as_deref(), Some("app"), "a worktree of a cell, wherever it is");
+        assert_eq!(of("D:\\x\\app-wt-old\\src").as_deref(), Some("old"), "a project of its own");
+        assert_eq!(of("D:\\x\\app-wt-old-wt-2").as_deref(), Some("old"));
+        assert_eq!(of("D:\\x\\app-wt-").as_deref(), Some("parent"));
+        assert_eq!(of("D:\\x\\apple").as_deref(), Some("parent"));
+        assert_eq!(of("E:\\old\\app-wt-12"), None);
+    }
+
     #[test]
     fn project_of_takes_the_longest_matching_project_path() {
-        let p = [("a".to_string(), "D:\\Projekty".to_string()), ("b".to_string(), "D:\\Projekty\\demo".to_string())];
+        let p = [folder("a", "D:\\Projekty"), folder("b", "D:\\Projekty\\demo")];
         assert_eq!(project_of(&p, "d:\\projekty\\demo\\src").as_deref(), Some("b"));
         assert_eq!(project_of(&p, "D:\\Projekty2").as_deref(), None);
         assert_eq!(project_of(&p, "D:/Projekty/").as_deref(), Some("a"));
         // Paths without a drive keep their case (macOS).
-        let mac = [("m".to_string(), "/Users/me/Code".to_string())];
+        let mac = [folder("m", "/Users/me/Code")];
         assert_eq!(project_of(&mac, "/Users/me/Code/app").as_deref(), Some("m"));
         assert_eq!(project_of(&mac, "/users/me/code/app").as_deref(), None);
     }
