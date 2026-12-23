@@ -44,7 +44,7 @@ describe('the copy of the saved state', () => {
   const cellsOf = (s: AppState): Cell[] => s.projects.flatMap((p) => [...p.tabs, ...p.archive].flatMap((t) => t.cells));
 
   it.each([['as written', (s: AppState) => s], ['as this version loads it', (s: AppState) => normalizeState(structuredClone(s), 'win32')]])('starts, resumes, connects and runs nothing by itself, %s', (_name, load) => {
-    const state = load(held().state);
+    const state = load(held().state)!;
     expect(state.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells)).every((c) => c.heldBack === true)).toBe(true);
     expect(cellsOf(state).every((c) => !c.ssh?.resume && (!c.promptQueue || c.promptQueue.paused === 'user'))).toBe(true);
     expect(state.sshHosts.some((h) => h.reconnectOnStart)).toBe(false);
