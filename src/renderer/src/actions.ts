@@ -383,7 +383,7 @@ export function restartCell(cellId: string, mode: 'new' | 'resume'): void {
   // An agent with an MCP role that the user restarts and resumes continues its open tasks (1.1.4).
   if (mode === 'resume' && findCell(getS(), cellId)?.cell.role) restartAgentWithTasks(cellId);
   else void spawnCell(cellId, mode);
-  requestAnimationFrame(() => terminals.focus(cellId));
+  requestAnimationFrame(() => focusTerminal(cellId));
 }
 
 /**
@@ -652,9 +652,14 @@ export function focusCell(cellId: string): void {
   focusWhenShown(cellId);
 }
 
-/** The keyboard goes to the cell once it shows; not under an open dialog (an unsaved form stays up): the typing belongs there. */
+/** Gives the keyboard to the cell; not under an open dialog (an unsaved form stays up): the typing belongs there. */
+function focusTerminal(cellId: string): void {
+  if (!hasModalLayer()) terminals.focus(cellId);
+}
+
+/** The keyboard goes to the cell once it shows. */
 function focusWhenShown(cellId: string): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (!hasModalLayer()) terminals.focus(cellId); }));
+  requestAnimationFrame(() => requestAnimationFrame(() => focusTerminal(cellId)));
 }
 
 export function moveFocus(dx: number, dy: number): void {
@@ -682,7 +687,7 @@ export function swapCellSlots(a: string, b: string): void {
   update((s) => swapCellsState(s, project.id, tab.id, a, b));
   setUi({ focusedCellId: a });
   // The keyed DOM move drops the textarea focus, so give it back once the move is committed.
-  requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(a)));
+  focusWhenShown(a);
 }
 
 /** Moves the focused cell into the neighbouring slot in a direction (swap with whatever sits there). */
@@ -699,7 +704,7 @@ export function toggleMaximize(cellId?: string): void {
   const id = cellId ?? getUi().focusedCellId;
   if (!id) return;
   setUi((ui) => ({ maximizedCellId: ui.maximizedCellId === id ? null : id, focusedCellId: id }));
-  requestAnimationFrame(() => terminals.focus(id));
+  requestAnimationFrame(() => focusTerminal(id));
 }
 
 // ── projects ────────────────────────────────────────────────────────────────
@@ -744,7 +749,7 @@ export function switchProject(projectId: string): void {
   const tab = activeTab(p ?? null);
   const cellId = tab?.cells[0]?.id;
   setUi({ maximizedCellId: null, focusedCellId: cellId ?? null });
-  if (cellId) requestAnimationFrame(() => requestAnimationFrame(() => terminals.focus(cellId)));
+  if (cellId) focusWhenShown(cellId);
 }
 
 export async function removeProject(projectId: string): Promise<void> {

@@ -4,6 +4,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { ConductorHeader } from '../routines/ConductorView';
 import { WorktreeCard } from '../routines/WorktreeCard';
 import { useStore } from '../store';
+import { hasModalLayer } from '../ui/layers';
 import { AgentModeNotice } from './AgentModeNotice';
 import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatRowView } from './cards/ChatRowView';
@@ -33,9 +34,10 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
   const shown = threadId ?? (draft && draftKey(draft));
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === thread?.projectId)?.path);
 
-  // Whoever opened a chat writes next, unless a request in it took the focus or the user is typing somewhere else.
+  // Whoever opened a chat writes next, unless a request in it took the focus or the user is typing somewhere else, also in
+  // the code editor of a dialog that stays open over it.
   useEffect(() => {
-    if (!document.activeElement?.closest('.chat-request, input, textarea')) composerField()?.focus();
+    if (!hasModalLayer() && !document.activeElement?.closest('.chat-request, input, textarea')) composerField()?.focus();
   }, [shown]);
 
   return (

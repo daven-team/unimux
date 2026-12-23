@@ -392,6 +392,26 @@ describe('queue', () => {
   });
 });
 
+describe('a chat that comes to the front', () => {
+  it('takes the keyboard, but not from a code editor in an open dialog', async () => {
+    const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
+    const { Dialog } = await import(/* @vite-ignore */ `${src}ui/Dialog`);
+    Object.assign(window.mc.chat, { models: async () => [] });
+    const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
+    const view = (hasChat: boolean, isOpen: boolean) => React.createElement('div', null,
+      React.createElement(Dialog, { key: 'form', open: isOpen, title: 'Form', onClose: () => undefined }, React.createElement('div', { 'data-testid': 'code', contentEditable: true, suppressContentEditableWarning: true, tabIndex: 0 })),
+      hasChat && React.createElement(ChatView, { key: 'chat', thread: null, draft }));
+    await mounted.rerender(view(false, true));
+    await act(async () => q('code').focus());
+    await mounted.rerender(view(true, true));
+    expect(field()).not.toBeNull();
+    expect(document.activeElement).toBe(q('code'));
+    await mounted.rerender(view(false, false));
+    await mounted.rerender(view(true, false));
+    expect(document.activeElement).toBe(field());
+  });
+});
+
 describe('library target', () => {
   it('is the composer on screen in Agent mode', async () => {
     const target = () => chatTarget.getLibraryChatTarget();
