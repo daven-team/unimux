@@ -43,7 +43,7 @@ use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, Thre
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
-use crate::store::queue::recover_queues;
+use crate::store::queue::{SavedQueue, recover_queues};
 use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
@@ -1199,8 +1199,11 @@ impl ChatService {
 
     /// Whether messages wait in the queue of `thread`.
     pub async fn has_queued(&self, thread: &ThreadId) -> bool {
-        // Without an actor there is no queue.
-        let Some(actor) = self.shared.actors.lock().get(thread).map(|actor| actor.tx.clone()) else { return false };
+        let actor = self.shared.actors.lock().get(thread).map(|actor| actor.tx.clone());
+        let Some(actor) = actor else {
+            // The queue of an earlier run of unimux waits in its file.
+            return SavedQueue::load(&self.shared.dirs, thread).is_some_and(|queue| !queue.items.is_empty());
+        };
         let (reply, answer) = oneshot::channel();
         let _ = actor.send(Cmd::Tail { reply });
         let waits = |event: &ThreadEvent| matches!(event, ThreadEvent::QueueChanged { items } if !items.is_empty());

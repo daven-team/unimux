@@ -242,6 +242,7 @@ async fn the_queue_waits_for_the_user_in_the_next_run() {
         h.svc.send_as(&t, input("woke up"), SendMode::Queue, TurnOrigin::Wait).await.unwrap();
         h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
         let h = next_run(h, crash).await;
+        assert!(h.svc.has_queued(&t).await, "nothing asked for the thread yet");
         let before = h.calls().len();
         let mut queue = read_queue(&h, &t).await;
         assert_eq!(texts(&queue), ["two", "three", "woke up"], "the workflow sends its step again itself");
@@ -262,6 +263,7 @@ async fn the_queue_waits_for_the_user_in_the_next_run() {
         let origins: Vec<_> = h.events(&t).into_iter().filter_map(origin).collect();
         assert_eq!(origins, [TurnOrigin::Wait, TurnOrigin::Queue, TurnOrigin::Wait]);
         let h = next_run(h, crash).await;
+        assert!(!h.svc.has_queued(&t).await);
         assert_eq!(read_queue(&h, &t).await, []);
     }
 }
