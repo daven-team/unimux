@@ -141,6 +141,14 @@ describe('AutomationPanel', () => {
     expect([...get('team-stuck')!.querySelectorAll('.ui-button')].map((b) => b.textContent)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
   });
 
+  it('says why a task was cancelled in the language of the window', async () => {
+    await show({ tasks: [task('a', 'cancelled', 'api', { blockedReason: 'The turn was interrupted.' }), task('b', 'blocked', 'api', { blockedReason: 'No key.' })] });
+    const said = async (id: string) => { await click(get(id)!); return get('team-detail')!.querySelector('.ui-callout')!.textContent; };
+    expect(await said('team-task-b')).toBe('ZablokowaneNo key.');
+    await click(get('team-group-toggle-done')!);
+    expect(await said('team-task-a')).toBe('AnulowanePraca agenta została przerwana.');
+  });
+
   it('assigns a task from the form with Ctrl+Enter and closes it with Escape', async () => {
     await show();
     await click(get('team-new-task')!);

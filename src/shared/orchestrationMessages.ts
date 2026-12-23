@@ -267,6 +267,19 @@ export const orchestrationMessages = {
   'sesja agenta została zatrzymana': ['the agent’s session was stopped', 'die Sitzung des Agenten wurde beendet', 'la sesión del agente se detuvo', 'la session de l’agent a été arrêtée', 'a sessão do agente foi encerrada'],
   'automatyzacja jest wstrzymana': ['automation is paused', 'die Automatisierung ist pausiert', 'la automatización está pausada', 'l’automatisation est suspendue', 'a automatização está pausada'],
   'nie ma już takiego agenta': ['this agent no longer exists', 'diesen Agenten gibt es nicht mehr', 'este agente ya no existe', 'cet agent n’existe plus', 'este agente já não existe'],
+  // Why a task of a member was cancelled, on the card of the request and in the AI team panel (`taskReason`).
+  'Praca agenta została przerwana.': ['The agent’s work was interrupted.', 'Die Arbeit des Agenten wurde unterbrochen.', 'El trabajo del agente se interrumpió.', 'Le travail de l’agent a été interrompu.', 'O trabalho do agente foi interrompido.'],
+  'Nie uruchomiono: sesja agenta została zatrzymana.': ['Not started: the agent’s session was stopped.', 'Nicht gestartet: Die Sitzung des Agenten wurde beendet.', 'No se inició: la sesión del agente se detuvo.', 'Non démarré : la session de l’agent a été arrêtée.', 'Não iniciado: a sessão do agente foi parada.'],
+  'Nie uruchomiono: agent nie należy już do kanału.': ['Not started: the agent is no longer in the channel.', 'Nicht gestartet: Der Agent gehört nicht mehr zum Kanal.', 'No se inició: el agente ya no está en el canal.', 'Non démarré : l’agent ne fait plus partie du canal.', 'Não iniciado: o agente já não está no canal.'],
+  'Nie uruchomiono: ten agent działa bez pytania o zgodę, więc nie dostaje tekstu od innych członków kanału.': [
+    'Not started: this agent works without asking for approval, so it gets no text from other members of the channel.',
+    'Nicht gestartet: Dieser Agent arbeitet ohne Rückfragen, daher bekommt er keinen Text von anderen Mitgliedern des Kanals.',
+    'No se inició: este agente trabaja sin pedir permiso, por eso no recibe texto de otros miembros del canal.',
+    'Non démarré : cet agent travaille sans demander d’autorisation, il ne reçoit donc aucun texte des autres membres du canal.',
+    'Não iniciado: este agente trabalha sem pedir autorização, por isso não recebe texto de outros membros do canal.',
+  ],
+  'Nie uruchomiono: {reason}': ['Not started: {reason}', 'Nicht gestartet: {reason}', 'No se inició: {reason}', 'Non démarré : {reason}', 'Não iniciado: {reason}'],
+  'Tura agenta nie powiodła się: {reason}': ['The agent’s turn failed: {reason}', 'Der Durchgang des Agenten ist fehlgeschlagen: {reason}', 'El turno del agente ha fallado: {reason}', 'Le tour de l’agent a échoué : {reason}', 'O turno do agente falhou: {reason}'],
   // Why a change of a channel or of a request was refused.
   'nie ma już agenta {name}': ['the agent {name} no longer exists', 'den Agenten {name} gibt es nicht mehr', 'el agente {name} ya no existe', 'l’agent {name} n’existe plus', 'o agente {name} já não existe'],
   'nie ma już takiego projektu': ['this project no longer exists', 'dieses Projekt gibt es nicht mehr', 'este proyecto ya no existe', 'ce projet n’existe plus', 'este projeto já não existe'],

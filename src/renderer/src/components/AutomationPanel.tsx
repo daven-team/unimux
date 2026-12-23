@@ -5,7 +5,7 @@
 // The logic (groups, threads, filter, copied texts) is in shared/teamPanel.ts.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { isClosedTask, taskPrompt, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationInput, type AutomationOperation, type TaskStatus } from '../../../shared/automation';
-import { threadIdOf } from '../../../shared/conductor';
+import { taskReason, threadIdOf } from '../../../shared/conductor';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
@@ -513,7 +513,7 @@ function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; t
       {stuck.kind === 'closed' && <ReassignTo ctx={ctx} taskIds={[task.id]} except={task.cellId} />}
       {agent && stuck.kind !== 'closed' && <Button size="sm" icon="external" onClick={() => focusCell(task.cellId)}>{tr('Pokaż agenta')}</Button>}
     </>}>{words.hint}</Callout>}
-    {task.blockedReason && <Callout tone="warning" title={tr('Zablokowane')}><span className="team-text">{task.blockedReason}</span></Callout>}
+    {task.blockedReason && <Callout tone="warning" title={tr(task.status === 'cancelled' ? 'Anulowane' : 'Zablokowane')}><span className="team-text">{taskReason(task.blockedReason, tr)}</span></Callout>}
     {waits.length > 0 && <Callout tone="info" title={tr('Czeka na')} actions={waits.map((w) => <Button key={w.id} size="sm" className="team-dep" disabled={!w.task} onClick={() => w.task && select(w.id)}>{w.task ? <><StatusDot status={w.task.status} />{w.task.title}</> : w.id}</Button>)} />}
     {task.deliveryError && open && <p className="team-note">{tr('Oczekuje w skrzynce. Możesz skopiować prompt do terminala.')}</p>}
     {task.result && <section className="team-section">

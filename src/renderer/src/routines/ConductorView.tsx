@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import type { AgentTask } from '../../../shared/automation';
 import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
-import type { ConductorChannel, ConductorRequestView } from '../../../shared/conductor';
+import { taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
@@ -189,7 +189,8 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
   const status = workStatus(request, member, task, thread);
   const waitsForUser = status === 'in_progress' && thread !== undefined && agentStatus([thread]) === 'needsYou';
   const badge = waitsForUser ? STATUS.needsYou : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
-  const outcome = task && (task.result?.summary ?? task.blockedReason ?? task.cancelReason);
+  const reason = task?.blockedReason ?? task?.cancelReason;
+  const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
   return (
     <li className="conductor-work">
       <div className="conductor-work__head">

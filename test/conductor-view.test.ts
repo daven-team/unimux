@@ -195,6 +195,16 @@ describe('the header of a channel', () => {
     expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Agent niedostępny');
   });
 
+  it('says in the language of the window why a task was cancelled, and leaves the words of an agent alone', async () => {
+    chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
+    await tasks({ id: 't1', status: 'cancelled', blockedReason: 'The turn was interrupted.' }, { id: 't2', status: 'blocked', blockedReason: 'I need the key.' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    const said = () => [...q('conductor-request-r').querySelectorAll('.conductor-work__outcome')].map((el) => el.textContent);
+    expect(said()).toEqual(['Praca agenta została przerwana.', 'I need the key.']);
+    await tasks({ id: 't1', status: 'cancelled', blockedReason: 'Not started: zaloguj się' }, { id: 't2', status: 'cancelled', cancelReason: 'agent closed' });
+    expect(said()).toEqual(['Nie uruchomiono: zaloguj się', 'Agent zamknięty']);
+  });
+
   it('shows a task as begun once its member works, in the colours of the list of agents', async () => {
     chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
     await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'needsYou' }), thread('test', 'unimux:tester', { status: 'idle' }));
