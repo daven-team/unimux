@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -48,6 +49,16 @@ beforeEach(async () => {
   view = await mount(react.createElement(page.SettingsPage));
 });
 afterEach(() => view.unmount());
+
+// jsdom has no layout and no container queries, so this reads the stylesheet.
+it('the section list above a narrow page leaves room for the open section', () => {
+  const css = readFileSync('src/renderer/src/settings/settings.css', 'utf8');
+  const narrow = css.slice(css.indexOf('@container (max-width: 680px)')).split('\n}')[0];
+  expect(css).toMatch(/\n\.settings-nav \{[^}]*overflow-y: auto/);
+  const nav = /\.settings-nav \{([^}]*)\}/.exec(narrow)![1];
+  expect(nav).toMatch(/max-height: \d+%/);
+  expect(nav).not.toContain('visible');
+});
 
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
