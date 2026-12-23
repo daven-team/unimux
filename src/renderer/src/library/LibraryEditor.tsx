@@ -249,8 +249,8 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
       </div>
       <div className="note-editor-tools">
         <Badge className="lib-editor-kind" testId="library-kind" tone={prompt ? 'accent' : 'neutral'}>{prompt ? tr('Prompt') : tr('Notatka')}</Badge>
-        <Select className="note-language" value={language} aria-label={prompt ? tr('Język snippetu') : tr('Język notatki')}
-          title={prompt ? tr('Język snippetu') : tr('Język notatki')} onChange={(e) => edit({ language: e.target.value })}>
+        <Select className="note-language" value={language} aria-label={prompt ? tr('Język kodu') : tr('Język notatki')}
+          title={prompt ? tr('Język kodu') : tr('Język notatki')} onChange={(e) => edit({ language: e.target.value })}>
           {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{languageName(l.id)}</option>)}
         </Select>
         {f.projectId && <Badge>{tr('Projekt')}</Badge>}

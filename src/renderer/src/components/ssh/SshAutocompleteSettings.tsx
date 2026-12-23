@@ -36,7 +36,7 @@ export function SshAutocompleteSettings() {
   return (
     <SettingsGroup title={tr('Podpowiedzi poleceń')} description={tr('Historia poleceń jest zapisywana tylko na tym komputerze, osobno dla każdego hosta, i nigdzie nie jest wysyłana. Polecenia zaczynające się od spacji oraz tekst wpisywany bez echa (hasła) nie są zapisywane.')}>
       <SettingRow rowId="ssh-autocomplete" title={tr('Podpowiedzi poleceń w terminalach SSH')} htmlFor="settings-ssh-autocomplete"
-        hint={tr('Podczas pisania polecenia pod kursorem pojawiają się pasujące polecenia z historii hosta i jednowierszowe snippety. Klawisze należą do powłoki; gdy lista jest widoczna, strzałka w dół wchodzi w nią, strzałka w prawo dopełnia szary tekst za kursorem, a Esc ją zamyka. Nie działa w programach pełnoekranowych (vim, htop, tmux).')}>
+        hint={tr('Podczas pisania polecenia pod kursorem pojawiają się pasujące polecenia z historii hosta i jednowierszowe prompty z Biblioteki. Klawisze należą do powłoki; gdy lista jest widoczna, strzałka w dół wchodzi w nią, strzałka w prawo dopełnia szary tekst za kursorem, a Esc ją zamyka. Nie działa w programach pełnoekranowych (vim, htop, tmux).')}>
         <Switch id="settings-ssh-autocomplete" checked={enabled} label={tr('Podpowiedzi poleceń w terminalach SSH')}
           onChange={(on) => update((st) => updateSettings(st, { sshAutocomplete: on }))} />
       </SettingRow>

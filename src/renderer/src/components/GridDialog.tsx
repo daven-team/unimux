@@ -339,11 +339,11 @@ function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, on
             onChange={(prompt) => onChange({ prompt })}
           />
           {!isShell && snippets.length > 0 && (
-            <Button icon="snippet" iconRight="chevron-down" title={tr("Wstaw snippet")} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
-              { header: tr("Wstaw snippet") },
+            <Button icon="snippet" iconRight="chevron-down" title={tr("Wstaw prompt")} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
+              { header: tr("Wstaw prompt") },
               ...snippets.map((sn) => ({ id: sn.id, label: sn.name, onSelect: () => onChange({ prompt: sn.text }) })),
             ])}>
-              {tr("Snippet")}
+              {tr("Prompt")}
             </Button>
           )}
         </span>

@@ -87,7 +87,7 @@ export function SshAutocomplete({ cellId }: { cellId: string }) {
         <div key={item.text} data-testid="ssh-ac-item" role="option" aria-selected={i === view.selected}
           className={`ssh-ac-item${i === view.selected ? ' sel' : ''}${item.kind === 'path' && item.display?.endsWith('/') ? ' dir' : ''}`}
           title={item.label ? `${item.label}\n${item.text}` : item.text} onClick={() => acceptSuggestion(cellId, i)}>
-          {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Snippet') : undefined}>{item.kind === 'snippet' && <Icon name="snippet" size={12} />}</span>}
+          {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Prompt') : undefined}>{item.kind === 'snippet' && <Icon name="snippet" size={12} />}</span>}
           <span data-testid="ssh-ac-text" className="ssh-ac-text"><Highlighted item={item} /></span>
           {item.label && <span className="ssh-ac-label">{item.label}</span>}
         </div>

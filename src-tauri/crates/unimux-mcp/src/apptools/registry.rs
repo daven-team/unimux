@@ -118,14 +118,14 @@ pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w 
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
 /// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
 pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} i zatrzymać to, co w nim działa (agenci, terminale, SSH)";
-pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć snippet {target}";
+pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
 /// `snippets save` by a cell without the coordinator role over an existing snippet of its project, or
 /// `library update` of a prompt's text by one (the app's guard asks).
-pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać snippet {target}";
+pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać prompt {target}";
 /// The same, turning autoSend on (the text is sent by itself when the snippet is inserted).
-pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać snippet {target} i włączyć mu automatyczne wysyłanie";
+pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać prompt {target} i włączyć mu automatyczne wysyłanie";
 /// `snippets save` of a new snippet with autoSend on.
-pub const CONFIRM_SNIPPET_AUTO: &str = "zapisać snippet {target} z automatycznym wysyłaniem";
+pub const CONFIRM_SNIPPET_AUTO: &str = "zapisać prompt {target} z automatycznym wysyłaniem";
 /// `git publish` of a public repository (the registry's own key is the private one, the default).
 pub const CONFIRM_PUBLISH_PUBLIC: &str = "opublikować PUBLICZNE repozytorium {target} na GitHubie (zobaczy je każdy)";
 /// `ssh addHost` / `updateHost` that sets a startup command (`{command}`): it runs on the server at every connection.

@@ -172,7 +172,7 @@ export interface ShortcutDef {
 export const SHORTCUTS = [
   { id: 'palette.open', label: 'Otwórz paletę poleceń', group: 'general', scope: 'global', default: 'Mod+K', rebindable: true },
   { id: 'palette.openAlt', label: 'Otwórz paletę poleceń (drugi skrót)', group: 'general', scope: 'global', default: 'Mod+Shift+P', rebindable: true },
-  { id: 'modal.save', label: 'Zapisz w oknie dialogowym (np. snippet, projekt)', group: 'general', scope: 'modal', default: 'Mod+Enter', rebindable: true, aliases: ['Ctrl+Enter'] },
+  { id: 'modal.save', label: 'Zapisz w oknie dialogowym (np. prompt, projekt)', group: 'general', scope: 'modal', default: 'Mod+Enter', rebindable: true, aliases: ['Ctrl+Enter'] },
   { id: 'terminal.new', label: 'Nowa zakładka z jednym terminalem', group: 'grid', scope: 'global', default: 'Mod+Shift+T', rebindable: true },
   { id: 'agent.add', label: 'Dodaj agenta do siatki', group: 'grid', scope: 'global', default: 'Mod+Shift+N', rebindable: true },
   { id: 'grid.new', label: 'Nowy grid lub szablon', group: 'grid', scope: 'global', default: 'Mod+Shift+G', rebindable: true, requiresProject: true },

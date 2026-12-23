@@ -81,7 +81,7 @@ export function AgentsSection() {
     </div>
     {/* 1.2.8: the unimux MCP app tools for every Claude and Codex cell (also without a role); applies at the agent's next start. */}
     <SettingsGroup title={tr('Agenci i unimux')}>
-      <SettingRow rowId="agent-tools" title={tr('Narzędzia unimux dla agentów')} htmlFor="settings-agent-tools" hint={tr('Agenci Claude i Codex mogą zarządzać projektami, SSH, bazami, gitem, notatkami i snippetami. Zmiana działa po restarcie agenta.')}>
+      <SettingRow rowId="agent-tools" title={tr('Narzędzia unimux dla agentów')} htmlFor="settings-agent-tools" hint={tr('Agenci Claude i Codex mogą zarządzać projektami, SSH, bazami, gitem i Biblioteką. Zmiana działa po restarcie agenta.')}>
         <Switch id="settings-agent-tools" label={tr('Narzędzia unimux dla agentów')} checked={settings.agentTools} onChange={(agentTools) => setSetting({ agentTools })} />
       </SettingRow>
       <SettingRow rowId="agent-tools-confirm" title={tr('Pytaj przed usuwaniem, pushem i zapisem na serwerach')} htmlFor="settings-agent-tools-confirm" hint={tr('Agent czeka, aż zezwolisz na to w unimux. Zapytania zmieniające bazę danych, dodanie klucza na serwerze oraz zmiany harmonogramu i nowe przepływy pracy pytają zawsze.')}>

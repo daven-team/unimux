@@ -61,7 +61,7 @@ interface PaletteEntry {
 function kindIcon(kind: string, tr: (key: MessageKey) => string): IconName {
   if (kind === tr('Projekt')) return 'folder';
   if (kind === tr('Zakładka') || kind === tr('Szablon')) return 'grid';
-  if (kind === tr('Snippet')) return 'snippet';
+  if (kind === tr('Prompt')) return 'snippet';
   if (kind === tr('Notatka')) return 'note-blank';
   if (kind === tr('Baza danych') || kind === 'Redis') return 'database';
   if (kind === tr('Historia')) return 'history';
@@ -226,7 +226,7 @@ function PaletteInner() {
           out.push({ kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
-      out.push({ kind: tr('Snippet'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });
+      out.push({ kind: tr('Prompt'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });
     if (project) {
       // 1.1.1: grid templates; their folders are resolved against this project (a missing one falls back to its root).
       for (const pr of templatesFor(s.presets, project.id))
@@ -276,7 +276,7 @@ function PaletteInner() {
           aria-label={tr('Paleta poleceń')}
           aria-controls={results.length ? listId : undefined}
           aria-activedescendant={results[sel] ? `${listId}-${sel}` : undefined}
-          placeholder={tr('Szukaj projektów, zakładek, snippetów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
+          placeholder={tr('Szukaj projektów, zakładek, promptów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
           value={q}
           onChange={setQ}
           // One Esc closes the palette also with a query typed in: taken before the field would only clear its text.

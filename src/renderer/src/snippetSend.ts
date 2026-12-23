@@ -53,7 +53,7 @@ async function snippetValues(snippet: Snippet, entered: Readonly<Record<string, 
     const initial = initialSnippetValues(vars, stored?.values ?? snippet.values);
     const clipboardText = usesClipboard ? given('clipboard') ?? await window.mc.clipboardRead().catch(() => '') : '';
     const asked = await askSnippetValues(
-      tr('Wstaw snippet „{name}”', { name: snippet.name || tr("Snippet") }), snippet.text,
+      tr('Wstaw prompt „{name}”', { name: snippet.name || tr("Prompt") }), snippet.text,
       [
         ...vars.map((v) => ({ name: v.name, value: given(v.name) ?? initial[v.name], ...(v.default !== undefined ? { fallback: v.default } : {}) })),
         ...(usesClipboard ? [{ name: 'clipboard', value: clipboardText }] : []),
@@ -99,7 +99,7 @@ export async function fillSnippetForCells(snippet: Snippet, cellIds: readonly st
       clipboard: async () => values.clipboard ?? '',
     });
     if (builtins.branch !== undefined && !SAFE_BRANCH.test(builtins.branch)) {
-      toast(tr('Nazwa gałęzi „{branch}” zawiera znaki, które powłoka mogłaby wykonać. Snippet nie został wklejony.', { branch: builtins.branch }), 'error');
+      toast(tr('Nazwa gałęzi „{branch}” zawiera znaki, które powłoka mogłaby wykonać. Prompt nie został wklejony.', { branch: builtins.branch }), 'error');
       return null;
     }
     out.set(id, fillSnippetVars(snippet.text, { ...values, ...builtins, ...(usesClipboard ? { clipboard: values.clipboard ?? '' } : {}) }));
