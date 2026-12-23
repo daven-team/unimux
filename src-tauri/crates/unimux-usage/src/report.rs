@@ -151,6 +151,10 @@ pub struct UsageReport {
     pub by_role: Vec<BreakdownRow>,
     pub missing_usage: Vec<MissingUsage>,
     pub unpriced: Vec<UnpricedRow>,
+    /// Providers with a counted plan of an unknown price: paid, saved and value per dollar leave them out. Filled by the
+    /// app like those.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_plans: Vec<String>,
     pub cost_source: CostSource,
     pub prices_verified_at: String,
 }
@@ -414,6 +418,7 @@ impl Ledger {
                 by_role,
                 missing_usage,
                 unpriced,
+                unknown_plans: Vec::new(),
                 cost_source: cost_source(reported, estimated),
                 prices_verified_at: PriceTable::embedded().oldest_verified(),
             })

@@ -307,9 +307,13 @@ impl LedgerService {
         }
         let providers = q.providers.as_deref().filter(|l| !l.is_empty());
         let wanted = |p: &str| providers.is_none_or(|l| l.iter().any(|x| x == p));
-        let paid = paid_for_period(&plans, &accounts, providers, days_with_data, true);
-        let covered: BTreeSet<&str> =
-            plans.iter().filter(|p| p.counted && wanted(&p.provider)).map(|p| p.provider.as_str()).collect();
+        // A plan without a known price is not free: its provider is left out of what is paid and of what it is worth alike.
+        let counted = || plans.iter().filter(|p| p.counted && wanted(&p.provider));
+        let unknown: BTreeSet<&str> = counted().filter(|p| p.monthly_usd.is_none()).map(|p| p.provider.as_str()).collect();
+        let covered: BTreeSet<&str> = counted().map(|p| p.provider.as_str()).filter(|p| !unknown.contains(p)).collect();
+        r.unknown_plans = unknown.iter().map(|p| p.to_string()).collect();
+        let paid_for: Vec<String> = covered.iter().map(|p| p.to_string()).collect();
+        let paid = paid_for_period(&plans, &accounts, Some(&paid_for), days_with_data, true);
         let api_key_accounts: BTreeSet<&str> = accounts
             .iter()
             .filter(|a| a.billing == Billing::ApiKey && covered.contains(a.provider.as_str()))
@@ -1026,6 +1030,43 @@ mod tests {
         w.wait(|| w.changes().len() == 1);
         s.report(&q(30)).unwrap();
         assert!(s.query_count() > queries);
+    }
+
+    #[test]
+    fn a_plan_of_an_unknown_price_is_named_and_left_out_of_the_savings() {
+        let w = World::seeded(); // claude on Max 20x
+        let codex = |hint: &str| AccountBilling {
+            account_key: "acct-b".into(),
+            account_id: "codex:main".into(),
+            provider: "codex".into(),
+            label: "Codex".into(),
+            plan_hint: Some(hint.into()),
+            billing: Billing::Subscription,
+            extra_paid_usd: None,
+        };
+        let s = w.started();
+        let alone = s.report(&q(30)).unwrap().totals;
+        let usage = w.obs("c", "s1", w.now(), ObservationSource::CodexTranscript);
+        s.observe(vec![UsageObservation { provider: "codex".into(), model: "gpt-6.2-sol".into(), ..usage }]);
+        w.wait(|| s.ledger().count("records") == 2);
+        w.wait(|| !w.changes().is_empty());
+
+        w.deps.accounts.lock().push(codex("pro"));
+        let r = s.report(&q(30)).unwrap();
+        assert_eq!(r.unknown_plans, ["codex"]);
+        assert!(r.totals.api_usd > alone.api_usd);
+        assert_eq!((r.totals.paid_usd, r.totals.saved_usd), (alone.paid_usd, alone.saved_usd));
+        assert_eq!(r.totals.value_per_dollar, alone.value_per_dollar);
+        let only = |p: &str| s.report(&ReportQuery { providers: Some(vec![p.into()]), ..q(30) }).unwrap();
+        assert!(only("claude").unknown_plans.is_empty());
+        assert_eq!((only("codex").totals.paid_usd, only("codex").totals.saved_usd), (None, None));
+
+        // A free sign-in costs nothing: its usage is a saving.
+        *w.deps.accounts.lock().last_mut().unwrap() = codex("free");
+        let r = s.report(&q(30)).unwrap();
+        assert!(r.unknown_plans.is_empty());
+        assert_eq!(r.totals.paid_usd, alone.paid_usd);
+        assert_eq!(r.totals.saved_usd, Some(r.totals.api_usd.unwrap() - r.totals.paid_usd.unwrap()));
     }
 
     #[test]

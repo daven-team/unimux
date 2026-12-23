@@ -46,6 +46,7 @@ pub fn empty_report(days: u32, today: &str) -> UsageReport {
         by_role: Vec::new(),
         missing_usage: Vec::new(),
         unpriced: Vec::new(),
+        unknown_plans: Vec::new(),
         cost_source: CostSource::None,
         prices_verified_at: PriceTable::embedded().oldest_verified(),
     }

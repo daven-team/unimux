@@ -297,12 +297,19 @@ mod tests {
         assert_eq!(id("claude", "Max 5x"), Some("claude-max-5x"));
         assert_eq!(id("claude", "Pro"), Some("claude-pro"));
         assert_eq!(id("codex", "plus"), Some("chatgpt-plus"));
+        assert_eq!(id("codex", "free"), Some("chatgpt-free"));
         // ChatGPT Pro has three tiers (Pro 100, Pro 200, Pro 500) and the plan type "pro" does not say which: never guessed.
         assert_eq!(id("codex", "pro"), None);
         let tiers = t.for_provider("codex").into_iter().map(|d| (d.id.as_str(), d.monthly_usd)).collect::<Vec<_>>();
         assert_eq!(
             tiers,
-            vec![("chatgpt-plus", 20.0), ("chatgpt-pro-100", 100.0), ("chatgpt-pro-200", 200.0), ("chatgpt-pro-500", 500.0)]
+            vec![
+                ("chatgpt-free", 0.0),
+                ("chatgpt-plus", 20.0),
+                ("chatgpt-pro-100", 100.0),
+                ("chatgpt-pro-200", 200.0),
+                ("chatgpt-pro-500", 500.0)
+            ]
         );
         assert_eq!(id("claude", "Max"), None);
         assert_eq!(id("codex", "Max 20x"), None);

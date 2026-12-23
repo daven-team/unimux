@@ -5,6 +5,7 @@
     { "provider": "claude", "id": "claude-pro", "name": "Pro", "monthlyUsd": 20, "hints": ["pro"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
     { "provider": "claude", "id": "claude-max-5x", "name": "Max", "monthlyUsd": 100, "hints": ["max 5x"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
     { "provider": "claude", "id": "claude-max-20x", "name": "Ultra", "monthlyUsd": 200, "hints": ["max 20x"], "sourceUrl": "https://claude.com/pricing", "verifiedAt": "2026-12-21" },
+    { "provider": "codex", "id": "chatgpt-free", "name": "ChatGPT Free", "monthlyUsd": 0, "hints": ["free"], "sourceUrl": "https://chatgpt.com/pricing", "verifiedAt": "2026-12-23" },
     { "provider": "codex", "id": "chatgpt-plus", "name": "ChatGPT Plus", "monthlyUsd": 20, "hints": ["plus"], "sourceUrl": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus", "verifiedAt": "2026-12-21" },
     { "provider": "codex", "id": "chatgpt-pro-100", "name": "ChatGPT Pro 100", "monthlyUsd": 100, "hints": [], "sourceUrl": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers", "verifiedAt": "2026-12-21" },
     { "provider": "codex", "id": "chatgpt-pro-200", "name": "ChatGPT Pro 200", "monthlyUsd": 200, "hints": [], "sourceUrl": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers", "verifiedAt": "2026-12-21" },
