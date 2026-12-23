@@ -21,6 +21,7 @@ use crate::mcp_servers::{McpServersService, UnreadableSecret, ensure};
 
 /// Results of a test: Polish message keys.
 const UNREADABLE: &str = "Nie można odczytać zapisanego sekretu tego serwera. Wpisz go ponownie.";
+const LOCKED: &str = "unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
 const VAULT_UNREAD: &str = "Nie można teraz odczytać zapisanych sekretów. Spróbuj ponownie.";
 
 /// Runs `f` with the app and its MCP servers on the blocking pool: it reads files and may open the OS key store.
@@ -69,6 +70,7 @@ async fn test(ctx: &Weak<AppContext>, call: &Call) -> Result<McpServerTestResult
     let server = match server {
         Ok(server) => server,
         Err(UnreadableSecret::Value(_)) => return Ok(McpServerTestResult::failed(UNREADABLE)),
+        Err(UnreadableSecret::Locked) => return Ok(McpServerTestResult::failed(LOCKED)),
         Err(UnreadableSecret::Vault) => return Ok(McpServerTestResult::failed(VAULT_UNREAD)),
     };
     let http = http.ok_or_else(|| call.fail("no HTTP client"))?;

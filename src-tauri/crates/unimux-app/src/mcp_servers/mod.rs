@@ -43,8 +43,10 @@ pub struct Resolved {
 /// Why a saved secret has no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnreadableSecret {
-    /// The value of this variable does not decrypt (a data folder of another computer, a refused Keychain).
+    /// The value of this variable does not decrypt (a data folder of another computer).
     Value(String),
+    /// The key store of the system gives no key in this run (a refused Keychain); the saved values may be fine.
+    Locked,
     /// The file of the vault cannot be read now.
     Vault,
 }
@@ -93,7 +95,9 @@ impl McpServersService {
             let is_name = |saved: &str| saved.eq_ignore_ascii_case(name);
             let value = match typed_of(name) {
                 Some(value) => Some(value),
-                None if saved.unreadable.iter().any(|n| is_name(n)) => return Err(UnreadableSecret::Value(name.clone())),
+                None if saved.unreadable.iter().any(|n| is_name(n)) => {
+                    return Err(if saved.is_locked { UnreadableSecret::Locked } else { UnreadableSecret::Value(name.clone()) });
+                }
                 None => {
                     let saved = saved.values.iter().find(|(n, _)| is_name(n)).map(|(_, value)| value.clone());
                     saved.or_else(|| std::env::var(name).ok().filter(|v| !v.is_empty()))
@@ -180,6 +184,10 @@ pub fn for_session(
                 let key = "Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.";
                 notice(ctx, key, &[("name", &name), ("variable", &variable)]);
             }
+            UnreadableSecret::Locked => {
+                let key = "Pominięto serwer MCP {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
+                notice(ctx, key, &[("name", &name)]);
+            }
             UnreadableSecret::Vault => {
                 notice(ctx, "Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
             }
@@ -212,7 +220,7 @@ pub fn notice(ctx: &AppContext, key: &str, params: &[(&str, &str)]) {
 mod tests {
     use serde_json::json;
     use unimux_core::dev_overrides::DevOverrides;
-    use unimux_oscrypt::Cipher;
+    use unimux_oscrypt::{Cipher, Origin};
 
     use super::*;
     use crate::chat_wiring::tests::test_context_with;
@@ -323,6 +331,13 @@ mod tests {
         assert_eq!(service.resolve_typed(defs[0].clone(), &[]), Err(why));
         let typed = [EnvPair { name: secret.into(), value: "new".into() }];
         assert_eq!(service.resolve_typed(defs[0].clone(), &typed).unwrap().secret_values, typed);
+
+        // The Keychain was refused: the saved value is fine, so nobody is told to type it again.
+        let locked = SafeStorage::with_opener("test", false, || Cipher::unavailable(Origin::Failed("refused".into())));
+        let locked = McpServersService::with_storage(&ctx, Arc::new(locked));
+        assert_eq!(locked.resolve(defs.clone()).unreadable, [("gh".to_string(), UnreadableSecret::Locked)]);
+        assert_eq!(locked.resolve_typed(defs[0].clone(), &[]), Err(UnreadableSecret::Locked));
+        assert_eq!(locked.resolve_typed(defs[0].clone(), &typed).unwrap().secret_values, typed);
 
         // The file itself cannot be read: neither the environment nor an empty text stands in.
         let path = ctx.data_dir.join(VAULT_FILE);

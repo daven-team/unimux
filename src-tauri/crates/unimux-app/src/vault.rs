@@ -79,6 +79,8 @@ pub struct Unread;
 pub struct Secrets {
     pub values: Vec<(String, String)>,
     pub unreadable: Vec<String>,
+    /// The key store of the system gives no key in this run: the values may be fine.
+    pub is_locked: bool,
 }
 
 /// The owners of a parsed file that this build understands (a name that is no env name or a value that is no string is
@@ -287,7 +289,10 @@ impl SecretVault {
         for (name, secret) in encrypted {
             match self.cipher.decrypt_base64(&secret) {
                 Ok(plain) => secrets.values.push((name, plain.as_str().to_string())),
-                Err(_) => secrets.unreadable.push(name),
+                Err(e) => {
+                    secrets.is_locked |= e == unimux_oscrypt::Error::Unavailable;
+                    secrets.unreadable.push(name);
+                }
             }
         }
         Ok(secrets)
