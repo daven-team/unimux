@@ -506,6 +506,12 @@ impl Git {
         matches!(self.wt_read(path, &["rev-parse", "--is-inside-work-tree"]).await, Ok(out) if js_trim(&out) == "true")
     }
 
+    /// Whether `path` is the top folder of its repository. A worktree always holds the whole repository, so for a project in a
+    /// subfolder it is another place than the project.
+    pub async fn is_repo_root(&self, path: &str) -> bool {
+        matches!(self.wt_read(path, &["rev-parse", "--show-prefix"]).await, Ok(out) if js_trim(&out).is_empty())
+    }
+
     /// Whether the repository at `path` has a commit: a worktree starts from its HEAD.
     pub async fn has_commits(&self, path: &str) -> bool {
         self.wt_read(path, &["rev-parse", "--verify", "--quiet", "HEAD"]).await.is_ok()

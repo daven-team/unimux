@@ -65,6 +65,15 @@ async fn a_member_gets_a_worktree_in_a_repository_with_a_commit_unless_it_only_r
     assert!(!wants("unimux:reader", "p1").await);
     assert!(!wants("unimux:writer", "gone").await);
 
+    // A worktree holds the whole repository: for a package of it the helper would start in the wrong folder.
+    let package = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(package.path(), json!({}), json!([]));
+    std::fs::remove_dir_all(root.join(".git")).unwrap();
+    git(package.path(), &["init", "-q", "."]);
+    commit(package.path());
+    assert!(engine(&ctx).is_git_repo(&root.to_string_lossy()).await);
+    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "builtin:claude", "p1").await);
+
     let off = tempfile::tempdir().unwrap();
     let (ctx, root) = project(off.path(), json!({ "memberWorktrees": false }), json!([]));
     commit(&root);

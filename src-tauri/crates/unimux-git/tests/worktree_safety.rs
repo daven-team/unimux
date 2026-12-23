@@ -571,6 +571,19 @@ fn paths_over_260_characters_go_with_the_worktree() {
 }
 
 #[test]
+fn only_the_top_folder_is_the_root_of_a_repository() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    std::fs::create_dir_all(repo.join("apps/web")).unwrap();
+    let git = lab.git();
+    rt().block_on(async {
+        assert!(git.is_repo_root(&s(&repo)).await);
+        assert!(!git.is_repo_root(&s(&repo.join("apps/web"))).await);
+        assert!(!git.is_repo_root(&s(&lab.dir.join("home"))).await);
+    });
+}
+
+#[test]
 fn has_commits_needs_a_first_commit() {
     let lab = Lab::new();
     let git = lab.git();

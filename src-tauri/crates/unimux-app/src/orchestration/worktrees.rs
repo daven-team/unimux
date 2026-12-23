@@ -53,8 +53,9 @@ pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, agent_ref:
     }
     let Some(path) = project_path(ctx, &Value::from(project_id)) else { return false };
     let git = engine(ctx);
-    // A repository without a commit has nothing to make a worktree from.
-    wants(false, git.is_git_repo(&path).await && git.has_commits(&path).await)
+    // A repository without a commit has nothing to make a worktree from, and in a project that is only a folder of its
+    // repository the helper would work in the wrong one.
+    wants(false, git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
 }
 
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost.
