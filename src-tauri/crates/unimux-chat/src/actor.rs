@@ -931,6 +931,10 @@ impl Actor {
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             }
+            // The start has a message. Whoever asks may hold what the start waits for, so the answer does not wait for it.
+            Cmd::Discard { reply } => {
+                let _ = reply.send(false);
+            }
             Cmd::Record { input, reply } => {
                 self.record(input);
                 let _ = reply.send(());
@@ -1059,6 +1063,10 @@ impl Actor {
                             t.title.clear();
                         }
                     });
+                    // A message that came meanwhile keeps the thread.
+                    if let Some(next) = self.queue.front() {
+                        self.name_after(&next.text);
+                    }
                 }
                 // The window asks the user; what an automation wanted to say has nobody to tell.
                 if origin != TurnOrigin::User && !self.quiet && is_about_folder(&e) {

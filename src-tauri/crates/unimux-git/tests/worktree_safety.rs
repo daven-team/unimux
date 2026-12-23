@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
+use unimux_exec::{ExecOptions, Program};
 use unimux_git::paths::realpath_native;
 use unimux_git::{Git, GitOptions, Worktree, WorktreeInspection, WorktreeRemoveResult};
 
@@ -130,6 +132,52 @@ fn the_place_of_a_worktree_is_told_before_git_makes_it() {
         // A quit before Git began leaves only the place: there is nothing to keep.
         let never = Worktree { path: s(&lab.dir.join("proj-wt-never")), branch: "mc/never".into(), adopted: None };
         assert_eq!(git.remove_worktree(&s(&repo), &never, true, None).await, WorktreeRemoveResult::Ok);
+    });
+}
+
+/// Git killed in the middle of the checkout, by the quit of unimux or by the time limit: its lock stays and most files count
+/// as deleted, so the safety check would keep it for good.
+#[test]
+fn a_worktree_whose_checkout_was_cut_goes_with_its_branch() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    std::fs::write(repo.join(".gitattributes"), "slow.txt filter=slow\n").unwrap();
+    std::fs::write(repo.join("slow.txt"), "two\n").unwrap();
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "second"]);
+    lab.sh(&repo, &["config", "filter.slow.smudge", "sleep 60; cat"]);
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = Worktree { path: s(&lab.dir.join("proj-wt-cut")), branch: "mc/cut".into(), adopted: None };
+        let add = ["worktree", "add", "-b", "mc/cut", &wt.path, "HEAD"].map(OsString::from).to_vec();
+        let options = ExecOptions {
+            env: Some(lab.env.clone()),
+            cwd: Some(repo.clone()),
+            timeout: Duration::from_secs(5),
+            ..ExecOptions::default()
+        };
+        assert!(unimux_exec::run_async(Program::Args { program: "git".into(), args: add }, options).await.unwrap().timed_out);
+        assert!(lab.sh(&repo, &["worktree", "list", "--porcelain"]).contains("locked initializing"));
+        assert!(Path::new(&wt.path).join(".git").exists() && !Path::new(&wt.path).join("slow.txt").exists());
+        let kept = git.remove_worktree(&s(&repo), &wt, true, None).await;
+        assert!(unsafe_inspection(kept).dirty > 0);
+
+        // The project went on elsewhere: its HEAD does not have the commit any more, `main` does.
+        lab.sh(&repo, &["checkout", "-q", "--orphan", "other"]);
+        lab.sh(&repo, &["commit", "-q", "-m", "elsewhere"]);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, Some(WorktreeRemoveResult::Ok));
+        assert!(!Path::new(&wt.path).exists() && !lab.branch_exists(&repo, "mc/cut"));
+        assert_eq!(lab.sh(&repo, &["worktree", "list"]).lines().count(), 1);
+        lab.sh(&repo, &["checkout", "-q", "-f", "main"]);
+        lab.sh(&repo, &["config", "--unset", "filter.slow.smudge"]);
+
+        // Anything else is not for this removal, locked by the user or not.
+        let whole = git.create_worktree(&s(&repo), "whole").await.unwrap();
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &whole).await, None);
+        lab.sh(&repo, &["worktree", "lock", &whole.path]);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &whole).await, None);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, None);
+        assert!(Path::new(&whole.path).join("slow.txt").exists());
     });
 }
 

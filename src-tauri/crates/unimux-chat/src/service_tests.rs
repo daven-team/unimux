@@ -1846,3 +1846,88 @@ async fn a_new_thread_without_its_worktree_leaves_nothing_behind() {
         assert_eq!(*h.deps.removals.lock(), *h.deps.creations.lock(), "message: {message}");
     }
 }
+
+/// `undo_start` holds what the start of the second message waits for.
+#[tokio::test(start_paused = true)]
+async fn a_second_message_goes_on_when_the_start_of_the_thread_is_taken_back() {
+    for stopped in [true, false] {
+        let h = harness(AdapterCaps::all());
+        h.deps.delay_creation(Duration::from_secs(60));
+        if !stopped {
+            h.deps.fail_creation(Some("a hook failed"));
+        }
+        let (svc, id) = (h.svc.clone(), ThreadId::new());
+        let request = StartThreadRequest { thread_id: Some(id.clone()), origin: Some(TurnOrigin::Agent), ..in_worktree("first") };
+        let started = tokio::spawn(async move { svc.start(request).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        if stopped {
+            assert_eq!(h.svc.stop_agent_started().await, 1);
+        }
+        let (svc, of) = (h.svc.clone(), id.clone());
+        let sent = tokio::spawn(async move { svc.send(&of, input("second"), SendMode::Queue).await });
+        h.settle_for(Duration::from_secs(30)).await;
+        // The next creation works.
+        h.deps.fail_creation(None);
+        h.settle_for(Duration::from_secs(300)).await;
+        assert!(started.is_finished() && sent.is_finished(), "stopped: {stopped}");
+        assert!(started.await.unwrap().is_err());
+        sent.await.unwrap().unwrap();
+        // Whoever started it has the first message.
+        assert_eq!(shown_messages(&h, &id), ["second"], "stopped: {stopped}");
+        let thread = h.thread(&id);
+        assert_eq!((thread.title.as_str(), thread.status), ("second", ThreadStatus::Idle), "stopped: {stopped}");
+        assert!(thread.worktree.is_some() && h.svc.starting().is_empty(), "stopped: {stopped}");
+    }
+}
+
+/// Most of its files are missing: an agent that works there would commit that they are deleted.
+#[tokio::test(start_paused = true)]
+async fn a_worktree_git_did_not_finish_never_becomes_the_one_of_the_thread() {
+    use crate::notices::WORKTREE_UNFINISHED;
+    use crate::service::WorktreeRemoval;
+
+    for quit in [true, false] {
+        let mut h = harness(AdapterCaps::all());
+        let id = h.svc.start(in_worktree("first")).await.unwrap().id;
+        h.settle().await;
+        h.svc.archive(&id, true).await.unwrap();
+        let root = h.thread(&id).cwd;
+        h.deps.set_removal(Ok(WorktreeRemoval::KeptUnsafe));
+        if quit {
+            h.deps.delay_creation(Duration::from_secs(1_000_000));
+            sent_back(&h, &id, "work");
+            h.settle_for(Duration::from_secs(1)).await;
+            h = next_run(h, false).await;
+            h.deps.delay_creation(Duration::ZERO);
+            h.svc.archive(&id, true).await.unwrap();
+        } else {
+            h.deps.fail_creation(Some("Git took too long"));
+            sent_back(&h, &id, "work").await.unwrap().unwrap_err();
+            h.deps.fail_creation(None);
+        }
+        h.settle().await;
+        let thread = h.thread(&id);
+        assert_eq!((thread.archived, thread.worktree, thread.cwd), (true, None, root), "quit: {quit}");
+        assert!(thread.worktree_due.is_some_and(|due| due.chosen.is_some()), "quit: {quit}");
+        assert!(notice_keys(&h, &id).iter().all(|key| key == WORKTREE_UNFINISHED), "quit: {quit}");
+        assert!(!notice_keys(&h, &id).is_empty(), "quit: {quit}");
+
+        let made = h.deps.creations.lock().len();
+        sent_back(&h, &id, "go on").await.unwrap().unwrap();
+        h.settle().await;
+        assert_eq!(h.deps.creations.lock().len(), made + 1, "quit: {quit}");
+        let thread = h.thread(&id);
+        assert_eq!((thread.worktree_due, thread.worktree.map(|w| w.path)), (None, Some(thread.cwd)), "quit: {quit}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_is_taken_back_tries_the_worktree_that_stayed_once_more() {
+    let h = harness(AdapterCaps::all());
+    h.deps.fail_creation(Some("Git took too long"));
+    h.deps.set_removal(Err("a program holds it".into()));
+    h.svc.start(in_worktree("work")).await.unwrap_err();
+    assert!(h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
+    let made = h.deps.creations.lock()[0].clone();
+    assert_eq!(*h.deps.removals.lock(), [made.clone(), made]);
+}

@@ -53,7 +53,11 @@ pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Re
         return Ok(WorktreeRemoval::KeptContents);
     }
     let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
-    match git.remove_worktree(project_root, &wt, true, None).await {
+    let removed = match git.remove_unfinished_worktree(project_root, &wt).await {
+        Some(removed) => removed,
+        None => git.remove_worktree(project_root, &wt, true, None).await,
+    };
+    match removed {
         // Only the branch stayed: the folder is gone.
         WorktreeRemoveResult::Ok | WorktreeRemoveResult::Branch(_) => Ok(WorktreeRemoval::Removed),
         WorktreeRemoveResult::Folder(_) => Ok(WorktreeRemoval::FolderStays),

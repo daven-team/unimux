@@ -97,6 +97,22 @@ async fn a_worktree_goes_without_what_it_links_to_and_stays_with_work_or_a_cell_
     assert!(modules.join("pkg").is_dir(), "the linked folder survives");
 }
 
+/// Git holds this lock while it makes a worktree. One that was cut in the middle keeps it, and its missing files are no work.
+#[tokio::test]
+async fn a_worktree_git_did_not_finish_goes_whatever_its_status_says() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    std::fs::write(root.join("a.txt"), "a").unwrap();
+    commit(&root);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    std::fs::write(folder.join("half.txt"), "").unwrap();
+    git(&root, &["worktree", "lock", "--reason", "initializing", &wt.path]);
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+    assert!(!folder.exists());
+}
+
 /// An agent may give its helpers worktrees of their own in a folder git ignores: the status of the member's does not name them.
 #[tokio::test]
 async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {

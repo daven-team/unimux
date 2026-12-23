@@ -420,9 +420,8 @@ impl Shared {
         let Some(due) = thread.worktree_due else { return Ok(()) };
         let root = self.deps.project_root(&thread.project_id).ok_or_else(project_removed)?;
         if let Some(left) = due.chosen {
-            // Of a run of unimux that ended before Git did. One that Git does not remove stays, and the thread names it.
-            let removed = self.deps.remove_worktree(&root, &left).await;
-            self.tell_removal(id, left.path, removed);
+            // Of a run of unimux that ended before Git did, or of a creation that failed.
+            self.remove_unfinished(id, &root, left).await;
         }
         let note = |chosen: Option<WorktreeRef>| move |t: &mut ChatThread| t.worktree_due = Some(DueWorktree { chosen });
         self.index.update(id, note(None));
@@ -668,16 +667,17 @@ impl Shared {
 
     /// [`Shared::remove_worktree`] with [`Shared::git_of`] held; `root`: the folder of the project.
     async fn drop_worktree(&self, id: &ThreadId, root: &Path) {
-        // An archived thread waits for none. One that Git did not finish is a worktree like any other from here on.
-        let due = |t: &mut ChatThread| {
-            if let Some(left) = t.worktree_due.take_if(|_| t.archived).and_then(|due| due.chosen) {
-                t.cwd.clone_from(&left.path);
-                t.worktree = Some(left);
+        // An archived thread waits for none. One that Git did not finish and that stays is tried again before the next one is
+        // made; it never becomes the worktree of the thread, whose agent would work among half of the files.
+        if let Some(due) = self.index.get(id).filter(|t| t.archived).and_then(|t| t.worktree_due) {
+            let is_gone = match due.chosen {
+                Some(left) => self.remove_unfinished(id, root, left).await,
+                None => true,
+            };
+            if is_gone {
+                self.index.update(id, |t| t.worktree_due = None);
+                self.index.schedule_save();
             }
-        };
-        if self.index.get(id).is_some_and(|t| t.worktree_due.is_some()) {
-            self.index.update(id, due);
-            self.index.schedule_save();
         }
         let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
         let Some(worktree) = thread.worktree else { return };
@@ -702,6 +702,19 @@ impl Shared {
             self.index.schedule_save();
         }
         self.tell_removal(id, worktree.path, removed);
+    }
+
+    /// Removes a worktree that Git did not finish for the thread: nobody worked in it. Whether it is gone; the thread names one
+    /// that stays.
+    async fn remove_unfinished(&self, id: &ThreadId, root: &Path, left: WorktreeRef) -> bool {
+        let removed = self.deps.remove_worktree(root, &left).await;
+        if let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) = removed {
+            self.tell_removal(id, left.path, removed);
+            return true;
+        }
+        let (key, params) = (notices::WORKTREE_UNFINISHED, BTreeMap::from([("path".to_string(), left.path)]));
+        let _ = self.dispatch(id, Cmd::Notice { level: NoticeLevel::Warning, key: key.into(), params });
+        false
     }
 
     /// Says in the thread why the worktree at `path` is still there.
@@ -742,8 +755,7 @@ impl Shared {
         let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
         let (Some(due), Some(root)) = (thread.worktree_due, self.deps.project_root(&thread.project_id)) else { return };
         if let Some(left) = due.chosen {
-            let removed = self.deps.remove_worktree(&root, &left).await;
-            self.tell_removal(id, left.path, removed);
+            self.remove_unfinished(id, &root, left).await;
         }
         self.index.update(id, |t| t.worktree_due = None);
         self.index.schedule_save();
@@ -1172,13 +1184,16 @@ impl ChatService {
     /// Whether it is gone: a thread that took another message meanwhile stays with it.
     async fn undo_start(&self, thread: &ChatThread, made_in: Option<&Path>) -> bool {
         let shared = &self.shared;
-        // Git may still make it, for a start that was stopped.
+        // Git may still make it, for a start that was stopped. Until it is done the index has the thread, so that a quit leaves
+        // nothing that no thread knows.
         let _git = match made_in {
             Some(_) => Some(shared.git_of(&thread.id).await),
             None => None,
         };
-        let worktree = shared.index.get(&thread.id).and_then(|t| t.worktree);
-        // An actor writes its log before it answers.
+        let known = shared.index.get(&thread.id);
+        // Also one that Git did not finish and that could not be removed right away.
+        let worktree = known.and_then(|t| t.worktree.or_else(|| t.worktree_due.and_then(|due| due.chosen)));
+        // An actor writes its log before it answers. One that starts again waits for `_git`, and answers all the same.
         if let Ok(false) = self.ask(&thread.id, |reply| Cmd::Discard { reply }).await {
             return false;
         }
