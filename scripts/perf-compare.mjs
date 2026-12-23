@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Compares two recordings of perf-baseline.mjs with the budgets of perf-budget.mjs (no limits of its own).
+// Compares two recordings of perf-baseline.mjs, and a report of perf-chat.mjs, with the budgets of perf-budget.mjs (no
+// limits of its own).
 //
 // Usage: node scripts/perf-compare.mjs <baseline.json> <current.json>
 //
@@ -7,7 +8,7 @@
 // 2 the two were recorded on different machines (nothing compared) or the arguments are wrong.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { checkBudgets } from './perf-budget.mjs';
+import { checkBudgets, PERF_CHAT_BUDGETS } from './perf-budget.mjs';
 
 /** Both recordings come from the same processor and system: other numbers cannot be compared. */
 export function sameMachine(a, b) {
@@ -23,6 +24,15 @@ export function compareBaselines(base, current) {
   const keys = Object.keys(base.metrics);
   const both = Object.fromEntries(keys.filter((key) => key in current.metrics).map((key) => [key, base.metrics[key]]));
   return { sameMachine: true, checks: checkBudgets(both, current.metrics), missing: keys.filter((key) => !(key in current.metrics)).sort() };
+}
+
+/** The budgets of the chat, for the report perf-chat.mjs prints (`base` is the budget too); a missing measurement fails. */
+export function comparePerfChat(report) {
+  return Object.entries(PERF_CHAT_BUDGETS).map(([metric, { max, below }]) => {
+    const limit = max ?? below;
+    const current = report[metric] ?? Number.NaN;
+    return { metric, base: limit, current, limit, ok: max === undefined ? current < below : current <= max };
+  });
 }
 
 function main() {

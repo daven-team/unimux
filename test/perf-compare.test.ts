@@ -1,7 +1,7 @@
 // test/perf-compare.test.ts
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
-import { compareBaselines, sameMachine } from '../scripts/perf-compare.mjs';
+import { compareBaselines, comparePerfChat, sameMachine } from '../scripts/perf-compare.mjs';
 
 const metrics: Record<string, number> = {
   'idle.cpuShown': 1.1, 'idle.cpuMinimized': 0.55, 'idle.rssMb': 300, 'grid.frameP95': 16.9,
@@ -35,5 +35,16 @@ describe('1.3.0 against the 1.2.8 baseline', () => {
     const r = compareBaselines(file('1.2.8'), file('1.3.0-rc', metrics, { ...machine, os: 'darwin 25.0' }));
     expect(r.sameMachine).toBe(false);
     expect(r.checks).toEqual([]);
+  });
+  it('holds the chat streaming budgets', () => {
+    const ok = { longTasksOver50: 0, p95FrameMs: 12, maxPostsPer16ms: 1, openFirstPaintMs: 150, rustSessionBytes: 1_500_000, rendererItemsMax: 300 };
+    const over = (r: Record<string, number>) => comparePerfChat(r).filter((c: { ok: boolean }) => !c.ok).map((c: { metric: string }) => c.metric);
+    expect(comparePerfChat(ok).every((c: { ok: boolean }) => c.ok)).toBe(true);
+    expect(comparePerfChat(ok).map((c: { metric: string; base: number; limit: number }) => [c.metric, c.base, c.limit])).toEqual([
+      ['longTasksOver50', 0, 0], ['p95FrameMs', 16.7, 16.7], ['maxPostsPer16ms', 1, 1], ['openFirstPaintMs', 200, 200], ['rustSessionBytes', 2_097_152, 2_097_152], ['rendererItemsMax', 300, 300],
+    ]);
+    expect(over({ ...ok, p95FrameMs: 16.7, rendererItemsMax: 301 })).toEqual(['p95FrameMs', 'rendererItemsMax']);
+    const { openFirstPaintMs: _gone, ...rest } = ok;
+    expect(over(rest)).toEqual(['openFirstPaintMs']);
   });
 });

@@ -4,7 +4,7 @@
 // Prints two JSON lines:
 //   { threads, seconds, batchesPerSecondMax, eventsTotal, rustSessionBytes, arrival }   the load; batchesPerSecondMax: the most
 //                                                                              messages the host sent the page in one second
-//   PerfChatReport (`perfChatReport` below)                                    the measurements with a budget (`BUDGETS`)
+//   PerfChatReport (`perfChatReport` below)                                    the measurements with a budget (perf-budget.mjs)
 // The pace of the messages is the host's, so it is taken where they are sent (`chatPosts` of the test bridge). `arrival` has
 // the same two numbers as the page saw them, for information: a busy page takes messages later and closer together.
 // With --json the first one goes to stderr, so stdout is the report alone. Exit code 1 over a budget.
@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { seedChatApp, startChatApp } from './chat-app.mjs';
 import { seedThread } from './chat-seed.mjs';
+import { comparePerfChat } from './perf-compare.mjs';
 import { bridgeCall, killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
@@ -34,16 +35,6 @@ const BATCHES_PER_SECOND = 63;
 
 /** The coalescing window of the host, in the unit of its sending times (µs). */
 const WINDOW_US = 16_000;
-
-/** What each measurement must be. */
-const BUDGETS = {
-  longTasksOver50: (n) => n === 0,
-  p95FrameMs: (ms) => ms < 16.7,
-  maxPostsPer16ms: (n) => n <= 1,
-  openFirstPaintMs: (ms) => ms < 200,
-  rustSessionBytes: (bytes) => bytes < 2 * 1024 * 1024,
-  rendererItemsMax: (n) => n <= 300,
-};
 
 /** The nearest-rank 95th percentile. */
 export function p95(values) {
@@ -78,7 +69,7 @@ export function perfChatReport({ longTasks, frames, sentUs, openFirstPaintMs, se
 
 /** The fields of a report that are over their budget. */
 export function perfChatBreaches(report) {
-  return Object.keys(BUDGETS).filter((field) => !BUDGETS[field](report[field]));
+  return comparePerfChat(report).filter((check) => !check.ok).map((check) => check.metric);
 }
 
 function numberArg(name, fallback, max) {

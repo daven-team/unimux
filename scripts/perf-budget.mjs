@@ -17,6 +17,19 @@ export const PERF_BUDGETS = {
   'startup.firstOutputMs': { kind: 'absolute', limit: 40 },
 };
 
+/**
+ * What each measurement of perf-chat.mjs must be: at most `max`, or less than `below`.
+ * @type {Record<string, { max: number } | { below: number }>}
+ */
+export const PERF_CHAT_BUDGETS = {
+  longTasksOver50: { max: 0 },
+  p95FrameMs: { below: 16.7 },
+  maxPostsPer16ms: { max: 1 },
+  openFirstPaintMs: { below: 200 },
+  rustSessionBytes: { below: 2 * 1024 * 1024 },
+  rendererItemsMax: { max: 300 },
+};
+
 /** Startup marks of measure-startup.mjs behind the budgeted startup metrics. */
 const STARTUP_MARKS = { 'startup.firstPaintMs': 'ready-to-show', 'startup.firstOutputMs': 'first-output' };
 
