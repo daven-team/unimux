@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEntry } from '../src/shared/catalog';
 import { translate } from '../src/shared/i18n';
-import type { Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
+import type { PromptTarget, Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
@@ -180,6 +180,21 @@ describe('workflow editor', () => {
     await click('workflow-target-agent');
     expect($('workflow-outputs')).not.toBeNull();
     expect($('workflow-form-step')!.textContent).toContain(en('Odpowiedzi (nazwa: typ)'));
+  });
+
+  it('keeps the chosen agent and profile over a look at the other kind', async () => {
+    const prompt = (id: string, target: PromptTarget): Step => ({ kind: 'prompt', id, title: id, template: 'x', outputs: '', target });
+    const reviewer: PromptTarget = { kind: 'agent', agentRef: 'unimux:reviewer' };
+    const codex: PromptTarget = { kind: 'cell', profileId: 'x9' };
+    await open({ steps: [prompt('p', reviewer), prompt('q', codex)] });
+    await click('workflow-target-cell');
+    // Also when another step was chosen meanwhile, which has its own.
+    await click('workflow-step-q');
+    await click('workflow-target-agent');
+    await click('workflow-target-cell');
+    await click('workflow-step-p');
+    await click('workflow-target-agent');
+    expect((await saved()).steps.map((step: any) => step.target)).toEqual([reviewer, codex]);
   });
 
   it('builds a workflow with steps inside a branch', async () => {

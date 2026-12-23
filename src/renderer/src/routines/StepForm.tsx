@@ -13,16 +13,24 @@ const OPERATORS = '== != < > contains and or not';
 export const usualTarget = (kind: PromptTarget['kind'], agents: readonly AgentEntry[] | null): PromptTarget =>
   (kind === 'cell' ? { kind, profileId: usualProfile() } : { kind, agentRef: agents === null ? 'builtin:claude' : usualAgent(agents) });
 
+/** The last target of each kind that a step had in the editor, by "<kind>:<step id>": a look at the other kind loses no choice. */
+export type LastTargets = Map<string, PromptTarget>;
+
 interface Props {
   step: Step;
   /** `null` until they were read. */
   agents: readonly AgentEntry[] | null;
+  lastTargets: LastTargets;
   onChange: (step: Step) => void;
 }
 
-function PromptFields({ step, agents, onChange }: Props & { step: Extract<Step, { kind: 'prompt' }> }) {
+function PromptFields({ step, agents, lastTargets, onChange }: Props & { step: Extract<Step, { kind: 'prompt' }> }) {
   const { tr } = useI18n();
   const { target } = step;
+  const switchTo = (kind: PromptTarget['kind']) => {
+    lastTargets.set(`${target.kind}:${step.id}`, target);
+    onChange({ ...step, target: lastTargets.get(`${kind}:${step.id}`) ?? usualTarget(kind, agents) });
+  };
   return (
     <>
       <section className="routine-form__part">
@@ -31,7 +39,7 @@ function PromptFields({ step, agents, onChange }: Props & { step: Extract<Step, 
           ariaLabel={tr('Kto to robi')}
           value={target.kind}
           options={[{ value: 'agent', label: tr('Agent'), testId: 'workflow-target-agent' }, { value: 'cell', label: tr('Profil CLI'), testId: 'workflow-target-cell' }]}
-          onChange={(kind) => onChange({ ...step, target: usualTarget(kind, agents) })}
+          onChange={switchTo}
         />
       </section>
       {target.kind === 'agent' ? (
@@ -58,13 +66,13 @@ function PromptFields({ step, agents, onChange }: Props & { step: Extract<Step, 
   );
 }
 
-export function StepForm({ step, agents, onChange }: Props) {
+export function StepForm({ step, agents, lastTargets, onChange }: Props) {
   const { tr } = useI18n();
   const conditionHint = tr('Operatory: {operators}. Teksty w cudzysłowie, np. {example}.', { operators: OPERATORS, example: 'risk == "high"' });
   let fields;
   switch (step.kind) {
     case 'prompt':
-      fields = <PromptFields step={step} agents={agents} onChange={onChange} />;
+      fields = <PromptFields step={step} agents={agents} lastTargets={lastTargets} onChange={onChange} />;
       break;
     case 'condition':
     case 'branch':
