@@ -5,7 +5,7 @@ import { useI18n } from '../i18n';
 import { askChoice, update, useStore } from '../store';
 import { updateSettings } from '../../../shared/state';
 import {
-  backspaceDisables, checkAssignment, comboParts, eventToCombo, GROUP_LABEL, resolveShortcuts, setOverride, SHORTCUT_DEFS, SHORTCUT_GROUPS, shortcutSettings, swapShortcut,
+  backspaceDisables, checkAssignment, comboParts, defaultCombo, eventToCombo, GROUP_LABEL, MODE_SHORTCUT, resolveShortcuts, setOverride, SHORTCUT_DEFS, SHORTCUT_GROUPS, shortcutSettings, swapShortcut,
   type Combo, type Overrides, type ShortcutCheck, type ShortcutDef, type ShortcutResolution,
 } from '../../../shared/shortcuts';
 import type { MessageKey } from '../../../shared/i18n';
@@ -122,6 +122,17 @@ const problemText = (problem: NonNullable<ShortcutResolution['problems'][string]
   }
 };
 
+/**
+ * The default key of the mode switch and the actions that hold it, while it cannot get it back: a key the user gave to another
+ * action wins over it (resolveShortcuts), so "Domyślny" would change nothing. Every other action takes its default back.
+ */
+function takenModeKey(def: ShortcutDef, resolution: ShortcutResolution): { combo: Combo; by: readonly ShortcutDef[] } | null {
+  const combo = defaultCombo(def, platform());
+  if (def.id !== MODE_SHORTCUT || !combo || resolution.source[def.id] !== 'disabled') return null;
+  const check = checkAssignment(def.id, combo, resolution, platform());
+  return !check.ok && check.kind === 'conflict' ? { combo, by: check.with } : null;
+}
+
 export function ShortcutsSettings() {
   const { tr } = useI18n();
   const overrides = useStore((st) => st.s.settings.shortcuts);
@@ -183,6 +194,7 @@ export function ShortcutsSettings() {
             const source = resolution.source[def.id];
             const problem = resolution.problems[def.id];
             const active = recording === def.id;
+            const taken = takenModeKey(def, resolution);
             const name = tr(def.label);
             return (
               <div key={def.id} className="shortcut-row" role="group" aria-label={name} data-shortcut={def.id} {...settingsRowAttrs(section, def.id)}>
@@ -195,7 +207,7 @@ export function ShortcutsSettings() {
                 {def.rebindable && !active && (
                   <div className="shortcut-actions">
                     <Button variant="ghost" size="sm" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
-                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={source === 'default' && !problem} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
+                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={(source === 'default' && !problem) || taken !== null} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
                   </div>
                 )}
                 <div className="shortcut-keys">
@@ -205,6 +217,7 @@ export function ShortcutsSettings() {
                 </div>
                 {def.rebindable && !active && <Button size="sm" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
                 {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
+                {taken && !active && <div className="shortcut-note"><Kbd combo={comboText(taken.combo)} /> {tr('Ten skrót jest już używany przez: {name}', { name: taken.by.map((other) => tr(other.label)).join(', ') })}</div>}
                 {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
               </div>
             );
