@@ -1,5 +1,5 @@
 // Environment for scripts that launch the built app: never the real login folders or tokens of the person running the check.
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const LOGIN_ENV_KEYS = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CODEX_HOME'];
@@ -39,6 +39,24 @@ export function cutPath() {
  * user are out of reach in every script (cli-guard.mjs).
  */
 export const noPrograms = () => ({ ...cutPath(), MC_CLI_NO_REGISTRY: '1' });
+
+/**
+ * Claude and Codex as installed programs that do nothing: `--version` answers as theirs, and a cell that starts one has a
+ * program that waits. Writes them below `root` and gives the variables that lead the app to them.
+ */
+export function standInClis(root) {
+  const dir = join(root, 'stand-ins');
+  const windows = process.platform === 'win32';
+  mkdirSync(dir, { recursive: true });
+  const standIn = (name, version) => {
+    const file = join(dir, windows ? `${name}.cmd` : name);
+    writeFileSync(file, windows
+      ? `@echo off\r\nif "%~1"=="--version" (echo ${version.replace(/[()]/g, '^$&')}& exit /b 0)\r\nping -n 100000 127.0.0.1 >nul\r\n`
+      : `#!/bin/sh\nif [ "$1" = --version ]; then echo '${version}'; exit 0; fi\nsleep 100000\n`, { mode: 0o755 });
+    return file;
+  };
+  return { UNIMUX_CLAUDE_PATH: standIn('claude', '2.1.354 (Claude Code)'), UNIMUX_CODEX_PATH: standIn('codex', 'codex-cli 0.174.0') };
+}
 
 /** Removes a scratch directory (root or home) after the app has exited (retries while Windows still holds its files). */
 export function removeScratch(dir) {

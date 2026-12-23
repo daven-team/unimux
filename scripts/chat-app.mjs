@@ -4,6 +4,7 @@
 // in `window.__chatBatches` as `{ at, seq, threads }` (`at` in ms of the page).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { standInClis } from './app-env.mjs';
 import { seedState, seedTrust } from './chat-seed.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
 import { connectPage, freePort, launchApp, waitFor } from './tauri-app.mjs';
@@ -64,7 +65,8 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   const port = await freePort();
   const child = launchApp({
     dataDir: seed.dataDir, scratch: seed.scratch, port,
-    extraEnv: { MC_FAKE_PROVIDERS: fakes, CLAUDE_CONFIG_DIR: null, ...env },
+    // The pages offer a provider only when its CLI is installed; a script with a PATH of its own brings one.
+    extraEnv: { MC_FAKE_PROVIDERS: fakes, CLAUDE_CONFIG_DIR: null, ...(env.PATH === undefined && standInClis(seed.scratch)), ...env },
   });
   onChild(child);
   const page = await connectPage(port, { timeoutMs: 60000 });

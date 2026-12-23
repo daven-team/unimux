@@ -56,6 +56,16 @@ let main;
 const results = [];
 const ok = (name) => { results.push(name); console.log(`OK ${name}`); };
 const fail = (message) => { throw new Error(message); };
+/** The state is written to disk with a delay, a longer one while the computer is busy: waits until `read(state)` is `expected`. */
+async function savedAs(read, expected, label) {
+  let got;
+  for (const end = Date.now() + 15000; Date.now() < end; await sleep(250)) {
+    // Not whole while it is being replaced.
+    try { got = JSON.stringify(read(JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8')))); } catch { continue; }
+    if (got === JSON.stringify(expected)) return;
+  }
+  fail(`${label} in state.json: ${got}, expected ${JSON.stringify(expected)}`);
+}
 try {
   app = await launchApp(root, env, [], { main: true });
   main = app.main;
@@ -138,20 +148,14 @@ try {
   await dragCard(`grid:${T.betaBuild}`, `grid:${T.alphaMain}`, false);
   const moved = await strip();
   if (moved.indexOf(`grid:${T.betaBuild}`) !== moved.indexOf(`grid:${T.alphaMain}`) - 1) fail(`order after the drag: ${JSON.stringify(moved)}`);
-  await sleep(1500); // the state is written to disk with a short delay
-  const saved = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8')).workspaceOrder;
-  const savedGrids = saved.filter((id) => id.startsWith('grid:'));
-  const shownGrids = moved.filter((id) => id.startsWith('grid:'));
-  if (JSON.stringify(savedGrids) !== JSON.stringify(shownGrids)) fail(`state.json order ${JSON.stringify(saved)} vs strip ${JSON.stringify(moved)}`);
+  const grids = (ids) => ids.filter((id) => id.startsWith('grid:'));
+  await savedAs((state) => grids(state.workspaceOrder), grids(moved), 'order');
   // Inside a project too, and the project's grid list (the sidebar and its "last 3") follows the strip.
   await dragCard(`grid:${T.alphaNotes}`, `grid:${T.alphaMain}`, false);
   await app.until(`(() => { const ids = [...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId); return ids.indexOf('grid:${T.alphaNotes}') === ids.indexOf('grid:${T.alphaMain}') - 1; })()`, 'Notes before Main');
   await showPanel('projects');
   await app.until(`(() => { const names = [...document.querySelectorAll(${js(tidStart('project-item-'))})].find((p) => p.querySelector(${js(tid('project-name'))})?.textContent === 'Alpha').parentElement.querySelectorAll(${js(`${tidStart('project-grid-')} ${tid('grid-name')}`)}); return [...names].map((n) => n.textContent).join(',') === 'Notes,Main'; })()`, 'sidebar follows the strip');
-  await sleep(1500);
-  const savedState = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8'));
-  const alphaTabs = savedState.projects.find((p) => p.id === P.alpha).tabs.map((t) => t.id);
-  if (JSON.stringify(alphaTabs) !== JSON.stringify([T.alphaNotes, T.alphaMain])) fail(`Alpha grids in state.json: ${JSON.stringify(alphaTabs)}`);
+  await savedAs((state) => state.projects.find((p) => p.id === P.alpha).tabs.map((t) => t.id), [T.alphaNotes, T.alphaMain], 'Alpha grids');
   await app.screenshot('100-tabs-reordered.png');
   ok('a drag across projects reorders the strip and the order is in state.json; the sidebar list follows the strip');
 

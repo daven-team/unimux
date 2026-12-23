@@ -84,12 +84,13 @@ describe('the consent dialog', () => {
   });
 
   it('says what the consent does not cover', async () => {
+    const asks = en('Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.');
     const [covered, none] = ['Zgoda obejmuje tylko pokazane pliki. Innych plików, które skrypt wczytuje (na przykład importowanych z innych folderów), nie obejmuje: ich zmiana nie zapyta ponownie.',
       'To polecenie nie wskazuje żadnego pliku projektu. Zgoda obejmuje samo polecenie: zmiana tego, co ono uruchamia, nie zapyta ponownie.'].map((key) => en(key));
     await show(question());
-    expect([text().includes(covered), text().includes(none)]).toEqual([true, false]);
+    expect([text().includes(covered), text().includes(asks), text().includes(none)]).toEqual([true, true, false]);
     await mounted!.rerender(h(dialog.ConsentDialog, { request: question({ id: 'q9', argv: ['git', 'log'], files: [] }), onAnswer: () => undefined }));
-    expect([text().includes(covered), text().includes(none)]).toEqual([false, true]);
+    expect([text().includes(covered), text().includes(asks), text().includes(none)]).toEqual([false, false, true]);
     expect(await axeViolations(find('consent-dialog')!)).toEqual([]);
   });
 
