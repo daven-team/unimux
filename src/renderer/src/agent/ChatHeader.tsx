@@ -12,7 +12,7 @@ import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
-import { archiveThread, branchThread, useAgent, useAgentUi, type DraftThread } from './agentUi';
+import { archiveThread, branchThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
 import { draftKey, useComposerContent } from './composerContent';
@@ -269,6 +269,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
 function DraftHeader({ draft }: { draft: DraftThread }) {
   const { tr } = useI18n();
   const { provider } = useAgent(draft.agentRef);
+  const permission = useDraftPermission(draft);
   // The thread that is being made has its model and level already.
   const { starting } = useComposerContent(draftKey(draft));
   // An answer that comes after the chat went to another draft must not change that one.
@@ -276,7 +277,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
   return (
     <Head agentRef={draft.agentRef} title={<h2 className="chat-head__title">{tr('Nowy wątek')}</h2>}>
       <ModelPicker provider={provider} model={draft.model} disabled={starting} onChange={(model) => change({ model })} />
-      <PermissionPicker level={draft.permission} disabled={starting} onChange={(permission) => change({ permission })} />
+      {permission && <PermissionPicker level={permission} disabled={starting} onChange={(level) => change({ permission: level })} />}
     </Head>
   );
 }

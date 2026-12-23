@@ -231,6 +231,19 @@ async fn update_of_instructions_asks_even_with_questions_off() {
         let (question, _) = asked(&lab, "plain", update(fields), false).await;
         assert_eq!(question["actionKey"], CONFIRM_AGENT_PRIVILEGED);
     }
+    // A list of tools is a limit: a longer one or a wider entry asks, a shorter one does not.
+    let read_only = REVIEWER.replace("name: reviewer\n", "name: limited\ntools: Read, Grep, Bash(git log:*)\n");
+    write(&lab, "limited", &read_only);
+    let tools = |tools: Value| json!({ "action": "update", "agentRef": "unimux:limited", "tools": tools });
+    for list in [json!(["Read", "Write"]), json!(["Read", "Bash"])] {
+        let (question, answer) = asked(&lab, "plain", tools(list), false).await;
+        assert_eq!((question["actionKey"].as_str(), answer), (Some(CONFIRM_AGENT_PRIVILEGED), Ok(json!({ "denied": true }))));
+    }
+    assert_eq!(text(&lab, "limited"), read_only);
+    lab.sent.lock().clear();
+    run(&lab, tools(json!(["Read"]))).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+
     // The rest does not, nor does what changes nothing.
     lab.sent.lock().clear();
     run(&lab, update(json!({ "description": "Reviews.", "instructions": "\nBe brief.\r\n", "permission": "ask" })))
@@ -314,7 +327,9 @@ async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
     let reader = run(&lab, start_args("unimux:reader")).await.unwrap();
     let writer = started(&lab, &writer["threadId"]).await;
     assert_eq!(writer.worktree.map(|w| w.path), Some(writer.cwd));
-    assert_eq!(started(&lab, &reader["threadId"]).await.worktree, None);
+    // Its list of tools does not limit a thread of its own.
+    let reader = started(&lab, &reader["threadId"]).await;
+    assert_eq!(reader.worktree.map(|w| w.path), Some(reader.cwd));
 }
 
 #[tokio::test]

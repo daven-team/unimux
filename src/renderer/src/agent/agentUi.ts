@@ -1,7 +1,7 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import { agentModeSettingsOf, type ChatThread, type UserInput } from '../../../shared/chat';
+import { agentModeSettingsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
 import { mainSurface } from '../../../shared/mainSurface';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
@@ -67,17 +67,31 @@ export function openThread(id: string): void {
 
 /** An empty chat with an agent in a project (the active one by default); nothing starts before the first message. */
 export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
-  const { settings } = getS();
   if (!projectId) return;
   showTerminalTabs();
-  const draft = { agentRef, projectId, model: null, permission: findAgent(agentRef)?.permission ?? agentModeSettingsOf(settings).defaultPermission };
-  useAgentUi.setState({ visibleThreadId: null, draft, selectedAgentRef: agentRef });
+  useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, selectedAgentRef: agentRef });
 }
 
-/** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile. */
+/** The level a draft starts with; null while the file of its agent was not read yet. */
+export function permissionOfDraft({ agentRef, permission }: DraftThread): PermissionLevel | null {
+  if (permission) return permission;
+  const agent = findAgent(agentRef);
+  if (!agent && !agentRef.startsWith(BUILTIN)) return null;
+  return agent?.permission ?? agentModeSettingsOf(getS().settings).defaultPermission;
+}
+
+/** `permissionOfDraft`, following the agents and the settings. */
+export function useDraftPermission(draft: DraftThread): PermissionLevel | null {
+  useAgentDirectory();
+  useStore((st) => st.s.settings);
+  return permissionOfDraft(draft);
+}
+
+/** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
+ *  Without a level the user picked, the app takes the one of the agent's file. */
 export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
-  const request = { agentRef, projectId, model: model ?? undefined, permission, initialMessage: input };
+  const request = { agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
   const result = await withFolderTrust(() => window.mc.chat.start(request));
   if (!result.ok) throw new ChatRequestError(result);
   const { thread } = result;

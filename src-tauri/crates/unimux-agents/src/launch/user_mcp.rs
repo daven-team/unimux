@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -325,6 +326,120 @@ pub fn split_taken(servers: Vec<ResolvedMcpServer>, taken: &[String]) -> (Vec<Re
 pub fn split_for_codex(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpServer>, Vec<String>) {
     let (kept, left_out): (Vec<_>, Vec<_>) = servers.into_iter().partition(ResolvedMcpServer::fits_codex);
     (kept, left_out.into_iter().map(|s| s.def.name).collect())
+}
+
+/// The MCP servers of the `config.toml` in `dir`.
+fn codex_config_servers(dir: &Path) -> toml::Table {
+    let text = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+    let mut config = text.trim_start_matches('\u{feff}').parse::<toml::Table>().unwrap_or_default();
+    match config.remove("mcp_servers") {
+        Some(toml::Value::Table(servers)) => servers,
+        _ => toml::Table::new(),
+    }
+}
+
+/// The variables `text` refers to.
+fn references(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    replace_references(text, |name, _| {
+        names.push(name.to_string());
+        None
+    });
+    names
+}
+
+/// Whether `table`, a server of Codex's own config, is the same server: it is on, has the same command and arguments (or the
+/// same address), and the same value of every variable and header. `env_of` looks into Codex's environment. What depends on a
+/// secret nobody typed is not compared.
+fn is_in_codex_config(server: &ResolvedMcpServer, table: &toml::Value, env_of: &dyn Fn(&str) -> Option<String>) -> bool {
+    let text = |key: &str| table.get(key).and_then(toml::Value::as_str);
+    let entry = |key: &str, name: &str| {
+        let mut entries = table.get(key).and_then(toml::Value::as_table)?.iter();
+        entries.find(|(n, _)| n.eq_ignore_ascii_case(name)).and_then(|(_, value)| value.as_str())
+    };
+    let is_typed = |text: &str| references(text).iter().all(|name| !server.is_secret(name) || server.secret(name).is_some());
+    let filled = server.filled();
+    if table.get("enabled").and_then(toml::Value::as_bool) == Some(false) {
+        return false;
+    }
+    match server.def.transport {
+        McpTransport::Stdio => {
+            let args = table.get("args").and_then(toml::Value::as_array).map(Vec::as_slice).unwrap_or_default();
+            let forwarded = table.get("env_vars").and_then(toml::Value::as_array).map(Vec::as_slice).unwrap_or_default();
+            let has = |p: &EnvPair| {
+                let is_forwarded = || {
+                    let name_of = |var: &toml::Value| var.as_str().or_else(|| var.get("name")?.as_str()).map(String::from);
+                    forwarded.iter().filter_map(name_of).any(|name| name == p.name)
+                };
+                match entry("env", &p.name) {
+                    Some(value) => value == p.value,
+                    None => is_forwarded() && env_of(&p.name).as_ref() == Some(&p.value),
+                }
+            };
+            // A secret that is only a part of plain variables is compared with them.
+            let counts = |p: &&EnvPair| match server.is_secret(&p.name) {
+                true => !server.def.env.iter().any(|plain| references(&plain.value).contains(&p.name)),
+                false => value_in(&server.def.env, &p.name).is_none_or(is_typed),
+            };
+            text("command") == Some(&filled.command)
+                && args.iter().map(toml::Value::as_str).eq(filled.args.iter().map(|a| Some(a.as_str())))
+                && filled.env.iter().filter(counts).all(has)
+        }
+        McpTransport::Http => {
+            let has = |header: &str, value: &str| {
+                let bearer = || {
+                    let token = text("bearer_token_env_var").filter(|_| header.eq_ignore_ascii_case("Authorization"))?;
+                    Some(format!("Bearer {}", env_of(token)?))
+                };
+                let sent = entry("http_headers", header).map(String::from);
+                let sent = sent.or_else(|| env_of(entry("env_http_headers", header)?)).or_else(bearer);
+                sent.as_deref() == Some(value)
+            };
+            let counts = |header: &str| {
+                let from = server.def.headers_from_env.iter().find(|h| h.header == header);
+                from.and_then(|h| value_in(&server.def.env, &h.env)).is_none_or(is_typed)
+            };
+            text("url") == Some(&filled.url)
+                && filled.headers.iter().filter(|(header, _)| counts(header)).all(|(header, value)| has(header, value))
+        }
+    }
+}
+
+/// The servers under names that are not in `taken`. Codex merges its overrides into the table of the same name: with another
+/// transport there it does not start at all, with the same one it mixes the two definitions.
+pub fn with_free_codex_names(mut servers: Vec<ResolvedMcpServer>, taken: &HashSet<String>) -> Vec<ResolvedMcpServer> {
+    let mut used: HashSet<String> = servers.iter().map(|s| s.def.name.clone()).chain(taken.iter().cloned()).collect();
+    for server in servers.iter_mut().filter(|s| taken.contains(&s.def.name)) {
+        let base = format!("{}-unimux", server.def.name);
+        let numbered = (2..).map(|n| format!("{base}-{n}"));
+        let free = std::iter::once(base.clone()).chain(numbered).find(|name| !used.contains(name));
+        server.def.name = free.unwrap_or(base);
+        used.insert(server.def.name.clone());
+    }
+    servers
+}
+
+/// The servers for a Codex that starts in `cwd` with `env` on top of unimux's own environment, beside those it finds by itself:
+/// in `config.toml` of its home and in `.codex/config.toml` of `cwd` and of every folder above it. One its home has already (an
+/// imported one) is left out, else it would run twice; another one of the same name gets a name of its own
+/// ([`with_free_codex_names`]). Codex reads the file of a project only when it trusts it and stops at the root of the
+/// repository, so such a file alone leaves nothing out.
+pub fn beside_codex_config(servers: Vec<ResolvedMcpServer>, env: &[(String, String)], cwd: &Path) -> Vec<ResolvedMcpServer> {
+    if servers.is_empty() {
+        return servers;
+    }
+    let given = |name: &str| env.iter().rfind(|(n, value)| n.eq_ignore_ascii_case(name) && !value.is_empty()).map(|(_, v)| v);
+    let home = codex_config_servers(&given("CODEX_HOME").map_or_else(unimux_core::home::codex_dir, |dir| dir.into()));
+    let projects: Vec<toml::Table> = cwd.ancestors().map(|dir| codex_config_servers(&dir.join(".codex"))).collect();
+    let env_of = |name: &str| given(name).cloned().or_else(|| std::env::var(name).ok());
+    let is_new = |server: &ResolvedMcpServer| {
+        let same = |table: &toml::Value| is_in_codex_config(server, table, &env_of);
+        let name = &server.def.name;
+        !(home.get(name).is_some_and(same) && projects.iter().filter_map(|p| p.get(name)).all(same))
+    };
+    let servers = servers.into_iter().filter(is_new).collect();
+    let taken = projects.iter().chain([&home]).flat_map(|tables| tables.keys().cloned()).collect();
+    with_free_codex_names(servers, &taken)
 }
 
 /// The entries of `mcpServers` in Claude's `--mcp-config` file.
@@ -771,6 +886,83 @@ mod tests {
         let (kept, left_out) = split_taken(servers, &["PATH".into(), "GATEWAY_KEY".into()]);
         assert_eq!(kept.iter().map(|s| s.def.name.as_str()).collect::<Vec<_>>(), ["two"]);
         assert_eq!(left_out, [("one".to_string(), "Gateway_Key".to_string())]);
+    }
+
+    #[test]
+    fn codex_gets_no_server_under_a_name_of_its_own_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, cwd) = (dir.path().join("codex"), dir.path().join("repo").join("sub"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::create_dir_all(dir.path().join("repo/.codex")).unwrap();
+        std::fs::write(home.join("config.toml"), "\u{feff}[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"--a\"]\n").unwrap();
+        std::fs::write(dir.path().join("repo/.codex/config.toml"), "mcp_servers.docs.url = \"https://x.example\"\n").unwrap();
+        let servers = vec![
+            resolved_http("github", "https://x.example/mcp", &[("Authorization", "TOKEN")], "s3cr3t"),
+            resolved_stdio("github-unimux", &[], &[]),
+            resolved_stdio("docs", &[], &[]),
+            resolved_stdio("free", &[], &[]),
+        ];
+        let env = [("CODEX_HOME".to_string(), home.to_string_lossy().into_owned())];
+        let servers = beside_codex_config(servers, &env, &cwd);
+        let names: Vec<&str> = servers.iter().map(|s| s.def.name.as_str()).collect();
+        assert_eq!(names, ["github-unimux-2", "github-unimux", "docs-unimux", "free"]);
+        let overrides = codex_overrides(&servers);
+        let clash = |o: &&String| o.starts_with("mcp_servers.github.") || o.starts_with("mcp_servers.docs.");
+        assert_eq!(overrides.iter().find(clash), None);
+        // Without a config of its own nothing changes.
+        assert!(with_free_codex_names(servers.clone(), &HashSet::new()) == servers);
+    }
+
+    #[test]
+    fn a_server_codex_has_already_is_left_out_only_when_it_is_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = [("CODEX_HOME", dir.path().to_str().unwrap()), ("OWN", "s3cr3t")].map(|(n, v)| (n.to_string(), v.to_string()));
+        let cwd = dir.path().join("repo");
+        let left = |config: &str, server: &ResolvedMcpServer| {
+            std::fs::write(dir.path().join("config.toml"), format!("[mcp_servers.one]\n{config}\n")).unwrap();
+            let servers = beside_codex_config(vec![server.clone()], &env, &cwd);
+            servers.into_iter().next().map(|s| s.def.name)
+        };
+        let renamed = Some("one-unimux".to_string());
+        let line = "command = \"npx\"\nargs = [\"-y\", \"some server\"]";
+
+        let mut stdio = resolved_stdio("one", &[("KEY", "s3cr3t")], &[("LOG", "1")]);
+        let same = format!("{line}\nenv = {{ KEY = \"s3cr3t\", LOG = \"1\", MORE = \"x\" }}");
+        assert_eq!(left(&same, &stdio), None);
+        assert_eq!(left(&format!("{same}\nenabled = false"), &stdio), renamed);
+        assert_eq!(left(&same.replace("s3cr3t", "of another account"), &stdio), renamed);
+        assert_eq!(left(&same.replace("some server", "other"), &stdio), renamed);
+        assert_eq!(left(line, &stdio), renamed);
+        // A forwarded variable counts with the value Codex has.
+        assert_eq!(left(&format!("{line}\nenv = {{ LOG = \"1\" }}\nenv_vars = [\"KEY\"]"), &stdio), renamed);
+        stdio.def.secret_env = vec!["OWN".into()];
+        stdio.secret_values = pairs(&[("OWN", "s3cr3t")]);
+        assert_eq!(left(&format!("{line}\nenv = {{ LOG = \"1\" }}\nenv_vars = [\"OWN\"]"), &stdio), None);
+        // The secret of a variable the agent itself reads has another name.
+        stdio.def.env = pairs(&[("KEY", "${OWN}")]);
+        assert_eq!(left(&format!("{line}\nenv = {{ KEY = \"s3cr3t\" }}"), &stdio), None);
+        assert_eq!(left(&format!("{line}\nenv = {{ KEY = \"other\" }}"), &stdio), renamed);
+        stdio.secret_values.clear();
+        assert_eq!(left(&format!("{line}\nenv = {{ KEY = \"other\" }}"), &stdio), None, "nobody typed the secret");
+
+        let mut http = with_bearer();
+        http.def.name = "one".into();
+        let url = "url = \"https://x.example/mcp\"";
+        assert_eq!(left(&format!("{url}\nbearer_token_env_var = \"OWN\""), &http), None);
+        assert_eq!(left(&format!("{url}\nhttp_headers = {{ authorization = \"Bearer s3cr3t\" }}"), &http), None);
+        assert_eq!(left(&format!("{url}\nbearer_token_env_var = \"UNIMUX_NOT_SET\""), &http), renamed);
+        assert_eq!(left("url = \"https://y.example/mcp\"\nbearer_token_env_var = \"OWN\"", &http), renamed);
+
+        // The project turns it off for itself; the file of a project alone is not always read.
+        let other = resolved_stdio("one", &[], &[]);
+        std::fs::create_dir_all(cwd.join(".codex")).unwrap();
+        std::fs::write(cwd.join(".codex/config.toml"), "mcp_servers.one.enabled = false\n").unwrap();
+        assert_eq!(left(line, &other), renamed);
+        std::fs::write(cwd.join(".codex/config.toml"), format!("[mcp_servers.one]\n{line}\n")).unwrap();
+        assert_eq!(left(line, &other), None);
+        std::fs::write(dir.path().join("config.toml"), "").unwrap();
+        assert_eq!(beside_codex_config(vec![other], &env, &cwd)[0].def.name, "one-unimux");
     }
 
     #[test]

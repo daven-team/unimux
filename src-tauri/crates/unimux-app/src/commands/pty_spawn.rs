@@ -44,7 +44,7 @@
 //! id that is not a plain id is dropped (it is typed into the shell); the model is checked by the launch builder; prompts
 //! reach the shell through a file (cmd: inline in double quotes with the quotes replaced, as in 1.1.4).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -409,7 +409,12 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         let version = claude_version.clone().or_else(|| service.version(&id));
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
-        let read = move || (service.spawn_env(&id), service.extra_args(&id));
+        let c = ctx.clone();
+        let read = move || {
+            let read = (service.spawn_env(&id), service.extra_args(&id));
+            crate::vault::tell(&c, &service.vault(), false);
+            read
+        };
         let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
         extra_args = args;
         for (name, value) in env {
@@ -430,7 +435,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // The user's own MCP servers for the cell; their secrets are decrypted off the async threads too.
     let user_servers = match (is_claude, is_codex) {
         (true, _) => user_servers(ctx, cell, McpClientKind::Claude, taken).await?,
-        (_, true) => user_servers(ctx, cell, McpClientKind::Codex, taken).await?,
+        (_, true) => {
+            let servers = user_servers(ctx, cell, McpClientKind::Codex, taken).await?;
+            user_mcp::beside_codex_config(servers, &base, Path::new(&req.cwd))
+        }
         _ => Vec::new(),
     };
     // From here to the terminal without an await: the token, the files and the terminal of the cell come from one start.

@@ -86,7 +86,7 @@ function useOwnAgents(isOn: boolean): readonly string[] {
   return agents;
 }
 
-/** What each scope offers. Agents exist only in Agent mode. */
+/** What each scope offers. Agents exist only in Agent mode, a profile counts only in the terminal cells of Claude Code and Codex. */
 function useScopeOptions(): Record<ScopeKey, string[]> {
   const projects = useStore((st) => st.s.projects);
   const profiles = useStore((st) => st.s.profiles);
@@ -98,7 +98,7 @@ function useScopeOptions(): Record<ScopeKey, string[]> {
     return {
       projects: projects.map((p) => p.id),
       agents: hasAgents ? [...builtin, ...own] : [],
-      profiles: profiles.filter((p) => p.cli !== 'shell').map((p) => p.id),
+      profiles: profiles.filter((p) => p.cli === 'claude' || p.cli === 'codex').map((p) => p.id),
     };
   }, [projects, profiles, providers, hasAgents, own]);
 }
@@ -111,6 +111,7 @@ function ScopePicker({ scope, onChange }: { scope: McpServerForm['scope']; onCha
     <section className="catalog-mcp-part">
       <h3 className="catalog-mcp-label">{tr('Gdzie działa')}</h3>
       <p className="catalog-mcp-note">{tr('Bez zaznaczenia serwer działa wszędzie. Gdy zaznaczysz coś w kilku grupach, wszystkie muszą pasować.')}</p>
+      <p className="catalog-mcp-note">{tr('W komórkach terminala te serwery dostają tylko Claude Code i Codex. Zaznaczony profil ogranicza serwer do komórek terminala: wątki trybu Agent go nie dostaną.')}</p>
       <div className="catalog-mcp-scopes">
         {SCOPE_KEYS.map((key) => {
           const ids = [...new Set([...options[key], ...scope[key]])];

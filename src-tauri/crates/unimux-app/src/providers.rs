@@ -454,7 +454,10 @@ impl ProviderService {
         let Some(manager) = install_manager() else { return out };
         let outdated =
             |v: &ProviderView| matches!(v.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
-        let ids = self.views(&|_| Vec::new()).into_iter().filter(outdated).map(|v| v.id).collect();
+        // It reads the vault: off the async threads.
+        let me = self.clone();
+        let Ok(views) = tauri::async_runtime::spawn_blocking(move || me.views(&|_| Vec::new())).await else { return out };
+        let ids = views.into_iter().filter(outdated).map(|v| v.id).collect();
         for id in updates::one_per_program(ids, &self.detector.snapshot()) {
             match self.update_step(&manager, &id).await {
                 Ok(_) => out.queued.push(id),
@@ -543,14 +546,17 @@ impl ProviderService {
             let entries = usage.providers.iter().map(|p| (p.provider.as_str(), p.status.as_str() == "signedOut"));
             view::merge_account_status(&mut out, entries);
         }
+        // In one call: it may read the file.
+        let stored = self.vault.all_names();
+        let names_of = |id: &str| stored.get(id).map(Vec::as_slice).unwrap_or_default();
         for d in registry().providers.iter().filter(|d| !is_claude_or_codex(&d.id)) {
-            if !self.stored_keys(d).is_empty() {
+            if !key_names(d, names_of(&d.id)).is_empty() {
                 out.insert(d.id.clone(), true);
             }
         }
         for endpoint in own_items(state, "endpoints") {
             let Some(id) = endpoint.get("id").and_then(Value::as_str) else { continue };
-            let names = self.vault.names(id);
+            let names = names_of(id);
             let mut wanted =
                 endpoint.get("secretEnv").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).peekable();
             if wanted.peek().is_some() && wanted.all(|w| names.iter().any(|n| n == w)) {
@@ -562,12 +568,7 @@ impl ProviderService {
 
     /// The secrets in the vault that the provider's API key methods read.
     fn stored_keys(&self, d: &ProviderDescriptor) -> Vec<String> {
-        let names = self.vault.names(&d.id);
-        let keys = d.sign_in.iter().filter_map(|m| match m {
-            SignInMethod::ApiKey { env } if names.contains(env) => Some(env.clone()),
-            _ => None,
-        });
-        keys.collect()
+        key_names(d, &self.vault.names(&d.id))
     }
 
     /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
@@ -619,6 +620,15 @@ impl ProviderService {
             log_tail: &[],
         }))
     }
+}
+
+/// Those of `names` that the provider's API key methods read.
+fn key_names(d: &ProviderDescriptor, names: &[String]) -> Vec<String> {
+    let keys = d.sign_in.iter().filter_map(|m| match m {
+        SignInMethod::ApiKey { env } if names.contains(env) => Some(env.clone()),
+        _ => None,
+    });
+    keys.collect()
 }
 
 #[cfg(test)]

@@ -8,7 +8,6 @@ use unimux_chat::{ChatThread, ThreadFilter, WorktreeRef, WorktreeRemoval};
 use unimux_git::paths::is_inside_path;
 use unimux_git::{Worktree, WorktreeRemoveResult};
 
-use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::chat_if_running;
 use crate::commands::git::{engine, project_path};
 use crate::context::AppContext;
@@ -23,39 +22,25 @@ pub enum HelperKind {
     ParallelWorkflowStep,
 }
 
-/// The tools an agent can change files with.
-const WRITING_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"];
-
-/// Whether an agent with these tools (`None`: every tool) cannot change files. `Bash(git log:*)` is `Bash` too.
-pub fn read_only_agent(tools: Option<&[String]>) -> bool {
-    let name = |tool: &str| tool.split('(').next().unwrap_or_default().trim().to_string();
-    tools.is_some_and(|tools| !tools.iter().any(|tool| WRITING_TOOLS.contains(&name(tool).as_str())))
-}
-
-/// Whether a thread works in a worktree of its own instead of the project's folder.
-pub fn wants_worktree(settings: &Value, kind: HelperKind, read_only: bool, project_is_repo: bool) -> bool {
+/// Whether a thread works in a worktree of its own instead of the project's folder. The tools an agent's file lists do not
+/// count: they limit it as a subagent of Claude only, a thread of its own has every tool.
+pub fn wants_worktree(settings: &Value, kind: HelperKind, project_is_repo: bool) -> bool {
     let on = settings.get("memberWorktrees") != Some(&Value::Bool(false));
-    kind != HelperKind::UserThread && on && !read_only && project_is_repo
+    kind != HelperKind::UserThread && on && project_is_repo
 }
 
-/// [`wants_worktree`] for a thread of `agent_ref` in the project: `StartThreadRequest.worktree`.
-pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, agent_ref: &str, project_id: &str) -> bool {
+/// [`wants_worktree`] for a thread in the project: `StartThreadRequest.worktree`.
+pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, project_id: &str) -> bool {
     let state = ctx.state.get();
-    let wants = |read_only, is_repo| wants_worktree(&state["settings"], kind, read_only, is_repo);
-    if !wants(false, true) {
-        return false;
-    }
-    let (c, agent) = (ctx.clone(), agent_ref.to_string());
-    // Reads the definition of the agent. One that cannot be read may write.
-    let agent = tokio::task::spawn_blocking(move || ensure_catalog(&c).read_agent(&agent).ok()).await.ok().flatten();
-    if agent.is_some_and(|agent| read_only_agent(agent.def.tools.as_deref())) {
+    let wants = |is_repo| wants_worktree(&state["settings"], kind, is_repo);
+    if !wants(true) {
         return false;
     }
     let Some(path) = project_path(ctx, &Value::from(project_id)) else { return false };
     let git = engine(ctx);
     // A repository without a commit has nothing to make a worktree from, and in a project that is only a folder of its
     // repository the helper would work in the wrong one.
-    wants(false, git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
+    wants(git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
 }
 
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost.

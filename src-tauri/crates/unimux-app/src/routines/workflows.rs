@@ -446,7 +446,7 @@ impl AppWorkflowDeps {
         let cwd = run.worktree.clone().filter(|path| Path::new(path).is_dir());
         let worktree = cwd.is_none()
             && self.folder_is_taken(run)
-            && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, agent_ref, &run.project_id).await;
+            && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, &run.project_id).await;
         let (spec, full) = agreed::launch(ctx, agent_ref).await?;
         self.check(ctx, run, full)?;
         let request = StartThreadRequest {

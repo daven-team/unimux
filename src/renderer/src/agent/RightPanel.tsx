@@ -1,6 +1,6 @@
 /** The panel beside a chat: what is known about its thread, and the files, repository and Library next to it. */
 import { useEffect, type ReactNode } from 'react';
-import type { ChatThread } from '../../../shared/chat';
+import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { FilesPanel } from '../components/FilesPanel';
 import { LazyScreen } from '../components/LazyScreen';
@@ -9,7 +9,7 @@ import { useI18n } from '../i18n';
 import { LibraryPanel } from '../library/LibraryPanel';
 import { useStore } from '../store';
 import { Tabs, type TabDef } from '../ui/Tabs';
-import { useAgent, useAgentUi, type DraftThread, type RightPanelId } from './agentUi';
+import { useAgent, useAgentUi, useDraftPermission, type DraftThread, type RightPanelId } from './agentUi';
 import { formatTokens } from './chatText';
 import { threadCostText } from './costText';
 import { PERMISSION_LABELS } from './headerLogic';
@@ -19,7 +19,7 @@ const loadGitPanel = () => import('../components/GitPanel').then((m) => ({ defau
 
 type Row = [name: string, value: ReactNode];
 
-function AgentDetails({ of: { agentRef, permission }, provider, model, more = [] }: { of: ChatThread | DraftThread; provider?: ProviderId; model: string | null; more?: Row[] }) {
+function AgentDetails({ agentRef, permission, provider, model, more = [] }: { agentRef: string; permission: PermissionLevel | null; provider?: ProviderId; model: string | null; more?: Row[] }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const agent = useAgent(agentRef, provider);
@@ -27,7 +27,7 @@ function AgentDetails({ of: { agentRef, permission }, provider, model, more = []
     [tr('Agent'), agent.builtin ? tr('{name} (wbudowany)', { name: agent.name }) : agent.name],
     [tr('Dostawca'), agent.builtin ? null : providerDisplayName(agent.provider, settings)],
     [tr('Model'), model],
-    [tr('Uprawnienia'), tr(PERMISSION_LABELS[permission])],
+    [tr('Uprawnienia'), permission && tr(PERMISSION_LABELS[permission])],
     ...more,
   ];
   return (
@@ -43,7 +43,8 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
   const reported = useThreadValue(thread.id, (m) => m.model);
   return (
     <AgentDetails
-      of={thread}
+      agentRef={thread.agentRef}
+      permission={thread.permission}
       provider={thread.provider}
       model={thread.model ?? reported}
       more={[
@@ -52,6 +53,10 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
       ]}
     />
   );
+}
+
+function DraftDetails({ draft }: { draft: DraftThread }) {
+  return <AgentDetails agentRef={draft.agentRef} permission={useDraftPermission(draft)} model={draft.model} />;
 }
 
 /** One of `thread` and `draft` is set. */
@@ -74,7 +79,7 @@ export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft
   return (
     <aside className="agent-side" data-testid="chat-right-panel" aria-label={tr('Szczegóły')}>
       <Tabs ariaLabel={tr('Szczegóły')} value={panel} tabs={tabs} onChange={(id) => useAgentUi.setState({ rightPanel: id as RightPanelId })} />
-      {panel === 'details' && (thread ? <ThreadDetails thread={thread} /> : draft && <AgentDetails of={draft} model={draft.model} />)}
+      {panel === 'details' && (thread ? <ThreadDetails thread={thread} /> : draft && <DraftDetails draft={draft} />)}
       {panel === 'files' && <FilesPanel />}
       {panel === 'git' && <LazyScreen load={loadGitPanel} panel />}
       {panel === 'library' && <LibraryPanel />}

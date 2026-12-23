@@ -8,7 +8,8 @@ export interface DraftThread {
   agentRef: string;
   projectId: string;
   model: string | null;
-  permission: PermissionLevel;
+  /** Only what the user picked here: until then the agent's own level holds (`permissionOfDraft`). */
+  permission: PermissionLevel | null;
 }
 
 export interface ComposerContent {

@@ -24,6 +24,8 @@ hyper.workspace = true
 hyper-util.workspace = true
 http-body-util.workspace = true
 bytes.workspace = true
+# 1.3.0: the names of the MCP servers in Codex's config.toml.
+toml.workspace = true
 # H5: the conversation search.
 memchr.workspace = true
 indexmap.workspace = true

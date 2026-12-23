@@ -152,7 +152,7 @@ describe('agent list', () => {
     expect(visible).toHaveBeenLastCalledWith('m');
     expect(document.activeElement).toBe(q('chat-composer'));
     await click(q('agent-item-builtin-codex'));
-    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:codex', projectId: 'p', model: null, permission: 'ask' } });
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:codex', projectId: 'p', model: null, permission: null } });
     expect(q('agent-item-builtin-codex').getAttribute('aria-selected')).toBe('true');
     expect(visible).toHaveBeenLastCalledWith(null);
     expect(start).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe('chat view', () => {
     known.push('fresh');
     await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
     await press(q('chat-composer'), 'Enter');
-    expect(start).toHaveBeenCalledWith({ agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: 'ask', initialMessage: { text: 'hello', attachments: [] } });
+    expect(start).toHaveBeenCalledWith({ agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
     expect(openTabs()).toEqual(['fresh']);
     expect(q('thread-tab-fresh').textContent).toBe('New thread');

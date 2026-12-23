@@ -391,7 +391,7 @@ async fn comes_back_in_worktree(ctx: &Arc<AppContext>, chat: &ChatService, threa
         (_, Some(_)) => HelperKind::AgentHelper,
         _ => return false,
     };
-    thread.archived && helper_worktree(ctx, kind, &thread.agent_ref, &thread.project_id).await
+    thread.archived && helper_worktree(ctx, kind, &thread.project_id).await
 }
 
 /// One conversation in a thread or in a terminal cell.

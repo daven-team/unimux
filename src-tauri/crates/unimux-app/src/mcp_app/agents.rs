@@ -337,7 +337,7 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     save(bridge, &agent, &def, None).await
 }
 
-/// Whether `new` lets the agent do more than `old`: a permission set or raised, a server added, another provider.
+/// Whether `new` lets the agent do more than `old`: a permission set or raised, a tool or a server added, another provider.
 fn raises(old: &AgentDefinition, new: &AgentDefinition) -> bool {
     // A level nobody knows counts as `ask`.
     let level = |p: &str| ["auto", "full"].iter().position(|l| *l == p).map_or(0, |i| i + 1);
@@ -346,7 +346,9 @@ fn raises(old: &AgentDefinition, new: &AgentDefinition) -> bool {
         (Some(old), Some(new)) => level(new) > level(old),
         (Some(_), None) => false,
     };
-    permission || servers_of(new).iter().any(|s| !servers_of(old).contains(s)) || provider_of(old) != provider_of(new)
+    // Without a list the agent has every tool. `Bash(git log:*)` and `Bash` are two entries, so the wider one is new.
+    let tools = old.tools.as_ref().is_some_and(|old| new.tools.as_ref().is_none_or(|new| new.iter().any(|t| !old.contains(t))));
+    permission || tools || servers_of(new).iter().any(|s| !servers_of(old).contains(s)) || provider_of(old) != provider_of(new)
 }
 
 /// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, and any
@@ -657,7 +659,7 @@ async fn start_now(
         CallerKind::Cell => (None, id),
     };
     let request = StartThreadRequest {
-        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, agent, project).await,
+        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, project).await,
         agent_ref: Some(agent.to_string()),
         provider: Some(launch.provider.clone()),
         model: launch.model.clone(),

@@ -228,6 +228,25 @@ describe('header of a draft', () => {
     expect([setModel.mock.calls, setPermission.mock.calls]).toEqual([[], []]);
     ui.useAgentUi.setState({ draft: null });
   });
+
+  it('takes the level of a file that is read after the draft was opened', async () => {
+    const start = vi.fn(async (_request: object) => ({ ok: false, code: 'failed' }));
+    Object.assign(window.mc.chat, { start });
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, defaultPermission: 'auto' } } }));
+    const draft = () => ui.useAgentUi.getState().draft;
+    ui.openDraft('unimux:careful', 'p');
+    await show({}, draft());
+    expect(q('chat-permission')).toBeNull();
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:careful', name: 'careful', provider: 'claude', color: '', builtin: false, ready: true, scope: 'unimux', permission: 'ask' }]));
+    expect(q('chat-permission').textContent).toContain('Ask');
+    await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
+    expect(start.mock.calls[0][0]).toMatchObject({ agentRef: 'unimux:careful', permission: undefined });
+    await pick('chat-permission', 'chat-permission-auto');
+    await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
+    expect(start.mock.calls[1][0]).toMatchObject({ permission: 'auto' });
+    await act(async () => directory.setCatalogAgents([]));
+    ui.useAgentUi.setState({ draft: null });
+  });
 });
 
 describe('Claude notice', () => {

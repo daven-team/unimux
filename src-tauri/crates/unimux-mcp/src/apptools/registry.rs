@@ -798,7 +798,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "provider") => "default: yours",
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
-        ("agents", "tools") => "allowed tools (default all)",
+        ("agents", "tools") => "tools it has as a Claude subagent (default all)",
         ("agents", "threadId") => "from start",
         ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
         ("routines", "agentRef") => "from agents list: every run is a new thread of this agent",

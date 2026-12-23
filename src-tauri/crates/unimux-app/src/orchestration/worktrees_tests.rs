@@ -36,34 +36,21 @@ pub(crate) fn commit(root: &Path) {
 fn policy_of_spec_12_3() {
     let on = json!({});
     let off = json!({ "memberWorktrees": false });
-    assert!(!wants_worktree(&on, HelperKind::UserThread, false, true));
-    assert!(wants_worktree(&on, HelperKind::ConductorMember, false, true));
-    assert!(!wants_worktree(&on, HelperKind::AgentHelper, true, true));
-    assert!(!wants_worktree(&off, HelperKind::ParallelWorkflowStep, false, true));
-    assert!(!wants_worktree(&on, HelperKind::AgentHelper, false, false));
-    assert!(read_only_agent(Some(&["Read".into(), "Grep".into()])));
-    assert!(!read_only_agent(Some(&["Read".into(), "Bash".into()])));
-    assert!(!read_only_agent(Some(&["Bash(git log:*)".into()])));
-    assert!(!read_only_agent(None));
+    assert!(!wants_worktree(&on, HelperKind::UserThread, true));
+    assert!(wants_worktree(&on, HelperKind::ConductorMember, true));
+    assert!(!wants_worktree(&off, HelperKind::ParallelWorkflowStep, true));
+    assert!(!wants_worktree(&on, HelperKind::AgentHelper, false));
 }
 
 #[tokio::test]
-async fn a_member_gets_a_worktree_in_a_repository_with_a_commit_unless_it_only_reads() {
+async fn a_member_gets_a_worktree_in_a_repository_with_a_commit() {
     let lab = tempfile::tempdir().unwrap();
     let (ctx, root) = project(lab.path(), json!({}), json!([]));
-    let agents = ctx.data_dir.join("agents");
-    std::fs::create_dir_all(&agents).unwrap();
-    for (name, tools) in [("reader", "tools: Read, Grep\n"), ("writer", "tools: Read, Edit\n")] {
-        let file = format!("---\nname: {name}\ndescription: d\n{tools}---\nWork.\n");
-        std::fs::write(agents.join(format!("{name}.md")), file).unwrap();
-    }
-    let wants = async |agent: &str, project: &str| helper_worktree(&ctx, HelperKind::ConductorMember, agent, project).await;
-    assert!(!wants("unimux:writer", "p1").await, "no commit yet");
+    let wants = async |project: &str| helper_worktree(&ctx, HelperKind::ConductorMember, project).await;
+    assert!(!wants("p1").await, "no commit yet");
     commit(&root);
-    assert!(wants("unimux:writer", "p1").await);
-    assert!(wants("builtin:claude", "p1").await);
-    assert!(!wants("unimux:reader", "p1").await);
-    assert!(!wants("unimux:writer", "gone").await);
+    assert!(wants("p1").await);
+    assert!(!wants("gone").await);
 
     // A worktree holds the whole repository: for a package of it the helper would start in the wrong folder.
     let package = tempfile::tempdir().unwrap();
@@ -77,7 +64,7 @@ async fn a_member_gets_a_worktree_in_a_repository_with_a_commit_unless_it_only_r
     let off = tempfile::tempdir().unwrap();
     let (ctx, root) = project(off.path(), json!({ "memberWorktrees": false }), json!([]));
     commit(&root);
-    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "builtin:claude", "p1").await);
+    assert!(!helper_worktree(&ctx, HelperKind::ConductorMember, "p1").await);
 }
 
 #[tokio::test]
