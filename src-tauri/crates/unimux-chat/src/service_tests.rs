@@ -246,6 +246,21 @@ async fn set_permission_restarts_with_resume_when_the_adapter_cannot_switch() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_model_picked_again_before_the_next_turn_needs_no_change() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    for model in ["sonnet", "opus"] {
+        h.svc.set_model(&t, Some(model.into())).await.unwrap();
+    }
+    h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn messages_sent_while_starting_keep_their_order() {
     let h = harness(AdapterCaps::all());
     h.factory.delay_start(Duration::from_millis(500));

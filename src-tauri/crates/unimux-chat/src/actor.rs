@@ -700,9 +700,8 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetModel { model, reply } => {
-                if self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.model != model) {
-                    self.pending_model = Some(model);
-                }
+                let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.model != model);
+                self.pending_model = changes.then_some(model);
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetPermission { level, reply } => {
