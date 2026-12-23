@@ -88,6 +88,11 @@ pub trait ChatDeps: Send + Sync {
     fn provider_version(&self, provider: &ProviderId) -> Option<String>;
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
+    /// Arguments the provider's process needs besides its own (the gateway of Codex). They stand on a command line, which every
+    /// program of the user can read: nothing the user keeps as a secret is among them.
+    fn extra_args(&self, _provider: &ProviderId) -> Vec<String> {
+        Vec::new()
+    }
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf>;
     fn issue_mcp(&self, thread: &ThreadId, client: McpClientKind) -> McpGrant;
@@ -392,7 +397,8 @@ impl Shared {
         if !allowed || self.shutting_down.load(Ordering::SeqCst) {
             return Vec::new();
         }
-        keep(codex::models_of_new(&descriptor, provider, binary, env, &self.data_dir).await)
+        let args = self.deps.extra_args(provider);
+        keep(codex::models_of_new(&descriptor, provider, binary, env, &args, &self.data_dir).await)
     }
 
     /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.

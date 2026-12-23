@@ -10,6 +10,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
+use unimux_providers::flavor::codex_gateway_config;
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use super::host::CodexHost;
@@ -49,6 +50,7 @@ pub(crate) async fn models_of_new(
     provider: &ProviderId,
     binary: PathBuf,
     env: Vec<(String, String)>,
+    args: &[String],
     cwd: &Path,
 ) -> Vec<ModelInfo> {
     let spec = SessionSpec {
@@ -68,7 +70,7 @@ pub(crate) async fn models_of_new(
         agents_json: None,
         strict_mcp: false,
     };
-    match CodexHost::spawn(descriptor, &spec, cwd) {
+    match CodexHost::spawn(descriptor, &spec, args, cwd) {
         Ok(host) => host.models().await,
         Err(_) => Vec::new(),
     }
@@ -241,7 +243,8 @@ impl CodexAdapter {
         let resume = spec.resume.as_deref().filter(|_| !spec.fork);
         loop {
             let takes = |host: &CodexHost| host.takes(resume);
-            let spawn = || CodexHost::spawn(&descriptor, spec, &self.ctx.data_dir);
+            let args = || self.ctx.deps.extra_args(&spec.provider);
+            let spawn = || CodexHost::spawn(&descriptor, spec, &args(), &self.ctx.data_dir);
             let (host, new) = self.ctx.pools.codex.get_or_insert(&key, takes, spawn)?;
             match open_thread(&host, spec, sink).await {
                 Ok((live, started)) => {
@@ -423,6 +426,8 @@ fn thread_config(spec: &SessionSpec) -> Map<String, Value> {
         let roots: Value = spec.extra_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
         config.insert("sandbox_workspace_write.writable_roots".into(), roots);
     }
+    // The process has it on its command line, for its list of models, only while the user keeps none of it as a secret.
+    config.extend(codex_gateway_config(&spec.env).into_iter().map(|(key, value)| (key, value.into())));
     config.extend(mcp_inject::codex_overrides(&spec.mcp.servers));
     config
 }
@@ -548,6 +553,20 @@ mod tests {
             "mcp_servers.gh.env": { "LOG": "1" },
             "mcp_servers.gh.env_vars": ["GH_TOKEN"],
             "mcp_servers.gh.enabled": true,
+        });
+        assert_eq!(open_params(&spec)["config"], config);
+    }
+
+    #[test]
+    fn a_thread_gets_the_gateway_of_the_provider() {
+        let mut spec = spec();
+        spec.env = vec![("OPENAI_BASE_URL".into(), "https://gw.example/v1".into())];
+        let config = json!({
+            "projects": { "/work": { "trust_level": "trusted" } },
+            "model_provider": "unimux-gateway",
+            "model_providers.unimux-gateway.name": "unimux-gateway",
+            "model_providers.unimux-gateway.base_url": "https://gw.example/v1",
+            "model_providers.unimux-gateway.env_key": "OPENAI_API_KEY",
         });
         assert_eq!(open_params(&spec)["config"], config);
     }

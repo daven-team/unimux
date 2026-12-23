@@ -310,6 +310,11 @@ impl ChatDeps for AppChatDeps {
         env
     }
 
+    fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
+        let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
+        blocking(|| ProviderService::get(&ctx).extra_args(provider))
+    }
+
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {
         account_home_in(provider.as_str(), &process_env)
     }

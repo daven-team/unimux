@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
+use unimux_providers::flavor::codex_env_overrides;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
 use crate::adapter::{
@@ -87,6 +88,8 @@ pub struct FakeDeps {
     settings: Mutex<AgentModeSettings>,
     roots: Mutex<HashMap<String, PathBuf>>,
     env: Mutex<Vec<(String, String)>>,
+    /// The variables of `env` the user keeps as secrets.
+    secret_env: Mutex<Vec<String>>,
     homes: Mutex<HashMap<String, PathBuf>>,
     auto_continue: AtomicBool,
     base_ms: i64,
@@ -122,6 +125,7 @@ impl Default for FakeDeps {
             settings: Mutex::new(AgentModeSettings::default()),
             roots: Mutex::new(HashMap::from([("p1".to_string(), std::env::temp_dir())])),
             env: Mutex::new(Vec::new()),
+            secret_env: Mutex::default(),
             homes: Mutex::new(HashMap::new()),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
@@ -241,6 +245,12 @@ impl FakeDeps {
         env.push((name.into(), value.into()));
     }
 
+    /// As [`FakeDeps::set_env`], for a variable the user keeps as a secret.
+    pub fn set_secret_env(&self, name: &str, value: &str) {
+        self.set_env(name, value);
+        self.secret_env.lock().push(name.into());
+    }
+
     /// The user's own MCP servers of every session that starts from now on.
     pub fn set_user_servers(&self, servers: Vec<serde_json::Value>) {
         *self.user_servers.lock() = servers;
@@ -280,6 +290,12 @@ impl ChatDeps for FakeDeps {
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {
         self.env.lock().clone()
+    }
+
+    fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
+        let mut env = self.env.lock().clone();
+        env.retain(|(name, _)| !self.secret_env.lock().contains(name));
+        if provider.as_str() == ProviderId::CODEX { codex_env_overrides(&env) } else { Vec::new() }
     }
 
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {

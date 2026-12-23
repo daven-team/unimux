@@ -368,6 +368,31 @@ async fn the_models_are_listed_without_a_session() {
 }
 
 #[tokio::test]
+async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
+    const URL: &str = "https://gw.example/v1/tok-s3cr3t";
+    for secret in [false, true] {
+        let h = Harness::codex("stream-text");
+        match secret {
+            true => h.deps.set_secret_env("OPENAI_BASE_URL", URL),
+            false => h.deps.set_env("OPENAI_BASE_URL", URL),
+        }
+        assert!(!h.svc.models(&pid("codex")).await.is_empty());
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+        let argv: Vec<String> = h.fake_log().iter().filter(|l| l.get("argv").is_some()).map(|l| l["argv"].to_string()).collect();
+        assert_eq!(argv.len(), 2);
+        assert!(argv.iter().all(|line| line.contains("tok-s3cr3t") != secret), "{argv:?}");
+        // The thread works through the gateway all the same.
+        let config = &h.params("thread/start")[0]["config"];
+        assert_eq!(
+            (&config["model_provider"], &config["model_providers.unimux-gateway.base_url"]),
+            (&json!("unimux-gateway"), &json!(URL))
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_ended() {
     let h = Harness::codex("slow-stream");
     let (a, b, c) = (h.thread().await, h.thread().await, h.thread().await);

@@ -15,7 +15,7 @@ use tokio::sync::{OnceCell, mpsc, oneshot};
 use unimux_agents::launch::direct::piped_program;
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
 use unimux_providers::ProviderDescriptor;
-use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides};
+use unimux_providers::flavor::{AgentLaunch, agent_argv};
 
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
@@ -50,13 +50,16 @@ pub struct CodexHost {
 }
 
 impl CodexHost {
-    /// Starts the process for the binary and the env of `spec`; must run inside a tokio runtime. `cwd` is its own folder,
-    /// every thread names the one it works in.
-    pub(super) fn spawn(descriptor: &ProviderDescriptor, spec: &SessionSpec, cwd: &Path) -> Result<Arc<CodexHost>, ChatError> {
+    /// Starts the process for the binary and the env of `spec` with `args` ([`crate::ChatDeps::extra_args`]); must run inside a
+    /// tokio runtime. `cwd` is its own folder, every thread names the one it works in.
+    pub(super) fn spawn(
+        descriptor: &ProviderDescriptor,
+        spec: &SessionSpec,
+        args: &[String],
+        cwd: &Path,
+    ) -> Result<Arc<CodexHost>, ChatError> {
         let failed = |message: String| ChatError::new(ChatErrorCode::Failed, message);
-        // Codex reads a gateway from its config, not from the environment.
-        let gateway = codex_env_overrides(&spec.env);
-        let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: &gateway };
+        let launch = AgentLaunch { cwd: &spec.cwd, model: None, resume: None, extra: args };
         let argv = agent_argv(descriptor, &launch).ok_or_else(|| failed("Codex has no Agent mode".into()))?;
         let program = piped_program(&spec.binary, &argv[1..])
             .ok_or_else(|| failed(format!("{} cannot be started with its arguments", spec.binary.display())))?;
