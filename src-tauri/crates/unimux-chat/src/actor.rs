@@ -1779,6 +1779,7 @@ impl Actor {
 
     /// Releases what a session held once its adapter is gone.
     fn session_gone(&mut self, status: ThreadStatus) {
+        self.end_late_texts();
         if let Some(session) = self.session.take() {
             self.claims.release(&session.provider_session_id, &self.owner);
         }
@@ -2068,7 +2069,18 @@ impl Actor {
         named
     }
 
+    /// Ends the texts that came after the end of the last turn, in that turn: nothing else would, and the next turn or the end
+    /// of the session forgets them.
+    fn end_late_texts(&mut self) {
+        let Some(last) = self.last_turn.clone().filter(|_| self.turn.is_none()) else { return };
+        let ended = self.open.lock().ended_texts(&last, self.now());
+        for item in ended {
+            self.emit(ThreadEvent::ItemCompleted { item });
+        }
+    }
+
     fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
+        self.end_late_texts();
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
         self.turn = Some(OpenTurn {

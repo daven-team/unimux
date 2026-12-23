@@ -1997,3 +1997,27 @@ async fn a_message_for_others_waits_for_its_archived_thread_like_any_other() {
         assert_eq!((h.calls(), h.thread(&id).archived), (calls, end != "made"), "{end}: no session starts");
     }
 }
+
+/// After a cancel some agents still send what they had written.
+#[tokio::test(start_paused = true)]
+async fn text_after_the_end_of_a_turn_ends_in_that_turn() {
+    use crate::event::ItemBody;
+
+    let h = harness(AdapterCaps::all());
+    let mut started = agent_message_local("late", "");
+    if let ThreadEvent::ItemCompleted { item } = started {
+        started = ThreadEvent::ItemStarted { item: crate::event::ChatItem { ended_at: None, ..item } };
+    }
+    let ended =
+        ThreadEvent::TurnEnded { turn_id: crate::ids::TurnId(String::new()), status: TurnStatus::Interrupted, duration_ms: 1 };
+    let steps = [ended, started, text_delta_local("late", "too late")].map(ScriptStep::Emit);
+    h.factory.push_turn(steps.into());
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let completed = |e| if let ThreadEvent::ItemCompleted { item } = e { Some((item.turn_id.0, item.body)) } else { None };
+    let texts: Vec<_> = h.events(&t).into_iter().filter_map(completed).collect();
+    assert_eq!(texts, [(format!("{}:1", t.0), ItemBody::AgentMessage { text: "too late".into() })]);
+}

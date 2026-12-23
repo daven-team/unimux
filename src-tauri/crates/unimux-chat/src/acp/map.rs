@@ -403,6 +403,12 @@ impl AcpMapper {
         events
     }
 
+    /// A prompt goes out: text that came after the answer to the one before is no part of what the agent writes now. The thread
+    /// has it already and ends it with the turn it came after.
+    pub fn begin_turn(&mut self) {
+        self.text = None;
+    }
+
     fn close_text(&mut self) -> Option<ThreadEvent> {
         let open = self.text.take()?;
         let body = text_body(open.reasoning, open.text);
@@ -774,6 +780,22 @@ mod tests {
             delta(" two"),
         ];
         assert_eq!(events, expected);
+    }
+
+    /// The answer of the next prompt is a text of its own, else the window would not know its start.
+    #[test]
+    fn text_after_the_answer_does_not_go_on_in_the_next_turn() {
+        let mut m = AcpMapper::new();
+        let plain = |text: &str| json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text } });
+        update(&mut m, plain("one"));
+        m.finish_turn();
+        update(&mut m, plain(" late"));
+        m.begin_turn();
+        let events = update(&mut m, plain("two"));
+        assert!(matches!(&events[..], [ThreadEvent::ItemStarted { .. }, ThreadEvent::TextDelta { text, .. }] if text == "two"));
+        let ended = m.finish_turn();
+        let [ThreadEvent::ItemCompleted { item }] = &ended[..] else { panic!("{ended:?}") };
+        assert_eq!(item.body, ItemBody::AgentMessage { text: "two".into() });
     }
 
     #[test]
