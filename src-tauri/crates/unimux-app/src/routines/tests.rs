@@ -107,6 +107,13 @@ async fn routine_ipc_round_trip_and_clock_offset() {
     assert!((7..=8).contains(&next.len()), "{next:?}");
     assert!(next[0].as_i64().unwrap() > service.deps.now());
 
+    // A window whose dialog was opened before a change does not undo it.
+    let mut stale = answer["routine"].clone();
+    stale["updatedAt"] = json!(1);
+    let refused = invoke(&router, "routines:save", vec![stale]).await;
+    let changed = "To zadanie zmieniło się w międzyczasie. Otwórz je ponownie i wprowadź zmiany jeszcze raz.";
+    assert_eq!(refused, json!({ "ok": false, "error": changed }));
+
     let bad = invoke(&router, "routines:save", vec![json!({ "name": "x" })]).await;
     assert_eq!(bad, json!({ "ok": false, "error": "Nie udało się zapisać harmonogramu." }));
     assert_eq!(invoke(&router, "routines:history", vec![id.clone()]).await, json!([]));

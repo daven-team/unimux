@@ -128,8 +128,21 @@ impl RoutineService {
 
     /// [`RoutineEngine::save`]. A consent holds for one check script, so it ends with it.
     pub fn save(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_with(routine, RoutineEngine::save)
+    }
+
+    /// [`RoutineEngine::save_edited`], for the window.
+    pub fn save_edited(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_with(routine, RoutineEngine::save_edited)
+    }
+
+    fn save_with(
+        &self,
+        routine: Routine,
+        save: impl Fn(&RoutineEngine, Routine) -> Result<Routine, String>,
+    ) -> Result<Routine, String> {
         let before = self.engine.list().into_iter().find(|old| old.id == routine.id).and_then(|old| old.check_script);
-        let saved = self.engine.save(routine)?;
+        let saved = save(&self.engine, routine)?;
         if before.is_some() && before != saved.check_script {
             self.forget_script(&saved.id);
         }

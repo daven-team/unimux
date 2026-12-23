@@ -25,6 +25,7 @@ const SAME_RESET_MS: i64 = 60_000;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego zadania w harmonogramie.";
+const CHANGED: &str = "To zadanie zmieniło się w międzyczasie. Otwórz je ponownie i wprowadź zmiany jeszcze raz.";
 const BUSY: &str = "Poprzednie uruchomienie jeszcze trwa.";
 const PAUSED: &str = "Automatyzacja jest wstrzymana.";
 const DAILY_CAP: &str = "Osiągnięto dzisiejszy limit uruchomień.";
@@ -134,13 +135,30 @@ impl RoutineEngine {
 
     /// Adds a routine (an empty id gets a new one) or replaces the one with its id. The times and the remembered cell are
     /// kept by the engine. `Err` is a Polish message key.
-    pub fn save(&self, mut routine: Routine) -> Result<Routine, String> {
+    pub fn save(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_over(routine, false)
+    }
+
+    /// [`RoutineEngine::save`] for an editor, which shows the routine as it was when it was opened: refused when the routine was
+    /// changed or removed since.
+    pub fn save_edited(&self, routine: Routine) -> Result<Routine, String> {
+        self.save_over(routine, true)
+    }
+
+    fn save_over(&self, mut routine: Routine, only_unchanged: bool) -> Result<Routine, String> {
         validate(&routine)?;
         let now = self.deps.now_ms();
-        if routine.id.is_empty() {
+        let is_new = routine.id.is_empty();
+        if is_new {
             routine.id = uuid::Uuid::new_v4().to_string();
         }
         self.edit(|data| {
+            if only_unchanged && !is_new {
+                let stored = data.routine(&routine.id).ok_or(NOT_FOUND)?;
+                if stored.updated_at != routine.updated_at {
+                    return Err(CHANGED);
+                }
+            }
             let old = data.routines.iter_mut().find(|old| old.id == routine.id);
             routine.created_at = old.as_ref().map_or(now, |old| old.created_at);
             routine.updated_at = now;

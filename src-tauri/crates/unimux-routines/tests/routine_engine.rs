@@ -761,6 +761,24 @@ async fn saves_are_checked_and_stamped() {
     assert_eq!(e.list(), [new]);
 }
 
+/// An agent may have changed the routine, with the consent of the user, while its dialog was open.
+#[tokio::test]
+async fn an_editor_does_not_undo_what_changed_since_it_was_opened() {
+    let (e, d) = engine_with(daily("09:00"));
+    let opened = e.list().remove(0);
+    d.advance_minutes(1);
+    let saved = e.save_edited(Routine { name: "Mine".into(), ..opened.clone() }).unwrap();
+    d.advance_minutes(1);
+    let agents = e.save(Routine { enabled: false, ..saved.clone() }).unwrap();
+    let changed = "To zadanie zmieniło się w międzyczasie. Otwórz je ponownie i wprowadź zmiany jeszcze raz.";
+    assert_eq!(e.save_edited(Routine { name: "Late".into(), ..saved.clone() }).unwrap_err(), changed);
+    assert_eq!(e.list(), [agents]);
+    assert!(e.remove("r"));
+    assert_eq!(e.save_edited(saved).unwrap_err(), "Nie ma tego zadania w harmonogramie.");
+    assert!(e.list().is_empty());
+    assert_eq!(e.save_edited(Routine { id: String::new(), ..opened }).unwrap().name, "Nightly");
+}
+
 #[tokio::test]
 async fn history_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
