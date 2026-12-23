@@ -18,6 +18,7 @@ type Handler = (args: Record<string, unknown>, ctx: { cellId: string; projectId:
 let store: any;
 let projects: Record<string, Handler>;
 let grids: Record<string, Handler>;
+let removeFromPanel: (projectId: string) => Promise<void>;
 const killed: string[] = [];
 const temp = mkdtempSync(join(tmpdir(), 'unimux-mcp-projects-'));
 
@@ -44,9 +45,11 @@ beforeAll(async () => {
   const storePath = '../src/renderer/src/store';
   const projectsPath = '../src/renderer/src/mcpApp/projects';
   const gridsPath = '../src/renderer/src/mcpApp/grids';
+  const actionsPath = '../src/renderer/src/actions';
   store = await import(/* @vite-ignore */ storePath);
   projects = (await import(/* @vite-ignore */ projectsPath)).projectsActions;
   grids = (await import(/* @vite-ignore */ gridsPath)).gridsActions;
+  removeFromPanel = (await import(/* @vite-ignore */ actionsPath)).removeProject;
 });
 
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
@@ -129,6 +132,32 @@ describe('projects', () => {
     await expect(projects.remove({ action: 'remove', projectId: 'p1' }, { cellId: 'c1', projectId: null })).rejects.toThrow('own project');
     expect((store.getS() as AppState).projects.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
     expect(killed).toEqual([]);
+  });
+
+  it('the question of the panel names the threads and runs that end with the project', async () => {
+    const chat = {
+      threads: [{ id: 't1', projectId: 'p2', label: 'Refactor' }, { id: 't2', projectId: 'p2', label: 'Asks', askingSince: 5 }, { id: 't3', projectId: 'p3', label: 'Other' }],
+      runs: [{ id: 'r1', projectId: 'p2', label: 'Release', worker: 't1' }, { id: 'r2', projectId: 'p2', label: 'Nightly' }],
+    };
+    const mc = (window as any).mc;
+    const question = async () => {
+      const removed = removeFromPanel('p2');
+      await vi.waitFor(() => expect(store.getUi().dialog).not.toBeNull());
+      return { removed, dialog: store.getUi().dialog };
+    };
+    mc.updateBusy = async () => ({ swap: false, login: false, chat });
+    const asked = await question();
+    expect(asked.dialog.body).toContain('Working agents (3): Refactor, Nightly, Asks.');
+    asked.dialog.onChoose(null);
+    await asked.removed;
+    expect((store.getS() as AppState).projects).toHaveLength(3);
+    // Main does not answer: the question comes all the same.
+    mc.updateBusy = async () => { throw new Error('gone'); };
+    const plain = await question();
+    expect(plain.dialog.body).not.toContain('Working agents');
+    plain.dialog.onChoose('yes');
+    await plain.removed;
+    expect((store.getS() as AppState).projects.map((p) => p.id)).toEqual(['p1', 'p3']);
   });
 
   it('remove_other_project_runs_ui_removal', async () => {

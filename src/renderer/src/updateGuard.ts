@@ -36,11 +36,11 @@ export async function currentUpdateWork(): Promise<UpdateWork> {
   const ui = getUi();
   const docs = useFileStore.getState().documents;
   const away = detachedWork();
-  const busy = await window.mc.updateBusy().catch(() => ({ swap: false, login: false }));
+  const busy = await window.mc.updateBusy().catch(() => ({ swap: false, login: false, chat: undefined }));
   return collectUpdateWork({
     state: s, statuses: ui.statuses, sessionTitles: ui.sessionTitles, waits: ui.waits,
     unsaved: docs.filter(isFileDirty).map((d) => d.name), saving: docs.filter((d) => d.saving).length,
-    away, local: databaseCounts(), transfers: activeTransferCount(), swap: busy.swap, login: busy.login,
+    away, local: databaseCounts(), transfers: activeTransferCount(), swap: busy.swap, login: busy.login, chat: busy.chat,
   });
 }
 

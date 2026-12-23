@@ -29,6 +29,34 @@ export function workingAgents(
   return out;
 }
 
+/** An Agent mode thread in the middle of a turn; `askingSince`: the turn waits for an answer of the user, since then (ms). */
+export interface BusyThread { id: string; projectId: string; label: string; askingSince?: number }
+/** A run of a workflow or routine that goes on by itself; `worker`: who does its step now, a thread id or `cell:<id>`. */
+export interface BusyRun { id: string; projectId: string; label: string; worker?: string }
+/** What works outside the cells. The backend tells it (agent_work.rs), so no window has to load the chat for it. */
+export interface ChatWork { threads: BusyThread[]; runs: BusyRun[] }
+export const NO_CHAT_WORK: ChatWork = { threads: [], runs: [] };
+
+/**
+ * `work` in the terms of cells: who works, and who waits for the user. A run counts on its own only while nobody else counts
+ * for it; `cells` are the cells that count already, as working or as waiting for the user.
+ */
+export function splitChatWork(work: ChatWork, cells: Iterable<string>): { working: WorkingAgent[]; asking: Array<WorkingAgent & { since: number }> } {
+  const counted = new Set([...work.threads.map((t) => t.id), ...[...cells].map((id) => `cell:${id}`)]);
+  const working: WorkingAgent[] = [];
+  const asking: Array<WorkingAgent & { since: number }> = [];
+  for (const t of work.threads) {
+    if (t.askingSince === undefined) working.push({ cellId: t.id, label: t.label });
+    else asking.push({ cellId: t.id, label: t.label, since: t.askingSince });
+  }
+  for (const r of work.runs) if (!r.worker || !counted.has(r.worker)) working.push({ cellId: r.id, label: r.label });
+  return { working, asking };
+}
+
+/** The part of `work` in one project. */
+export const chatWorkIn = (work: ChatWork, projectId: string): ChatWork =>
+  ({ threads: work.threads.filter((t) => t.projectId === projectId), runs: work.runs.filter((r) => r.projectId === projectId) });
+
 /** Every cell id of the open grids (quitting the app closes them all). */
 export const allCellIds = (s: AppState): string[] => s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.map((c) => c.id)));
 

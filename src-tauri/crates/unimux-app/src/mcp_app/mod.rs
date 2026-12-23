@@ -45,6 +45,7 @@ use serde_json::{Value, json};
 use unimux_chat::ThreadFilter;
 use unimux_ipc::{Call, Caller, Reply, Scope};
 use unimux_mcp::approval::thread_of;
+use unimux_mcp::apptools::registry::CONFIRM_PROJECT_REMOVE_WORKING;
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
@@ -240,6 +241,27 @@ impl AppBridge {
     }
 }
 
+impl AppBridge {
+    /// The question of `projects remove`, with the agents that end with the project.
+    fn names_what_works(&self, project: &str, text: ConfirmText) -> ConfirmText {
+        let state = self.state();
+        let mut names = Vec::new();
+        if let Some(automation) = self.automation() {
+            let found = model::list(&state, "projects").iter().filter(|p| model::id(p) == project);
+            let cells = found.flat_map(|p| model::list(p, "tabs")).flat_map(|tab| model::list(tab, "cells")).map(model::id);
+            let working = cells.filter(|cell| automation.statuses.get(cell).as_deref() == Some("working"));
+            names.extend(working.filter_map(|cell| caller::cell_name(&state, cell)));
+        }
+        if let Some(ctx) = self.ctx.upgrade() {
+            names.extend(crate::agent_work::collect(&ctx).names_in(project));
+        }
+        if names.is_empty() {
+            return text;
+        }
+        ConfirmText { action_key: CONFIRM_PROJECT_REMOVE_WORKING, ..text }.with("names", names.join(", "))
+    }
+}
+
 impl AppActions for AppBridge {
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
         let me = self.arc();
@@ -332,6 +354,7 @@ impl AppActions for AppBridge {
                 ("workflows", _) => return workflows::describe(&me, &call, text).await,
                 ("waits", "close") => waits::named(&me, &call).await,
                 ("git", _) => return git::describe(&me, &call, text).await,
+                ("projects", "remove") => return Ok(me.names_what_works(&arg("projectId"), text)),
                 _ => None,
             };
             Ok(match named {

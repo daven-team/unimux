@@ -115,9 +115,10 @@ impl QuitConfirm {
 
     /// Called from the window close and the quit: true means "hold it, the user is asked". A repeated Close asks again.
     /// `exempt`: this quit must not be held (session end, update hand-over, already quitting, no live renderer).
-    pub fn hold(&mut self, exempt: bool) -> (bool, Vec<Effect>) {
+    /// `works`: something works that the renderer's guard does not cover (`agent_work::holds_quit`).
+    pub fn hold(&mut self, exempt: bool, works: bool) -> (bool, Vec<Effect>) {
         let mut out = Vec::new();
-        if self.confirmed || !self.guard || exempt {
+        if self.confirmed || !(self.guard || works) || exempt {
             return (false, out);
         }
         self.pending = true;
@@ -216,11 +217,12 @@ mod tests {
         asks: usize,
         quits: usize,
         exempt: bool,
+        works: bool,
     }
 
     impl Setup {
         fn new(exempt: bool) -> Self {
-            Self { confirm: QuitConfirm::new(3000, 120_000), now: 0, timers: vec![], asks: 0, quits: 0, exempt }
+            Self { confirm: QuitConfirm::new(3000, 120_000), now: 0, timers: vec![], asks: 0, quits: 0, exempt, works: false }
         }
         fn run(&mut self, effects: Vec<Effect>) {
             for e in effects {
@@ -232,7 +234,7 @@ mod tests {
             }
         }
         fn hold(&mut self) -> bool {
-            let (held, effects) = self.confirm.hold(self.exempt);
+            let (held, effects) = self.confirm.hold(self.exempt, self.works);
             self.run(effects);
             held
         }
@@ -259,6 +261,22 @@ mod tests {
         let mut s = Setup::new(false);
         assert!(!s.hold());
         assert_eq!(s.asks, 0);
+    }
+
+    /// 1.3.0: the threads of Agent mode and the runs, which the guard of the renderer does not know.
+    #[test]
+    fn holds_a_quit_while_only_agents_outside_the_cells_work() {
+        let mut s = Setup::new(false);
+        s.works = true;
+        assert!(s.hold());
+        assert_eq!(s.asks, 1);
+        s.answer(QuitAnswer::Asking);
+        s.answer(QuitAnswer::Quit);
+        assert_eq!(s.quits, 1);
+        assert!(!s.hold(), "asked once");
+        let mut exempt = Setup::new(true);
+        exempt.works = true;
+        assert!(!exempt.hold());
     }
 
     #[test]

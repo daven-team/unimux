@@ -36,6 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { ChatWork } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
@@ -228,7 +229,7 @@ export interface McApi {
   checkUpdates(): Promise<void>;
   installUpdate(): void;
   /** 1.1.2: an account swap or login in progress (the update question waits for it). */
-  updateBusy(): Promise<{ swap: boolean; login: boolean }>;
+  updateBusy(): Promise<{ swap: boolean; login: boolean; chat: ChatWork }>;
   openReleases(): void;
   getChangelog(force?: boolean): Promise<ChangelogResult>;
   getUsage(): Promise<UsageState>;
@@ -364,7 +365,7 @@ export interface McApi {
   on(channel: 'db:vault:changed', cb: (info: DbVaultInfo) => void): () => void;
   on(channel: 'app:before-quit', cb: () => void): () => void;
   /** The user closes the window or quits while agents work: the renderer asks and answers with answerQuit. */
-  on(channel: 'app:confirm-quit', cb: () => void): () => void;
+  on(channel: 'app:confirm-quit', cb: (chat: ChatWork) => void): () => void;
   on(channel: 'update:state', cb: (s: UpdateState) => void): () => void;
   on(channel: 'usage:state', cb: (state: UsageState) => void): () => void;
   /** A limit warning was clicked (1.1.1): open the AI account limits panel. */

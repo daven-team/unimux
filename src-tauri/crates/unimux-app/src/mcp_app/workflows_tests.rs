@@ -411,3 +411,34 @@ async fn a_wait_is_not_made_when_its_workflow_changed_during_the_question() {
     assert_eq!(made, Err(FOLLOWERS_CHANGED.into()));
     assert!(RoutineService::ensure(&lab.ctx).waits.list(None).is_empty());
 }
+
+/// Removing a project stops its agents, so the question of an agent names them like the one of the panel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_project_names_what_works_in_it() {
+    use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, input, pid};
+    use unimux_chat::{AdapterCaps, ChatService, StartThreadRequest, ThreadStatus};
+    use unimux_mcp::apptools::registry::CONFIRM_PROJECT_REMOVE_WORKING;
+
+    let lab = lab();
+    let remove = || json!({ "action": "remove", "projectId": "q" });
+    let (question, _) = lab.asked_in("projects", remove(), false).await;
+    assert_ne!(question["actionKey"], json!(CONFIRM_PROJECT_REMOVE_WORKING), "nothing works there");
+
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(FakeDeps::default().with_project_root("q", "/q"));
+    let chat = ChatService::with_factory(deps, lab.ctx.data_dir.clone(), factory.clone());
+    assert!(lab.ctx.chat.set(chat.clone()).is_ok());
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let request = StartThreadRequest {
+        project_id: "q".into(),
+        provider: pid("claude").into(),
+        title: Some("Refactor".into()),
+        initial_message: Some(input("go")),
+        ..Default::default()
+    };
+    let thread = chat.start(request).await.unwrap().id;
+    wait_for("the turn", || (chat.thread(&thread)?.status == ThreadStatus::Working).then_some(())).await;
+    let (question, _) = lab.asked_in("projects", remove(), false).await;
+    assert_eq!(question["actionKey"], json!(CONFIRM_PROJECT_REMOVE_WORKING));
+    assert_eq!((&question["target"], &question["params"]["names"]), (&json!("Q"), &json!("Refactor")));
+}

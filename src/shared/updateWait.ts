@@ -1,7 +1,8 @@
 // Updating while work is in progress (1.1.2). Installing an update closes the app and starts the new version: the agents'
 // conversations come back (the app resumes their sessions) but a turn in progress is cut off, and transfers, open database
 // transactions or a running account login are lost. Before an update starts from the app, the renderer of the main window
-// gathers what would be interrupted (its own cells and those of the detached windows, whose statuses and waits it mirrors) and,
+// gathers what would be interrupted (its own cells and those of the detached windows, whose statuses and waits it mirrors, and
+// what the backend tells about the threads of Agent mode and the runs of workflows and routines) and,
 // when anything is in progress, asks: update when it is done, update now, or cancel.
 // Pure logic only:
 //   - collectUpdateWork: what is in progress, from the state and the renderer's runtime facts;
@@ -10,7 +11,7 @@
 // The wait never waits forever on the user: an agent that waits for an answer holds the update for ASK_GRACE_MS at most, and the
 // whole wait ends after WAIT_MAX_MS (the update is then not installed; the button offers it again).
 import type { MessageKey, MessageParams } from './i18n';
-import { cellLabel, workingAgents } from './agentWork';
+import { cellLabel, NO_CHAT_WORK, splitChatWork, workingAgents, type ChatWork } from './agentWork';
 import { getProfile } from './state';
 import type { CellStatus } from './status';
 import type { AppState } from './types';
@@ -71,6 +72,8 @@ export interface WorkFacts {
   transfers?: number;
   swap?: boolean;
   login?: boolean;
+  /** 1.3.0: the threads of Agent mode and the runs; they are waited for like the cells. */
+  chat?: ChatWork;
 }
 
 /** What an update started now would interrupt, over every grid (the main window's and the detached ones). */
@@ -91,6 +94,9 @@ export function collectUpdateWork(f: WorkFacts): UpdateWork {
   }
   const busy = new Map<string, string>([...working.map((w) => [w.cellId, w.label] as const), ...asking.map((a) => [a.cellId, a.label] as const)]);
   const tasks = (s.automation?.tasks ?? []).filter((t) => t.status === 'in_progress' && busy.has(t.cellId)).map((t) => ({ title: t.title, label: busy.get(t.cellId)! }));
+  const chat = splitChatWork(f.chat ?? NO_CHAT_WORK, busy.keys());
+  working.push(...chat.working);
+  asking.push(...chat.asking);
   const n = (x: number | undefined): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
   return {
     working, asking, queued, tasks,

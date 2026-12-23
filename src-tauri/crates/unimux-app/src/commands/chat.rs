@@ -303,6 +303,7 @@ where
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     ctx.ports.register("chat", ctx.chat_port.clone());
     crate::cells::ownership::wire(ctx);
+    crate::agent_work::wire(ctx);
     register_threads(r, ctx);
     register_handover(r, ctx);
     register_turns(r, ctx);

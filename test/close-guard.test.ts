@@ -93,6 +93,46 @@ describe('quit question', () => {
   });
 });
 
+describe('quit question about agents outside the cells', () => {
+  const thread = (id: string, label: string, askingSince?: number) => ({ id, projectId: 'p1', label, askingSince });
+  const ask = (chat: unknown) => { answers.length = 0; handlers.get('app:confirm-quit')!(chat); };
+
+  it('names working threads and runs in one question with the cells, and not the ones that wait for the user', async () => {
+    workingState();
+    ask({ threads: [thread('t1', 'Refactor'), thread('t2', 'Asks', 5)], runs: [
+      { id: 'r1', projectId: 'p1', label: 'Release', worker: 't1' }, { id: 'r2', projectId: 'p1', label: 'Nightly' },
+      { id: 'r3', projectId: 'p1', label: 'By the cell', worker: 'cell:a' }] });
+    expect(store.getUi().dialog.body).toContain('(3): Reviewer, Refactor, Nightly.');
+    store.getUi().dialog.onChoose(null);
+    await flush();
+    expect(answers).toEqual(['asking', 'cancel']);
+  });
+
+  it('asks when only a thread works, and lets the quit go when everything waits or the setting is off', async () => {
+    workingState();
+    store.setUi({ statuses: {} });
+    ask({ threads: [thread('t1', 'Refactor')], runs: [] });
+    expect(store.getUi().dialog.body).toContain('(1): Refactor.');
+    store.getUi().dialog.onChoose('close', false);
+    await flush();
+    expect(answers).toEqual(['asking', 'quit']);
+
+    store.setUi({ waits: { a: { kind: 'permission', since: 1 } } });
+    ask({ threads: [thread('t2', 'Asks', 5)], runs: [{ id: 'r', projectId: 'p1', label: 'By the cell', worker: 'cell:a' }] });
+    expect(store.getUi().dialog).toBeNull();
+    await flush();
+    expect(answers).toEqual(['asking', 'quit']);
+    store.setUi({ waits: {} });
+
+    const { s } = store.useStore.getState();
+    store.useStore.setState({ s: { ...s, settings: { ...s.settings, confirmCloseWorking: false } } });
+    ask({ threads: [thread('t1', 'Refactor')], runs: [] });
+    expect(store.getUi().dialog).toBeNull();
+    await flush();
+    expect(answers).toEqual(['asking', 'quit']);
+  });
+});
+
 describe('quit question with SFTP transfers', () => {
   const item = (id: string, state: string) => ({ id, state, sessionId: 'sftp:x', batchId: 'b', name: id });
   it('holds the quit while transfers run, asks about them first (Cancel keeps them), then about working agents', async () => {

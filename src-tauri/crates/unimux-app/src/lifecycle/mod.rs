@@ -308,7 +308,7 @@ fn run_effects(ctx: &Arc<AppContext>, effects: Vec<Effect>) {
 }
 
 /// A minimized or hidden window (taskbar "Close window", Dock Quit after Cmd+H) is brought up first: the question must be
-/// seen. Then the renderer asks (`app:confirm-quit`).
+/// seen. Then the renderer asks (`app:confirm-quit`, with what works outside the cells it knows).
 fn ask_renderer(ctx: &Arc<AppContext>) {
     if let Some(window) = main_window(ctx) {
         if ctx.overrides.offscreen {
@@ -319,7 +319,8 @@ fn ask_renderer(ctx: &Arc<AppContext>) {
             let _ = window.set_focus();
         }
     }
-    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![]);
+    let work = serde_json::to_value(crate::agent_work::collect(ctx)).unwrap_or_default();
+    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![work]);
 }
 
 /// `app:quitGuard`: whether quitting must ask first (an agent works, transfers run, unsaved database work).
@@ -378,7 +379,8 @@ pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
         return;
     }
     let exempt = exempt(ctx);
-    let (held, effects) = lc.confirm.lock().hold(exempt);
+    let works = !exempt && crate::agent_work::holds_quit(ctx);
+    let (held, effects) = lc.confirm.lock().hold(exempt, works);
     run_effects(ctx, effects);
     if held {
         return;
