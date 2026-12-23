@@ -48,7 +48,7 @@ use crate::thread::{
     AgentLaunchSpec, ChatThread, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn,
     ThreadStatus, WorktreeRef,
 };
-use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit};
+use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled};
 use crate::trust::{FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
 
@@ -196,6 +196,8 @@ struct Starting {
     id: ThreadId,
     agent_ref: String,
     by_agent: bool,
+    /// See [`is_scheduled`].
+    scheduled: bool,
     project_id: String,
     /// The user stopped all agents meanwhile: it must not start.
     stopped: bool,
@@ -276,11 +278,20 @@ impl Shared {
 
     /// Takes the place of the new thread `id` under the open limits of `agent_ref`. Held at least until the index has the
     /// thread.
-    fn take_place(&self, id: &ThreadId, agent_ref: &str, by_agent: bool, project: &str) -> Result<StartPlace<'_>, ChatError> {
+    fn take_place(
+        &self,
+        id: &ThreadId,
+        agent_ref: &str,
+        by_agent: bool,
+        scheduled: bool,
+        project: &str,
+    ) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
-        self.check_open(&starting, agent_ref, by_agent)?;
+        if !scheduled {
+            self.check_open(&starting, agent_ref, by_agent)?;
+        }
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
-        starting.push(Starting { id: id.clone(), agent_ref, by_agent, project_id, stopped: false });
+        starting.push(Starting { id: id.clone(), agent_ref, by_agent, scheduled, project_id, stopped: false });
         Ok(StartPlace { shared: self, id: id.clone() })
     }
 
@@ -289,7 +300,7 @@ impl Shared {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
-        if known.archived {
+        if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.check_open(&starting, &known.agent_ref, false)?;
         }
         if known.worktree.is_some_and(|w| self.removing.lock().contains(&w.path)) {
@@ -318,6 +329,7 @@ impl Shared {
             agent_ref: &s.agent_ref,
             archived: false,
             started_by_agent: s.by_agent,
+            scheduled: s.scheduled,
             updated_at_ms: 0,
             busy: true,
             title_source: TitleSource::Auto,
@@ -751,7 +763,8 @@ impl ChatService {
             self.shared.check_folder(&provider, &req.project_id, &root)?;
         }
         let id = ThreadId::new();
-        let place = self.shared.take_place(&id, &agent_ref, by_agent, &req.project_id)?;
+        let scheduled = is_scheduled(req.automation.as_ref());
+        let place = self.shared.take_place(&id, &agent_ref, by_agent, scheduled, &req.project_id)?;
         let (cwd, worktree) = if req.worktree {
             let worktree =
                 deps.create_worktree(&root, &worktree_name(&id)).await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
@@ -849,7 +862,7 @@ impl ChatService {
         self.newest_page(thread).await?;
         let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         let id = ThreadId::new();
-        let place = shared.take_place(&id, &parent.agent_ref, false, &parent.project_id)?;
+        let place = shared.take_place(&id, &parent.agent_ref, false, false, &parent.project_id)?;
         let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
         let can_fork = self.can_fork(&parent.provider);
         let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
@@ -942,7 +955,7 @@ impl ChatService {
             (deps.agent_spec(&agent, &req.project_id), agent)
         });
         let permission = spec.as_ref().map_or_else(|| deps.settings().default_permission, |s| s.permission);
-        let place = shared.take_place(&id, &agent_ref, false, &req.project_id).inspect_err(|_| {
+        let place = shared.take_place(&id, &agent_ref, false, false, &req.project_id).inspect_err(|_| {
             deps.session_ownership().release(&req.session_id, &SessionOwner::Thread(id.0.clone()));
         })?;
         let now = deps.now_ms();
@@ -1199,7 +1212,9 @@ impl ChatService {
         let root = shared.deps.project_root(&known.project_id);
         let root = root.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "unknown project"))?;
         // Before git works for nothing; `reopen` asks again.
-        shared.check_open(&shared.starting.lock(), &known.agent_ref, false)?;
+        if !is_scheduled(known.automation.as_ref()) {
+            shared.check_open(&shared.starting.lock(), &known.agent_ref, false)?;
+        }
         let made = shared.deps.create_worktree(&root, &worktree_name(thread)).await;
         let made = made.map_err(|e| ChatError::new(ChatErrorCode::Failed, e))?;
         let result = shared.reopen(thread, Some(&made));
@@ -1246,6 +1261,11 @@ impl ChatService {
             }
             None => self.shared.wire.set_visible(label, thread, Vec::new()),
         }
+    }
+
+    /// Whether a window shows `thread`.
+    pub fn is_visible(&self, thread: &ThreadId) -> bool {
+        self.shared.is_visible(thread)
     }
 
     /// The newest limit windows each provider reported.

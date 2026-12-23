@@ -5,8 +5,8 @@ use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
     AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
-    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, TRUST_FILE, ThreadFilter, TrustPlaces, UntrustedFolder,
-    UserInput,
+    ProviderAdapter, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, TRUST_FILE, ThreadFilter, ThreadId,
+    TrustPlaces, UntrustedFolder, UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
@@ -43,6 +43,28 @@ fn routine(target: Value) -> Value {
 
 pub(super) fn saved(service: &RoutineService, target: Value) -> Routine {
     service.save(serde_json::from_value(routine(target)).unwrap()).unwrap()
+}
+
+/// A frequent routine keeps its last threads open and archives the older ones, which its history still opens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_archives_its_own_old_threads() {
+    let (lab, factory) = roomy_lab();
+    let routine = saved(&lab.service, agent_target());
+    let mine =
+        StartThreadRequest { agent_ref: Some("builtin:claude".into()), project_id: "p".into(), ..StartThreadRequest::default() };
+    let mine = lab.chat.start(mine).await.unwrap().id;
+    let mut threads = Vec::new();
+    for _ in 0..starts::KEPT_OPEN + 2 {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        lab.service.engine.run_now(&routine.id).await.unwrap();
+        lab.status(&routine, RunStatus::Completed).await;
+        threads.push(ThreadId(lab.run(&routine).thread_id.unwrap()));
+        // The clock of the threads has milliseconds.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the old threads to be archived", || (archived(&threads[0]) && archived(&threads[1])).then_some(())).await;
+    assert!(threads[2..].iter().chain([&mine]).all(|id| !archived(id)));
 }
 
 struct Open;
@@ -128,6 +150,13 @@ pub(super) struct Lab {
 pub(super) fn lab(features: &str) -> (Lab, Arc<ScriptedFactory>) {
     let factory = ScriptedFactory::new(AdapterCaps::all());
     (lab_with(features, factory.clone()), factory)
+}
+
+/// A lab in which no session has to make room for another: a thread that is stopped counts as used at that moment.
+pub(super) fn roomy_lab() -> (Lab, Arc<ScriptedFactory>) {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = FakeDeps::default().with_project_root("p", "C:/work/p").with_settings(|s| s.max_live_sessions = 100);
+    (lab_over(context("agentMode=on"), deps, factory.clone()), factory)
 }
 
 pub(super) fn lab_with(features: &str, factory: Arc<dyn AdapterFactory>) -> Lab {

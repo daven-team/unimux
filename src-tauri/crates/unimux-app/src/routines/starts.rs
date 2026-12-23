@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_accounts::localtime::local_fields;
-use unimux_chat::{AutomationOrigin, ChatError, ChatErrorCode, ChatService, StartThreadRequest, TurnOrigin, UserInput};
+use unimux_chat::{
+    AutomationOrigin, ChatError, ChatErrorCode, ChatService, ChatThread, StartThreadRequest, ThreadFilter, TurnOrigin, UserInput,
+};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
 use unimux_core::utf16;
@@ -12,6 +14,7 @@ use unimux_mcp::service::{AutomationService, model};
 use unimux_routines::{Agreed, Routine};
 
 use super::agreed;
+use super::workflows::at_rest;
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
 use crate::context::AppContext;
@@ -34,6 +37,9 @@ pub(super) const GRID_NAME: &str = "Harmonogram";
 /// The limits of the team service.
 const CELLS_PER_GRID: usize = 20;
 const CELL_NAME_UNITS: usize = 140;
+
+/// The threads of a routine that stay open, and the runs of a workflow whose threads do. The history opens the archived ones.
+pub(super) const KEPT_OPEN: usize = 10;
 
 /// The message key for why a run did not start.
 pub fn shown(reason: &str) -> &str {
@@ -89,7 +95,35 @@ pub async fn start_thread(
         initial_message: Some(UserInput { text: prompt, attachments: Vec::new() }),
         ..StartThreadRequest::default()
     };
-    chat.start(request).await.map(|thread| thread.id.0).map_err(|error| why(&error))
+    let thread = chat.start(request).await.map_err(|error| why(&error))?;
+    let id = run.routine.id.clone();
+    let its = move |of: &AutomationOrigin| matches!(of, AutomationOrigin::Routine { routine_id, .. } if *routine_id == id);
+    archive_later(ctx, chat, KEPT_OPEN, its);
+    Ok(thread.id.0)
+}
+
+/// Archives the threads that are `its`, but for the `kept` ones that were used last. They do not count for the limit of open
+/// threads, so nothing else would hold a frequent routine back. A thread that works, asks the user or is on screen stays.
+pub(super) fn archive_later(
+    ctx: &Arc<AppContext>,
+    chat: Arc<ChatService>,
+    kept: usize,
+    its: impl Fn(&AutomationOrigin) -> bool + Send + 'static,
+) {
+    let ctx = ctx.clone();
+    tauri::async_runtime::spawn(async move {
+        let open = chat.list(&ThreadFilter::default()).into_iter();
+        let older: Vec<_> = open.filter(|thread| thread.automation.as_ref().is_some_and(&its)).skip(kept).collect();
+        for thread in older {
+            let unused = |now: ChatThread| now.updated_at == thread.updated_at && at_rest(&now) && !now.needs_you;
+            if ctx.lifecycle.is_quitting() || !chat.thread(&thread.id).is_some_and(unused) || chat.is_visible(&thread.id) {
+                continue;
+            }
+            if let Err(error) = chat.archive(&thread.id, true).await {
+                ctx.crash.warn(&format!("routines: could not archive an old thread: {error}"));
+            }
+        }
+    });
 }
 
 /// Nothing starts once unimux quits. For the last moment before a start: what comes before it may take a while.

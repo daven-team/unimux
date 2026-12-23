@@ -5,7 +5,7 @@
 //! worktree of the run. A step for a CLI is a new cell of the grid "Przepływy". The scripts need the user's consent
 //! ([`super::scripts`]), and only the window answers an approval.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -231,7 +231,7 @@ fn scripts_of(steps: &[Step]) -> BTreeMap<String, ScriptRef> {
 }
 
 /// No turn runs or starts, as far as the status tells.
-fn at_rest(thread: &ChatThread) -> bool {
+pub(super) fn at_rest(thread: &ChatThread) -> bool {
     matches!(thread.status, ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)
 }
 
@@ -441,7 +441,7 @@ impl AppWorkflowDeps {
     async fn new_thread(
         &self,
         ctx: &Arc<AppContext>,
-        chat: &ChatService,
+        chat: &Arc<ChatService>,
         run: &WorkflowRunState,
         step_id: &str,
         agent_ref: &str,
@@ -469,7 +469,21 @@ impl AppWorkflowDeps {
         if let (true, Some(made), Some(runner)) = (worktree, thread.worktree, self.runner()) {
             runner.set_worktree(&run.run_id, Some(made.path));
         }
+        self.archive_old_threads(ctx, chat, &run.workflow_id);
         Ok(thread.id)
+    }
+
+    /// Archives the threads of the older runs of a workflow that ended.
+    fn archive_old_threads(&self, ctx: &Arc<AppContext>, chat: &Arc<ChatService>, workflow_id: &str) {
+        // The newest first.
+        let runs = self.runner().map(|runner| runner.runs(Some(workflow_id))).unwrap_or_default();
+        let old = runs.into_iter().filter(|run| !run.is_open()).skip(starts::KEPT_OPEN);
+        let old: HashSet<String> = old.map(|run| run.run_id).collect();
+        if !old.is_empty() {
+            let its =
+                move |of: &AutomationOrigin| matches!(of, AutomationOrigin::Workflow { run_id, .. } if old.contains(run_id));
+            starts::archive_later(ctx, chat.clone(), 0, its);
+        }
     }
 
     /// Whether an older open run works in the folder of the project. The oldest one stays there, so a run never changes its

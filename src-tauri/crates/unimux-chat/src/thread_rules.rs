@@ -2,10 +2,11 @@
 //! is called. Pure; `service.rs` and `actor.rs` apply them.
 use crate::adapter::ChatErrorCode;
 pub use crate::event::TitleSource;
+use crate::orchestration::AutomationOrigin;
 use crate::store::is_live;
 use crate::thread::ChatThread;
 
-/// Threads an agent may have open (not archived) at a time.
+/// Threads an agent may have open (not archived) at a time, besides the ones of routines and workflows.
 pub const MAX_OPEN_PER_AGENT: usize = 50;
 /// Of these, the ones other agents started.
 pub const MAX_OPEN_AGENT_STARTED: usize = 8;
@@ -20,6 +21,8 @@ pub struct ThreadFacts<'a> {
     pub agent_ref: &'a str,
     pub archived: bool,
     pub started_by_agent: bool,
+    /// It belongs to a routine or a workflow, which archive their own old threads.
+    pub scheduled: bool,
     pub updated_at_ms: i64,
     /// A turn runs, or the session starts or waits for the user.
     pub busy: bool,
@@ -33,6 +36,7 @@ impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
             agent_ref: &t.agent_ref,
             archived: t.archived,
             started_by_agent: t.spawn.is_some(),
+            scheduled: is_scheduled(t.automation.as_ref()),
             updated_at_ms: t.updated_at,
             busy: is_live(t.status),
             title_source: t.title_source,
@@ -40,10 +44,16 @@ impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
     }
 }
 
+/// Whether a thread belongs to a routine or a workflow. Such threads neither count for the open limit of their agent nor stop at
+/// it: a schedule never keeps the user from a new thread.
+pub fn is_scheduled(automation: Option<&AutomationOrigin>) -> bool {
+    matches!(automation, Some(AutomationOrigin::Routine { .. } | AutomationOrigin::Workflow { .. }))
+}
+
 /// Whether `agent_ref` may get one more thread: `CapReached` with `MAX_OPEN_PER_AGENT` open ones, `Refused` when an agent
 /// asks and `MAX_OPEN_AGENT_STARTED` of the open ones were started by agents.
 pub fn check_open_limit(threads: &[ThreadFacts], agent_ref: &str, started_by_agent: bool) -> Result<(), ChatErrorCode> {
-    let open = threads.iter().filter(|t| !t.archived && t.agent_ref == agent_ref);
+    let open = threads.iter().filter(|t| !t.archived && !t.scheduled && t.agent_ref == agent_ref);
     if open.clone().count() >= MAX_OPEN_PER_AGENT {
         return Err(ChatErrorCode::CapReached);
     }
@@ -95,6 +105,7 @@ mod tests {
             agent_ref: "builtin:claude",
             archived: false,
             started_by_agent: agent_started,
+            scheduled: false,
             updated_at_ms: 0,
             busy: false,
             title_source: TitleSource::Auto,
@@ -110,6 +121,9 @@ mod tests {
         assert_eq!(check_open_limit(&open, "builtin:codex", false), Ok(()));
         open[0].archived = true;
         assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()));
+        open[0].archived = false;
+        open[0].scheduled = true;
+        assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()), "a thread of a routine does not count");
     }
 
     #[test]

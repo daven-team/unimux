@@ -17,7 +17,7 @@ use crate::routines::agreed;
 use crate::routines::deps::follow_cell;
 use crate::routines::starts::StartedRun;
 use crate::routines::tests::{
-    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, router, saved, untrusting_lab,
+    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, roomy_lab, router, saved, untrusting_lab,
 };
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
@@ -327,6 +327,22 @@ async fn routine_trigger_starts_the_workflow_only_when_routines_are_on() {
     lab.service.workflows.cancel(&run.run_id).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(runs().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_threads_of_old_runs_are_archived() {
+    let (lab, factory) = roomy_lab();
+    let workflow = save(&lab, json!([ask("a")]));
+    let mut threads = Vec::new();
+    for _ in 0..starts::KEPT_OPEN + 2 {
+        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let run = ended(&lab, &start(&lab, &workflow)).await;
+        threads.push(ThreadId(run.thread_ids["builtin:claude"].clone()));
+    }
+    // The last run began when one more than the kept ones had ended.
+    let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
+    wait_for("the first thread to be archived", || archived(&threads[0]).then_some(())).await;
+    assert!(threads[1..].iter().all(|id| !archived(id)));
 }
 
 /// The end of a run that an agent started looks at what the user agreed to, the end of one the user started does not.
