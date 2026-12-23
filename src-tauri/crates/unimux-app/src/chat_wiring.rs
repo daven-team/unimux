@@ -319,12 +319,7 @@ impl ChatDeps for AppChatDeps {
 
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
         let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
-        let mut env = blocking(|| {
-            let service = ProviderService::get(&ctx);
-            let env = service.spawn_env(provider);
-            crate::vault::tell(&ctx, &service.vault(), false);
-            env
-        });
+        let mut env = blocking(|| ProviderService::get(&ctx).spawn_env_telling(&ctx, provider));
         if ctx.overrides.fake_providers.is_some() {
             add_fake_env(&mut env, provider.as_str(), &process_env);
         }

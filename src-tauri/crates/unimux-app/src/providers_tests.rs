@@ -273,3 +273,30 @@ fn versions_are_looked_up_for_enabled_providers_and_shown() {
     assert!(row("endpoint-lab").updatable, "an endpoint updates OpenCode");
     assert_eq!(serde_json::to_value(row("antigravity")).unwrap().get("updatable"), None, "the vendor's page only");
 }
+
+/// A data folder of another computer, or a Keychain the user refused: the agent starts without the secret, and the user hears it.
+#[test]
+fn a_provider_secret_that_cannot_be_read_is_told() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_oscrypt::{Cipher, Origin};
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let ctx = test_context_with(Default::default(), json!({ "version": 1, "projects": [], "settings": { "language": "en" } }));
+    let with =
+        |cipher: fn() -> Cipher| ProviderService::with_storage(&ctx, Arc::new(SafeStorage::with_opener("test", false, cipher)));
+    let id = ProviderId::new("gemini").unwrap();
+    let key = || Cipher::with_gcm_key([7; 32]);
+    with(key).vault().set("gemini", "GEMINI_API_KEY", Some("s3cr3t")).unwrap();
+    let start = |cipher: fn() -> Cipher| {
+        let env = with(cipher).spawn_env_telling(&ctx, &id);
+        (env.iter().any(|(name, _)| name == "GEMINI_API_KEY"), ctx.take_notices())
+    };
+    assert_eq!(start(key), (true, vec![]));
+    let retype = "Gemini: the secret GEMINI_API_KEY cannot be read. Type it again in the provider's settings.";
+    assert_eq!(start(|| Cipher::with_gcm_key([8; 32])), (false, vec![retype.to_string()]));
+    let (has_key, told) = start(|| Cipher::unavailable(Origin::Failed("refused".into())));
+    assert!(!has_key && told.len() == 1 && told[0].contains("Restart unimux"), "nobody types it again: {told:?}");
+    // The checks in the background tell nothing.
+    with(|| Cipher::with_gcm_key([8; 32])).spawn_env(&id);
+    assert!(ctx.take_notices().is_empty());
+}

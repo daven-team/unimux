@@ -26,7 +26,7 @@
 //!
 //! 1.3.0 (Task CL-1b): the launch plan (`pty_provider::launch_plan`) picks the path first. Claude and Codex keep theirs
 //! (Claude only gains `DISABLE_AUTOUPDATER=1` when the user lets unimux update it). Every agent cell gets the environment the
-//! user gave its provider, secrets included (`ProviderService::spawn_env`, Task PR-3c); a Codex gateway also needs `-c`
+//! user gave its provider, secrets included (`ProviderService::spawn_env_telling`, Task PR-3c); a Codex gateway also needs `-c`
 //! overrides. A version on the blocklist still starts and the answer names the reason (`versionBlocked`). Another enabled provider gets its own
 //! detection, its registry env, no MCP and no hook files, and its startup prompt goes through the prompt queue
 //! (`promptViaQueue`). An unavailable provider (unknown id, turned off, the feature off) starts the plain shell and the
@@ -410,11 +410,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
         let c = ctx.clone();
-        let read = move || {
-            let read = (service.spawn_env(&id), service.extra_args(&id));
-            crate::vault::tell(&c, &service.vault(), false);
-            read
-        };
+        let read = move || (service.spawn_env_telling(&c, &id), service.extra_args(&id));
         let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
         extra_args = args;
         for (name, value) in env {

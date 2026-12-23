@@ -35,6 +35,8 @@ use unimux_agents::install::manager::StartError;
 use unimux_agents::install::{InstallKind, InstallManager, Started};
 use unimux_chat::RestartWhy;
 use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
+use unimux_oscrypt::SafeStorage;
 use unimux_providers::blocklist::{self, BlockEntry};
 use unimux_providers::status::{AgentGate, ProviderStatusKind};
 use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod, UpdatesBy, custom, flavor, registry};
@@ -241,6 +243,10 @@ pub struct UpdateAll {
     pub skipped: Vec<String>,
 }
 
+/// Polish message keys of [`ProviderService::spawn_env_telling`].
+const SECRET_UNREADABLE: &str = "{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.";
+const SECRETS_LOCKED: &str = "{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.";
+
 /// An update waits this long at most for the idle agents that hold its program.
 const RESTART_WAIT: Duration = Duration::from_secs(5);
 
@@ -270,6 +276,10 @@ impl ProviderService {
     }
 
     fn new(ctx: &Arc<AppContext>) -> Arc<Self> {
+        Self::with_storage(ctx, ctx.safe_storage.clone())
+    }
+
+    fn with_storage(ctx: &Arc<AppContext>, storage: Arc<SafeStorage>) -> Arc<Self> {
         let dir = ctx.data_dir.join("providers");
         let fetch: Arc<dyn fetch::JsonFetch> = Arc::new(fetch::NetFetch::default());
         let service = Arc::new(Self {
@@ -277,7 +287,7 @@ impl ProviderService {
             state: ctx.state.clone(),
             cells: ctx.cells.clone(),
             detector: crate::commands::agents::cli_detector(ctx),
-            vault: Arc::new(SecretVault::open(dir.join("vault.json"), ctx.safe_storage.clone())),
+            vault: Arc::new(SecretVault::open(dir.join("vault.json"), storage)),
             blocklist: Arc::new(BlocklistStore::new(dir.clone(), fetch.clone(), blocklist_store::blocklist_url(&ctx.overrides))),
             models: ModelStore::new(dir.clone()),
             versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()),
@@ -397,6 +407,24 @@ impl ProviderService {
     /// secrets (DPAPI / Keychain): call it off the async threads, and never log the answer.
     pub fn spawn_env(&self, id: &ProviderId) -> Vec<(String, String)> {
         self.env_with(id, self.vault.env_for(id.as_str()))
+    }
+
+    /// [`Self::spawn_env`] for a cell or a thread that starts now: the user hears which secrets it starts without.
+    pub fn spawn_env_telling(&self, ctx: &AppContext, id: &ProviderId) -> Vec<(String, String)> {
+        let secrets = self.vault.secrets_of(id.as_str()).unwrap_or_default();
+        crate::vault::tell(ctx, &self.vault, false);
+        if !secrets.unreadable.is_empty() {
+            let name = self.descriptor(id.as_str()).map_or_else(|| id.as_str().to_string(), |d| d.display_name);
+            let notice = |key: &str, params: &[(&str, &str)]| {
+                ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, params));
+            };
+            if secrets.is_locked {
+                notice(SECRETS_LOCKED, &[("name", &name)]);
+            } else {
+                secrets.unreadable.iter().for_each(|v| notice(SECRET_UNREADABLE, &[("name", &name), ("variable", v)]));
+            }
+        }
+        self.env_with(id, secrets.values)
     }
 
     fn env_with(&self, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
