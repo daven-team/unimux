@@ -225,6 +225,16 @@ describe('the page', () => {
     expect(servers()!.map((d) => [d.name, 'notes' in d])).toEqual([['one', false], ['two', false]]);
   });
 
+  it('offers only the profiles whose cells get the servers, and keeps a saved one to take off', async () => {
+    const cells = [['c', 'claude'], ['x', 'codex'], ['g', 'gemini'], ['o', 'opencode'], ['s', 'shell']].map(([id, cli]) => ({ id, name: id, cli, args: '' }));
+    await open([{ ...GH, scope: { profiles: ['o'] } }]);
+    await act(async () => store.update((s: any) => ({ ...s, profiles: cells })));
+    await click('mcp-server-open-s1');
+    const offered = [...document.querySelectorAll<HTMLElement>('[data-testid^="mcp-scope-profiles-"]')].map((el) => el.dataset.testid);
+    expect(offered).toEqual(['mcp-scope-profiles-c', 'mcp-scope-profiles-x', 'mcp-scope-profiles-o']);
+    expect(find('dialog-mcp-server').textContent).toContain('W komórkach terminala te serwery dostają tylko Claude Code i Codex.');
+  });
+
   it('offers the agents of the user as a scope before Agent mode was opened', async () => {
     const { loadFeatures } = await import(/* @vite-ignore */ `${base}features`);
     await act(loadFeatures);
