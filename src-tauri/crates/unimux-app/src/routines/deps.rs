@@ -3,13 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::Value;
-use unimux_accounts::auto_switch::{AutoSwitchSettings, auto_switch_on};
+use unimux_accounts::auto_switch::{AutoSwitchSettings, auto_switch_on, main_card};
+use unimux_accounts::results::{SwapError, SwapResult};
 use unimux_accounts::usage::UsageState;
-use unimux_accounts::usage::types::Provider;
+use unimux_accounts::usage::types::{Provider, Status};
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
@@ -30,24 +32,74 @@ use crate::mcp_app::routines::project_of;
 /// The title of a notification that names no routine.
 const SCHEDULE: &str = "Harmonogram";
 
-/// When the limit of the provider's main account resets (ms): the latest reset of the windows that are used up. `None` when
-/// it can work.
-pub fn reset_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> Option<i64> {
-    let cards = state.providers.iter().filter(|card| card.active && card.provider.as_str() == provider);
-    let used_up = cards.flat_map(|card| &card.windows).filter(|window| window.used_percent >= 100.0);
-    used_up.map(|window| (window.resets_at * 1000.0) as i64).filter(|at| *at > now_ms).max()
+/// How often and how long a switch is tried again while something else changes the accounts.
+const SWITCH_AGAIN: Duration = Duration::from_secs(1);
+const SWITCH_TRIES: u32 = 10;
+
+/// What the usage says about the main account of a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountLimit {
+    /// The usage was not read, or does not tell.
+    Unknown,
+    /// It can work.
+    Room,
+    /// It reached a limit that resets then (ms).
+    Until(i64),
 }
 
-/// [`reset_from_usage`] of the accounts hub; `None` also when the usage is not read.
+/// The limit of the provider's main account: the latest reset of the windows that are used up.
+pub fn limit_from_usage(state: &UsageState, provider: &str, now_ms: i64) -> AccountLimit {
+    // A provider with one login and no saved accounts has no card that is marked as the active one.
+    let only = || state.providers.iter().find(|card| card.account_id == format!("{provider}:main"));
+    let card = Provider::parse(provider).and_then(|provider| main_card(&state.providers, provider)).or_else(only);
+    let Some(card) = card.filter(|card| !card.windows.is_empty()) else { return AccountLimit::Unknown };
+    let used_up = || card.windows.iter().filter(|window| window.used_percent >= 100.0);
+    match used_up().map(|window| (window.resets_at * 1000.0) as i64).filter(|at| *at > now_ms).max() {
+        Some(at) => AccountLimit::Until(at),
+        None if card.status == Status::Ok && used_up().all(|window| window.resets_at > 0.0) => AccountLimit::Room,
+        None => AccountLimit::Unknown,
+    }
+}
+
+/// [`limit_from_usage`] of the accounts hub. Routines and workflows ask nothing else about the limit of an account.
+pub fn account_limit(provider: &str, now_ms: i64) -> AccountLimit {
+    usage::existing().map_or(AccountLimit::Unknown, |hub| limit_from_usage(&hub.usage.state(), provider, now_ms))
+}
+
+/// When the limit of the provider's main account resets (ms); `None` when it can work or the usage is not read.
 pub fn known_reset(provider: &str, now_ms: i64) -> Option<i64> {
-    reset_from_usage(&usage::existing()?.usage.state(), provider, now_ms)
+    match account_limit(provider, now_ms) {
+        AccountLimit::Until(at) => Some(at),
+        _ => None,
+    }
 }
 
-/// Reads the usage of the accounts now: a limit was hit that the last reading does not show yet.
+/// Reads the usage of the accounts now, as the refresh button does: a limit was hit that the last reading does not show yet.
+/// An account that was read in the last half a minute is left out.
 pub fn read_usage_now() {
     if let Some(hub) = usage::existing() {
-        tauri::async_runtime::spawn(hub.usage.refresh(true, true, None));
+        tauri::async_runtime::spawn(hub.usage.refresh_now());
     }
+}
+
+/// Changes the account with `switch` unless the main one has room by then (`limited`): somebody else may have changed it. `one`
+/// is held meanwhile, and what else changes the accounts is waited for a little.
+async fn switch_from_limit<F>(one: &tokio::sync::Mutex<()>, limited: impl Fn() -> bool, switch: impl Fn() -> F) -> bool
+where
+    F: Future<Output = SwapResult>,
+{
+    let _one = one.lock().await;
+    for _ in 0..SWITCH_TRIES {
+        if !limited() {
+            return true;
+        }
+        let result = switch().await;
+        if result.error != Some(SwapError::Busy) {
+            return result.ok;
+        }
+        tokio::time::sleep(SWITCH_AGAIN).await;
+    }
+    false
 }
 
 /// Whether a routine may change the main account of the provider: the user turned automatic switching on for it, and its
@@ -64,6 +116,8 @@ pub struct AppRoutineDeps {
     clock_offset_ms: i64,
     /// Held while a cell is added, so that runs of the same minute share a grid.
     grids: Arc<tokio::sync::Mutex<()>>,
+    /// Held while the main account is changed: routines due at the same minute change it once.
+    switches: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AppRoutineDeps {
@@ -72,6 +126,7 @@ impl AppRoutineDeps {
             ctx: Arc::downgrade(ctx),
             clock_offset_ms: ctx.overrides.clock_offset_ms.unwrap_or(0),
             grids: Arc::default(),
+            switches: Arc::default(),
         }
     }
 
@@ -87,6 +142,10 @@ impl RoutineDeps for AppRoutineDeps {
 
     fn limit_reset_at(&self, provider: &str) -> Option<i64> {
         known_reset(provider, self.now())
+    }
+
+    fn has_room(&self, provider: &str) -> bool {
+        account_limit(provider, self.now()) == AccountLimit::Room
     }
 
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>> {
@@ -156,11 +215,11 @@ impl RoutineDeps for AppRoutineDeps {
         let ctx = self.ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting());
         let allowed = ctx.is_some_and(|ctx| may_switch(&ctx.state.get()["settings"], provider));
         let hub = usage::existing().filter(|_| allowed).zip(Provider::parse(provider));
+        let (switches, offset) = (self.switches.clone(), self.clock_offset_ms);
         async move {
-            match hub {
-                Some((hub, provider)) => hub.auto.switch_now(provider, None).await.ok,
-                None => false,
-            }
+            let Some((hub, provider)) = hub else { return false };
+            let limited = || known_reset(provider.as_str(), now_ms() + offset).is_some();
+            switch_from_limit(&switches, limited, || hub.auto.switch_now(provider, None)).await
         }
         .boxed()
     }
@@ -207,7 +266,7 @@ pub(super) fn follow_cell(
             let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
             service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == run.routine.id))
         };
-        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists, |_| false).await == Some(true) {
+        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists, |_| false, || ()).await == Some(true) {
             start_next(&ctx, run).await;
         }
     });
@@ -226,7 +285,8 @@ fn notice_of(text: &str, names: &[&str], language: &str) -> (String, String) {
 mod tests {
     use super::*;
     use serde_json::json;
-    use unimux_accounts::usage::types::{ProviderUsage, Source, Status, UsageWindow, WindowId};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+    use unimux_accounts::usage::types::{ProviderUsage, Source, UsageWindow, WindowId};
 
     fn card(provider: &str, active: bool, windows: &[(f64, f64)]) -> ProviderUsage {
         let mut card = ProviderUsage::new("a", Provider::parse(provider).unwrap(), Status::Ok, 0.0, Source::Live);
@@ -237,15 +297,80 @@ mod tests {
     }
 
     #[test]
-    fn reset_from_usage_reads_only_full_windows_of_the_active_account() {
+    fn limit_from_usage_reads_only_full_windows_of_the_active_account() {
         let providers = vec![
             card("claude", true, &[(100.0, 1_800_000_000.0), (40.0, 1_800_500_000.0)]),
             card("claude", false, &[(100.0, 1_900_000_000.0)]),
         ];
         let state = UsageState { providers, ..UsageState::default() };
-        assert_eq!(reset_from_usage(&state, "claude", 1_700_000_000_000), Some(1_800_000_000_000));
-        assert_eq!(reset_from_usage(&state, "codex", 1_700_000_000_000), None);
-        assert_eq!(reset_from_usage(&state, "claude", 1_850_000_000_000), None, "a reset in the past holds nobody back");
+        assert_eq!(limit_from_usage(&state, "claude", 1_700_000_000_000), AccountLimit::Until(1_800_000_000_000));
+        assert_eq!(limit_from_usage(&state, "codex", 1_700_000_000_000), AccountLimit::Unknown);
+        let later = limit_from_usage(&state, "claude", 1_850_000_000_000);
+        assert_eq!(later, AccountLimit::Room, "a reset in the past holds nobody back");
+    }
+
+    /// The usual case of Codex: `codex_refs` marks no card as the active one.
+    #[test]
+    fn a_single_login_without_saved_accounts_has_a_limit() {
+        let of = |id: &str, percent: f64| {
+            let mut card = card("codex", false, &[(percent, 1_800_000_000.0)]);
+            card.account_id = id.into();
+            let state = UsageState { providers: vec![card], ..UsageState::default() };
+            limit_from_usage(&state, "codex", 1_700_000_000_000)
+        };
+        assert_eq!(of("codex:main", 100.0), AccountLimit::Until(1_800_000_000_000));
+        assert_eq!(of("codex:main", 40.0), AccountLimit::Room);
+        assert_eq!(of("codex:0f8e", 100.0), AccountLimit::Unknown, "a saved account is not the one that works");
+    }
+
+    #[test]
+    fn numbers_that_do_not_tell_are_no_room() {
+        let of = |status: Status, windows: &[(f64, f64)]| {
+            let mut card = card("claude", true, windows);
+            card.status = status;
+            limit_from_usage(&UsageState { providers: vec![card], ..UsageState::default() }, "claude", 1_700_000_000_000)
+        };
+        assert_eq!(of(Status::Ok, &[]), AccountLimit::Unknown);
+        assert_eq!(of(Status::Ok, &[(100.0, 0.0)]), AccountLimit::Unknown, "nobody knows the reset");
+        assert_eq!(of(Status::Error, &[(40.0, 1_800_000_000.0)]), AccountLimit::Unknown, "old numbers");
+        assert_eq!(of(Status::Error, &[(100.0, 1_800_000_000.0)]), AccountLimit::Until(1_800_000_000_000));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_routines_at_the_limit_change_the_account_once() {
+        let (one, limited, calls) = (tokio::sync::Mutex::new(()), AtomicBool::new(true), AtomicU32::new(0));
+        let switch = async || {
+            calls.fetch_add(1, SeqCst);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            limited.store(false, SeqCst);
+            SwapResult::ok(None)
+        };
+        let run = || switch_from_limit(&one, || limited.load(SeqCst), &switch);
+        assert_eq!(tokio::join!(run(), run()), (true, true));
+        assert_eq!(calls.load(SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_switch_waits_for_another_change_of_the_accounts() {
+        let one = tokio::sync::Mutex::new(());
+        let calls = AtomicU32::new(0);
+        let busy_until = |free: u32, then: SwapResult| {
+            calls.store(0, SeqCst);
+            let calls = &calls;
+            move || {
+                let busy = calls.fetch_add(1, SeqCst) + 1 < free;
+                std::future::ready(if busy { SwapResult::fail(SwapError::Busy) } else { then.clone() })
+            }
+        };
+        assert!(switch_from_limit(&one, || true, busy_until(3, SwapResult::ok(None))).await);
+        assert_eq!(calls.load(SeqCst), 3);
+        // The automatic switcher was the one who worked.
+        assert!(switch_from_limit(&one, || calls.load(SeqCst) < 2, busy_until(9, SwapResult::ok(None))).await);
+        // Any other refusal is final, and so is an account that stays busy.
+        assert!(!switch_from_limit(&one, || true, busy_until(1, SwapResult::fail(SwapError::NoTarget))).await);
+        assert_eq!(calls.load(SeqCst), 1);
+        assert!(!switch_from_limit(&one, || true, busy_until(99, SwapResult::ok(None))).await);
+        assert_eq!(calls.load(SeqCst), SWITCH_TRIES);
     }
 
     #[test]

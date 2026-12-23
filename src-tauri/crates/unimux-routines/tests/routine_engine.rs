@@ -18,7 +18,11 @@ const MINUTE: i64 = 60_000;
 struct FakeDeps {
     now: Mutex<i64>,
     limits: Mutex<BTreeMap<String, i64>>,
+    /// The usage is read, and shows no limit when there is none.
+    room: Mutex<bool>,
     switches: Mutex<bool>,
+    /// A switch is refused, but somebody else changes the account meanwhile.
+    switched_by_another: Mutex<bool>,
     paused: Mutex<bool>,
     script: Mutex<ScriptOutcomeView>,
     turn_error: Mutex<Option<String>>,
@@ -89,6 +93,10 @@ impl RoutineDeps for FakeDeps {
         self.limits.lock().get(provider).copied()
     }
 
+    fn has_room(&self, provider: &str) -> bool {
+        *self.room.lock() && !self.limits.lock().contains_key(provider)
+    }
+
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>> {
         self.turns.lock().push((prompt, origin.into()));
         let id = if matches!(target, RoutineTarget::Cell { .. }) { "cell:c1" } else { "t1" };
@@ -115,6 +123,9 @@ impl RoutineDeps for FakeDeps {
 
     fn switch_account(&self, _provider: &str) -> BoxFuture<'static, bool> {
         let switched = *self.switches.lock();
+        if *self.switched_by_another.lock() {
+            self.limits.lock().clear();
+        }
         Box::pin(async move { switched })
     }
 
@@ -144,7 +155,9 @@ fn open(dir: &Path, own_dir: Option<tempfile::TempDir>) -> (Arc<RoutineEngine>, 
     let deps = Arc::new(FakeDeps {
         now: Mutex::new(utc(2026, 12, 31, 12, 0)),
         limits: Mutex::default(),
+        room: Mutex::default(),
         switches: Mutex::default(),
+        switched_by_another: Mutex::default(),
         paused: Mutex::default(),
         script: Mutex::new(outcome(true, "")),
         turn_error: Mutex::default(),
@@ -538,6 +551,48 @@ async fn other_account_falls_back_to_waiting() {
     d.set_limit("claude", utc(2027, 1, 4, 16, 0));
     e.tick().await;
     assert_eq!(e.history("r")[0].status, RunStatus::Running);
+}
+
+/// The user or the automatic switcher made another account the main one.
+#[tokio::test]
+async fn a_waiting_run_follows_a_change_of_the_account() {
+    let (e, d) = engine_with(hourly(0));
+    d.set_now(utc(2027, 1, 4, 9, 0));
+    d.set_limit("claude", utc(2027, 1, 8, 9, 0));
+    e.set_enabled(true);
+    e.tick().await;
+    let resume_at = || e.history("r")[0].resume_at;
+    assert_eq!(resume_at(), Some(utc(2027, 1, 8, 9, 0)));
+
+    // Its limits are not read yet, as after a start of unimux.
+    d.clear_limit("claude");
+    d.advance_minutes(1);
+    e.tick().await;
+    assert_eq!(resume_at(), Some(utc(2027, 1, 8, 9, 0)));
+    // The other account is at its limit too, for a shorter time. A second later says the same.
+    d.set_limit("claude", utc(2027, 1, 4, 9, 30));
+    e.tick().await;
+    d.set_limit("claude", utc(2027, 1, 4, 9, 30) + 1_000);
+    e.tick().await;
+    assert_eq!(resume_at(), Some(utc(2027, 1, 4, 9, 30)));
+    assert!(d.turns().is_empty());
+
+    d.clear_limit("claude");
+    *d.room.lock() = true;
+    e.tick().await;
+    assert_eq!(d.turns().len(), 1);
+    assert_eq!(outcomes(&e), [(RunStatus::Sent, None)]);
+}
+
+#[tokio::test]
+async fn a_switch_that_somebody_else_did_starts_the_run() {
+    let (e, d) = engine_with(Routine { limit_policy: LimitPolicy::OtherAccount, ..daily("09:00") });
+    d.set_now(utc(2027, 1, 4, 9, 0));
+    d.set_limit("claude", utc(2027, 1, 8, 11, 0));
+    *d.switched_by_another.lock() = true;
+    e.set_enabled(true);
+    e.tick().await;
+    assert_eq!(outcomes(&e), [(RunStatus::Running, None)]);
 }
 
 // ---- how a run ends

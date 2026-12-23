@@ -20,6 +20,8 @@ use unimux_core::utf16::js_trim;
 const GRACE_MS: i64 = 2 * 60_000;
 /// A computer that wakes up, or a clock that was changed, is noticed after this time.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
+/// Two readings of the same reset differ by less than this.
+const SAME_RESET_MS: i64 = 60_000;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego zadania w harmonogramie.";
@@ -35,6 +37,10 @@ pub trait RoutineDeps: Send + Sync {
     fn now_ms(&self) -> i64;
     /// When the usage limit resets that the provider's account has reached.
     fn limit_reset_at(&self, provider: &str) -> Option<i64>;
+    /// Whether the provider's account can work for sure: its usage is known and no limit is reached.
+    fn has_room(&self, _provider: &str) -> bool {
+        false
+    }
     /// Starts a turn and answers the thread id, or "cell:<id>". `origin` is "routine:<routineId>:<runId>". The future must not
     /// wait for the end of that turn: [`RoutineEngine::turn_finished`] tells it.
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>>;
@@ -241,6 +247,7 @@ impl RoutineEngine {
     /// Notes everything that is due, with the runs that start now and the ones that do not.
     fn claim(&self) -> Vec<Job> {
         let (now, paused, closing) = (self.deps.now_ms(), self.deps.paused(), self.deps.closing());
+        let resets = if paused || closing { Vec::new() } else { self.changed_resets(now) };
         let mut jobs = Vec::new();
         self.change(|state| {
             if !state.runs() || closing {
@@ -248,6 +255,11 @@ impl RoutineEngine {
             }
             let data = &mut state.store.data;
             let mut changed = data.mend_times(now);
+            for (run_id, before, at) in resets {
+                if let Some(run) = data.run(&run_id).filter(|run| run.resume_at == Some(before)) {
+                    (run.resume_at, changed) = (Some(at), true);
+                }
+            }
             for routine in data.routines.iter().filter(|routine| routine.enabled).cloned().collect::<Vec<_>>() {
                 let id = &routine.id;
                 let job = |run_id: String, check| Job { routine_id: id.clone(), run_id, check, manual: false };
@@ -293,6 +305,36 @@ impl RoutineEngine {
         jobs
     }
 
+    /// The runs that wait for a reset that does not count any more, because the provider has another main account now: the id,
+    /// the reset it waits for and the time from which it may run.
+    fn changed_resets(&self, now: i64) -> Vec<(String, i64, i64)> {
+        let waiting: Vec<_> = {
+            let state = self.state.lock();
+            if !state.runs() {
+                return Vec::new();
+            }
+            let data = &state.store.data;
+            let enabled = data.routines.iter().filter(|routine| routine.enabled);
+            let of = |routine: &Routine| {
+                let run = data.runs_of(&routine.id).find(|run| run.resume_at.is_some_and(|at| at > now))?;
+                Some((routine.target.clone(), run.id.clone(), run.resume_at?))
+            };
+            enabled.filter_map(of).collect()
+        };
+        // Outside the lock: it may read the file of the agent.
+        let changed = |(target, run_id, before): (RoutineTarget, String, i64)| {
+            let provider = self.deps.provider_of(&target)?;
+            let at = match self.deps.limit_reset_at(&provider) {
+                Some(at) => at,
+                None if self.deps.has_room(&provider) => now,
+                // Nobody knows, as at the start of unimux.
+                None => return None,
+            };
+            (at <= now || (at - before).abs() >= SAME_RESET_MS).then_some((run_id, before, at))
+        };
+        waiting.into_iter().filter_map(changed).collect()
+    }
+
     /// The earliest time something is due, which may have passed already.
     fn next_wake(&self) -> Option<i64> {
         let now = self.deps.now_ms();
@@ -329,11 +371,13 @@ impl RoutineEngine {
                 return Ok(());
             }
         }
-        if let Some((provider, reset_at)) = self.limit(&routine) {
-            let switched = routine.limit_policy == LimitPolicy::OtherAccount && self.deps.switch_account(&provider).await;
-            if !switched {
-                return if self.wait_for(job, reset_at) { Ok(()) } else { Err(LIMITED.into()) };
-            }
+        let mut limit = self.limit(&routine);
+        if let Some((provider, _)) = limit.as_ref().filter(|_| routine.limit_policy == LimitPolicy::OtherAccount) {
+            // Somebody else may have changed the account meanwhile, so the reset of before does not count.
+            limit = if self.deps.switch_account(provider).await { None } else { self.limit(&routine) };
+        }
+        if let Some((_, reset_at)) = limit {
+            return if self.wait_for(job, reset_at) { Ok(()) } else { Err(LIMITED.into()) };
         }
         if self.deps.closing() {
             return Ok(());

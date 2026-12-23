@@ -610,7 +610,7 @@ async fn cell_lab() -> CellLab {
 impl CellLab {
     fn turn(&self, precise: bool) -> tokio::task::JoinHandle<Option<bool>> {
         let (ctx, team, cell) = (Arc::downgrade(&self.lab.ctx), self.team.clone(), self.cell.clone());
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false).await })
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false, || ()).await })
     }
 
     async fn status(&self, status: &str) {
@@ -730,10 +730,15 @@ async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_know
     lab.prompt_given();
     tokio::time::pause();
     let known = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reads = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let turn = || {
         let (ctx, team, cell, known) = (Arc::downgrade(&lab.lab.ctx), lab.team.clone(), lab.cell.clone(), known.clone());
         let at_limit = move |stands: bool| stands && known.load(std::sync::atomic::Ordering::SeqCst);
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit).await })
+        let reads = reads.clone();
+        let read = move || {
+            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit, read).await })
     };
     let first = turn();
     lab.status("working").await;
@@ -743,6 +748,8 @@ async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_know
     known.store(true, std::sync::atomic::Ordering::SeqCst);
     tokio::time::sleep(FAILED_TURN_GRACE * 100).await;
     assert!(!first.is_finished());
+    // The first reading may be refused, because the account was read a moment before. Nobody reads once the reset is known.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
     lab.status("working").await;
     lab.status("ready").await;
     assert_eq!(first.await.unwrap(), Some(true));

@@ -66,6 +66,9 @@ const LIMIT_ERRORS: [&str; 2] = ["rate_limit", "usage-limit"];
 /// How often the reset of a limit is looked for while the usage of the account does not show it yet.
 const RESET_CHECK: Duration = Duration::from_secs(5);
 
+/// How often the usage is read again meanwhile. An account that was read less than 30 s ago is not read.
+const USAGE_AGAIN: Duration = Duration::from_secs(31);
+
 /// Where the runs are kept.
 pub fn runs_dir(ctx: &AppContext) -> PathBuf {
     ctx.data_dir.join("automation").join("runs")
@@ -419,7 +422,7 @@ impl AppWorkflowDeps {
                         }
                         waits
                     };
-                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still, at_limit).await {
+                    if let Some(ok) = cell_turn(&me.ctx, &team, &cell, &prompt, precise, still, at_limit, read_usage_now).await {
                         me.finish(SentTurn { run_id, step_id, prompt, arrived: true, limited: None }, None, ok);
                     }
                 });
@@ -623,7 +626,9 @@ pub(super) fn says_when_done(state: &Value, profile_id: &str) -> bool {
 
 /// Waits until the CLI in a cell has done `prompt`: true, or false when its turn failed, it ended or its cell was closed
 /// before. `None` when nobody waits for it any more (`still`) or unimux is closing. `precise`: [`says_when_done`].
-/// `at_limit` hears whether the turn stands at a usage limit, and answers whether it is waited for until it goes on.
+/// `at_limit` hears whether the turn stands at a usage limit, and answers whether it is waited for until it goes on. Until it
+/// does, `read_usage` has the usage of the accounts read, which shows the limit later than the CLI.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn cell_turn(
     ctx: &Weak<AppContext>,
     team: &AutomationService,
@@ -632,11 +637,13 @@ pub(super) async fn cell_turn(
     precise: bool,
     still: impl Fn() -> bool,
     at_limit: impl Fn(bool) -> bool,
+    read_usage: impl Fn(),
 ) -> Option<bool> {
     let mut changed = team.statuses.subscribe();
     let mut worked = false;
     let mut ending: Option<(bool, Instant)> = None;
     let mut limited = false;
+    let mut usage_read: Option<Instant> = None;
     loop {
         changed.borrow_and_update();
         if !still() {
@@ -650,10 +657,13 @@ pub(super) async fn cell_turn(
         let reason = report.as_ref().and_then(|report| report.reason.as_deref());
         let error = report.as_ref().and_then(|report| report.error.as_deref());
         let stood = std::mem::replace(&mut limited, reason == Some("error") && error.is_some_and(|e| LIMIT_ERRORS.contains(&e)));
-        if limited && !stood {
-            read_usage_now();
-        }
         let waits = (limited || stood) && at_limit(limited);
+        if !limited {
+            usage_read = None;
+        } else if !waits && usage_read.is_none_or(|at| at.elapsed() >= USAGE_AGAIN) {
+            usage_read = Some(Instant::now());
+            read_usage();
+        }
         // How a turn ends that nothing else follows.
         let mut seems = None;
         match status.as_deref() {
