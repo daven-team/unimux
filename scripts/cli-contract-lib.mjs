@@ -1,6 +1,6 @@
-// The rules of the provider part of scripts/verify-cli-contract.mjs (1.3.0): finding an installed CLI like the app's detector,
-// reading its version like `unimux_providers::version`, and what its help has to mention. Pure, except for the `isFile` callback;
-// tested by test/cli-contract-lib.test.ts.
+// The rules of scripts/verify-cli-contract.mjs (1.3.0): finding an installed CLI like the app's detector, reading its version
+// like `unimux_providers::version`, what its help has to mention, the difference of two Codex app-server schemas and the
+// answer to an ACP handshake. Pure, except for the `isFile` and `realPath` callbacks; tested by test/cli-contract-lib.test.ts.
 import { posix, win32 } from 'node:path';
 
 const VERSION_RULES = {
@@ -78,6 +78,13 @@ export function findProviderCli(d, { env, platform, home, isFile }) {
 }
 
 /**
+ * The account folders of all providers inside the scratch `home`. Codex, and what else asks the system for the user's folder,
+ * goes to the real one whatever USERPROFILE and HOME say: only its own variable keeps it away.
+ */
+export const accountHomes = (providers, home) =>
+  Object.fromEntries(providers.filter((p) => p.accountHomeEnv).map((p) => [p.accountHomeEnv, `${home}/.${p.id}`]));
+
+/**
  * The environment a CLI is asked in: `base` without the user's keys, config folders and Claude Code markers, the scratch
  * `homeEnv` on top, and the provider's own auto-update off.
  */
@@ -90,4 +97,90 @@ export function providerCliEnv(d, providers, base, homeEnv) {
   const kept = Object.entries(base).filter(([key]) => !drop.has(key.toUpperCase()) && !/^(XDG|OPENCODE)_/i.test(key));
   const own = [...d.autoUpdateOff.env, ...d.quirks.env].map(({ name, value }) => [name, value]);
   return { ...Object.fromEntries(kept), ...homeEnv, ...Object.fromEntries(own) };
+}
+
+/** 'none', 'one' (<value> or [value]) or 'many' (<values...>) for what follows a flag in a help text. */
+function valueArity(text) {
+  if (/^[<[][^>\]]*\.\.\.[>\]]/.test(text)) return 'many';
+  return /^[<[]/.test(text) ? 'one' : 'none';
+}
+/**
+ * The arity a help text gives a flag: 'none' (a switch), 'one' (<value> or [value]) or 'many' (<values...>); null when absent.
+ * Matches the option column of commander (claude) and clap (codex) help output, with or without a short alias.
+ */
+export function arity(help, flag) {
+  const line = help.split(/\r?\n/).find((l) => new RegExp(`^\\s{0,6}(?:-\\w,\\s*)?${flag.replace(/[-]/g, '\\-')}(?:[\\s,=]|$)`).test(l));
+  return line ? valueArity(line.slice(line.indexOf(flag) + flag.length).trim().split(/\s{2,}/)[0]) : null;
+}
+/** The arity commander names when `flag` came last and without its value; null when it says anything else (the flag is unknown). */
+export function arityOfMissingValue(output, flag) {
+  const [, value] = output.match(new RegExp(`option '(?:-\\w, )?${flag} ([<[][^']*)' argument missing`)) ?? [];
+  return value ? valueArity(value) : null;
+}
+
+/**
+ * The program that speaks Agent mode, like chat_wiring.rs `agent_binary`: the CLI itself, or `agentBinary` next to it or next to
+ * what its link points to; null when it is not there.
+ */
+export function agentProgram(d, file, { platform, isFile, realPath }) {
+  if (!d.agentBinary) return file;
+  const path = platform === 'win32' ? win32 : posix;
+  return [file, realPath(file)].map((cli) => path.join(path.dirname(cli), d.agentBinary + path.extname(cli))).find((at) => isFile(at)) ?? null;
+}
+
+/** What an agent answered to `initialize`: `{ ok }` for the report or `{ problem }`. unimux speaks version 1 of ACP only. */
+export function acpAnswer(reply) {
+  if (reply.error) return { problem: `initialize was refused: ${JSON.stringify(reply.error).slice(0, 300)}` };
+  const version = reply.result?.protocolVersion;
+  if (version !== 1) return { problem: `ACP protocol version ${JSON.stringify(version)}, unimux speaks 1` };
+  const methods = reply.result.authMethods ?? [];
+  if (!Array.isArray(methods) || methods.some((method) => typeof method?.id !== 'string')) return { problem: 'authMethods is not a list of methods with an id' };
+  return { ok: `protocol ${version}, auth methods: ${methods.map((method) => method.id).join(', ') || 'none'}` };
+}
+
+/** The methods of the Codex app-server unimux uses: `USED_METHODS` of codex/map.rs, whose constants are in codex/approval.rs. */
+export function usedCodexMethods(mapSource, approvalSource) {
+  const constants = Object.fromEntries([...approvalSource.matchAll(/const (\w+): &str = "([^"]+)";/g)].map(([, name, value]) => [name, value]));
+  const [, list] = mapSource.match(/const USED_METHODS: &\[&str\] = &\[([^\]]*)\]/) ?? [];
+  const methods = [...(list ?? '').matchAll(/"([^"]+)"|(\w+)/g)].map(([, text, name]) => text ?? constants[name]);
+  if (!methods.length || methods.includes(undefined)) throw new Error('USED_METHODS of codex/map.rs could not be read');
+  return methods;
+}
+
+/** The committed schema to compare with: the one of the installed version, else the newest. */
+export const schemaVersion = (committed, installed) =>
+  (committed.includes(installed) ? installed : [...committed].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1));
+
+const SCHEMA_TEXTS = new Set(['title', 'description', 'default', 'required', 'enum', 'const', 'properties', 'definitions']);
+/** Collects the method names, and the fields (`Type.field`, with ` (required)`) and the values (`Type = value`) of a JSON schema. */
+function readSchema(node, owner, out) {
+  if (Array.isArray(node)) { for (const item of node) readSchema(item, owner, out); return; }
+  if (!node || typeof node !== 'object') return;
+  const methods = node.properties?.method?.enum;
+  if (Array.isArray(methods)) { for (const method of methods) out.methods.add(method); return; }
+  const own = typeof node.title === 'string' ? node.title : owner;
+  for (const [name, field] of Object.entries(node.properties ?? {})) {
+    out.parts.add(`${own}.${name}${node.required?.includes(name) ? ' (required)' : ''}`);
+    readSchema(field, `${own}.${name}`, out);
+  }
+  for (const value of [...(node.enum ?? []), ...('const' in node ? [node.const] : [])]) out.parts.add(`${own} = ${value}`);
+  for (const [name, definition] of Object.entries(node.definitions ?? {})) readSchema(definition, name, out);
+  for (const [key, value] of Object.entries(node)) if (!SCHEMA_TEXTS.has(key)) readSchema(value, own, out);
+}
+
+/**
+ * The committed Codex app-server schema (`ours`) against the one of the installed CLI (`theirs`), both file name -> JSON:
+ * `removed`: methods of `used` that are gone, unimux breaks without them; `added` and `gone`: every other difference.
+ */
+export function schemaDiff(ours, theirs, used) {
+  const read = (files) => {
+    const out = { methods: new Set(), parts: new Set() };
+    for (const name of Object.keys(ours)) if (files[name]) readSchema(files[name], name, out);
+    return out;
+  };
+  const [before, now] = [read(ours), read(theirs)];
+  const only = (a, b) => [...[...a.methods].filter((m) => !b.methods.has(m)).map((m) => `method ${m}`), ...[...a.parts].filter((p) => !b.parts.has(p))];
+  const removed = used.filter((method) => !now.methods.has(method));
+  const files = Object.keys(ours).filter((name) => !theirs[name]).map((name) => `file ${name}`);
+  return { removed, added: only(now, before), gone: [...files, ...only(before, now).filter((part) => !removed.includes(part.replace(/^method /, '')))] };
 }

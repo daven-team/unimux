@@ -7,9 +7,10 @@
 //     without CODEX_HOME it writes to the real ~/.codex whatever the home of the app is;
 //   - a real agent CLI among the processes of the app ends the app, and the script fails.
 // A script that needs an installed CLI names it: `realPrograms: ['claude']`. The others stay out of reach.
+// The release gates compare the real ~/.claude and ~/.codex before and after (`watchCliHomes`) and say what changed there.
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -202,3 +203,50 @@ export function watchPrograms(child, { realPrograms = [] } = {}) {
   startWatcher();
 }
 process.on('exit', () => watcher?.kill());
+
+/** Where the installed Claude Code and Codex of the user keep their data: in the home folder, in the one the system names, and where the environment says. */
+export function realCliHomes(env = process.env, homes = [homedir(), userInfo().homedir]) {
+  const paths = [...homes.flatMap((home) => ['.claude', '.claude.json', '.codex'].map((name) => join(home, name))), env.CLAUDE_CONFIG_DIR, env.CODEX_HOME];
+  return [...new Map(paths.filter(Boolean).map((path) => [comparable(path), resolve(path)])).values()];
+}
+
+/** Every path in `root` with its time and size. Reads names and times only, never what is in a file, and follows no link. */
+function listHome(root) {
+  const seen = new Map();
+  const add = (path) => {
+    let info;
+    try { info = lstatSync(path); } catch { return; }
+    seen.set(path, `${info.mtimeMs} ${info.isDirectory() ? '' : info.size}`);
+    if (!info.isDirectory()) return;
+    let names = [];
+    try { names = readdirSync(path); } catch { /* removed meanwhile */ }
+    for (const name of names) add(join(path, name));
+  };
+  add(root);
+  return seen;
+}
+
+/**
+ * Looks at the real homes now; the function it returns looks again and gives the lines to print. It cannot tell who wrote: an
+ * agent the user runs beside the script writes there too, so a change is a warning with the names, not a failure.
+ */
+export function watchCliHomes(roots = realCliHomes()) {
+  const before = roots.map(listHome);
+  return () => {
+    let changed = false;
+    const lines = roots.flatMap((root, i) => {
+      const now = listHome(root);
+      const changes = [...new Set([...before[i].keys(), ...now.keys()])].filter((path) => before[i].get(path) !== now.get(path));
+      // A folder counts only when nothing in it explains its new time.
+      const inside = new Set(changes.map(dirname));
+      const told = changes.filter((path) => !inside.has(path)).sort();
+      if (!told.length) return [`The real ${root} did not change.`];
+      changed = true;
+      const what = (path) => (!before[i].has(path) ? 'new' : now.has(path) ? 'changed' : 'gone');
+      const more = told.length > 20 ? [`  and ${told.length - 20} more`] : [];
+      return [`WARNING: ${told.length} change(s) in the real ${root} while this script ran:`, ...told.slice(0, 20).map((path) => `  ${what(path)} ${path}`), ...more];
+    });
+    if (changed) lines.push('Close the agents you run yourself and run the script again: what still changes then comes most likely from a CLI this script started.');
+    return lines;
+  };
+}
