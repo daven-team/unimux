@@ -805,6 +805,35 @@ async fn a_restart_closes_what_was_in_progress() {
     assert_eq!(t2.assigned_members(), ["unimux:a", "unimux:b"]);
 }
 
+/// Nothing changes the state, and no window asks for anything but the chat service.
+#[tokio::test]
+async fn what_the_last_run_left_open_is_settled_at_the_start() {
+    let task =
+        json!({ "id": "t1", "projectId": "p1", "cellId": "thread:gone", "title": "x", "prompt": "x", "status": "completed" });
+    let state = json!({ "version": 1, "settings": {}, "projects": [{ "id": "p1", "name": "P", "path": "", "tabs": [] }],
+        "automation": { "tasks": [task] } });
+    let ctx = crate::chat_wiring::tests::test_context_with(DevOverrides::default(), state);
+    crew_channel(&ctx, &["builtin:codex"]);
+    let request = ConductorRequest {
+        id: "r".into(),
+        channel_id: "ch".into(),
+        lead_thread_id: "lead".into(),
+        tasks: [("builtin:codex".to_string(), "t1".to_string())].into(),
+        ..Default::default()
+    };
+    let file = ChatDirs::in_data_dir(&ctx.data_dir).conductor_json();
+    RequestStore::open(file).0.save(&[request]).unwrap();
+    crate::chat_wiring::ensure_chat(&ctx);
+    let conductor = ctx.conductor.get().unwrap();
+    for _ in 0..100 {
+        if conductor.requests("ch")[0].done {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the request stays open");
+}
+
 #[tokio::test]
 async fn a_task_that_waits_for_another_one_is_not_lost() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
