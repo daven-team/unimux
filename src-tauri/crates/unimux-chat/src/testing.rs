@@ -90,6 +90,8 @@ pub struct FakeDeps {
     vars: Mutex<Vec<(String, String)>>,
     /// The search for the program runs.
     search: watch::Sender<bool>,
+    /// The answer of `program_only_in_a_cell`.
+    only_in_a_cell: AtomicBool,
     homes: Mutex<HashMap<String, PathBuf>>,
     auto_continue: AtomicBool,
     base_ms: i64,
@@ -127,6 +129,7 @@ impl Default for FakeDeps {
             env: Mutex::new(Vec::new()),
             vars: Mutex::new(Vec::new()),
             search: watch::Sender::new(false),
+            only_in_a_cell: AtomicBool::new(false),
             homes: Mutex::new(HashMap::new()),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
@@ -158,6 +161,12 @@ impl FakeDeps {
     pub fn with_binary(self, path: impl Into<PathBuf>) -> Self {
         *self.binary.lock() = Some(path.into());
         self
+    }
+
+    /// No binary, and only a shell of the user can start the command.
+    pub fn with_alias(self) -> Self {
+        self.only_in_a_cell.store(true, Ordering::Relaxed);
+        self.without_binary()
     }
 
     pub fn with_version(self, version: &str) -> Self {
@@ -305,6 +314,10 @@ impl ChatDeps for FakeDeps {
 
     fn program_unknown(&self, _provider: &ProviderId) -> bool {
         *self.search.borrow()
+    }
+
+    fn program_only_in_a_cell(&self, _provider: &ProviderId) -> bool {
+        self.only_in_a_cell.load(Ordering::Relaxed)
     }
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {

@@ -235,6 +235,72 @@ async fn a_start_waits_for_the_search_for_the_program() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_command_only_a_terminal_can_start_is_no_search_to_repeat() {
+    let h = harness_deps(FakeDeps::default().with_alias(), AdapterCaps::all());
+    let t = h.started_thread().await;
+    let refused = h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(notices::PROGRAM_ONLY_IN_A_CELL)));
+    h.settle().await;
+    let found = notice_keys(&h.events(&t.id));
+    assert_eq!(found, [(notices::PROGRAM_ONLY_IN_A_CELL.to_string(), BTreeMap::new())]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_answers_during_the_search_for_its_program() {
+    let h = harness(AdapterCaps { steer: false, ..AdapterCaps::all() });
+    let t = h.started_thread().await.id;
+    h.deps.set_searching(true);
+    let send = |text: &'static str| h.svc.send(&t, input(text), SendMode::Queue);
+    let (one, two, three, ()) = tokio::join!(
+        send("one"),
+        send("two"),
+        async {
+            // The session starts by now.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            send("three").await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let asked = Instant::now();
+            h.svc.read(&t, None).await.unwrap();
+            h.svc.rename(&t, "Name".into()).await.unwrap();
+            h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+            assert_eq!(asked.elapsed(), Duration::ZERO);
+            assert!(h.calls().is_empty());
+            h.deps.set_searching(false);
+        }
+    );
+    assert!(one.is_ok() && two.is_ok() && three.is_ok());
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one", "send:queue:two", "send:queue:three"]);
+    assert_eq!(h.factory.specs()[0].model.as_deref(), Some("opus"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_search_for_the_program_ends_the_start() {
+    for close in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await.id;
+        h.deps.set_searching(true);
+        let asked = Instant::now();
+        let (sent, ()) = tokio::join!(h.svc.send(&t, input("x"), SendMode::Queue), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if close { h.svc.close(&t).await.unwrap() } else { h.svc.interrupt(&t).await.unwrap() }
+        });
+        let stopped = sent.unwrap_err();
+        assert_eq!((stopped.code, stopped.key.as_deref()), (ChatErrorCode::Refused, Some(notices::STOPPED)));
+        assert_eq!(asked.elapsed(), Duration::from_secs(1));
+        h.deps.set_searching(false);
+        h.settle().await;
+        assert!(h.calls().is_empty() && notice_keys(&h.events(&t)).is_empty());
+        // The next message starts it.
+        h.svc.send(&t, input("y"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls(), ["start", "send:queue:y"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_agent_stopped_during_the_search_for_its_program_does_not_start() {
     let h = harness(AdapterCaps::all());
     h.deps.set_searching(true);

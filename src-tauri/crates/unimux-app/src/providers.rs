@@ -373,9 +373,15 @@ impl ProviderService {
         .boxed()
     }
 
+    /// `CliDetector::only_in_a_cell`.
+    pub fn program_only_in_a_cell(&self, id: &ProviderId) -> bool {
+        self.detector.only_in_a_cell(id.as_str())
+    }
+
     /// Whether the detection has not told yet if the CLI is there (a provider that is turned off is not looked for).
     pub fn program_unknown(&self, id: &ProviderId) -> bool {
         !self.detector.is_disabled(id.as_str())
+            && !self.program_only_in_a_cell(id)
             && self
                 .detector
                 .peek_provider(id.as_str())

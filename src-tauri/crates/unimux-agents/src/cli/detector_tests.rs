@@ -1118,6 +1118,34 @@ async fn a_login_shell_that_fails_is_waited_for_once() {
 }
 
 #[tokio::test]
+async fn a_relative_command_and_an_alias_are_only_for_a_cell() {
+    let t = plain(world());
+    let of = |id: &str, binary: &str| {
+        let mut d = unimux_providers::registry().get("gemini").unwrap().clone();
+        (d.id, d.binary) = (id.into(), binary.into());
+        (id.to_string(), d)
+    };
+    t.d.set_custom_descriptors([of("custom-rel", "~/x"), of("custom-abs", "/opt/x"), of("custom-name", "x")].into());
+    assert!(!t.d.only_in_a_cell("custom-rel"), "nobody has looked yet");
+    for (id, only) in [("custom-rel", true), ("custom-abs", false), ("custom-name", false)] {
+        t.d.get_provider(&pid(id), GetOptions::default()).await;
+        assert_eq!(t.d.only_in_a_cell(id), only, "{id}");
+    }
+    let alias = detector(
+        world(),
+        sync_exec(|r| {
+            if r.args.iter().any(|a| a.contains(PROBE_ONE_MARKER)) {
+                return res(true, "__AJZ_BIN__=alias gemini='npx gemini'\n", false);
+            }
+            login_out("/usr/bin", "")
+        }),
+    );
+    let status = alias.d.get_provider(&pid("gemini"), GetOptions::default()).await;
+    assert_eq!(status.reason, Some(CliReason::ShellAlias));
+    assert!(alias.d.only_in_a_cell("gemini"));
+}
+
+#[tokio::test]
 async fn the_last_good_login_path_outlives_a_check_that_fails() {
     let t = detector(world(), sync_exec(|_| login_out("/Users/a/bin:/usr/bin", "")));
     let path = async || get_path(&t.d.program_vars(None).await, Os::Mac);

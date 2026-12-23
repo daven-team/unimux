@@ -758,6 +758,40 @@ impl Actor {
         }
     }
 
+    /// The variables for the thread's provider, after the search for its program. The thread answers meanwhile; `None` when the
+    /// user or the app stopped it.
+    async fn wait_for_program(&mut self) -> Option<Vec<(String, String)>> {
+        let known = self.shared.index.get(&self.thread);
+        let Some(thread) = known.filter(|_| !self.shared.shutting_down.load(Ordering::SeqCst)) else { return Some(Vec::new()) };
+        let mut search = self.shared.deps.program_vars(&thread.provider);
+        loop {
+            let cmd = tokio::select! {
+                biased;
+                vars = &mut search => return Some(vars),
+                Some(cmd) = self.rx.recv() => cmd,
+            };
+            match cmd {
+                Cmd::Interrupt { .. }
+                | Cmd::Close { .. }
+                | Cmd::HandOver { .. }
+                | Cmd::StopByUser { .. }
+                | Cmd::Shutdown { .. } => {
+                    // Next, before what else waits: a message would search again.
+                    self.deferred.push_front(cmd);
+                    self.pump = false;
+                    return None;
+                }
+                Cmd::SetModel { reply, .. } | Cmd::SetPermission { reply, .. } => {
+                    // The start reads both from the index.
+                    let _ = reply.send(Ok(()));
+                }
+                // The gates answer these too, unless the start before them goes well (`try_start` queues them then).
+                Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::Event { .. } => self.deferred.push_back(cmd),
+                other => self.handle_while_starting(other),
+            }
+        }
+    }
+
     /// While a session starts: queue messages, keep events flowing and hold back what needs the adapter.
     fn handle_while_starting(&mut self, cmd: Cmd) {
         match cmd {
@@ -1020,17 +1054,16 @@ impl Actor {
     }
 
     /// Builds the session spec and the adapter; checks run here answer `send` directly. Gates, in order: the app is not
-    /// closing, the binary exists, the version is neither blocked nor below `agent.minVersion`, the user trusts the folder,
-    /// the session id is not held elsewhere, a live session slot is free.
+    /// closing, the user did not stop the start while the search for the binary ran, the binary exists, the version is neither
+    /// blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not held elsewhere, a live session
+    /// slot is free.
     async fn prepare_start(&mut self) -> Result<Prepared, ChatError> {
-        let known = self.shared.index.get(&self.thread);
-        let base_env = match known.filter(|_| !self.shared.shutting_down.load(Ordering::SeqCst)) {
-            Some(thread) => self.shared.deps.program_vars(&thread.provider).await,
-            None => Vec::new(),
-        };
+        let searched = self.wait_for_program().await;
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             return Err(ChatError::new(ChatErrorCode::Refused, "the app is closing"));
         }
+        let stopped = || ChatError::new(ChatErrorCode::Refused, "stopped before the agent started").with_key(notices::STOPPED);
+        let base_env = searched.ok_or_else(stopped)?;
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
         let deps = self.shared.deps.clone();
         let provider = thread.provider.clone();
@@ -1041,6 +1074,11 @@ impl Actor {
                 let message = format!("nobody knows yet whether {} is installed", provider.as_str());
                 let refused = self.refuse(ChatErrorCode::Failed, message, notices::PROGRAM_UNKNOWN, &[]);
                 return Err(refused.with_key(notices::PROGRAM_UNKNOWN));
+            }
+            if deps.program_only_in_a_cell(&provider) {
+                let message = format!("the command of {} works in a terminal only", provider.as_str());
+                let refused = self.refuse(ChatErrorCode::Refused, message, notices::PROGRAM_ONLY_IN_A_CELL, &[]);
+                return Err(refused.with_key(notices::PROGRAM_ONLY_IN_A_CELL));
             }
             let message = format!("{} is not installed", provider.as_str());
             return Err(self.refuse(ChatErrorCode::NotInstalled, message, notices::NOT_INSTALLED, &[("provider", name)]));
@@ -1214,6 +1252,10 @@ impl Actor {
         self.refresh_status();
         let cwd = spec.cwd.to_string_lossy().into_owned();
         let (model, permission) = (spec.model.clone(), spec.permission);
+        // What came during the search for the program, before anything that comes now.
+        for cmd in std::mem::take(&mut self.deferred) {
+            self.handle_while_starting(cmd);
+        }
         let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
         let result = {
             let start = adapter.start(spec, sink);
@@ -1289,7 +1331,8 @@ impl Actor {
 
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
     fn start_failed(&mut self, e: &ChatError) {
-        let keeps = e.code == ChatErrorCode::CapReached || self.shared.shutting_down.load(Ordering::SeqCst);
+        let stopped = e.key.as_deref() == Some(notices::STOPPED);
+        let keeps = stopped || e.code == ChatErrorCode::CapReached || self.shared.shutting_down.load(Ordering::SeqCst);
         self.phase = match self.phase {
             Phase::Down(status) if keeps => Phase::Down(status),
             _ if keeps => Phase::Down(ThreadStatus::Stopped),
@@ -1303,7 +1346,10 @@ impl Actor {
                 | ChatErrorCode::VersionTooOld
                 | ChatErrorCode::CapReached
                 | ChatErrorCode::OwnedElsewhere
-        ) || matches!(e.key.as_deref(), Some(notices::AGENT_UNREADABLE | notices::PROGRAM_UNKNOWN));
+        ) || matches!(
+            e.key.as_deref(),
+            Some(notices::AGENT_UNREADABLE | notices::PROGRAM_UNKNOWN | notices::PROGRAM_ONLY_IN_A_CELL | notices::STOPPED)
+        );
         if e.code == ChatErrorCode::SignedOut {
             self.halt_with(notices::SIGN_IN);
         } else if e.message == notices::FOLDER_NOT_TRUSTED {

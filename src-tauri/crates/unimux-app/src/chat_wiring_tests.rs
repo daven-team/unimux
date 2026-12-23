@@ -320,6 +320,22 @@ fn a_cli_that_was_not_looked_for_yet_is_unknown() {
     assert!(!deps.program_unknown(&pid("gemini")), "turned off: nobody looks for it");
 }
 
+/// `~/x` runs in a cell, whose shell expands it. Looking again never finds it.
+#[tokio::test]
+async fn a_relative_command_is_not_a_search_that_goes_on() {
+    let own = json!([{ "id": "custom-x", "name": "X", "command": "~/x", "mode": "acp" }]);
+    let ctx = test_context(json!({ "version": 1, "projects": [], "settings": { "customProviders": own } }));
+    let deps = AppChatDeps::new(&ctx);
+    // It tells the detector of the user's own commands.
+    ProviderService::get(&ctx);
+    // Nothing is looked for before the window is there.
+    ctx.main_shown.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::commands::agents::cli_detector(&ctx).get_provider(&pid("custom-x"), Default::default()).await;
+    assert_eq!(deps.provider_binary(&pid("custom-x")), None);
+    assert!(deps.program_only_in_a_cell(&pid("custom-x")) && !deps.program_unknown(&pid("custom-x")));
+    ctx.saver.stop();
+}
+
 /// The actors ask on the workers of the app's runtime; the tests above on a single thread.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn blocking_work_runs_on_every_kind_of_runtime_thread() {

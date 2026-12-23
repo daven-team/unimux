@@ -304,6 +304,10 @@ impl ChatDeps for AppChatDeps {
         ctx.is_some_and(|ctx| ProviderService::get(&ctx).program_unknown(provider))
     }
 
+    fn program_only_in_a_cell(&self, provider: &ProviderId) -> bool {
+        self.ctx.upgrade().is_some_and(|ctx| ProviderService::get(&ctx).program_only_in_a_cell(provider))
+    }
+
     fn provider_version(&self, provider: &ProviderId) -> Option<String> {
         let ctx = self.ctx.upgrade()?;
         // The detected version is the installed CLI's; the fake that runs instead passes every version gate.

@@ -689,6 +689,14 @@ impl CliDetector {
         CliStatus::new(cli, CliState::Missing, Some(CliReason::NotOnPath), checked_at)
     }
 
+    /// Whether only a cell can start the command of `id`: an alias or a function of the user's shell, or a path that depends
+    /// on the folder. Looking for it again does not change that.
+    pub fn only_in_a_cell(&self, id: &str) -> bool {
+        let Some(status) = self.peek_provider(id).filter(|s| s.state == CliState::Unknown) else { return false };
+        let relative = |d: ProviderDescriptor| d.binary.contains(['/', '\\']) && !is_absolute(self.os(), &d.binary);
+        status.reason == Some(CliReason::ShellAlias) || self.descriptor(id).is_some_and(relative)
+    }
+
     /// The binary path the user set for a provider: settings first, then `UNIMUX_<ID>_PATH`.
     fn override_for(&self, id: &ProviderId) -> Option<String> {
         if let Some(path) = self.overrides.lock().get(id.as_str()) {

@@ -95,6 +95,11 @@ pub trait ChatDeps: Send + Sync {
     fn program_unknown(&self, _provider: &ProviderId) -> bool {
         false
     }
+    /// Whether a missing [`Self::provider_binary`] is a command that only a shell can start: an alias, a function or a path
+    /// relative to its folder.
+    fn program_only_in_a_cell(&self, _provider: &ProviderId) -> bool {
+        false
+    }
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of the main account.
