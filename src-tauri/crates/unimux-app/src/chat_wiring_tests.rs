@@ -343,6 +343,8 @@ async fn a_relative_command_is_not_a_search_that_goes_on() {
     // Nothing is looked for before the window is there.
     ctx.main_shown.store(true, std::sync::atomic::Ordering::SeqCst);
     crate::commands::agents::cli_detector(&ctx).get_provider(&pid("custom-x"), Default::default()).await;
+    // Another test runs meanwhile: what its app detects is its own.
+    ProviderService::get(&test_context(json!({ "version": 1, "projects": [] })));
     assert_eq!(deps.provider_binary(&pid("custom-x")), None);
     assert!(deps.program_only_in_a_cell(&pid("custom-x")) && !deps.program_unknown(&pid("custom-x")));
     ctx.saver.stop();

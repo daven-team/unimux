@@ -41,14 +41,12 @@ use unimux_ipc::{RouterBuilder, Scope};
 
 use crate::context::AppContext;
 
-/// The one detector of this app run (index.ts `cliDetector`).
-static DETECTOR: OnceLock<Arc<CliDetector>> = OnceLock::new();
-
-/// The detector, created on first use with the real I/O: settings.shell of the live state decides the probe shell;
-/// `MC_CLI_NO_REGISTRY`, `MC_CLI_ROOTS` and `MC_CLI_PROBE_PROFILE` only in dev-overrides builds (the struct is empty in release). Which
-/// providers it may probe and the binaries the user set come from `crate::providers::ProviderService` (1.3.0).
+/// The one detector of this app run (index.ts `cliDetector`), created on first use with the real I/O: settings.shell of the
+/// live state decides the probe shell; `MC_CLI_NO_REGISTRY`, `MC_CLI_ROOTS` and `MC_CLI_PROBE_PROFILE` only in dev-overrides
+/// builds (the struct is empty in release). Which providers it may probe and the binaries the user set come from
+/// `crate::providers::ProviderService` (1.3.0).
 pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
-    DETECTOR
+    ctx.cli_detector
         .get_or_init(|| {
             let state = ctx.state.clone();
             let detector = CliDetector::new(SystemCliDeps::new(SystemOptions {

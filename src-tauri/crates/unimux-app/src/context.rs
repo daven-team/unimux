@@ -146,6 +146,8 @@ pub struct AppContext {
     pub ledger: OnceLock<Arc<unimux_usage::LedgerService>>,
     /// Opens once `ledger` is set (or its start failed): `ledger:costs` waits for it instead of starting the ledger.
     pub ledger_started: crate::cells::gates::StartupGate,
+    /// Which provider CLIs are installed, made on first use (`commands::agents::cli_detector`).
+    pub cli_detector: OnceLock<Arc<unimux_agents::cli::CliDetector>>,
     /// 1.3.0 (plan 04): the providers, their environment, secrets and versions (`ProviderService::get`).
     pub providers: OnceLock<Arc<crate::providers::ProviderService>>,
     /// 1.3.0 (plan 05): the chat service of Agent mode, made on first use (`chat_wiring::ensure_chat`).
@@ -299,6 +301,7 @@ impl AppContext {
             test_loaded,
             ledger: OnceLock::new(),
             ledger_started: Default::default(),
+            cli_detector: OnceLock::new(),
             providers: OnceLock::new(),
             chat: OnceLock::new(),
             chat_port: Arc::default(),
