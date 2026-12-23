@@ -6038,7 +6038,7 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unimux-accounts"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6073,7 +6073,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-agents"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6104,7 +6104,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-app"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "futures",
  "junction",
@@ -6153,7 +6153,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-catalog"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "junction",
  "parking_lot 0.13.0",
@@ -6170,7 +6170,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-chat"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
@@ -6196,7 +6196,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-core"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "dirs",
  "dunce",
@@ -6211,7 +6211,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-dashboard"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "dunce",
  "junction",
@@ -6228,7 +6228,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-db"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6266,7 +6266,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-exec"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -6278,7 +6278,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-fakeagents"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -6291,7 +6291,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-files"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -6316,7 +6316,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-git"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "futures",
  "indexmap 2.14.2",
@@ -6338,7 +6338,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-hostd"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -6349,7 +6349,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-ipc"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "futures",
  "parking_lot 0.13.0",
@@ -6361,7 +6361,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-mcp"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "bytes",
  "futures",
@@ -6384,7 +6384,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-net"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "bytes",
  "core-foundation",
@@ -6409,7 +6409,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-oscrypt"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -6429,7 +6429,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-platform"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "block2",
  "junction",
@@ -6450,7 +6450,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-providers"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6458,7 +6458,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-pty"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -6472,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-routines"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "futures",
  "jiff 1.1.1",
@@ -6489,7 +6489,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-sftp"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -6511,7 +6511,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-ssh"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -6544,7 +6544,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-state"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "parking_lot 0.13.0",
  "rusty-leveldb",
@@ -6560,7 +6560,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-update"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -6584,7 +6584,7 @@ dependencies = [
 
 [[package]]
 name = "unimux-usage"
-version = "1.2.8"
+version = "1.3.0"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
