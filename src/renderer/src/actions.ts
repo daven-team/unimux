@@ -958,6 +958,7 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   if (target === 'cell' && focused && focusedCell && sameFolder(focusedCell.worktree?.path, worktree?.path)) {
     update((s) => updateCell(s, focused, { profileId: profile.id, session, agentRef: info.agentRef }));
     restartCell(focused, 'resume');
+    focusCell(focused); // like a new cell: it may be behind Agent mode, a page or a file tab
     return;
   }
   const tab = activeTab(p);

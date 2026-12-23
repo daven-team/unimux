@@ -64,6 +64,14 @@ describe('focusCell and the app mode', () => {
     expect(modes.getAppMode()).toBe('agent');
   });
 
+  it('shows the active cell a conversation was resumed in', () => {
+    store.setUi({ focusedCellId: 'a', railView: 'dashboard' });
+    actions.resumeSession({ cli: 'claude', id: 's1', title: 'Old talk' }, 'cell');
+    expect(store.getS().projects[0].tabs[0].cells[0].session).toMatchObject({ cli: 'claude', id: 's1' });
+    expect(modes.getAppMode()).toBe('cli');
+    expect(store.getUi()).toMatchObject({ focusedCellId: 'a', railView: null });
+  });
+
   it('keeps CLI mode as it is', () => {
     modes.setAppMode('cli');
     actions.focusCell('a');
