@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import type { Snippet } from '../../../shared/types';
 import { nextLibraryView, setLibraryOpen, type LibraryFilter } from '../../../shared/library';
-import { normalizeNoteSort, type NoteSort } from '../../../shared/noteTools';
+import { normalizeNoteSort, NOTE_SORT_KEY, type NoteSort } from '../../../shared/noteTools';
 import { uid } from '../../../shared/state';
 import { tr } from '../i18n';
 import { getS, update } from '../store';
@@ -11,8 +11,9 @@ import { getS, update } from '../store';
 /** localStorage key of the chosen order (a view setting of this computer, not part of the items). */
 export const LIBRARY_SORT_KEY = 'mc-library-sort-v1';
 
+/** Until an order is chosen here: the one the notes had in 1.2.8. */
 const readSort = (): NoteSort => {
-  try { return normalizeNoteSort(localStorage.getItem(LIBRARY_SORT_KEY)); } catch { return 'manual'; }
+  try { return normalizeNoteSort(localStorage.getItem(LIBRARY_SORT_KEY) ?? localStorage.getItem(NOTE_SORT_KEY)); } catch { return 'manual'; }
 };
 
 export interface LibraryUiState {

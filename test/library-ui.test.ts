@@ -1,6 +1,6 @@
 // 1.3.0 Library (LB-2.1): the UI state of the Library column, sending an item to cells and handing it to an agent chat, over
 // the real renderer store with a stubbed window (as in test/mcpApp.notes.test.ts) and the `library` switch on.
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryPayload, nextLibraryView, promptVariables } from '../src/shared/library';
 
 vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => id === 'library', useFeature: (id: string) => id === 'library' }));
@@ -138,6 +138,21 @@ describe('library UI state', () => {
     expect(insert).toHaveBeenCalledWith('on main in P (/work/p): fix it', { send: false });
     expect(branches).toHaveBeenCalledWith('p', {});
     expect(store.getUi().dialog).toBeNull();
+  });
+});
+
+describe('the order of the list', () => {
+  afterEach(() => { vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }); });
+  const startWith = async (kept: Record<string, string>) => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept[key] ?? null, setItem: () => undefined, removeItem: () => undefined });
+    vi.resetModules();
+    const path = '../src/renderer/src/library/libraryUi';
+    return (await import(/* @vite-ignore */ path)).useLibraryUi.getState().sort;
+  };
+  it('starts with the order the notes had in 1.2.8 until another is chosen', async () => {
+    expect(await startWith({})).toBe('manual');
+    expect(await startWith({ 'mc-notes-sort-v1': 'name' })).toBe('name');
+    expect(await startWith({ 'mc-notes-sort-v1': 'name', 'mc-library-sort-v1': 'manual' })).toBe('manual');
   });
 });
 

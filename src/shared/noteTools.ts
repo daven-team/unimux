@@ -288,7 +288,7 @@ export function noteExcerpt(text: string, terms: readonly string[] = [], lines =
 export type NoteSort = 'manual' | 'recent' | 'name';
 export const NOTE_SORTS: readonly NoteSort[] = ['manual', 'recent', 'name'];
 export const normalizeNoteSort = (raw: unknown): NoteSort => (NOTE_SORTS as readonly unknown[]).includes(raw) ? raw as NoteSort : 'manual';
-/** localStorage key of the chosen order (a view setting of this computer, not part of the notes). */
+/** localStorage key 1.2.8 kept the order of the notes under; the Library starts with it (libraryUi.ts). */
 export const NOTE_SORT_KEY = 'mc-notes-sort-v1';
 
 export function sortNotes<T extends Pick<Note, 'name' | 'updatedAt' | 'pinned'>>(notes: readonly T[], sort: NoteSort, locale = 'en'): T[] {
