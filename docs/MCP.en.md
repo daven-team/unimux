@@ -124,7 +124,7 @@ Two tools exist only in the threads that automation started, each for its own ru
 | Codex (cells and threads) | As `mcp_servers.<name>` overrides that name the variable of a secret. A server with a secret or a system variable inside its command, arguments, address or a plain variable is skipped with a notice, because Codex cannot fill it in |
 | ACP agents (Agent mode) | In the session request, over the agent's stdin; HTTP servers only when the agent takes them |
 
-Secrets lie encrypted in a vault (`mcp/vault.json`) and reach Claude Code and Codex only as environment variables of the agent's process, never in a file or a command line. An agent can read the variables of its own process, so give a server only the access it needs. Two servers that want the same secret variable do not run together: the second one is skipped with a notice.
+Secrets lie encrypted in a vault (`mcp-servers/vault.json`) and reach Claude Code and Codex only as environment variables of the agent's process, never in a file or a command line. An agent can read the variables of its own process, so give a server only the access it needs. Two servers that want the same secret variable do not run together: the second one is skipped with a notice.
 
 **Import** reads the servers you already have in Claude Code, in a project's `.mcp.json` or in Codex. The files are only read, never changed; values of variables and headers and recognized secrets are not copied, and imported servers start turned off. An agent can propose a server with `mcpServers` `requestAdd`: the form opens filled in, you type the secrets and decide.
 

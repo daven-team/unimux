@@ -5,7 +5,7 @@ import { useI18n } from '../i18n';
 import { askChoice, update, useStore } from '../store';
 import { updateSettings } from '../../../shared/state';
 import {
-  backspaceDisables, checkAssignment, comboParts, eventToCombo, GROUP_LABEL, resolveShortcuts, setOverride, SHORTCUT_DEFS, SHORTCUT_GROUPS, swapShortcut,
+  backspaceDisables, checkAssignment, comboParts, eventToCombo, GROUP_LABEL, resolveShortcuts, setOverride, SHORTCUT_DEFS, SHORTCUT_GROUPS, shortcutSettings, swapShortcut,
   type Combo, type Overrides, type ShortcutCheck, type ShortcutDef, type ShortcutResolution,
 } from '../../../shared/shortcuts';
 import type { MessageKey } from '../../../shared/i18n';
@@ -16,7 +16,7 @@ import { SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
-const editOverrides = (fn: (current: Overrides) => Overrides) => update((st) => updateSettings(st, { shortcuts: fn(st.settings.shortcuts ?? {}) }));
+const editOverrides = (fn: (current: Overrides) => Overrides) => update((st) => updateSettings(st, shortcutSettings(fn(st.settings.shortcuts ?? {}))));
 
 /** The keys of a combo as Kbd takes them ("Ctrl+Shift+A", in the names of this platform). */
 const comboText = (combo: Combo) => comboParts(combo, platform()).join('+');

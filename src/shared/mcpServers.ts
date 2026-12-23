@@ -1,6 +1,6 @@
 // The user's own MCP servers (plan 09, contract 8): `settings.mcpServers` and the rule that says which session gets which
-// server. A definition holds names of secrets only; their values live in the vault (<data>/mcp/vault.json). The Rust twin is
-// `normalize::mcp_servers`; both run the cases of test/fixtures/mcp-servers-normalize.json.
+// server. A definition holds names of secrets only; their values live in the vault (<data>/mcp-servers/vault.json).
+// The Rust twin is `normalize::mcp_servers`; both run the cases of test/fixtures/mcp-servers-normalize.json.
 
 export interface McpServerDef {
   id: string;

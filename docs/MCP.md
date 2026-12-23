@@ -122,7 +122,7 @@ Dwa narzędzia istnieją tylko w wątkach uruchomionych przez automatyzację, ka
 | Codex (komórki i wątki) | Jako ustawienia `mcp_servers.<nazwa>`, które podają nazwę zmiennej z sekretem. Serwer z sekretem albo zmienną systemu wewnątrz polecenia, argumentów, adresu lub zwykłej zmiennej jest pomijany z powiadomieniem, bo Codex nie potrafi go wstawić |
 | Agenci ACP (tryb Agent) | W żądaniu sesji, przez stdin agenta; serwery HTTP tylko wtedy, gdy agent je przyjmuje |
 
-Sekrety leżą zaszyfrowane w sejfie (`mcp/vault.json`) i trafiają do Claude Code i Codexa wyłącznie jako zmienne środowiskowe procesu agenta, nigdy do pliku ani wiersza poleceń. Agent może odczytać zmienne własnego procesu, więc daj serwerowi tylko taki dostęp, jakiego potrzebuje. Dwa serwery, które chcą tej samej zmiennej sekretnej, nie działają razem: drugi jest pomijany z powiadomieniem.
+Sekrety leżą zaszyfrowane w sejfie (`mcp-servers/vault.json`) i trafiają do Claude Code i Codexa wyłącznie jako zmienne środowiskowe procesu agenta, nigdy do pliku ani wiersza poleceń. Agent może odczytać zmienne własnego procesu, więc daj serwerowi tylko taki dostęp, jakiego potrzebuje. Dwa serwery, które chcą tej samej zmiennej sekretnej, nie działają razem: drugi jest pomijany z powiadomieniem.
 
 **Importuj** odczytuje serwery, które masz już w Claude Code, w `.mcp.json` projektu albo w Codexie. Pliki są tylko czytane, nigdy zmieniane; wartości zmiennych i nagłówków oraz rozpoznane sekrety nie są kopiowane, a zaimportowane serwery są na początku wyłączone. Agent może zaproponować serwer przez `mcpServers` `requestAdd`: otwiera się wypełniony formularz, a sekrety i decyzja należą do Ciebie.
 

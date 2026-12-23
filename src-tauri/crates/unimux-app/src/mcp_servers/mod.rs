@@ -1,5 +1,5 @@
 //! 1.3.0 (plan 09, AD-3): the user's own MCP servers in the app. `settings.mcpServers` holds the definitions with the names
-//! of their secrets; the values live in `<data>/mcp/vault.json` ([`SecretVault`], owner = server id) and leave it only for
+//! of their secrets; the values live in `<data>/mcp-servers/vault.json` ([`SecretVault`], owner = server id) and leave it only for
 //! the sessions of [`for_session`], terminal cells (`commands::pty_spawn`) and Agent mode threads (`chat_wiring`), and for a
 //! test of a server ([`probe`]). [`import`] reads the servers the user has in other places.
 
@@ -21,6 +21,10 @@ use crate::chat_wiring::AppChatDeps;
 use crate::context::AppContext;
 use crate::vault::SecretVault;
 
+/// Not in `<data>/mcp`: at its start 1.2.8 removes every `<name>.json` there that belongs to no cell, so the secrets would
+/// not survive a downgrade.
+const VAULT_FILE: &str = "mcp-servers/vault.json";
+
 /// The secrets of the user's MCP servers.
 pub struct McpServersService {
     vault: SecretVault,
@@ -32,7 +36,7 @@ impl McpServersService {
     }
 
     pub(crate) fn with_storage(ctx: &AppContext, storage: Arc<SafeStorage>) -> Arc<McpServersService> {
-        let path = ctx.data_dir.join("mcp").join("vault.json");
+        let path = ctx.data_dir.join(VAULT_FILE);
         Arc::new(McpServersService { vault: SecretVault::open(path, storage) })
     }
 
@@ -170,7 +174,7 @@ mod tests {
         let ctx = test_context_with(DevOverrides::default(), state);
         // A key of the test's own: the real one of a Mac is in the user's Keychain.
         let storage = SafeStorage::with_opener("test", false, || Cipher::with_gcm_key([7; 32]));
-        let path = ctx.data_dir.join("mcp").join("vault.json");
+        let path = ctx.data_dir.join(VAULT_FILE);
         let service = McpServersService::with_storage(&ctx, Arc::new(storage));
         assert!(ctx.mcp_servers.set(service.clone()).is_ok());
         service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();

@@ -61,6 +61,10 @@ export const SCRIPTS = [
   { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).
   { file: 'verify-restart-existing-data.mjs' },
+  // The same start, save and restart on whole invented states; on a copy of someone's own state with --state.
+  { file: 'verify-real-data-upgrade.mjs' },
+  // 1.2.8 on the data folder of this version, and this version again after it.
+  { file: 'verify-downgrade.mjs', windowsOnly: true, timeout: 20, missing: () => (process.env.MC_OLD_APP_BINARY ? null : 'the 1.2.8 check build (MC_OLD_APP_BINARY)') },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },
   // the other real-app scripts
   { file: 'smoke-tauri.mjs', only: 'tauri' },

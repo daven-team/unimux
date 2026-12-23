@@ -2,7 +2,7 @@
 //!
 //! One file per vault, `{ "version": 1, "owners": { "<owner>": { "<NAME>": "<base64 of the encrypted value>" } } }`, written
 //! atomically (a temp file, then a rename). The owner is a provider id (`<data>/providers/vault.json`) or an MCP server id
-//! (`<data>/mcp/vault.json`).
+//! (`<data>/mcp-servers/vault.json`).
 //!
 //! - Values are encrypted with the app's safeStorage (DPAPI / Keychain) before they reach the file or the memory of this
 //!   store; nothing ever holds a plaintext value except [`SecretVault::env_for`], whose decrypted values stay in `Zeroizing`

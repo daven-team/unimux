@@ -236,6 +236,8 @@ export interface Settings {
   backgroundLoad: BackgroundLoadMode;
   /** Keyboard shortcuts the user changed: action id to combo (`Ctrl+Shift+E`), or null when the shortcut is switched off (see shared/shortcuts.ts). */
   shortcuts: ShortcutOverrides;
+  /** 1.3.0: a copy of the `mode.toggle` override, which 1.2.8 drops from `shortcuts` (shared/shortcuts.ts `shortcutSettings`); absent = its default. */
+  modeToggleKey?: string | null;
   /** Ask before closing a grid, a cell or the app while a Claude or Codex cell is working ("do not ask again" turns it off). */
   confirmCloseWorking: boolean;
   /** 1.2.5: hosts (with port) whose terminal links open without asking ("Nie pytaj więcej o ten adres"; shared/linkTrust.ts). */

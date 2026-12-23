@@ -15,7 +15,7 @@ import { defaultAutoSwitch, normalizeAutoSwitch } from './autoSwitch';
 import { DEFAULT_UPDATE_MODE, normalizeUpdateMode } from './updateMode';
 import { DEFAULT_BACKGROUND_LOAD, normalizeBackgroundLoad } from './backgroundLoad';
 import { DEFAULT_SCROLLBACK_LINES, normalizeScrollback } from './terminalLimits';
-import { normalizeShortcutOverrides } from './shortcuts';
+import { normalizeShortcutSettings } from './shortcuts';
 import { normalizeSshCellRef, normalizeSshHosts, patchSshCellRef, type SshCellRef, type SshHost } from './ssh';
 import { normalizeSshIdentities } from './sshIdentity';
 import { DEFAULT_SSH_THEME, normalizeSshThemeId } from './sshThemes';
@@ -604,7 +604,7 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       sshStatusBarItems: normalizeBarItems(r.settings?.sshStatusBarItems),
       stripScope: normalizeStripScope(r.settings?.stripScope),
       sidePanels: normalizeSidePanels(r.settings?.sidePanels),
-      shortcuts: normalizeShortcutOverrides(r.settings?.shortcuts, platform),
+      ...normalizeShortcutSettings(r.settings, platform),
       // The retired notifications / waitingSound* keys only seed the alerts when none are saved yet; they are never written again.
       alerts: readAlerts(r.settings as Record<string, unknown> | undefined),
       accountSwitch: normalizeAutoSwitch(r.settings?.accountSwitch),

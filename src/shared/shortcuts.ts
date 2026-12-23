@@ -472,6 +472,20 @@ export class RepeatGuard {
 /** The overrides that may be stored: what `resolveShortcuts` keeps, plus the 1.2.8 snippets key equal to the Library key. */
 export const normalizeShortcutOverrides = (raw: unknown, platform: AppPlatform): Overrides => mirrorLibraryKey(resolveShortcuts(raw, platform).overrides);
 
+/** The key of the Agent / CLI mode switch (1.3.0). */
+export const MODE_SHORTCUT = 'mode.toggle';
+
+/** What the settings hold for these overrides: 1.2.8 drops the mode key from them, so `modeToggleKey` has a copy of it. */
+export const shortcutSettings = (overrides: Overrides): { shortcuts: Overrides; modeToggleKey: string | null | undefined } =>
+  ({ shortcuts: overrides, modeToggleKey: overrides[MODE_SHORTCUT] });
+
+/** The saved overrides, normalized; the mode key comes back from its copy when 1.2.8 saved the settings in between. */
+export function normalizeShortcutSettings(raw: { shortcuts?: unknown; modeToggleKey?: unknown } | undefined, platform: AppPlatform): ReturnType<typeof shortcutSettings> {
+  const stored = isRecord(raw?.shortcuts) ? raw.shortcuts : {};
+  const isLost = raw?.modeToggleKey !== undefined && !Object.hasOwn(stored, MODE_SHORTCUT);
+  return shortcutSettings(normalizeShortcutOverrides(isLost ? { ...stored, [MODE_SHORTCUT]: raw.modeToggleKey } : stored, platform));
+}
+
 export type ShortcutCheck =
   | { ok: true; same: boolean }
   | { ok: false; kind: 'fixed' }
