@@ -70,9 +70,12 @@ const actionTones: Record<string, string> = {
   agent_spawn_refused: 'is-warning', agent_spawn_denied: 'is-warning',
 };
 
-/** The name of an agent or a grid: a long one ends with an ellipsis and is whole in its tooltip. */
+/**
+ * The name of an agent or a grid: a long one ends with an ellipsis and is whole in its tooltip. It keeps room for its first
+ * letters, else the long name next to a short one takes that all ("Ty").
+ */
 function Name({ children }: { children: string }) {
-  return <span className="team-name" title={children}>{children}</span>;
+  return <span className="team-name" title={children} style={{ minWidth: `${Math.min(children.length, 6)}ch` }}>{children}</span>;
 }
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */

@@ -149,6 +149,12 @@ describe('AutomationPanel', () => {
     expect(await said('team-task-a')).toBe('AnulowanePraca agenta została przerwana.');
   });
 
+  it('keeps the first letters of a short name next to a long one', async () => {
+    await show({ tasks: [task('a', 'in_progress', 'gone', { fromCellId: undefined })] });
+    const widths = [...get('team-task-a')!.querySelectorAll<HTMLElement>('.team-name')].map((el) => [el.textContent, el.style.minWidth]);
+    expect(widths).toEqual([['Ty', '2ch'], ['Agent niedostępny', '6ch']]);
+  });
+
   it('assigns a task from the form with Ctrl+Enter and closes it with Escape', async () => {
     await show();
     await click(get('team-new-task')!);
