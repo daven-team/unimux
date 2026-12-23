@@ -57,7 +57,7 @@ pub(super) fn rig_with(features: &str, state: Value) -> (Rig, Arc<Seen>) {
 
 /// Gives a context a service whose events are recorded.
 pub(crate) fn watched(ctx: &Arc<AppContext>) -> Arc<Seen> {
-    watched_with(ctx, Box::new(unimux_dashboard::scripts::scrubbed_env))
+    watched_with(ctx, Box::new(|| ScriptVars { vars: unimux_dashboard::scripts::scrubbed_env(), late: false }))
 }
 
 /// [`watched`] whose scripts have the environment `env` gives.

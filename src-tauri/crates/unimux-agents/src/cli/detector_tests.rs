@@ -1118,6 +1118,41 @@ async fn a_login_shell_that_fails_is_waited_for_once() {
 }
 
 #[tokio::test]
+async fn the_last_good_login_path_outlives_a_check_that_fails() {
+    let t = detector(world(), sync_exec(|_| login_out("/Users/a/bin:/usr/bin", "")));
+    let path = async || get_path(&t.d.program_vars(None).await, Os::Mac);
+    let good = path().await;
+    assert!(good.starts_with("/Users/a/bin:"), "{good}");
+    // "Check again" and an install wait for a new answer, and without one keep the last.
+    *t.fake.exec.lock() = sync_exec(|_| res(false, "", true));
+    t.d.invalidate(None);
+    assert_eq!(path().await, good);
+    assert!(t.d.script_env(vec![]).await.1);
+    *t.fake.exec.lock() = sync_exec(|_| login_out("/Users/a/new:/usr/bin", ""));
+    t.d.invalidate(None);
+    assert!(path().await.starts_with("/Users/a/new:"));
+}
+
+#[tokio::test]
+async fn a_script_waits_for_a_slow_login_shell_again_but_not_forever() {
+    for (answers, tries) in [(true, 2), (false, 3)] {
+        let t = detector(world(), sync_exec(|_| res(false, "", true)));
+        assert!(!t.d.script_env(vec![]).await.1);
+        t.w().clock += MISSING_TTL_MS + 1;
+        if answers {
+            *t.fake.exec.lock() = sync_exec(|_| login_out("/Users/a/bin:/usr/bin", ""));
+            let (env, whole) = t.d.script_env(vec![]).await;
+            assert!(whole && get_path(&env, Os::Mac).starts_with("/Users/a/bin:"), "{env:?}");
+        } else {
+            assert!(!t.d.script_env(vec![]).await.1);
+            t.w().clock += MISSING_TTL_MS + 1;
+            assert!(t.d.script_env(vec![]).await.1, "a shell that never answers has no PATH to wait for");
+        }
+        assert_eq!(t.calls().iter().filter(|c| is_probe(c)).count(), tries);
+    }
+}
+
+#[tokio::test]
 async fn a_program_without_a_shell_gets_the_registry_path_on_windows() {
     let registry = RegistryPath { machine: Some("C:\\Program Files\\nodejs".into()), user: Some("D:\\tools".into()) };
     let t = plain(World { registry: Some(Some(registry)), ..win() });

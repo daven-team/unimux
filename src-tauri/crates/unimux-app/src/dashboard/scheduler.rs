@@ -21,7 +21,7 @@ use unimux_dashboard::scripts::{
 use unimux_dashboard::{Actor, Change};
 
 use super::consent_flow::{ConsentScript, ConsentSubject};
-use super::{CLOSING, DashboardService, NO_CONSENTS, NO_PROJECT, card_subject, project_root, spawn};
+use super::{CLOSING, DashboardService, NO_CONSENTS, NO_PROJECT, ScriptVars, card_subject, project_root, spawn};
 
 /// A script changed without a new size or time is noticed after this time.
 const HASH_MAX_AGE: Duration = Duration::from_secs(60);
@@ -31,6 +31,8 @@ const MAX_SLEEP: Duration = Duration::from_secs(60);
 const NOT_ALLOWED: &str = "the user has not allowed this script";
 /// The window tells it from an output that cannot be read by this text (`OUTPUT_TOO_LARGE` in dashboard.ts).
 const TOO_LARGE: &str = "the script printed more than 64 KB";
+const SHELL_LATE: &str =
+    "the user's login shell has not answered yet, so it is not known which program the script needs; it is tried again";
 const CHANGED: &str = "the script changed and the user has not allowed its new content";
 
 pub(super) struct Scheduler {
@@ -248,22 +250,28 @@ impl DashboardService {
         let ctx = self.ctx.upgrade().ok_or_else(|| Blocked::Broken(CLOSING.into()))?;
         let root = project_root(&ctx, project_id).ok_or_else(|| Blocked::Broken(NO_PROJECT.into()))?;
         let (program, args) = argv.split_first().ok_or_else(|| Blocked::Broken("the command is empty".into()))?;
-        let env = (self.script_env)();
+        let ScriptVars { vars: env, late } = (self.script_env)();
         let program = resolve_program(program, &root, path_of(&env)).map_err(Blocked::Broken)?;
         let hash = self.hash(argv, &program, &root)?;
         if !consents.allowed(subject, &hash) {
             // The cached hash may be older than a consent given just now.
             let script = ConsentScript::read(argv, &root, &env).map_err(Blocked::Broken)?;
             if !consents.allowed(subject, &script.hash) {
+                // Without the PATH of the login shell another node may come first: that is no change the user has to allow.
+                let other = |(name, path)| Some(&name) == argv.first() && path != script.interpreter;
+                if late && consents.program_of(subject).is_some_and(other) {
+                    return Err(Blocked::Broken(SHELL_LATE.into()));
+                }
                 return Err(Blocked::NoConsent(Box::new(script)));
             }
         }
         Ok(ScriptRequest { program, args: args.to_vec(), cwd: root, env, timeout: RUN_TIMEOUT, max_output: MAX_STDOUT })
     }
 
-    /// The hash of a command as it is now; `None` when it cannot be read.
+    /// The hash of a command as it is now; `None` when it cannot be read or its program is not known yet.
     pub(super) fn current_hash(&self, argv: &[String], root: &Path) -> Option<String> {
-        let program = resolve_program(argv.first()?, root, path_of(&(self.script_env)())).ok()?;
+        let ScriptVars { vars, .. } = Some((self.script_env)()).filter(|env| !env.late)?;
+        let program = resolve_program(argv.first()?, root, path_of(&vars)).ok()?;
         self.hash(argv, &program, root).ok()
     }
 
@@ -481,7 +489,7 @@ mod tests {
         let empty = tools.path().as_os_str().to_owned();
         for (path, runs) in [(path, true), (empty, false)] {
             let of_script = path.clone();
-            let lab = lab_with_env(true, Box::new(move || whole(of_script.clone())));
+            let lab = lab_with_env(true, Box::new(move || ScriptVars { vars: whole(of_script.clone()), late: false }));
             lab.write("console.log(process.env.PATH)");
             let asker = agent();
             let set = lab.service.set_refresh("a", Some(script()), &asker);
@@ -496,6 +504,38 @@ mod tests {
             wait_for("the run", || (lab.card().body == body).then_some(())).await;
             lab.rig.ctx.saver.stop();
         }
+    }
+
+    /// A login shell too slow at the start of the app: the node of another folder is not a script that changed.
+    #[tokio::test]
+    async fn a_slow_login_shell_does_not_ask_for_a_new_consent() {
+        let late = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let of_script = late.clone();
+        let env = move || ScriptVars { vars: scrubbed_env(), late: of_script.load(std::sync::atomic::Ordering::SeqCst) };
+        let lab = lab_with_env(true, Box::new(env));
+        lab.write(FIVE);
+        lab.service.apply(Change::SetRefresh { id: "a".into(), refresh: Some(script()) }, &agent()).unwrap();
+        // Allowed for the node of the login shell.
+        let read = ConsentScript::read(&script().argv, lab.project.path(), &scrubbed_env()).unwrap();
+        let record = ConsentRecord {
+            hash: "of the other node".into(),
+            subject: "card:a".into(),
+            argv: read.argv,
+            interpreter: "/of/the/login/shell/node".into(),
+            project_root: read.project_root,
+            granted_at: now_ms(),
+        };
+        lab.service.consents.consents().grant(record).unwrap();
+        assert!(!lab.service.refresh_now("a"));
+        assert_eq!((lab.fail_kind(), lab.asked().len()), (Some(RefreshFailKind::Start), 0));
+        let ran = lab.service.run_script_ref("card:a", "x", &ScriptRef { argv: script().argv, project_id: "p".into() }).await;
+        assert_eq!((ran.fail, lab.asked().len()), (Some(RefreshFailKind::Start), 0));
+        // It is due again by itself, and once the shell has answered, another node is a change.
+        assert!(lab.service.due_at(&lab.card(), now_ms()).is_some());
+        late.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(!lab.service.refresh_now("a"));
+        assert_eq!((lab.fail_kind(), lab.asked().len()), (Some(RefreshFailKind::Consent), 1));
+        lab.rig.ctx.saver.stop();
     }
 
     #[tokio::test]

@@ -229,7 +229,7 @@ pub(super) mod tests {
     use unimux_dashboard::{Actor, Change, Refusal};
 
     use super::super::tests::{Rig, Seen, add, agent, rig_over, wait_for, watched_with};
-    use super::super::{DashboardService, ScriptEnv, SetRefreshOutcome};
+    use super::super::{DashboardService, ScriptEnv, ScriptVars, SetRefreshOutcome};
     use super::*;
 
     pub(in crate::dashboard) const SCRIPT: &str = ".unimux/dashboard/prs.js";
@@ -248,7 +248,7 @@ pub(super) mod tests {
     }
 
     pub(in crate::dashboard) fn lab_with_scripts(run: bool) -> Lab {
-        lab_with_env(run, Box::new(scrubbed_env))
+        lab_with_env(run, Box::new(|| ScriptVars { vars: scrubbed_env(), late: false }))
     }
 
     pub(in crate::dashboard) fn lab_with_env(run: bool, env: ScriptEnv) -> Lab {

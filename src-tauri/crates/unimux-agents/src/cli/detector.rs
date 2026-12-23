@@ -21,6 +21,8 @@ use super::status::*;
 pub const FOUND_TTL_MS: i64 = 10 * 60_000;
 pub const MISSING_TTL_MS: i64 = 30_000;
 pub const EXEC_TIMEOUT_MS: u64 = 5000;
+/// A login shell that failed so often in a row, and never gave a PATH, is taken for one that gives none.
+const LOGIN_TRIES: u32 = 3;
 /// The registry PATH changes only when something is installed: re-read after a minute, on a window focus, on "check again"
 /// and after an install; a failed read is retried on the next spawn.
 pub const REGISTRY_TTL_MS: i64 = 60_000;
@@ -127,6 +129,10 @@ struct Inner {
     probe: Option<(i64, Task<ProbeResult>)>,
     /// (asked at, answer) of the last login shell that ended; an empty answer when it failed.
     login: Option<(i64, Arc<LoginShell>)>,
+    /// The next program waits for a new answer of the login shell; `login` is only what it gets when that one fails.
+    login_old: bool,
+    /// The login shells in a row that failed.
+    login_failures: u32,
     /// (read at, id, task) of the registry PATH read.
     registry: Option<(i64, u64, RegistryTask)>,
     win_probe: Option<(i64, Task<ProbeResult>)>,
@@ -355,7 +361,8 @@ impl CliDetector {
     fn forget(&self, ids: &[&str]) {
         let mut g = self.inner.lock();
         g.probe = None;
-        g.login = None;
+        g.login_old = true;
+        g.login_failures = 0;
         g.win_probe = None;
         g.registry = None;
         for id in ids {
@@ -435,6 +442,23 @@ impl CliDetector {
         })
     }
 
+    /// [`Self::program_env`] for a script, whose consent names the program that the PATH finds. `false`: the login shell has
+    /// only failed so far, so its part of the PATH is missing and the program may be another one than usual. Then the next
+    /// call waits for one more try of it, [`LOGIN_TRIES`] in all.
+    pub async fn script_env(self: &Arc<Self>, env: Env) -> (Env, bool) {
+        if self.login_is_late() {
+            self.shell_probe(&clean_env(&self.deps.env())).await;
+        }
+        let late = self.login_is_late();
+        let env = self.program_env(env, None).await;
+        (env, !late && !self.login_is_late())
+    }
+
+    fn login_is_late(&self) -> bool {
+        let g = self.inner.lock();
+        (1..LOGIN_TRIES).contains(&g.login_failures) && g.login.as_ref().is_none_or(|(_, login)| login.path.is_empty())
+    }
+
     /// The variables a program needs on top of the app's own environment to find what it finds in a cell. The PATH has, in this
     /// order, the folder of the CLI of `id` when no other entry is it, the user's login shell (macOS), the app's PATH, the
     /// registry (Windows) and the usual folders of command line tools. The login shell runs once: later calls get its last
@@ -460,7 +484,10 @@ impl CliDetector {
         if self.os().is_windows() {
             return Arc::default();
         }
-        let known = self.inner.lock().login.clone();
+        let known = {
+            let g = self.inner.lock();
+            g.login.clone().filter(|_| !g.login_old)
+        };
         match known {
             Some((at, login)) => {
                 let ttl = if login.path.is_empty() { MISSING_TTL_MS } else { FOUND_TTL_MS };
@@ -470,8 +497,8 @@ impl CliDetector {
                 login
             }
             None => {
-                let probe = self.shell_probe(env).await;
-                Arc::new(LoginShell { path: probe.path, vars: probe.vars })
+                self.shell_probe(env).await;
+                self.inner.lock().login.clone().map(|(_, login)| login).unwrap_or_default()
             }
         }
     }
@@ -931,6 +958,8 @@ impl CliDetector {
         let probe = async move {
             let probe = me.run_probe(env).await;
             let mut g = me.inner.lock();
+            g.login_old = false;
+            g.login_failures = if probe.ok { 0 } else { g.login_failures.saturating_add(1) };
             // A shell that fails now and then does not take the last good answer away.
             if probe.ok || g.login.as_ref().is_none_or(|(_, last)| last.path.is_empty()) {
                 g.login = Some((at, Arc::new(LoginShell { path: probe.path.clone(), vars: probe.vars.clone() })));
