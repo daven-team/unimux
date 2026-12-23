@@ -12,7 +12,7 @@
 //!
 //! A record of a model without a price has no cost; `price_unpriced` gives it one once the price table knows the model.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -157,6 +157,14 @@ pub struct LedgerStatus {
     pub backfill: BackfillStatus,
     /// The file has a newer schema and was opened read-only.
     pub read_only: bool,
+}
+
+/// Who ran a session at the time of one of its calls (`Ledger::session_owners`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOwner {
+    pub at_ms: i64,
+    pub thread_id: Option<String>,
+    pub agent_id: Option<String>,
 }
 
 /// Lowercase sha256 hex of a dedupe key: the primary key of `records`.
@@ -586,6 +594,28 @@ impl Ledger {
         self.write(|conn| {
             conn.execute("INSERT OR REPLACE INTO cell_roles (cell_id, team_role) VALUES (?1, ?2)", params![cell_id, team_role])
                 .map(|_| ())
+        })
+    }
+
+    /// The sessions that have calls of a thread.
+    pub fn thread_sessions(&self) -> Result<HashSet<String>, LedgerError> {
+        self.read(|conn| {
+            conn.prepare("SELECT DISTINCT session_id FROM records WHERE thread_id IS NOT NULL AND session_id IS NOT NULL")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+    }
+
+    /// Who ran a session when: the time of each of its calls that has a thread or a cell, oldest first, with the thread and
+    /// the agent (`None` for a cell).
+    pub fn session_owners(&self, session_id: &str) -> Result<Vec<SessionOwner>, LedgerError> {
+        self.read(|conn| {
+            conn.prepare(
+                "SELECT occurred_at, thread_id, agent_id FROM records
+                 WHERE session_id = ?1 AND (thread_id IS NOT NULL OR cell_id IS NOT NULL) ORDER BY occurred_at",
+            )?
+            .query_map(params![session_id], |r| Ok(SessionOwner { at_ms: r.get(0)?, thread_id: r.get(1)?, agent_id: r.get(2)? }))?
+            .collect()
         })
     }
 

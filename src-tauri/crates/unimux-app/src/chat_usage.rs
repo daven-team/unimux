@@ -17,7 +17,7 @@ use unimux_chat::usage_feed::{LedgerRoute, ledger_route, utc_day};
 use unimux_chat::{ChatService, ThreadFilter};
 use unimux_core::usage::{TurnActivity, UsageObservation, UsageSink};
 use unimux_usage::pricing::PriceTable;
-use unimux_usage::scan::{scan_claude, scan_codex};
+use unimux_usage::scan::{scan_claude, scan_codex, subagent_transcripts};
 use unimux_usage::{Checkpoint, Ledger, LedgerService, mtime_ms, record_id};
 
 /// The CLI home (the folder of `projects` or `sessions`) of a provider id.
@@ -59,7 +59,7 @@ impl UsageSink for ChatUsageSink {
     }
 }
 
-/// Reads what the thread of `activity` added to its transcript; nothing while there is no transcript yet.
+/// Reads what the thread of `activity` added to its transcript and to those of its subagents (Claude); nothing while there is no transcript yet.
 fn scan_thread(ledger: &Ledger, chat: &ChatService, homes: &CliHomes, activity: &TurnActivity) -> Result<usize, String> {
     let all = ThreadFilter { include_archived: true, ..Default::default() };
     let Some(thread) = chat.list(&all).into_iter().find(|t| t.id.0 == activity.thread_id) else { return Ok(0) };
@@ -74,7 +74,13 @@ fn scan_thread(ledger: &Ledger, chat: &ChatService, homes: &CliHomes, activity: 
         project_id: thread.project_id,
         cwd: thread.cwd,
     };
-    scan_thread_transcript(ledger, provider, &path, &who, thread.created_at)
+    let mut added = scan_thread_transcript(ledger, provider, &path, &who, thread.created_at)?;
+    if provider == "claude" {
+        for subagent in subagent_transcripts(&path.with_extension("")) {
+            added += scan_thread_transcript(ledger, provider, &subagent, &who, thread.created_at)?;
+        }
+    }
+    Ok(added)
 }
 
 /// The transcript of a session in the CLI home of its provider, found the way the context meter finds it: a long project path
@@ -123,6 +129,9 @@ pub fn scan_thread_transcript(
         .and_then(|v| serde_json::from_value::<Position>(v).ok())
         .filter(|p| p.size <= size && p.offset <= size)
         .unwrap_or_default();
+    if from.size == size {
+        return Ok(0);
+    }
     let mut result = match provider {
         "codex" => scan_codex(path, from.offset, &from.state),
         _ => scan_claude(path, from.offset),

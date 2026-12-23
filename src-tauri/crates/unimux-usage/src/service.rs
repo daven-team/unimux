@@ -9,7 +9,7 @@
 //! `file_pause_ms` between files; the worker inserts and checkpoints each file as it comes back, so a quit in the middle
 //! of a pass loses nothing and the next start goes on from the checkpoints.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,12 +22,14 @@ use serde::{Deserialize, Serialize};
 use unimux_agents::context::usage::TranscriptUsageState;
 use unimux_core::usage::{ObservationSource, TurnActivity, UsageObservation, UsageSink};
 
-use crate::ledger::{BackfillStatus, Checkpoint, Ledger, LedgerError, LedgerStatus};
+use crate::ledger::{BackfillStatus, Checkpoint, Ledger, LedgerError, LedgerStatus, SessionOwner};
 use crate::plans::{AccountBilling, Billing, PlanInfo, PlanOverride, PlanTable, paid_for_period, resolve_plans};
 use crate::pricing::PriceTable;
 use crate::priority;
 use crate::report::{CostQuery, ReportQuery, SessionCost, UsageReport};
-use crate::scan::{BackfillRoots, ScanResult, Transcript, TranscriptKind, list_transcripts, scan_claude, scan_codex};
+use crate::scan::{
+    BackfillRoots, ScanResult, Transcript, TranscriptKind, is_subagent_transcript, list_transcripts, scan_claude, scan_codex,
+};
 
 /// The `meta` key set when a backfill pass went through every file.
 const BACKFILL_DONE: &str = "backfill_done";
@@ -433,6 +435,8 @@ struct Pass {
     cut: bool,
     /// Reads everything again for a new project: records change without new ones coming in.
     again: bool,
+    /// The sessions a thread ran, whose subagents are credited to it.
+    thread_sessions: HashSet<String>,
 }
 
 /// The changes collected for the next `changed` call.
@@ -668,6 +672,7 @@ impl Worker {
         let status = BackfillStatus { running: true, files_done: unchanged, files_total: listed.len() as u64 };
         ledger.set_backfill(status);
         self.generation += 1;
+        let thread_sessions = if jobs.is_empty() { HashSet::new() } else { ledger.thread_sessions().unwrap_or_default() };
         let threads_wanted = SCAN_THREADS.min(jobs.len());
         let remaining = jobs.len();
         let queue = Arc::new(Mutex::new(jobs));
@@ -685,16 +690,21 @@ impl Worker {
         if threads.is_empty() {
             // Nothing to read (or no thread could start): the pass is over.
             queue.lock().clear();
-            self.pass = Some(Pass { generation: self.generation, queue, remaining: 0, status, threads, cut: remaining > 0, again });
+            let (generation, cut) = (self.generation, remaining > 0);
+            self.pass = Some(Pass { generation, queue, remaining: 0, status, threads, cut, again, thread_sessions });
             self.finish_pass();
             return;
         }
-        self.pass = Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false, again });
+        self.pass =
+            Some(Pass { generation: self.generation, queue, remaining, status, threads, cut: false, again, thread_sessions });
     }
 
-    fn scanned(&mut self, generation: u64, job: Job, result: ScanResult) {
-        if self.pass.as_ref().is_none_or(|p| p.generation != generation) {
+    fn scanned(&mut self, generation: u64, job: Job, mut result: ScanResult) {
+        let Some(pass) = self.pass.as_ref().filter(|p| p.generation == generation) else {
             return; // a pass abandoned by a reset
+        };
+        if job.transcript.kind == TranscriptKind::Claude && is_subagent_transcript(&job.transcript.path) {
+            self.credit_subagent(&pass.thread_sessions, &mut result.observations);
         }
         let batch = self.prepare(result.observations);
         if self.write(&batch) {
@@ -715,6 +725,22 @@ impl Worker {
             self.finish_pass();
             if std::mem::take(&mut self.pass_wanted) {
                 self.start_pass();
+            }
+        }
+    }
+
+    /// A subagent may go on in the background after the turn that started it, when nobody reads its transcript for the
+    /// thread any more: its calls belong to the thread that ran the session last before them.
+    fn credit_subagent(&self, thread_sessions: &HashSet<String>, calls: &mut [UsageObservation]) {
+        let mut owners: HashMap<String, Vec<SessionOwner>> = HashMap::new();
+        for o in calls.iter_mut().filter(|o| o.thread_id.is_none()) {
+            let Some(session) = o.session_id.clone().filter(|s| thread_sessions.contains(s)) else { continue };
+            let ledger = &self.inner.ledger;
+            let owners = owners.entry(session).or_insert_with_key(|s| ledger.session_owners(s).unwrap_or_default());
+            let before = owners.partition_point(|owner| owner.at_ms <= o.occurred_at_ms);
+            if let Some(owner) = before.checked_sub(1).map(|i| &owners[i]) {
+                o.thread_id = owner.thread_id.clone();
+                o.agent_id = owner.agent_id.clone();
             }
         }
     }
@@ -1067,6 +1093,36 @@ mod tests {
         assert!(r.unknown_plans.is_empty());
         assert_eq!(r.totals.paid_usd, alone.paid_usd);
         assert_eq!(r.totals.saved_usd, Some(r.totals.api_usd.unwrap() - r.totals.paid_usd.unwrap()));
+    }
+
+    #[test]
+    fn a_pass_credits_the_subagents_of_a_session_to_the_thread_that_ran_it() {
+        let w = World::with_transcripts(1); // s0, 2026-12-10T10:00:00Z to 02Z
+        let at = |s: i64| days::parse_day("2026-12-10").unwrap() * 86_400_000 + 36_000_000 + s * 1000;
+        let session = w.dir.path().join("home/claude/projects/p/s0");
+        let call = |id: &str, second: i64| {
+            let line = std::fs::read_to_string(session.with_extension("jsonl")).unwrap().lines().next().unwrap().to_string();
+            line.replace("m0-0", id).replace("10:00:00Z", &format!("10:00:{second:02}Z")) + "\n"
+        };
+        let s = w.started();
+        w.wait_backfill(&s);
+        // The thread ran the session from 10:00:10 on, a cell from 10:00:30 on.
+        let main = |key: &str, second| w.obs(key, "s0", at(second), ObservationSource::ClaudeTranscript);
+        let of_thread =
+            UsageObservation { thread_id: Some("t1".into()), agent_id: Some("builtin:claude".into()), ..main("t", 10) };
+        let of_cell = UsageObservation { cell_id: Some("c1".into()), ..main("c", 30) };
+        s.ledger().insert(&[of_thread, of_cell], PriceTable::embedded()).unwrap();
+        std::fs::create_dir_all(session.join("subagents")).unwrap();
+        let lines = [call("before", 5), call("during", 20), call("after", 40)].concat();
+        std::fs::write(session.join("subagents/agent-1.jsonl"), lines).unwrap();
+        s.catch_up();
+        w.wait(|| s.ledger().count("records") == 8);
+        let of = |id: &str| {
+            let key = format!("claude:{id}:r0-0");
+            (s.ledger().column_str(&key, "thread_id"), s.ledger().column_str(&key, "agent_id"))
+        };
+        assert_eq!(of("during"), (Some("t1".into()), Some("builtin:claude".into())));
+        assert_eq!((of("before"), of("after")), ((None, None), (None, None)));
     }
 
     #[test]
