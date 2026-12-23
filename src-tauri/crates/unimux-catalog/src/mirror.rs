@@ -156,7 +156,13 @@ impl CatalogStore {
         let view = self.view();
         let mut lock = Lock::read(lock_file).map_err(|e| CatalogError::io(lock_file, &e))?;
         if !lock.newer {
-            let before = lock.clone();
+            let mut before = lock.clone();
+            // Before the copies: one that nobody recorded would count as somebody else's if unimux ended now.
+            view.plan_new_copies(&mut lock);
+            if lock != before {
+                lock.write(lock_file)?;
+                before = lock.clone();
+            }
             let failed = view.update_mirrors(&mut lock);
             if lock != before {
                 lock.write(lock_file)?;
@@ -325,7 +331,7 @@ impl View {
     }
 
     /// The providers other than Claude whose CLI loads the skill, and its copies. Of a disabled skill only the copies that
-    /// were modified are left, and those are still loaded.
+    /// were modified are left, and those are still loaded; so is a folder unimux did not write.
     pub(crate) fn mirrors_of(
         &self,
         project: Option<&str>,
@@ -344,11 +350,15 @@ impl View {
         let mut mirrors = Vec::new();
         for (provider, dir) in copies {
             let status = *statuses.entry(dir.clone()).or_insert_with(|| lock.status(source.as_ref(), &dir));
-            if !file.enabled && (status == MirrorStatus::Missing || lock.owner(&dir).is_none()) {
+            if !file.enabled && status == MirrorStatus::Missing {
                 continue;
             }
             if dir.join(SKILL_FILE).is_file() {
                 readers.push(provider.clone());
+            }
+            // The user's own folder, such as one a skill installer linked into the Claude folder: read, but no copy.
+            if !file.enabled && lock.owner(&dir).is_none() {
+                continue;
             }
             mirrors.push(MirrorState { provider, dir, status });
         }
@@ -368,6 +378,34 @@ impl View {
             let meta = fs::metadata(&path).ok()?;
             Some((path, meta.len(), meta.modified().ok()))
         })
+    }
+
+    /// Records the copies that are not there yet. [`Self::update_mirrors`] writes them and takes back the entry of one it
+    /// could not write.
+    fn plan_new_copies(&self, lock: &mut Lock) {
+        let mut wanted: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for project in self.scopes() {
+            let Some(claude) = self.claude_dir(project) else { continue };
+            let targets = self.mirror_targets(project, &claude);
+            for file in skill_files(&claude).iter().filter(|file| file.enabled && is_kebab_name(&file.name)) {
+                let scope = if project.is_some() { SkillScope::Project } else { SkillScope::User };
+                let skill_ref = skill_ref(scope, project, &file.name);
+                let mut copies = copies_of(&targets, &claude, &file.name).1;
+                copies.retain(|(_, dir)| {
+                    wanted.entry(dir.clone()).or_insert_with(|| skill_ref.clone()) == &skill_ref
+                        && !is_there(dir)
+                        && lock.owner(dir).is_none()
+                });
+                if copies.is_empty() {
+                    continue;
+                }
+                // A source that cannot be read is told by the copying.
+                let Ok(source) = self.source_files(project, &claude, &file.name) else { continue };
+                for (provider, dir) in copies {
+                    lock.set(&skill_ref, &provider, &dir, &source, false);
+                }
+            }
+        }
     }
 
     /// Writes what is missing or out of date and removes the copies of skills that are gone. The first error, if any.
@@ -397,6 +435,9 @@ impl View {
                             Ok(files) => Some(files),
                             Err(error) => {
                                 failed.get_or_insert(error);
+                                if !is_there(&dir) {
+                                    lock.mirrors.retain(|mirror| mirror.dir != dir);
+                                }
                                 continue;
                             }
                         },
@@ -959,6 +1000,61 @@ mod tests {
         assert!(t.sync().is_empty());
         assert_eq!(t.s.read_skill("user:x").unwrap().0.read_by, ["claude", "opencode"]);
         assert_eq!(t.lock_json()["mirrors"], json!([]));
+    }
+
+    #[test]
+    fn a_new_copy_is_recorded_before_it_is_written() {
+        let t = Setup::new();
+        t.write(SOURCE, &text("x", "one"));
+        t.write("my proj/.claude/skills/mine/SKILL.md", &text("mine", "one"));
+        t.write("my proj/.agents/skills/mine/SKILL.md", &text("mine", "one"));
+        // unimux ends between the plan and the copying, once before and once after the folder is in place.
+        let quit_after_plan = || {
+            t.s.set_mirror_lock(&t.lock);
+            let mut lock = Lock::read(&t.lock).unwrap();
+            t.s.view().plan_new_copies(&mut lock);
+            lock.write(&t.lock).unwrap();
+        };
+        quit_after_plan();
+        assert!(!t.path(COPY).exists());
+        assert_eq!(t.lock_json()["mirrors"].as_array().unwrap().len(), 1, "the user's own folder stays the user's");
+        assert_eq!(t.sync(), [InSync, InSync]);
+        assert_eq!(t.read(COPY), text("x", "one"));
+
+        fs::remove_file(&t.lock).unwrap();
+        fs::remove_dir_all(t.path("my proj/.agents/skills/x")).unwrap();
+        quit_after_plan();
+        t.write(COPY, &text("x", "one"));
+        t.write(SOURCE, &text("x", "two"));
+        t.sync();
+        assert_eq!(t.read(COPY), text("x", "two"), "the copy is still unimux's to update");
+        t.s.set_skill_enabled(X, false).unwrap();
+        t.sync();
+        assert!(!t.path(COPY).exists(), "and to remove");
+    }
+
+    #[test]
+    fn a_copy_that_could_not_be_written_is_not_recorded() {
+        let t = Setup::new();
+        t.write(SOURCE, &text("x", "one"));
+        fs::create_dir_all(t.path("outside")).unwrap();
+        link(&t.path("outside"), &t.path("my proj/.agents/skills"));
+        assert!(t.s.sync_mirrors(&t.lock).is_err());
+        assert_eq!(t.lock_json()["mirrors"], json!([]));
+    }
+
+    #[test]
+    fn a_disabled_skill_says_who_still_reads_the_folder_of_an_installer() {
+        let t = Setup::new();
+        t.targets(&[("codex", Some("home/.agents/skills"), None)]);
+        t.write("home/.agents/skills/tool/SKILL.md", &text("tool", "one"));
+        link(&t.path("home/.agents/skills/tool"), &t.path("claude/skills/tool"));
+        t.sync();
+        t.s.set_skill_enabled("user:tool", false).unwrap();
+        assert!(t.sync().is_empty(), "nothing to decide about");
+        let entry = t.s.read_skill("user:tool").unwrap().0;
+        assert_eq!((entry.enabled, &entry.read_by[..], entry.mirrors.len()), (false, &["codex".to_owned()][..], 0));
+        assert!(t.path("home/.agents/skills/tool/SKILL.md").exists());
     }
 
     #[test]
