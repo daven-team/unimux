@@ -690,7 +690,7 @@
         {
           "method": "script",
           "os": "win32",
-          "command": "uv tool install --python 3.14 mistral-vibe",
+          "command": "uv tool install --upgrade --python 3.14 mistral-vibe",
           "needs": "uv",
           "sourceUrl": "https://github.com/mistralai/mistral-vibe",
           "verifiedAt": "2026-12-21"

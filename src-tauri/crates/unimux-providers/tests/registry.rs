@@ -30,6 +30,14 @@ fn embedded_registry_is_valid_and_starts_with_claude_and_codex() {
     assert!(r.get("shell").is_none());
 }
 
+/// An update without a command of its own installs again; `uv tool install` alone leaves an installed tool as it is.
+#[test]
+fn an_install_command_that_also_updates_asks_uv_for_the_newest_version() {
+    let again = registry().providers.iter().filter(|d| d.update.reinstall && d.update.command.is_none());
+    let steps: Vec<&str> = again.flat_map(|d| &d.install).map(|s| s.command.as_str()).filter(|c| c.starts_with("uv ")).collect();
+    assert!(!steps.is_empty() && steps.iter().all(|c| c.contains(" --upgrade ")), "{steps:?}");
+}
+
 #[test]
 fn validate_reports_duplicates_bad_idle_and_dashes() {
     let mut r: Registry = serde_json::from_str(include_str!("../registry.json")).unwrap();
