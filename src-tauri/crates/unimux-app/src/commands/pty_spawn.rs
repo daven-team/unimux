@@ -332,10 +332,6 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let profile_cli = profile.cli.as_str();
     let is_claude = matches!(plan, ProviderLaunch::Claude);
     let is_codex = matches!(plan, ProviderLaunch::Codex);
-    let provider = match &plan {
-        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
-        _ => None,
-    };
     // Taken before the first await: a kill while the folder or the CLI is being checked must not be undone by this spawn.
     let kills_before = host().kill_count(cell);
     // "Stop all agents" came before the terminal of a cell that an agent made: only the user starts it now.
@@ -372,24 +368,23 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }));
         }
     }
-    if let Some((id, d, _)) = provider
-        && !req.force
-    {
-        // The same rule for every other provider: only a definite "missing" refuses.
-        let status = detector.get_provider(id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
-        if status.state == CliState::Missing {
+    // The same rule for every other provider: only a definite "missing" refuses.
+    let plan = match pty_provider::look_for_program(ctx, plan, req.force).await {
+        Ok(plan) => plan,
+        Err((name, status)) => {
             host().spawn_refused(ctx, cell);
             return Ok(json!({
                 "ok": false,
-                "error": tr(ctx, "{name} nie jest zainstalowany", &[("name", &d.display_name)]),
-                "cliMissing": id,
+                "error": tr(ctx, "{name} nie jest zainstalowany", &[("name", &name)]),
+                "cliMissing": status.cli,
                 "cliStatus": serde_json::to_value(&status).unwrap_or(Value::Null),
             }));
         }
-    }
-    // OpenCode 1 takes other arguments than 2: only now the version is known.
-    let fitted = provider.and_then(|(id, ..)| ProviderService::get(ctx).descriptor(id.as_str()));
-    let provider = provider.map(|(id, d, by_unimux)| (id, fitted.as_ref().unwrap_or(d), by_unimux));
+    };
+    let provider = match &plan {
+        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
+        _ => None,
+    };
     let mut base = match provider {
         Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
         None => detector.apply_env(base_env(cell), cli).await,

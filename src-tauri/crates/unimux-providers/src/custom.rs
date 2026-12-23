@@ -176,11 +176,14 @@ struct Endpoint<'a> {
 /// that variable, never in this text), and the endpoint's model as the default. Key names follow OpenCode's current config
 /// format (opencode.ai/docs/providers and /docs/config, checked 2026-12-21: `providers`, `package`, `settings`); OpenCode 1
 /// ignores that one and reads `provider`, `npm`, `options` (its docs at v1.19.6; checked with `opencode models` and a session
-/// of `opencode acp`).
+/// of `opencode acp`). Without a key variable no key is named, but the Anthropic package of OpenCode 1 gets an empty one: it
+/// would send the user's `ANTHROPIC_API_KEY` to the endpoint, or refuse to work when there is none.
 fn opencode_config(e: &Endpoint, is_v1: bool) -> String {
     let mut settings = json!({ "baseURL": e.base_url });
     if let Some(env) = e.key_env {
         settings["apiKey"] = Value::from(format!("{{env:{env}}}"));
+    } else if is_v1 && e.api == "anthropic" {
+        settings["apiKey"] = Value::from("");
     }
     let mut models = serde_json::Map::new();
     models.insert(e.model.to_string(), json!({}));

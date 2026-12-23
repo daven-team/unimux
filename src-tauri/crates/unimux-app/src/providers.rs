@@ -388,7 +388,7 @@ impl ProviderService {
     pub fn program_vars(&self, id: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
         let (detector, id) = (self.detector.clone(), id.clone());
         async move {
-            detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+            detector.get_for_start(&id, CLI_WAIT_MS).await;
             let vars = detector.program_vars(Some(&id));
             tokio::time::timeout(Duration::from_millis(CLI_WAIT_MS), vars).await.unwrap_or_default()
         }

@@ -324,7 +324,9 @@ fn an_endpoint_starts_the_way_its_opencode_understands() {
 #[test]
 fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
     use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan, look_for_program};
     use unimux_chat::ChatDeps;
+    use unimux_providers::flavor::{TuiLaunch, tui_argv};
 
     let _one = crate::commands::REGISTER_LOCK.lock();
     let dir = tempfile::tempdir().unwrap();
@@ -332,7 +334,7 @@ fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
     for (printed, is_v1) in [("1.19.6", true), ("opencode v2.6.7", false)] {
         let file = dir.path().join(if cfg!(windows) { "opencode.cmd" } else { "opencode" });
         let script = if cfg!(windows) { format!("@echo {printed}\r\n") } else { format!("#!/bin/sh\necho '{printed}'\n") };
-        std::fs::write(&file, script).unwrap();
+        std::fs::write(&file, &script).unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let state = json!({ "version": 1, "projects": [], "settings": {
@@ -341,15 +343,23 @@ fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
         } });
         let ctx = test_context_with(Default::default(), state);
         let service = ProviderService::get(&ctx);
-        tauri::async_runtime::block_on(service.detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }));
+        let plan = launch_plan(&ctx.state.get(), "endpoint-lab", true);
+        let Ok(ProviderLaunch::Provider { descriptor, .. }) = tauri::async_runtime::block_on(look_for_program(&ctx, plan, false))
+        else {
+            panic!("{printed}: found")
+        };
+        let argv: &[&str] = if is_v1 { &["opencode"] } else { &["opencode", "--standalone"] };
+        assert_eq!(tui_argv(&descriptor, &TuiLaunch::default()).unwrap(), argv);
         assert!(printed.ends_with(&service.version(&id).unwrap()), "{printed}");
         let threads = AppChatDeps::new(&ctx);
-        for d in [service.descriptor("endpoint-lab").unwrap(), threads.descriptor(&id).unwrap()] {
-            assert_eq!(d.tui.unwrap().args.is_empty(), is_v1, "{printed}");
-        }
+        assert_eq!(threads.descriptor(&id).unwrap(), *descriptor);
         for env in [service.spawn_env(&id), threads.spawn_env(&id)] {
             let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
             assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");
         }
+        // The user replaced the program: a thread that starts next asks it again.
+        std::fs::write(&file, script.replace(printed, "3.0.0")).unwrap();
+        tauri::async_runtime::block_on(threads.program_vars(&id));
+        assert_eq!(service.version(&id).as_deref(), Some("3.0.0"));
     }
 }

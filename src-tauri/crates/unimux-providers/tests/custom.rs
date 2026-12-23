@@ -138,6 +138,17 @@ fn endpoints_fit_the_installed_opencode() {
         );
         assert_eq!((config["model"].as_str(), config.get("providers")), (Some("endpoint-gw/m"), None));
     }
+    // The Anthropic package of 1.x takes ANTHROPIC_API_KEY for an endpoint without a key, unless the config has a text there.
+    for (api, version, key) in
+        [("anthropic", "1.19.6", Some(json!(""))), ("openai", "1.19.6", None), ("anthropic", "2.6.7", None), ("openai", "2.6.7", None)]
+    {
+        let mut keyless = endpoint(api);
+        keyless["secretEnv"] = json!([]);
+        let d = descriptor_for_endpoint_on(&keyless, Some(version)).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&d.quirks.env.last().unwrap().value).unwrap();
+        let options = if version.starts_with('1') { "/provider/endpoint-gw/options" } else { "/providers/endpoint-gw/settings" };
+        assert_eq!(config.pointer(options).unwrap().get("apiKey"), key.as_ref(), "{api} {version}");
+    }
     let now = start("openai", None);
     assert_eq!(now.0, ["opencode", "--standalone", "--session", "s1"]);
     for version in ["2.6.7", "2.0.0-beta.1", "3.0.0", "nightly"] {

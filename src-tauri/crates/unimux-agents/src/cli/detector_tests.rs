@@ -988,6 +988,27 @@ async fn both_lines_of_opencode_are_told_apart_for_the_endpoints_too() {
     assert_eq!(version(&silent).await.as_deref(), Some("1.19.6"));
 }
 
+/// `opencode upgrade --major` in a terminal keeps the path: only the program itself tells its version.
+#[tokio::test]
+async fn an_endpoint_that_starts_asks_its_program_for_the_version_again() {
+    let endpoint = serde_json::json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "secretEnv": [] });
+    let printed = Arc::new(Mutex::new(res(true, "1.19.6\n", false)));
+    let now = printed.clone();
+    let world = World { files: set(&["/usr/local/bin/opencode", "/usr/local/bin/gemini"]), ..world() };
+    let t = detector(world, sync_exec(move |_| now.lock().clone()));
+    let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
+    t.d.set_custom_descriptors([("endpoint-lab".to_string(), d)].into());
+    let version = async |id: &str| t.d.get_for_start(&pid(id), 7000).await.version;
+    assert_eq!(version("endpoint-lab").await.as_deref(), Some("1.19.6"));
+    assert_eq!(version("gemini").await.as_deref(), Some("1.19.6"));
+    *printed.lock() = res(false, "", true);
+    assert_eq!(version("endpoint-lab").await, None);
+    *printed.lock() = res(true, "opencode v2.6.7\n", false);
+    assert_eq!(version("endpoint-lab").await.as_deref(), Some("2.6.7"), "an answer without a version is not kept either");
+    assert_eq!(t.d.peek_provider("endpoint-lab").unwrap().version.as_deref(), Some("2.6.7"));
+    assert_eq!(version("gemini").await.as_deref(), Some("1.19.6"), "nothing depends on the version of the others");
+}
+
 #[tokio::test]
 async fn refresh_all_scans_enabled_providers_after_claude_and_codex_and_a_turned_off_one_leaves_the_map() {
     let t = plain(World {
