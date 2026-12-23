@@ -327,6 +327,8 @@ struct Book {
     seen: HashMap<String, HashSet<String>>,
     delivering: HashSet<String>,
     recent: HashMap<String, idempotent::EntryRef>,
+    /// 1.3.0: the closed tasks a team thread knows the end of: its wait_for returned them or it closed them itself.
+    heard: HashMap<String, HashSet<String>>,
     /// Stalled agents a waiter was told about (cellId:episode).
     stall_noticed: HashMap<String, HashSet<String>>,
     /// Agents that exited while a waiter watched their tasks, per waiter: told once, until that agent starts again.
@@ -527,6 +529,17 @@ impl AutomationService {
 
     fn seen_add(&self, cell: &str, ids: impl IntoIterator<Item = String>) {
         self.book.lock().seen.entry(cell.to_string()).or_default().extend(ids);
+    }
+
+    fn hear(&self, agent: &str, closed: impl IntoIterator<Item = String>) {
+        if as_thread(agent).is_some() {
+            self.book.lock().heard.entry(agent.to_string()).or_default().extend(closed);
+        }
+    }
+
+    /// 1.3.0: whether a team thread knows how a task ended, as far as this run of the app can tell.
+    pub fn has_heard(&self, agent: &str, task: &str) -> bool {
+        self.book.lock().heard.get(agent).is_some_and(|tasks| tasks.contains(task))
     }
 
     // ── execute ───────────────────────────────────────────────────────────────
@@ -1011,7 +1024,13 @@ impl AutomationService {
                         .collect(),
                 ))
             }
-            "wait_for" => self.wait_for(a, actor, cancel).await,
+            "wait_for" => {
+                let told = self.wait_for(a, actor, cancel).await?;
+                if let Some(act) = actor {
+                    self.hear(act, list(&told, "tasks").iter().filter(|t| is_closed(t)).map(|t| id(t).to_string()));
+                }
+                Ok(told)
+            }
             "acknowledge_message" => {
                 let wanted = str_arg("messageId").unwrap_or_default();
                 let Some(message) = model::messages(&state).iter().find(|m| id(m) == wanted) else {
@@ -1237,6 +1256,9 @@ impl AutomationService {
             self.statuses.set(&task_cell, s);
         }
         if is_closed(&next) {
+            if let Some(act) = actor.filter(|act| *act != task_cell) {
+                self.hear(act, [task_id.clone()]);
+            }
             self.take_back(&task_cell, &task_id).await;
         }
         if status == "completed" {

@@ -156,6 +156,8 @@ pub trait ConductorPorts: Send + Sync {
     /// An operation of the team service; no actor is the user.
     fn execute(&self, op: &str, args: Value, actor: Option<String>) -> BoxFuture<'static, Result<Value, OpError>>;
     fn team(&self, project_id: &str) -> Team;
+    /// Whether an agent knows how a task ended: it waited for it or closed it itself.
+    fn has_heard(&self, actor: &str, task: &str) -> bool;
     /// The status the team service shows for an agent.
     fn set_status(&self, actor: &str, status: &str);
     /// The requests of a channel changed: the windows read them again.
@@ -775,7 +777,9 @@ impl Conductor {
         thread_of_member(&self.ports.threads(channel), &channel.lead_agent_ref).map(|t| t.id.clone())
     }
 
-    /// Marks a request done when its tasks are closed; what the lead gets to read then, and in which thread.
+    /// Marks a request done when its tasks are closed; what the lead gets to read then, and in which thread. The answer of a
+    /// single member is only for a lead that asked for it and has not heard it yet: what the user asked with a mention is
+    /// for the user.
     async fn finish(&self, channel: &ConductorChannel, request: &mut ConductorRequest) -> Option<(ThreadId, String)> {
         let team = self.ports.team(&channel.project_id);
         let lives = |id: &str| self.ports.thread(&ThreadId(id.to_string())).is_some_and(|t| !t.archived);
@@ -787,6 +791,13 @@ impl Conductor {
             // Nobody is left to do it.
             self.cancel_task(id, None).await;
         }
+        let lead = self.digest_to(channel, request);
+        let single = request.tasks.len() < 2;
+        let in_turn = |lead: &ThreadId| self.runs.lock().leads.get(lead).is_some_and(|l| l.since.is_some());
+        if single && request.by_lead && lead.as_ref().is_some_and(in_turn) {
+            // It may be waiting for this very answer; the end of its turn asks again.
+            return None;
+        }
         request.done = true;
         request.prompt.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
@@ -796,10 +807,11 @@ impl Conductor {
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });
         let results: Vec<(String, String)> = results.collect();
-        if request.digest_sent || request.tasks.len() < 2 {
+        let lead = lead?;
+        let heard = || request.tasks.values().all(|id| self.ports.has_heard(&thread_actor(&lead.0), id));
+        if request.digest_sent || (single && (!request.by_lead || heard())) {
             return None;
         }
-        let lead = self.digest_to(channel, request)?;
         request.digest_sent = true;
         Some((lead, members_digest(&self.ports.tr(DIGEST_HEADER), &results)))
     }
@@ -1050,6 +1062,10 @@ impl ConductorPorts for AppPorts {
 
     fn team(&self, project_id: &str) -> Team {
         self.ctx.upgrade().map(|ctx| Team::of(&ctx.state.get(), project_id)).unwrap_or_default()
+    }
+
+    fn has_heard(&self, actor: &str, task: &str) -> bool {
+        crate::commands::mcp::automation().is_some_and(|service| service.has_heard(actor, task))
     }
 
     fn set_status(&self, actor: &str, status: &str) {

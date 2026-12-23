@@ -176,6 +176,9 @@ impl ConductorPorts for FakePorts {
     fn team(&self, project: &str) -> Team {
         Team::of(&self.service.state.get(), project)
     }
+    fn has_heard(&self, actor: &str, task: &str) -> bool {
+        self.service.has_heard(actor, task)
+    }
     fn set_status(&self, actor: &str, status: &str) {
         self.service.statuses.set(actor, status);
     }
@@ -637,6 +640,38 @@ async fn digest_goes_to_the_lead_once() {
     let turns = t.ports.lead_turns();
     assert_eq!((turns.len(), t.ports.lead_turns.lock()[0].0.as_str()), (1, "t-lead"));
     assert!(turns[0].contains("Odpowiedzi członków") && turns[0].contains("A says ok") && turns[0].contains("B says ok"));
+}
+
+#[tokio::test]
+async fn the_lead_hears_from_a_single_member_it_asked() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    t.user_sends("plan the work").await;
+    t.lead_turn_creates_tasks(&["unimux:a"]).await;
+    // The lead works on something else meanwhile; it could still wait for the answer.
+    t.conductor.turn_started(&t.lead().id, TurnOrigin::User, "and the docs?");
+    t.member_completes("unimux:a", "A is done").await;
+    assert!(t.ports.lead_turns().is_empty() && !t.conductor.requests("c")[0].done);
+    t.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, None).await;
+    t.conductor.tasks_changed().await;
+    let turns = t.ports.lead_turns();
+    assert!(turns.len() == 1 && turns[0].contains("A is done"), "{turns:?}");
+    assert!(t.conductor.requests("c")[0].done);
+}
+
+#[tokio::test]
+async fn the_lead_hears_nothing_twice() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    t.user_sends("plan the work").await;
+    let task = t.lead_creates_task("unimux:a").await.unwrap();
+    let wait = t.ports.execute("wait_for", json!({ "taskIds": [task["id"]] }), Some(t.actor(LEAD)));
+    let (waited, ()) = tokio::join!(wait, t.member_completes("unimux:a", "A is done"));
+    assert_eq!(waited.unwrap()["tasks"][0]["summary"], "A is done");
+    // It gives up on another one itself.
+    let task = t.lead_creates_task("unimux:a").await.unwrap();
+    t.update(&t.actor(LEAD), json!({ "taskId": task["id"], "status": "cancelled" })).await.unwrap();
+    t.lead_turn_creates_tasks(&[]).await;
+    assert!(t.conductor.requests("c").iter().all(|r| r.done) && t.ports.lead_turns().is_empty());
+    assert_eq!(t.conductor.requests("c").len(), 2);
 }
 
 #[tokio::test]

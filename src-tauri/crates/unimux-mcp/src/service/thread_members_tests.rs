@@ -288,6 +288,13 @@ async fn a_lead_thread_waits_for_its_members() {
     let done = json!({ "taskId": t["id"], "status": "completed", "result": { "summary": "ok" } });
     svc.execute_op("update_task", done, Some("thread:M"), None).await.unwrap();
     assert_eq!(waiting.await.unwrap().unwrap()["event"], "tasks");
+    let heard = |t: &Value| svc.has_heard("thread:L", t["id"].as_str().unwrap());
+    assert!(heard(&t));
+    let t = task_for(&svc, "thread:M").await;
+    assert!(!heard(&t));
+    let cancel = json!({ "taskId": t["id"], "status": "cancelled" });
+    svc.execute_op("update_task", cancel, Some("thread:L"), None).await.unwrap();
+    assert!(heard(&t), "it closed the task itself");
     // A thread that is gone ends the wait like an agent that exited.
     let t = task_for(&svc, "thread:M").await;
     deps.gone.lock().push("M".into());
