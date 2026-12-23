@@ -235,6 +235,8 @@ impl CodexAdapter {
             home: home.map(|(_, dir)| dir.into()),
             root: None,
             env_hash: env_hash(&spec.env),
+            // The MCP servers are in the config of each thread.
+            thread: None,
         };
         let resume = spec.resume.as_deref().filter(|_| !spec.fork);
         loop {

@@ -189,7 +189,7 @@ async fn prompt_streams_and_file_writes_become_diffs() {
 
 #[tokio::test]
 async fn permission_cancel_resume_and_shared_process() {
-    let h = Harness::acp("opencode", "approval").await;
+    let h = Harness::acp("kimi", "approval").await;
     let (a, b) = (h.thread().await, h.thread().await);
     h.say(&a, "x").await;
     let req = h.until_approval(&a).await;
@@ -292,11 +292,11 @@ async fn a_crash_fails_the_turn_and_the_next_message_loads_the_session() {
 
 #[tokio::test]
 async fn after_an_account_change_a_new_session_does_not_join_the_old_process() {
-    let h = Harness::acp("opencode", "stream-text").await;
+    let h = Harness::acp("kimi", "stream-text").await;
     let (a, b) = (h.thread().await, h.thread().await);
     h.say(&a, "/scenario slow-stream\nx").await;
     h.until(&a, "text", |e| matches!(e, ThreadEvent::TextDelta { .. })).await;
-    h.svc.account_changed(&pid("opencode"));
+    h.svc.account_changed(&pid("kimi"));
     h.say(&b, "x").await;
     assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
     // The turn that ran keeps its own process.

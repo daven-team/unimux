@@ -1,5 +1,6 @@
 //! The ACP client (spec 5.5.6). [`AcpHost`] is one agent process with its connection, shared by the threads of a provider,
-//! account home, project and environment; it routes what the agent sends by session id. [`AcpAdapter`] is one session on it.
+//! account home, project and environment when each session keeps its own MCP servers (`flavor.rs`), else by none; it routes
+//! what the agent sends by session id. [`AcpAdapter`] is one session on it.
 //!
 //! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
@@ -906,6 +907,7 @@ impl AcpAdapter {
             home: home.clone(),
             root: Some(spec.project_root.clone()),
             env_hash: env_hash(&spec.env),
+            thread: (!flavor_for(spec.provider.as_str()).own_mcp_servers).then(|| spec.thread.clone()),
         };
         let start = AgentStart {
             provider: &spec.provider,
