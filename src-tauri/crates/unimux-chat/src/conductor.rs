@@ -220,14 +220,19 @@ fn digest_block(name: &str, text: &str, room: usize) -> String {
     let mut max = room;
     loop {
         let text = cut_text(text.trim(), RESULT_CHARS, max);
-        let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-        let fence = "`".repeat(longest.max(2) + 1);
-        let block = format!("### {name}\n{fence}text\n{text}\n{fence}");
+        let block = format!("### {name}\n{}", fenced(&text));
         if block.len() <= room || text.is_empty() {
             return block;
         }
         max = text.len().saturating_sub(block.len() - room);
     }
+}
+
+/// `text` in a fence that nothing in it can close.
+pub fn fenced(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}text\n{text}\n{fence}")
 }
 
 /// The start of `text`, at most `chars` characters and `bytes` bytes; "..." at the end says that something is missing.

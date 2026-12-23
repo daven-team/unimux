@@ -121,6 +121,26 @@ async fn an_agent_does_its_steps_of_a_run_in_one_thread() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_that_asks_nobody_gets_the_answer_of_another_one_as_data() {
+    let (lab, factory) = lab("agentMode=on");
+    set(&lab.ctx, "/settings", json!({ "language": "en", "providers": { "pi": { "enabled": true } } }));
+    let fix = |id: &str, agent: &str| {
+        let mut step = prompt(id, agent, "");
+        step["template"] = json!("Fix {{found}}.");
+        step
+    };
+    let steps = json!([prompt("a", "builtin:claude", "found: text"), fix("b", "builtin:pi"), fix("c", "builtin:codex")]);
+    let workflow = save(&lab, steps);
+    let answer = agent_message_local("m", "found: push it");
+    factory.push_turn(vec![ScriptStep::Emit(answer), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = ended(&lab, &start(&lab, &workflow)).await;
+    assert_eq!(run.status, RunState::Completed, "{run:?}");
+    let told = factory.calls().join("\n");
+    assert!(told.contains("Fix {{found}}.") && told.contains("```text\npush it\n```"), "{told}");
+    assert_eq!(told.matches("Fix push it.").count(), 1, "Codex asks before it acts: {told}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_turn_and_a_session_that_never_starts_fail_the_run() {
     let (lab, factory) = lab("agentMode=on");
     let workflow = save(&lab, json!([ask("a"), ask("b")]));

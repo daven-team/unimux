@@ -23,7 +23,11 @@ struct ThreadDeps {
     refusal: Mutex<Option<String>>,
     asked: Mutex<Vec<String>>,
     gone: Mutex<Vec<String>>,
+    /// The threads that take text of the user and of `L` only.
+    choosy: Mutex<Vec<String>>,
 }
+
+const TAKES_NO_TEXT: &str = "takes text only from the user and the lead";
 
 impl ThreadDeps {
     fn delivered(&self) -> Vec<(String, String)> {
@@ -82,6 +86,10 @@ impl AutomationDeps for ThreadDeps {
         let start = format!("unimux: new task {task} ");
         self.delivered.lock().retain(|(to, notice)| to != thread_id || !notice.starts_with(&start));
         Box::pin(async {})
+    }
+    fn thread_takes_text(&self, thread_id: &str, from: Option<&str>) -> Result<(), String> {
+        let refused = from.is_some_and(|from| from != "thread:L") && self.choosy.lock().iter().any(|t| t == thread_id);
+        if refused { Err(TAKES_NO_TEXT.into()) } else { Ok(()) }
     }
     fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
         self.asked.lock().push(lead_thread_id.to_string());
@@ -186,6 +194,65 @@ async fn threads_and_cells_message_each_other() {
     assert_eq!(inbox["messages"][0]["text"], "done");
     svc.execute_op("send_message", json!({ "toCellId": "w1", "text": "thanks" }), Some("thread:M"), None).await.unwrap();
     assert_eq!(*deps.to_cells.lock(), ["w1"]);
+}
+
+/// The sender hears it at once and nothing waits for a later delivery.
+#[tokio::test]
+async fn text_that_a_thread_does_not_take_is_refused_to_its_sender() {
+    let (svc, deps) = service_with_threads();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["projects"][0]["tabs"][0]["cells"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "c1", "profileId": "claude", "role": "coordinator" }));
+        Ok(s)
+    };
+    svc.state.change(edit, None, false).unwrap();
+    let task = |cell: &str| json!({ "cellId": cell, "title": "t", "prompt": "p" });
+    let run = async |op: &str, args: Value, actor: Option<&str>| svc.execute_op(op, args, actor, None).await;
+    let waits = run("create_task", task("w1"), Some("c1")).await.unwrap()["id"].clone();
+    let closed = run("create_task", task("w1"), Some("c1")).await.unwrap()["id"].clone();
+    run("update_task", json!({ "taskId": closed, "status": "cancelled" }), None).await.unwrap();
+    // Delivery failed in an earlier build, which took the text of everybody.
+    let old = run("create_task", task("thread:M"), Some("c1")).await.unwrap()["id"].clone();
+    let edit = |s: &Value| {
+        let mut s = s.clone();
+        s["automation"]["tasks"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .filter(|t| t["id"] == old)
+            .for_each(|t| t["delivery"] = json!("pending"));
+        Ok(s)
+    };
+    svc.state.change(edit, None, false).unwrap();
+    deps.choosy.lock().push("M".into());
+    deps.delivered.lock().clear();
+    let before = svc.state.get()["automation"].clone();
+    for (op, args, actor) in [
+        ("send_message", json!({ "toCellId": "thread:M", "text": "x" }), Some("w1")),
+        ("create_task", task("thread:M"), Some("c1")),
+        // Whoever moves it, another member wrote it.
+        ("update_task", json!({ "taskId": waits, "cellId": "thread:M" }), Some("thread:L")),
+        ("update_task", json!({ "taskId": closed, "cellId": "thread:M" }), Some("thread:L")),
+        ("update_task", json!({ "taskId": waits, "cellId": "thread:M" }), None),
+    ] {
+        let error = run(op, args.clone(), actor).await.unwrap_err();
+        assert_eq!(error.describe(), TAKES_NO_TEXT, "{op} {args} {actor:?}");
+        assert_eq!(svc.state.get()["automation"], before, "{op} {args} {actor:?}");
+    }
+    let told = run("deliver_task", json!({ "taskId": old }), None).await.unwrap();
+    assert_eq!(told["deliveryError"], TAKES_NO_TEXT);
+    assert!(deps.delivered().is_empty());
+    for (actor, op, args) in [
+        (None, "send_message", json!({ "toCellId": "thread:M", "text": "x" })),
+        (None, "create_task", task("thread:M")),
+        (Some("thread:L"), "send_message", json!({ "toCellId": "thread:M", "text": "x" })),
+        (Some("thread:L"), "create_task", task("thread:M")),
+    ] {
+        assert_eq!(run(op, args, actor).await.unwrap()["delivery"], "native", "{actor:?} {op}");
+    }
 }
 
 #[tokio::test]

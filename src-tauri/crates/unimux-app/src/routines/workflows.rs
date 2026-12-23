@@ -36,6 +36,7 @@ use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
 use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
 use crate::chat_wiring::{blocking, chat_if_running};
 use crate::context::AppContext;
+use crate::orchestration::conductor::asks_nobody;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
@@ -434,6 +435,8 @@ impl AppWorkflowDeps {
                         (thread, Some(worktree))
                     }
                 };
+                let asks_nobody = asks_nobody(&ctx.state.get(), thread.provider.as_str());
+                let prompt = if asks_nobody { run.with_answers_as_data(prompt) } else { prompt };
                 let prompt = with_answer_hint(prompt, &run.run_id, id, outputs);
                 let (run_id, step_id) = (run.run_id.clone(), id.clone());
                 let turn = SentTurn { run_id, step_id, prompt, arrived: false, limited: None, account: None };
@@ -450,6 +453,8 @@ impl AppWorkflowDeps {
             PromptTarget::Cell { profile_id } => {
                 let team = crate::commands::mcp::automation().ok_or(NO_TEAM)?;
                 let name = if js_trim(title).is_empty() { self.name_of(&run.workflow_id) } else { title.clone() };
+                let cli = cli_of(&ctx.state.get(), profile_id).unwrap_or_default();
+                let prompt = if asks_nobody(&ctx.state.get(), &cli) { run.with_answers_as_data(prompt) } else { prompt };
                 let cell_prompt = CellPrompt {
                     project_id: &run.project_id,
                     profile_id,
@@ -471,7 +476,6 @@ impl AppWorkflowDeps {
                 };
                 let cell = sent.strip_prefix("cell:").unwrap_or_default().to_string();
                 let precise = says_when_done(&ctx.state.get(), profile_id);
-                let cli = cli_of(&ctx.state.get(), profile_id).unwrap_or_default();
                 let (me, run_id, step_id) = (self.clone(), run.run_id.clone(), id.clone());
                 tauri::async_runtime::spawn(async move {
                     let still = || me.is_open(&run_id);

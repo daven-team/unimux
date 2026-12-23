@@ -135,6 +135,10 @@ pub trait AutomationDeps: Send + Sync + 'static {
     fn take_back_thread(&self, _thread_id: &str, _task: &str) -> BoxFuture<'static, ()> {
         Box::pin(async {})
     }
+    /// 1.3.0: whether a team thread may get text that `from` wrote (None: the user). The error is what the sender reads.
+    fn thread_takes_text(&self, _thread_id: &str, _from: Option<&str>) -> Result<(), String> {
+        Ok(())
+    }
     /// 1.3.0: whether a thread may create one more task for the request it works on. Asked last, right before the task is
     /// stored; the error is what the agent reads.
     fn thread_task_allowed(&self, _lead_thread_id: &str) -> Result<(), String> {
@@ -901,6 +905,7 @@ impl AutomationService {
                 if actor.is_some_and(|act| act != cell) {
                     coordinator_in(&state, self.members(), actor)?;
                 }
+                self.takes_text(&cell, actor)?;
                 let pid = found.project_id().to_string();
                 for dependency in list(&a, "dependsOn") {
                     let ok = model::tasks(&state)
@@ -984,6 +989,7 @@ impl AutomationService {
             "send_message" => {
                 let to = str_arg("toCellId").unwrap_or_default();
                 let found = target_in(&state, self.members(), &to, actor)?;
+                self.takes_text(&to, actor)?;
                 let pid = found.project_id().to_string();
                 let mut message = a.as_object().cloned().unwrap_or_default();
                 let message_id = model::uid();
@@ -1280,6 +1286,8 @@ impl AutomationService {
         if status == "completed" {
             return fail("Task is already completed; use create_task for new work.");
         }
+        // Who moves it did not write it.
+        self.takes_text(cell, text(task, "fromCellId"))?;
         if status == "cancelled" {
             let mut input = json!({ "cellId": cell, "title": task.get("title"), "prompt": task.get("prompt") });
             if !list(task, "dependsOn").is_empty() {
@@ -1328,6 +1336,11 @@ impl AutomationService {
         }
     }
 
+    /// `from`: who wrote the text (None: the user).
+    fn takes_text(&self, agent: &str, from: Option<&str>) -> Result<(), OpError> {
+        as_thread(agent).map_or(Ok(()), |thread| self.deps.thread_takes_text(thread, from).map_err(OpError::Message))
+    }
+
     async fn deliver(self: &Arc<Self>, kind: Kind, item_id: &str, actor: Option<&str>) -> Result<Value, OpError> {
         let state = self.state.get();
         let key = if kind == Kind::Task { "tasks" } else { "messages" };
@@ -1367,6 +1380,7 @@ impl AutomationService {
                 return Err(PAUSED.to_string());
             }
             target_in(&state, self.members(), &cell, actor).map_err(|e| e.describe())?;
+            self.takes_text(&cell, text(&item, "fromCellId")).map_err(|e| e.describe())?;
             // A short notice, not the text: the agent reads the item itself (read_inbox), so nothing long is typed.
             let from = match item.get("fromCellId").filter(|f| truthy(Some(f))) {
                 Some(f) => {
