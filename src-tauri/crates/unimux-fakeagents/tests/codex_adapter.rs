@@ -477,18 +477,38 @@ async fn a_thread_goes_on_when_the_gateway_is_set_or_removed() {
             let kept = if picked { (json!("gpt-picked"), Value::Null) } else { (json!("gpt-fake-mini"), json!("high")) };
             assert_eq!((turn["model"].clone(), turn["effort"].clone()), kept, "{case}");
         }
-        let (forks, moved) = (h.params("thread/fork"), h.provider_session(&t));
+        let forks = h.params("thread/fork");
         assert_eq!((forks.len(), forks[0]["threadId"].as_str()), (1, Some(first.as_str())), "{case}");
         assert_eq!(h.params("thread/resume").len(), 1, "{case}");
         let argv: Vec<String> = h.fake_log().iter().filter(|l| l.get("argv").is_some()).map(|l| l["argv"].to_string()).collect();
         assert!(!secret || argv.iter().all(|line| !line.contains(URL)), "{argv:?}");
 
-        // Without the gateway its provider is gone too.
-        h.deps.set_env("OPENAI_BASE_URL", "");
-        h.say(&t, "again").await;
-        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{case}");
-        assert_eq!(rollout(&t).1[0]["model_provider"], "openai", "{case}");
-        assert_eq!(h.params("thread/fork")[1]["threadId"], moved.as_str(), "{case}");
+        // Without the gateway its provider is gone too, and with it the models only it had.
+        for (from_gateway, kept) in [(None, ("gpt-fake-mini", json!("high"))), (Some("gw/own"), ("gpt-fake", Value::Null))] {
+            let case = format!("{case}, model of the gateway: {from_gateway:?}");
+            if let Some(model) = from_gateway {
+                match secret {
+                    true => h.deps.set_secret_env("OPENAI_BASE_URL", URL),
+                    false => h.deps.set_env("OPENAI_BASE_URL", URL),
+                }
+                h.say(&t, "back").await;
+                h.until_turn_end(&t).await;
+                h.svc.close(&t).await.unwrap();
+                let turn = json!({ "type": "turn_context", "payload": { "model": model, "effort": "high" } });
+                append_jsonl(&rollout(&t).0, &[turn]).unwrap();
+            }
+            let before = h.provider_session(&t);
+            h.deps.set_env("OPENAI_BASE_URL", "");
+            h.say(&t, "again").await;
+            assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed, "{case}");
+            h.svc.close(&t).await.unwrap();
+            let saved = rollout(&t).1;
+            assert_eq!(saved[0]["model_provider"], "openai", "{case}");
+            assert_eq!(h.params("thread/fork").last().unwrap()["threadId"], before.as_str(), "{case}");
+            let turn = saved.iter().rfind(|line| line.get("effort").is_some()).unwrap();
+            let kept = if picked { ("gpt-picked", Value::Null) } else { kept };
+            assert_eq!((turn["model"].as_str().unwrap(), turn["effort"].clone()), kept, "{case}");
+        }
         // Nothing failed on the way.
         assert!(!h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { .. })), "{case}");
     }

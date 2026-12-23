@@ -390,7 +390,17 @@ async fn open_thread(
         // "This chat uses model provider ..., which is no longer configured."
         Err(e) if wanted.is_empty() && e.message.contains(CODEX_GATEWAY) => {
             drop(live);
-            fork(resumed).await
+            let mut params = resumed;
+            if spec.model.is_none() {
+                // The gateway may have names of its own for its models: only what Codex offers without it is kept.
+                let saved = saved_thread(host, known).await;
+                let offered = host.models().await;
+                if let Some(model) = offered.iter().find(|model| saved["model"] == model.id.as_str()) {
+                    params["model"] = model.id.as_str().into();
+                    keep_effort(&saved, &mut params);
+                }
+            }
+            fork(params).await
         }
         Err(e) => Err(e),
     }
@@ -414,6 +424,10 @@ fn keep_model(saved: &Value, params: &mut Value) {
     if saved["model"].is_string() {
         params["model"] = saved["model"].clone();
     }
+    keep_effort(saved, params);
+}
+
+fn keep_effort(saved: &Value, params: &mut Value) {
     if saved["reasoningEffort"].is_string() {
         params["config"]["model_reasoning_effort"] = saved["reasoningEffort"].clone();
     }
