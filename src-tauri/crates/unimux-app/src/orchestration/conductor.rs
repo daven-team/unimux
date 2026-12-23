@@ -144,6 +144,9 @@ pub trait ConductorPorts: Send + Sync {
     fn send_as(&self, id: &ThreadId, text: String, origin: TurnOrigin) -> BoxFuture<'static, Result<(), ChatError>>;
     /// Takes the notice about `task` back from a thread that will not begin it on its own.
     fn withdraw(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, Withdrawal>;
+    /// Takes the notice about `task` out of the queue of a thread, also while it works; whether it was there. Else its turn
+    /// has begun.
+    fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool>;
     /// Writes a notice into a thread: a message key and what fills it.
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>);
     /// An operation of the team service; no actor is the user.
@@ -480,6 +483,12 @@ impl Conductor {
                 return;
             }
             for member in now {
+                // The user may take a member out of the channel while others start.
+                let is_member = |c: ConductorChannel| c.member_agent_refs.contains(&member);
+                if !self.ports.channel(&channel.id).is_some_and(is_member) {
+                    request.routed_to.retain(|m| *m != member);
+                    continue;
+                }
                 match self.give_task(channel, &member, &request.prompt).await {
                     Ok(task) => {
                         request.tasks.insert(member, task);
@@ -715,6 +724,7 @@ impl Conductor {
             match self.ports.channel(&request.channel_id) {
                 None => request.done = true,
                 Some(channel) => {
+                    self.drop_removed(&channel, &mut request).await;
                     if !request.queued.is_empty() && !self.ports.team(&channel.project_id).paused {
                         let waiting = std::mem::take(&mut request.queued);
                         self.assign(&channel, &mut request, waiting, &[]).await;
@@ -733,6 +743,25 @@ impl Conductor {
                 let _ = self.ports.send_as(&ThreadId(request.lead_thread_id), text, TurnOrigin::Conductor).await;
             }
         }
+    }
+
+    /// Takes the members that are not in the channel any more out of a request; those that have begun go on.
+    async fn drop_removed(&self, channel: &ConductorChannel, request: &mut ConductorRequest) {
+        let removed = |member: &String| !channel.member_agent_refs.contains(member);
+        let mut dropped: Vec<String> = request.queued.iter().filter(|m| removed(m)).cloned().collect();
+        let team = self.ports.team(&channel.project_id);
+        for (member, id) in request.tasks.clone() {
+            // A task may also be one of a terminal cell, which is never a member.
+            let task = team.task(&id).filter(|t| t.status == "queued" && removed(&member));
+            let Some((task, thread)) = task.and_then(|t| Some((t, as_thread(&t.cell)?))) else { continue };
+            let begun = !task.undelivered && !self.ports.take_back(&ThreadId(thread.to_string()), &id).await;
+            if !begun && self.cancel_task(&id, Some("Not started: the agent left the channel.")).await {
+                request.tasks.remove(&member);
+                dropped.push(member);
+            }
+        }
+        request.queued.retain(|m| !dropped.contains(m));
+        request.routed_to.retain(|m| !dropped.contains(m));
     }
 
     /// Marks a request done when its tasks are closed; what the lead gets to read then.
@@ -982,6 +1011,15 @@ impl ConductorPorts for AppPorts {
         .boxed()
     }
 
+    fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool> {
+        let (both, id, start) = (self.both(), id.clone(), format!("{TASK_NOTICE}{task} "));
+        async move {
+            let Ok((_, chat)) = both else { return false };
+            chat.take_back(&id, start).await.unwrap_or(false)
+        }
+        .boxed()
+    }
+
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>) {
         let level = if key == ROUTED { NoticeLevel::Info } else { NoticeLevel::Warning };
         if let Some(chat) = self.chat.upgrade() {
@@ -1047,16 +1085,31 @@ pub fn agent_thread(ctx: &AppContext, thread_id: &str) -> Option<AgentThreadInfo
     info_of(ctx, &ctx.chat.get()?.thread(&ThreadId(thread_id.to_string()))?)
 }
 
-/// The channel threads of a project.
+/// Whether the thread is the lead or a member of its channel, and not of one that was taken out of it.
+fn takes_part(channel: &ConductorChannel, thread: &ChatThread) -> bool {
+    channel.lead_agent_ref == thread.agent_ref || channel.member_agent_refs.contains(&thread.agent_ref)
+}
+
+/// The channel threads of a project. A member that was taken out of its channel is not offered to the lead any more;
+/// [`agent_thread`] still finds it, so that it can finish what it has begun.
 pub fn agent_threads(ctx: &AppContext, project_id: &str) -> Vec<AgentThreadInfo> {
     let Some(chat) = ctx.chat.get() else { return Vec::new() };
     let filter = ThreadFilter { project_id: Some(project_id.to_string()), ..Default::default() };
-    chat.list(&filter).iter().filter_map(|t| info_of(ctx, t)).collect()
+    let in_team = |t: &ChatThread| channel_store(ctx).get(t.channel_id.as_deref()?).filter(|c| takes_part(c, t));
+    chat.list(&filter).iter().filter(|t| in_team(t).is_some()).filter_map(|t| info_of(ctx, t)).collect()
 }
 
 /// Tells a channel thread about something in its inbox.
 pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: String) -> Result<(), String> {
     let chat = ctx.chat.get().cloned().ok_or("Agent mode is not running.")?;
+    let thread = chat.thread(&ThreadId(thread_id.clone()));
+    let channel = thread.as_ref().and_then(|t| channel_store(&ctx).get(t.channel_id.as_deref()?));
+    if let Some((thread, channel)) = thread.zip(channel)
+        && at_rest(thread.status)
+        && !takes_part(&channel, &thread)
+    {
+        return Err("This agent is no longer in the channel.".to_string());
+    }
     let input = UserInput { text: notice, attachments: Vec::new() };
     chat.send_as(&ThreadId(thread_id), input, SendMode::Queue, TurnOrigin::Conductor).await.map_err(|e| e.message)
 }

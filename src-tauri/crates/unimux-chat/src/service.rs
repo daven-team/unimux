@@ -1091,6 +1091,12 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Withdraw { start, reply }).await
     }
 
+    /// Takes back the queued messages of `thread` that begin with `start`, also behind a running turn; whether there were
+    /// any. One whose turn is starting is not in the queue any more.
+    pub async fn take_back(&self, thread: &ThreadId, start: String) -> Result<bool, ChatError> {
+        self.ask(thread, |reply| Cmd::TakeBack { start, reply }).await
+    }
+
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::Interrupt { reply }).await?
     }

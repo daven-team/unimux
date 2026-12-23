@@ -324,6 +324,42 @@ async fn removing_a_channel_waits_for_its_agents_and_archives_its_threads() {
     assert_eq!(left.as_array().unwrap().iter().map(|t| &t["id"]).collect::<Vec<_>>(), [&outside]);
 }
 
+#[tokio::test]
+async fn a_saved_channel_lets_go_of_the_waiting_member_it_no_longer_has() {
+    use crate::orchestration::conductor::Conductor;
+    use unimux_chat::RequestStore;
+
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    seed_project(&ctx, "p1");
+    let waiting = ConductorRequest {
+        id: "r".into(),
+        channel_id: "ch".into(),
+        lead_thread_id: "t".into(),
+        routed_to: vec!["builtin:codex".into()],
+        queued: vec!["builtin:codex".into()],
+        ..Default::default()
+    };
+    RequestStore::open(ChatDirs::in_data_dir(&ctx.data_dir).conductor_json()).0.save(&[waiting]).unwrap();
+    let chat = ChatService::with_factory(
+        Arc::new(FakeDeps::default()),
+        ctx.data_dir.clone(),
+        ScriptedFactory::new(AdapterCaps::all()),
+    );
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let conductor = Conductor::install(&ctx, &chat);
+    let channel = json!({
+        "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude", "memberAgentRefs": ["builtin:gemini"],
+    });
+    assert_eq!(router.invoke_json("chat:channels:save", vec![channel]).await.unwrap()["ok"], true);
+    let settled = async {
+        while !conductor.requests("ch")[0].done {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), settled).await.unwrap();
+    assert!(conductor.requests("ch")[0].queued.is_empty() && chat.list(&ThreadFilter::default()).is_empty());
+}
+
 /// Its worktree went with the archiving: without a new one a member would change the files of the project itself.
 #[tokio::test]
 async fn a_member_brought_back_from_the_archive_works_in_a_worktree_again() {

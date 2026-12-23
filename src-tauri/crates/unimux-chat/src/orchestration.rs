@@ -460,6 +460,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_queued_message_is_taken_back_behind_a_running_turn() {
+        let h = harness(AdapterCaps::all());
+        let take = async |t: &ChatThread| h.svc.take_back(&t.id, "task".into()).await.unwrap();
+        let send = async |t: &ChatThread, text: &str| {
+            h.svc.send_as(&t.id, input(text), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        };
+        h.factory.delay_start(Duration::from_secs(1));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = channel_thread(&h).await;
+        send(&t, "task 1").await;
+        send(&t, "task 2").await;
+        assert!(take(&t).await, "the session still starts for the first one");
+        h.settle_for(Duration::from_secs(2)).await;
+        send(&t, "task 3").await;
+        assert!(take(&t).await);
+        assert!(!take(&t).await, "the one its turn is about stays");
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(user_texts(&log_of(&h, &t.id).await), ["task 1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn post_notice_is_persisted() {
         let h = harness(AdapterCaps::all());
         let t = h.started_thread().await;

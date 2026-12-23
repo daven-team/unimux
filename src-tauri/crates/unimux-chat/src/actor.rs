@@ -92,6 +92,11 @@ pub(crate) enum Cmd {
         start: String,
         reply: Reply<Withdrawal>,
     },
+    /// Takes the queued messages that begin with `start` back, whatever the thread does; whether there were any.
+    TakeBack {
+        start: String,
+        reply: Reply<bool>,
+    },
     Interrupt {
         reply: Reply<Result<(), ChatError>>,
     },
@@ -704,6 +709,9 @@ impl Actor {
             Cmd::Withdraw { start, reply } => {
                 let _ = reply.send(self.withdraw(&start));
             }
+            Cmd::TakeBack { start, reply } => {
+                let _ = reply.send(self.take_back(&start));
+            }
             Cmd::Interrupt { reply } => {
                 self.on_interrupt().await;
                 let _ = reply.send(Ok(()));
@@ -793,6 +801,9 @@ impl Actor {
             }
             Cmd::Withdraw { reply, .. } => {
                 let _ = reply.send(Withdrawal::Busy);
+            }
+            Cmd::TakeBack { start, reply } => {
+                let _ = reply.send(self.take_back(&start));
             }
             Cmd::Rename { title, reply } => {
                 self.rename(title);
@@ -1710,11 +1721,16 @@ impl Actor {
         if self.turn.is_some() || (self.pump && !self.queue.is_empty()) {
             return Withdrawal::Busy;
         }
+        self.take_back(start);
+        Withdrawal::Gone { reason: self.halted.clone() }
+    }
+
+    fn take_back(&mut self, start: &str) -> bool {
         let (gone, rest): (Vec<_>, Vec<_>) = self.queue.iter().cloned().partition(|m| m.text.starts_with(start));
         if !gone.is_empty() {
             self.set_queue(rest);
         }
-        Withdrawal::Gone { reason: self.halted.clone() }
+        !gone.is_empty()
     }
 
     /// Takes the head of the queue to send it.

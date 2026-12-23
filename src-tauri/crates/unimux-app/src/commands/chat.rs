@@ -556,6 +556,10 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let ctx = weak.clone();
         async move {
             let saved = with_channels(&ctx, move |ctx| save_channel(ctx, call.arg(0))).await;
+            if let Some(conductor) = ctx.upgrade().and_then(|ctx| ctx.conductor.get().cloned()).filter(|_| saved.is_ok()) {
+                // A member that was taken out does not start. Others may start in its place, which takes a while.
+                tokio::spawn(async move { conductor.tasks_changed().await });
+            }
             Ok(saved.map(|channel| json!({ "channel": channel })))
         }
     });
