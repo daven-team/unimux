@@ -287,8 +287,6 @@ struct Shared {
     timer: StepTimer,
     auth_step: Duration,
     debug: Option<Mutex<DebugFilter>>,
-    /// The host key accepted for this connection: a later key exchange must present the same one.
-    accepted: Mutex<Option<Vec<u8>>>,
     end: ConnectionEnd,
 }
 
@@ -355,14 +353,13 @@ pub struct LoginHandler {
 impl client::Handler for LoginHandler {
     type Error = russh::Error;
 
+    /// Runs for the first key exchange only. A later one must present the same key: russh ends the connection otherwise
+    /// (the default of `check_server_key_rekey`).
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let sh = &self.shared;
         // 1.1.4 offers no host certificate algorithms; anything but a plain key is refused.
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else { return Ok(false) };
         let blob = key.to_bytes().map_err(|_| russh::Error::UnknownKey)?;
-        if let Some(prev) = sh.accepted.lock().as_ref() {
-            return Ok(*prev == blob);
-        }
         if !sh.control.live() {
             return Ok(false);
         }
@@ -377,7 +374,6 @@ impl client::Handler for LoginHandler {
         }
         sh.events.phase(SshPhase::Authenticating);
         sh.timer.arm(sh.auth_step);
-        *sh.accepted.lock() = Some(blob);
         Ok(true)
     }
 
@@ -392,7 +388,7 @@ impl client::Handler for LoginHandler {
                 "Handshake: kex {}, host key {}, cipher {}, mac {}",
                 names.kex.as_ref(),
                 names.key,
-                names.cipher.as_ref(),
+                names.client_cipher.as_ref(),
                 names.client_mac.as_ref()
             ));
         }
@@ -535,7 +531,6 @@ pub async fn login(
         timer: timer.clone(),
         auth_step: timers.auth_step,
         debug: req.debug.then(|| Mutex::new(DebugFilter::default())),
-        accepted: Mutex::new(None),
         end: ConnectionEnd::default(),
     });
     let r = tokio::select! {

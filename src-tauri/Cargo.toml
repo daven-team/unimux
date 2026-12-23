@@ -115,9 +115,13 @@ objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSDictionary", "NSValue", "NSProcessInfo", "NSUserDefaults", "NSObject"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSPasteboard", "NSGraphics"] }
 # SP7: ring backend (same provider as rustls), no aws-lc-sys build; "des" is not needed (3des-cbc is not in 1.1.4's offer).
-russh = { version = "=0.65.1", default-features = false, features = ["ring", "rsa", "flate2"] }
-# The ssh-key russh pins; "tdes" adds 3des-cbc OpenSSH key files (1.1.4 reads them). SP7.
-ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["tdes"] }
+# Since 0.66 every algorithm is a feature of its own: the second line is what `ssh2_preferred()` offers and saved keys need.
+russh = { version = "=0.67.1", default-features = false, features = [
+    "ring", "rsa", "flate2",
+    "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "hash-sha1",
+] }
+# The ssh-key russh uses; "tdes" adds 3des-cbc OpenSSH key files (1.1.4 reads them). SP7.
+ssh-key = { version = "=0.7.1", default-features = false, features = ["tdes"] }
 # Legacy encrypted PEM (Proc-Type: 4,ENCRYPTED) decryption, own code (SP7 prototype, S2): AES-CBC/CTR, DES-EDE3-CBC, BF-CBC;
 # the same versions russh and bcrypt-pbkdf pull in. aes and cbc are shared with unimux-oscrypt (SP2, macOS AES-128-CBC).
 aes = "=0.9.4"

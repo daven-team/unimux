@@ -25,7 +25,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 use russh::keys::PrivateKey;
-use ssh_key::encoding::Decode;
+use ssh_key::encoding::{Decode, Decoder};
 use ssh_key::private::KeypairData;
 use zeroize::Zeroizing;
 
@@ -294,7 +294,8 @@ fn openssh_container(data: &[u8], pass: Option<&str>) -> Result<Loaded, Fail> {
         return Err(MALFORMED);
     }
     let (range, comment) = first.ok_or(MALFORMED)?;
-    let key_data = KeypairData::decode(&mut &p[range]).map_err(|_| MALFORMED)?;
+    let mut fields = Decoder::new(&p[range]).map_err(|_| MALFORMED)?;
+    let key_data = KeypairData::decode(&mut fields).map_err(|_| MALFORMED)?;
     let key = PrivateKey::new(key_data, comment.to_vec()).map_err(|_| MALFORMED)?;
     Ok(Loaded::Private(Box::new(key)))
 }

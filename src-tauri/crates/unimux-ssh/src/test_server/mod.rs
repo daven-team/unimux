@@ -211,18 +211,17 @@ impl TestServer {
             config.host_keys.iter().filter_map(|k| k.public_key().to_bytes().ok()).map(|b| STANDARD.encode(b)).collect();
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
-        let russh_config = Arc::new(Config {
-            server_id: russh::SshId::Standard("SSH-2.0-unimux_test_server".into()),
-            methods: MethodSet::from(&config.methods[..]),
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            keys: config.host_keys.clone(),
-            preferred: config.preferred.clone(),
-            inactivity_timeout: Some(Duration::from_secs(120)),
-            max_auth_attempts: 100,
-            nodelay: true,
-            ..Config::default()
-        });
+        let mut russh_config = Config::default();
+        russh_config.server_id = russh::SshId::Standard("SSH-2.0-unimux_test_server".into());
+        russh_config.methods = MethodSet::from(&config.methods[..]);
+        russh_config.auth_rejection_time = Duration::ZERO;
+        russh_config.auth_rejection_time_initial = Some(Duration::ZERO);
+        russh_config.keys = config.host_keys.clone();
+        russh_config.preferred = config.preferred.clone();
+        russh_config.inactivity_timeout = Some(Duration::from_secs(120));
+        russh_config.max_auth_attempts = 100;
+        russh_config.nodelay = true;
+        let russh_config = Arc::new(russh_config);
         let attempts: AttemptLog = Arc::new(Mutex::new(Vec::new()));
         let exec_log = Arc::new(Mutex::new(Vec::new()));
         let shell_log = Arc::new(Mutex::new(ShellLog::default()));

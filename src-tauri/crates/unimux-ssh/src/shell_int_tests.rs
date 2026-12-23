@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use unimux_pty::batch::Transport;
+use unimux_pty::flow::{FLUSH_NOW_BYTES, HIGH_WATER};
 use unimux_pty::frame::KIND_DATA;
 
 use super::*;
@@ -384,6 +385,35 @@ async fn back_pressures_the_server_until_acks_and_drains_a_paused_tail_before_th
     wait_for("exit", || r.exit_of("c2").is_some()).await;
     assert!(r.out("c2").contains("TAIL-END"));
     assert_eq!(r.last("c2"), (SshPhase::Closed, None, Some(0)));
+}
+
+/// The channel hands over everything that waited in it at once (up to its 2 MiB window since russh 0.67): a session that
+/// goes on after a pause stops again at the engine's high water, it does not send the whole backlog.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_session_pauses_again_inside_the_backlog() {
+    let s = server(TestServerConfig::default()).await;
+    let r = rig();
+    r.connected("c1", s.port()).await;
+    r.ack("c1", r.out("c1").len());
+    r.frames.count_only.store(true, Ordering::SeqCst);
+    let settled = || async {
+        let (mut last, mut quiet) = (usize::MAX, 0);
+        while quiet < 4 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let now = r.frames.data_len.load(Ordering::SeqCst);
+            quiet = if now == last { quiet + 1 } else { 0 };
+            last = now;
+        }
+        last
+    };
+    let base = r.frames.data_len.load(Ordering::SeqCst);
+    r.engine.write("c1", b"flood 25165824\r");
+    let first = settled().await;
+    assert!(first - base >= HIGH_WATER, "paused by the flow control: {}", first - base);
+    r.ack("c1", first - base);
+    let second = settled().await;
+    assert!(second > first, "goes on after the ack");
+    assert!(second - first <= HIGH_WATER + 2 * FLUSH_NOW_BYTES, "{} bytes without an ack", second - first);
 }
 
 /// A server whose `exec sh -s` answers the scripts like a Linux server (`bar`: also the status bar), or like Windows.

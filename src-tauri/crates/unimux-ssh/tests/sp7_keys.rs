@@ -1,4 +1,4 @@
-//! SP7: russh 0.65.1 key loading against what 1.1.4 (ssh2 1.17 through src/main/ssh/keys.ts) answers.
+//! SP7: russh key loading against what 1.1.4 (ssh2 1.17 through src/main/ssh/keys.ts) answers.
 //!
 //! Inputs: the fixture corpus in test/golden/sp7/keys (scripts/sp7/gen-keys.sh + 1.1.4's own generateKey) and the 1.1.4 answers
 //! in test/golden/sp7/keys.json (scripts/sp7/golden-keys.mjs, run under Electron 45 like the app), each file with no
@@ -23,7 +23,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use unimux_ssh::keys::{js::clean_comment, parse_private_key};
 
-/// Keys 1.1.4 loads (with the right passphrase or none) that russh 0.65.1 alone does not load identically.
+/// Keys 1.1.4 loads (with the right passphrase or none) that russh alone does not load identically.
 /// russh's PEM reader knows `DEK-Info: AES-128-CBC` only (upper case, a clean 32-digit IV) and always decrypts to PKCS#1 RSA.
 const GAPS: &[&str] = &[
     "pem-ec256-aes-128-ctr.key",
@@ -101,7 +101,7 @@ fn bits_of(key: &PrivateKey) -> u32 {
             russh::keys::EcdsaCurve::NistP521 => 521,
         },
         KeyData::Rsa(r) => {
-            let n = r.n().as_positive_bytes().unwrap_or_default();
+            let n = r.n().as_bytes();
             let lead = n.first().copied().unwrap_or(0);
             if n.is_empty() { 0 } else { (n.len() as u32 - 1) * 8 + (8 - lead.leading_zeros()) }
         }
