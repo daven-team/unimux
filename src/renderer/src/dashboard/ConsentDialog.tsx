@@ -120,8 +120,10 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
         {uncoveredFolders.length > 0 && <Callout tone="danger">{tr('Polecenie wskazuje foldery: {folders}. Zgoda nie obejmuje ich zawartości poza pokazanymi plikami: jej zmiana nie zapyta ponownie.', { folders: visibleText(uncoveredFolders.join(', ')) })}</Callout>}
         <Callout tone="warning" title={tr('Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.')}>
           <p className="dash-consent-note">{tr('Odświeżanie nigdy nie wywołuje modelu.')}</p>
-          <p className="dash-consent-note">{tr('Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.')}</p>
-          {files.length > 0 && <p className="dash-consent-note">{tr('Zgoda obejmuje tylko pokazane pliki. Innych plików, które skrypt wczytuje (na przykład importowanych z innych folderów), nie obejmuje: ich zmiana nie zapyta ponownie.')}</p>}
+          {files.length > 0 && <>
+            <p className="dash-consent-note">{tr('Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.')}</p>
+            <p className="dash-consent-note">{tr('Zgoda obejmuje tylko pokazane pliki. Innych plików, które skrypt wczytuje (na przykład importowanych z innych folderów), nie obejmuje: ich zmiana nie zapyta ponownie.')}</p>
+          </>}
         </Callout>
         {waiting > 0 && <p className="dash-consent-more">{tr('Jeszcze {count} w kolejce', { count: waiting })}</p>}
       </div>
