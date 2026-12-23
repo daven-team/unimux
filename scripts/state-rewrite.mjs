@@ -54,7 +54,7 @@ export const RULES = [
   ...['id', 'profileId', 'session.id', 'ssh.hostId', 'promptQueue.items[].id'].flatMap((field) => inCells(field, 'id')),
   ...['name', 'startupPrompt', 'promptQueue.items[].text'].flatMap((field) => inCells(field, 'text')),
   ...['color', 'role', 'model', 'pathMode', 'shell', 'agentRef', 'session.cli', 'session.confirmed', 'worktree.branch', 'worktree.adopted', 'muted', 'sshBarHidden',
-    'promptQueue.items[].auto'].flatMap((field) => inCells(field, 'keep')),
+    'promptQueue.items[].auto', 'promptQueue.items[].keep'].flatMap((field) => inCells(field, 'keep')),
   ...inCells('dir', 'dir'), ...inCells('worktree.path', 'dir'), ...inCells('ssh.cwd', 'remotePath'),
   // Only the user starts a cell with this mark, no launch does.
   ...inCells('heldBack', { set: true }),
