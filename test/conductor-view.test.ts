@@ -195,6 +195,15 @@ describe('the header of a channel', () => {
     expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Agent niedostępny');
   });
 
+  it('says that a request waits for the user since unimux was closed', async () => {
+    chat.channels.requests.mockResolvedValue([request({ held: true })]);
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-held').textContent).toBe('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.');
+    chat.channels.requests.mockResolvedValue([request()]);
+    await emit('chat:conductor', 'c');
+    expect(q('conductor-held')).toBeNull();
+  });
+
   it('says in the language of the window why a task was cancelled, and leaves the words of an agent alone', async () => {
     chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
     await tasks({ id: 't1', status: 'cancelled', blockedReason: 'The turn was interrupted.' }, { id: 't2', status: 'blocked', blockedReason: 'I need the key.' });

@@ -70,8 +70,8 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             chat
         })
         .clone();
-    // What the last run left open; the conductor hears only of changes. Its tasks are changed through `ctx.chat`, which is set
-    // only now.
+    // Closes what the last run left open, and starts nobody: the service is also made by a window that only looks. The
+    // conductor hears only of changes, and its tasks are changed through `ctx.chat`, which is set only now.
     if let Some(conductor) = ctx.conductor.get().filter(|_| is_new).cloned() {
         tokio::spawn(async move { conductor.tasks_changed().await });
     }

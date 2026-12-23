@@ -158,7 +158,8 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
 
 /**
  * The same for a task of an Agent mode thread, `undefined` when there is no such thread. Its status is not a reason: a session
- * that rests or stopped starts again with its next message, and the conductor closes the tasks nobody will do.
+ * that rests or stopped starts again with its next message, and the conductor closes the tasks no turn will do any more (at
+ * the start of unimux also those of the last run that belong to no request).
  */
 export function threadTaskStuck(task: AgentTask, thread: Pick<ChatThread, 'archived' | 'needsYou' | 'status'> | undefined): Stuck | null {
   if (isClosedTask(task)) return null;

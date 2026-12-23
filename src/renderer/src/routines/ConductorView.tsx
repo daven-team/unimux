@@ -209,9 +209,11 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
 
 function RequestCard(props: RequestProps) {
   const { request } = props;
+  const { tr } = useI18n();
   const tasks = useStore((st) => st.s.automation.tasks);
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
+      {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
       <ul className="conductor-request__members">
         {requestMembers(request).map((member) => (
           <MemberWork key={member} {...props} member={member} task={tasks.find((t) => t.id === request.tasks[member])} />

@@ -639,7 +639,7 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 fn request_view(r: &ConductorRequest) -> Value {
     json!({
         "id": r.id, "text": r.text, "routedTo": r.routed_to, "queued": r.queued, "tasks": r.tasks, "byLead": r.by_lead,
-        "createdAt": r.created_at, "done": r.done,
+        "createdAt": r.created_at, "done": r.done, "held": r.held,
     })
 }
 

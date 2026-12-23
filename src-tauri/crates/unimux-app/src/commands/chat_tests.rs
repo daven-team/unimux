@@ -293,10 +293,11 @@ fn the_window_gets_a_request_without_the_full_prompt() {
         created_at: 5,
         done: false,
         digest_sent: false,
+        held: true,
     };
     let view = json!({
         "id": "r", "text": "look", "routedTo": ["unimux:a", "unimux:b"], "queued": ["unimux:b"], "tasks": { "unimux:a": "t1" },
-        "byLead": true, "createdAt": 5, "done": false,
+        "byLead": true, "createdAt": 5, "done": false, "held": true,
     });
     assert_eq!(request_view(&request), view);
 }

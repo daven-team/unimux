@@ -30,6 +30,8 @@ export interface ConductorRequestView {
   byLead: boolean;
   createdAt: number;
   done: boolean;
+  /** Unimux was closed before it was done; the rest goes on with the next message of the user in the channel. */
+  held?: boolean;
 }
 
 /** `[min, max, default]`, for the members `[min, max]`. */
