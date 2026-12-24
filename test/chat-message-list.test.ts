@@ -366,6 +366,63 @@ describe('MessageList', () => {
       expect(button()?.textContent).toContain('1');
     });
 
+    it('keeps what the user opened at the end of the list, and where the focus is', async () => {
+      const opened = (key: string, attrs: object) => vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.key === key ? h('button', attrs, 'x') : row.key));
+      await run(opened('c38', { 'aria-expanded': true }) as never);
+      expect(atEnd()).toBe(true);
+      const before = drawn();
+      await stream(end());
+      expect(drawn()).toEqual(expect.arrayContaining(before.filter((key) => /^c3[6-9]$/.test(key))));
+      expect(atEnd()).toBe(true);
+      await mounted.unmount();
+
+      thread = `t${++nextThread}`;
+      await run(opened('c38', { id: 'here' }) as never);
+      const button = mounted.container.querySelector<HTMLElement>('#here')!;
+      button.focus();
+      await stream(end());
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('folds when only something above the view is open', async () => {
+      const row = vi.fn((r: ChatRow) => h('p', { 'data-row': r.key }, r.key === 'c33' ? h('button', { 'aria-expanded': true }, 'x') : r.key));
+      await run(row as never);
+      expect(drawn()).toContain('c33');
+      expect(at('c33') + 100).toBeLessThanOrEqual(0);
+      await stream(end());
+      expect(drawn()).not.toContain('c39');
+    });
+
+    it('stays at the answer when an older page brings more steps of the turn', async () => {
+      const pairs = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => [command(`c${from + i}`), { ...message(`m${from + i}`), item: { ...(message(`m${from + i}`) as any).item, turnId: turn() } } as ThreadEvent]).flat();
+      const page = (events: ThreadEvent[], firstSeq: number, cursor: string | null) => ({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: firstSeq + i, at: 1, event })), cursor, hasOlder: cursor !== null } });
+      await open(page([...pairs(70, 100), end()], 1000, 'c1'));
+      expect(held().order[0]).toBe('c70');
+      let bring: (page: object) => void = () => {};
+      read.mockReturnValueOnce(new Promise((done) => { bring = done; }));
+      await scrollTo(PADDING + 10);
+      expect(reading().key).toBe(`work:${turn()}`);
+      const place = at('m70');
+      await act(async () => { bring(page(pairs(0, 70), 100, null)); });
+      expect(held().order[0]).toBe('c0');
+      expect(at('m70')).toBe(place);
+      expect(reading().key).toBe('m69');
+    });
+
+    it('stays where the user reads when a subagent of an earlier turn ends', async () => {
+      const sub = (isDone: boolean): ThreadEvent => ({ type: isDone ? 'itemCompleted' : 'itemStarted', item: { id: 'sub', turnId: turn(), startedAt: 1, endedAt: isDone ? 2 : null, kind: 'subagent', name: 'Rev', description: '', status: isDone ? 'done' : 'running' } });
+      read.mockResolvedValueOnce(pageOf(thread, ids('a', 30), 1, null));
+      await chatWire().setVisible(thread);
+      mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+      await stream(command('c0'), ...ids('w', 20).map((id) => message(id)), sub(false), ...ids('v', 20).map((id) => message(id)), end());
+      await scrollTo(PADDING + 4900);
+      await scrollTo(box().scrollTop + at('sub') + 30);
+      const before = reading();
+      expect(before.key).toBe('sub');
+      await stream(sub(true));
+      expect(reading()).toEqual(before);
+    });
+
     it('folds under a user who reads older messages, and calls nothing of it new', async () => {
       await run();
       await scrollTo(1030);

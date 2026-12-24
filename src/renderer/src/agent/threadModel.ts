@@ -29,7 +29,7 @@ export interface UsageInfo {
 
 export type Entry =
   | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
-  | { kind: 'item'; item: ChatItem; streaming: boolean }
+  | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
@@ -73,6 +73,8 @@ export type RowKind =
   /** The one row of the steps of a finished turn (`Folding`). */
   | 'work';
 
+export interface WorkOf { turnId: string; isOpen: boolean; isCut?: boolean }
+
 /** One row of the list; `version` differs whenever the entries behind the same `key` do. */
 export interface ChatRow {
   key: string;
@@ -83,8 +85,8 @@ export interface ChatRow {
   media?: readonly ChatMedia[];
   /** The first thing of the agent after a message of the user: its name stands above it. */
   isReply?: boolean;
-  /** Of a `work` row: whose steps it has, and whether they stand in the list. */
-  work?: { turnId: string; isOpen: boolean };
+  /** Of a `work` row: whose steps it has, whether they stand in the list, and whether the turn began before what is held. */
+  work?: WorkOf;
   /** The user opened the row of the turn to see its steps: a group of them is open too. */
   isUnfolded?: boolean;
   /** The footer of a turn whose `work` row says how long it took. */
@@ -393,7 +395,8 @@ class Draft {
     const key = item.id;
     const before = this.entries.get(key);
     if (!before) this.byEnd.add(key);
-    const entry: Entry = { kind: 'item', item, streaming: false };
+    const isLate = item.kind === 'subagent' && this.entries.has(turnKey(item.turnId));
+    const entry: Entry = { kind: 'item', item, streaming: false, ...(isLate && { isLate }) };
     this.put(key, entry);
     if (before?.kind !== 'item' || isFinished(before) || !isFinished(entry)) return;
     // A page that starts after this item can be cut at, and the next older page then brings only the start of the item.
@@ -622,7 +625,14 @@ function addOlder(m: Model, page: ThreadPage): Model {
   // What is held is newer than the page, so it wins; an item without an end runs only if its turn still does.
   const entries = new Map(m.entries);
   for (const key of added) {
-    if (entries.has(key)) continue;
+    const known = entries.get(key);
+    if (known) {
+      // The page has the end of the turn, and the subagent went on after it.
+      const isLate = known.kind === 'item' && known.item.kind === 'subagent' && isFinished(known) && !isFinished(draft.entries.get(key))
+        && draft.entries.has(turnKey(known.item.turnId));
+      if (isLate) entries.set(key, made({ ...known, isLate }, version));
+      continue;
+    }
     const entry = settled(memory.spanning.get(key) ?? draft.entries.get(key)!, usage, outcomes, version);
     const runs = entry.kind === 'item' && entry.streaming && m.working && entry.item.turnId === memory.openTurn;
     entries.set(key, entry.kind === 'item' && entry.streaming && !runs ? made({ ...entry, streaming: false }, version) : entry);
@@ -812,13 +822,16 @@ function lateMedia(m: ThreadModel): LateMedia {
   return { ofMessage, drawn };
 }
 
-/** The entry is a step of the work, and nothing of it is still going on. */
+/**
+ * The entry is a step of the work, and nothing of it is still going on. A subagent that ended after its turn stays the card it was:
+ * the turn was folded long before, maybe far above what the user reads by then.
+ */
 function isStep(entry: Entry): boolean {
   if (entry.kind !== 'item') return false;
   const { item } = entry;
   switch (item.kind) {
     case 'reasoning': case 'toolCall': case 'webSearch': case 'command': case 'fileChange': return true;
-    case 'subagent': return item.status !== 'running';
+    case 'subagent': return item.status !== 'running' && !entry.isLate;
     default: return false;
   }
 }
@@ -826,11 +839,14 @@ function isStep(entry: Entry): boolean {
 /** An answered request; a question stays in sight, as the user told the agent something there. */
 const isAnswered = (entry: Entry): boolean => entry.kind === 'approval' && entry.outcome !== null && entry.request.kind !== 'question';
 
+/** `cutTurn`: the turn whose beginning is not held. */
+interface FoldedSteps { steps: ReadonlyMap<string, string>; cutTurn: string | null }
+
 /**
  * The steps of the finished turns by their keys, each with its turn. A failed or stopped turn keeps its steps in sight until
  * something follows it.
  */
-function foldedSteps(m: ThreadModel): Map<string, string> {
+function foldedSteps(m: ThreadModel): FoldedSteps {
   const ends = new Map<string, number>();
   let last = -1;
   m.order.forEach((key, i) => {
@@ -843,24 +859,36 @@ function foldedSteps(m: ThreadModel): Map<string, string> {
     const end = at !== undefined && m.entries.get(m.order[at]);
     return !!end && end.kind === 'turnEnd' && (end.status.status === 'completed' || at !== last || m.hasNewer);
   };
+  // The turn each item stands in. What ran on in the background ends with the id of the turn that runs by then, and stays where it
+  // began: in the turn whose end comes next.
+  const turns: string[] = [];
+  let next: string | null = null;
+  for (let i = m.order.length - 1; i >= 0; i--) {
+    const entry = m.entries.get(m.order[i]);
+    if (entry?.kind === 'turnEnd') next = entry.turnId;
+    else if (entry?.kind === 'user' && entry.turnId !== next) next = null;
+    else if (entry?.kind === 'item') turns[i] = next !== null && (ends.get(entry.item.turnId) ?? Infinity) > i ? next : entry.item.turnId;
+  }
+  const first = m.hasOlder ? m.order.findIndex((key) => ['user', 'item', 'turnEnd'].includes(m.entries.get(key)?.kind ?? '')) : -1;
   const steps = new Map<string, string>();
   // A request names no turn: it belongs to the steps around it.
   let turnId: string | null = null;
   let hasStep = false;
   let waiting: string[] = [];
-  for (const key of m.order) {
+  for (const [i, key] of m.order.entries()) {
     const entry = m.entries.get(key);
     if (!entry) continue;
     if (entry.kind === 'turnEnd' || entry.kind === 'user') {
       turnId = null;
       waiting = [];
-    } else if (entry.kind === 'item' && entry.item.turnId !== turnId) {
+    } else if (entry.kind === 'item' && turns[i] !== turnId) {
       if (turnId !== null) waiting = [];
-      turnId = entry.item.turnId;
+      turnId = turns[i];
       hasStep = false;
     }
     if (turnId !== null && !isFolded(turnId)) continue;
-    if (turnId !== null && isStep(entry)) {
+    const isLate = entry.kind === 'item' && entry.item.turnId !== turnId;
+    if (turnId !== null && isStep(entry) && !isLate) {
       for (const early of waiting) steps.set(early, turnId);
       waiting = [];
       hasStep = true;
@@ -870,7 +898,7 @@ function foldedSteps(m: ThreadModel): Map<string, string> {
       else waiting.push(key);
     }
   }
-  return steps;
+  return { steps, cutTurn: turns[first] ?? null };
 }
 
 /**
@@ -888,8 +916,8 @@ export function rowsOf(m: ThreadModel, folding?: Folding): readonly ChatRow[] {
   if (cached && cached.folding === folding) return cached.rows;
   const rows: ChatRow[] = [];
   const { ofMessage, drawn } = lateMedia(m);
-  const steps = folding ? foldedSteps(m) : new Map<string, string>();
-  const works = new Map<string, { newest: number; row: ChatRow & { entryIds: string[]; work: { turnId: string; isOpen: boolean } } }>();
+  const { steps, cutTurn }: FoldedSteps = folding ? foldedSteps(m) : { steps: new Map(), cutTurn: null };
+  const works = new Map<string, { newest: number; row: ChatRow & { entryIds: string[]; work: WorkOf } }>();
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
   let isAsked = false;
   const add = (row: ChatRow): void => {
@@ -905,16 +933,16 @@ export function rowsOf(m: ThreadModel, folding?: Folding): readonly ChatRow[] {
   const addToWork = (turnId: string, key: string, version: number, media: readonly ChatMedia[]): boolean => {
     let work = works.get(turnId);
     if (!work) {
-      work = { newest: 0, row: { key: `work:${turnId}`, kind: 'work', entryIds: [], version: 0, work: { turnId, isOpen: isUnfolded(folding!, turnId) } } };
+      work = { newest: 0, row: { key: `work:${turnId}`, kind: 'work', entryIds: [], version: 0, work: { turnId, isOpen: isUnfolded(folding!, turnId), isCut: turnId === cutTurn } } };
       works.set(turnId, work);
       add(work.row);
     }
     const { row } = work;
-    const { isOpen } = row.work;
+    const { isOpen, isCut } = row.work;
     row.entryIds.push(key);
     work.newest = Math.max(work.newest, version);
     if (media.length > 0 && !isOpen) row.media = [...row.media ?? [], ...media];
-    row.version = (work.newest * 1000 + row.entryIds.length) * 2 + Number(isOpen);
+    row.version = (work.newest * 1000 + row.entryIds.length) * 4 + Number(isOpen) * 2 + Number(isCut);
     return isOpen;
   };
   for (const key of m.order) {

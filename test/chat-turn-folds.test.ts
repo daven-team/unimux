@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyEvents, applyPage, createThreadModel, rowsOf, type Entry, type Folding, type FoldState } from '../src/renderer/src/agent/threadModel';
-import { appendedRows, findRow, foldedInView } from '../src/renderer/src/agent/scrollFollow';
+import { anchorAt, appendedRows, findRow, foldedTurns, placeIn, rowsInView } from '../src/renderer/src/agent/scrollFollow';
 import { estimateRowHeight } from '../src/renderer/src/agent/rowHeights';
 import type { ChatMedia } from '../src/shared/chatMedia';
 import type { ItemBody, ThreadEvent, TurnStatus } from '../src/shared/chatEvents';
@@ -93,6 +93,35 @@ describe('the fold of a finished turn', () => {
   });
 });
 
+describe('a subagent that runs on after its turn', () => {
+  const sub = (n: number, isDone: boolean, more = {}): ThreadEvent =>
+    ({ type: isDone ? 'itemCompleted' : 'itemStarted', item: { id: 'sub', turnId: `t1:${n}`, startedAt: 1, endedAt: isDone ? 2 : null, ...bodies[isDone ? 's' : 'S'], ...more } }) as ThreadEvent;
+  const first = [user(1), ...items(1, 'ca'), sub(1, false), ...items(1, 'p'), end(1)];
+  const keys = (m: ReturnType<typeof model>) => rowsOf(m, folding()).map((r) => r.key);
+  const page = (events: ThreadEvent[], from: number, cursor: string | null) => ({ threadId: 't1', events: events.map((event, i) => ({ seq: from + i, at: 1, event })), cursor, hasOlder: cursor !== null });
+
+  it('stays the card it was, when it ends between two turns', () => {
+    const before = ['t1:1:0', 'work:t1:1', 'a11', 'sub', 'p10', 'turn:t1:1'];
+    expect(keys(model(...first))).toEqual(before);
+    expect(keys(model(...first, sub(1, true)))).toEqual(before);
+    // Its start and its end come in different pages.
+    const newest = applyPage(createThreadModel('t1'), page([sub(1, true), user(2), ...items(2, 'ca'), end(2)], 50, 'c'), 'tail');
+    expect(keys(applyPage(newest, page(first, 0, null), 'older'))).toEqual([...before, 't1:2:0', 'work:t1:2', 'a21', 'turn:t1:2']);
+  });
+  it('is no step of the turn it ends in, whose row stays below its own question', () => {
+    const second = [user(2), ...items(2, 'c'), sub(2, true), ...items(2, 'ca'), end(2)];
+    const all = ['t1:1:0', 'work:t1:1', 'a11', 'sub', 'p10', 'turn:t1:1', 't1:2:0', 'work:t1:2', 'a21', 'turn:t1:2'];
+    const m = model(...first, ...second);
+    expect(keys(m)).toEqual(all);
+    expect(rowsOf(m, folding()).find((r) => r.key === 'work:t1:2')!.entryIds).toEqual(['c20', 'turn:t1:2']);
+    const newest = applyPage(createThreadModel('t1'), page(second, 50, 'c'), 'tail');
+    expect(keys(applyPage(newest, page(first, 0, null), 'older'))).toEqual(all);
+  });
+  it('is a step when it ends with its turn', () => {
+    expect(keys(model(user(1), sub(1, false), ...items(1, 'a'), sub(1, true), end(1)))).toEqual(['t1:1:0', 'work:t1:1', 'a10', 'turn:t1:1']);
+  });
+});
+
 describe('the place in the list', () => {
   const running = [user(1), ...items(1, 'ccca')];
   const before = rowsOf(model(...running), folding());
@@ -109,12 +138,28 @@ describe('the place in the list', () => {
     expect(appendedRows(before, after)).toBe(0);
   });
   it('tells which turn would vanish under the eyes of the user', () => {
-    const see = (index: number, height: number) => foldedInView(before, after, px, { row: before[index], offset: 20 }, height);
-    expect(see(2, 50)).toEqual(['t1:1']);
-    expect(see(0, 90)).toEqual(['t1:1']);
-    expect(see(0, 70)).toEqual([]);
-    expect(see(4, 500)).toEqual([]);
-    expect(foldedInView(after, after, px, { row: after[1], offset: 0 }, 500)).toEqual([]);
+    const own = (rows: typeof before, next: typeof before) => foldedTurns(rows, next).map(({ turnId, rows: gone }) => [turnId, ...gone.map((r) => r.key)]);
+    expect(own(before, after)).toEqual([['t1:1', 'c10', 'c11', 'c12']]);
+    expect(own(after, after)).toEqual([]);
+    expect(own(before, rowsOf(model(...running, end(1)), folding({ 't1:1': 'kept' })))).toEqual([]);
+    // Closed by hand.
+    expect(own(rowsOf(model(...running, end(1)), folding({ 't1:1': 'open' })), after)).toEqual([]);
+    const seen = (index: number, height: number) => rowsInView(before, px, { row: before[index], offset: 20 }, height).map((r) => r.key);
+    expect(seen(2, 50)).toEqual(['c11']);
+    expect(seen(0, 90)).toEqual(['t1:1:0', 'c10']);
+    expect(seen(0, 80)).toEqual(['t1:1:0']);
+  });
+  it('is never the row of a turn, which moves', () => {
+    expect(anchorAt(after, [100, 30, 100, 20], 110)).toMatchObject({ row: { key: 'a13' }, offset: -20 });
+  });
+  it('is beside a row that is gone or was folded far above', () => {
+    // From the answer, which stays.
+    expect(placeIn(after, { row: before[3], offset: 10 }, before, () => 100)).toEqual({ index: 2, offset: -90, isBeside: true });
+    expect(placeIn(after, { row: before[0], offset: 10 }, before, () => 100)).toEqual({ index: 0, offset: 10 });
+    expect(placeIn([], { row: before[0], offset: 10 }, before, () => 100)).toBeNull();
+    // The end of the turn was dropped, so its steps have rows of their own again.
+    const [, work, answer] = after;
+    expect(placeIn(before.slice(2, 4), { row: answer, offset: -30 }, [work, answer], () => 100)).toEqual({ index: 0, offset: 70, isBeside: true });
   });
 });
 
@@ -146,6 +191,31 @@ describe('the row', () => {
     expect(toggle().closest('.chat-row')!.getAttribute('data-testid')).toBe('chat-row-work:t1:1');
     expect(mounted.container.querySelectorAll('img')).toHaveLength(4);
     expect(await axeViolations(mounted.container)).toEqual([]);
+  });
+  it('counts a failure without an exit code', async () => {
+    await show([user(1), ...items(1, 'cc', { exitCode: null, isError: true }), ...items(2, ''), end(1)], 'work');
+    expect(toggle().textContent).toBe('Worked for 2 min · steps: 2 · failed: 2');
+  });
+  it('does not call the loaded steps all of them', async () => {
+    const page = (events: ThreadEvent[], from: number, cursor: string | null) => ({ threadId: 't1', events: events.map((event, i) => ({ seq: from + i, at: 1, event })), cursor, hasOlder: cursor !== null });
+    const all = [user(1), ...items(1, 'crra'), end(1)];
+    const newest = applyPage(createThreadModel('t1'), page(all.slice(2), 2, 'c'), 'tail');
+    const draw = async (m: ReturnType<typeof model>) => {
+      const row = rowsOf(m, folding()).find((r) => r.kind === 'work')!;
+      mounted = await mount(h(cards.ChatRowViewForTest, { threadId: 't1', cwd: '', row, entries: Object.fromEntries(m.entries) as Record<string, Entry> }));
+      return row.version;
+    };
+    const version = await draw(newest);
+    expect(toggle().textContent).toBe('Worked for 2 min');
+    await mounted.unmount();
+    // With every step held, the row still changes when the page with the beginning comes.
+    const held = applyPage(createThreadModel('t1'), page(all.slice(1), 1, 'c'), 'tail');
+    const cut = await draw(held);
+    expect(toggle().textContent).toBe('Worked for 2 min · failed: at least 1');
+    await mounted.unmount();
+    expect(await draw(applyPage(held, page(all.slice(0, 1), 0, null), 'older'))).not.toBe(cut);
+    expect(toggle().textContent).toBe('Worked for 2 min · steps: 3 · failed: 1');
+    expect(version).not.toBe(cut);
   });
   it('opens and closes the turn', async () => {
     const seen: Folding[] = [];

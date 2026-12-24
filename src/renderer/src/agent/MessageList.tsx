@@ -12,7 +12,7 @@ import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
-import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedInView, followDecision, followsAfterScroll, isAtBottom, type ScrollAnchor } from './scrollFollow';
+import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, rowsInView, type ScrollAnchor } from './scrollFollow';
 import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
 import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
@@ -88,18 +88,42 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
 
   let rows = rowsOf(model, folding);
   // A turn that ends does not take away what the user reads.
-  const kept = view.follow || !view.anchor ? [] : foldedInView(view.rows, rows, view.rows.map((row) => cache.expected(row)), view.anchor, view.height);
+  const folded = foldedTurns(view.rows, rows);
+  const used = folded.length > 0 ? usedRows() : null;
+  const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
   if (kept.length > 0) rows = rowsOf(model, withKept(folding, kept));
 
-  // Where this layout goes. The row being read is gone only when all rows were read again: with the newest page while
+  // Where this layout goes. Nothing of what was read is left only when all rows were read again: with the newest page while
   // newer rows were missing (they go on from its start), or with a fresh tail.
   const heights = rows.map((row) => cache.expected(row));
-  const readIndex = view.follow || !view.anchor ? -1 : findRow(rows, view.anchor.row);
-  const place = readIndex >= 0 ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
-  const top = place === 'anchor' ? anchorAfterPrepend(view.anchor!.offset, heights.slice(0, readIndex))
+  const read = view.follow || !view.anchor ? null : placeIn(rows, view.anchor, view.rows, (row) => cache.expected(row));
+  const place = read ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
+  const top = read ? anchorAfterPrepend(read.offset, heights.slice(0, read.index))
     : place === 'start' ? 0
       : anchorAfterPrepend(-view.height, heights);
   const shown = variableRowWindow(top, view.height, heights);
+
+  /**
+   * The rows the user reads: those in view after a scroll up. At the end of the list, where rows come and go by themselves, only
+   * those with something open in view. And those with the focus or a selection in them.
+   */
+  function usedRows(): Set<string> {
+    const { drawn, anchor, follow } = view;
+    const used = new Set(follow || !anchor ? [] : rowsInView(view.rows, view.rows.map((row) => cache.expected(row)), anchor, view.height).map(({ key }) => key));
+    const [box, list] = [scrollRef.current, rowsRef.current];
+    if (!box || !list) return used;
+    const { top: from, bottom: to } = box.getBoundingClientRect();
+    const selection = window.getSelection();
+    const marked = selection && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+    drawn.rows.slice(drawn.window.start, drawn.window.end).forEach(({ key }, i) => {
+      const el = list.children[1 + i];
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const isOpen = rect.top < to && rect.bottom > from && el.querySelector('[aria-expanded="true"]') !== null;
+      if (isOpen || el.contains(document.activeElement) || marked?.intersectsNode(el)) used.add(key);
+    });
+    return used;
+  }
 
   /** Stores the heights of the drawn rows; true when one is not as expected. */
   function measureRows(): boolean {
@@ -150,6 +174,8 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     const box = scrollRef.current!;
     view.drawn = { rows, window: shown };
     if (box.clientHeight === 0) return; // not shown
+    // The row beside the lost one may be out of view, and only a drawn one can be kept in its place.
+    if (read?.isBeside) view.anchor = anchorAt(rows, heights, top);
     noteClamp();
     const resized = box.clientHeight !== view.height;
     view.height = box.clientHeight;
