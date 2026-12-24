@@ -1255,6 +1255,33 @@ async fn the_members_that_had_not_begun_at_a_quit_wait_for_their_task_again() {
     }
 }
 
+/// The thread of the lead was lost with a damaged file after a quit: the members wait for their task until it is back.
+#[tokio::test]
+async fn a_request_of_a_lost_lead_keeps_the_members_that_had_not_begun() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.hand_out("@all go").await;
+    let lead = t.lead();
+    t.ports.threads.all.lock().retain(|thread| thread.agent_ref != LEAD);
+    *t.ports.lost_threads.lock() = true;
+    let t2 = t.restart_at_rest().await;
+    let waits = |t: &Harness| {
+        let request = t.conductor.requests("c").remove(0);
+        assert!(!request.done && request.queued == ["unimux:a", "unimux:b"], "{request:?}");
+        assert!(t.tasks().iter().all(model::is_closed) && t.ports.threads.delivered.lock().is_empty());
+    };
+    waits(&t2);
+    // The user put the file back.
+    *t2.ports.lost_threads.lock() = false;
+    t2.ports.threads.all.lock().push(lead);
+    let t3 = t2.restart_at_rest().await;
+    waits(&t3);
+    t3.ports.lost.lock().clear();
+    t3.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, None).await;
+    for member in ["unimux:a", "unimux:b"] {
+        assert_eq!(t3.open_tasks_for(member).len(), 1, "{member}");
+    }
+}
+
 /// Another message is handed out, which takes long: a new one is shown and kept all the same.
 #[tokio::test]
 async fn a_message_does_not_wait_unseen_while_another_one_is_handed_out() {

@@ -1297,11 +1297,13 @@ impl ChatService {
         self.shared.index.get(&id).ok_or_else(|| unknown_thread(&id))
     }
 
-    /// Whether a new thread may have the id `id`, which names its files too.
+    /// Whether a new thread may have the id `id`, which names its files too. The id of a thread that was lost with a damaged
+    /// index is not free: its log and its pictures wait for it.
     fn is_free_id(&self, id: &ThreadId) -> bool {
         let is_uuid = uuid::Uuid::parse_str(&id.0).is_ok_and(|uuid| uuid.to_string() == id.0);
         let is_starting = || self.shared.starting.lock().iter().any(|s| s.id == *id);
-        is_uuid && self.shared.index.get(id).is_none() && !is_starting()
+        let is_lost = || !self.index_is_sound() && self.shared.dirs.log(id).exists();
+        is_uuid && self.shared.index.get(id).is_none() && !is_starting() && !is_lost()
     }
 
     /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has

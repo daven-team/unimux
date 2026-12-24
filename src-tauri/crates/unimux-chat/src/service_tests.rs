@@ -633,6 +633,44 @@ async fn a_damaged_index_costs_no_thread_its_queue_or_branch_file() {
     }
 }
 
+/// The pictures of a thread that was lost with the index stay, whatever is refused under its id.
+#[tokio::test(start_paused = true)]
+async fn with_a_damaged_index_a_lost_thread_keeps_its_pictures() {
+    use crate::media::{MediaOwner, NewMedia};
+    use crate::store::ChatDirs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = ChatDirs::in_data_dir(dir.path());
+    let start = || {
+        let deps = std::sync::Arc::new(FakeDeps::default());
+        let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+        let svc = crate::service::ChatService::with_factory(deps, dir.path().to_path_buf(), factory);
+        svc.startup_sweep();
+        svc
+    };
+    let id = crate::ids::ThreadId::new();
+    std::fs::create_dir_all(dirs.log(&id).parent().unwrap()).unwrap();
+    std::fs::write(dirs.log(&id), "").unwrap();
+    std::fs::write(dirs.threads_json(), "\0\0").unwrap();
+    let svc = start();
+    let new = NewMedia::new("a.txt", crate::event::MediaOrigin::User);
+    let media = svc.media().add_bytes(&MediaOwner::from(&id), b"x", new).unwrap();
+    // The next start reads a good index, which still does not know the thread.
+    for svc in [svc, start()] {
+        assert!(!svc.index_is_sound());
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(pid("claude")),
+            thread_id: Some(id.clone()),
+            initial_message: Some(input("go")),
+            ..Default::default()
+        };
+        assert_eq!(svc.start(request).await.unwrap_err().code, ChatErrorCode::Refused);
+        assert!(svc.media().get(&MediaOwner::from(&id), &media.id).is_some_and(|kept| kept.path.is_some()));
+        assert!(dirs.log(&id).exists());
+    }
+}
+
 /// A thread that was lost with the index may work in the same worktree.
 #[tokio::test(start_paused = true)]
 async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays() {
