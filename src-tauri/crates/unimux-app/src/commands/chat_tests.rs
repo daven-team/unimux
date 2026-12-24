@@ -286,6 +286,7 @@ fn the_window_gets_a_request_without_the_full_prompt() {
         lead_thread_id: "t".into(),
         text: "look".into(),
         prompt: "look at everything".into(),
+        pictures: Vec::new(),
         routed_to: vec!["unimux:a".into(), "unimux:b".into()],
         queued: vec!["unimux:b".into()],
         tasks: [("unimux:a".to_string(), "t1".to_string())].into(),

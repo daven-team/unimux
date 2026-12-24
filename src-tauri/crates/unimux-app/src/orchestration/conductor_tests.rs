@@ -15,6 +15,8 @@ struct Threads {
     all: Mutex<Vec<ChatThread>>,
     /// Task notices, by the ref of the member.
     delivered: Mutex<Vec<(String, String)>>,
+    /// The pictures that came with them, and the thread that has these.
+    pictures: Mutex<Vec<(String, ThreadId, Vec<String>)>>,
     conductor: Mutex<Weak<Conductor>>,
 }
 
@@ -88,6 +90,11 @@ impl AutomationDeps for TeamDeps {
     }
     fn deliver_thread(&self, id: &str, notice: &str) -> tools::BoxFuture<'static, Result<(), String>> {
         let agent = self.0.get(id).unwrap().agent_ref;
+        let conductor = self.0.conductor.lock().upgrade();
+        let pictures = conductor.and_then(|c| c.pictures_for(&task_of_notice(notice)?, &ThreadId(id.to_string())));
+        if let Some((lead, pictures)) = pictures {
+            self.0.pictures.lock().push((agent.clone(), lead, pictures.into_iter().map(|p| p.path).collect()));
+        }
         self.0.delivered.lock().push((agent, notice.to_string()));
         Box::pin(async { Ok(()) })
     }
@@ -2163,4 +2170,55 @@ async fn a_file_of_the_project_gives_no_full_access_to_a_thread_or_a_member() {
             assert_eq!(got.map_err(|e| e.key.unwrap()), wanted.map_err(str::to_string), "{agent}");
         }
     }
+}
+
+/// A picture the user pasted into a message.
+fn pasted(media: Value) -> Attachment {
+    serde_json::from_value(json!({ "kind": "image", "path": "shot.png", "media": media })).unwrap()
+}
+
+/// A pasted picture has no path, so every member gets it as a picture: also the one that waits until another is done.
+#[tokio::test]
+async fn the_picture_of_a_message_goes_with_the_task_of_every_member() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
+    let media = json!({ "id": "m", "name": "shot.png", "mime": "image/png", "size": 1, "sha256": "0", "kind": "image", "origin": "user" });
+    let input = UserInput { text: "@all".into(), attachments: vec![pasted(media)] };
+    assert_eq!(t.conductor.intercept(&t.lead(), &input).await, SendDecision::Handled);
+    t.conductor.handled(&t.lead(), &input).await;
+    assert_eq!(t.task_of("unimux:a")["prompt"], LOOK);
+    t.member_completes("unimux:a", "ok").await;
+    t.member_completes("unimux:b", "ok").await;
+    let with = |agent: &str| (agent.to_string(), t.lead().id, vec!["shot.png".to_string()]);
+    assert_eq!(*t.ports.threads.pictures.lock(), [with("unimux:a"), with("unimux:b")]);
+    // It is not kept with a request that is done.
+    assert!(t.conductor.requests("c").iter().all(|r| r.done && r.pictures.is_empty()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_gets_a_copy_of_the_picture_of_its_task() {
+    use unimux_chat::media::{MediaOwner, NewMedia};
+    let dir = tempfile::tempdir().unwrap();
+    let crew = Crew::in_dir(dir.path()).await;
+    let store = crew.chat.media();
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0";
+    let new = NewMedia::picture("shot.png", unimux_chat::MediaOrigin::User);
+    let media = store.add_bytes(&MediaOwner::from(&crew.lead), png, new).unwrap();
+    let give = |pictures: Vec<Attachment>| {
+        let giving = Giving { member: crew.pi.clone(), lead: crew.lead.clone(), pictures };
+        crew.ctx.conductor.get().unwrap().runs.lock().giving = Some(giving);
+    };
+    give(vec![pasted(json!(media))]);
+    crew.task("one").await;
+    settle().await;
+    let own = store.get(&MediaOwner::from(&crew.pi), &media.id).unwrap().path;
+    assert!(own.is_some());
+    assert_eq!(crew.factory.inputs()[0].attachments[0].copy, own);
+
+    // One that is gone is named, and the task goes on.
+    store.remove_all(&MediaOwner::from(&crew.lead)).unwrap();
+    store.remove_all(&MediaOwner::from(&crew.pi)).unwrap();
+    crew.task("two").await;
+    settle().await;
+    let second = &crew.factory.inputs()[1];
+    assert!(second.attachments.is_empty() && second.text.contains("shot.png"), "{second:?}");
 }
