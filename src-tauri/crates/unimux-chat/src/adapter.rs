@@ -13,7 +13,7 @@ use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
 use crate::content::Found;
-use crate::event::{ChatMedia, ThreadEvent};
+use crate::event::{Answer, ChatMedia, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
 use crate::trust::UntrustedFolder;
 
@@ -215,7 +215,7 @@ pub struct ApprovalDecision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub answers: Option<BTreeMap<String, String>>,
+    pub answers: Option<BTreeMap<String, Answer>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_input: Option<serde_json::Value>,
 }

@@ -12,8 +12,8 @@ use std::time::Duration;
 pub use index::*;
 pub use log::*;
 
-use crate::event::{SessionEndReason, ThreadEvent, TurnStatus};
-use crate::ids::ThreadId;
+use crate::event::{ChatItem, ItemBody, QuestionState, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::ids::{ItemId, ThreadId};
 use crate::thread::ThreadStatus;
 
 /// The paths of the chat store; `root` is `<data>/chat`.
@@ -115,6 +115,7 @@ pub(crate) fn old_log_file_name(thread: &ThreadId) -> String {
 
 /// Closes the turns a hard stop left open: for every thread of the index whose log ends in a `turnStarted` without a
 /// later `turnEnded`, appends `turnEnded { status: interrupted, durationMs: 0 }` and `sessionEnded { reason: crashed }`.
+/// A question the agent waited for in that turn goes on as an open one, before them.
 /// Runs once at startup, before any thread actor exists. Returns the number of threads repaired.
 pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> usize {
     let mut ids: Vec<String> = index.ids().into_iter().collect();
@@ -124,10 +125,23 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
         let thread = ThreadId(id);
         let Some(turn_id) = open_turn(dirs, &thread) else { continue };
         let mut log = EventLog::open(dirs, &thread);
+        let mut asked = 0;
+        for questions in waiting_questions(dirs, &thread) {
+            let body = ItemBody::Question { questions, state: QuestionState::Open, answers: None };
+            let id = ItemId(uuid::Uuid::new_v4().to_string());
+            let item = ChatItem { id, turn_id: turn_id.clone(), started_at: now_ms, ended_at: None, body };
+            log.append(now_ms, &ThreadEvent::ItemStarted { item });
+            asked += 1;
+        }
         log.append(now_ms, &ThreadEvent::TurnEnded { turn_id, status: TurnStatus::Interrupted, duration_ms: 0 });
         log.append(now_ms, &ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
         if log.flush().is_ok() {
             repaired += 1;
+            let open = u32::try_from(open_questions(dirs, &thread).len()).unwrap_or(u32::MAX);
+            if asked > 0 || index.get(&thread).is_some_and(|t| t.open_questions != open) {
+                index.update(&thread, |t| (t.open_questions, t.needs_you) = (open, open > 0));
+                index.schedule_save();
+            }
         }
     }
     repaired
@@ -225,6 +239,7 @@ pub(crate) mod test_support {
             automation: None,
             unread: 0,
             needs_you: false,
+            open_questions: 0,
             cost_usd: None,
             cost_partial: false,
             tokens: None,

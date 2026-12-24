@@ -7,14 +7,22 @@ use unimux_mcp::catalog::McpClientKind;
 use crate::event::{ApprovalKind, ApprovalRequest};
 
 const QUESTION_NOT_ANSWERED: &str = "Nobody answered this question in time. This is not a decision of the user. Go on only with what is easy to undo and name the assumption you made. Stop when the answer would change the work.";
+const QUESTION_STAYS: &str = " The question stays open in the chat: a late answer comes to you as a message.";
+const SECRET_CLOSED: &str = " The question is closed: ask again if you still need the answer.";
 
 /// How many requests one message names, and how much of each.
 const NAMED: usize = 5;
 const NAME_CHARS: usize = 200;
 
 /// The note of the decision when the time for an answer is over: what a question of the app tools says too.
-pub(crate) fn note_for(kind: ApprovalKind) -> &'static str {
-    if kind == ApprovalKind::Question { QUESTION_NOT_ANSWERED } else { NO_ANSWER }
+pub(crate) fn note_for(request: &ApprovalRequest) -> String {
+    let after = match request.kind {
+        ApprovalKind::Question if request.has_secret() => SECRET_CLOSED,
+        ApprovalKind::Question if request.lasting_questions().is_some() => QUESTION_STAYS,
+        ApprovalKind::Question => "",
+        _ => return NO_ANSWER.to_string(),
+    };
+    format!("{QUESTION_NOT_ANSWERED}{after}")
 }
 
 /// Whether the answer to `request` carries the note to the agent.
@@ -51,6 +59,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::event::ApprovalQuestion;
     use crate::ids::RequestId;
 
     fn request(kind: ApprovalKind, details: Value) -> ApprovalRequest {
@@ -65,6 +74,18 @@ mod tests {
         let form = request(ApprovalKind::Question, json!({ "server": "db" }));
         let told = |client| [&command, &question, &form].map(|r| is_told(client, r));
         assert_eq!((told(Claude), told(Codex), told(Acp)), ([true; 3], [false, true, false], [false; 3]));
+    }
+
+    #[test]
+    fn the_note_of_a_question_says_whether_it_stays_open() {
+        let asked = |details: Value, secret: bool| {
+            let question = ApprovalQuestion { secret, ..ApprovalQuestion::new("q", "Which one?") };
+            note_for(&ApprovalRequest { questions: Some(vec![question]), ..request(ApprovalKind::Question, details) })
+        };
+        assert!(asked(Value::Null, false).ends_with(QUESTION_STAYS));
+        assert!(asked(Value::Null, true).ends_with(SECRET_CLOSED));
+        assert_eq!(asked(json!({ "requestedSchema": { "type": "object" } }), false), QUESTION_NOT_ANSWERED);
+        assert_eq!(note_for(&request(ApprovalKind::Command, Value::Null)), NO_ANSWER);
     }
 
     #[test]

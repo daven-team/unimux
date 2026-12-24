@@ -39,7 +39,9 @@ pub(crate) fn body(body: &ItemBody) -> usize {
             optional(server) + name.capacity() + input_summary.capacity() + optional(result_summary)
         }
         // Short texts.
-        ItemBody::WebSearch { .. } | ItemBody::Plan { .. } | ItemBody::Subagent { .. } => serialized(body),
+        ItemBody::WebSearch { .. } | ItemBody::Plan { .. } | ItemBody::Subagent { .. } | ItemBody::Question { .. } => {
+            serialized(body)
+        }
         ItemBody::Media { caption, .. } => caption.as_ref().map_or(0, String::capacity),
     };
     body_bytes + body.media().iter().map(media).sum::<usize>()

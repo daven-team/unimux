@@ -323,6 +323,34 @@
     }
   },
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:12",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009900,
+      "endedAt": null,
+      "kind": "question",
+      "questions": [{ "id": "1", "text": "Which parts should I test?", "choices": ["api", "ui, web"], "header": "Parts", "multiSelect": true }],
+      "state": "open"
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:12",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009900,
+      "endedAt": 1766300019900,
+      "kind": "question",
+      "questions": [
+        { "id": "1", "text": "Which parts should I test?", "choices": ["api", "ui, web"], "header": "Parts", "multiSelect": true },
+        { "id": "2", "text": "Anything else?" }
+      ],
+      "state": "answered",
+      "answers": { "1": ["api", "ui, web"], "2": "no" }
+    }
+  },
+  {
     "type": "approval",
     "request": {
       "requestId": "6a1f0b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c",
@@ -348,7 +376,9 @@
       "options": [{ "id": "answer", "label": "Answer", "kind": "answer" }],
       "questions": [
         { "id": "db", "text": "Which database should the tests use?", "choices": ["sqlite", "postgres"], "choiceDescriptions": { "sqlite": "One file, nothing to install" } },
-        { "id": "why", "text": "Anything else?" }
+        { "id": "why", "text": "Anything else?" },
+        { "id": "size", "text": "How large?", "choices": ["s", "m"], "allowOther": false },
+        { "id": "key", "text": "Which key?", "secret": true }
       ]
     }
   },

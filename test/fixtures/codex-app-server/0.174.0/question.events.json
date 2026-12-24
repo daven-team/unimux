@@ -34,7 +34,8 @@
           "choiceDescriptions": {
             "PostgreSQL": "A server database",
             "SQLite": "One local file"
-          }
+          },
+          "header": "Database"
         }
       ]
     }

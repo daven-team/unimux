@@ -346,7 +346,8 @@ impl CodexMapper {
         if let ItemBody::Subagent { .. } = row.body {
             return self.agent_spawned(row, item, at);
         }
-        vec![ThreadEvent::ItemCompleted { item: row }]
+        // The questions of a message stay open behind it.
+        [Some(ThreadEvent::ItemCompleted { item: row }), approval::asked_in_message(item, at)].into_iter().flatten().collect()
     }
 
     /// The id and the body of an item and the pictures in it, which only one that `is_done` has; `None` for an item without a row

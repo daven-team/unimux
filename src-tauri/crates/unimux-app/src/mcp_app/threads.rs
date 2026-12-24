@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use unimux_chat::handoff::question_texts;
 use unimux_chat::redact::redact;
 use unimux_chat::{ChatThread, FileChangeKind, ItemBody, PlanStepStatus, SubagentStatus, ThreadEvent, ThreadPage};
 use unimux_core::features::FeatureId;
@@ -282,5 +283,6 @@ fn step(body: &ItemBody) -> Option<String> {
             let caption = caption.as_ref().map(|c| format!(": {c}")).unwrap_or_default();
             format!("showed the user {files}{caption}")
         }
+        ItemBody::Question { questions, .. } => format!("asked the user: {}", question_texts(questions)),
     })
 }

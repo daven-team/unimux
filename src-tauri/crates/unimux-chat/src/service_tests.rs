@@ -214,7 +214,7 @@ async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_th
 }
 
 /// The next run of unimux on the same data, after a quit or a crash.
-async fn next_run(h: Harness, crash: bool) -> Harness {
+pub(super) async fn next_run(h: Harness, crash: bool) -> Harness {
     if crash {
         // The index of the threads is written with a short delay.
         h.settle_for(Duration::from_secs(1)).await;
