@@ -120,6 +120,8 @@ struct FakePorts {
     changes: Mutex<u32>,
     /// The file of the channels was damaged.
     lost_channels: Mutex<bool>,
+    /// The file of the threads was damaged.
+    lost_threads: Mutex<bool>,
 }
 
 impl FakePorts {
@@ -149,6 +151,9 @@ impl ConductorPorts for FakePorts {
     }
     fn channels_are_sound(&self) -> bool {
         !*self.lost_channels.lock()
+    }
+    fn threads_are_sound(&self) -> bool {
+        !*self.lost_threads.lock()
     }
     fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
         [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
@@ -252,6 +257,7 @@ impl Harness {
             bare: Mutex::default(),
             changes: Mutex::default(),
             lost_channels: Mutex::default(),
+            lost_threads: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
     }
@@ -535,6 +541,33 @@ async fn a_request_of_a_channel_lost_with_a_damaged_file_waits_for_it() {
     t.member_turn_ends("unimux:a", Some("A is done")).await;
     t.member_turn_ends("unimux:b", Some("B is done")).await;
     assert_eq!(t.ports.lead_turns().len(), 1);
+}
+
+#[tokio::test]
+async fn a_request_whose_threads_were_lost_with_a_damaged_file_waits_for_them() {
+    for lost in [LEAD, "unimux:b"] {
+        let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+        t.hand_out("@a @b go").await;
+        let all = t.ports.threads.all.lock().clone();
+        t.member_turn_ends("unimux:a", Some("A is done")).await;
+        t.ports.threads.all.lock().retain(|thread| thread.agent_ref != lost);
+        *t.ports.lost_threads.lock() = true;
+        if lost == LEAD {
+            t.member_turn_ends("unimux:b", Some("B is done")).await;
+        }
+        t.conductor.tasks_changed().await;
+        assert!(t.conductor.requests("c").iter().all(|r| !r.done), "{lost}");
+        // The user put the file back.
+        *t.ports.lost_threads.lock() = false;
+        *t.ports.threads.all.lock() = all;
+        if lost == LEAD {
+            t.conductor.tasks_changed().await;
+        } else {
+            t.member_turn_ends("unimux:b", Some("B is done")).await;
+        }
+        let [digest] = &t.ports.lead_turns()[..] else { panic!("one digest: {lost}") };
+        assert!(digest.contains("A is done") && digest.contains("B is done"), "{digest}");
+    }
 }
 
 #[tokio::test]

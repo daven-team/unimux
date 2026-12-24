@@ -3407,7 +3407,7 @@
      "optional": false
     }
    ],
-   "returns": "Promise<string[]>",
+   "returns": "Promise<AppNotice[]>",
    "call": "t.invoke('app:takeNotices', max)"
   },
   {

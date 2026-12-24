@@ -658,6 +658,48 @@ async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays()
     }
 }
 
+/// By the user or by a routine: the thread says once why its worktree stays, and it goes when the copy of the damaged index is
+/// gone.
+#[tokio::test(start_paused = true)]
+async fn a_worktree_that_waits_for_a_sound_index_goes_at_a_later_start() {
+    use crate::store::{ChatDirs, ThreadIndex, test_support::thread};
+
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = ChatDirs::in_data_dir(dir.path());
+    let id = crate::ids::ThreadId("t".into());
+    let deps = std::sync::Arc::new(FakeDeps::default());
+    let worktree = crate::thread::WorktreeRef { path: "/work-wt-a".into(), branch: "a".into() };
+    let index = ThreadIndex::load(&dirs);
+    index.upsert(crate::thread::ChatThread { cwd: worktree.path.clone(), worktree: Some(worktree), ..thread("t") });
+    index.flush().unwrap();
+    let copy = dirs.root.join("threads.json.unreadable-1");
+    std::fs::write(&copy, "x").unwrap();
+    let start = async || {
+        let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+        let svc = crate::service::ChatService::with_factory(deps.clone(), dir.path().to_path_buf(), factory);
+        svc.startup_sweep();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        svc
+    };
+    let svc = start().await;
+    for _ in 0..2 {
+        svc.archive(&id, true).await.unwrap();
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let events = svc.read(&id, None).await.unwrap().events;
+    let is_told = |e: &&crate::thread::PersistedEvent| matches!(&e.event, ThreadEvent::Notice { key, .. } if key == crate::notices::WORKTREE_LATER);
+    assert_eq!(events.iter().filter(is_told).count(), 1);
+    svc.shutdown(Duration::from_secs(1)).await;
+    let svc = start().await;
+    assert!(svc.thread(&id).unwrap().worktree.is_some() && deps.removals.lock().is_empty());
+    svc.shutdown(Duration::from_secs(1)).await;
+
+    std::fs::remove_file(&copy).unwrap();
+    let svc = start().await;
+    let kept = svc.thread(&id).unwrap();
+    assert_eq!((kept.worktree, kept.worktree_waits, deps.removals.lock().len()), (None, false, 1));
+}
+
 #[tokio::test(start_paused = true)]
 async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     use crate::event::SessionEndReason;

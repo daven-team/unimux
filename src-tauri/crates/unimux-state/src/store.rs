@@ -1,5 +1,6 @@
 //! Port of src/main/store.ts: loading state.json with repairs and backups, and the debounced saver.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use serde_json::Value;
 
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write, is_transient};
 use unimux_core::js_json::{parse, stringify};
-use unimux_core::json_file::{backup_path, newest_backup};
+use unimux_core::json_file::{backup_path, copy_aside_from, newest_backup};
 
 use crate::normalize::{Normalizer, Platform};
 
@@ -31,10 +32,28 @@ pub struct StateUnreadable {
 }
 
 enum ReadResult {
-    Ok(Value),
+    Ok(ReadState),
     Missing,
     Unreadable(io::Error),
     Corrupt,
+}
+
+struct ReadState {
+    state: Value,
+    bytes: Vec<u8>,
+    /// The normalizer dropped a whole entry of [`LISTS`].
+    is_partial: bool,
+}
+
+/// What the user made and other files keep something for (secrets, histories, threads), by its id.
+const LISTS: [&str; 5] = ["/projects", "/sshHosts", "/sshIdentities", "/dbConnections", "/settings/mcpServers"];
+
+fn listed_ids(state: &Value) -> HashSet<(&'static str, String)> {
+    let ids = |list: &'static str| {
+        let items = state.pointer(list).and_then(Value::as_array).into_iter().flatten();
+        items.filter_map(move |item| Some((list, item.get("id")?.as_str()?.to_string())))
+    };
+    LISTS.into_iter().flat_map(ids).collect()
 }
 
 /// Test seams of the read.
@@ -73,10 +92,16 @@ fn read_state(path: &Path, platform: Platform, normalizer: &dyn Normalizer, seam
     match parse(text) {
         // A panic of the normalizer counts like a throw of normalizeState in 1.1.4: the file is corrupt, the .bak or the
         // default state is used, and the app starts instead of failing on every launch.
-        Ok(raw) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| normalizer.normalize(raw, platform))) {
-            Ok(Some(state)) => ReadResult::Ok(state),
-            Ok(None) | Err(_) => ReadResult::Corrupt,
-        },
+        Ok(raw) => {
+            let saved = listed_ids(&raw);
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| normalizer.normalize(raw, platform))) {
+                Ok(Some(state)) => {
+                    let is_partial = !saved.is_subset(&listed_ids(&state));
+                    ReadResult::Ok(ReadState { state, bytes, is_partial })
+                }
+                Ok(None) | Err(_) => ReadResult::Corrupt,
+            }
+        }
         Err(_) => ReadResult::Corrupt,
     }
 }
@@ -127,13 +152,24 @@ impl Default for LoadOptions<'_> {
     }
 }
 
-/// state.json was damaged.
+/// state.json was damaged or gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateDamage {
-    /// Where the damaged file is kept.
+    /// Where the file is kept that `loss` tells about.
     pub kept: PathBuf,
-    /// The state came from the .bak; else it starts with the defaults.
-    pub from_backup: bool,
+    pub loss: StateLoss,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateLoss {
+    /// The state came from the .bak; `kept` is the damaged file.
+    FromBackup,
+    /// There was no file, and the state came from the .bak; `kept` is a copy of it.
+    GoneFromBackup,
+    /// The state starts with the defaults; `kept` is the damaged file, or the damaged .bak when there was no other.
+    Fresh,
+    /// Some entries could not be read; `kept` is a copy with them.
+    Partly,
 }
 
 /// What [`load_saved_state`] found.
@@ -143,6 +179,8 @@ pub struct SavedState {
     /// The state is all that was ever saved: the file was read, and no copy of a damaged one lies beside it. Otherwise the
     /// lists in it may lack what the user never removed.
     pub is_whole: bool,
+    /// There was neither a state.json nor a .bak nor a copy: a first start, unless other files say that there was one.
+    pub is_new: bool,
 }
 
 /// [`load_saved_state`] without what it says about the file.
@@ -155,11 +193,22 @@ pub fn load_state(
     load_saved_state(dir, platform, normalizer, options).map(|saved| saved.state)
 }
 
-/// Keeps a damaged file beside its place: moved, or copied when another program holds it.
-fn keep_damaged(file: &Path) -> io::Result<PathBuf> {
-    let kept = backup_path(file);
+/// Keeps a damaged file as a [`backup_path`] of `of`: moved, or copied when another program holds it.
+fn keep_damaged(file: &Path, of: &Path) -> io::Result<PathBuf> {
+    let kept = backup_path(of);
     fs::rename(file, &kept).or_else(|_| fs::copy(file, &kept).map(drop))?;
     Ok(kept)
+}
+
+/// Copies `file`, which holds `bytes`, as a [`backup_path`] of `main`; `None` when an earlier start did.
+fn keep_partial(main: &Path, file: &Path, bytes: &[u8], log: &dyn Fn(&str)) -> io::Result<Option<PathBuf>> {
+    let copy = copy_aside_from(main, file, bytes);
+    match &copy {
+        Ok(Some(path)) => log(&format!("{} may lack something and was copied as {}", file.display(), path.display())),
+        Ok(None) => {}
+        Err(e) => log(&format!("{} may lack something and could not be copied: {e}", file.display())),
+    }
+    copy
 }
 
 /// Reads state.json (repairing what it can), falling back to .bak and then to the defaults. An unparsable file is kept as a
@@ -185,18 +234,23 @@ pub fn load_saved_state(
             (options.log)(&format!("state.json could not be read, not starting: {cause}"));
             Err(StateUnreadable { path: main, cause })
         }
-        ReadResult::Ok(state) => {
+        ReadResult::Ok(ReadState { state, bytes, is_partial }) => {
             // The .bak copy is a convenience: a file held by antivirus must never stop the app from starting.
-            match fs::read(&main).and_then(|bytes| atomic_write(&bak, &bytes, &AtomicWriteOptions::default())) {
-                Ok(()) => {}
-                Err(e) => (options.log)(&format!("state.json.bak not refreshed: {e}")),
+            if let Err(e) = atomic_write(&bak, &bytes, &AtomicWriteOptions::default()) {
+                (options.log)(&format!("state.json.bak not refreshed: {e}"));
             }
-            Ok(SavedState { state, damage: None, is_whole: newest_backup(&main).is_none() })
+            let mut damage = None;
+            if is_partial {
+                // The first save leaves out what could not be read.
+                let kept = keep_partial(&main, &main, &bytes, options.log).unwrap_or(Some(bak));
+                damage = kept.map(|kept| StateDamage { kept, loss: StateLoss::Partly });
+            }
+            Ok(SavedState { state, damage, is_whole: !is_partial && newest_backup(&main).is_none(), is_new: false })
         }
         other => {
             let mut kept = None;
             if matches!(other, ReadResult::Corrupt) {
-                match keep_damaged(&main) {
+                match keep_damaged(&main, &main) {
                     Ok(path) => {
                         (options.log)(&format!("state.json could not be read and was kept as {}", path.display()));
                         kept = Some(path);
@@ -208,20 +262,32 @@ pub fn load_saved_state(
                 }
             }
             let no_wait = ReadSeams { read: seams.read, sleep: seams.sleep, wait: Duration::ZERO };
-            let (state, from_backup) = match read_state(&bak, platform, normalizer, &no_wait) {
-                ReadResult::Ok(state) => (state, true),
+            let (state, damage) = match read_state(&bak, platform, normalizer, &no_wait) {
+                ReadResult::Ok(ReadState { state, bytes, is_partial }) => {
+                    let loss = if kept.is_some() { StateLoss::FromBackup } else { StateLoss::GoneFromBackup };
+                    // The .bak follows the new state.json from the next save on. Without a damaged file its copy also tells the
+                    // later starts that something may be missing.
+                    if kept.is_none() || is_partial {
+                        let copy = keep_partial(&main, &bak, &bytes, options.log).unwrap_or(Some(bak));
+                        kept = kept.or(copy);
+                    }
+                    (state, kept.map(|kept| StateDamage { kept, loss }))
+                }
                 found => {
                     // The next start writes over it.
-                    if matches!(found, ReadResult::Corrupt)
-                        && let Ok(path) = keep_damaged(&bak)
-                    {
-                        (options.log)(&format!("state.json.bak could not be read and was kept as {}", path.display()));
+                    if !matches!(found, ReadResult::Missing) {
+                        let of = if kept.is_some() { &bak } else { &main };
+                        let copy = keep_damaged(&bak, of);
+                        if let Ok(path) = &copy {
+                            (options.log)(&format!("state.json.bak could not be read and was kept as {}", path.display()));
+                        }
+                        kept = kept.or(Some(copy.unwrap_or(bak)));
                     }
-                    (normalizer.default_state(platform), false)
+                    (normalizer.default_state(platform), kept.map(|kept| StateDamage { kept, loss: StateLoss::Fresh }))
                 }
             };
-            let damage = kept.map(|kept| StateDamage { kept, from_backup });
-            Ok(SavedState { state, damage, is_whole: newest_backup(&main).is_none() })
+            let is_new = damage.is_none() && newest_backup(&main).is_none();
+            Ok(SavedState { state, damage, is_whole: is_new, is_new })
         }
     }
 }
@@ -514,7 +580,8 @@ mod tests {
             fs::write(dir.path().join("state.json.bak"), bak).unwrap();
             let found = read(dir.path());
             let damage = found.damage.unwrap();
-            assert_eq!((found.is_whole, damage.from_backup), (false, from_backup));
+            let loss = if from_backup { StateLoss::FromBackup } else { StateLoss::Fresh };
+            assert_eq!((found.is_whole, damage.loss), (false, loss));
             assert_eq!(fs::read_to_string(&damage.kept).unwrap(), "{not json");
             // The next start reads a good file, which may still lack what the damaged one had.
             write_state_now(dir.path(), &found.state).unwrap();
@@ -525,6 +592,66 @@ mod tests {
             fs::remove_file(&damage.kept).unwrap();
             assert!(read(dir.path()).is_whole);
         }
+    }
+
+    #[test]
+    fn a_state_file_that_is_gone_counts_as_damaged_while_there_was_a_bak() {
+        let read = |dir: &Path| load_saved_state(dir, Platform::Win32, &PassThrough, &LoadOptions::default()).unwrap();
+        for (bak, loss) in
+            [(r#"{"version":1,"projects":[],"from":"bak"}"#, StateLoss::GoneFromBackup), ("\0\0", StateLoss::Fresh)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let bak_file = dir.path().join("state.json.bak");
+            fs::write(&bak_file, bak).unwrap();
+            let found = read(dir.path());
+            let damage = found.damage.unwrap();
+            assert_eq!((found.is_whole, found.is_new, damage.loss), (false, false, loss));
+            assert_eq!(found.state.get("from").is_some(), loss == StateLoss::GoneFromBackup);
+            assert_eq!(fs::read_to_string(&damage.kept).unwrap(), bak);
+            // Nothing was saved since: the same again, without another copy or notice.
+            let again = read(dir.path());
+            assert!(!again.is_whole && !again.is_new && again.damage.is_none());
+            write_state_now(dir.path(), &found.state).unwrap();
+            let next = read(dir.path());
+            assert!(!next.is_whole && next.damage.is_none());
+            fs::remove_file(&damage.kept).unwrap();
+            assert!(read(dir.path()).is_whole);
+        }
+        let first = read(tempfile::tempdir().unwrap().path());
+        assert!(first.is_new && first.is_whole && first.damage.is_none());
+    }
+
+    #[test]
+    fn a_state_with_an_entry_that_cannot_be_read_is_kept_in_a_copy() {
+        const ID: &str = "00000000-0000-4000-8000-00000000000";
+        let connection = |n: u8, kind: &str| format!(r#"{{"id":"{ID}{n}","kind":"{kind}","name":"c","host":"h","user":"u"}}"#);
+        let state = |second: &str| {
+            let list = format!("{},{}", connection(1, "postgres"), connection(2, second));
+            format!(r#"{{"version":1,"projects":[],"dbConnections":[{list}]}}"#)
+        };
+        let read = |dir: &Path| load_saved_state(dir, Platform::Win32, &crate::StateNormalizer, &LoadOptions::default()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE), state("mysql")).unwrap();
+        let good = read(dir.path());
+        assert!(good.is_whole && good.damage.is_none());
+
+        let text = state("of a newer unimux");
+        fs::write(dir.path().join(FILE), &text).unwrap();
+        let found = read(dir.path());
+        assert_eq!(found.state["dbConnections"].as_array().unwrap().len(), 1);
+        let damage = found.damage.unwrap();
+        assert_eq!((found.is_whole, damage.loss), (false, StateLoss::Partly));
+        assert_eq!(fs::read_to_string(&damage.kept).unwrap(), text);
+        let again = read(dir.path());
+        assert!(!again.is_whole && again.damage.is_none(), "the same file is copied and told once");
+
+        // The same in a .bak that is needed.
+        fs::remove_file(&damage.kept).unwrap();
+        fs::write(dir.path().join(FILE), "{half").unwrap();
+        let found = read(dir.path());
+        assert_eq!(found.damage.unwrap().loss, StateLoss::FromBackup);
+        let kept = fs::read_dir(dir.path()).unwrap().flatten().filter(|e| fs::read_to_string(e.path()).unwrap() == text);
+        assert_eq!(kept.count(), 2, "the .bak and its copy");
     }
 
     #[test]

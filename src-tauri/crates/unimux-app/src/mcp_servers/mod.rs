@@ -129,8 +129,10 @@ impl McpServersService {
     /// Removes the secrets of the servers that are no longer in `settings.mcpServers`, except for one that a damaged state may
     /// have lost.
     pub fn prune(&self, state: &Value, ids: &SavedIds) {
-        let known: Vec<String> = user_mcp::servers_of(state).into_iter().map(|s| s.id).collect();
-        for owner in self.vault.owners().into_iter().filter(|o| !known.contains(o) && ids.may_forget(o)) {
+        // By the ids alone: a server this build cannot read is still there.
+        let servers = state.pointer("/settings/mcpServers").and_then(Value::as_array).into_iter().flatten();
+        let known: Vec<&str> = servers.filter_map(|s| s.get("id")?.as_str()).collect();
+        for owner in self.vault.owners().into_iter().filter(|o| !known.contains(&o.as_str()) && ids.may_forget(o)) {
             for name in self.vault.names(&owner) {
                 // A vault of a newer version stays as it is.
                 let _ = self.vault.set(&owner, &name, None);
@@ -305,6 +307,9 @@ mod tests {
         lost.set_may_lack();
         service.prune(&ctx.state.get(), &lost);
         assert_eq!(service.secret_names("gone").unwrap().len(), 1, "a damaged state may have lost the server");
+        // Of a newer unimux: this build cannot read it, but it is there.
+        service.prune(&json!({ "settings": { "mcpServers": [{ "id": "gone" }, { "id": "s1" }] } }), &ctx.saved_ids);
+        assert_eq!(service.secret_names("gone").unwrap().len(), 1);
         service.prune(&ctx.state.get(), &ctx.saved_ids);
         assert!(service.secret_names("gone").unwrap().is_empty());
         assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);

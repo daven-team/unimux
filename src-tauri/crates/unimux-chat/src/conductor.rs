@@ -355,6 +355,7 @@ impl ChannelStore {
 pub struct RequestStore {
     path: PathBuf,
     read_only: bool,
+    damaged_copy: Option<PathBuf>,
 }
 
 impl RequestStore {
@@ -362,9 +363,14 @@ impl RequestStore {
     /// version are left alone: none is given.
     pub fn open(path: PathBuf) -> (RequestStore, Vec<ConductorRequest>) {
         let parse = |v: &Value| ConductorRequest::deserialize(v).ok();
-        let Read { items, read_only, .. } = read_list(&path, "requests", REQUESTS_VERSION, parse);
+        let Read { items, read_only, damaged_copy } = read_list(&path, "requests", REQUESTS_VERSION, parse);
         let read_only = read_only.is_some();
-        (RequestStore { path, read_only }, if read_only { Vec::new() } else { items })
+        (RequestStore { path, read_only, damaged_copy }, if read_only { Vec::new() } else { items })
+    }
+
+    /// The copy of the file when this start found it damaged.
+    pub fn damaged_copy(&self) -> Option<&Path> {
+        self.damaged_copy.as_deref()
     }
 
     /// Blocks on the disk. Does nothing for a file that must stay as it is.

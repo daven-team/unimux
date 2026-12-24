@@ -1,5 +1,6 @@
 //! Which threads work in a git worktree of their own (spec 12.3), and how it goes away with its thread.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -46,7 +47,11 @@ pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, project_id
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost. `never_made`: the thread
 /// asked for it and never got it, so files that git does not know any more are no work.
 pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef, never_made: bool) -> Result<WorktreeRemoval, String> {
-    if cell_in(&ctx.state.get(), &wt.path).is_some() {
+    // Also for a cell that was lost with a damaged state and may come back.
+    let folder = Path::new(&wt.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (ids, dir) = (ctx.saved_ids.clone(), ctx.data_dir.clone());
+    let is_in_a_copy = move || ids.is_in_a_copy(&dir, &folder);
+    if cell_in(&ctx.state.get(), &wt.path).is_some() || tokio::task::spawn_blocking(is_in_a_copy).await.unwrap_or(true) {
         return Ok(WorktreeRemoval::KeptInUse);
     }
     let git = engine(ctx);
@@ -110,6 +115,10 @@ pub async fn user_of(ctx: &Arc<AppContext>, path: &str) -> Result<Option<FolderU
 /// the file, which starts nothing.
 pub async fn open_threads(ctx: &Arc<AppContext>) -> Result<Vec<ChatThread>, String> {
     if let Some(chat) = chat_if_running(ctx) {
+        // As without the service.
+        if chat.index_damage().is_some() {
+            return Err("threads.json was damaged, so threads may be missing".into());
+        }
         return Ok(chat.list(&ThreadFilter::default()));
     }
     let dirs = ChatDirs::in_data_dir(&ctx.data_dir);

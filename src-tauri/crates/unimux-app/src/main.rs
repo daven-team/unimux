@@ -223,14 +223,9 @@ fn main() {
     };
     timer.mark("state-loaded");
 
-    let ctx =
-        AppContext::new(data_dir.clone(), overrides, crash.clone(), timer.clone(), startup_log, unless_restoring(saved.state));
-    if !saved.is_whole {
-        ctx.saved_ids.set_may_lack();
-    }
-    if let Some(damage) = &saved.damage {
-        saved_data::tell_state(&ctx, damage);
-    }
+    let (state, found) = saved_data::Found::split(saved);
+    let ctx = AppContext::new(data_dir.clone(), overrides, crash.clone(), timer.clone(), startup_log, unless_restoring(state));
+    saved_data::state_loaded(&ctx, &found);
     // Held for the whole run; released before a relaunch (W6).
     ctx.lifecycle.keep_instance(instance);
     // Files on our own command line (Explorer's "Open with" / default app): they wait for the main window's renderer.

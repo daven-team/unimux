@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use unimux_core::crash_log::renderer_report;
 use unimux_core::startup_timing::is_renderer_mark;
 use unimux_core::time::now_ms;
@@ -44,7 +44,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let c = c.clone();
         async move {
             let max = call.arg(0).as_u64().map_or(usize::MAX, |n| n as usize);
-            Ok(Value::from(c.take_notices(&call.caller.label, max)))
+            Ok(json!(c.hand_over_notices(&call.caller.label, max)))
         }
     });
 
@@ -140,7 +140,7 @@ mod tests {
         let take = |label: &str| {
             let caller = Caller::new(label, "http://tauri.localhost/index.html");
             match tauri::async_runtime::block_on(router.invoke(Call::new("app:takeNotices", caller, vec![json!(2)]))) {
-                Ok(unimux_ipc::Reply::Json(v)) => v,
+                Ok(unimux_ipc::Reply::Json(v)) => v.as_array().unwrap().iter().map(|notice| notice["text"].clone()).collect(),
                 _ => json!([]),
             }
         };

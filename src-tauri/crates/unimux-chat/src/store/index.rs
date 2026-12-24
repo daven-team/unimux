@@ -38,8 +38,10 @@ pub type IndexListener = Arc<dyn Fn(&[ChatThread], &[String]) + Send + Sync>;
 pub struct IndexDamage {
     /// Some threads were read.
     pub partial: bool,
-    /// Where the file is kept: aside, at its place while it cannot be moved, or its last good version when it was gone.
+    /// Where the damaged file is kept: aside, at its place while it cannot be moved, or nowhere when it was gone.
     pub kept: PathBuf,
+    /// Where its last version is that was read whole: put in the place of `threads.json` it brings the threads back.
+    pub last_good: Option<PathBuf>,
 }
 
 /// The thread index; cheap to clone (all clones share one index).
@@ -290,10 +292,10 @@ struct Loaded {
 
 fn read_index(path: &Path) -> Loaded {
     let damaged = |threads: BTreeMap<String, ChatThread>, partial: bool| {
-        let kept = set_aside(path, partial);
-        let aside_kept = kept.is_ok();
-        let kept = kept.unwrap_or_else(|_| path.to_path_buf());
-        Loaded { threads, damage: Some(IndexDamage { partial, kept }), aside_kept }
+        let aside = set_aside(path, partial);
+        let aside_kept = aside.is_ok();
+        let (kept, last_good) = aside.unwrap_or_else(|_| (path.to_path_buf(), Some(bak_of(path)).filter(|bak| bak.exists())));
+        Loaded { threads, damage: Some(IndexDamage { partial, kept, last_good }), aside_kept }
     };
     let raw = match retry_transient(|| std::fs::read(path)) {
         Ok(raw) => raw,
@@ -332,13 +334,13 @@ fn read_index(path: &Path) -> Loaded {
 }
 
 /// [`keep_aside`] for the index, with its last good version beside the copy: the next good load writes a new one. Answers
-/// where the file is now.
-fn set_aside(path: &Path, copy: bool) -> io::Result<PathBuf> {
+/// where both are now.
+fn set_aside(path: &Path, copy: bool) -> io::Result<(PathBuf, Option<PathBuf>)> {
     let kept = keep_aside(path, copy)?;
     let good = with_suffix(&kept, ".last-good");
     let bak = bak_of(path);
     let has_good = retry_transient(|| std::fs::rename(&bak, &good)).or_else(|_| std::fs::copy(&bak, &good).map(drop)).is_ok();
-    Ok(if has_good && !kept.exists() { good } else { kept })
+    Ok((kept, has_good.then_some(good)))
 }
 
 /// Whether [`keep_aside`] once kept a copy of the file.
@@ -442,7 +444,7 @@ mod tests {
                 .collect();
             assert_eq!(aside.len(), 1, "{body}");
             assert_eq!(std::fs::read_to_string(aside[0].path()).unwrap(), body);
-            assert_eq!(idx.damage(), Some(&IndexDamage { partial: false, kept: aside[0].path() }));
+            assert_eq!(idx.damage(), Some(&IndexDamage { partial: false, kept: aside[0].path(), last_good: None }));
         }
     }
 
@@ -467,13 +469,13 @@ mod tests {
         for damaged in ["{ not json", partial.as_str()] {
             std::fs::write(dirs.threads_json(), damaged).unwrap();
             let idx = ThreadIndex::load(&dirs);
-            let kept = idx.damage().unwrap().kept.clone();
+            let IndexDamage { kept, last_good, .. } = idx.damage().unwrap().clone();
             idx.upsert(thread("new"));
             idx.flush().unwrap();
             assert!(!bak.exists(), "a save after a damaged file refreshes nothing");
             // A good start later writes a new one; the threads that were lost are still in the old one.
             ThreadIndex::load(&dirs);
-            assert_eq!(std::fs::read(with_suffix(&kept, ".last-good")).unwrap(), good);
+            assert_eq!(std::fs::read(last_good.unwrap()).unwrap(), good);
             assert_eq!(std::fs::read_to_string(&kept).unwrap(), damaged);
             for file in aside_files(&dirs) {
                 std::fs::remove_file(file).unwrap();
@@ -487,7 +489,7 @@ mod tests {
         std::fs::remove_file(dirs.threads_json()).unwrap();
         let idx = ThreadIndex::load(&dirs);
         assert!(idx.ids().is_empty() && !idx.is_sound());
-        assert_eq!(std::fs::read(&idx.damage().unwrap().kept).unwrap(), good);
+        assert_eq!(std::fs::read(idx.damage().unwrap().last_good.as_ref().unwrap()).unwrap(), good);
     }
 
     #[test]

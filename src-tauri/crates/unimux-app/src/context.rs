@@ -19,6 +19,8 @@ use unimux_state::broadcast::StateBroadcaster;
 use unimux_state::store::Saver;
 use unimux_state::{Normalizer, Platform, StateController, StateNormalizer};
 
+use crate::notices::Notice;
+
 /// Origins the app windows load from: production (WebView2 `http://tauri.localhost`, WKWebView `tauri://localhost`) and the
 /// Vite dev server of `npm run tauri dev`.
 pub fn app_origins() -> Vec<String> {
@@ -394,12 +396,27 @@ impl AppContext {
 
     /// [`Self::app_notice`] about a cell: the window that shows the cell takes it.
     pub fn cell_notice(&self, cell: Option<&str>, text: &str) {
-        self.notices.push(cell, text);
+        self.push_notice(cell, Notice { text: text.into(), saved_data: false });
+    }
+
+    /// [`Self::app_notice`] about damaged saved data: it stays on the screen until the user closes it.
+    pub fn saved_data_notice(&self, text: &str) {
+        self.push_notice(None, Notice { text: text.into(), saved_data: true });
+    }
+
+    fn push_notice(&self, cell: Option<&str>, notice: Notice) {
+        self.notices.push(cell, notice);
         self.events.emit(notice_scope(cell), "app:notice", vec![]);
     }
 
-    /// The oldest `max` notices that wait for the window; each is handed over once.
+    /// The texts of [`Self::hand_over_notices`].
+    #[cfg(test)]
     pub fn take_notices(&self, label: &str, max: usize) -> Vec<String> {
+        self.hand_over_notices(label, max).into_iter().map(|notice| notice.text).collect()
+    }
+
+    /// The oldest `max` notices that wait for the window; each is handed over once.
+    pub fn hand_over_notices(&self, label: &str, max: usize) -> Vec<Notice> {
         self.notices.take(max, |cell| self.events.targets(&notice_scope(cell)).iter().any(|l| l == label))
     }
 }

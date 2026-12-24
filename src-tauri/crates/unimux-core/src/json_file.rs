@@ -89,15 +89,21 @@ pub fn backup_path_at(file: &Path, ms: i64) -> PathBuf {
 /// Copies a file of which only a part could be read to [`backup_path`]: the next write leaves out the rest. `None` when an
 /// earlier start made the same copy.
 pub fn copy_aside(file: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+    copy_aside_from(file, file, bytes)
+}
+
+/// [`copy_aside`] for `file` out of `source`, which holds `bytes`.
+pub fn copy_aside_from(file: &Path, source: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
     if backups_of(file).any(|copy| fs::read(copy).is_ok_and(|kept| kept == bytes)) {
         return Ok(None);
     }
     let copy = backup_path(file);
-    fs::copy(file, &copy)?;
+    fs::copy(source, &copy)?;
     Ok(Some(copy))
 }
 
-fn backups_of(file: &Path) -> impl Iterator<Item = PathBuf> {
+/// Every copy of [`backup_path`] beside `file`.
+pub fn backups_of(file: &Path) -> impl Iterator<Item = PathBuf> {
     let prefix = file.file_name().map(|name| format!("{}.bak-", name.to_string_lossy()));
     let entries = file.parent().and_then(|dir| fs::read_dir(dir).ok()).into_iter().flatten().flatten();
     let is_copy = move |name: &str| prefix.as_ref().is_some_and(|prefix| name.starts_with(prefix));
