@@ -12,7 +12,7 @@ import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
-import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, rowsInView, type ScrollAnchor } from './scrollFollow';
+import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
 import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
 import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
@@ -54,10 +54,14 @@ interface View {
   follow: boolean;
   anchor: ScrollAnchor | null;
   scrollTop: number;
+  /** Where the list went down by itself to keep the row in place: the events of it are no scroll of the user, until there is one. */
+  placedAt: number | null;
   height: number;
   /** The rows the list was settled with, and whether newer ones were missing then. */
   rows: readonly ChatRow[];
   hasNewer: boolean;
+  /** The first entries of the new messages below. */
+  unseen: readonly string[];
   /** The user opened or closed the steps of a turn: their row stays where it is, also at the end of the list. */
   isPinned?: boolean;
   /** What decides whether more messages are to be read, as of the last look. */
@@ -81,7 +85,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const rowsRef = useRef<HTMLDivElement>(null);
   const olderRequested = useRef(false);
   const viewRef = useRef<View>({
-    follow: true, anchor: null, scrollTop: 0, height: 0, rows: [], hasNewer: false, loadedFor: '',
+    follow: true, anchor: null, scrollTop: 0, placedAt: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '',
     drawn: { rows: [], window: { start: 0, end: 0, padTop: 0, padBottom: 0 } },
   });
   const view = viewRef.current;
@@ -141,7 +145,9 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   /** Rows that got shorter let the browser move the view to the new end: that is no scroll of the user. */
   function noteClamp(): void {
     const box = scrollRef.current!;
-    if (box.scrollTop < view.scrollTop && box.scrollHeight - box.clientHeight - box.scrollTop < 1) view.scrollTop = box.scrollTop;
+    if (box.scrollTop >= view.scrollTop || box.scrollHeight - box.clientHeight - box.scrollTop >= 1) return;
+    if (view.placedAt === view.scrollTop) view.placedAt = box.scrollTop;
+    view.scrollTop = box.scrollTop;
   }
 
   /** Scrolls to the end or back to the row being read. */
@@ -156,10 +162,19 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
         // A scroll whose event did not come yet is not undone.
         const scrolled = box.scrollTop - view.scrollTop;
         const shift = el.getBoundingClientRect().top - box.getBoundingClientRect().top + anchor.offset + scrolled;
-        if (Math.abs(shift) >= 0.5) box.scrollTop += shift;
+        if (Math.abs(shift) >= 0.5) {
+          const from = box.scrollTop;
+          box.scrollTop += shift;
+          if (scrolled === 0 && (box.scrollTop > from || view.placedAt === from)) view.placedAt = box.scrollTop;
+        }
       }
     }
     view.scrollTop = box.scrollTop;
+  }
+
+  function setUnseenRows(ids: readonly string[]): void {
+    view.unseen = ids;
+    setUnseen(ids.length);
   }
 
   /** The scroll position counted from the first row. */
@@ -190,11 +205,12 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     }
     const appended = appendedRows(view.rows, rows);
     // Rows that follow a gap were held back, not new.
-    if (followDecision(view.follow, appended > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) setUnseen((n) => n + appended);
+    if (followDecision(view.follow, appended.length > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) view.unseen = [...view.unseen, ...appended.map((row) => row.entryIds[0])];
     keepPlace();
     if ((view.isPinned || view.hasNewer && !hasNewer) && isAtBottom(box)) view.follow = true;
     view.isPinned = false;
-    if (view.follow) setUnseen(0);
+    // The steps among them are one row once their turn is over.
+    setUnseenRows(view.follow ? [] : stillUnseen(view.unseen, rows, hasNewer));
     view.rows = rows;
     view.hasNewer = hasNewer;
     view.anchor = anchorAt(rows, heights, rowsScrollTop());
@@ -251,7 +267,11 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     const followed = view.follow;
     // The event of a position set here is no scroll of the user.
     const moved = box.scrollTop !== view.scrollTop;
-    view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
+    // Older messages above a list that fit into the view leave it at its end, and the user reads on above.
+    if (box.scrollTop !== view.placedAt) {
+      view.placedAt = null;
+      view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
+    }
     view.scrollTop = box.scrollTop;
     const { drawn } = view;
     const known = drawn.rows.map((row) => cache.expected(row));
@@ -259,7 +279,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     view.anchor = anchorAt(drawn.rows, known, at);
     const next = variableRowWindow(at, view.height, known);
     if (view.follow && !followed) {
-      setUnseen(0);
+      setUnseenRows([]);
       trimToTail();
     }
     if (next.start !== drawn.window.start || next.end !== drawn.window.end) redraw();
@@ -301,7 +321,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     if (hasNewer) await wire.loadNewer(threadId);
     if (!scrollRef.current || wire.store(threadId).get().hasNewer) return;
     view.follow = true;
-    setUnseen(0);
+    setUnseenRows([]);
     trimToTail();
     redraw();
     // The button is gone now.

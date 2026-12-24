@@ -66,13 +66,21 @@ export function findRow(rows: readonly ChatRow[], row: ChatRow): number {
   return own >= 0 ? own : rows.findIndex((r) => r.entryIds.includes(last));
 }
 
-/** How many new messages follow the row that was the last one before; the footer of a turn is none, and so are its folded steps. */
-export function appendedRows(before: readonly ChatRow[], after: readonly ChatRow[]): number {
-  if (before.length === 0) return 0;
+/** The new messages after the row that was the last one before; the footer of a turn is none, and so are its folded steps. */
+export function appendedRows(before: readonly ChatRow[], after: readonly ChatRow[]): ChatRow[] {
+  if (before.length === 0) return [];
   const last = findRow(after, before[before.length - 1]);
-  if (last < 0) return 0;
+  if (last < 0) return [];
   const known = new Set(before.flatMap((row) => row.entryIds));
-  return after.slice(last + 1).filter((row) => row.kind !== 'turnFooter' && row.kind !== 'work' && !row.entryIds.some((id) => known.has(id))).length;
+  return after.slice(last + 1).filter((row) => row.kind !== 'turnFooter' && row.kind !== 'work' && !row.entryIds.some((id) => known.has(id)));
+}
+
+/** Those of the new messages, by their first entries, that still have a row of their own. A row that is not held (`hasNewer`) comes back. */
+export function stillUnseen(unseen: readonly string[], rows: readonly ChatRow[], hasNewer: boolean): readonly string[] {
+  if (unseen.length === 0) return unseen;
+  const own = new Set(rows.flatMap((row) => (row.kind === 'work' ? [] : row.entryIds)));
+  const folded = new Set(rows.flatMap((row) => (row.kind === 'work' ? row.entryIds : [])));
+  return unseen.filter((id) => own.has(id) || hasNewer && !folded.has(id));
 }
 
 /** The turns whose steps have rows of their own in `before` and only the row of the turn in `after`, with those rows. Not one closed by hand. */

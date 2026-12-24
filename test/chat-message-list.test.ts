@@ -435,6 +435,44 @@ describe('MessageList', () => {
       expect(drawn()).not.toContain('c39');
     });
 
+    it('leads up to the older messages above a turn of more steps than the list holds at its end', async () => {
+      const page = (events: ThreadEvent[], firstSeq: number, cursor: string | null) => ({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: firstSeq + i, at: 1, event })), cursor, hasOlder: cursor !== null } });
+      await open(page([...ids('c', 320).map(command), answer(), end()], 1000, 'c1'));
+      await settle();
+      expect(held().order).toHaveLength(300);
+      // Trimmed at its end, so it reads from the newest page again.
+      read.mockResolvedValueOnce(page([...ids('c', 320).map(command), answer(), end()], 1000, 'c1')).mockResolvedValueOnce(page(ids('o', 80).map((id) => message(id)), 100, null));
+      const up = () => act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true })); await new Promise((done) => setTimeout(done, 20)); });
+      const scrollEvent = () => act(async () => { box().dispatchEvent(new Event('scroll', { bubbles: true })); });
+      await up();
+      await scrollEvent();
+      await up();
+      await scrollEvent();
+      // The older rows turn out lower than they were at first.
+      rowPx = (key) => (key.startsWith('o') ? 90 : 100);
+      await act(async () => { onResize(); });
+      await scrollEvent();
+      expect(held().order[0]).toBe('o0');
+      expect(drawn()).toContain('o79');
+      expect(atEnd()).toBe(true);
+      // The user goes on up, and then all the way down, where the list follows its end again.
+      await scrollTo(box().scrollTop - 500);
+      expect(held().order[0]).toBe('o0');
+      await scrollTo(box().scrollHeight);
+      expect(held().order).toHaveLength(300);
+    });
+
+    it('does not count steps as new messages once their turn is over', async () => {
+      await open(pageOf(thread, ids('a', 30), 1, null));
+      await scrollTo(1030);
+      await stream(...ids('c', 12).map(command));
+      expect(button()?.textContent).toContain('12');
+      await stream(answer(), end());
+      expect(button()?.textContent).toContain('(1)');
+      await stream(message('b0'));
+      expect(button()?.textContent).toContain('(2)');
+    });
+
     it('keeps the row where it was clicked, and follows the end again once it is closed', async () => {
       const { setTurnOpen } = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
       const folds = vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.work

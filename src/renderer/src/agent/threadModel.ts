@@ -12,7 +12,7 @@ import type { ChatFailure } from './chatErrors';
 
 /** Entries kept while the list follows the newest message. */
 export const MAX_HELD_ITEMS = 300;
-/** Entries kept while the user browses older messages. */
+/** Entries kept while the user browses older messages, without the steps of finished turns: those stand in one row of their turn. */
 export const MAX_BROWSE_ITEMS = 900;
 
 /** The service sends this notice after a crash in the middle of a turn (`CRASHED` in `unimux_chat::notices`). */
@@ -523,7 +523,7 @@ export function applyPage(m: ThreadModel, page: ThreadPage, where: Where): Threa
 
 /** Drops the oldest entries beyond `MAX_HELD_ITEMS`. A model with `hasNewer` is not at the tail and stays as it is. */
 export function trimToTail(m: ThreadModel): ThreadModel {
-  return m.hasNewer ? m : dropOldest(m as Model, MAX_HELD_ITEMS);
+  return m.hasNewer ? m : dropOldest(m as Model, m.order.length - MAX_HELD_ITEMS);
 }
 
 /** While the user reads older messages: drops the newest entries beyond `MAX_BROWSE_ITEMS`, for `newer` to read again. */
@@ -729,7 +729,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     }
   }
   for (const key of added) entries.set(key, settled(draft.entries.get(key)!, memory.usage, outcomes, version));
-  return dropOldest({
+  const joined: Model = {
     ...m,
     order: [...m.order, ...added],
     entries,
@@ -744,7 +744,8 @@ function addNewest(m: Model, page: ThreadPage): Model {
     readFailure: null,
     version,
     memory: { ...memory, outcomes, openTurn: draft.openTurn, isAutomatic: draft.isAutomatic, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
-  }, MAX_BROWSE_ITEMS);
+  };
+  return dropOldest(joined, oldestBrowsed(joined));
 }
 
 /** The newest page has every open question of the thread, so one that only an older page calls open was settled since. */
@@ -767,8 +768,36 @@ function without(entries: Model['entries'], dropped: readonly string[]): Map<str
   return kept;
 }
 
-function dropOldest(m: Model, max: number): Model {
-  let cut = m.order.length - max;
+/** The first of the newest `MAX_BROWSE_ITEMS` entries. */
+function oldestBrowsed(m: Model): number {
+  if (m.order.length <= MAX_BROWSE_ITEMS) return 0;
+  const { steps } = foldedSteps(m);
+  let from = m.order.length;
+  for (let shown = 0; from > 0 && shown < MAX_BROWSE_ITEMS; from--) if (!steps.has(m.order[from - 1])) shown++;
+  return from;
+}
+
+/** How many entries the oldest `MAX_BROWSE_ITEMS` are. A finished turn is not cut: without its end its steps would stand in the list again. */
+function newestBrowsed(m: Model): number {
+  const { order, entries } = m;
+  if (order.length <= MAX_BROWSE_ITEMS) return order.length;
+  const { steps } = foldedSteps(m);
+  const begun = new Set<string>();
+  let to = 0;
+  for (let shown = 0; to < order.length && shown < MAX_BROWSE_ITEMS; to++) {
+    const turnId = steps.get(order[to]);
+    if (turnId === undefined) shown++;
+    else begun.add(turnId);
+  }
+  for (let i = order.length - 1; i >= to; i--) {
+    const entry = entries.get(order[i]);
+    if (entry?.kind === 'turnEnd' && begun.has(entry.turnId)) return i + 1;
+  }
+  return to;
+}
+
+/** Drops the `cut` oldest entries. */
+function dropOldest(m: Model, cut: number): Model {
   if (cut <= 0) return m;
   // The oldest held entry must be recognizable when its page is read again.
   while (cut < m.order.length - 1 && isNotice(m.order[cut])) cut++;
@@ -795,8 +824,8 @@ function dropOldest(m: Model, max: number): Model {
 }
 
 function dropNewest(m: Model): Model {
-  if (m.order.length <= MAX_BROWSE_ITEMS) return m;
-  let cut = MAX_BROWSE_ITEMS;
+  let cut = newestBrowsed(m);
+  if (cut === m.order.length) return m;
   while (cut > 1 && isNotice(m.order[cut - 1])) cut--;
   const dropped = m.order.slice(cut);
   const nextKey = dropped.find((key) => !isNotice(key)) ?? m.memory.nextKey;
