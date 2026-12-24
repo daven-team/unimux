@@ -9,7 +9,7 @@ import { openBesideGrid } from './splitView';
 import { getS, toast, update } from './store';
 
 /** What a drop carried, read while the event lasts (the DataTransfer is empty once the handler returns). */
-export type FileDrop = { source: 'tree'; raw: string } | { source: 'os'; files: File[] };
+export type FileDrop = { source: 'tree'; raw: string } | { source: 'os'; files: File[]; isPaste?: true };
 
 /** True for a drag of files (Files tree or system file manager); usable during dragover. */
 export const isFileDrag = (dataTransfer: DataTransfer): boolean => fileDragSource(dataTransfer.types) !== null;

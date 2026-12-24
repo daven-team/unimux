@@ -5349,6 +5349,11 @@
      "name": "files",
      "type": "File[]",
      "optional": false
+    },
+    {
+     "name": "isPaste",
+     "type": "boolean",
+     "optional": true
     }
    ],
    "returns": "Promise<string[]>"

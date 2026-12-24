@@ -17,7 +17,8 @@
 //! - macOS: WKWebView gives a `File` no path either. `performDragOperation:` of wry's `WryWebView` class is wrapped: the
 //!   file URLs of the drag pasteboard are recorded, then wry's own method runs (with the handler off it hands the drop to
 //!   WebKit, so the page gets its normal drop event). The page asks for the recorded paths with the `mc_dropped_paths`
-//!   command and matches them to its Files by name. Compile-checked only (no Mac in wave 1).
+//!   command and matches them to its Files by name. Compile-checked only (no Mac in wave 1). A paste is no drop: for one the
+//!   same command reads the file URLs of the clipboard.
 
 use std::sync::Arc;
 
@@ -173,7 +174,7 @@ mod mac_paths {
 
     use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, ProtocolObject, Sel};
     use objc2::{ClassType, sel};
-    use objc2_app_kit::NSDraggingInfo;
+    use objc2_app_kit::{NSDraggingInfo, NSPasteboard};
     use objc2_foundation::{NSArray, NSURL};
 
     static ORIGINAL: OnceLock<Option<Imp>> = OnceLock::new();
@@ -198,7 +199,7 @@ mod mac_paths {
         // SAFETY: `info` is the NSDraggingInfo AppKit passes to performDragOperation:.
         unsafe {
             if let Some(info) = (info as *const ProtocolObject<dyn NSDraggingInfo>).as_ref() {
-                super::last_drop::record(file_paths(info));
+                super::last_drop::record(file_paths(&info.draggingPasteboard()));
             }
             match ORIGINAL.get().copied().flatten() {
                 Some(original) => std::mem::transmute::<Imp, PerformDrag>(original)(this, cmd, info),
@@ -207,11 +208,16 @@ mod mac_paths {
         }
     }
 
-    /// The file URLs on the drag pasteboard as paths (what wry's own collector reads).
-    unsafe fn file_paths(info: &ProtocolObject<dyn NSDraggingInfo>) -> Vec<String> {
-        // SAFETY: AppKit objects of the running drag.
+    /// The paths of the files the user copied, in Finder for example.
+    pub fn copied_files() -> Vec<String> {
+        // SAFETY: the pasteboard of the system, which any thread may read.
+        unsafe { file_paths(&NSPasteboard::generalPasteboard()) }
+    }
+
+    /// The file URLs on a pasteboard as paths (what wry's own collector reads of a drag).
+    unsafe fn file_paths(pasteboard: &NSPasteboard) -> Vec<String> {
+        // SAFETY: AppKit objects that this call holds.
         unsafe {
-            let pasteboard = info.draggingPasteboard();
             let classes = NSArray::from_slice(&[NSURL::class()]);
             let mut out = Vec::new();
             if let Some(items) = pasteboard.readObjectsForClasses_options(&classes, None) {
@@ -230,9 +236,14 @@ mod mac_paths {
     }
 }
 
-/// macOS: the paths of the last OS drop (the page matches them to its Files by name). Empty elsewhere.
+/// macOS: the paths of the last OS drop, or with `pasted` those of the copied files (the page matches them to its Files by
+/// name). Empty elsewhere.
 #[tauri::command]
-pub async fn mc_dropped_paths(webview: tauri::Webview, ctx: tauri::State<'_, Arc<AppContext>>) -> Result<Vec<String>, ()> {
+pub async fn mc_dropped_paths(
+    webview: tauri::Webview,
+    ctx: tauri::State<'_, Arc<AppContext>>,
+    pasted: Option<bool>,
+) -> Result<Vec<String>, ()> {
     let url = webview.url().map(|u| u.to_string()).unwrap_or_default();
     let origin = unimux_ipc::guard::origin_of(&url);
     if !crate::context::app_origins().iter().any(|o| o.eq_ignore_ascii_case(origin)) {
@@ -240,13 +251,13 @@ pub async fn mc_dropped_paths(webview: tauri::Webview, ctx: tauri::State<'_, Arc
     }
     #[cfg(target_os = "macos")]
     {
-        let paths = last_drop::recent();
+        let paths = if pasted == Some(true) { mac_paths::copied_files() } else { last_drop::recent() };
         ctx.given_paths.give(&paths);
         Ok(paths)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = ctx;
+        let _ = (ctx, pasted);
         Ok(Vec::new())
     }
 }

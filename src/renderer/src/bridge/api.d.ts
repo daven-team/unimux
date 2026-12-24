@@ -152,9 +152,9 @@ export interface McApi {
   /**
    * The absolute paths of Files from a drop, in their order ('' for one without a path). Asynchronous since 1.2.0: the Tauri
    * webviews give a File no path, the host answers on the side (src-tauri file_drop.rs). Read the Files out of the
-   * DataTransfer before awaiting: it is emptied once the drop event returns.
+   * DataTransfer before awaiting: it is emptied once the drop event returns. `isPaste`: they come from the clipboard.
    */
-  pathsForFiles(files: File[]): Promise<string[]>;
+  pathsForFiles(files: File[], isPaste?: boolean): Promise<string[]>;
   listProjectDirectory(projectId: string, relativePath?: string): Promise<ProjectDirectory>;
   /** Listings of many folders at once (empty when the project is gone). */
   listProjectDirectoryBatch(projectId: string, relativePaths: string[]): Promise<Record<string, ProjectDirectory>>;

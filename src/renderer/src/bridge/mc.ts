@@ -31,10 +31,10 @@ if (boot.platform === 'darwin') {
 const newSession = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
 
 /** OS paths of dropped Files: WebView2's ICoreWebView2File on Windows, the recorded drop on macOS (W3). */
-function filePaths(): ((files: File[]) => Promise<string[]>) | undefined {
+function filePaths(): ((files: File[], isPaste?: boolean) => Promise<string[]>) | undefined {
   const webview = (window as { chrome?: { webview?: WebView2Host } }).chrome?.webview;
   if (webview?.postMessageWithAdditionalObjects) return createWebView2FilePaths(webview, newSession);
-  if (boot.platform === 'darwin') return createDropRecordFilePaths(() => invoke<string[]>('mc_dropped_paths'));
+  if (boot.platform === 'darwin') return createDropRecordFilePaths((pasted) => invoke<string[]>('mc_dropped_paths', { pasted }));
   return undefined;
 }
 
