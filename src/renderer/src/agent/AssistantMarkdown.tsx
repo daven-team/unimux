@@ -93,7 +93,7 @@ const Block = memo(
     return <HtmlBlock html={blockHtml(block, language, highlight, answer)} answer={answer} />;
   },
   (a, b) => a.language === b.language && a.highlight === b.highlight
-    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.raw === b.block.raw))
+    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.raw === b.block.raw && a.block.refs === b.block.refs))
     && (a.answer === b.answer || mediaKey(a.block.raw, a.answer) === mediaKey(b.block.raw, b.answer)),
 );
 

@@ -13,6 +13,10 @@ export interface MdBlock {
   open: boolean;
   /** A fenced block with a chart (docs/dashboard-charts.md). */
   chart: boolean;
+  /** The label that a definition (`[label]: address`) gives an address. */
+  defines?: string;
+  /** The definitions from the whole message that this block names, as it is drawn alone. */
+  refs?: string;
 }
 
 function fnv1a(text: string): string {
@@ -31,7 +35,11 @@ function lexBlocks(text: string, from: number, complete: boolean): { block: MdBl
   // Only the block level: `marked.lexer` also parses the text inside the blocks, which takes most of its time.
   for (const token of new Lexer().blockTokens(text.slice(from))) {
     const { raw, type } = token;
-    if (type !== 'space') found.push({ block: { hash: fnv1a(raw), raw, open: false, chart: type === 'code' && token.lang === 'chart' }, start });
+    if (type !== 'space') {
+      const block: MdBlock = { hash: fnv1a(raw), raw, open: false, chart: type === 'code' && token.lang === 'chart' };
+      if (type === 'def') block.defines = token.tag;
+      found.push({ block, start });
+    }
     start += raw.length;
   }
   const last = found.at(-1);
@@ -39,8 +47,29 @@ function lexBlocks(text: string, from: number, complete: boolean): { block: MdBl
   return found;
 }
 
+/** What is added to a fence that nobody closed would be code. */
+const FENCED = /^ {0,3}(?:```|~~~)/;
+
+/** What stands in brackets, without brackets in it. */
+const LABEL = /\[((?:\\.|[^\[\]\\])+)\]/g;
+
+/** `blocks` with the definitions they name; one that names none stays the same object. */
+function withRefs(blocks: MdBlock[]): MdBlock[] {
+  const definitions = new Map<string, string>();
+  // The first one counts, as in Markdown.
+  for (const { defines, raw } of blocks) if (defines && !definitions.has(defines)) definitions.set(defines, raw.trim());
+  if (definitions.size === 0) return blocks;
+  return blocks.map((block) => {
+    if (block.defines || !block.raw.includes('[') || FENCED.test(block.raw)) return block;
+    // The form in which `marked` compares labels.
+    const text = block.raw.toLowerCase().replace(/\s+/g, ' ');
+    const named = new Set([...text.matchAll(LABEL)].flatMap(([, label]) => definitions.get(label) ?? []));
+    return named.size > 0 ? { ...block, refs: [...named].join('\n') } : block;
+  });
+}
+
 export function splitMarkdownBlocks(text: string, complete: boolean): MdBlock[] {
-  return lexBlocks(normalized(text), 0, complete).map(({ block }) => block);
+  return withRefs(lexBlocks(normalized(text), 0, complete).map(({ block }) => block));
 }
 
 /**
@@ -62,7 +91,7 @@ export function createBlockSplitter(): (text: string, complete: boolean) => MdBl
       settled = blocks.slice(0, -2);
       settledText = source.slice(0, tail[tail.length - 2].start);
     }
-    return blocks;
+    return withRefs(blocks);
   };
 }
 
@@ -84,10 +113,12 @@ export function createBlockRenderer(render: (raw: string, highlighted: boolean) 
   const kept = new Map<string, { raw: string; html: string }>();
   return {
     html(block, highlighted, kind = '') {
-      if (block.open) return render(closeEmphasis(block.raw), highlighted);
+      const complete = (text: string) => (block.refs ? `${text}\n\n${block.refs}` : text);
+      if (block.open) return render(complete(closeEmphasis(block.raw)), highlighted);
+      const raw = complete(block.raw);
       const key = `${block.hash}${highlighted ? 'h' : 'p'}${kind}`;
       const known = kept.get(key);
-      const entry = known?.raw === block.raw ? known : { raw: block.raw, html: render(block.raw, highlighted) };
+      const entry = known?.raw === raw ? known : { raw, html: render(raw, highlighted) };
       kept.delete(key);
       kept.set(key, entry);
       if (kept.size > max) kept.delete(kept.keys().next().value!);

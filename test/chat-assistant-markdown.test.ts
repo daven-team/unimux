@@ -61,6 +61,22 @@ describe('assistant Markdown', () => {
     expect(root().children[0].firstElementChild).toBe(first);
   });
 
+  it('knows an address that stands further down, also while the message comes', async () => {
+    const text = 'See [the docs][1], [Shop] and ![ref][2].\n\nOther [1].\n\n```\n[1]\n```\n\nLast words.\n\n[1]: https://example.com\n[2]: shot.png\n[shop]: https://shop.example "A title"\n[1]: https://second.example';
+    mounted = await mount(el('See [the docs][1], [Shop] and ![ref][2].\n\nOther', true));
+    expect(root().textContent).toContain('See [the docs][1]');
+    await mounted.rerender(el(text, true));
+    const links = () => [...root().querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]);
+    const all = [['the docs', 'https://example.com'], ['Shop', 'https://shop.example'], ['1', 'https://example.com']];
+    expect(links()).toEqual(all);
+    await mounted.rerender(el(text, false));
+    expect(links()).toEqual(all);
+    expect(root().children[0].textContent!.trim()).toBe('See the docs, Shop and ref.');
+    expect(root().querySelector('img')).toBeNull();
+    expect(root().querySelector('pre')!.textContent!.trim()).toBe('[1]');
+    expect(root().textContent).not.toContain('example.com');
+  });
+
   it('colours done code once the message was in view, and copies it', async () => {
     const code = '```ts\nconst a = 1;\n```';
     mounted = await mount(el(`Text\n\n${code}`, true));

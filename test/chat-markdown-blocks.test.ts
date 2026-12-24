@@ -50,7 +50,7 @@ describe('markdown blocks', () => {
 
 describe('the splitter of a growing text', () => {
   const text = '# Title\r\n\r\nPara\n===\nmore\n#x\n\n1. one\n\n2. two\n   - deep\n\n   text\n\n- [ ] task\n\n-\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n'
-    + '    indented\n\n    more\n\n```ts\nconst a = 1;\n\n# no title\n```\n\n> quote\nlazy\n\n> next\n\n<div>\n\nhtml</div>\n\n[a]: https://x.y\n[t][a]\n---\n***\nEnd';
+    + '    indented\n\n    more\n\n```ts\nconst a = 1;\n\n# no title\n```\n\n> quote\nlazy\n\n> next\n\n<div>\n\nhtml</div>\n\n[a]: https://x.y\n[t][a]\n---\n***\n[one][b] and\n\n[two][a]\n\n[b]: https://z.y\n\nEnd';
 
   it('answers the same blocks as a split of the whole text, for every length', () => {
     const split = createBlockSplitter();
@@ -59,6 +59,17 @@ describe('the splitter of a growing text', () => {
       expect(split(part, false), JSON.stringify(part)).toEqual(splitMarkdownBlocks(part, false));
     }
     expect(split(text, true)).toEqual(splitMarkdownBlocks(text, true));
+  });
+  it('gives a block the definitions it names, quickly also among thousands', () => {
+    const refs = (text: string) => splitMarkdownBlocks(text, true).map((b) => b.refs);
+    expect(refs('[![a][Two  words]][1] [none]\n\nplain\n\n~~~\n[1]\n\n')).toEqual([undefined, undefined, undefined]);
+    expect(refs('[![a][Two  words]][1] [none]\n\nplain\n\n[1]: x.md\n[two words]: a.png\n\n~~~\n[1]\n\n'))
+      .toEqual(['[two words]: a.png\n[1]: x.md', undefined, undefined, undefined, undefined]);
+    const many = `${Array.from({ length: 3000 }, (_, i) => `[${i}]: a${i}.md\n`).join('')}\n${'word [7]\n\n'.repeat(3000)}${'['.repeat(20_000)}`;
+    const cpuUsed = cpuTimer();
+    const blocks = splitMarkdownBlocks(many, true);
+    expect(blocks.filter((b) => b.refs === '[7]: a7.md')).toHaveLength(3000);
+    expect(cpuUsed()).toBeLessThan(2000);
   });
   it('keeps the done blocks as they are and starts over with another text', () => {
     const split = createBlockSplitter();
