@@ -8,7 +8,8 @@
 //! - `{"itemDone":{...}}` completes it with these fields (`status` is `completed` by default),
 //! - `{"request":{"method","params"?}}` asks the client about the open item,
 //! - `{"rateLimits":{"primary","secondary"}}` reports new limits,
-//! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends,
+//! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends; with
+//!   `"refused"` it is answered with an error,
 //! - `{"end":{"usage"?,"error"?,"status"?}}` ends the turn: `failed` with an `error`, else `completed` or the given status.
 //!
 //! ASSUMED, no recording yet: the order of the messages around a turn, that a refused start of a second turn is an error, that
@@ -51,6 +52,8 @@ struct Thread {
     total: Tokens,
     /// The running turn.
     active: Option<(String, Sender<Signal>)>,
+    /// An interrupt is refused (`ignoreStop`).
+    refuses_stop: bool,
 }
 
 impl Thread {
@@ -117,6 +120,9 @@ impl Server {
             "turn/steer" => json!({ "turnId": self.active_turn(params, "expectedTurnId")?.0 }),
             "turn/interrupt" => {
                 let (_, turn) = self.active_turn(params, "turnId")?;
+                if self.thread(params)?.lock().unwrap().refuses_stop {
+                    return Err(refused("the turn cannot be interrupted"));
+                }
                 // The answer comes before the turn's last messages.
                 self.wire.answer(id, Ok(json!({})));
                 let _ = turn.send(Signal::Interrupt);
@@ -281,7 +287,8 @@ impl Server {
             created_at: codex::unix_secs(),
             path,
         };
-        Thread { info, opened_by, script: self.script.clone(), turns: 0, total: Tokens::default(), active: None }
+        let script = self.script.clone();
+        Thread { info, opened_by, script, turns: 0, total: Tokens::default(), active: None, refuses_stop: false }
     }
 
     fn start_turn(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
@@ -381,7 +388,7 @@ struct Turn {
     flags: Vec<String>,
     /// The turn has ended; what the script or the client still does counts for nothing.
     done: bool,
-    /// An interrupt is answered, and the turn never ends (`ignoreStop`).
+    /// The turn never ends after an interrupt (`ignoreStop`).
     is_deaf: bool,
 }
 
@@ -529,7 +536,10 @@ impl Driver for Turn {
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
         match step {
             "itemStart" => self.start_item(value),
-            "ignoreStop" => self.is_deaf = true,
+            "ignoreStop" => {
+                self.is_deaf = true;
+                self.thread.lock().unwrap().refuses_stop = value == "refused";
+            }
             "itemDelta" => self.append(value.as_str().ok_or("an itemDelta needs a text")?)?,
             "itemDone" => {
                 if !self.complete_item(value) {

@@ -329,12 +329,15 @@ impl CodexAdapter {
     async fn interrupt_turn(&self) -> Result<(), ChatError> {
         let live = self.live()?;
         let Some(turn) = live.session.active_turn() else { return Ok(()) };
+        let unconfirmed = |error: ChatError| if live.is_shared() { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error };
         match live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await {
-            Err(e) if live.session.active_turn().as_ref() == Some(&turn) => Err(chat_error(e)),
-            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn)).await.map_err(|_| {
-                let error = ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn");
-                if live.is_shared() { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error }
-            }),
+            Err(e) if live.session.active_turn().as_ref() == Some(&turn) => {
+                // A process that has ended works on nothing.
+                Err(if e.code == RpcError::CLOSED { chat_error(e) } else { unconfirmed(chat_error(e)) })
+            }
+            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn))
+                .await
+                .map_err(|_| unconfirmed(ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn"))),
         }
     }
 

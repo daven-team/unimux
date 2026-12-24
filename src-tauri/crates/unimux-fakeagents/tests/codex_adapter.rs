@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
-    EventSink, FailKind, HostPools, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest,
-    ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
+    EventSink, FailKind, HostPools, ItemBody, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted,
+    StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
 };
 use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
@@ -346,6 +346,35 @@ async fn a_turn_that_does_not_end_after_a_stop_is_left_and_its_thread_resumes() 
     assert_eq!(h.params("thread/resume")[0]["threadId"], session.as_str());
     h.answer(&request, "allow").await;
     assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+}
+
+/// The turn may go on in the process of the others, and in none when the thread was alone.
+#[tokio::test]
+async fn a_refused_stop_warns_when_the_process_stays() {
+    for shared in [true, false] {
+        let h = Harness::codex("slow-stream");
+        let file = h.dir.path().join("refuses.jsonl");
+        let steps = r#"{"phase":"turn","n":"*","steps":[{"ignoreStop":"refused"},{"text":"Never done."},{"sleepMs":600000}]}"#;
+        std::fs::write(&file, steps).unwrap();
+        h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap());
+        let a = h.thread().await;
+        if shared {
+            let b = h.thread().await;
+            h.say(&b, "/scenario approval\nx").await;
+            h.until_approval(&b).await;
+        }
+        h.say(&a, "x").await;
+        let is_done = |e: &ThreadEvent| matches!(e, ThreadEvent::ItemCompleted { item } if matches!(item.body, ItemBody::AgentMessage { .. }));
+        h.until(&a, "the refusal from here on", is_done).await;
+        h.svc.stop_turn(&a).await.unwrap();
+        assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Interrupted);
+        // The warning, if any, is there before the next turn.
+        h.say(&a, "/scenario stream-text\nagain").await;
+        assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
+        let key = unimux_chat::notices::STOP_NOT_CONFIRMED;
+        let warned = h.events(&a).iter().any(|e| matches!(e, ThreadEvent::Notice { key: k, .. } if k == key));
+        assert_eq!(warned, shared);
+    }
 }
 
 #[tokio::test]
