@@ -388,6 +388,9 @@ async fn a_routine_in_cells_is_named_and_asked_in_its_newest_cell() {
     assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, "routine:r"), "Daily report");
     let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
     assert_eq!(answer["target"], json!({ "kind": "cell", "cellId": "plain" }));
+    // The user may have muted that cell: the question about a script counts as one of its agent.
+    let asking = |id: &str| actor::asking_cell(&rig.ctx, OwnerKind::Thread, id);
+    assert_eq!((asking("routine:r"), asking("routine:other"), asking("r")), (Some("plain".into()), None, None));
     let close = |state: &Value| {
         let mut next = state.clone();
         next["projects"][0]["tabs"] = json!([]);

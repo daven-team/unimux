@@ -5,12 +5,15 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
+use unimux_agents::hooks::route::find_cell;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadFilter};
 use unimux_core::i18n::translate;
 use unimux_dashboard::model::OwnerKind;
 use unimux_dashboard::{Actor, Dashboard};
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::{AppCall, OpError};
+use unimux_routines::{Routine, RoutineTarget};
 
 use crate::catalog_wiring::name_of_agent;
 use crate::commands::os::language;
@@ -95,6 +98,26 @@ async fn routine_in_cell(ctx: Arc<AppContext>, cell: &str) -> Option<String> {
     tokio::task::spawn_blocking(find).await.ok().flatten()
 }
 
+/// The newest cell of a routine that is still there, and whether the routine works in cells now.
+pub fn cell_of_routine(ctx: &Arc<AppContext>, state: &Value, routine: &str) -> (Option<String>, bool) {
+    let Some(service) = RoutineService::if_any(ctx) else { return (None, false) };
+    let cell = service.engine.cells_of(routine).into_iter().find(|cell| find_cell(state, cell).is_some());
+    let in_cells = |r: &Routine| r.id == routine && matches!(r.target, RoutineTarget::Cell { .. });
+    (cell, service.engine.list().iter().any(in_cells))
+}
+
+/// The cell whose agent asks for an owner: the user may have muted it.
+pub fn asking_cell(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> Option<String> {
+    match (kind, routine_of(kind, id)) {
+        (OwnerKind::Cell, _) => Some(id.to_owned()),
+        (_, Some(routine)) => match cell_of_routine(ctx, &ctx.state.get(), routine) {
+            (cell, true) => cell,
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// What the questions about scripts call an owner: the cell, conversation or routine by its name, an agent by the name
 /// the window shows; the ID of one that is gone, for a routine that it was deleted. May read the file of the routines.
 pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
@@ -107,12 +130,12 @@ pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
             let routines = RoutineService::if_any(ctx).map(|service| service.engine.list()).unwrap_or_default();
             let name = routines.into_iter().find(|r| r.id == routine).map(|r| r.name.trim().to_owned());
             let name = name.filter(|name| !name.is_empty());
-            let name = name.or_else(|| routine_thread(threads(), routine).as_ref().map(thread_name));
+            let name = name.or_else(|| routine_thread(threads(), routine).map(|thread| thread_name(ctx, &thread)));
             // As owners.ts names it on the card.
             name.or_else(|| Some(translate(&language(&ctx.state.get()), "Usunięte zadanie", &[])))
         }
         (OwnerKind::Cell, _) => cell_name(&ctx.state.get(), id),
-        (OwnerKind::Thread, _) => threads().iter().find(|thread| thread.id.0 == id).map(thread_name),
+        (OwnerKind::Thread, _) => threads().iter().find(|thread| thread.id.0 == id).map(|thread| thread_name(ctx, thread)),
         (OwnerKind::Agent, _) => Some(name_of_agent(ctx, id)).filter(|name| !name.is_empty()),
     };
     name.unwrap_or_else(|| id.to_owned())

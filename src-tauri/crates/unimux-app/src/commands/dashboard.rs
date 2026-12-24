@@ -13,15 +13,13 @@ use unimux_core::i18n::translate;
 use unimux_dashboard::model::{OwnerKind, empty_dashboard};
 use unimux_dashboard::{Actor, Change, Dashboard, ReadOnlyCause, Refusal};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
-use unimux_routines::{Routine, RoutineTarget};
 
 use crate::catalog_wiring::ensure_catalog;
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::dashboard::DashboardService;
-use crate::dashboard::actor::{routine_of, routine_thread};
-use crate::routines::RoutineService;
+use crate::dashboard::actor::{cell_of_routine, routine_of, routine_thread};
 
 /// The longest request about a card or page, in characters (`ASK_AGENT_MAX` in dashboard.ts).
 const ASK_MAX: usize = 2_000;
@@ -109,11 +107,8 @@ fn ask_target(ctx: &Arc<AppContext>, state: &Value, asked: &Asked) -> Result<Val
 /// Where a routine reads a request: in its newest cell that is still there, or its newest thread. What it starts now comes first,
 /// the other is of the time before the user changed that.
 fn routine_target(ctx: &Arc<AppContext>, state: &Value, routine: &str) -> Result<Value, &'static str> {
-    let engine = RoutineService::if_any(ctx).map(|service| service.engine.clone());
-    let cells = engine.as_ref().map(|engine| engine.cells_of(routine)).unwrap_or_default();
-    let cell = cells.iter().find(|cell| find_cell(state, cell).is_some()).map(|cell| json!({ "kind": "cell", "cellId": cell }));
-    let is_in_cells = |r: &Routine| r.id == routine && matches!(r.target, RoutineTarget::Cell { .. });
-    let in_cells = engine.is_some_and(|engine| engine.list().iter().any(is_in_cells));
+    let (cell, in_cells) = cell_of_routine(ctx, state, routine);
+    let cell = cell.map(|cell| json!({ "kind": "cell", "cellId": cell }));
     if in_cells && let Some(cell) = cell {
         return Ok(cell);
     }

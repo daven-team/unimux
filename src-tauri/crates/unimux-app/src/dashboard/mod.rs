@@ -91,7 +91,7 @@ fn card_question(ctx: &Arc<AppContext>, card: Card, spec: &RefreshSpec, script: 
         subject: card_subject(&card.id),
         changed,
         owner_label: actor::owner_label(ctx, card.owner_kind, &card.owner_id),
-        cell: (card.owner_kind == OwnerKind::Cell).then_some(card.owner_id),
+        cell: actor::asking_cell(ctx, card.owner_kind, &card.owner_id),
         card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
         script,
     }
