@@ -3,8 +3,9 @@
  * measured once drawn; until then their height is an estimate, so a layout pass repeats until the drawn rows have their
  * real heights and only then sets the scroll position, all before the browser paints.
  *
- * The list follows its end while the user is there. Otherwise the row being read stays where it is, whatever arrives,
- * grows or is dropped above or below it.
+ * The list follows its end while the user is there. One that came to its end by itself while the user went up goes on to every
+ * new end too, but keeps the older messages above it until the user scrolls. Otherwise the row being read stays where it is,
+ * whatever arrives, grows or is dropped above or below it.
  */
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from 'react';
 import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtualRows';
@@ -12,7 +13,7 @@ import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
-import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, rowsInView, type ScrollAnchor } from './scrollFollow';
+import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, pxToEnd, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
 import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
 import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
@@ -54,10 +55,16 @@ interface View {
   follow: boolean;
   anchor: ScrollAnchor | null;
   scrollTop: number;
+  /** Where the list went down by itself to keep the row in place: the events of it are no scroll of the user, until there is one. */
+  placedAt: number | null;
+  /** The list stands at its end without following it, so no older messages are dropped: the last entry as it came there. */
+  standsSince: string | null;
   height: number;
   /** The rows the list was settled with, and whether newer ones were missing then. */
   rows: readonly ChatRow[];
   hasNewer: boolean;
+  /** The first entries of the new messages below. */
+  unseen: readonly string[];
   /** The user opened or closed the steps of a turn: their row stays where it is, also at the end of the list. */
   isPinned?: boolean;
   /** What decides whether more messages are to be read, as of the last look. */
@@ -81,7 +88,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const rowsRef = useRef<HTMLDivElement>(null);
   const olderRequested = useRef(false);
   const viewRef = useRef<View>({
-    follow: true, anchor: null, scrollTop: 0, height: 0, rows: [], hasNewer: false, loadedFor: '',
+    follow: true, anchor: null, scrollTop: 0, placedAt: null, standsSince: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '',
     drawn: { rows: [], window: { start: 0, end: 0, padTop: 0, padBottom: 0 } },
   });
   const view = viewRef.current;
@@ -96,7 +103,8 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   // Where this layout goes. Nothing of what was read is left only when all rows were read again: with the newest page while
   // newer rows were missing (they go on from its start), or with a fresh tail.
   const heights = rows.map((row) => cache.expected(row));
-  const read = view.follow || !view.anchor ? null : placeIn(rows, view.anchor, view.rows, (row) => cache.expected(row));
+  const stands = view.standsSince !== null && !hasNewer;
+  const read = view.follow || stands || !view.anchor ? null : placeIn(rows, view.anchor, view.rows, (row) => cache.expected(row));
   const place = read ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
   const top = read ? anchorAfterPrepend(read.offset, heights.slice(0, read.index))
     : place === 'start' ? 0
@@ -108,8 +116,8 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
    * those with something open in view. And those with the focus or a selection in them.
    */
   function usedRows(): Set<string> {
-    const { drawn, anchor, follow } = view;
-    const used = new Set(follow || !anchor ? [] : rowsInView(view.rows, view.rows.map((row) => cache.expected(row)), anchor, view.height).map(({ key }) => key));
+    const { drawn, anchor, follow, standsSince } = view;
+    const used = new Set(follow || standsSince !== null || !anchor ? [] : rowsInView(view.rows, view.rows.map((row) => cache.expected(row)), anchor, view.height).map(({ key }) => key));
     const [box, list] = [scrollRef.current, rowsRef.current];
     if (!box || !list) return used;
     const { top: from, bottom: to } = box.getBoundingClientRect();
@@ -141,25 +149,56 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   /** Rows that got shorter let the browser move the view to the new end: that is no scroll of the user. */
   function noteClamp(): void {
     const box = scrollRef.current!;
-    if (box.scrollTop < view.scrollTop && box.scrollHeight - box.clientHeight - box.scrollTop < 1) view.scrollTop = box.scrollTop;
+    if (box.scrollTop >= view.scrollTop || pxToEnd(box) >= 1) return;
+    if (view.placedAt === view.scrollTop) view.placedAt = box.scrollTop;
+    view.scrollTop = box.scrollTop;
   }
 
   /** Scrolls to the end or back to the row being read. */
   function keepPlace(): void {
     const box = scrollRef.current!;
     const { anchor, drawn } = view;
+    // A scroll whose event did not come yet ends the stay at the end.
+    if (box.scrollTop !== view.scrollTop) view.standsSince = null;
     if (view.follow) {
       box.scrollTop = box.scrollHeight;
+    } else if (view.standsSince !== null) {
+      box.scrollTop = box.scrollHeight;
+      view.placedAt = box.scrollTop;
     } else if (anchor) {
       const el = rowsRef.current!.children[1 + findRow(drawn.rows, anchor.row) - drawn.window.start];
       if (el?.classList.contains('chat-list__row')) {
         // A scroll whose event did not come yet is not undone.
         const scrolled = box.scrollTop - view.scrollTop;
         const shift = el.getBoundingClientRect().top - box.getBoundingClientRect().top + anchor.offset + scrolled;
-        if (Math.abs(shift) >= 0.5) box.scrollTop += shift;
+        if (Math.abs(shift) >= 0.5) {
+          const from = box.scrollTop;
+          box.scrollTop += shift;
+          if (scrolled === 0 && (box.scrollTop > from || view.placedAt === from)) view.placedAt = box.scrollTop;
+        }
       }
     }
     view.scrollTop = box.scrollTop;
+  }
+
+  function setUnseenRows(ids: readonly string[]): void {
+    view.unseen = ids;
+    setUnseen(ids.length);
+  }
+
+  /** The user is at the end again: the list follows it and drops the older messages read meanwhile. */
+  function followEnd(): void {
+    view.follow = true;
+    view.placedAt = null;
+    view.standsSince = null;
+    setUnseenRows([]);
+    trimToTail();
+  }
+
+  /** The list stays at its end from here on, whatever comes below, until the user scrolls. */
+  function standAtEnd(): void {
+    const box = scrollRef.current!;
+    if (!hasNewer && pxToEnd(box) < 1) view.standsSince = model.order.at(-1) ?? null;
   }
 
   /** The scroll position counted from the first row. */
@@ -183,18 +222,27 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
       redraw();
       return;
     }
-    if (place === 'end') view.follow = true;
+    if (hasNewer) view.standsSince = null;
+    if (place === 'end' && !stands) view.follow = true;
     if (place === 'start') {
       view.anchor = null;
       box.scrollTop = 0;
     }
     const appended = appendedRows(view.rows, rows);
     // Rows that follow a gap were held back, not new.
-    if (followDecision(view.follow, appended > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) setUnseen((n) => n + appended);
+    if (followDecision(view.follow || stands, appended.length > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) view.unseen = [...view.unseen, ...appended.map((row) => row.entryIds[0])];
     keepPlace();
     if ((view.isPinned || view.hasNewer && !hasNewer) && isAtBottom(box)) view.follow = true;
     view.isPinned = false;
-    if (view.follow) setUnseen(0);
+    if (view.follow) view.standsSince = null;
+    else if (view.standsSince === null && view.placedAt === view.scrollTop) standAtEnd();
+    // By then the older messages are far above.
+    else if (view.standsSince !== null && !model.order.slice(-MAX_HELD_ITEMS).includes(view.standsSince)) {
+      view.follow = true;
+      view.standsSince = null;
+    }
+    // The steps among them are one row once their turn is over.
+    setUnseenRows(view.follow || view.standsSince !== null ? [] : stillUnseen(view.unseen, rows, hasNewer));
     view.rows = rows;
     view.hasNewer = hasNewer;
     view.anchor = anchorAt(rows, heights, rowsScrollTop());
@@ -251,17 +299,19 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     const followed = view.follow;
     // The event of a position set here is no scroll of the user.
     const moved = box.scrollTop !== view.scrollTop;
-    view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
+    // Older messages above a list that fit into the view leave it at its end, and the user reads on above.
+    if (box.scrollTop !== view.placedAt) {
+      view.placedAt = null;
+      view.standsSince = null;
+      view.follow = followsAfterScroll(box, view.scrollTop, followed) && (followed || !hasNewer);
+    }
     view.scrollTop = box.scrollTop;
     const { drawn } = view;
     const known = drawn.rows.map((row) => cache.expected(row));
     const at = rowsScrollTop();
     view.anchor = anchorAt(drawn.rows, known, at);
     const next = variableRowWindow(at, view.height, known);
-    if (view.follow && !followed) {
-      setUnseen(0);
-      trimToTail();
-    }
+    if (view.follow && !followed) followEnd();
     if (next.start !== drawn.window.start || next.end !== drawn.window.end) redraw();
     loadMore(moved && !view.follow);
   }
@@ -271,8 +321,16 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     if (scrollRef.current!.scrollTop >= 1) return;
     const held = chatWire().store(threadId).get();
     // More than a list at its end holds: the user reads older messages from here on.
-    if (held.hasOlder && isFull(held)) view.follow = false;
+    if (held.hasOlder && isFull(held)) {
+      view.follow = false;
+      standAtEnd();
+    }
     loadMore(true);
+  }
+
+  /** The user goes down at the end of the list, where no scroll event comes either. */
+  function goDown(): void {
+    if (!view.follow && !hasNewer && isAtBottom(scrollRef.current!)) followEnd();
   }
 
   /** Before the button of a `work` row does its work: its steps come or go under it, and it stays where it was clicked. */
@@ -284,25 +342,28 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     if (!row) return;
     view.anchor = { row, offset: scrollRef.current!.getBoundingClientRect().top - el.getBoundingClientRect().top };
     view.follow = false;
+    view.standsSince = null;
     view.isPinned = true;
   }
 
   function onWheel(e: WheelEvent): void {
-    if (e.deltaY < 0 && !e.ctrlKey) goUp();
+    if (e.ctrlKey) return;
+    if (e.deltaY < 0) goUp();
+    else if (e.deltaY > 0) goDown();
   }
 
   function onKeyDown(e: KeyboardEvent): void {
     // Not the keys of a field or a card in the list.
-    if (e.target === e.currentTarget && (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')) goUp();
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') goUp();
+    if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'End') goDown();
   }
 
   async function showNewest(): Promise<void> {
     const wire = chatWire();
     if (hasNewer) await wire.loadNewer(threadId);
     if (!scrollRef.current || wire.store(threadId).get().hasNewer) return;
-    view.follow = true;
-    setUnseen(0);
-    trimToTail();
+    followEnd();
     redraw();
     // The button is gone now.
     scrollRef.current.focus({ preventScroll: true });

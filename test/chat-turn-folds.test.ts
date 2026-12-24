@@ -94,6 +94,31 @@ describe('the fold of a finished turn', () => {
     const whole = applyPage(newest, page(all.slice(0, 3), 0, null), 'older');
     expect(rowsOf(whole, folding()).map((r) => r.kind)).toEqual(['user', 'work', 'assistant', 'turnFooter']);
   });
+  it('stays one row when more is loaded than is kept while the user reads older messages', () => {
+    const many = (n: number, count: number, letter: string) => items(n, letter.repeat(count));
+    const pageOf = (events: ThreadEvent[], from: number, to: number) => ({ threadId: 't1', events: events.slice(from, to).map((event, i) => ({ seq: from + i, at: 1, event })), cursor: from > 0 ? `c${from}` : null, hasOlder: from > 0 });
+    const upTo = (events: ThreadEvent[]) => {
+      let from = Math.max(0, events.length - 100);
+      let m = applyPage(createThreadModel('t1'), pageOf(events, from, events.length), 'tail');
+      while (from > 0) m = applyPage(m, pageOf(events, from = Math.max(0, from - 100), from + 100), 'older');
+      return m;
+    };
+    const shown = (m: ReturnType<typeof upTo>) => rowsOf(m, folding()).map((r) => r.key);
+    const long = [user(1), ...items(1, 'a'), end(1), user(2), ...many(2, 1500, 'c'), ...items(2, 'a'), end(2), user(3), ...items(3, 'a'), end(3)];
+    const whole = upTo(long);
+    expect(whole.hasNewer).toBe(false);
+    expect(shown(whole)).toEqual(['t1:1:0', 'a10', 'turn:t1:1', 't1:2:0', 'work:t1:2', 'a20', 'turn:t1:2', 't1:3:0', 'a30', 'turn:t1:3']);
+    // The messages reach the limit within a turn: it goes with all of it or stays with its end.
+    const cut = upTo([user(1), ...many(1, 890, 'a'), end(1), user(2), ...many(2, 50, 'c'), ...many(2, 20, 'a'), end(2), user(3), ...items(3, 'a'), end(3)]);
+    expect(cut.hasNewer).toBe(true);
+    expect(cut.order.at(-1)).toBe('turn:t1:2');
+    expect(shown(cut).filter((key) => /^(c|work)/.test(key))).toEqual(['work:t1:2']);
+    // Back at the newest page the long turn does not push out what stands above it.
+    const back = upTo([user(1), ...many(1, 890, 'a'), end(1), user(2), ...many(2, 1200, 'c'), ...many(2, 20, 'a'), end(2), user(3), ...items(3, 'a'), end(3)]);
+    const newest = applyPage(back, { threadId: 't1', events: [user(3), ...items(3, 'a'), end(3)].map((event, i) => ({ seq: 5000 + i, at: 1, event })), cursor: 'c', hasOlder: true }, 'newer');
+    expect(newest.hasNewer).toBe(false);
+    expect(shown(newest)).toHaveLength(901);
+  });
   it('counts pictures of folded steps to the height of the row, and of open ones to theirs', () => {
     const media = [{ id: 'p', name: 'p.png', mime: 'image/png', size: 1, sha256: '', kind: 'image', origin: 'toolResult', width: 9, height: 9 }] as ChatMedia[];
     const m = model(user(1), ...items(1, 'k', { media }), end(1));
@@ -166,8 +191,8 @@ describe('the place in the list', () => {
     expect(findRow(open, { ...before[2], key: 'other' })).toBe(3);
   });
   it('does not call the rest of a folded turn new', () => {
-    expect(appendedRows(before.slice(0, 4), after)).toBe(1);
-    expect(appendedRows(before, after)).toBe(0);
+    expect(appendedRows(before.slice(0, 4), after).map((r) => r.key)).toEqual(['a13']);
+    expect(appendedRows(before, after)).toEqual([]);
   });
   it('tells which turn would vanish under the eyes of the user', () => {
     const own = (rows: typeof before, next: typeof before) => foldedTurns(rows, next).map(({ turnId, rows: gone }) => [turnId, ...gone.map((r) => r.key)]);

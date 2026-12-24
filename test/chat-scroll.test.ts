@@ -63,8 +63,8 @@ describe('chat scrolling', () => {
 
   it('counts the messages added at the end, without turn footers', () => {
     const before = [row('u1', 'user'), row('a1')];
-    expect(appendedRows(before, [row('u0', 'user'), ...before])).toBe(0);
-    expect(appendedRows(before, [...before, row('turn:1', 'turnFooter'), row('u2', 'user'), row('a2')])).toBe(2);
-    expect(appendedRows(before, [row('x')])).toBe(0);
+    expect(appendedRows(before, [row('u0', 'user'), ...before])).toEqual([]);
+    expect(appendedRows(before, [...before, row('turn:1', 'turnFooter'), row('u2', 'user'), row('a2')]).map((r) => r.key)).toEqual(['u2', 'a2']);
+    expect(appendedRows(before, [row('x')])).toEqual([]);
   });
 });
