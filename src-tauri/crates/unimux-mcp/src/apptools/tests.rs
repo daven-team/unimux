@@ -84,7 +84,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
                     let json_type = |k: &super::FieldKind| match k {
                         super::FieldKind::Int => "integer",
                         super::FieldKind::Bool => "boolean",
-                        super::FieldKind::Strings => "array",
+                        super::FieldKind::Strings | super::FieldKind::Questions => "array",
                         super::FieldKind::Json => "object",
                         _ => "string",
                     };

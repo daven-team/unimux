@@ -360,10 +360,10 @@ impl AppActions for AppBridge {
         }
     }
 
-    /// The limits for agents starting agents refuse a start during the pause, and Activity says so. What an agent shows changes
+    /// The limits for agents starting agents refuse a start during the pause, and Activity says so. What an agent shows or asks changes
     /// nothing outside its own chat, where the user goes on during the pause, so it passes.
     fn checks_pause(&self, def: &'static ActionDef) -> bool {
-        matches!((def.group, def.action), ("agents", "start") | ("chat", "show"))
+        matches!((def.group, def.action), ("agents", "start") | ("chat", "show" | "ask"))
     }
 
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).

@@ -26,7 +26,8 @@ pub const TEXT_MAX: f64 = 200_000.0;
 /// Longest document field (a dashboard page; the dashboard counts its bytes).
 pub const DOC_MAX: f64 = 524_288.0;
 
-const CHAT_HELP: &str = "PNG, JPG, GIF and WebP are drawn in the chat (up to 20 MB), every other file is a card the user opens or saves (up to 100 MB); make an SVG a PNG to have it drawn. unimux keeps its own copy, so you may delete the file. All files or none: an error names the path and the reason. A file from outside your folder, worktree and project, or one that may hold passwords, asks the user once. Your client may ask on its own as well.";
+const CHAT_HELP: &str = "PNG, JPG, GIF and WebP are drawn in the chat (up to 20 MB), every other file is a card the user opens or saves (up to 100 MB); make an SVG a PNG to have it drawn. unimux keeps its own copy, so you may delete the file. All files or none: an error names the path and the reason. A file from outside your folder, worktree and project, or one that may hold passwords, asks the user once. Your client may ask on its own as well.
+ask leaves 1-4 questions open in the chat: questions:[{text, header?, choices?, multiSelect?}], choices are up to 6 short texts, and the user can always write an answer of their own. It does not wait: end your turn after it, the answer comes as the next message of the user, maybe much later. One set at a time. Never ask for passwords or keys this way.";
 
 fn zod_of(kind: FieldKind) -> Schema {
     match kind {
@@ -42,6 +43,7 @@ fn zod_of(kind: FieldKind) -> Schema {
         FieldKind::Bool => zod::boolean(),
         FieldKind::Strings => zod::array(zod::string().max(4096.0)).max(1000.0),
         FieldKind::Json => zod::unknown(),
+        FieldKind::Questions => zod::array(zod::unknown()).max(1000.0),
         FieldKind::Choice(values) => zod::enumeration(values),
     }
 }
@@ -52,6 +54,16 @@ fn json_of(kind: FieldKind) -> Map<String, Value> {
         FieldKind::Bool => json!({ "type": "boolean" }),
         FieldKind::Strings => json!({ "type": "array", "items": { "type": "string" } }),
         FieldKind::Json => json!({ "type": "object" }),
+        FieldKind::Questions => json!({ "type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "text": { "type": "string" },
+                "header": { "type": "string" },
+                "choices": { "type": "array", "items": { "type": "string" } },
+                "multiSelect": { "type": "boolean" },
+            },
+            "required": ["text"],
+        } }),
         FieldKind::Choice(values) => json!({ "type": "string", "enum": values }),
         _ => json!({ "type": "string" }),
     };

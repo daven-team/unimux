@@ -80,6 +80,8 @@ pub enum FieldKind {
     Strings,
     /// A JSON object, passed on as it is: what is in it checks the action.
     Json,
+    /// The questions of `chat ask`: a list of objects, which its handler checks.
+    Questions,
     /// One of these strings.
     Choice(&'static [&'static str]),
 }

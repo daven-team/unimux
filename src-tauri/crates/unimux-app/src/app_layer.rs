@@ -19,6 +19,8 @@ pub struct Facts {
     pub has_tools: bool,
     /// A routine or a workflow started the thread: nobody waits at the screen until the user writes there.
     pub is_run: bool,
+    /// It has no way of its own to ask the user (ACP): the tool of unimux leaves the question open.
+    pub asks_with_tool: bool,
 }
 
 /// The name in a ref like `user:reviewer` or `project:<id>:reviewer`.
@@ -83,6 +85,9 @@ pub fn compose(facts: &Facts) -> String {
     } else {
         "Ask only when a decision is really missing. Otherwise do the work and say what you assumed.".to_string()
     });
+    if facts.has_tools && facts.asks_with_tool && !facts.is_run {
+        lines.push("To ask, call the same tool with {action:\"ask\", questions:[{text, choices}]} and end your turn: the answer is the next message of the user.".to_string());
+    }
     lines.join("\n")
 }
 
@@ -93,7 +98,14 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { name: Some("reviewer".into()), shown: None, language: Some("Polish"), has_tools: true, is_run: false }
+        Facts {
+            name: Some("reviewer".into()),
+            shown: None,
+            language: Some("Polish"),
+            has_tools: true,
+            is_run: false,
+            asks_with_tool: false,
+        }
     }
 
     #[test]
@@ -104,13 +116,17 @@ mod tests {
         assert!(with.starts_with("You are \"reviewer\", an agent in unimux"), "{with}");
         let shown = compose(&Facts { shown: Some("Code reviewer".into()), ..facts() });
         assert!(shown.starts_with("You are \"reviewer\" (the user reads \"Code reviewer\"), an agent in unimux"), "{shown}");
-        let without = compose(&Facts { name: None, shown: None, language: None, has_tools: false, is_run: true });
+        let without =
+            compose(&Facts { name: None, shown: None, language: None, has_tools: false, is_run: true, asks_with_tool: true });
         assert!(without.contains("![what it shows](<path>)") && !without.contains("unimux tool"), "{without}");
         assert!(!without.contains("You are \"") && !without.contains("language the user"), "{without}");
         assert!(without.contains("nobody waits") && !without.contains("Ask only"), "{without}");
         // The text stays for the whole session, and the user may go on in the thread of a run.
         assert!(without.contains("until the user writes to you here"), "{without}");
-        for text in [&with, &without] {
+        // An agent with a question tool of its own hears of no second one.
+        let asking = compose(&Facts { asks_with_tool: true, ..facts() });
+        assert!(asking.contains("{action:\"ask\"") && !with.contains("\"ask\"") && !without.contains("\"ask\""), "{asking}");
+        for text in [&with, &without, &asking] {
             assert!(text.lines().count() <= 12 && text.len() < 2200, "{}", text.len());
         }
     }
