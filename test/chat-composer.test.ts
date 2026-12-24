@@ -426,6 +426,42 @@ describe('a pasted picture', () => {
     expect([field().value, field().readOnly, q('chat-attach-0')]).toEqual(['', false, null]);
   });
 
+  it('goes with its message when the user is in another thread by then', async () => {
+    const answers: Array<(_: unknown) => void> = [];
+    media.add.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const first = threadId;
+    await write('see');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await show(`c${++threads}`);
+    await mounted.rerender(element({ threadId }));
+    await write('here');
+    await act(async () => answers.shift()!(kept('a.png')));
+    expect(send.mock.calls).toEqual([[first, input('see', [picture('a.png')]), 'queue']]);
+    expect(field().value).toBe('here');
+    // Back again before the picture is there: it is still on its way, and goes once.
+    await mounted.rerender(element({ threadId: first }));
+    expect(field().value).toBe('');
+    await write('more');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    await mounted.rerender(element({ threadId: first }));
+    expect([field().value, field().readOnly]).toEqual(['more', true]);
+    await act(async () => answers.shift()!(kept('b.png')));
+    expect(send.mock.calls.slice(1)).toEqual([[first, input('more', [picture('b.png')]), 'queue']]);
+    expect([field().value, field().readOnly]).toEqual(['', false]);
+    // One that failed holds the message back there too.
+    await write('last');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    await act(async () => answers.shift()!({ ok: false, code: 'refused', key: 'Ten obraz jest większy niż 20 MB.' }));
+    await mounted.rerender(element({ threadId: first }));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect([field().value, field().readOnly]).toEqual(['last', false]);
+  });
+
   it('is waited for while the path of a dropped file is asked for; a file without one holds the message back', async () => {
     let answer = (_: string[]) => {};
     const paths = vi.spyOn(window.mc, 'pathsForFiles').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -744,5 +780,20 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     expect(q('chat-failure').textContent).toContain('50 open threads');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('starts it also when the user is in another thread before the picture is there', async () => {
+    let answer = (_: unknown) => {};
+    media.addPath.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await mounted.rerender(element({ draft }));
+    await write('look');
+    await drop([file('ok.png')]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    expect(onFirstSend).not.toHaveBeenCalled();
+    await act(async () => answer(kept('ok.png')));
+    expect(onFirstSend.mock.calls).toEqual([[input('look', [picture('C:\\p\\ok.png')]), expect.any(Function)]]);
+    await mounted.rerender(element({ draft }));
+    expect([field().value, q('chat-attach-0')]).toEqual(['', null]);
   });
 });

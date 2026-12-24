@@ -19,7 +19,7 @@ import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { changeContent, contentOf, draftKey, isAdding, rememberSent, returnToContent, sentTexts, useComposerContent, whileReading, type DraftThread } from './composerContent';
+import { changeContent, contentOf, draftKey, isAdding, rememberSent, returnToContent, sendWhenAdded, sentTexts, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
@@ -90,12 +90,13 @@ interface MessageBoxProps {
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, starting = false, adding = 0 } = content;
+  const { text, attachments, starting = false, due = false, adding = 0 } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
-  const isForMembers = isInChannel && startsWithMention(text);
-  const unseen = sees === false && !isForMembers ? attachments.filter(isPasted) : [];
+  const isForMembers = (now: ComposerMessage) => isInChannel && startsWithMention(now.text);
+  const unseenOf = (now: ComposerMessage) => (sees === false && !isForMembers(now) ? now.attachments.filter(isPasted) : []);
+  const unseen = unseenOf(content);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -104,11 +105,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const skills = useSlashSkills(place.projectId, isSlash);
   const choices = isSlash ? [...slashPrompts(place.projectId, text.slice(1)), ...slashSkills(skills, provider ?? '', text.slice(1))] : [];
   const picked = enterChoice(choices, text.slice(1));
-  /** The user sent the message while something was still being added to it. It goes as it is then, so nobody writes on. */
-  const [isDue, setIsDue] = useState(false);
-  const isLocked = starting || isDue;
-  /** Something could not be added since the message was sent: it waits for the user. */
-  const isShort = useRef(false);
+  const isLocked = starting || due;
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
     field.current = el;
@@ -131,26 +128,20 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   function send(): void {
     // What was pasted a moment ago is there before the next render.
     const now = contentOf(id);
-    if (now.starting || unseen.length > 0) return;
-    if (isAdding(now)) {
-      isShort.current = false;
-      return setIsDue(true);
-    }
+    if (now.starting || now.due || unseenOf(now).length > 0) return;
+    if (isAdding(now)) return sendWhenAdded(id, () => latestSend.current());
     if (!now.text.trim() && now.attachments.length === 0) return;
     setSlash(false);
     onSend({ text: now.text.trim(), attachments: [...now.attachments] });
     field.current?.focus();
   }
 
-  useEffect(() => {
-    if (!isDue || waits) return;
-    setIsDue(false);
-    if (!isShort.current) send();
-  }, [isDue, waits]);
+  const latestSend = useRef(send);
+  latestSend.current = send;
 
-  /** Adds something to the message; `work` answers whether all of it is there. */
+  /** Adds something to the message; `work` answers whether all of it is there. A message that is short of something waits for the user. */
   const add = (work: () => Promise<boolean>): Promise<void> => whileReading(id, async () => {
-    if (!await work()) isShort.current = true;
+    if (!await work()) changeContent(id, { due: false });
   });
 
   async function pick(prompt: SlashChoice): Promise<void> {
@@ -319,7 +310,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
           }}
         />
       )}
-      {sees === null && !isForMembers && attachments.length > 0 && <div className="chat-composer__hint">{tr('Ten agent dostanie obraz, jeśli umie odczytywać obrazy.')}</div>}
+      {sees === null && !isForMembers(content) && attachments.length > 0 && <div className="chat-composer__hint">{tr('Ten agent dostanie obraz, jeśli umie odczytywać obrazy.')}</div>}
       <div className="chat-composer__bar">
         <div className="chat-composer__files">
           <IconButton icon="plus" label={tr('Dodaj obraz lub plik')} disabled={isLocked} testId="chat-add-file" onClick={() => void choose()} />
