@@ -12,9 +12,17 @@ export interface DraftThread {
   permission: PermissionLevel | null;
 }
 
-export interface ComposerContent {
+export interface ComposerMessage {
   text: string;
+  /** A picture with a `draft` is not in a thread yet. */
   attachments: readonly Attachment[];
+}
+
+export interface ComposerContent extends ComposerMessage {
+  /** How many pictures are being added: the message waits for them. */
+  adding?: number;
+  /** The message that is on its way to a thread. It counts as written while the user is asked about the folder. */
+  sending?: ComposerMessage;
   /** The first message of a draft is on its way: a second one would start a second thread. */
   starting?: boolean;
   /** Why the last message did not go out. */
@@ -25,7 +33,7 @@ const EMPTY: ComposerContent = { text: '', attachments: [] };
 const HISTORY_MAX = 20;
 
 /** By composer: the id of its thread, or `draftKey`. */
-const useContents = create<Readonly<Record<string, ComposerContent>>>(() => ({}));
+export const useContents = create<Readonly<Record<string, ComposerContent>>>(() => ({}));
 const sent = new Map<string, readonly string[]>();
 
 export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `draft:${agentRef}:${projectId}`;
@@ -39,12 +47,18 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
 }
 
 /** Puts a message that did not go out, or a text that lost its place, above what was written meanwhile. */
-export function returnToContent(key: string, { text, attachments }: ComposerContent): void {
+export function returnToContent(key: string, { text, attachments }: ComposerMessage): void {
   const now = contentOf(key);
   changeContent(key, {
     text: [text, now.text].filter((part) => part !== '').join('\n'),
     attachments: [...attachments, ...now.attachments],
   });
+}
+
+/** Adds a text at the end of what is written in a composer, in a line of its own. */
+export function appendToComposer(key: string, text: string): void {
+  const now = contentOf(key).text;
+  changeContent(key, { text: now && !now.endsWith('\n') ? `${now}\n${text}` : now + text });
 }
 
 /** The texts sent from a thread, the newest last. */

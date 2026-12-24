@@ -1,15 +1,18 @@
 /** The messages that wait for the end of the turn, above the composer. The service owns the queue; this shows and edits it. */
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { errorText, tr as say, useI18n } from '../i18n';
-import { toast } from '../store';
+import { getS, toast } from '../store';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
 import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
-import { editQueued, moveQueued, removeQueued } from './composerLogic';
+import { agentTransportOf, dropText, editQueued, isPasted, moveQueued, removeQueued } from './composerLogic';
+import { UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
+import { getThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 
 /** Tells the user when the service refused a change of the queue; whether it took it. */
@@ -24,6 +27,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
   const canSend = useThreadValue(threadId, (m) => !m.working || m.caps?.steer === true);
+  /** A message with a pasted picture waits then until the user says what to do with it. */
+  const isBlind = useThreadValue(threadId, (m) => m.caps?.images === false);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
   const [editing, setEditing] = useState<{ item: QueuedMessage; text: string } | null>(null);
@@ -48,6 +53,19 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     // The service takes it out of the queue itself: it knows who queued it, and it never goes out twice.
     const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
     changeContent(threadId, { failure: failure ?? undefined });
+  }
+
+  /** The message without the pictures `gone`; an agent finds those that were saved by their `paths`. */
+  function withoutPictures(item: QueuedMessage, gone: readonly Attachment[], paths: string[]): void {
+    const thread = getThread(threadId);
+    const { text: named } = dropText(paths.map((abs) => ({ kind: 'file', abs })), {
+      transport: agentTransportOf(thread?.provider ?? ''), cwd: thread?.cwd ?? '', platform: window.mc.platform, shell: getS().settings.shell,
+    });
+    const text = [item.text.trimEnd(), named.trimEnd()].filter(Boolean).join(' ');
+    const attachments = item.attachments.filter((a) => !gone.includes(a));
+    // Nothing is left of a message that was only a picture.
+    if (!text && attachments.length === 0) void change(removeQueued(items, item.id));
+    else void change(items.map((m) => (m.id === item.id ? { ...m, text, attachments } : m)));
   }
 
   function saveEdit(): void {
@@ -92,16 +110,23 @@ export function QueuePanel({ threadId }: { threadId: string }) {
               </li>
             );
           }
-          const shown = [text, ...attachments.map(({ path }) => fileName(path))].filter(Boolean).join(' · ');
+          const shown = [text, ...attachments.map(({ path, media }) => media?.name ?? fileName(path))].filter(Boolean).join(' · ');
           return (
-            <li key={id} className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-              <span className="chat-queue__text" title={shown}>{shown}</span>
-              {canSend && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
-              <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
-              <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
-              <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing({ item, text })} />
-              <IconButton icon="trash" size="sm" label={tr('Usuń z kolejki')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
-            </li>
+            <Fragment key={id}>
+              <li className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
+                <span className="chat-queue__text" title={shown}>{shown}</span>
+                {canSend && !(isBlind && attachments.some(isPasted)) && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
+                <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
+                <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
+                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing({ item, text })} />
+                <IconButton icon="trash" size="sm" label={tr('Usuń z kolejki')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
+              </li>
+              {isBlind && attachments.some(isPasted) && (
+                <li className="chat-queue__held">
+                  <UnseenPictures attachments={attachments} threadId={threadId} place={{ thread: threadId }} onChoose={(gone, paths) => withoutPictures(item, gone, paths)} />
+                </li>
+              )}
+            </Fragment>
           );
         })}
       </ol>

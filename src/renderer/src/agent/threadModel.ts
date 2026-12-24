@@ -27,7 +27,7 @@ export interface UsageInfo {
 }
 
 export type Entry =
-  | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number }
+  | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
   | { kind: 'item'; item: ChatItem; streaming: boolean }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
@@ -75,6 +75,8 @@ export interface ChatRow {
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
 interface Memory {
   openTurn: string | null;
+  /** Whether an automation began the last turn. */
+  isAutomatic: boolean;
   /** Per turn, added up over every `usage` event counted so far. */
   usage: ReadonlyMap<string, UsageInfo>;
   outcomes: ReadonlyMap<string, ApprovalOutcome>;
@@ -101,7 +103,7 @@ type Model = ThreadModel & { readonly memory: Memory };
 type Where = 'tail' | 'older' | 'newer';
 
 const NO_MEMORY: Memory = {
-  openTurn: null, usage: new Map(), outcomes: new Map(), notices: 0, marks: [], firstSeq: null, joined: false, spanning: new Map(),
+  openTurn: null, isAutomatic: false, usage: new Map(), outcomes: new Map(), notices: 0, marks: [], firstSeq: null, joined: false, spanning: new Map(),
   byEnd: new Set(), nextKey: null,
 };
 
@@ -205,6 +207,8 @@ class Draft {
   byEnd: Set<string>;
   notices: number;
   openTurn: string | null;
+  /** Whether an automation began the last turn. */
+  isAutomatic: boolean;
   queue: readonly QueuedMessage[];
   starting: QueuedMessage | null;
   caps: AdapterCaps | null;
@@ -224,6 +228,7 @@ class Draft {
     this.byEnd = new Set(base.memory.byEnd);
     this.notices = base.memory.notices;
     this.openTurn = base.memory.openTurn;
+    this.isAutomatic = base.memory.isAutomatic;
     this.queue = base.queue;
     this.starting = base.starting;
     this.caps = base.caps;
@@ -234,7 +239,7 @@ class Draft {
 
   done(): Model {
     if (!this.changed) return this.base;
-    const { usage, outcomes, spanning, byEnd, notices, openTurn } = this;
+    const { usage, outcomes, spanning, byEnd, notices, openTurn, isAutomatic } = this;
     return {
       ...this.base,
       order: this.rowsChanged ? this.order : this.base.order,
@@ -246,7 +251,7 @@ class Draft {
       working: this.working,
       stale: this.stale,
       version: this.version,
-      memory: { ...this.base.memory, usage, outcomes, spanning, byEnd, notices, openTurn },
+      memory: { ...this.base.memory, usage, outcomes, spanning, byEnd, notices, openTurn, isAutomatic },
     };
   }
 
@@ -261,10 +266,11 @@ class Draft {
         this.closeStreaming(null);
         this.working = true;
         this.openTurn = e.turnId;
+        this.isAutomatic = e.origin !== 'user' && e.origin !== 'queue';
         break;
       case 'userMessage': {
         const turnId = turnOfItemId(this.base.threadId, e.itemId) ?? this.openTurn;
-        this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at });
+        this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at, ...(this.isAutomatic && { isAutomatic: true as const }) });
         // Its turn begins; the service says so with the next event.
         if (this.starting?.text === e.text) this.starting = null;
         break;
@@ -486,7 +492,7 @@ function newestDraft(m: Model, { events }: ThreadPage): Draft {
 function replaceWithTail(m: Model, page: ThreadPage): Model {
   const draft = newestDraft(m, page);
   const { events, cursor } = page;
-  const { order, entries, usage, outcomes, byEnd, notices, openTurn } = draft;
+  const { order, entries, usage, outcomes, byEnd, notices, openTurn, isAutomatic } = draft;
   for (const [key, entry] of entries) entries.set(key, joinedEntry(m.entries.get(key), entry, draft.version));
   for (const [key, entry] of m.entries) {
     if (entry.kind === 'approval' && isPending(entry) && !entries.has(key) && !outcomes.has(entry.request.requestId)) entries.set(key, entry);
@@ -507,7 +513,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     readFailure: null,
     version: draft.version,
     memory: {
-      ...NO_MEMORY, usage, outcomes, byEnd, notices, openTurn, marks: withMark([], order[0], cursor), firstSeq: events[0]?.seq ?? null,
+      ...NO_MEMORY, usage, outcomes, byEnd, notices, openTurn, isAutomatic, marks: withMark([], order[0], cursor), firstSeq: events[0]?.seq ?? null,
       joined: true,
     },
   };
@@ -649,7 +655,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     hasNewer: false,
     readFailure: null,
     version,
-    memory: { ...memory, outcomes, openTurn: draft.openTurn, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
+    memory: { ...memory, outcomes, openTurn: draft.openTurn, isAutomatic: draft.isAutomatic, byEnd: new Set([...memory.byEnd, ...added.filter((key) => draft.byEnd.has(key))]), notices: draft.notices, nextKey: null },
   }, MAX_BROWSE_ITEMS);
 }
 

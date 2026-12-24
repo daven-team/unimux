@@ -1,16 +1,13 @@
 /** What the composer decides without a DOM: its keys, the ways to send, dropped files and changes of the queue. */
 import type { Attachment, SendMode } from '../../../shared/chat';
 import type { AdapterCaps, QueuedMessage } from '../../../shared/chatEvents';
-import { buildPathText, type DropKind } from '../../../shared/pathDrop';
+import { buildPathText, type DropKind, type DropText } from '../../../shared/pathDrop';
 import type { AppPlatform } from '../../../shared/platform';
 import { PROVIDER_REGISTRY, type AgentTransport } from '../../../shared/providers.gen';
 import type { ShellKind } from '../../../shared/types';
 
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-
-const IMAGE_MIMES: Readonly<Record<string, string>> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
-};
+/** What an agent may get as a picture. The content decides, this only says which files are asked for it. */
+const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 
 export type ComposerKey = 'send' | 'newline' | 'recall' | 'slash' | 'none';
 
@@ -52,23 +49,23 @@ export interface DroppedFile {
   size: number | null;
 }
 
-/** Images go as attachments where the agent takes them; every other file is named in the text, the way its agent reads paths. */
-export function attachmentsFromDrop(
-  files: readonly DroppedFile[], o: { transport: AgentTransport | null; cwd: string; platform: AppPlatform; shell: ShellKind },
-): { text: string; attachments: Attachment[]; tooLarge: number; skipped: number } {
-  const takesImages = o.transport === 'claude-stream-json' || o.transport === 'codex-app-server';
-  const attachments: Attachment[] = [];
-  const paths: DroppedFile[] = [];
-  let tooLarge = 0;
-  for (const file of files) {
-    const mime = file.kind === 'file' ? IMAGE_MIMES[/\.(\w+)$/.exec(file.abs)?.[1].toLowerCase() ?? ''] : undefined;
-    if (!takesImages || !mime || file.size === null) paths.push(file);
-    else if (file.size > IMAGE_MAX_BYTES) tooLarge++;
-    else attachments.push({ kind: 'image', path: file.abs, mime });
-  }
-  const { text, skipped } = buildPathText(o.transport === 'claude-stream-json' ? 'claude' : 'codex', paths, o);
-  return { text, attachments, tooLarge, skipped };
+/** Whether the agent sees pictures; `null`: it has not said yet. What its session said goes before what its kind can do. */
+export const seesPictures = (transport: AgentTransport | null, caps: AdapterCaps | null): boolean | null =>
+  caps?.images ?? (transport === null || transport === 'acp' ? null : true);
+
+/** A picture that never was a file: an agent that sees no pictures can do nothing with it. */
+export const isPasted = ({ kind, media }: Attachment): boolean => kind === 'image' && media !== undefined && !media.sourcePath;
+
+/** Which dropped files may go as pictures; the agent gets the paths of the others in the text. */
+export function splitDrop(files: readonly DroppedFile[], sees: boolean | null): { pictures: DroppedFile[]; others: DroppedFile[] } {
+  const isPicture = ({ kind, abs }: DroppedFile): boolean => sees !== false && kind === 'file' && PICTURE_FILE.test(abs);
+  return { pictures: files.filter(isPicture), others: files.filter((file) => !isPicture(file)) };
 }
+
+/** Files named in the text, the way the agent reads paths. */
+export const dropText = (
+  files: readonly Pick<DroppedFile, 'kind' | 'abs'>[], o: { transport: AgentTransport | null; cwd: string; platform: AppPlatform; shell: ShellKind },
+): DropText => buildPathText(o.transport === 'claude-stream-json' ? 'claude' : 'codex', [...files], o);
 
 /** `inserted` over the part of `text` between `start` and `end`, and where the caret goes. */
 export function pasteText(text: string, start: number, end: number, inserted: string): { text: string; caret: number } {
