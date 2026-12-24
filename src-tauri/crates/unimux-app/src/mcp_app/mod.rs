@@ -173,7 +173,7 @@ impl AppBridge {
         self.me.upgrade().expect("the bridge lives while it runs")
     }
 
-    fn ctx(&self) -> Result<Arc<AppContext>, OpError> {
+    pub(crate) fn ctx(&self) -> Result<Arc<AppContext>, OpError> {
         self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
     }
 

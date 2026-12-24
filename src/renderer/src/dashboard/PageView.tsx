@@ -12,10 +12,12 @@ import { confirmTerminalLink } from '../terminalLinks';
 import { ChartBlock } from '../ui/charts';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { IconButton } from '../ui/IconButton';
+import { AskAgentPopover } from './AskAgentPopover';
 import { userChange } from './dashboardStore';
 import { HtmlPageFrame } from './HtmlPageFrame';
-import { cardOwner, useOwnerThreads } from './owners';
+import { cardOwner, useOwnerRoutines, useOwnerThreads } from './owners';
 import { renderPageMarkdown } from './pageMarkdown';
+import { ProjectName } from './ProjectName';
 
 /** How often the age of the page is counted again. */
 const CLOCK_MS = 60_000;
@@ -56,14 +58,17 @@ const MarkdownPage = memo(function MarkdownPage({ page }: { page: Page }) {
   );
 }, (a, b) => a.page.id === b.page.id && a.page.rev === b.page.rev);
 
-/** `readOnly`: shown without the button that removes the page. */
-export function PageView({ page, readOnly = false }: { page: Page; readOnly?: boolean }) {
+/** `readOnly`: shown without the buttons that change or remove the page. `projectName`: when the dashboard has more than one project. */
+export function PageView({ page, projectName, readOnly = false }: { page: Page; projectName?: string; readOnly?: boolean }) {
   const { tr, language } = useI18n();
   const confirm = useConfirm();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads([page]);
-  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr), [page, s, sessionTitles, threads, tr]);
+  const routines = useOwnerRoutines([page]);
+  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr, routines), [page, s, sessionTitles, threads, tr, routines]);
+  /** The button, while the user writes a request to the agent. */
+  const [askFrom, setAskFrom] = useState<HTMLElement | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
@@ -81,15 +86,22 @@ export function PageView({ page, readOnly = false }: { page: Page; readOnly?: bo
   return (
     <section className={page.kind === 'html' ? 'dash-page dash-page--html' : 'dash-page'} aria-label={page.title} data-testid={`dashboard-page-${page.id}`}>
       <div className="dash-page-meta">
-        <span className="dash-owner">
+        <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: owner.label })}>
           {owner.provider ? <ProviderIcon provider={owner.provider} size={12} /> : null}
           <span className="dash-owner-name">{tr('Strona od {owner}', { owner: owner.label })}</span>
         </span>
+        {projectName ? <ProjectName name={projectName} /> : null}
         <span className="dash-updated" title={new Date(page.updatedAt).toLocaleString(language)}>
           {tr('Zaktualizowano {time}', { time: formatAgo(language, page.updatedAt, now) })}
         </span>
-        {readOnly ? null : <IconButton className="dash-page-remove" icon="trash" size="sm" label={tr('Usuń stronę')} testId="dashboard-page-remove" onClick={() => { void remove(); }} />}
+        {readOnly ? null : (
+          <div className="dash-page-actions">
+            <IconButton icon="chat" size="sm" label={tr('Poproś agenta o zmianę strony')} testId="dashboard-page-ask" aria-haspopup="dialog" aria-expanded={askFrom !== null} onClick={(e) => setAskFrom(e.currentTarget)} />
+            <IconButton icon="trash" size="sm" label={tr('Usuń stronę')} testId="dashboard-page-remove" onClick={() => { void remove(); }} />
+          </div>
+        )}
       </div>
+      {askFrom ? <AskAgentPopover item={page} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
       {page.kind === 'markdown' ? <MarkdownPage page={page} /> : <HtmlPageFrame page={page} />}
     </section>
   );

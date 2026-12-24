@@ -51,6 +51,10 @@
 .dash-owner { display: inline-flex; flex: 0 1000 auto; align-items: center; gap: var(--space-2); min-width: 0; }
 .dash-owner > .provider-icon, .dash-owner > svg { flex: none; }
 .dash-owner-name, .dash-updated { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The project gives way after the name of the owner and before the time. */
+.dash-project { display: inline-flex; flex: 0 30 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
+.dash-project > svg { flex: none; }
+.dash-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dash-updated { flex: 0 1 auto; color: var(--text-muted); }
 .dash-time-short { display: none; }
 .dash-refresh { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
@@ -149,7 +153,10 @@
 /* A page without colours of its own is black on white: its scheme is not the app's, so the frame is opaque. */
 .dash-html-frame { flex: 1 0 auto; box-sizing: border-box; width: 100%; min-height: 480px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
 .dash-page-meta { display: flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
-.dash-page-remove { flex: none; margin-left: auto; }
+/* Unlike on a card, the project gives way first, down to its mark (with its tooltip): the buttons act on the page of this owner. */
+.dash-page-meta > .dash-project { flex-shrink: 1000; min-width: 12px; }
+.dash-page-meta > .dash-owner { flex-shrink: 30; }
+.dash-page-actions { display: flex; flex: none; gap: var(--space-1); margin-left: auto; }
 .markdown-preview.dash-page-text { --md-size: var(--text-md); width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; line-height: 1.6; user-select: text; }
 .dash-chart-slot { box-sizing: border-box; min-width: 0; margin: 0 0 var(--space-6); padding: var(--space-5) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
 .dash-chart-slot:has(> .ui-chart-error) { padding: 0; border: 0; background: none; }

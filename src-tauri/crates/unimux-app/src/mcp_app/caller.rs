@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use unimux_chat::adapter::PermissionLevel;
-use unimux_chat::{ChatThread, ThreadFilter};
+use unimux_chat::{AutomationOrigin, ChatThread, ThreadFilter};
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::service::model;
 
@@ -30,6 +30,8 @@ pub struct Caller {
     /// Of a terminal cell what the flags of its profile say ([`level_of_flags`]); `Ask` when they do not.
     pub permission: PermissionLevel,
     pub agent_ref: Option<String>,
+    /// The routine that started the thread.
+    pub routine: Option<String>,
     /// The CLI's own session, when one started.
     pub session_id: Option<String>,
     pub user_started: bool,
@@ -67,6 +69,7 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
         provider: text(profile.get("cli")),
         permission: level_of_profile(profile).unwrap_or(PermissionLevel::Ask),
         agent_ref: text(c.get("agentRef")),
+        routine: None,
         session_id: text(c.pointer("/session/id")),
         user_started: true,
         worktree: text(c.pointer("/worktree/path")),
@@ -143,6 +146,10 @@ async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
         provider: Some(t.provider.as_str().to_string()),
         permission: t.permission,
         agent_ref: Some(t.agent_ref),
+        routine: t.automation.and_then(|origin| match origin {
+            AutomationOrigin::Routine { routine_id, .. } => Some(routine_id),
+            _ => None,
+        }),
         session_id: t.provider_session_id,
         user_started: t.spawn.is_none(),
         worktree: t.worktree.map(|w| w.path).filter(|p| !p.is_empty()),

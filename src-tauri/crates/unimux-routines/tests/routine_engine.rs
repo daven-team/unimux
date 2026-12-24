@@ -717,6 +717,9 @@ async fn a_reused_cell_is_remembered() {
     let run = e.history("r").remove(0);
     assert_eq!((run.status, run.cell_id.as_deref()), (RunStatus::Sent, Some("c1")));
     assert_eq!(e.list()[0].cell_id.as_deref(), Some("c1"));
+    assert_eq!((e.routine_in_cell("c1").as_deref(), e.routine_in_cell("c2")), (Some("r"), None));
+    assert_eq!(e.cells_of("r").first().map(String::as_str), Some("c1"));
+    assert!(e.cells_of("q").is_empty());
     // An editor that was open meanwhile does not know the cell.
     let saved = e.save(Routine { prompt: "x".into(), ..hourly(0) }).unwrap();
     assert_eq!(saved.cell_id.as_deref(), Some("c1"));

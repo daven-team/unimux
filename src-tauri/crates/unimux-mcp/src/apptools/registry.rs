@@ -84,7 +84,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "dashboard",
-        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added. help {topic:\"charts\"} explains the chart format. Refresh scripts: help {topic:\"dashboard-scripts\"}.",
+        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added; all runs of a routine share theirs, so before adding, list and update what is there. help {topic:\"charts\"} explains the chart format. Refresh scripts: help {topic:\"dashboard-scripts\"}.",
         example: "{\"action\":\"add\",\"title\":\"Open PRs\",\"request\":\"show open PRs\",\"size\":\"small\",\"body\":{\"kind\":\"stat\",\"value\":7,\"caption\":\"open pull requests\"}}",
     },
     GroupDef {
@@ -296,7 +296,7 @@ const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
 const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
 const PARSE_MODES: &[&str] = &["auto", "json", "text"];
-const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
+const PAGE_OPS: &[&str] = &["list", "read", "create", "update", "remove"];
 const PAGE_FORMATS: &[&str] = &["markdown", "html"];
 const CELL_MODES: &[&str] = &["reuse", "new"];
 const SCHEDULE_KINDS: &[&str] = &["hourly", "daily", "weekdays", "weekly", "monthly", "interval", "once", "cron"];
@@ -680,8 +680,9 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     write("dashboard", "move", C, &[req("cardId", Id), req("position", Int)]),
     write("dashboard", "resize", C, &[req("cardId", Id), req("size", Choice(CARD_SIZES))]),
     write("dashboard", "remove", C, &[req("cardId", Id)]),
-    // The handler asks: the consent dialog shows the script itself.
-    once(
+    // The handler asks: the consent dialog shows the script itself. Never answered from the retry memory: that knows only the
+    // arguments, and the answer is about the content of the script.
+    write(
         "dashboard",
         "setRefresh",
         C,
@@ -693,7 +694,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("clear", Bool),
         ],
     ),
-    // A read here; every op but `list` is a change (`AppActions::changes`).
+    // A read here; every op but `list` and `read` is a change (`AppActions::changes`).
     read(
         "dashboard",
         "pages",
@@ -706,6 +707,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("content", Doc),
             opt("main", Bool),
             opt("projectId", Id),
+            opt("offset", Int),
+            opt("replace", Json),
         ],
     ),
     // ── routines (the core: RoutineService): the caller's own project; a check script is only the user's to set ──
@@ -816,6 +819,8 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "mcpServers") => "names from mcpServers list",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
         ("agents", "threadId") => "from start",
+        ("dashboard", "offset") => "read: nextOffset of the part before",
+        ("dashboard", "replace") => "update: {old, new} instead of content; old is a text the page has exactly once",
         ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
         ("routines", "agentRef") => "from agents list: every run is a new thread of this agent",
         ("routines", "profileId") => "instead of agentRef, a profile from get_context: every run goes to a cell",

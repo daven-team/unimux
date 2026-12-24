@@ -394,7 +394,11 @@ fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
     let pages = schema::action_schema(find("dashboard", "pages").unwrap());
     let page = |chars: usize| json!({"action":"pages","op":"create","title":"T","content":"x".repeat(chars)});
     assert!(pages.parse(&page(524_288)).is_ok() && pages.parse(&page(524_289)).is_err());
+    let replace = json!({"action":"pages","op":"update","pageId":"x","replace":{"old":"a","new":"b"}});
+    assert_eq!(pages.parse(&replace).unwrap()["replace"], replace["replace"]);
+    assert!(pages.parse(&json!({"action":"pages","op":"read","pageId":"x","offset":30_000})).is_ok());
     let help = schema::help("dashboard").unwrap();
+    assert!(help.contains("nextOffset") && help.contains("update it instead of adding a copy"), "{help}");
     assert!(help.contains("pages {op") && help.contains("\"kind\":\"table\""), "{help}");
     assert!(help.contains("setRefresh {cardId") && help.contains("A refresh never calls a model."), "{help}");
 }
@@ -449,9 +453,14 @@ async fn help_explains_the_refresh_scripts() {
     assert!(schema::help("dashboard").unwrap().contains("Refresh scripts: help {topic:\"dashboard-scripts\"}."));
     let r = call(&tools, "plain", "help", json!({ "topic": "dashboard-scripts" })).await.unwrap();
     let text = r.to_string();
-    for part in
-        ["<project>/.unimux/dashboard/<name>.<ext>", ".cmd or .bat", "Any change", "64 KB", "A refresh never calls a model."]
-    {
+    for part in [
+        "<project>/.unimux/dashboard/<name>.<ext>",
+        ".cmd or .bat",
+        "Any change",
+        "First run:",
+        "64 KB",
+        "A refresh never calls a model.",
+    ] {
         assert!(text.contains(part), "{part}: {text}");
     }
 }
@@ -769,6 +778,32 @@ async fn late_outcome_of_a_change_whose_client_left() {
     assert_eq!(lates[0].3, Ok(json!({ "ran": "git.push" })));
     assert_eq!(call(&tools, "plain", "git", push).await.unwrap(), json!({ "ran": "git.push" }));
     assert_eq!(app.runs().len(), 1);
+}
+
+/// Its answer is about the content of the script, which the arguments do not have: the agent may have repaired it since.
+#[tokio::test]
+async fn a_refresh_script_is_set_again_after_the_client_left() {
+    let (_automation, app, tools) = setup();
+    app.delay(Duration::from_millis(100));
+    let ctx = plain_ctx("plain", false);
+    let cancel = ctx.cancel.clone();
+    let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900 });
+    let running = tools.clone().call("dashboard".into(), Some(args.clone()), ctx);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cancel.cancel();
+    });
+    assert_eq!(running.await, Err(CallError::Aborted));
+    for _ in 0..500 {
+        if !app.lates().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(app.lates().len(), 1);
+    app.answer(|_| Ok(json!({ "consent": "allowed", "firstRun": "ok" })));
+    assert_eq!(call(&tools, "plain", "dashboard", args).await.unwrap()["firstRun"], "ok");
+    assert_eq!(app.runs().len(), 2);
 }
 
 #[tokio::test]

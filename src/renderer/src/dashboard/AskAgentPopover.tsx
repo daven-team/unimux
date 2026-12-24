@@ -1,15 +1,15 @@
-// The request of the user about one card, opened from the menu of the card.
+// The request of the user about one card or page, opened from the menu of the card or the head of the page.
 import { useEffect, useRef, useState } from 'react';
-import { ASK_AGENT_MAX, type Card } from '../../../shared/dashboard';
+import { ASK_AGENT_MAX, type Card, type Page } from '../../../shared/dashboard';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { Popover } from '../ui/Popover';
 import { Textarea } from '../ui/Textarea';
 import { toast } from '../ui/Toast';
-import { askAgent } from './askAgent';
+import { askAgent, isPage } from './askAgent';
 
-export function AskAgentPopover({ card, anchor, onClose }: { card: Card; anchor: HTMLElement; onClose: () => void }) {
+export function AskAgentPopover({ item, anchor, onClose }: { item: Card | Page; anchor: HTMLElement; onClose: () => void }) {
   const { tr } = useI18n();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -28,7 +28,7 @@ export function AskAgentPopover({ card, anchor, onClose }: { card: Card; anchor:
     if (sending || !text.trim()) return;
     setSending(true);
     try {
-      await askAgent(card, text);
+      await askAgent(item, text);
       onClose();
     } catch {
       // The popover stays open with the text.
@@ -38,7 +38,7 @@ export function AskAgentPopover({ card, anchor, onClose }: { card: Card; anchor:
   };
 
   return (
-    <Popover open anchor={anchor} onClose={cancel} placement="bottom-end" ariaLabel={tr('Poproś agenta o zmianę')} testId="dashboard-ask" className="dash-ask">
+    <Popover open anchor={anchor} onClose={cancel} placement="bottom-end" ariaLabel={tr(isPage(item) ? 'Poproś agenta o zmianę strony' : 'Poproś agenta o zmianę')} testId="dashboard-ask" className="dash-ask">
       <Field label={tr('Co zmienić?')} hint={tr('Prośba pojawi się u agenta gotowa do wysłania.')}>
         <Textarea
           ref={field}

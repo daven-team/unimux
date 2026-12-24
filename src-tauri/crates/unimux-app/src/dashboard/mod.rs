@@ -2,6 +2,7 @@
 //! the `dashboard` switch on. Every change, of an agent or of the user, goes through [`DashboardService::apply`], which
 //! tells the main window the new revision.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +16,7 @@ use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
-use unimux_dashboard::model::{Card, OwnerKind, RefreshSpec};
+use unimux_dashboard::model::{Card, OwnerKind, Page, RefreshSpec};
 use unimux_dashboard::scripts::scrubbed_env_from;
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
@@ -51,6 +52,29 @@ pub enum SetRefreshOutcome {
     Pending,
 }
 
+/// A change of one part of a page.
+pub struct PageEdit {
+    pub id: String,
+    pub title: Option<String>,
+    pub main: Option<bool>,
+    pub old: String,
+    pub new: String,
+}
+
+/// `text` with `new` in place of the one `old` in it.
+fn replace_once(text: &str, old: &str, new: &str) -> Result<String, Refusal> {
+    let refused = |why: &str| Err(Refusal::Content(format!("replace.old {why}; the page was not changed")));
+    let Some(first) = old.chars().next() else { return refused("is empty") };
+    let Some(at) = text.find(old) else {
+        return refused("is not in the page: copy it exactly from pages read");
+    };
+    // Also one that overlaps the first.
+    if text[at + first.len_utf8()..].contains(old) {
+        return refused("is in the page more than once: copy a longer part");
+    }
+    Ok([&text[..at], new, &text[at + old.len()..]].concat())
+}
+
 /// What a refresh put on a card needs next.
 enum PutRefresh {
     Ask(Box<ConsentSubject>),
@@ -62,7 +86,7 @@ fn card_subject(id: &str) -> String {
     format!("card:{id}")
 }
 
-fn card_question(ctx: &AppContext, card: Card, spec: &RefreshSpec, script: ConsentScript, changed: bool) -> ConsentSubject {
+fn card_question(ctx: &Arc<AppContext>, card: Card, spec: &RefreshSpec, script: ConsentScript, changed: bool) -> ConsentSubject {
     ConsentSubject {
         subject: card_subject(&card.id),
         changed,
@@ -187,6 +211,11 @@ impl DashboardService {
         self.store.snapshot()
     }
 
+    /// See [`DashboardStore::read`].
+    pub fn read<T>(&self, f: impl FnOnce(&Dashboard) -> T) -> T {
+        self.store.read(f)
+    }
+
     /// Makes a change and tells the main window its revision. Writes the file, so not on an async worker.
     pub fn apply(&self, change: Change, actor: &Actor) -> Result<Dashboard, Refusal> {
         let command = match &change {
@@ -203,10 +232,28 @@ impl DashboardService {
         {
             self.crash.warn(&format!("dashboard: could not save that a consent ended: {e}"));
         }
+        self.changed(&dashboard);
+        Ok(dashboard)
+    }
+
+    /// Changes a page and puts `new` in place of the one `old` in its text. Writes the file, so not on an async worker.
+    pub fn replace_in_page(&self, edit: PageEdit, actor: &Actor) -> Result<Dashboard, Refusal> {
+        let PageEdit { id, title, main, old, new } = edit;
+        let is_own = |page: &&Page| page.id == id && (page.owner_kind, &page.owner_id) == (actor.owner_kind, &actor.owner_id);
+        let change = |dashboard: &Dashboard| -> Result<_, Refusal> {
+            // Without the text the change itself refuses a page that is gone or of another agent.
+            let content = dashboard.pages.iter().find(is_own).map(|page| replace_once(&page.content, &old, &new)).transpose()?;
+            Ok(Cow::Owned(Change::PageUpdate { id: id.clone(), title, content, main }))
+        };
+        let dashboard = self.store.apply_with(change, actor, now_ms())?;
+        self.changed(&dashboard);
+        Ok(dashboard)
+    }
+
+    fn changed(&self, dashboard: &Dashboard) {
         self.flush_later();
         self.events.emit(Scope::Main, "dashboard:changed", vec![json!(dashboard.revision)]);
         self.wake_scheduler();
-        Ok(dashboard)
     }
 
     /// Gives a card a refresh script, or takes it away (`None`). The user is asked about a script they have not allowed for this
