@@ -943,4 +943,45 @@ describe('composer of a draft', () => {
     await mounted.rerender(element({ draft }));
     expect([field().value, q('chat-attach-0')]).toEqual(['', null]);
   });
+
+  it('keeps the message and every prompt of the Library that came while it was on its way', async () => {
+    const prompt = (text: string) => act(async () => chatTarget.getLibraryChatTarget().insert(text, { send: false }));
+    const paths = vi.spyOn(window.mc, 'pathsForFiles');
+    /** A message with a file that is still read, and two prompts; gives what ends the read. */
+    const sendAndGoOn = async () => {
+      let answer = (_: string[]) => {};
+      paths.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      await write('a long message');
+      await drop([file('a.txt')]);
+      await press(field(), 'Enter');
+      await prompt('one');
+      await prompt('two');
+      expect([field().value, field().readOnly]).toEqual(['a long message', true]);
+      return (found: string[]) => act(async () => answer(found));
+    };
+    await mounted.rerender(element({ draft }));
+    // The file cannot be added: the message stays with the user.
+    await (await sendAndGoOn())([]);
+    expect([field().value, field().readOnly]).toEqual(['a long message\none\ntwo', false]);
+    expect(onFirstSend).not.toHaveBeenCalled();
+    await write('');
+    // It is there: the message starts the thread, whose composer gets the prompts.
+    let started = (_: string) => {};
+    onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
+    await (await sendAndGoOn())(['C:\\p\\a.txt']);
+    expect(onFirstSend).toHaveBeenCalledOnce();
+    expect(onFirstSend.mock.calls[0][0].text).not.toContain('one');
+    await prompt('three');
+    await show(`c${++threads}`);
+    await act(async () => started(threadId));
+    expect(field().value).toBe('');
+    await mounted.rerender(element({ threadId }));
+    expect(field().value).toBe('one\ntwo\nthree');
+    // In a thread as well.
+    await write('');
+    await (await sendAndGoOn())(['C:\\p\\a.txt']);
+    expect(send.mock.calls[0][1].text).not.toContain('one');
+    expect(field().value).toBe('one\ntwo');
+    paths.mockRestore();
+  });
 });

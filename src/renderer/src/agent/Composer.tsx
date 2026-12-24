@@ -20,7 +20,7 @@ import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, returnToContent, sendWhenAdded, sentTexts, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
+import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
@@ -54,12 +54,19 @@ function insertAtCaret(id: string, field: Field, inserted: string): void {
   writeText(id, field, field.current?.selectionStart ?? length, field.current?.selectionEnd ?? length, inserted);
 }
 
-/** The text prepared for a composer, which gets it no more. */
-function takeSeed(id: string): string | null {
+/** Like `insertAtCaret`, but a message that is on its way stays as it is: the text waits for what becomes of it. */
+function insertText(id: string, field: Field, text: string): void {
+  const { starting, due } = contentOf(id);
+  if (starting || due) addForLater(id, text);
+  else insertAtCaret(id, field, text);
+}
+
+/** The text prepared for a composer and what waits there for later; the composer gets them no more. */
+function takeSeed(id: string): string {
   const { composerSeed } = useAgentUi.getState();
-  if (composerSeed?.key !== id) return null;
-  useAgentUi.setState({ composerSeed: null });
-  return composerSeed.text;
+  const isMine = composerSeed?.key === id;
+  if (isMine) useAgentUi.setState({ composerSeed: null });
+  return [isMine ? composerSeed.text : '', takeLater(id)].filter(Boolean).join('\n');
 }
 
 /** What the user sent to a thread, the newest last: in this run, and before it as far as the thread is loaded. */
@@ -93,7 +100,7 @@ interface MessageBoxProps {
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, starting = false, due = false, adding = 0 } = content;
+  const { text, attachments, starting = false, due = false, adding = 0, later } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -127,6 +134,10 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     field.current?.focus();
     field.current?.setSelectionRange(seed.length, seed.length);
   }, [id, field, seed, isLocked, text]);
+  // What came while the message was on its way stands behind it once the message stays here after all.
+  useLayoutEffect(() => {
+    if (later && !isLocked && seed === null) appendToComposer(id, takeLater(id));
+  }, [id, seed, isLocked, later]);
 
   function send(): void {
     // What was pasted a moment ago is there before the next render.
@@ -422,7 +433,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
 
   useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
     if (now) void send({ text, attachments: [] });
-    else insertAtCaret(threadId, field, text);
+    else insertText(threadId, field, text);
   });
 
   return (
@@ -495,7 +506,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
-      if (seed !== null) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
+      if (seed) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
     };
     try {
       onOpen(await onFirstSend(input, onOpen));
@@ -512,13 +523,10 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   }
 
   useLibraryTarget(id, name, field, (text, now) => {
-    const { starting, due } = contentOf(id);
-    // The message that starts the thread stays as it is: the text waits for the thread.
-    if (starting || due) useAgentUi.setState({ composerSeed: { key: id, text } });
-    else if (now && isEmptyContent(id)) {
+    if (now && isEmptyContent(id)) {
       changeContent(id, { text });
       void start({ text, attachments: [] });
-    } else insertAtCaret(id, field, text);
+    } else insertText(id, field, text);
   });
 
   return (
