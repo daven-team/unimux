@@ -477,6 +477,24 @@ async fn the_name_the_window_shows_reaches_a_built_in_agent() {
     );
 }
 
+/// The window shows an own agent by the name its file gives it, so a mention with that name has to work too.
+#[test]
+fn an_own_agent_answers_to_the_name_the_user_reads() {
+    let ctx =
+        crate::chat_wiring::tests::test_context_with(Default::default(), json!({ "version": 1, "projects": [], "settings": {} }));
+    let agents = ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = |name: &str, more: &str| {
+        std::fs::write(agents.join(format!("{name}.md")), format!("---\nname: {name}\ndescription: d\n{more}---\nx\n")).unwrap();
+    };
+    file("code-reviewer", "unimux:\n  displayName: Recenzent kodu\n");
+    file("plain", "");
+    let members = ["builtin:copilot", "unimux:code-reviewer", "unimux:plain", "unimux:gone"].map(String::from);
+    let names = shown_names(&ctx, &members);
+    let shown: Vec<_> = names.iter().map(|(member, name)| (member.as_str(), name.as_str())).collect();
+    assert_eq!(shown, [("builtin:copilot", "GitHub Copilot"), ("unimux:code-reviewer", "Recenzent kodu")]);
+}
+
 #[tokio::test]
 async fn max_parallel_queues_and_delivers_on_completion() {
     let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 2).await;

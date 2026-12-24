@@ -51,6 +51,10 @@ const FOLDER_UNTRUSTED: &str = "The user does not trust the folder of this proje
 const CHANGED: &str = "The provider, model or permission of the agent changed while the user was asked. Start it again.";
 const NO_BIN: &str = "The bin of the computer did not take the file, so nothing was deleted. The user can delete it in unimux.";
 const GONE: &str = "unimux does not know the agent that asks.";
+const MAX_DISPLAY_NAME: usize = 60;
+const MAX_TITLE: usize = 80;
+const MAX_STARTERS: usize = 3;
+const MAX_STARTER: usize = 160;
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -228,6 +232,9 @@ fn view(entry: &AgentEntry) -> Value {
     if let Some(permission) = permission_of(def) {
         view["permission"] = json!(permission);
     }
+    if let Some(name) = def.unimux.as_ref().and_then(|u| u.display_name.as_ref()) {
+        view["displayName"] = json!(name);
+    }
     if !entry.problems.is_empty() {
         view["problems"] = entry.problems.iter().map(|p| json!(p.code)).collect();
     }
@@ -244,8 +251,13 @@ fn whole(entry: &AgentEntry) -> Value {
     if let Some(u) = &entry.def.unimux {
         view["skills"] = json!(u.skills);
         view["mcpServers"] = json!(u.mcp_servers);
-        if let Some(color) = &u.color {
-            view["color"] = json!(color);
+        for (key, value) in [("title", &u.title), ("icon", &u.icon), ("color", &u.color)] {
+            if let Some(value) = value {
+                view[key] = json!(value);
+            }
+        }
+        if !u.starters.is_empty() {
+            view["starters"] = json!(u.starters);
         }
     }
     view
@@ -281,8 +293,15 @@ fn with_fields(mut def: AgentDefinition, call: &AppCall) -> AgentDefinition {
     if let Some(servers) = names(call, "mcpServers") {
         u.mcp_servers = servers;
     }
-    if let Some(color) = field(call, "color") {
-        u.color = color;
+    for (key, own) in
+        [("displayName", &mut u.display_name), ("title", &mut u.title), ("icon", &mut u.icon), ("color", &mut u.color)]
+    {
+        if let Some(value) = field(call, key) {
+            *own = value;
+        }
+    }
+    if let Some(starters) = names(call, "starters") {
+        u.starters = starters;
     }
     let provider = u.provider.clone().unwrap_or_else(|| DEFAULT_PROVIDER.into());
     if provider != before {
@@ -299,6 +318,21 @@ fn with_fields(mut def: AgentDefinition, call: &AppCall) -> AgentDefinition {
     }
     def.unimux = Some(u).filter(|u| *u != Default::default());
     def
+}
+
+/// Refuses a name, a job or first tasks that the window would cut.
+fn check_face(call: &AppCall) -> Result<(), OpError> {
+    let chars = |key: &str| arg(call, key).map_or(0, |text| text.trim().chars().count());
+    for (key, most) in [("displayName", MAX_DISPLAY_NAME), ("title", MAX_TITLE)] {
+        if chars(key) > most {
+            return Err(OpError::message(format!("{key} may have at most {most} characters.")));
+        }
+    }
+    let starters = names(call, "starters").unwrap_or_default();
+    if starters.len() > MAX_STARTERS || starters.iter().any(|text| text.chars().count() > MAX_STARTER) {
+        return Err(OpError::message(format!("starters: at most {MAX_STARTERS}, each up to {MAX_STARTER} characters.")));
+    }
+    Ok(())
 }
 
 /// Refuses what a save would refuse and names that nothing here has, before the user is asked. Names nobody knew `before`
@@ -322,6 +356,7 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
 
 /// A new agent in the unimux folder, by default of the caller's own provider.
 async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    check_face(call)?;
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
     let name = arg(call, "name").unwrap_or_default();
     let agent = agent_ref(AgentScope::Unimux, None, name);
@@ -369,6 +404,7 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
     if call.args.as_object().is_none_or(|args| args.keys().all(|key| key == "action" || key == "agentRef")) {
         return Err(OpError::message(NOTHING));
     }
+    check_face(call)?;
     let entry = read(bridge, agent).await?;
     if entry.scope == AgentScope::Builtin {
         return Err(OpError::message(BUILTIN));

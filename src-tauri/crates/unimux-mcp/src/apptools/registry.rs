@@ -286,6 +286,25 @@ const SKILL_SCOPES: &[&str] = &["project", "user"];
 const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 /// Full access is the user's to give.
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
+/// The pictures the agent editor offers (`FACE_ICONS` in agentFace.ts).
+const AGENT_ICONS: &[&str] = &[
+    "agent",
+    "sparkle",
+    "search",
+    "eye",
+    "shield",
+    "checklist",
+    "edit",
+    "note",
+    "snippet",
+    "terminal",
+    "branch",
+    "database",
+    "chart",
+    "dashboard",
+    "palette",
+    "tag",
+];
 const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
 const PARSE_MODES: &[&str] = &["auto", "json", "text"];
 const PAGE_OPS: &[&str] = &["list", "create", "update", "remove"];
@@ -623,6 +642,10 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("skills", Strings),
             opt("mcpServers", Strings),
             opt("tools", Strings),
+            opt("displayName", Short),
+            opt("title", Short),
+            opt("starters", Strings),
+            opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
         ],
     ),
@@ -640,6 +663,10 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("skills", Strings),
             opt("mcpServers", Strings),
             opt("tools", Strings),
+            opt("displayName", Short),
+            opt("title", Short),
+            opt("starters", Strings),
+            opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
         ],
     ),
@@ -804,6 +831,9 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
+        ("agents", "displayName") => "the name the user sees, up to 60 characters",
+        ("agents", "title") => "its job in a few words, up to 80 characters",
+        ("agents", "starters") => "up to 3 first tasks the user can click, up to 160 characters each",
         ("agents", "threadId") => "from start",
         ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",
         ("routines", "agentRef") => "from agents list: every run is a new thread of this agent",

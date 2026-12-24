@@ -49,6 +49,12 @@ pub struct UnimuxAgentFields {
     pub mcp_servers: Vec<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// What the user reads instead of the file name, which stays the identity of the agent.
+    pub display_name: Option<String>,
+    /// Its job in a few words, under the name.
+    pub title: Option<String>,
+    /// First tasks an empty chat offers.
+    pub starters: Vec<String>,
     /// Names of the catalog agents a Claude session gets as subagents.
     pub subagents: Vec<String>,
     /// Only the servers of `mcp_servers`, none of the CLI's own.
@@ -124,6 +130,9 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
         mcp_servers: keys.list("mcpServers").unwrap_or_default(),
         icon: keys.text("icon"),
         color: keys.text("color"),
+        display_name: keys.text("displayName"),
+        title: keys.text("title"),
+        starters: keys.texts("starters").unwrap_or_default(),
         subagents: keys.list("subagents").unwrap_or_default(),
         strict_mcp: keys.flag("strictMcp"),
         extra: Map::new(),
@@ -179,6 +188,14 @@ impl Fields {
                 None
             }
         }
+    }
+
+    /// A YAML list of texts; one text is a list of one, whatever commas it has.
+    fn texts(&mut self, key: &str) -> Option<Vec<String>> {
+        if let Some(value) = self.map.get_mut(key).filter(|value| value.is_string()) {
+            *value = Value::Array(vec![value.take()]);
+        }
+        self.list(key)
     }
 
     /// A YAML list of texts or one comma text.
@@ -454,6 +471,9 @@ You review changes ...
                 mcp_servers: vec!["github".into()],
                 icon: Some("shield".into()),
                 color: Some("#8fb8ff".into()),
+                display_name: Some("Recenzent: kodu".into()),
+                title: Some("yes".into()),
+                starters: vec!["Check my changes, then the tests".into(), "# no comment".into()],
                 subagents: vec!["helper".into()],
                 strict_mcp: Some(true),
                 extra: serde_json::Map::from_iter([("newer".into(), serde_json::json!({ "on": true }))]),
@@ -466,6 +486,20 @@ You review changes ...
         assert_eq!(back.extra.keys().collect::<Vec<_>>(), ["zeta", "alpha"]);
         assert!(text.contains("\n  strictMcp: true\n"), "{text}");
         assert!(text.find("\nalpha:").unwrap() < text.find("\nunimux:").unwrap(), "{text}");
+    }
+
+    /// The name, the job and the first tasks are optional, and a file without them is written back without them.
+    #[test]
+    fn face_fields_are_read_and_left_out_when_empty() {
+        let text = "---\nname: a\ndescription: d\nunimux:\n  displayName: Code reviewer\n  title: Finds real problems\n  starters: Check my changes, please\n---\n";
+        let u = parse_agent(text, "a").unwrap().unimux.unwrap();
+        assert_eq!((u.display_name.as_deref(), u.title.as_deref()), (Some("Code reviewer"), Some("Finds real problems")));
+        assert_eq!((u.starters.as_slice(), u.extra.is_empty()), (&["Check my changes, please".to_owned()][..], true));
+
+        let old = parse_agent(EXAMPLE, "reviewer").unwrap();
+        assert_eq!(old.unimux.as_ref().unwrap().starters, Vec::<String>::new());
+        let written = render_agent(&old);
+        assert!(["displayName", "title", "starters"].iter().all(|key| !written.contains(key)), "{written}");
     }
 
     /// No tools is not the same as no `tools` key (Claude Code: every tool).

@@ -41,6 +41,7 @@ use unimux_mcp::catalog::Role;
 use unimux_mcp::service::{AgentThreadInfo, model};
 use unimux_providers::AgentTransport;
 
+use crate::catalog_wiring::ensure_catalog;
 use crate::commands::chat::channel_store;
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
@@ -183,7 +184,8 @@ pub trait ConductorPorts: Send + Sync {
     fn threads_are_sound(&self) -> bool {
         true
     }
-    /// What the window calls the members whose names are not in their refs: the built-in agents.
+    /// What the window calls the members whose names are not in their refs: the built-in agents, and own ones with a name for
+    /// the user.
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
     /// The threads of a channel that are not archived, the last used first.
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread>;
@@ -1415,6 +1417,16 @@ async fn start_member(
     Ok(chat.start(request).await?.id)
 }
 
+/// Ref -> what the window calls the agent, for those whose ref does not say it.
+pub(crate) fn shown_names(ctx: &Arc<AppContext>, members: &[String]) -> BTreeMap<String, String> {
+    let (state, catalog) = (ctx.state.get(), ensure_catalog(ctx));
+    let shown = |member: &String| match member.strip_prefix("builtin:") {
+        Some(id) => Some(descriptor_of(&state, id)?.display_name),
+        None => catalog.read_agent(member).ok()?.def.unimux?.display_name.filter(|name| !name.trim().is_empty()),
+    };
+    members.iter().filter_map(|member| Some((member.clone(), shown(member)?))).collect()
+}
+
 impl ConductorPorts for AppPorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
         channel_store(&*self.ctx.upgrade()?).get(id)
@@ -1433,9 +1445,8 @@ impl ConductorPorts for AppPorts {
     }
 
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {
-        let Some(state) = self.ctx.upgrade().map(|ctx| ctx.state.get()) else { return BTreeMap::new() };
-        let builtin = channel.member_agent_refs.iter().filter_map(|member| Some((member, member.strip_prefix("builtin:")?)));
-        builtin.filter_map(|(member, id)| Some((member.clone(), descriptor_of(&state, id)?.display_name))).collect()
+        let Some(ctx) = self.ctx.upgrade() else { return BTreeMap::new() };
+        shown_names(&ctx, &channel.member_agent_refs)
     }
 
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread> {

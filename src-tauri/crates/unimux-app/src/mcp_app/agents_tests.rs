@@ -198,6 +198,44 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     }
 }
 
+/// The name the user reads, the job and the first tasks go into the file, and what the window would cut is refused.
+#[tokio::test]
+async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
+    let lab = lab();
+    let face = json!({ "displayName": " Code reviewer ", "title": "Finds real problems", "starters": ["Check my changes, please"],
+        "icon": "eye", "color": "#a9c49a" });
+    let with = |action: &str, more: &Value| {
+        let mut args = json!({ "action": action, "agentRef": "unimux:reviewer" });
+        if action == "create" {
+            args = json!({ "action": action, "name": "tester", "description": "Runs tests.", "instructions": "Run them." });
+        }
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    for (action, name) in [("create", "tester"), ("update", "reviewer")] {
+        let saved = run(&lab, with(action, &face)).await.unwrap();
+        assert_eq!(saved["displayName"], "Code reviewer");
+        let read = run(&lab, json!({ "action": "read", "agentRef": format!("unimux:{name}") })).await.unwrap();
+        for (key, value) in [("title", &face["title"]), ("starters", &face["starters"]), ("icon", &face["icon"])] {
+            assert_eq!(&read[key], value, "{name} {key}");
+        }
+        let before = text(&lab, name);
+        for (bad, words) in [
+            (json!({ "displayName": "x".repeat(61) }), "displayName may have at most 60"),
+            (json!({ "title": "ż".repeat(81) }), "title may have at most 80"),
+            (json!({ "starters": ["a", "b", "c", "d"] }), "starters: at most 3"),
+            (json!({ "starters": ["x".repeat(161)] }), "each up to 160"),
+        ] {
+            let error = error(run(&lab, with(action, &bad)).await);
+            assert!(error.contains(words), "{error}");
+        }
+        assert_eq!(text(&lab, name), before);
+    }
+    run(&lab, with("update", &json!({ "displayName": "", "starters": [] }))).await.unwrap();
+    let text = text(&lab, "reviewer");
+    assert!(!text.contains("displayName") && !text.contains("starters") && text.contains("title: Finds"), "{text}");
+}
+
 #[tokio::test]
 async fn full_permission_is_refused_by_the_schema() {
     for action in ["create", "update"] {
