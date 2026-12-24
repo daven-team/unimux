@@ -2310,6 +2310,79 @@ async fn a_message_into_an_archived_helper_shows_while_git_works_and_can_be_stop
     assert_eq!(shown_messages(&h, &t), ["first", "once more"]);
 }
 
+/// The chat of an archived thread offers to remove a worktree it has.
+#[tokio::test(start_paused = true)]
+async fn a_worktree_that_was_made_for_nothing_is_the_one_of_the_thread_only_when_it_stays() {
+    use crate::service::WorktreeRemoval;
+
+    for stays in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let t = h.svc.start(in_worktree("first")).await.unwrap().id;
+        h.settle().await;
+        h.svc.archive(&t, true).await.unwrap();
+        let before = h.deps.removals.lock().len();
+        h.deps.delay_creation(Duration::from_secs(60));
+        h.deps.delay_removal(Duration::from_secs(60));
+        if stays {
+            h.deps.set_removal(Ok(WorktreeRemoval::KeptContents));
+        }
+        let sent = sent_back(&h, &t, "again");
+        h.settle_for(Duration::from_secs(1)).await;
+        h.svc.interrupt(&t).await.unwrap();
+        sent.await.unwrap().unwrap();
+        h.settle_for(Duration::from_secs(90)).await;
+        assert_eq!(h.deps.removals.lock().len(), before + 1, "it is being removed");
+        assert_eq!((h.thread(&t).archived, h.thread(&t).worktree), (true, None), "stays: {stays}");
+        h.settle_for(Duration::from_secs(90)).await;
+        let thread = h.thread(&t);
+        assert_eq!((thread.archived, thread.worktree.is_some(), thread.worktree_due), (true, stays, None), "stays: {stays}");
+        assert_eq!(h.deps.removals.lock().len(), before + 1, "stays: {stays}");
+        let told = notice_keys(&h, &t).iter().filter(|key| *key == crate::notices::WORKTREE_CONTENTS).count();
+        assert_eq!(told, usize::from(stays));
+    }
+}
+
+/// The same for one that comes back: it leaves the archive with the change that gives it the new worktree.
+#[tokio::test(start_paused = true)]
+async fn no_archived_thread_shows_the_worktree_it_comes_back_into() {
+    use crate::service::WorktreeRemoval;
+
+    for (refused, stays) in [(false, false), (true, false), (true, true)] {
+        let h = harness(AdapterCaps::all());
+        let t = h.svc.start(in_worktree("first")).await.unwrap().id;
+        h.settle().await;
+        h.svc.archive(&t, true).await.unwrap();
+        let before = h.deps.removals.lock().len();
+        h.deps.delay_creation(Duration::from_secs(5));
+        h.deps.delay_removal(Duration::from_secs(5));
+        if stays {
+            h.deps.set_removal(Ok(WorktreeRemoval::KeptContents));
+        }
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        h.svc.on_threads(std::sync::Arc::new(move |changed: &[ChatThread], _: &[String]| {
+            sink.lock().extend(changed.iter().map(|t| (t.archived, t.worktree.is_some())));
+        }));
+        let (back, ()) = tokio::join!(h.svc.bring_back_in_worktree(&t), async {
+            h.settle_for(Duration::from_secs(1)).await;
+            if refused {
+                h.deps.remove_project("p1");
+            }
+            h.settle_for(Duration::from_secs(6)).await;
+            // Git is done, and the one that nobody takes is being removed.
+            assert!(!seen.lock().contains(&(true, true)), "refused: {refused}, stays: {stays}: {:?}", seen.lock());
+        });
+        h.settle().await;
+        assert_eq!(back.is_err(), refused);
+        let thread = h.thread(&t);
+        assert_eq!((thread.archived, thread.worktree.is_some(), thread.worktree_due), (refused, !refused || stays, None));
+        assert_eq!(seen.lock().contains(&(true, true)), stays, "refused: {refused}");
+        assert_eq!(h.deps.removals.lock().len() - before, usize::from(refused), "stays: {stays}");
+        let told = notice_keys(&h, &t).iter().filter(|key| *key == crate::notices::WORKTREE_CONTENTS).count();
+        assert_eq!(told, usize::from(stays), "refused: {refused}");
+    }
+}
+
 /// Else it would work in the folder of the project before the window sends the message and brings the thread back.
 #[tokio::test(start_paused = true)]
 async fn an_edit_of_the_queue_starts_nothing_in_an_archived_thread() {

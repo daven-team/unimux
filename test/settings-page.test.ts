@@ -142,6 +142,8 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     // The mark tells the place: no ring around the page until the focus comes back another way.
     expect(content.hasAttribute('data-quiet-focus')).toBe(true);
     expect(readFileSync('src/renderer/src/settings/settings.css', 'utf8')).toContain('.settings-content:not([data-quiet-focus]):focus-visible {');
+    // After a key the browser draws an outline of its own.
+    expect(readFileSync('src/renderer/src/settings/settings.css', 'utf8')).toContain('.settings-content[data-quiet-focus] { outline: none; }');
     // Another window takes the keyboard and gives it back: the content stays the active element.
     content.dispatchEvent(new FocusEvent('blur'));
     expect(content.hasAttribute('data-quiet-focus')).toBe(true);

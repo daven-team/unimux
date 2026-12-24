@@ -53,7 +53,8 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
     <section className="chat-view" data-testid="chat-view">
       <ChatHeader thread={thread} draft={draft} />
       {thread?.channelId && <ConductorHeader thread={thread} />}
-      {thread?.archived && thread.worktree && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
+      {/* One that is on its way back works in it again. */}
+      {thread?.archived && thread.worktree && !isStarting(thread) && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
       {thread && <AgentModeNotice thread={thread} />}
       {thread ? <ThreadMessages thread={thread} /> : <div className="chat-view__blank">{draft && <ChatWelcome key={shown} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />

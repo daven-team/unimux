@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 
-use super::header::{self, Format, Picture};
+use super::header::{self, Format, Picture, end_jpeg};
 use super::resolve::{open_no_wait, shown_path};
 use super::sweep::{Limits, RemovedListener, is_automatic};
 use super::{
@@ -251,14 +251,18 @@ impl MediaStore {
         Some(StoredMedia { media: entry.media, path: is_there.then_some(path), removed, mark: entry.mark })
     }
 
-    /// A picture and its content; `None` for a file, which nobody draws.
+    /// A picture and its content for the page, a cut-off JPEG with an end ([`end_jpeg`]); `None` for a file, which nobody draws.
     pub fn read_picture(&self, owner: &MediaOwner, id: &MediaId) -> Option<(ChatMedia, Vec<u8>)> {
         let stored = self.get(owner, id).filter(|s| s.media.kind == MediaKind::Image)?;
         let mut bytes = Vec::new();
         open_no_wait(&stored.path?).ok()?.take(PICTURE_BYTES + 1).read_to_end(&mut bytes).ok()?;
         // The type of the answer is the one of the content, whatever the index says.
         let is_picture = Format::of(&bytes).is_some_and(|format| format.mime() == stored.media.mime);
-        (is_picture && bytes.len() as u64 <= PICTURE_BYTES).then_some((stored.media, bytes))
+        if !is_picture || bytes.len() as u64 > PICTURE_BYTES {
+            return None;
+        }
+        end_jpeg(&mut bytes);
+        Some((stored.media, bytes))
     }
 
     /// The file to open or to show in its folder: the original while it still is what the chat shows, else a copy under its

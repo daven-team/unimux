@@ -66,6 +66,10 @@
 .chat-details { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; font-size: var(--text-sm); }
 .chat-details dt { color: var(--text-secondary); }
 .chat-details dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.chat-details__cost { font-variant-numeric: tabular-nums; }
+.chat-details__cost > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.chat-details__cost > div > span + span { flex: none; }
+.chat-details__cost > div + div { color: var(--text-secondary); }
 
 .agent-list__tools { padding-top: var(--space-1); }
 .agent-list__tools > .agent-list__project { flex: 1 1 100%; min-width: 0; }

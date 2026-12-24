@@ -854,6 +854,22 @@ describe('queue', () => {
   });
 });
 
+describe('a thread of the archive', () => {
+  it('offers to remove its worktree, but not while it comes back', async () => {
+    const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
+    Object.assign(window.mc.chat, { models: async () => [] });
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const card = async (more: object) => {
+      await mounted.rerender(React.createElement(ChatView, { key: 'chat', thread: { ...thread(threadId), archived: true, ...more }, draft: null }));
+      return q(`worktree-card-${threadId}`) !== null;
+    };
+    expect(await card({ status: 'stopped' })).toBe(true);
+    expect(await card({ status: 'resuming' })).toBe(false);
+    expect(await card({ status: 'starting' })).toBe(false);
+    expect(await card({ status: 'working', archived: false })).toBe(false);
+  });
+});
+
 describe('a chat that comes to the front', () => {
   it('takes the keyboard, but not from a code editor in an open dialog', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);

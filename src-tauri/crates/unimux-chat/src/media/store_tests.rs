@@ -1,4 +1,4 @@
-use super::super::header::tests::{gif_of, png_of};
+use super::super::header::tests::{gif_of, jpeg_of, png_of};
 use super::super::{Roots, resolve_local, set_age};
 use super::*;
 use crate::adapter::{Attachment, AttachmentKind};
@@ -86,6 +86,24 @@ fn a_file_is_copied_with_what_its_bytes_say() {
     assert_eq!(rig.add("drawing.svg").unwrap().kind, MediaKind::File);
     let text = NewMedia::picture("a.png", MediaOrigin::User);
     assert!(matches!(rig.store.add_bytes(&rig.owner, b"text", text), Err(MediaError::NotAPicture)));
+}
+
+/// Without an end the WebView draws nothing of a large one, and says nothing.
+#[test]
+fn the_page_gets_a_jpeg_that_ends() {
+    let rig = rig();
+    let whole = jpeg_of(8, 6, None);
+    for (cut, end) in [(0, &[][..]), (1, &[0xff, 0xd9]), (2, &[0xff, 0xd9])] {
+        let kept = &whole[..whole.len() - cut];
+        let media = rig.add_bytes(kept);
+        // The copy, its size and what is saved from it stay as they came.
+        assert_eq!((media.mime.as_str(), media.size), ("image/jpeg", kept.len() as u64));
+        assert_eq!(std::fs::read(rig.store.get(&rig.owner, &media.id).unwrap().path.unwrap()).unwrap(), kept);
+        assert_eq!(rig.store.read_picture(&rig.owner, &media.id), Some((media, [kept, end].concat())), "{cut}");
+    }
+    let half = &png_of(8, 6, 8, &[])[..40];
+    let media = rig.add_bytes(half);
+    assert_eq!(rig.store.read_picture(&rig.owner, &media.id).unwrap().1, half);
 }
 
 #[test]
