@@ -7,7 +7,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fake::FakeApp;
-use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys};
+use super::registry::{
+    APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys,
+};
 use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
