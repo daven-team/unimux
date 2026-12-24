@@ -221,7 +221,8 @@ struct Probe {
     target: String,
     /// The user accepted the server's host key during this login.
     host_key: Arc<AtomicBool>,
-    /// A question is in the dialog and the user has not answered it.
+    /// The login has a question that the user has not answered, neither in the dialog nor at another session with the same
+    /// question.
     asking: Arc<AtomicBool>,
 }
 
@@ -273,6 +274,13 @@ fn spawn(f: impl Future<Output = ()> + Send + 'static) {
 }
 
 impl McpProbes {
+    /// The user answered the question of a probe's login (the coordinator's `answered`).
+    pub fn answered(&self, session_id: &str) {
+        if let Some(p) = self.probes.lock().get(session_id) {
+            p.asking.store(false, Ordering::SeqCst);
+        }
+    }
+
     fn sink(&self) -> MessageSink {
         let c = self.coordinator.clone();
         Arc::new(move |m| {
@@ -326,26 +334,30 @@ impl SessionSink for McpProbes {
         let (coordinator, id) = (self.coordinator.clone(), session_id.to_string());
         spawn(async move {
             let bridge = probe.as_ref().and_then(|p| p.bridge.upgrade());
-            let reply = match (&probe, bridge) {
-                (Some(p), Some(b)) => match b.secret(&p.cell, &p.target, prompt).await {
-                    Ok(reply) => {
-                        p.asking.store(false, Ordering::SeqCst);
-                        reply
-                    }
-                    Err(Unanswered) => None,
-                },
-                _ => None,
+            let said = match (&probe, bridge) {
+                (Some(p), Some(b)) => b.secret(&p.cell, &p.target, prompt).await,
+                _ => Err(Unanswered),
             };
-            let answer = answer_of(&id, &prompt_id, reply);
-            if let (PromptAnswer::HostKey { .. }, Some(p)) = (&answer, &probe) {
+            let answer = said.map(|reply| answer_of(&id, &prompt_id, reply));
+            if let (Ok(PromptAnswer::HostKey { .. }), Some(p)) = (&answer, &probe) {
                 p.host_key.store(true, Ordering::SeqCst);
             }
-            let Some(c) = coordinator.upgrade() else { return };
-            // An answer the coordinator refuses (a choice the question does not offer) must not leave the login waiting.
-            if !c.answer(answer) {
-                c.answer(PromptAnswer::Cancel { cell_id: id, prompt_id });
+            if let Some(c) = coordinator.upgrade() {
+                pass_on(&c, id, prompt_id, answer);
             }
         });
+    }
+}
+
+/// What came of the dialog, for the coordinator. No answer is no cancel: every session with this question hears that.
+fn pass_on(c: &SshCoordinator, cell_id: String, prompt_id: String, answer: Result<PromptAnswer, Unanswered>) {
+    let Ok(answer) = answer else {
+        c.expire(&cell_id, &prompt_id);
+        return;
+    };
+    // An answer the coordinator refuses (a choice the question does not offer) must not leave the login waiting.
+    if !c.answer(answer) {
+        c.answer(PromptAnswer::Cancel { cell_id, prompt_id });
     }
 }
 
@@ -707,8 +719,11 @@ mod tests {
         AskPassword {
             then_fail: bool,
         },
-        /// The server shows a host key unimux does not know; the login goes on only when it is accepted.
-        AskHostKey,
+        /// The server shows a host key unimux does not know; the login goes on only when it is accepted, and then fails
+        /// (`then_fail`) or succeeds.
+        AskHostKey {
+            then_fail: bool,
+        },
     }
 
     /// The login of a server: what it was asked to do and what it got.
@@ -720,7 +735,8 @@ mod tests {
         typed: Mutex<Vec<String>>,
         commands: Mutex<Vec<String>>,
         auth: Mutex<Option<oneshot::Sender<Option<Vec<String>>>>>,
-        host_key: Mutex<Option<oneshot::Sender<bool>>>,
+        /// By session: two logins can show the same host key.
+        host_key: Mutex<HashMap<String, oneshot::Sender<bool>>>,
     }
 
     struct FakeDialer(Arc<Fake>);
@@ -759,19 +775,23 @@ mod tests {
                             None => Err(SshErrorCode::Cancelled),
                         }
                     }
-                    Script::AskHostKey => {
+                    Script::AskHostKey { then_fail } => {
                         let (tx, rx) = oneshot::channel();
-                        *f.host_key.lock() = Some(tx);
+                        f.host_key.lock().insert(id.clone(), tx);
                         sink(HostMessage::HostKey { id, prompt_id: "k1".into(), key: BLOB.into() });
-                        if rx.await.unwrap_or(false) { conn() } else { Err(SshErrorCode::HostKeyRejected) }
+                        match rx.await.unwrap_or(false) {
+                            true if then_fail => Err(SshErrorCode::Auth),
+                            true => conn(),
+                            false => Err(SshErrorCode::HostKeyRejected),
+                        }
                     }
                 }
             })
         }
         fn answer(&self, cmd: HostCommand) {
             self.0.commands.lock().push(cmd.id().to_string());
-            if let HostCommand::HostKeyAnswer { accept, .. } = &cmd
-                && let Some(tx) = self.0.host_key.lock().take()
+            if let HostCommand::HostKeyAnswer { id, accept, .. } = &cmd
+                && let Some(tx) = self.0.host_key.lock().remove(id)
             {
                 let _ = tx.send(*accept);
             }
@@ -896,7 +916,7 @@ mod tests {
     /// another server looked like the old one. It shows the address, port and user the login goes to.
     #[tokio::test]
     async fn the_host_key_question_shows_the_real_endpoint() {
-        let s = setup(Script::AskHostKey, FakeFiles::new(&[]));
+        let s = setup(Script::AskHostKey { then_fail: false }, FakeFiles::new(&[]));
         // The host now signs in through an identity: its user is the one shown.
         s.ctx
             .state
@@ -966,12 +986,60 @@ mod tests {
             // The login hears no answer while the dialog is still open, as when the time of the coordinator is up.
             let cell_id = s.fake.sessions.lock()[0].clone();
             let prompt_id = request["prompt"]["id"].as_str().unwrap().to_string();
-            assert!(link(&s.ctx).coordinator.answer(PromptAnswer::Cancel { cell_id, prompt_id }));
+            pass_on(&link(&s.ctx).coordinator, cell_id, prompt_id, Err(Unanswered));
             let answer = running.await.unwrap();
             if install {
                 assert_eq!(answer, Err(OpError::message(NO_ANSWER)));
             } else {
                 assert_eq!(answer, Ok(json!({ "ok": false, "error": NO_ANSWER })));
+            }
+            no_probe_left(&s);
+        }
+    }
+
+    /// Two agents test the same unknown server: the question is one, so the answer at one of them is the user's answer for
+    /// both, and a question whose time was up is unanswered for both.
+    #[tokio::test]
+    async fn an_answer_given_at_another_login_with_the_same_host_key_is_the_users() {
+        let rejected = describe(SshErrorCode::HostKeyRejected);
+        for (choice, told) in
+            [(Some("cancel"), rejected), (Some("once"), describe(SshErrorCode::Auth)), (None, NO_ANSWER.to_string())]
+        {
+            let s = setup(Script::AskHostKey { then_fail: true }, FakeFiles::new(&[]));
+            let test = || {
+                let b = s.bridge.clone();
+                tokio::spawn(async move { run(b, call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await })
+            };
+            let first = test();
+            let request = sent_event(&s.sent, "mcp:secret").await;
+            let second = test();
+            let shared = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let other = sent_event(&s.sent, "mcp:secret").await;
+                    if other["id"] != request["id"] {
+                        return other;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the second login asks too");
+            assert_eq!(shared["prompt"]["id"], request["prompt"]["id"], "one question for both");
+            // Only the dialog of the first login ends.
+            let prompt_id = request["prompt"]["id"].as_str().unwrap().to_string();
+            let reply = match choice {
+                Some("cancel") => Some(None),
+                Some(choice) => Some(Some(json!({ "promptId": prompt_id, "hostKey": choice }))),
+                None => None,
+            };
+            if let Some(reply) = reply {
+                assert!(s.bridge.dialogs.answer_secret(request["id"].as_str().unwrap(), reply));
+            } else {
+                let cell_id = s.fake.sessions.lock()[0].clone();
+                pass_on(&link(&s.ctx).coordinator, cell_id, prompt_id, Err(Unanswered));
+            }
+            for login in [first, second] {
+                assert_eq!(login.await.unwrap(), Ok(json!({ "ok": false, "error": told })), "{choice:?}");
             }
             no_probe_left(&s);
         }

@@ -32,6 +32,7 @@ const CELLS: [&str; 4] = [
 struct Rec {
     sent: Mutex<Vec<HostCommand>>,
     prompts: Mutex<Vec<(String, Option<Value>)>>,
+    answered: Mutex<Vec<String>>,
     sessions: Mutex<Vec<SessionState>>,
     vault_changes: AtomicUsize,
     host_down: AtomicBool,
@@ -66,6 +67,9 @@ impl CoordinatorEvents for Events {
     }
     fn prompt(&self, cell_id: &str, prompt: Option<&Value>) {
         self.0.prompts.lock().push((cell_id.to_string(), prompt.cloned()));
+    }
+    fn answered(&self, cell_id: &str) {
+        self.0.answered.lock().push(cell_id.to_string());
     }
     fn vault_changed(&self) {
         self.0.vault_changes.fetch_add(1, Ordering::SeqCst);
@@ -290,6 +294,7 @@ async fn withdraws_a_killed_cell_from_a_coalesced_prompt() {
     until(|| f.open(CELLS[0]).is_some() && f.open(CELLS[1]).is_some()).await;
     f.coord.killed(CELLS[0]);
     assert!(f.open(CELLS[0]).is_none());
+    assert!(f.rec.answered.lock().is_empty(), "a closed cell is no answer");
     assert_eq!(first.await.unwrap(), Err(SshErrorCode::Cancelled));
     let p = f.open(CELLS[1]).unwrap();
     assert!(f.values(1, &p, &["right"], false));
@@ -328,6 +333,9 @@ async fn coalesces_host_key_prompts_saves_trust_and_accepts_known_keys() {
         prompt_id: p["id"].as_str().unwrap().into(),
         choice: HostKeyChoice::Save
     }));
+    let mut answered = f.rec.answered.lock().clone();
+    answered.sort();
+    assert_eq!(answered, [CELLS[0], CELLS[1]], "one answer for every cell of the prompt");
     until(|| f.rec.sent.lock().iter().filter(|m| matches!(m, HostCommand::HostKeyAnswer { accept: true, .. })).count() == 2)
         .await;
     assert_eq!(f.stores.known_hosts().await.lock().list().len(), 1);
@@ -507,6 +515,7 @@ async fn cancels_an_unanswered_prompt_after_the_timeout() {
     assert_eq!(f.connect(0).await.unwrap(), Err(SshErrorCode::Cancelled));
     assert!(f.open(CELLS[0]).is_none());
     assert_eq!(f.last_session().error, Some(SshErrorCode::Cancelled));
+    assert!(f.rec.answered.lock().is_empty(), "the user did not answer");
 }
 
 #[tokio::test(flavor = "multi_thread")]
