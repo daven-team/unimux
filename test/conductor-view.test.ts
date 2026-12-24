@@ -272,6 +272,27 @@ describe('the header of a channel', () => {
     expect(stop()).toEqual([]);
   });
 
+  it('shows the start on the task the member starts for, not on one it was not told about', async () => {
+    const one = (id: string, task: string) => request({ id, routedTo: ['unimux:reviewer'], queued: [], tasks: { 'unimux:reviewer': task } });
+    chat.channels.requests.mockResolvedValue([one('a', 't1'), one('b', 't2')]);
+    const cellId = 'thread:rev';
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'starting' }));
+    const other = { id: 't0', cellId: 'thread:other', status: 'in_progress' };
+    const next = { id: 't2', cellId, status: 'queued', delivery: 'native' };
+    await show(view.ConductorHeader, { thread: LEAD });
+    const said = () => ['a', 'b'].map((id) => {
+      const card = q(`conductor-request-${id}`);
+      return [card.querySelector('[data-testid="conductor-task-unimux-reviewer"]')!.textContent, card.querySelector('[data-testid="conductor-stop-unimux-reviewer"]') !== null];
+    });
+    for (const untold of [{ dependsOn: ['t0'] }, { deliveryError: 'refused' }]) {
+      await tasks(other, { id: 't1', cellId, status: 'queued', delivery: 'pending', ...untold }, next);
+      expect(said()).toEqual([['W kolejce', false], ['Uruchamianie', true]]);
+    }
+    // The notice is on its way.
+    await tasks({ ...other, status: 'completed' }, { id: 't1', cellId, status: 'queued', delivery: 'pending', dependsOn: ['t0'] }, next);
+    expect(said()).toEqual([['Uruchamianie', true], ['W kolejce', false]]);
+  });
+
   it('keeps the answer of the last read when an earlier one comes later', async () => {
     const answers: Array<(requests: ConductorRequestView[]) => void> = [];
     chat.channels.requests.mockImplementation(() => new Promise((done) => { answers.push(done); }));

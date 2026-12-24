@@ -5,7 +5,7 @@ import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
 import { taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
-import { TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
+import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
 import { StatusMark } from '../agent/threadMarks';
@@ -214,8 +214,10 @@ function RequestCard(props: RequestProps) {
   const { request } = props;
   const { tr } = useI18n();
   const tasks = useStore((st) => st.s.automation.tasks);
+  // Nobody tells the member now: other tasks come first, or the notice failed. It does not start for that one.
+  const isUntold = (task: AgentTask) => task.delivery === 'pending' && (task.deliveryError !== undefined || openPrerequisites(task, tasks).length > 0);
   // The oldest one comes first in the state.
-  const isNext = (task: AgentTask | undefined) => task !== undefined && tasks.find((t) => t.cellId === task.cellId && t.status === 'queued') === task;
+  const isNext = (task: AgentTask | undefined) => task !== undefined && tasks.find((t) => t.cellId === task.cellId && t.status === 'queued' && !isUntold(t)) === task;
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
       {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
