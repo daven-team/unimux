@@ -69,7 +69,7 @@ const CONNECTS = new Set(['remote', 'db', 'redis']);
 
 /** [places, what the user is told when one of them was changed]. Without a text: part of another line, or of a closed grid. */
 const OFF = [
-  [[cell('heldBack')], (n) => `Komórki w gridach (${n}): żaden agent ani terminal nie startuje sam i żadna rozmowa się nie wznawia. Włączenie: „Uruchom ponownie” na komórce, w komórce SSH „Połącz”. Zamknięty grid otwarty na nowo startuje swoje komórki od razu.`],
+  [[cell('heldBack')], (n) => `Komórki w siatkach (${n}): żaden agent ani terminal nie startuje sam i żadna rozmowa się nie wznawia. Włączenie: „Uruchom ponownie” na komórce, w komórce SSH „Połącz”. Zamknięta siatka otwarta na nowo startuje swoje komórki od razu.`],
   [[cell('promptQueue.paused')], (n) => `Kolejki promptów (${n}): wstrzymane. Włączenie: „Wznów kolejkę” w komórce.`],
   [['automation.paused'], () => 'Zadania i wiadomości zespołu: wstrzymane. Włączenie: panel „Zespół AI”, przycisk „Wznów automatyzację”.'],
   [['settings.sshRestoreSessions'], () => 'Przywracanie sesji SSH przy starcie: wyłączone. Włączenie: Ustawienia > SSH > „Przywracaj sesje SSH po ponownym uruchomieniu”.'],
@@ -80,7 +80,7 @@ const OFF = [
   [['settings.dashboardScriptsPaused'], () => 'Skrypty pulpitu, harmonogramu i przepływów: wstrzymane. Włączenie: Ustawienia > Pulpit > wyłącz „Wstrzymaj wszystkie skrypty odświeżania”.'],
   [['settings.routinesEnabled'], () => 'Harmonogram: wyłączony. Włączenie: Ustawienia > Harmonogram > „Uruchamiaj zadania z harmonogramu”.'],
   [['settings.mcpServers[].enabled'], (n) => `Twoje serwery MCP (${n}): wyłączone. Włączenie: Ustawienia > „Serwery MCP”.`],
-  [['settings.backgroundLoad'], () => 'Wczytywanie gridów w tle: tylko widoczny grid. Zmiana: Ustawienia > Terminal > „Wczytywanie sesji w tle po uruchomieniu”.'],
+  [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Terminal > „Wczytywanie sesji w tle po uruchomieniu”.'],
   [['settings.updateMode'], () => 'Pytanie o aktualizację przy starcie: wyłączone. Zmiana: Ustawienia > Ogólne > „Sposób instalowania aktualizacji”.'],
   [[cell('ssh.resume'), closedCell('ssh.resume'), closedCell('heldBack'), closedCell('promptQueue.paused')], null],
 ];
@@ -179,7 +179,7 @@ function main() {
   if (kept) console.log('Dane testowe z poprzedniego razu zostały, razem z tym, co w nich włączono. Nowa kopia: --fresh.');
   else if (!copies.length) console.log('Nie ma zapisanego stanu unimux do skopiowania: wersja testowa wystartuje pusta.');
   else {
-    console.log('\nKopia Twojego stanu jest gotowa. Projekty, gridy, notatki, snippety, hosty i bazy są na miejscu. Wyłączone na start:');
+    console.log('\nKopia Twojego stanu jest gotowa. Projekty, siatki, notatki, snippety, hosty i bazy są na miejscu. Wyłączone na start:');
     for (const line of offLines(copies[0].off)) console.log(`- ${line}`);
     console.log('Nie skopiowano: zapisanych kont, haseł i kluczy SSH, haseł baz. Wersja testowa zapyta o nie, gdy będą potrzebne.');
   }
