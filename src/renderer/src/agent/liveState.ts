@@ -22,7 +22,13 @@ function labelOf(item: ChatItem): StepLabel | null {
   return label;
 }
 
-/** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks; it waits for a subagent only when it does nothing itself. */
+/** A subagent is at work, maybe since an earlier turn. */
+const hasSubagent = (m: ThreadModel): boolean => m.order.some((key) => {
+  const entry = m.entries.get(key);
+  return entry?.kind === 'item' && entry.item.kind === 'subagent' && entry.item.status === 'running';
+});
+
+/** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks; a subagent and its calls count only when it does nothing itself. */
 export function liveState(m: ThreadModel): Live | null {
   if (!m.working || m.hasNewer) return null;
   if (pendingApprovalKeys(m).length > 0) return { kind: 'waiting' };
@@ -55,8 +61,8 @@ export function liveState(m: ThreadModel): Live | null {
     // The newest one, and a subagent only while nothing else runs.
     else if (labelOf(item) && (!step || step.kind === 'subagent' && item.kind !== 'subagent')) step = item;
   }
-  // A subagent in the background keeps nobody waiting while the agent writes or thinks.
-  if (step && !(step.kind === 'subagent' && (isWriting || isThinking))) return { kind: 'step', label: labelOf(step)!, since: step.startedAt };
+  // While the agent writes or thinks, a subagent runs in the background, and the calls it makes are steps of this turn too.
+  if (step && !((isWriting || isThinking) && hasSubagent(m))) return { kind: 'step', label: labelOf(step)!, since: step.startedAt };
   if (isWriting) return { kind: 'writing', since };
   if (plan) return { kind: 'plan', text: shortText(plan, LABEL_CHARS), since };
   return { kind: 'thinking', since };

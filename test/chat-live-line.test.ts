@@ -48,6 +48,21 @@ describe('what the agent does now', () => {
     expect(kind(begin, started('s', sub, 10), ended('a', { kind: 'agentMessage', text: 'H' }))).toBe('step');
   });
 
+  it('is what the agent does itself while a subagent in the background makes its calls', () => {
+    const sub = started('s', { kind: 'subagent', name: 'Rev', description: '', status: 'running' }, 10);
+    const nested = started('c', command('rg x'), 30);
+    const [writes, thinks] = (['agentMessage', 'reasoning'] as const).map((kind) => started(kind, { kind, text: 'H' }, 20));
+    expect(kind(begin, sub, writes, nested)).toBe('writing');
+    expect(kind(begin, sub, nested, thinks)).toBe('thinking');
+    expect(kind(begin, sub, nested)).toBe('step');
+    // Without a subagent the call is its own.
+    expect(kind(begin, writes, nested)).toBe('step');
+    // The subagent began in the turn before.
+    const next = 't1:2';
+    const inNext = (e: ThreadEvent) => ({ ...e, item: { ...(e as { item: ChatItem }).item, turnId: next } }) as ThreadEvent;
+    expect(kind(begin, sub, end, { ...begin, turnId: next } as ThreadEvent, inNext(writes), inNext(nested))).toBe('writing');
+  });
+
   it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {
     expect(kind(begin, retry, none)).toBe('thinking');
     expect(kind(begin, retry, started('c', command('ls -la')))).toBe('step');
