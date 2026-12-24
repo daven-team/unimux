@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
 import { cx } from '../../ui/cx';
@@ -5,10 +6,13 @@ import { Spinner } from '../../ui/Spinner';
 import { AnsweredQuestions, questionsOfCall } from './AnsweredQuestions';
 import type { CardProps } from './entries';
 import { StepPictures } from './StepPictures';
+import { RefusedSteps } from './threadContext';
 
 export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall'>) {
   const { tr } = useI18n();
-  const { server, name, inputSummary, resultSummary, isError, media = [] } = item;
+  const { server, name, inputSummary, resultSummary, media = [] } = item;
+  const isRefused = useContext(RefusedSteps).has(item);
+  const isError = item.isError && !isRefused;
   const asked = questionsOfCall(item);
   return (
     <div className={cx('chat-step', isError && 'chat-step--danger')}>

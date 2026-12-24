@@ -30,10 +30,10 @@ function isUndone(item: ChatItem): boolean {
 const ASKS_FOR_STEP: ReadonlySet<ApprovalRequest['kind']> = new Set(['command', 'fileChange', 'tool', 'plan']);
 
 /**
- * The steps the user did not allow. A request does not name its step: it is one that never ran, with the same command, else the
+ * The steps the user did not allow, of the `entries` of one turn. A request does not name its step: it is one that never ran, with the same command, else the
  * nearest one of its kind before the request, else after it. What nobody answered in time was not refused.
  */
-function refusedSteps(entries: readonly Entry[]): ReadonlySet<ChatItem> {
+export function refusedSteps(entries: readonly Entry[]): ReadonlySet<ChatItem> {
   const refused = new Set<ChatItem>();
   entries.forEach((entry, at) => {
     if (entry.kind !== 'approval' || !ASKS_FOR_STEP.has(entry.request.kind)) return;

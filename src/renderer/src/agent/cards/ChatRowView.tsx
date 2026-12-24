@@ -1,5 +1,6 @@
 /** One row of the chat: picks the card for what the row holds. */
 import { memo, useRef, type JSX } from 'react';
+import type { ChatItem } from '../../../../shared/chatEvents';
 import type { ProviderId } from '../../../../shared/providers';
 import { tr as say, useI18n } from '../../i18n';
 import { toast } from '../../store';
@@ -9,7 +10,7 @@ import { AgentAvatar } from '../AgentAvatar';
 import { branchThread, useAgent } from '../agentUi';
 import { appendToComposer, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
-import type { ChatRow, Entry } from '../threadModel';
+import type { ChatRow, Entry, ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
 import { OutcomeRow, QuestionRow } from './ApprovalCard';
@@ -22,10 +23,10 @@ import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { StepsRow } from './StepsRow';
 import { SubagentCard } from './SubagentCard';
-import { RowThread } from './threadContext';
+import { RefusedSteps, RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
-import { WorkRow } from './WorkRow';
+import { refusedSteps, WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -37,6 +38,7 @@ interface ContentProps {
   entries: readonly Entry[];
   expanded?: boolean;
   cwd: string;
+  refused?: ReadonlySet<ChatItem>;
 }
 
 function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: ChatRow; entry: StoredItem; expanded?: boolean; cwd: string }) {
@@ -148,15 +150,29 @@ function Speaker({ threadId }: { threadId: string }) {
   return thread ? <SpeakerLine agentRef={thread.agentRef} provider={thread.provider} /> : null;
 }
 
+const NONE: ReadonlySet<ChatItem> = new Set();
+
+const beginsTurn = (entry: Entry | undefined): boolean => entry?.kind === 'user' && entry.id === `${entry.turnId}:0`;
+
+/** The refused steps of the turn a row with an error is in: their requests have rows of their own. */
+function refusedAround({ order, entries }: ThreadModel, row: ChatRow, held: readonly Entry[]): ReadonlySet<ChatItem> {
+  if (row.work || !held.some((e) => e.kind === 'item' && (e.item.kind === 'command' || e.item.kind === 'toolCall') && e.item.isError)) return NONE;
+  const at = order.indexOf(row.entryIds[0]);
+  let from = at;
+  while (from > 0 && !beginsTurn(entries.get(order[from])) && entries.get(order[from - 1])?.kind !== 'turnEnd') from--;
+  const end = order.findIndex((key, i) => i > at && (entries.get(key)?.kind === 'turnEnd' || beginsTurn(entries.get(key))));
+  return refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []));
+}
+
 function RowFrame(props: ContentProps) {
-  const { threadId, row, entries } = props;
+  const { threadId, row, entries, refused = NONE } = props;
   // The row of a turn has the first of its steps too.
   const itemId = row.work ? row.key : row.entryIds[0];
   return (
     <RowThread value={threadId}>
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
         {row.isReply && <Speaker threadId={threadId} />}
-        <Content {...props} />
+        <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
         {(row.kind === 'user' || row.kind === 'assistant') && <RowMenu threadId={threadId} itemId={itemId} entry={entries[0]} />}
       </div>
     </RowThread>
@@ -173,8 +189,9 @@ interface StoredRowProps {
 /** Reads its entries as it draws: another version of the row is what tells that they changed. */
 const StoredRow = memo(
   function StoredRow({ threadId, row, expanded, cwd }: StoredRowProps) {
-    const { entries } = chatWire().store(threadId).get();
-    return <RowFrame threadId={threadId} row={row} entries={row.entryIds.flatMap((id) => entries.get(id) ?? [])} expanded={expanded} cwd={cwd} />;
+    const model = chatWire().store(threadId).get();
+    const entries = row.entryIds.flatMap((id) => model.entries.get(id) ?? []);
+    return <RowFrame threadId={threadId} row={row} entries={entries} expanded={expanded} cwd={cwd} refused={refusedAround(model, row, entries)} />;
   },
   (a, b) => a.threadId === b.threadId && a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.expanded === b.expanded && a.cwd === b.cwd,
 );

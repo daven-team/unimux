@@ -120,6 +120,34 @@ describe('chat cards', () => {
     expect(drawn).toBe(0);
   });
 
+  it('shows no error on a step the user refused, only on those that failed', async () => {
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'no', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+    await chatWire().setVisible('no');
+    const step = (id: string, body: object) => ({ type: 'itemCompleted', item: { id, turnId: 'no:1', startedAt: 1, endedAt: 2, isError: true, ...body } });
+    const ran = (id: string, line: string) => step(id, command({ command: line, exitCode: null }));
+    const tool = (id: string) => step(id, { kind: 'toolCall', server: null, name: id, inputSummary: '', resultSummary: null });
+    const denied = (requestId: string, kind: string, details: object) => [
+      { type: 'approval', request: { requestId, kind, summary: '', details, options: [] } },
+      { type: 'approvalDone', requestId, decision: { optionId: 'deny', kind: 'deny', by: 'user' } },
+    ];
+    chatWire().push({ seq: 1, threads: [{ threadId: 'no', events: [
+      { type: 'userMessage', itemId: 'no:1:0', text: 'hi', attachments: [] },
+      ran('failed', 'make'), ran('refused', 'rm -rf build'), ...denied('q1', 'command', { command: 'rm -rf build' }),
+      tool('Read'), tool('Edit'), ...denied('q2', 'tool', {}),
+      { type: 'turnEnded', turnId: 'no:1', status: { status: 'completed' }, durationMs: 1 },
+      // The same command in the next turn, which nobody asked about.
+      { type: 'userMessage', itemId: 'no:2:0', text: 'again', attachments: [] },
+      ran('later', 'rm -rf build'),
+    ] }] } as never);
+    const rows = () => rowsOf(chatWire().store('no').get());
+    await vi.waitFor(() => expect(rows().at(-1)?.key).toBe('later'));
+    mounted = await mount(React.createElement('div', null, ...rows().map((one) => React.createElement(cards.ChatRowView, { key: one.key, threadId: 'no', row: one, expanded: true }))));
+    const hasError = (id: string) => !!q(`chat-row-${id}`).querySelector('.ui-chip--danger');
+    expect(['failed', 'refused', 'later'].map(hasError)).toEqual([true, false, true]);
+    const steps = [...q('chat-row-Read').querySelectorAll('.chat-step')];
+    expect(steps.map((el) => [el.querySelector('.chat-step__name')!.textContent, el.classList.contains('chat-step--danger'), !!el.querySelector('.ui-badge')])).toEqual([['Read', true, true], ['Edit', false, false]]);
+  });
+
   it('formats durations and tokens without empty fields', () => {
     expect(text.formatDuration(850)).toBe('850 ms');
     expect(text.formatDuration(12_300)).toBe('12 s');
