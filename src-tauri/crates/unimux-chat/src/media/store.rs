@@ -23,6 +23,7 @@ use super::{
     DRAFT_BYTES, FILE_BYTES, MOVING_PIXELS, MediaError, MediaPlace, OpenedFile, PICTURE_BYTES, PICTURE_PIXELS, RefuseReason,
     Resolved, mark, mime_of_name, open_resolved, resolve_local, safe_file_name,
 };
+use crate::adapter::Attachment;
 use crate::event::{ChatMedia, MediaKind, MediaOrigin, ThreadEvent};
 use crate::ids::{MediaId, ThreadId, is_uuid};
 use crate::store::{ChatDirs, read_page, retry_transient};
@@ -271,14 +272,23 @@ impl MediaStore {
     /// the message was accepted it goes, with [`Self::remove_all`]. Until then this can be called again. An id that the draft
     /// has no more is taken as the thread has it; one that neither has is [`MediaError::Gone`].
     pub fn copy_draft(&self, draft: &str, ids: &[MediaId], thread: &ThreadId) -> Result<Vec<ChatMedia>, MediaError> {
-        let (from, to) = (MediaOwner::Draft(draft.to_string()), MediaOwner::from(thread));
-        let (_, folder) = (self.folder(&from)?, self.make_folder(&to)?);
+        self.copy(&MediaOwner::Draft(draft.to_string()), ids, thread)
+    }
+
+    /// Gives `to` what `from` shows, for a message that goes on into another thread: the same ids, all of them or none.
+    pub fn copy_to_thread(&self, from: &ThreadId, ids: &[MediaId], to: &ThreadId) -> Result<Vec<ChatMedia>, MediaError> {
+        self.copy(&MediaOwner::from(from), ids, to)
+    }
+
+    fn copy(&self, from: &MediaOwner, ids: &[MediaId], thread: &ThreadId) -> Result<Vec<ChatMedia>, MediaError> {
+        let to = MediaOwner::from(thread);
+        let (_, folder) = (self.folder(from)?, self.make_folder(&to)?);
         let lock = self.lock(&to);
         let _held = lock.lock();
         let mut index = self.load(&to, &folder)?;
         let (mut copied, mut ready) = (Vec::new(), Vec::new());
         for id in ids {
-            let Some(StoredMedia { media, path: Some(path), mark }) = self.get(&from, id) else {
+            let Some(StoredMedia { media, path: Some(path), mark }) = self.get(from, id) else {
                 let known = self.look_up(&to, &folder, &mut index, id).filter(|known| known.path.is_some());
                 copied.push(known.ok_or(MediaError::Gone)?.media);
                 continue;
@@ -487,13 +497,16 @@ impl MediaStore {
     }
 }
 
+/// What the store has of an attachment.
+fn copies(attachment: &Attachment) -> impl Iterator<Item = &ChatMedia> {
+    attachment.media.iter().chain(&attachment.small)
+}
+
 /// Every picture and file an event shows.
 fn media_of(event: &ThreadEvent) -> Vec<&ChatMedia> {
     match event {
-        ThreadEvent::UserMessage { attachments, .. } => attachments.iter().filter_map(|a| a.media.as_ref()).collect(),
-        ThreadEvent::QueueChanged { items } => {
-            items.iter().flat_map(|m| &m.attachments).filter_map(|a| a.media.as_ref()).collect()
-        }
+        ThreadEvent::UserMessage { attachments, .. } => attachments.iter().flat_map(copies).collect(),
+        ThreadEvent::QueueChanged { items } => items.iter().flat_map(|m| &m.attachments).flat_map(copies).collect(),
         ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item } => item.body.media().iter().collect(),
         _ => Vec::new(),
     }

@@ -34,8 +34,8 @@ use unimux_providers::AgentTransport;
 
 use crate::acp::flavor::flavor_for;
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
-    UserInput,
+    AdapterCaps, ApprovalDecision, Attachment, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode,
+    SessionSpec, UserInput,
 };
 use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
@@ -48,6 +48,7 @@ use crate::factory::AdapterContext;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::media::{NO_PICTURES, for_agent, without_pictures};
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -569,6 +570,8 @@ struct Actor {
     deferred: VecDeque<Cmd>,
     pending_model: Option<Option<String>>,
     pending_permission: Option<PermissionLevel>,
+    /// What the last session said about pictures: a message that waits for an agent that sees them starts no other one.
+    images: Option<bool>,
     /// Start the next queued message when no turn runs.
     pump: bool,
     /// Why the last session did not start or stopped, or its last turn failed; gone once one lives or a turn ends well.
@@ -648,6 +651,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         deferred: VecDeque::new(),
         pending_model: None,
         pending_permission: None,
+        images: None,
         halted: None,
         status,
         just_ended: None,
@@ -1166,7 +1170,7 @@ impl Actor {
             return;
         }
         if let Some((input, origin)) = first {
-            self.open_turn(input, origin).await;
+            self.open_turn(input, origin, None).await;
         }
     }
 
@@ -1238,8 +1242,18 @@ impl Actor {
     /// Puts a message into the running turn. One that a dead process did not take waits in the queue, as for the turn it
     /// would have started. `id` is the one the message had in the queue.
     async fn steer(&mut self, input: UserInput, origin: TurnOrigin, id: Option<String>) {
-        let Some(adapter) = self.adapter.as_mut() else { return self.requeue_front(input, origin, id) };
-        let result = adapter.send(input.clone(), SendMode::Steer).await;
+        if self.adapter.is_none() {
+            return self.requeue_front(input, origin, id);
+        }
+        if self.cannot_see(&input.attachments) {
+            return self.enqueue(input, origin);
+        }
+        let found = self.find_pictures(input.clone()).await;
+        let result = match (found, self.adapter.as_mut()) {
+            (Ok(input), Some(adapter)) => adapter.send(input, SendMode::Steer).await,
+            (Err(e), _) => Err(e),
+            (_, None) => return self.requeue_front(input, origin, id),
+        };
         if result.as_ref().is_err_and(|e| e.code == ChatErrorCode::ProcessExited) {
             self.requeue_front(input, origin, id);
             self.dying = true;
@@ -1257,7 +1271,8 @@ impl Actor {
         }
         self.save_queue();
         if let Err(e) = result {
-            self.notice(NoticeLevel::Error, &e.message);
+            let told = self.told(&e);
+            self.notice(NoticeLevel::Error, &told);
         }
     }
 
@@ -1275,6 +1290,10 @@ impl Actor {
             return;
         }
         self.shared.touch(&self.thread);
+        if self.queue.iter().any(|m| m.id == id && self.cannot_see(&m.attachments)) {
+            let _ = reply.send(Err(ChatError::new(ChatErrorCode::Refused, "the agent takes no pictures").with_key(NO_PICTURES)));
+            return;
+        }
         if self.way_to_others(id).is_some() {
             if let Some(answer) = self.keeps_from_others().await {
                 let _ = reply.send(answer);
@@ -1413,7 +1432,7 @@ impl Actor {
                 return;
             }
         }
-        self.open_turn(input, origin).await;
+        self.open_turn(input, origin, id).await;
     }
 
     /// Whether a turn may still begin with a message; one that may not is dropped.
@@ -1801,6 +1820,7 @@ impl Actor {
         }
         let model = started.model.clone().or(model);
         self.adapter = Some(adapter);
+        self.images = started.caps.images;
         self.session = Some(Session {
             provider_session_id: started.provider_session_id.clone(),
             model: model.clone(),
@@ -2149,10 +2169,44 @@ impl Actor {
         self.emit(ThreadEvent::TitleChanged { title, source: TitleSource::User });
     }
 
-    /// Opens a turn and sends its first message, unless what it is about ended while the session started.
-    async fn open_turn(&mut self, input: UserInput, origin: TurnOrigin) {
+    /// Whether the agent that runs takes no pictures and `attachments` has one that only an agent with eyes can use.
+    fn cannot_see(&self, attachments: &[Attachment]) -> bool {
+        self.session.as_ref().is_some_and(|s| s.caps.images == Some(false)) && attachments.iter().any(Attachment::needs_eyes)
+    }
+
+    /// Fills in where the adapter finds the pictures of a message ([`for_agent`]).
+    fn find_pictures(&self, mut input: UserInput) -> BoxFuture<'static, Result<UserInput, ChatError>> {
+        if input.attachments.iter().all(|a| a.media.is_none()) {
+            return Box::pin(std::future::ready(Ok(input)));
+        }
+        let (store, thread) = (self.shared.media.clone(), self.thread.clone());
+        Box::pin(async move {
+            let found = tokio::task::spawn_blocking(move || for_agent(&store, &thread, &mut input).map(|()| input)).await;
+            found.unwrap_or_else(|e| Err(ChatError::new(ChatErrorCode::Failed, e.to_string())))
+        })
+    }
+
+    /// What went wrong in the words of the user, where there are any.
+    fn told(&self, e: &ChatError) -> String {
+        e.key.as_deref().map_or_else(|| e.message.clone(), |key| self.shared.deps.tr(key, &[]))
+    }
+
+    /// Opens a turn and sends its first message, unless what it is about ended while the session started. `id` is the one the
+    /// message had in the queue. A picture that the agent cannot see keeps the message of the user in the queue, where the
+    /// user decides what to do with it; the messages behind it go on.
+    async fn open_turn(&mut self, mut input: UserInput, origin: TurnOrigin, id: Option<String>) {
         if !self.may_begin(&input, origin) {
             return;
+        }
+        if self.cannot_see(&input.attachments) {
+            if automation_origin(origin).is_none() {
+                self.requeue_front(input, origin, id);
+                self.pump = true;
+                self.refresh_status();
+                return;
+            }
+            // Nobody is there to ask.
+            without_pictures(&mut input);
         }
         let turn_id = self.begin_turn(origin);
         self.shared.notify(|observer| observer.turn_started(&self.thread, origin, &input.text));
@@ -2171,15 +2225,17 @@ impl Actor {
             }
             _ => input,
         };
-        let result = match self.adapter.as_mut() {
-            Some(adapter) => adapter.send(input, SendMode::Queue).await,
-            None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
+        let input = self.find_pictures(input).await;
+        let result = match (input, self.adapter.as_mut()) {
+            (Ok(input), Some(adapter)) => adapter.send(input, SendMode::Queue).await,
+            (Err(e), _) => Err(e),
+            (_, None) => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
         };
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
             let died = e.code == ChatErrorCode::ProcessExited;
-            self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: e.message });
+            self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: self.told(&e) });
             if died {
                 // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
                 self.pump = false;
@@ -2324,7 +2380,13 @@ impl Actor {
 
     /// Where in the queue the first message stands that may go out.
     fn next_at(&self) -> Option<usize> {
-        self.queue.iter().position(|m| !self.parked.contains(&m.id))
+        // Nobody can be asked about the pictures of an automation: its messages go without them.
+        let sees = |m: &QueuedMessage| {
+            self.images != Some(false)
+                || self.queued_origins.contains_key(&m.id)
+                || !m.attachments.iter().any(Attachment::needs_eyes)
+        };
+        self.queue.iter().position(|m| !self.parked.contains(&m.id) && sees(m))
     }
 
     /// Takes the first message of the queue that may go out, to send it. On disk it stays until its turn starts.
@@ -2507,6 +2569,7 @@ impl Actor {
                     }
                     session.model = model.clone();
                     session.caps = capabilities;
+                    self.images = capabilities.images;
                 }
                 self.ready_sent = Some(ready);
                 let id = provider_session_id.clone();

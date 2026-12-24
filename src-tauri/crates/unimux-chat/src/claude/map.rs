@@ -4,21 +4,20 @@
 //! One mapper lives as long as one process. Turn ids stay empty and text items get `local:<message id>:<block index>` ids:
 //! the thread actor fills them in.
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
 use serde_json::{Value, json};
 use unimux_core::time::now_ms;
 use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
 use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TaskChange, TextKind, Tool, ToolResult};
-use crate::adapter::{AdapterCaps, AttachmentKind, ChatError, ChatErrorCode, UserInput};
+use crate::adapter::{AdapterCaps, Attachment, AttachmentKind, ChatError, UserInput};
 use crate::diff;
 use crate::event::*;
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
+use crate::media::read_picture;
 
 /// What the Claude adapter can do; a permission change restarts the process.
 pub const CAPS: AdapterCaps = AdapterCaps {
@@ -31,6 +30,7 @@ pub const CAPS: AdapterCaps = AdapterCaps {
     usage: true,
     limits: true,
     set_mode: false,
+    images: Some(true),
 };
 
 /// The end of a command's output that is kept.
@@ -39,8 +39,6 @@ const OUTPUT_TAIL: usize = 16 * 1024;
 const SUMMARY: usize = 2 * 1024;
 /// The largest file read for a diff; a larger one shows only the changed text.
 const DIFF_FILE_MAX: u64 = 4 * 1024 * 1024;
-/// The largest image the API takes.
-const IMAGE_MAX: u64 = 5 * 1024 * 1024;
 /// Different unknown names counted; the rest share one counter.
 const UNKNOWN_NAMES: usize = 64;
 
@@ -741,7 +739,7 @@ pub fn encode_user(input: &UserInput) -> Result<String, ChatError> {
                 text.push('@');
                 text.push_str(&a.path);
             }
-            AttachmentKind::Image => images.push(image_block(&a.path)?),
+            AttachmentKind::Image => images.push(image_block(a)?),
         }
     }
     let mut content = Vec::new();
@@ -753,25 +751,9 @@ pub fn encode_user(input: &UserInput) -> Result<String, ChatError> {
     Ok(json!({ "type": "user", "message": { "role": "user", "content": content } }).to_string())
 }
 
-fn image_block(path: &str) -> Result<Value, ChatError> {
-    let refused = |why: String| ChatError::new(ChatErrorCode::Refused, format!("{path}: {why}"));
-    let file = std::fs::File::open(path).map_err(|e| refused(e.to_string()))?;
-    let mut bytes = Vec::new();
-    // One byte more than allowed, so a file that grows is caught too.
-    file.take(IMAGE_MAX + 1).read_to_end(&mut bytes).map_err(|e| refused(e.to_string()))?;
-    if bytes.len() as u64 > IMAGE_MAX {
-        return Err(refused("the image is larger than 5 MB".into()));
-    }
-    // The API refuses an image whose type is not what its bytes say.
-    let media_type = match &bytes[..] {
-        [0x89, b'P', b'N', b'G', ..] => "image/png",
-        [0xff, 0xd8, 0xff, ..] => "image/jpeg",
-        [b'G', b'I', b'F', b'8', ..] => "image/gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
-        _ => return Err(refused("not a PNG, JPEG, GIF or WebP image".into())),
-    };
-    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(json!({ "type": "image", "source": { "type": "base64", "media_type": media_type, "data": data } }))
+fn image_block(attachment: &Attachment) -> Result<Value, ChatError> {
+    let picture = read_picture(attachment, Path::new(""))?;
+    Ok(json!({ "type": "image", "source": { "type": "base64", "media_type": picture.mime, "data": picture.base64 } }))
 }
 
 #[cfg(test)]

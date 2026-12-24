@@ -529,7 +529,15 @@ impl PiAdapter {
 
 /// Nothing asks for approval, so `approvals` is off; a permission change has nothing to change.
 fn caps() -> AdapterCaps {
-    AdapterCaps { steer: true, interrupt: true, resume: true, models: true, usage: true, ..AdapterCaps::default() }
+    AdapterCaps {
+        steer: true,
+        interrupt: true,
+        resume: true,
+        models: true,
+        usage: true,
+        images: Some(true),
+        ..AdapterCaps::default()
+    }
 }
 
 impl ProviderAdapter for PiAdapter {

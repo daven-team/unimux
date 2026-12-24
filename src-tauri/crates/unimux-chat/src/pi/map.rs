@@ -9,11 +9,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base64::Engine;
 use serde_json::{Value, json};
 use unimux_core::usage::TokenCounts;
 
-use crate::adapter::{AttachmentKind, ChatError, ChatErrorCode, UserInput};
+use crate::adapter::{Attachment, AttachmentKind, ChatError, UserInput};
 use crate::codex::patch;
 use crate::diff::unified_diff;
 use crate::event::{
@@ -22,6 +21,7 @@ use crate::event::{
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
+use crate::media::read_picture;
 
 /// Events that say nothing a chat event could show.
 const IGNORED_EVENTS: &[&str] = &[
@@ -51,8 +51,6 @@ const INPUT_SUMMARY_CHARS: usize = 500;
 const RESULT_SUMMARY_CHARS: usize = 2_000;
 /// The largest file a write is compared with.
 const OLD_FILE_MAX: u64 = 2 * 1024 * 1024;
-/// The largest image the model APIs take.
-const IMAGE_MAX: u64 = 5 * 1024 * 1024;
 
 /// A command of the RPC protocol.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,26 +105,15 @@ pub(super) fn message_parts(input: &UserInput) -> Result<(String, Vec<Value>), C
                 let space = if text.is_empty() { "" } else { " " };
                 text.push_str(&format!("{space}@{}", attachment.path));
             }
-            AttachmentKind::Image => images.push(image(&attachment.path)?),
+            AttachmentKind::Image => images.push(image(attachment)?),
         }
     }
     Ok((text, images))
 }
 
-fn image(path: &str) -> Result<Value, ChatError> {
-    let refused = |why: String| ChatError::new(ChatErrorCode::Refused, format!("{path}: {why}"));
-    let bytes = read_up_to(Path::new(path), IMAGE_MAX).map_err(|e| refused(e.to_string()))?;
-    let bytes = bytes.ok_or_else(|| refused("the image is larger than 5 MB".into()))?;
-    // The APIs refuse an image whose type is not what its bytes say.
-    let mime = match &bytes[..] {
-        [0x89, b'P', b'N', b'G', ..] => "image/png",
-        [0xff, 0xd8, 0xff, ..] => "image/jpeg",
-        [b'G', b'I', b'F', b'8', ..] => "image/gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
-        _ => return Err(refused("not a PNG, JPEG, GIF or WebP image".into())),
-    };
-    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(json!({ "type": "image", "data": data, "mimeType": mime }))
+fn image(attachment: &Attachment) -> Result<Value, ChatError> {
+    let picture = read_picture(attachment, Path::new(""))?;
+    Ok(json!({ "type": "image", "data": picture.base64, "mimeType": picture.mime }))
 }
 
 /// The content of a file; `None` when it is longer than `max`.

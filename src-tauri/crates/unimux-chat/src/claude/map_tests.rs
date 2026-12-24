@@ -653,7 +653,14 @@ fn broken_frames_never_panic() {
 fn encode_user_puts_paths_as_mentions() {
     let line = encode_user(&UserInput {
         text: "look".into(),
-        attachments: vec![Attachment { kind: AttachmentKind::Path, path: "/p/a b.txt".into(), mime: None, media: None }],
+        attachments: vec![Attachment {
+            kind: AttachmentKind::Path,
+            path: "/p/a b.txt".into(),
+            mime: None,
+            media: None,
+            small: None,
+            copy: None,
+        }],
     })
     .unwrap();
     let v: Value = serde_json::from_str(&line).unwrap();
@@ -671,7 +678,14 @@ fn encode_user_sends_images_as_blocks_and_refuses_what_the_api_would() {
         // the content decides the type, not the name or what the caller says
         UserInput {
             text: String::new(),
-            attachments: vec![Attachment { kind: AttachmentKind::Image, path, mime: Some("image/webp".into()), media: None }],
+            attachments: vec![Attachment {
+                kind: AttachmentKind::Image,
+                path,
+                mime: Some("image/webp".into()),
+                media: None,
+                small: None,
+                copy: None,
+            }],
         }
     };
     let line = encode_user(&image("a.jpg", b"\x89PNG\r\n\x1a\nrest")).unwrap();

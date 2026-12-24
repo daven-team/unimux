@@ -30,6 +30,8 @@ export interface AdapterCaps {
   usage: boolean;
   limits: boolean;
   setMode: boolean;
+  /** Whether the agent takes pictures. Missing: nobody knows, as in what an earlier build wrote. */
+  images?: boolean;
 }
 
 export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor' | 'wait';

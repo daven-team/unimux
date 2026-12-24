@@ -29,6 +29,9 @@ pub struct AdapterCaps {
     pub usage: bool,
     pub limits: bool,
     pub set_mode: bool,
+    /// Whether the agent takes pictures. `None`: nobody knows yet, as in what an earlier build wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<bool>,
 }
 
 impl AdapterCaps {
@@ -44,6 +47,7 @@ impl AdapterCaps {
             usage: true,
             limits: true,
             set_mode: true,
+            images: Some(true),
         }
     }
 }
@@ -83,6 +87,22 @@ pub struct Attachment {
     /// The copy unimux keeps of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<ChatMedia>,
+    /// The smaller copy an agent gets of a picture that is too large for it. The chat shows `media`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small: Option<ChatMedia>,
+    /// Where the copy for the agent lies: written by the actor for the adapter alone ([`crate::media::for_agent`]). Never
+    /// saved and never sent to a window.
+    #[serde(skip)]
+    pub copy: Option<PathBuf>,
+}
+
+impl Attachment {
+    /// The path of a picture that never was a file, or whose file is gone, says nothing: only an agent that sees pictures
+    /// can use it. Asks the file system.
+    pub fn needs_eyes(&self) -> bool {
+        let source = |m: &ChatMedia| m.source_path.as_ref().is_some_and(|path| Path::new(path).is_file());
+        self.kind == AttachmentKind::Image && self.media.as_ref().is_some_and(|m| !source(m))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -304,7 +324,7 @@ mod tests {
         );
         let all = serde_json::to_value(AdapterCaps::all()).unwrap();
         assert!(all.as_object().unwrap().values().all(|v| v == true));
-        assert_eq!(all.as_object().unwrap().len(), 9);
+        assert_eq!(all.as_object().unwrap().len(), 10);
     }
 
     #[test]

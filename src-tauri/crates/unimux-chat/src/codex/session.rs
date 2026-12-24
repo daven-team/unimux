@@ -274,7 +274,9 @@ impl CodexAdapter {
     }
 
     async fn deliver(&mut self, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
-        let input = turn_input(&input);
+        // Looks at the attached images.
+        let input = tokio::task::spawn_blocking(move || turn_input(&input)).await;
+        let input = input.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))??;
         let live = self.live()?;
         let turn = live.session.active_turn().filter(|_| mode == SendMode::Steer);
         if let Some(turn) = turn {
