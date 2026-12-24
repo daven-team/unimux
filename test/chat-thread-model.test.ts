@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
+import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, pendingApprovalKeys, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
 import { cpuTimer } from './helpers/cpu';
 
@@ -254,6 +254,39 @@ describe('thread model', () => {
     const far = applyPage(m, page(2000, [done('z0'), done('z1')], 'f:2000'), 'newer');
     expect([far.order, far.hasNewer, far.hasOlder, far.cursor]).toEqual([['z0', 'z1'], false, true, 'f:2000']);
     expect(far.entries.get('approval:p1')).toMatchObject({ outcome: null });
+  });
+
+  it('keeps an open question for the user wherever it stands, until it is settled', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const asked = (state: 'open' | 'answered'): ThreadEvent => ({
+      type: state === 'open' ? 'itemStarted' : 'itemCompleted',
+      item: { id: 'ask', turnId: turn, startedAt: 1, endedAt: state === 'open' ? null : 2, kind: 'question', questions: [{ id: '1', text: 'Which?' }], state },
+    });
+    // Alone on the newest page it says nothing about a running turn.
+    expect(applyPage(createThreadModel('t1'), page(1, [asked('open')], null), 'tail').working).toBe(false);
+    let m = applyEvents(applyPage(createThreadModel('t1'), page(1000, [asked('open'), ...items('n', 100)], 'f:1000'), 'tail'), items('l', 300), vis);
+    m = trimToTail(m);
+    expect([m.order.includes('ask'), pendingApprovalKeys(m)]).toEqual([false, ['ask']]);
+    const settled = applyEvents(m, [asked('answered')], vis);
+    expect([settled.entries.has('ask'), pendingApprovalKeys(settled)]).toEqual([false, []]);
+    // Read back, it is what it became. After this trim that starts from the newest page, which has its end too.
+    expect(settled.cursor).toBeNull();
+    const back = applyPage(settled, page(1000, [asked('open'), ...items('n', 100), ...items('l', 300), asked('answered')], 'f:1000'), 'older');
+    expect(back.entries.get('ask')).toMatchObject({ item: { state: 'answered' } });
+    // An older page alone cannot tell that it was settled; the newest one would have had it.
+    const old = applyPage(applyPage(createThreadModel('t1'), page(50, items('n', 3), 'f:50'), 'tail'), page(0, [asked('open'), done('o')], null), 'older');
+    expect([old.entries.get('ask'), pendingApprovalKeys(old)]).toMatchObject([{ item: { state: 'closed' } }, []]);
+  });
+
+  it('takes what the newest page says of a question that was settled while the user read older messages', () => {
+    const items = (p: string, n: number) => Array.from({ length: n }, (_, i) => done(`${p}${i}`));
+    const ask: ThreadEvent = { type: 'itemStarted', item: { id: 'ask', turnId: turn, startedAt: 1, endedAt: null, kind: 'question', questions: [{ id: '1', text: 'Which?' }], state: 'open' } };
+    let m = applyPage(createThreadModel('t1'), page(1000, items('n', 300), 'f:1000'), 'tail');
+    m = applyEvents(applyPage(m, page(0, items('o', 700), null), 'older'), [ask], vis);
+    expect([m.hasNewer, m.order.includes('ask'), pendingApprovalKeys(m)]).toEqual([true, false, ['ask']]);
+    const newest = page(1150, items('n', 300).slice(150), 'f:1150');
+    expect(pendingApprovalKeys(applyPage(m, newest, 'newer'))).toEqual([]);
+    expect(pendingApprovalKeys(applyPage(m, { ...newest, events: [...newest.events, { seq: 1300, at: 1, event: ask }] }, 'newer'))).toEqual(['ask']);
   });
 
   it('leaves no hidden hole when the first dropped entry comes with the newest page only because it still runs', () => {

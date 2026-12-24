@@ -31,6 +31,10 @@ struct Lab {
 
 /// Two threads whose agents work: the user's, and one of a routine, each for a message of its own.
 async fn lab() -> Lab {
+    lab_of("claude").await
+}
+
+async fn lab_of(provider: &str) -> Lab {
     let state = json!({ "version": 1,
         "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
             { "id": "plain", "name": "Builder", "profileId": "claude" }] }] }],
@@ -45,8 +49,8 @@ async fn lab() -> Lab {
         std::fs::create_dir(files.path().join(folder)).unwrap();
     }
     let thread = |id: &str| {
-        json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": project, "title": "T", "titleSource": "user",
-            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1 })
+        json!({ "id": id, "agentRef": format!("builtin:{provider}"), "projectId": "p", "cwd": project, "title": "T",
+            "titleSource": "user", "provider": provider, "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1 })
     };
     let mut routine = thread(ROUTINE);
     routine["automation"] = json!({ "kind": "routine", "routineId": "r", "runId": "u" });
@@ -307,8 +311,96 @@ async fn files_show_through_the_tools_while_automation_is_paused() {
     assert_eq!(names(&shown.unwrap()), ["notes.txt"]);
 }
 
+impl Lab {
+    /// The providers of these threads count as others than Claude, which has a tool of its own.
+    async fn ask_as(&self, actor: &str, questions: Value) -> Result<Value, OpError> {
+        let args = json!({ "action": "ask", "questions": questions });
+        let call = AppCall { cell: actor.into(), ..crate::mcp_app::tests::call("chat", "ask", args) };
+        self.bridge.run(call, find("chat", "ask").unwrap()).await
+    }
+
+    fn open(&self, thread: &str) -> u32 {
+        self.chat.thread(&ThreadId(thread.into())).unwrap().open_questions
+    }
+}
+
+#[tokio::test]
+async fn a_question_stays_open_in_the_chat_and_holds_nobody() {
+    let lab = lab_of("gemini").await;
+    let mine = actor(MINE);
+    let asked =
+        lab.ask_as(&mine, json!([{ "text": " Which one? ", "choices": ["a", "b, c"], "multiSelect": true, "header": null }]));
+    assert!(asked.await.unwrap()["note"].as_str().unwrap().contains("End your turn"));
+    assert_eq!((lab.open(MINE), lab.chat.thread(&ThreadId(MINE.into())).unwrap().needs_you), (1, true));
+    let page = lab.chat.read(&ThreadId(MINE.into()), None).await.unwrap();
+    let shown = page.events.into_iter().find_map(|e| match e.event {
+        ThreadEvent::ItemStarted { item } => match item.body {
+            ItemBody::Question { questions, .. } => Some(questions),
+            _ => None,
+        },
+        _ => None,
+    });
+    let question = shown.unwrap().remove(0);
+    assert_eq!((question.text.as_str(), question.multi_select, question.allow_other), ("Which one?", true, true));
+    assert_eq!(question.choices.unwrap(), ["a", "b, c"]);
+    let second = error(lab.ask_as(&mine, json!([{ "text": "And this?" }])).await);
+    assert!(second.contains("still open"), "{second}");
+    assert!(!lab.was_asked());
+}
+
+#[tokio::test]
+async fn an_ask_that_is_not_as_described_opens_nothing() {
+    let lab = lab_of("gemini").await;
+    let one = json!({ "text": "Which?" });
+    for bad in [
+        json!([]),
+        json!(vec![&one; 5]),
+        json!([{ "text": " " }]),
+        json!([{ "header": "No text" }]),
+        json!([{ "text": "Which key?", "secret": true }]),
+        json!([{ "text": "Which?", "choices": ["1", "2", "3", "4", "5", "6", "7"] }]),
+        json!([{ "text": "Which?", "choices": ["a", "a"] }]),
+        json!([{ "text": "Which?", "multiSelect": "yes" }]),
+        json!(["Which?"]),
+    ] {
+        assert_eq!(error(lab.ask_as(&actor(MINE), bad.clone()).await), QUESTIONS, "{bad}");
+    }
+    assert_eq!(error(lab.ask_as("plain", json!([one])).await), NOT_A_CHAT);
+    assert_eq!(lab.open(MINE), 0);
+}
+
+#[tokio::test]
+async fn claude_asks_with_its_own_tool() {
+    let lab = lab().await;
+    assert_eq!(error(lab.ask_as(&actor(MINE), json!([{ "text": "Which?" }])).await), OWN_TOOL);
+}
+
+#[tokio::test]
+async fn nobody_is_asked_in_a_quiet_routine_or_a_workflow() {
+    let lab = lab_of("gemini").await;
+    let service = crate::routines::RoutineService::ensure(&lab.ctx);
+    let routine = |quiet: bool| {
+        serde_json::from_value(json!({ "id": "", "name": "Report", "enabled": true, "prompt": "Write it.", "quiet": quiet,
+            "target": { "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" },
+            "schedule": { "kind": "daily", "time": "08:00" } }))
+        .unwrap()
+    };
+    let (quiet, loud) = (service.save(routine(true)).unwrap(), service.save(routine(false)).unwrap());
+    let about = |automation: AutomationOrigin| {
+        let thread = lab.chat.thread(&ThreadId(ROUTINE.into())).unwrap();
+        is_unwatched(&lab.bridge, &ChatThread { automation: Some(automation), ..thread }).unwrap()
+    };
+    let run = |id: &str| AutomationOrigin::Routine { routine_id: id.into(), run_id: "u".into() };
+    assert_eq!((about(run(&quiet.id)), about(run(&loud.id))), (true, false));
+    // The user of a loud routine reads its runs, so a question waits there for the morning.
+    lab.ask_as(&actor(ROUTINE), json!([{ "text": "Which?" }])).await.unwrap();
+    assert_eq!(lab.open(ROUTINE), 1);
+}
+
 #[test]
 fn activity_names_the_files() {
+    let call = crate::mcp_app::tests::call("chat", "ask", json!({ "action": "ask", "questions": [{ "text": "Which\none?" }] }));
+    assert_eq!(named(&call), "Which one?");
     let call = crate::mcp_app::tests::call("chat", "show", json!({ "paths": ["C:\\a\\b.png", "out/c.pdf", " "] }));
     assert_eq!(named(&call), "b.png, c.pdf");
 }

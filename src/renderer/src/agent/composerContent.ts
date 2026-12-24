@@ -85,6 +85,12 @@ export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' |
 
 export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
 
+/** Whether nothing is written in a composer, on its way from it or about to come into it. */
+export function isEmptyContent(key: string): boolean {
+  const { text, attachments, sending, starting } = contentOf(key);
+  return text.trim() === '' && attachments.length === 0 && !sending && !starting && !isAdding(contentOf(key));
+}
+
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);
 
 export function changeContent(key: string, change: Partial<ComposerContent>): void {

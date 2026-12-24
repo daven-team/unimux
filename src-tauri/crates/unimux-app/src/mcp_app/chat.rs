@@ -1,5 +1,6 @@
-//! `chat`: an agent shows pictures and files in its own Agent mode chat. `unimux_chat::media` finds each file and says whether
-//! the user is asked first; what is shown is a copy that unimux keeps, so the agent may delete the file. All of a call or none.
+//! `chat`: an agent shows pictures and files in its own Agent mode chat, or leaves questions to the user open there
+//! (`ask`). `unimux_chat::media` finds each file and says whether the user is asked first; what is shown is a copy that unimux
+//! keeps, so the agent may delete the file. All of a call or none.
 //! It works while automation is paused too: the user chats on.
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 use unimux_chat::media::{
     Consent, FILES_PER_CALL, FoundFile, MediaError, MediaOwner, NewMedia, RefuseReason, find_file, shown_path,
 };
-use unimux_chat::{ChatMedia, ChatService, MediaOrigin, ThreadId};
+use unimux_chat::{ApprovalQuestion, AutomationOrigin, ChatMedia, ChatService, ChatThread, MediaOrigin, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_mcp::apptools::{Said, THREAD_ACTOR_PREFIX};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -24,6 +25,14 @@ pub const NOBODY_THERE: &str = "The user has to allow this file, and nobody watc
 /// The dialog closed by itself: this goes beside the reason that all such questions have.
 pub const SHOW_LATER: &str = "Tell the user the path and offer to show the file when the user is back.";
 pub const CHANGED: &str = "The file changed while the user was asked. Nothing was shown.";
+/// What an agent hears after `ask`.
+pub const ASKED: &str = "The question is open in the chat and nothing waits for it. End your turn now: the answer comes as the next message of the user.";
+pub const QUESTIONS: &str = "questions must be 1 to 4 of {text, header?, choices?, multiSelect?}: text up to 2000 characters, header up to 40, choices up to 6 different texts of up to 200 characters.";
+/// Claude waits for the answer to its own tool, which is better than none.
+pub const OWN_TOOL: &str =
+    "Use your own tool AskUserQuestion: a question nobody answers in time stays open in the chat by itself.";
+pub const NOT_NOW: &str =
+    "Nobody watches this run, so nobody would answer. Decide what is easy to undo yourself and say what you assumed.";
 const SEEN: &str = "The user sees it in the chat now. Do not repeat the path or the content.";
 
 /// In `src/shared/handoverMessages.ts`, like the next one. `{target}`: the full paths.
@@ -37,6 +46,7 @@ fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     match call.action.as_str() {
         "show" => show(&bridge, &call).await,
+        "ask" => ask(&bridge, &call).await,
         _ => Err(not_implemented()),
     }
 }
@@ -46,8 +56,11 @@ fn paths(call: &AppCall) -> Vec<String> {
     paths.filter_map(Value::as_str).map(str::trim).filter(|path| !path.is_empty()).map(str::to_string).collect()
 }
 
-/// What Activity calls the call: the names of its files.
+/// What Activity calls the call: the names of its files, or its first question.
 pub fn named(call: &AppCall) -> String {
+    if call.action == "ask" {
+        return questions(call).and_then(|asked| asked.into_iter().next()).map(|q| one_line(&q.text)).unwrap_or_default();
+    }
     let names = paths(call).into_iter().take(FILES_PER_CALL);
     names.map(|path| path.rsplit(['/', '\\']).next().unwrap_or_default().to_string()).collect::<Vec<_>>().join(", ")
 }
@@ -105,12 +118,79 @@ fn forget<'a>(chat: &ChatService, owner: &MediaOwner, items: impl Iterator<Item 
     }
 }
 
-async fn show(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+/// The chat of the agent that calls.
+fn chat_of(bridge: &AppBridge, call: &AppCall) -> Result<(Arc<ChatService>, ChatThread), OpError> {
     let ctx = bridge.ctx()?;
     let thread = call.cell.strip_prefix(THREAD_ACTOR_PREFIX).map(|id| ThreadId(id.to_string()));
     let chat = chat_if_running(&ctx).filter(|_| ctx.features.on(FeatureId::AgentMode));
     let (Some(thread), Some(chat)) = (thread, chat) else { return fail(NOT_A_CHAT) };
     let Some(about) = chat.thread(&thread) else { return fail(NOT_A_CHAT) };
+    Ok((chat, about))
+}
+
+/// The questions of an `ask`; nothing when one of them is not as the tool describes it.
+fn questions(call: &AppCall) -> Option<Vec<ApprovalQuestion>> {
+    let asked = call.args.get("questions")?.as_array().filter(|asked| (1..=4).contains(&asked.len()))?;
+    let read = |(n, question): (usize, &Value)| {
+        let fields = question.as_object()?;
+        if fields.keys().any(|key| !["text", "header", "choices", "multiSelect"].contains(&key.as_str())) {
+            return None;
+        }
+        let text = |value: &Value, max: usize| {
+            let text = value.as_str()?.trim();
+            (!text.is_empty() && text.chars().count() <= max).then(|| text.to_string())
+        };
+        let mut choices: Vec<String> = Vec::new();
+        for choice in optional(fields.get("choices")).map_or(Some(&[][..]), |list| list.as_array().map(Vec::as_slice))? {
+            choices.push(text(choice, 200).filter(|choice| !choices.contains(choice))?);
+        }
+        let header = optional(fields.get("header")).map_or(Some(None), |header| text(header, 40).map(Some))?;
+        let several = optional(fields.get("multiSelect")).map_or(Some(false), Value::as_bool)?;
+        (choices.len() <= 6).then_some(())?;
+        Some(ApprovalQuestion {
+            header,
+            multi_select: several && !choices.is_empty(),
+            choices: Some(choices).filter(|choices| !choices.is_empty()),
+            ..ApprovalQuestion::new(&(n + 1).to_string(), &text(fields.get("text")?, 2000)?)
+        })
+    };
+    asked.iter().enumerate().map(read).collect()
+}
+
+/// A field that is there; agents write `null` for one they leave out.
+fn optional(field: Option<&Value>) -> Option<&Value> {
+    field.filter(|value| !value.is_null())
+}
+
+/// Whether nobody reads the answers of this run before it is over: a step of a workflow, or a run of a quiet routine.
+fn is_unwatched(bridge: &AppBridge, about: &ChatThread) -> Result<bool, OpError> {
+    let ctx = bridge.ctx()?;
+    Ok(match &about.automation {
+        Some(AutomationOrigin::Workflow { .. }) => true,
+        Some(AutomationOrigin::Routine { routine_id, .. }) => {
+            ctx.routines.get().is_some_and(|service| service.is_quiet(routine_id))
+        }
+        _ => false,
+    })
+}
+
+async fn ask(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let (chat, about) = chat_of(bridge, call)?;
+    let Some(questions) = questions(call) else { return fail(QUESTIONS) };
+    if chat.uses_approval_tool(&about.id) {
+        return fail(OWN_TOOL);
+    }
+    if is_unwatched(bridge, &about)? && !chat.is_user_turn(&about.id).await {
+        return fail(NOT_NOW);
+    }
+    let asked = chat.ask_later(&about.id, questions).await;
+    asked.map_err(|e| OpError::message(format!("Nothing was asked: {}.", e.message)))?;
+    Ok(json!({ "asked": true, "note": ASKED }))
+}
+
+async fn show(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let (chat, about) = chat_of(bridge, call)?;
+    let thread = about.id.clone();
     let paths = paths(call);
     if !(1..=FILES_PER_CALL).contains(&paths.len()) {
         return fail(PATHS);

@@ -69,16 +69,25 @@ export interface WebSearchResult {
   url: string;
 }
 
+/** What a call of an ACP agent does, whose `name` is only its title: `read`, `edit`, `delete`, `move`, `search`, `other` and so on. */
+export interface ToolAction {
+  kind: string;
+  /** The one file or folder it is about. */
+  path?: string;
+}
+
 export type ItemBody =
   | { kind: 'agentMessage'; text: string; media?: ChatMedia[] }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; media?: ChatMedia[] }
+  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; /** The provider calls it failed, also when no exit code says so. */ isError?: boolean; media?: ChatMedia[] }
   | { kind: 'fileChange'; changes: FileChangeEntry[] }
-  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; media?: ChatMedia[] }
+  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; action?: ToolAction; media?: ChatMedia[] }
   | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'subagent'; name: string; description: string; status: SubagentStatus }
-  | { kind: 'media'; items: ChatMedia[]; caption?: string };
+  | { kind: 'media'; items: ChatMedia[]; caption?: string }
+  /** Questions the agent no longer waits for: the answer goes to it as the next message. Never secret ones. */
+  | { kind: 'question'; questions: ApprovalQuestion[]; state: QuestionState; answers?: Answers };
 
 export type ChatItem = { id: string; turnId: string; startedAt: number; endedAt: number | null } & ItemBody;
 
@@ -97,7 +106,19 @@ export interface ApprovalQuestion {
   choices?: string[];
   /** What a choice means, by its text; the choices without a description are left out. */
   choiceDescriptions?: Record<string, string>;
+  /** A word or two that name it. */
+  header?: string;
+  /** Whether several choices are an answer (absent: one). */
+  multiSelect?: boolean;
+  /** Whether the user can answer beside the choices (absent: yes). */
+  allowOther?: boolean;
+  /** The answer is a password or a key: nothing shows or keeps it. */
+  secret?: boolean;
 }
+/** The answers by the id of their question; a list for one that takes several choices. */
+export type Answers = Record<string, string | string[]>;
+/** `closed`: the user wrote something else, or said that it needs no answer. */
+export type QuestionState = 'open' | 'answered' | 'closed';
 export interface ApprovalRequest {
   requestId: string;
   kind: ApprovalKind;
@@ -122,6 +143,12 @@ export interface QueuedMessage {
   unseen?: string[];
 }
 
+/** Work of the provider that no item shows: a failed request that is sent again (`nextAt`: when), or a conversation made shorter. */
+export type Activity =
+  | { kind: 'retry'; attempt: number; max?: number; nextAt?: number }
+  | { kind: 'compacting' }
+  | { kind: 'none' };
+
 export type ThreadEvent =
   | { type: 'sessionReady'; providerSessionId: string; model: string | null; cwd: string; capabilities: AdapterCaps }
   | { type: 'turnStarted'; turnId: string; origin: TurnOrigin }
@@ -144,6 +171,8 @@ export type ThreadEvent =
   | { type: 'queueChanged'; items: QueuedMessage[] }
   /** The message whose session starts first, which the queue does not have; `null` once it is somewhere else. Never in the log. */
   | { type: 'starting'; message: QueuedMessage | null }
+  /** What the provider does between its items. The next item and the end of the turn end it too. Never in the log. */
+  | { type: 'activity'; activity: Activity }
   | { type: 'titleChanged'; title: string; source: TitleSource }
   | { type: 'notice'; level: NoticeLevel; key: string; params: Record<string, string> }
   | { type: 'sessionEnded'; reason: SessionEndReason };
@@ -169,6 +198,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
   turnEnded: { turnId: 's', status: 'o', durationMs: 'n' },
   queueChanged: { items: 'a' },
   starting: { message: 'on' },
+  activity: { activity: 'o' },
   titleChanged: { title: 's', source: 's' },
   notice: { level: 's', key: 's', params: 'o' },
   sessionEnded: { reason: 's' },
@@ -177,7 +207,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
 /** Every event type, in the contract's order. */
 export const THREAD_EVENT_TYPES: readonly ThreadEventType[] = Object.keys(EVENT_FIELDS) as ThreadEventType[];
 
-export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent', 'media'];
+export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent', 'media', 'question'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -216,6 +246,8 @@ export function isThreadEvent(v: unknown): v is ThreadEvent {
       const r = v.request as Record<string, unknown>;
       return typeof r.requestId === 'string' && typeof r.kind === 'string' && Array.isArray(r.options);
     }
+    case 'activity':
+      return typeof (v.activity as Record<string, unknown>).kind === 'string';
     case 'turnEnded':
       return typeof (v.status as Record<string, unknown>).status === 'string';
     default:

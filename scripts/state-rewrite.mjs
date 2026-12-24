@@ -121,7 +121,7 @@ export const RULES = [
     'accountSwitch.fiveHour.enabled', 'accountSwitch.sevenDay.enabled', 'accountSwitch.returnHome', 'accountSwitch.mode', 'accountSwitch.strategy',
     'language', 'shell', 'showAiUsage', 'usageCollapsed', 'shortcuts{}', 'modeToggleKey', 'confirmCloseWorking', 'sshTheme', 'sshAutocomplete', 'sshPathComplete', 'sshStatusBar',
     'sshStatusBarItems.*', 'stripScope', 'sidePanels.*', 'delegation.mode', 'agentTools', 'agentToolsConfirm', 'agentSqlAskFunctions[]', 'appMode',
-    'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission',
+    'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission', 'agentMode.turnSteps',
     'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'memberWorktrees'].map((field) => [`settings.${field}`, 'keep']),
   ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
   ...['enabled', 'updatesBy', 'defaultModel', 'hiddenModels[]', 'env[].name'].map((field) => [`settings.providers{}.${field}`, 'keep']),

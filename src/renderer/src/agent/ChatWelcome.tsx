@@ -1,6 +1,6 @@
 /** What an empty chat says: whose it is, what this agent does and the first tasks its file offers. */
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
-import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
+import { hasUnimuxTools } from './headerLogic';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -31,7 +31,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
   const job = useAgentJob(agent);
   const { starting = false } = useComposerContent(key);
   const starters = agent.starters ?? [];
-  const hasTools = PROVIDER_REGISTRY.every((p) => p.id !== agent.provider || p.mcpInjection !== 'none');
+  const hasTools = hasUnimuxTools(agent.provider);
   return (
     <div className="chat-welcome" data-testid="chat-welcome">
       <AgentAvatar agent={agent} size="lg" />

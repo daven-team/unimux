@@ -71,7 +71,8 @@
       "cwd": "/p",
       "exitCode": null,
       "outputTail": "This call needs approval and no permission prompt tool is available.",
-      "durationMs": 0
+      "durationMs": 0,
+      "isError": true
     }
   },
   {

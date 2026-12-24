@@ -11,7 +11,11 @@
       "name": "Edit hello.txt",
       "inputSummary": "<WORK>/project/hello.txt",
       "resultSummary": null,
-      "isError": false
+      "isError": false,
+      "action": {
+        "kind": "edit",
+        "path": "<WORK>/project/hello.txt"
+      }
     }
   },
   {

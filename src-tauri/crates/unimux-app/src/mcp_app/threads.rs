@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use unimux_chat::redact::redact;
+use unimux_chat::handoff::question_texts;
+use unimux_chat::redact::{mask, redact};
 use unimux_chat::{ChatThread, FileChangeKind, ItemBody, PlanStepStatus, SubagentStatus, ThreadEvent, ThreadPage};
 use unimux_core::features::FeatureId;
 use unimux_core::js_json::stringify;
@@ -227,7 +228,7 @@ fn item_of(event: &ThreadEvent) -> Option<(&'static str, String)> {
         return Some((role, redact(text, &[])));
     }
     let ThreadEvent::ItemCompleted { item } = event else { return None };
-    Some(("tool", line(&step(&item.body)?, TOOL_CHARS)))
+    Some(("tool", line(&mask(&step(&item.body)?), TOOL_CHARS)))
 }
 
 fn bytes(size: u64) -> String {
@@ -243,7 +244,7 @@ fn step(body: &ItemBody) -> Option<String> {
     Some(match body {
         ItemBody::AgentMessage { .. } | ItemBody::Reasoning { .. } => return None,
         ItemBody::Command { command, exit_code, .. } => match exit_code {
-            Some(code) => format!("$ {} (exit {code})", line(command, TOOL_CHARS - 30)),
+            Some(code) => format!("$ {} (exit {code})", line(&mask(command), TOOL_CHARS - 30)),
             None => format!("$ {command}"),
         },
         ItemBody::FileChange { changes } => {
@@ -282,5 +283,6 @@ fn step(body: &ItemBody) -> Option<String> {
             let caption = caption.as_ref().map(|c| format!(": {c}")).unwrap_or_default();
             format!("showed the user {files}{caption}")
         }
+        ItemBody::Question { questions, .. } => format!("asked the user: {}", question_texts(questions)),
     })
 }

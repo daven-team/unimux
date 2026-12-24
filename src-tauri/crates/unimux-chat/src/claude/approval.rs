@@ -108,7 +108,8 @@ fn ask_options(session: Option<(&str, &str)>) -> Vec<ApprovalOption> {
 fn questions(input: &Value) -> Vec<ApprovalQuestion> {
     let read = |q: &Value| {
         let text = q["question"].as_str().filter(|t| !t.is_empty())?;
-        Some(ApprovalQuestion::with_options(text, text, &q["options"]))
+        let read = ApprovalQuestion::with_options(text, text, &q["options"]).with_header(&q["header"]);
+        Some(ApprovalQuestion { multi_select: read.choices.is_some() && q["multiSelect"] == true, ..read })
     };
     input["questions"].as_array().into_iter().flatten().filter_map(read).collect()
 }
@@ -124,7 +125,9 @@ pub fn tool_result(request_input: &Value, req: &ApprovalRequest, decision: &Appr
     if req.kind == ApprovalKind::Question
         && let Some(answers) = &decision.answers
     {
-        result["updatedInput"]["answers"] = json!(answers);
+        // The CLI takes one text for each question; the choices of a list are joined as its own dialog does it.
+        let texts: BTreeMap<&String, String> = answers.iter().map(|(id, answer)| (id, answer.joined())).collect();
+        result["updatedInput"]["answers"] = json!(texts);
     }
     result
 }
@@ -167,6 +170,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::event::Answer;
 
     fn decision(option_id: &str) -> ApprovalDecision {
         ApprovalDecision { option_id: option_id.into(), ..Default::default() }
@@ -190,13 +194,13 @@ mod tests {
         assert_eq!((r.kind, r.questions.as_ref().unwrap()[0].choices.as_ref().unwrap().len()), (ApprovalKind::Question, 2));
         let about = BTreeMap::from([("pg".to_string(), "A server of its own".to_string())]);
         assert_eq!(r.questions.as_ref().unwrap()[0].choice_descriptions, about);
-        let answers = BTreeMap::from([("Which DB?".to_string(), "pg".to_string())]);
+        let answers = BTreeMap::from([("Which DB?".to_string(), "pg".into())]);
         let out = tool_result(&input["input"], &r, &ApprovalDecision { answers: Some(answers), ..decision("answer") });
         assert_eq!(out["updatedInput"]["answers"]["Which DB?"], "pg");
         assert_eq!(out["updatedInput"]["questions"], input["input"]["questions"]);
         assert_eq!(tool_result(&input["input"], &r, &decision("cancel")), json!({ "behavior": "deny", "message": DENIED }));
-        let late = ApprovalDecision { note: Some(crate::expired::note_for(r.kind).into()), ..decision("cancel") };
-        assert_eq!(tool_result(&input["input"], &r, &late)["message"], crate::expired::note_for(ApprovalKind::Question));
+        let late = ApprovalDecision { note: Some(crate::expired::note_for(&r)), ..decision("cancel") };
+        assert_eq!(tool_result(&input["input"], &r, &late)["message"], crate::expired::note_for(&r));
 
         let plan = request_for_tool(&json!({ "tool_name": "ExitPlanMode", "input": { "plan": "1. x" } }), Path::new("/p"));
         assert_eq!((plan.kind, plan.details.clone()), (ApprovalKind::Plan, json!("1. x")));
@@ -204,6 +208,26 @@ mod tests {
         assert_eq!(tool_result(&json!({ "plan": "1. x" }), &plan, &no), json!({ "behavior": "deny", "message": "Not now." }));
         let yes = tool_result(&json!({ "plan": "1. x" }), &plan, &decision("allowOnce"));
         assert_eq!(yes, json!({ "behavior": "allow", "updatedInput": { "plan": "1. x" } }));
+    }
+
+    #[test]
+    fn a_question_has_its_name_and_says_whether_it_takes_several_choices() {
+        let input = json!({ "questions": [
+            { "question": "Which parts?", "header": "Parts", "multiSelect": true, "options": [{ "label": "api" }, { "label": "ui, web" }] },
+            { "question": "Why?", "multiSelect": true },
+        ] });
+        let r = request_for_tool(&json!({ "tool_name": "AskUserQuestion", "input": input }), Path::new("/p"));
+        let [parts, why] = r.questions.as_deref().unwrap() else { panic!("{r:?}") };
+        assert_eq!(
+            (parts.header.as_deref(), parts.multi_select, parts.allow_other, parts.secret),
+            (Some("Parts"), true, true, false)
+        );
+        // Without choices there is nothing to choose several of.
+        assert_eq!((why.header.as_deref(), why.multi_select), (None, false));
+        let answer = Answer::Many(vec!["api".into(), "ui, web".into()]);
+        let answers = BTreeMap::from([("Which parts?".to_string(), answer), ("Why?".to_string(), "so".into())]);
+        let out = tool_result(&input, &r, &ApprovalDecision { answers: Some(answers), ..decision("answer") });
+        assert_eq!(out["updatedInput"]["answers"], json!({ "Which parts?": "api, ui, web", "Why?": "so" }));
     }
 
     #[test]

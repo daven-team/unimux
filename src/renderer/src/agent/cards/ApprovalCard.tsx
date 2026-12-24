@@ -10,6 +10,7 @@ import { Textarea } from '../../ui/Textarea';
 import { decisionWith, defaultDeny, planApproval, planDecision } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
 import type { Entry } from '../threadModel';
+import type { OpenQuestion } from '../threadStore';
 import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
 import { OptionButton, REASON_FIELD, RequestCard, useRespond, type RequestProps } from './RequestCard';
@@ -208,10 +209,25 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const { tr } = useI18n();
   if (!outcome) return null;
   const by = SETTLED_BY[outcome.by];
+  const isUnanswered = request.kind === 'question' && outcome.by !== 'user';
   const what = visibleText(accessLines(request, tr).join(', ') || request.summary);
   return (
     <div className="chat-outcome">
-      <span className="chat-outcome__state">{tr(OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>
+      <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>
+      <span className="chat-outcome__what" title={what}>{what}</span>
+      {isUnanswered && request.questions?.some((q) => q.secret) && <span>{tr('Poproś agenta, żeby zapytał ponownie, jeśli nadal tego potrzebuje.')}</span>}
+    </div>
+  );
+}
+
+/** What is left in the list of a question the agent did not wait for. The answer is the message of the user below it. */
+export function QuestionRow({ item }: { item: OpenQuestion }) {
+  const { tr } = useI18n();
+  if (item.state === 'open') return null;
+  const what = visibleText(item.questions.map((q) => q.text).join(' '));
+  return (
+    <div className="chat-outcome">
+      <span className="chat-outcome__state">{tr(item.state === 'answered' ? 'Odpowiedziano' : 'Bez odpowiedzi')}</span>
       <span className="chat-outcome__what" title={what}>{what}</span>
     </div>
   );

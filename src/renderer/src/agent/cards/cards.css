@@ -58,6 +58,9 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-diff .git-diff-line.hunk .code { color: var(--accent-text); }
 
 .chat-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--text-secondary); }
+/* In a narrow chat the end of the row, which tells of failed steps, goes to the next line. */
+.chat-work > .chat-work__toggle { height: auto; min-height: var(--control-h-sm); max-width: 100%; white-space: normal; text-align: left; }
+.chat-work__failed { color: var(--status-danger); }
 .chat-steps__list { display: flex; flex-basis: 100%; flex-direction: column; gap: var(--space-5); min-width: 0; padding: var(--space-2) 0 var(--space-2) var(--space-5); border-left: 1px solid var(--border-subtle); }
 .chat-step { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .chat-step__head { display: flex; align-items: center; gap: var(--space-3); }

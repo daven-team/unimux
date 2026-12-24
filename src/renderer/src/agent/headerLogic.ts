@@ -2,6 +2,7 @@
 import type { ModelInfo, PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
+import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import type { ThreadModel } from './threadModel';
 
 /** Without the models the provider hides and those the user hid (`ProviderPrefs.hiddenModels`). */
@@ -26,6 +27,9 @@ export const PERMISSION_LABELS: Record<PermissionLevel, MessageKey> = {
 export function permissionChoices(): { value: PermissionLevel; label: MessageKey }[] {
   return (['ask', 'auto', 'full'] as const).map((value) => ({ value, label: PERMISSION_LABELS[value] }));
 }
+
+/** Whether the agents of a provider get the unimux tools, with which they can create an agent or a skill. */
+export const hasUnimuxTools = (provider: string): boolean => PROVIDER_REGISTRY.every((p) => p.id !== provider || p.mcpInjection !== 'none');
 
 /** The turn that started last; `null` before the first one. */
 export function lastTurn({ order, entries }: ThreadModel): string | null {

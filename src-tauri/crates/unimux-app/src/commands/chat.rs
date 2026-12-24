@@ -576,6 +576,10 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (request, decision) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.respond(&request, decision).await.map(empty))
     });
+    action(r, ctx, "chat:question:answer", |chat, call| async move {
+        let (thread, item, answers) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+        Ok(chat.answer_question(&thread, item, answers).await.map(empty))
+    });
 }
 
 /// What the UI reads, and the thread a window shows.

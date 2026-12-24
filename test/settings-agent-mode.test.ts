@@ -17,7 +17,7 @@ const { AGENT_MODE_ROWS, AGENT_MODE_RANGES, setAgentModeField } = (await import(
 
 describe('Settings > Tryb Agent', () => {
   it('declares its rows in order', () => {
-    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'mediaSpace', 'claudeNotice', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
+    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'claudeNotice', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
   });
   it('clamps through the agent mode normalizer and never stores full access as default', () => {
     const s = defaultState('win32').settings;
@@ -85,6 +85,17 @@ describe('the section', { timeout: 60_000 }, () => {
     await click(button);
     expect(saved().agentModeNoticeSeen).toBeUndefined();
     expect(button.disabled).toBe(true);
+  });
+  it('folds the steps of a finished turn until the user wants them open', async () => {
+    const { turnStepsOf } = await import('../src/shared/chat');
+    const buttons = () => [...row('turnSteps').querySelectorAll('button')];
+    expect(turnStepsOf(saved())).toBe('folded');
+    expect(buttons().map((b) => b.textContent)).toEqual(['Folded', 'Open']);
+    await click(buttons()[1]);
+    expect(turnStepsOf(saved())).toBe('open');
+    expect(turnStepsOf({ agentMode: { turnSteps: 'newer' } })).toBe('folded');
+    // Another field of the section leaves it alone.
+    expect(turnStepsOf(setAgentModeField(saved(), 'archiveAfterDays', 3))).toBe('open');
   });
 });
 

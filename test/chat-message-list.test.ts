@@ -39,7 +39,8 @@ beforeAll(async () => {
   define('clientHeight', (el) => (isScroll(el) ? viewport : 0));
   define('clientWidth', () => width);
   define('scrollHeight', (el) => (isScroll(el) ? Math.max(viewport, PADDING + total(el.firstElementChild!)) : 0));
-  define('scrollTop', topOf, (el, value) => tops.set(el, value));
+  // As in a browser, a position past the end is the end, also once the list is longer.
+  define('scrollTop', topOf, (el, value) => { tops.set(el, value); tops.set(el, topOf(el)); });
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     if (isScroll(this)) return new DOMRect(0, 0, width, viewport);
     if (this.classList.contains('chat-list__rows')) return new DOMRect(0, PADDING - topOf(this.parentElement!), width, total(this));
@@ -330,5 +331,129 @@ describe('MessageList', () => {
     );
     expect(starting()).toBeNull();
     expect(drawn()).toEqual(['a0', 'a1', 'a2', 't:2:0']);
+  });
+
+  describe('a turn that ends', () => {
+    /** Of its own in every test: what was opened stays so. */
+    const turn = () => `${thread}:9`;
+    const command = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn(), startedAt: 1, endedAt: 2, kind: 'command', command: id, cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } });
+    const end = (): ThreadEvent => ({ type: 'turnEnded', turnId: turn(), status: { status: 'completed' }, durationMs: 5 });
+    const answer = (): ThreadEvent => ({ type: 'itemCompleted', item: { id: 'answer', turnId: turn(), startedAt: 1, endedAt: 2, kind: 'agentMessage', text: 'done' } });
+    const run = async (threadRow = renderRow) => {
+      read.mockResolvedValueOnce(pageOf(thread, ids('a', 30), 1, null));
+      await chatWire().setVisible(thread);
+      mounted = await mount(h(MessageList, { threadId: thread, renderRow: threadRow }));
+      await stream(...ids('c', 40).map(command), answer());
+    };
+
+    it('folds its steps while the list is at its end', async () => {
+      await run();
+      await stream(end());
+      expect(drawn().slice(-3)).toEqual([`work:${turn()}`, 'answer', `turn:${turn()}`]);
+      expect(atEnd()).toBe(true);
+      expect(button()).toBeNull();
+    });
+
+    it('takes nothing away from the user who reads its steps', async () => {
+      await run();
+      await scrollTo(4530);
+      const before = { ...reading(), drawn: drawn() };
+      expect(before.key).toMatch(/^c/);
+      await stream(end());
+      expect({ ...reading(), drawn: drawn() }).toEqual(before);
+      await stream(message('b0'));
+      expect(reading()).toMatchObject({ key: before.key, top: before.top });
+      expect(button()?.textContent).toContain('1');
+    });
+
+    it('keeps what the user opened at the end of the list, and where the focus is', async () => {
+      const opened = (key: string, attrs: object) => vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.key === key ? h('button', attrs, 'x') : row.key));
+      await run(opened('c38', { 'aria-expanded': true }) as never);
+      expect(atEnd()).toBe(true);
+      const before = drawn();
+      await stream(end());
+      expect(drawn()).toEqual(expect.arrayContaining(before.filter((key) => /^c3[6-9]$/.test(key))));
+      expect(atEnd()).toBe(true);
+      await mounted.unmount();
+
+      thread = `t${++nextThread}`;
+      await run(opened('c38', { id: 'here' }) as never);
+      const button = mounted.container.querySelector<HTMLElement>('#here')!;
+      button.focus();
+      await stream(end());
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('folds when only something above the view is open', async () => {
+      const row = vi.fn((r: ChatRow) => h('p', { 'data-row': r.key }, r.key === 'c33' ? h('button', { 'aria-expanded': true }, 'x') : r.key));
+      await run(row as never);
+      expect(drawn()).toContain('c33');
+      expect(at('c33') + 100).toBeLessThanOrEqual(0);
+      await stream(end());
+      expect(drawn()).not.toContain('c39');
+    });
+
+    it('stays at the answer when an older page brings more steps of the turn', async () => {
+      const pairs = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => [command(`c${from + i}`), { ...message(`m${from + i}`), item: { ...(message(`m${from + i}`) as any).item, turnId: turn() } } as ThreadEvent]).flat();
+      const page = (events: ThreadEvent[], firstSeq: number, cursor: string | null) => ({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: firstSeq + i, at: 1, event })), cursor, hasOlder: cursor !== null } });
+      await open(page([...pairs(70, 100), end()], 1000, 'c1'));
+      expect(held().order[0]).toBe('c70');
+      let bring: (page: object) => void = () => {};
+      read.mockReturnValueOnce(new Promise((done) => { bring = done; }));
+      await scrollTo(PADDING + 10);
+      expect(reading().key).toBe(`work:${turn()}`);
+      const place = at('m70');
+      await act(async () => { bring(page(pairs(0, 70), 100, null)); });
+      expect(held().order[0]).toBe('c0');
+      expect(at('m70')).toBe(place);
+      expect(reading().key).toBe('m69');
+    });
+
+    it('stays where the user reads when a subagent of an earlier turn ends', async () => {
+      const sub = (isDone: boolean): ThreadEvent => ({ type: isDone ? 'itemCompleted' : 'itemStarted', item: { id: 'sub', turnId: turn(), startedAt: 1, endedAt: isDone ? 2 : null, kind: 'subagent', name: 'Rev', description: '', status: isDone ? 'done' : 'running' } });
+      read.mockResolvedValueOnce(pageOf(thread, ids('a', 30), 1, null));
+      await chatWire().setVisible(thread);
+      mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+      await stream(command('c0'), ...ids('w', 20).map((id) => message(id)), sub(false), ...ids('v', 20).map((id) => message(id)), end());
+      await scrollTo(PADDING + 4900);
+      await scrollTo(box().scrollTop + at('sub') + 30);
+      const before = reading();
+      expect(before.key).toBe('sub');
+      await stream(sub(true));
+      expect(reading()).toEqual(before);
+    });
+
+    it('folds under a user who reads older messages, and calls nothing of it new', async () => {
+      await run();
+      await scrollTo(1030);
+      const before = reading();
+      await stream(end());
+      expect(reading()).toEqual(before);
+      expect(button()).toBeNull();
+      await scrollTo(box().scrollHeight);
+      expect(drawn()).toEqual(expect.arrayContaining([`work:${turn()}`, 'answer']));
+      expect(drawn()).not.toContain('c39');
+    });
+
+    it('keeps the row where it was clicked, and follows the end again once it is closed', async () => {
+      const { setTurnOpen } = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
+      const folds = vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.work
+        ? h('button', { className: 'chat-work__toggle', onClick: () => setTurnOpen(turn(), !row.work!.isOpen) }, row.key) : row.key));
+      const toggle = () => act(async () => { (mounted.container.querySelector('.chat-work__toggle') as HTMLElement).click(); });
+      await act(async () => { setTurnOpen(turn(), false); });
+      await run(folds as never);
+      await stream(end());
+      const place = at(`work:${turn()}`);
+      await toggle();
+      expect(at(`work:${turn()}`)).toBe(place);
+      expect(drawn()).toContain('c0');
+      expect(atEnd()).toBe(false);
+      await toggle();
+      expect(drawn()).not.toContain('c0');
+      expect(atEnd()).toBe(true);
+      await stream(message('b0'));
+      expect(atEnd()).toBe(true);
+      expect(button()).toBeNull();
+    });
   });
 });

@@ -89,7 +89,8 @@ impl ThreadIndex {
     /// `threads.json.unreadable-<ms>` (copied when some threads were still readable, and the readable threads are written back
     /// at once, so the next start is clean). A read that fails for a moment (a sharing violation) is retried first. When the
     /// file cannot be kept aside, saves refuse to overwrite it until it can. `starting`, `resuming`, `working` and `needsYou`
-    /// load as `stopped`, and `needs_you` is cleared everywhere: no process or approval survives a restart.
+    /// load as `stopped`, and only a thread with an open question still needs the user: no process or approval survives a
+    /// restart.
     pub fn load(dirs: &ChatDirs) -> ThreadIndex {
         let path = dirs.threads_json();
         let loaded = read_index(dirs, &path);
@@ -340,7 +341,8 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
                 if is_live(thread.status) {
                     thread.status = ThreadStatus::Stopped;
                 }
-                thread.needs_you = false;
+                // Of what waits for the user only a question does without a process.
+                thread.needs_you = thread.open_questions > 0;
                 threads.insert(thread.id.0.clone(), thread);
             }
             Err(_) => partial = true,

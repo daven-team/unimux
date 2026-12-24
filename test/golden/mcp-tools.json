@@ -9068,14 +9068,15 @@
    },
    {
     "name": "chat",
-    "description": "Show the user a picture or hand over a file, right in this Agent mode chat. Actions: show. help {topic:\"chat\"} lists each action's fields.",
+    "description": "Show the user a picture, hand over a file or leave a question open, right in this Agent mode chat. Actions: show, ask. help {topic:\"chat\"} lists each action's fields.",
     "inputSchema": {
      "type": "object",
      "properties": {
       "action": {
        "type": "string",
        "enum": [
-        "show"
+        "show",
+        "ask"
        ]
       },
       "paths": {
@@ -9088,6 +9089,33 @@
       "caption": {
        "type": "string",
        "description": "one line below them"
+      },
+      "questions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "header": {
+          "type": "string"
+         },
+         "choices": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "multiSelect": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       },
+       "description": "ask: 1-4"
       }
      },
      "required": [
@@ -11409,14 +11437,15 @@
    },
    {
     "name": "chat",
-    "description": "Show the user a picture or hand over a file, right in this Agent mode chat. Actions: show. help {topic:\"chat\"} lists each action's fields.",
+    "description": "Show the user a picture, hand over a file or leave a question open, right in this Agent mode chat. Actions: show, ask. help {topic:\"chat\"} lists each action's fields.",
     "inputSchema": {
      "type": "object",
      "properties": {
       "action": {
        "type": "string",
        "enum": [
-        "show"
+        "show",
+        "ask"
        ]
       },
       "paths": {
@@ -11429,6 +11458,33 @@
       "caption": {
        "type": "string",
        "description": "one line below them"
+      },
+      "questions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "header": {
+          "type": "string"
+         },
+         "choices": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "multiSelect": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       },
+       "description": "ask: 1-4"
       }
      },
      "required": [
@@ -13747,14 +13803,15 @@
    },
    {
     "name": "chat",
-    "description": "Show the user a picture or hand over a file, right in this Agent mode chat. Actions: show. help {topic:\"chat\"} lists each action's fields.",
+    "description": "Show the user a picture, hand over a file or leave a question open, right in this Agent mode chat. Actions: show, ask. help {topic:\"chat\"} lists each action's fields.",
     "inputSchema": {
      "type": "object",
      "properties": {
       "action": {
        "type": "string",
        "enum": [
-        "show"
+        "show",
+        "ask"
        ]
       },
       "paths": {
@@ -13767,6 +13824,33 @@
       "caption": {
        "type": "string",
        "description": "one line below them"
+      },
+      "questions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         },
+         "header": {
+          "type": "string"
+         },
+         "choices": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "multiSelect": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       },
+       "description": "ask: 1-4"
       }
      },
      "required": [

@@ -67,6 +67,9 @@ pub struct ChatThread {
     pub unread: u32,
     #[serde(default)]
     pub needs_you: bool,
+    /// The questions the user has not answered and that no session waits for (`ItemBody::Question`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub open_questions: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// Some turns had no price, so `cost_usd` is less than the thread cost.
@@ -277,6 +280,10 @@ impl AgentLaunchSpec {
     }
 }
 
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -313,6 +320,7 @@ mod tests {
             automation: None,
             unread: 0,
             needs_you: true,
+            open_questions: 2,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -324,7 +332,7 @@ mod tests {
                 "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "D:\\demo",
                 "title": "New chat", "titleSource": "auto", "provider": "claude", "model": null, "permission": "ask",
                 "status": "needsYou", "createdAt": 1, "updatedAt": 2, "archived": false,
-                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true
+                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2
             })
         );
         assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);

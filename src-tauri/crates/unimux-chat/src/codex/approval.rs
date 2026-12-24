@@ -5,8 +5,11 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 
 use crate::adapter::ApprovalDecision;
-use crate::event::{ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, FileChangeEntry, OptionKind};
-use crate::ids::RequestId;
+use crate::event::{
+    Answer, ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, ChatItem, FileChangeEntry, ItemBody, OptionKind,
+    QuestionState, ThreadEvent,
+};
+use crate::ids::{ItemId, RequestId, TurnId};
 use crate::notices;
 
 pub(super) const COMMAND: &str = "item/commandExecution/requestApproval";
@@ -135,9 +138,10 @@ pub fn decision_result(method: &str, req: &ApprovalRequest, d: &ApprovalDecision
         USER_INPUT => {
             // Its answers are free texts, so they can also say why there is none.
             let why = d.note.as_ref().filter(|_| !allowed);
-            let untold = why.into_iter().flat_map(|why| req.questions.iter().flatten().map(move |q| (&q.id, why)));
-            let given = d.answers.iter().flatten().filter(|_| allowed).chain(untold);
-            let answers: Map<String, Value> = given.map(|(id, text)| (id.clone(), json!({ "answers": [text] }))).collect();
+            let untold =
+                why.into_iter().flat_map(|why| req.questions.iter().flatten().map(move |q| (&q.id, std::slice::from_ref(why))));
+            let given = d.answers.iter().flatten().filter(|_| allowed).map(|(id, answer)| (id, answer.texts())).chain(untold);
+            let answers: Map<String, Value> = given.map(|(id, texts)| (id.clone(), json!({ "answers": texts }))).collect();
             json!({ "answers": answers })
         }
         ELICITATION => match kind {
@@ -176,7 +180,26 @@ fn paths_of(profile: &Value, access: &str) -> Vec<String> {
 
 fn question(q: &Value) -> Option<ApprovalQuestion> {
     let text = q["question"].as_str().or(q["header"].as_str()).unwrap_or("");
-    Some(ApprovalQuestion::with_options(q["id"].as_str()?, text, &q["options"]))
+    let read = ApprovalQuestion::with_options(q["id"].as_str()?, text, &q["options"]).with_header(&q["header"]);
+    Some(ApprovalQuestion { allow_other: q["isOther"] != false, secret: q["isSecret"] == true, ..read })
+}
+
+/// The questions Codex writes with a message and does not wait for (`questions: [{ title, options: [text] }]`).
+pub(super) fn asked_in_message(item: &Value, at: i64) -> Option<ThreadEvent> {
+    let read = |(n, q): (usize, &Value)| {
+        let title = q["title"].as_str().map(str::trim).filter(|title| !title.is_empty())?;
+        let choices: Vec<String> =
+            q["options"].as_array().into_iter().flatten().filter_map(Value::as_str).map(Into::into).collect();
+        let choices = Some(choices).filter(|choices| !choices.is_empty());
+        Some(ApprovalQuestion { choices, ..ApprovalQuestion::new(&(n + 1).to_string(), title) })
+    };
+    let questions: Vec<_> = item["questions"].as_array()?.iter().enumerate().filter_map(read).collect();
+    if item["type"] != "agentMessage" || questions.is_empty() {
+        return None;
+    }
+    let id = ItemId(format!("local:{}:questions", item["id"].as_str().unwrap_or("")));
+    let body = ItemBody::Question { questions, state: QuestionState::Open, answers: None };
+    Some(ThreadEvent::ItemStarted { item: ChatItem { id, turn_id: TurnId(String::new()), started_at: at, ended_at: None, body } })
 }
 
 /// A question an MCP server asks through Codex: a form, a page to open, or (a form without fields) a plain confirmation.
@@ -190,11 +213,12 @@ fn elicitation(params: &Value) -> ApprovalRequest {
         .as_object()
         .into_iter()
         .flatten()
-        .map(|(id, field)| ApprovalQuestion {
-            id: id.clone(),
-            text: field["title"].as_str().or(field["description"].as_str()).unwrap_or(id).to_string(),
-            choices: field_choices(field),
-            choice_descriptions: BTreeMap::new(),
+        .map(|(id, field)| {
+            let text = field["title"].as_str().or(field["description"].as_str()).unwrap_or(id);
+            let choices = field_choices(field);
+            // The server takes only the values it named.
+            let (allow_other, multi_select) = (choices.is_none(), choices.is_some() && field["type"] == "array");
+            ApprovalQuestion { choices, allow_other, multi_select, ..ApprovalQuestion::new(id, text) }
         })
         .collect();
     if questions.is_empty() {
@@ -217,13 +241,17 @@ fn field_choices(field: &Value) -> Option<Vec<String>> {
 }
 
 /// The answers in the types the form asks for; an empty answer leaves its field out.
-fn form_content(schema: &Value, answers: Option<&BTreeMap<String, String>>) -> Value {
-    let given = answers.into_iter().flatten().filter(|(_, text)| !text.is_empty());
-    let typed = given.map(|(id, text)| {
-        let value = match schema["properties"][id]["type"].as_str() {
+fn form_content(schema: &Value, answers: Option<&BTreeMap<String, Answer>>) -> Value {
+    let given = answers.into_iter().flatten().filter(|(_, answer)| !answer.is_empty());
+    let typed = given.map(|(id, answer)| {
+        let field = &schema["properties"][id];
+        let text = answer.joined();
+        let value = match field["type"].as_str() {
             Some("boolean") => json!(text == "true"),
             Some("integer") => text.trim().parse::<i64>().map_or_else(|_| json!(text), Value::from),
             Some("number") => text.trim().parse::<f64>().map_or_else(|_| json!(text), Value::from),
+            // A choice stays whole, whatever is in it.
+            Some("array") if matches!(answer, Answer::Many(_)) || field_choices(field).is_some() => json!(answer.texts()),
             Some("array") => text.split(',').map(str::trim).filter(|t| !t.is_empty()).collect(),
             _ => json!(text),
         };

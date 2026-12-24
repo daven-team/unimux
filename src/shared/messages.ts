@@ -49,6 +49,7 @@ import { sshBarMessages } from './sshBarMessages';
 import { safetyMessages } from './safetyMessages';
 import { stabilityMessages } from './stabilityMessages';
 import { statusMessages } from './statusMessages';
+import { liveLineMessages } from './liveLineMessages';
 import { swapMessages } from './swapMessages';
 import { termMessages } from './termMessages';
 import { terminalPanelMessages } from './terminalPanelMessages';
@@ -80,6 +81,7 @@ import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
+import { questionMessages } from './questionMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
 /** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
@@ -133,6 +135,7 @@ export const messages = {
   ...sshAutocompleteMessages,
   ...sshBarMessages,
   ...statusMessages,
+  ...liveLineMessages,
   ...swapMessages,
   ...termMessages,
   ...terminalPanelMessages,
@@ -164,6 +167,7 @@ export const messages = {
   ...savedDataMessages,
   ...galleryMessages,
   ...needsYouMessages,
+  ...questionMessages,
   ...paletteMessages,
   ...agentFaceMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],

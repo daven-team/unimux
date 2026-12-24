@@ -6,16 +6,18 @@
  * The list follows its end while the user is there. Otherwise the row being read stays where it is, whatever arrives,
  * grows or is dropped above or below it.
  */
-import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from 'react';
 import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtualRows';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
-import { anchorAfterPrepend, anchorAt, appendedRows, findRow, followDecision, followsAfterScroll, isAtBottom, type ScrollAnchor } from './scrollFollow';
+import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, rowsInView, type ScrollAnchor } from './scrollFollow';
+import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
 import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
+import { keepUnfolded, useFolding, withKept } from './turnFolds';
 import { chatWire } from './wire';
 import './messageList.css';
 
@@ -56,6 +58,8 @@ interface View {
   /** The rows the list was settled with, and whether newer ones were missing then. */
   rows: readonly ChatRow[];
   hasNewer: boolean;
+  /** The user opened or closed the steps of a turn: their row stays where it is, also at the end of the list. */
+  isPinned?: boolean;
   /** What decides whether more messages are to be read, as of the last look. */
   loadedFor: string;
   /** The cursor the last trim left: the page it reads was dropped, or is not needed at the end. */
@@ -67,7 +71,7 @@ interface View {
 function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const { tr } = useI18n();
   const model = useThreadModel(threadId);
-  const rows = rowsOf(model);
+  const folding = useFolding();
   const { hasOlder, hasNewer, cursor } = model;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [unseen, setUnseen] = useState(0);
@@ -82,15 +86,44 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   });
   const view = viewRef.current;
 
-  // Where this layout goes. The row being read is gone only when all rows were read again: with the newest page while
+  let rows = rowsOf(model, folding);
+  // A turn that ends does not take away what the user reads.
+  const folded = foldedTurns(view.rows, rows);
+  const used = folded.length > 0 ? usedRows() : null;
+  const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
+  if (kept.length > 0) rows = rowsOf(model, withKept(folding, kept));
+
+  // Where this layout goes. Nothing of what was read is left only when all rows were read again: with the newest page while
   // newer rows were missing (they go on from its start), or with a fresh tail.
   const heights = rows.map((row) => cache.expected(row));
-  const readIndex = view.follow || !view.anchor ? -1 : findRow(rows, view.anchor.row);
-  const place = readIndex >= 0 ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
-  const top = place === 'anchor' ? anchorAfterPrepend(view.anchor!.offset, heights.slice(0, readIndex))
+  const read = view.follow || !view.anchor ? null : placeIn(rows, view.anchor, view.rows, (row) => cache.expected(row));
+  const place = read ? 'anchor' : !view.follow && view.hasNewer ? 'start' : 'end';
+  const top = read ? anchorAfterPrepend(read.offset, heights.slice(0, read.index))
     : place === 'start' ? 0
       : anchorAfterPrepend(-view.height, heights);
   const shown = variableRowWindow(top, view.height, heights);
+
+  /**
+   * The rows the user reads: those in view after a scroll up. At the end of the list, where rows come and go by themselves, only
+   * those with something open in view. And those with the focus or a selection in them.
+   */
+  function usedRows(): Set<string> {
+    const { drawn, anchor, follow } = view;
+    const used = new Set(follow || !anchor ? [] : rowsInView(view.rows, view.rows.map((row) => cache.expected(row)), anchor, view.height).map(({ key }) => key));
+    const [box, list] = [scrollRef.current, rowsRef.current];
+    if (!box || !list) return used;
+    const { top: from, bottom: to } = box.getBoundingClientRect();
+    const selection = window.getSelection();
+    const marked = selection && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+    drawn.rows.slice(drawn.window.start, drawn.window.end).forEach(({ key }, i) => {
+      const el = list.children[1 + i];
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const isOpen = rect.top < to && rect.bottom > from && el.querySelector('[aria-expanded="true"]') !== null;
+      if (isOpen || el.contains(document.activeElement) || marked?.intersectsNode(el)) used.add(key);
+    });
+    return used;
+  }
 
   /** Stores the heights of the drawn rows; true when one is not as expected. */
   function measureRows(): boolean {
@@ -132,11 +165,17 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   /** The scroll position counted from the first row. */
   const rowsScrollTop = (): number => scrollRef.current!.getBoundingClientRect().top - rowsRef.current!.getBoundingClientRect().top;
 
+  useLayoutEffect(() => {
+    if (kept.length > 0) keepUnfolded(kept);
+  });
+
   // After every render: rows change their size with their content.
   useLayoutEffect(() => {
     const box = scrollRef.current!;
     view.drawn = { rows, window: shown };
     if (box.clientHeight === 0) return; // not shown
+    // The row beside the lost one may be out of view, and only a drawn one can be kept in its place.
+    if (read?.isBeside) view.anchor = anchorAt(rows, heights, top);
     noteClamp();
     const resized = box.clientHeight !== view.height;
     view.height = box.clientHeight;
@@ -153,7 +192,8 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     // Rows that follow a gap were held back, not new.
     if (followDecision(view.follow, appended > 0 ? 'append' : 'grow') === 'badge' && !view.hasNewer) setUnseen((n) => n + appended);
     keepPlace();
-    if (view.hasNewer && !hasNewer && isAtBottom(box)) view.follow = true;
+    if ((view.isPinned || view.hasNewer && !hasNewer) && isAtBottom(box)) view.follow = true;
+    view.isPinned = false;
     if (view.follow) setUnseen(0);
     view.rows = rows;
     view.hasNewer = hasNewer;
@@ -235,6 +275,18 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     loadMore(true);
   }
 
+  /** Before the button of a `work` row does its work: its steps come or go under it, and it stays where it was clicked. */
+  function onClickCapture(e: MouseEvent): void {
+    const el = (e.target as Element).closest('.chat-work__toggle')?.closest('.chat-list__row');
+    if (!el) return;
+    const { drawn } = view;
+    const row = drawn.rows[drawn.window.start + Array.prototype.indexOf.call(rowsRef.current!.children, el) - 1];
+    if (!row) return;
+    view.anchor = { row, offset: scrollRef.current!.getBoundingClientRect().top - el.getBoundingClientRect().top };
+    view.follow = false;
+    view.isPinned = true;
+  }
+
   function onWheel(e: WheelEvent): void {
     if (e.deltaY < 0 && !e.ctrlKey) goUp();
   }
@@ -283,13 +335,13 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
         ref={scrollRef} className="chat-list__scroll" role="log" aria-live="polite" tabIndex={0} data-testid="chat-list"
         onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown}
       >
-        <div ref={rowsRef} className="chat-list__rows">
+        <div ref={rowsRef} className="chat-list__rows" onClickCapture={onClickCapture}>
           <div style={{ height: shown.padTop }} />
           {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}
           <div style={{ height: shown.padBottom }} />
         </div>
         <div ref={watch} className="chat-list__starting">
-          {!hasNewer && <StartingMessage threadId={threadId} />}
+          {!hasNewer && <><StartingMessage threadId={threadId} /><LiveLine threadId={threadId} /></>}
         </div>
       </div>
       {loadingOlder && (

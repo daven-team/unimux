@@ -10,7 +10,7 @@ use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
 use crate::event::{
     ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, MediaOrigin, OptionKind,
-    PlanStep, PlanStepStatus, ThreadEvent, UsageEventSource,
+    PlanStep, PlanStepStatus, ThreadEvent, ToolAction, UsageEventSource,
 };
 use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
@@ -240,6 +240,7 @@ impl Call {
                 exit_code: self.exit_code,
                 output_tail: self.output().tail.clone(),
                 duration_ms: self.ended_at.map(|end| u64::try_from(end - self.started_at).unwrap_or(0)),
+                is_error: self.failed,
                 media: Vec::new(),
             },
             "fetch" => ItemBody::WebSearch {
@@ -263,10 +264,22 @@ impl Call {
                     input_summary: head(&input, INPUT_CAP),
                     result_summary: Some(output.clone()).filter(|o| !o.is_empty()),
                     is_error: self.failed,
+                    action: Some(self.action()),
                     media: Vec::new(),
                 }
             }
         }
+    }
+
+    /// The title of a call is a whole phrase: this says what kind of step it is.
+    fn action(&self) -> ToolAction {
+        let path = match &self.paths[..] {
+            [] => first_text(&self.input, &["file_path", "filePath", "path", "absolute_path"]).map(str::to_string),
+            [path] => Some(path.clone()),
+            _ => None,
+        };
+        let kind = if self.kind.is_empty() { "other" } else { &self.kind };
+        ToolAction { kind: kind.to_string(), path }
     }
 
     fn count_bytes(&self) -> usize {
@@ -1032,6 +1045,40 @@ mod tests {
         );
         let events = update(&mut m, json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "failed" }));
         assert!(matches!(bodies(&events)[..], [(_, ItemBody::ToolCall { is_error: true, .. })]));
+    }
+
+    #[test]
+    fn a_command_that_failed_says_so_without_an_exit_code() {
+        let ended = |status: &str| {
+            let mut m = AcpMapper::new();
+            let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "npm test", "kind": "execute", "status": status });
+            let events = update(&mut m, call);
+            matches!(bodies(&events)[..], [(_, ItemBody::Command { exit_code: None, is_error: true, .. })])
+        };
+        assert_eq!((ended("failed"), ended("completed")), (true, false));
+    }
+
+    #[test]
+    fn a_call_says_what_it_does_and_with_which_file() {
+        let action = |more: Value| {
+            let mut call =
+                json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Some phrase", "status": "completed" });
+            call.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            match &bodies(&update(&mut AcpMapper::new(), call))[..] {
+                [(_, ItemBody::ToolCall { action: Some(ToolAction { kind, path }), .. })] => (kind.clone(), path.clone()),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(
+            action(json!({ "kind": "read", "locations": [{ "path": "/p/a.md" }] })),
+            ("read".into(), Some("/p/a.md".into()))
+        );
+        assert_eq!(
+            action(json!({ "kind": "edit", "rawInput": { "filePath": "/p/b.ts" } })),
+            ("edit".into(), Some("/p/b.ts".into()))
+        );
+        assert_eq!(action(json!({ "kind": "move", "locations": [{ "path": "a" }, { "path": "b" }] })), ("move".into(), None));
+        assert_eq!(action(json!({})), ("other".into(), None));
     }
 
     #[test]

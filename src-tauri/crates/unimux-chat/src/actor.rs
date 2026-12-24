@@ -44,8 +44,8 @@ use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::content::{Found, Keeper, Note};
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, MediaOrigin, NoticeLevel, OptionKind,
-    QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    Activity, ApprovalOutcome, ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody,
+    MediaOrigin, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -64,6 +64,10 @@ use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
+
+mod questions;
+
+use questions::{Answering, Answers};
 
 /// The open streaming text kept per thread for a window's catch-up.
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
@@ -159,6 +163,8 @@ pub(crate) enum Cmd {
         reply: Reply<Result<(), ChatError>>,
     },
     Close {
+        /// The user puts the thread away: nothing of it waits for them any more.
+        for_good: bool,
         reply: Reply<()>,
     },
     /// Takes the thread out of the index when it has nothing: its first message was refused. Whether it is gone; `false` when
@@ -179,6 +185,23 @@ pub(crate) enum Cmd {
         items: Vec<ChatMedia>,
         caption: Option<String>,
         reply: Reply<Result<Vec<ChatMedia>, ChatError>>,
+    },
+    /// See [`crate::service::ChatService::ask_later`].
+    AskLater {
+        questions: Vec<ApprovalQuestion>,
+        reply: Reply<Result<(), ChatError>>,
+    },
+    /// See [`crate::service::ChatService::answer_question`].
+    AnswerQuestion {
+        item: ItemId,
+        answers: Option<Answers>,
+        /// See [`Before`].
+        before: Option<Before>,
+        reply: Reply<Result<(), ChatError>>,
+    },
+    /// The newest page has this many open questions, and not as many were known.
+    RecountQuestions {
+        open: usize,
     },
     /// See [`crate::service::ChatService::is_user_turn`].
     IsUserTurn {
@@ -279,6 +302,8 @@ pub(crate) struct TailSnapshot {
     pub running: Vec<ChatItem>,
     /// The message whose session starts first.
     pub starting: Option<QueuedMessage>,
+    /// What the provider does between its items, and since when.
+    pub activity: Option<(i64, Activity)>,
     /// The last `ChatWireBatch` that brings something from before this point.
     pub wire_seq: u64,
 }
@@ -344,6 +369,7 @@ fn streamed(body: &mut ItemBody) -> Option<(StreamKind, &mut String)> {
 pub(crate) struct OpenStreams {
     items: Vec<OpenItem>,
     bytes: usize,
+    activity: Option<(i64, Activity)>,
 }
 
 impl OpenStreams {
@@ -379,6 +405,23 @@ impl OpenStreams {
             }
             _ => {}
         }
+    }
+
+    /// Keeps what the provider does until an item or the end of the turn follows.
+    fn note_activity(&mut self, event: &ThreadEvent, now: i64) {
+        self.activity = match event {
+            // The user settles a question, and the provider still does what it did.
+            ThreadEvent::ItemStarted { item: ChatItem { body: ItemBody::Question { .. }, .. } }
+            | ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::Question { .. }, .. } } => return,
+            ThreadEvent::Activity { activity: Activity::None }
+            | ThreadEvent::ItemStarted { .. }
+            | ThreadEvent::ItemCompleted { .. }
+            | ThreadEvent::TurnStarted { .. }
+            | ThreadEvent::TurnEnded { .. }
+            | ThreadEvent::SessionEnded { .. } => None,
+            ThreadEvent::Activity { activity } => Some((now, activity.clone())),
+            _ => return,
+        };
     }
 
     /// An item starts, or starts again with its newest content.
@@ -624,6 +667,12 @@ struct Actor {
     untold: HashMap<RequestId, String>,
     /// Those of them that ran out since the last message: the next one tells the agent.
     expired: Vec<String>,
+    /// The questions of the open requests that stay open when nobody answers in time; none once the user wrote instead.
+    asked: HashMap<RequestId, Vec<ApprovalQuestion>>,
+    /// The open `question` items, oldest first.
+    questions: Vec<ChatItem>,
+    /// The one of them that the message on its way answers.
+    answering: Option<Answering>,
     /// The tool each open request of the `approval` MCP tool is about.
     tool_requests: HashMap<RequestId, String>,
     /// The tools the user allowed for the live session.
@@ -659,6 +708,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let indexed = shared.index.get(&thread);
     let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
     let archived = indexed.as_ref().is_some_and(|t| t.archived);
+    let open_questions = indexed.as_ref().map_or(0, |t| t.open_questions);
     let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
@@ -723,6 +773,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         approvals: HashSet::new(),
         untold: HashMap::new(),
         expired,
+        asked: HashMap::new(),
+        questions: Vec::new(),
+        answering: None,
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
         deferred: VecDeque::new(),
@@ -738,7 +791,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         quiet: false,
         late_media: 0,
     };
-    tokio::spawn(actor.run());
+    tokio::spawn(actor.run(open_questions));
     ActorHandle { tx, id, open }
 }
 
@@ -769,7 +822,9 @@ fn client_kind(transport: AgentTransport) -> McpClientKind {
 }
 
 impl Actor {
-    async fn run(mut self) {
+    /// `open_questions`: how many the index counts.
+    async fn run(mut self, open_questions: u32) {
+        self.load_questions(open_questions).await;
         loop {
             let cmd = match self.deferred.pop_front() {
                 Some(cmd) => cmd,
@@ -879,8 +934,9 @@ impl Actor {
             next_seq: self.log.next_seq(),
             unflushed: self.log.unflushed(),
             standing,
-            running: open.running(),
+            running: open.running().into_iter().chain(self.questions.iter().cloned()).collect(),
             starting: self.held.as_ref().filter(|_| self.shows_held).map(|m| m.message.clone()),
+            activity: open.activity.clone(),
             wire_seq: self.shared.wire.cut(),
         }
     }
@@ -945,7 +1001,11 @@ impl Actor {
                 self.pending_permission = self.session.as_ref().filter(|s| s.permission != level).map(|_| level);
                 let _ = reply.send(Ok(()));
             }
-            Cmd::Close { reply } => {
+            Cmd::Close { for_good, reply } => {
+                if for_good {
+                    self.asked.clear();
+                    self.close_questions();
+                }
                 self.on_close("the thread was closed").await;
                 let _ = reply.send(());
             }
@@ -982,6 +1042,14 @@ impl Actor {
             Cmd::ShowMedia { items, caption, reply } => {
                 let _ = reply.send(self.hand_over(items, caption));
             }
+            Cmd::AskLater { questions, reply } => {
+                let _ = reply.send(self.ask_later(questions));
+            }
+            Cmd::AnswerQuestion { item, answers, before, reply } => {
+                self.note_before(before);
+                self.on_answer(item, answers, reply).await;
+            }
+            Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::IsUserTurn { reply } => {
                 let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
             }
@@ -1100,9 +1168,17 @@ impl Actor {
                 self.note_before(before);
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
+                if origin == TurnOrigin::User {
+                    self.close_questions();
+                }
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::AnswerQuestion { item, answers, before, reply } => {
+                self.note_before(before);
+                self.answer_while_starting(item, answers, reply);
+            }
+            Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::KeepForOthers { before, reply, .. } => {
                 let _ = reply.send(Ok(Kept::Not(before)));
             }
@@ -1182,6 +1258,7 @@ impl Actor {
         }
         if self.adapter.is_some() {
             self.release_queue(origin);
+            self.settle_questions(origin);
             if self.turn.is_some() {
                 let _ = reply.send(Ok(()));
                 if mode == SendMode::Steer && self.can_steer() {
@@ -1239,6 +1316,7 @@ impl Actor {
                 }
                 if kept {
                     self.unanswered = None;
+                    self.settle_questions(origin);
                     match queued {
                         Some(_) => self.save_queue(),
                         None => self.requeue_front(input, origin, None),
@@ -1268,6 +1346,7 @@ impl Actor {
         };
         self.quiet = false;
         self.release_queue(origin);
+        self.settle_questions(origin);
         if self.unanswered.take().is_some() {
             self.save_queue();
         }
@@ -2219,6 +2298,7 @@ impl Actor {
 
     /// App exit: the session stops now; an open turn ends `interrupted`.
     async fn on_shutdown(&mut self) {
+        self.keep_asked();
         self.shared.broker.deny_all(&self.thread, "the app is closing");
         self.deferred.clear();
         self.pump = false;
@@ -2236,6 +2316,8 @@ impl Actor {
         if self.turn.is_none() {
             return;
         }
+        // The user is there and wants no more of this turn.
+        self.asked.clear();
         let can_interrupt = self.session.as_ref().is_some_and(|s| s.caps.interrupt);
         if can_interrupt
             && let Some(adapter) = self.adapter.as_mut()
@@ -2288,6 +2370,8 @@ impl Actor {
         }
         self.claims.release(&session_id, &self.owner);
         self.phase = Phase::Down(ThreadStatus::Stopped);
+        // The conversation goes on there.
+        self.close_questions();
         self.refresh_status();
         self.flush();
         Ok(TerminalHandoff { cell_command: HandoffCommand::Resume, provider: thread.provider, session_id, cwd: thread.cwd })
@@ -3034,7 +3118,13 @@ impl Actor {
             ThreadEvent::ApprovalDone { .. } | ThreadEvent::QueueChanged { .. } | ThreadEvent::Starting { .. } => {
                 self.shared.diag(&self.thread, |d| d.dropped += 1);
             }
+            // Nobody waits for the thread between its turns.
+            ThreadEvent::Activity { .. } if self.turn.is_none() => {}
             ThreadEvent::SessionEnded { reason } => self.session_died(reason),
+            // The agent asks without waiting for the answer.
+            ThreadEvent::ItemStarted { item: ChatItem { body: ItemBody::Question { questions, .. }, .. } } => {
+                self.open_question(questions);
+            }
             ThreadEvent::Limits { provider, windows } => {
                 self.shared.set_limits(&provider, &windows);
                 self.emit(ThreadEvent::Limits { provider, windows });
@@ -3124,8 +3214,12 @@ impl Actor {
         let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
         let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
         self.approvals.insert(id.clone());
+        let asked = request.lasting_questions().map(<[_]>::to_vec);
         request.request_id = id.clone();
         self.emit(ThreadEvent::Approval { request });
+        if let Some(questions) = asked {
+            self.note_asked(id.clone(), questions);
+        }
         self.refresh_status();
         (id, decided)
     }
@@ -3138,6 +3232,7 @@ impl Actor {
             self.allowed_tools.allow(&tool);
         }
         let expired = outcome.by == ApprovedBy::Timeout;
+        let unanswered = self.asked.remove(&id).filter(|_| outcome.by != ApprovedBy::User);
         if let Some(summary) = self.untold.remove(&id) {
             match outcome.by {
                 ApprovedBy::Timeout => self.expired.push(summary),
@@ -3147,8 +3242,10 @@ impl Actor {
             }
         }
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
-        if expired {
-            self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);
+        match unanswered {
+            Some(questions) => self.open_question(questions),
+            None if expired => self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED),
+            None => {}
         }
         self.refresh_status();
     }
@@ -3168,7 +3265,8 @@ impl Actor {
     fn refresh_status(&mut self) {
         let status = self.current_status();
         let is_asked = !self.approvals.is_empty();
-        let needs_you = is_asked || self.has_unseen;
+        let open_questions = u32::try_from(self.questions.len()).unwrap_or(u32::MAX);
+        let needs_you = is_asked || self.has_unseen || open_questions > 0;
         let live = match self.phase {
             // A search has no session slot yet.
             Phase::Down(_) | Phase::Searching { .. } => None,
@@ -3178,7 +3276,11 @@ impl Actor {
         };
         self.shared.set_live_state(&self.thread, live);
         let changed = status != self.status
-            || self.shared.index.get(&self.thread).is_some_and(|t| t.status != status || t.needs_you != needs_you);
+            || self
+                .shared
+                .index
+                .get(&self.thread)
+                .is_some_and(|t| (t.status, t.needs_you, t.open_questions) != (status, needs_you, open_questions));
         if !changed {
             return;
         }
@@ -3186,6 +3288,7 @@ impl Actor {
         self.update_thread(|t| {
             t.status = status;
             t.needs_you = needs_you;
+            t.open_questions = open_questions;
         });
         self.shared.wire.push_status(&self.thread, status);
         if let Some(thread) = self.shared.index.get(&self.thread) {
@@ -3316,6 +3419,7 @@ impl Actor {
         // Under the stream lock, so `set_visible` sees either the catch-up with this text or this delta on the wire.
         let mut open = self.open.lock();
         open.on_event(&event);
+        open.note_activity(&event, now);
         self.shared.wire.push(&self.thread, event, None);
     }
 }

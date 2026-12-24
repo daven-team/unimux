@@ -36,6 +36,8 @@ pub const SIGN_IN_CHANGED: &str =
     "Logowanie lub ustawienia {provider} się zmieniły. Od następnej wiadomości rozmowa użyje nowych.";
 pub const AUTO_CONTINUED: &str = "Wysłano „continue” na nowym koncie, aby dokończyć odpowiedź.";
 pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.";
+/// The answer to a question somebody answered or closed meanwhile.
+pub const QUESTION_NOT_OPEN: &str = "To pytanie nie jest już otwarte.";
 pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
 pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.";
 /// The 50 is `thread_rules::MAX_OPEN_PER_AGENT`.
@@ -189,6 +191,7 @@ mod tests {
             ("savedDataMessages.ts", WORKTREE_LATER),
             ("orchestrationMessages.ts", STOPPED),
             ("mcpServersMessages.ts", MCP_SERVER_HTTP),
+            ("questionMessages.ts", QUESTION_NOT_OPEN),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
         }

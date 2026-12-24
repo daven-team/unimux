@@ -85,6 +85,10 @@ pub enum ThreadEvent {
     Starting {
         message: Option<QueuedMessage>,
     },
+    /// What the provider does between its items. The next item and the end of the turn end it too. Never in the log.
+    Activity {
+        activity: Activity,
+    },
     TitleChanged {
         title: String,
         source: TitleSource,
@@ -118,6 +122,7 @@ impl ThreadEvent {
             ThreadEvent::TurnEnded { .. } => "turnEnded",
             ThreadEvent::QueueChanged { .. } => "queueChanged",
             ThreadEvent::Starting { .. } => "starting",
+            ThreadEvent::Activity { .. } => "activity",
             ThreadEvent::TitleChanged { .. } => "titleChanged",
             ThreadEvent::Notice { .. } => "notice",
             ThreadEvent::SessionEnded { .. } => "sessionEnded",
@@ -131,8 +136,28 @@ impl ThreadEvent {
 
     /// Whether the log keeps it.
     pub fn is_persisted(&self) -> bool {
-        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. })
+        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. } | ThreadEvent::Activity { .. })
     }
+}
+
+/// Work of the provider that no item shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Activity {
+    /// A request failed and is sent again.
+    Retry {
+        /// Counted from 1.
+        attempt: u32,
+        /// The attempts there are at most.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<u32>,
+        /// When it is sent, in milliseconds since 1970.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_at: Option<i64>,
+    },
+    /// The conversation is made shorter to fit the model.
+    Compacting,
+    None,
 }
 
 /// One item of a turn; the body's fields sit next to the common ones in JSON (`kind` tags the body).
@@ -165,6 +190,9 @@ pub enum ItemBody {
         exit_code: Option<i32>,
         output_tail: String,
         duration_ms: Option<u64>,
+        /// The provider calls it failed, also when no exit code says so (a timeout).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_error: bool,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -178,6 +206,9 @@ pub enum ItemBody {
         input_summary: String,
         result_summary: Option<String>,
         is_error: bool,
+        /// What the call does, when `name` is only its title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<ToolAction>,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -200,6 +231,25 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         caption: Option<String>,
     },
+    /// Questions the agent no longer waits for: the answer goes to it as the next message. Never secret ones.
+    Question {
+        questions: Vec<ApprovalQuestion>,
+        state: QuestionState,
+        /// By the id of the question.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answers: Option<BTreeMap<String, Answer>>,
+    },
+}
+
+/// What became of a `question` item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuestionState {
+    /// It waits for the user.
+    Open,
+    Answered,
+    /// The user wrote something else, or said that it needs no answer.
+    Closed,
 }
 
 impl ItemBody {
@@ -215,6 +265,7 @@ impl ItemBody {
             ItemBody::Plan { .. } => "plan",
             ItemBody::Subagent { .. } => "subagent",
             ItemBody::Media { .. } => "media",
+            ItemBody::Question { .. } => "question",
         }
     }
 
@@ -226,6 +277,17 @@ impl ItemBody {
             _ => &[],
         }
     }
+}
+
+/// What a call of an ACP agent does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolAction {
+    /// As the agent says it: `read`, `edit`, `delete`, `move`, `search`, `other` and so on.
+    pub kind: String,
+    /// The one file or folder it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// A picture or a file of a chat. unimux keeps a copy of it (`media::MediaStore`), which `id` finds in the thread the item is
@@ -395,6 +457,20 @@ pub struct ApprovalRequest {
     pub questions: Option<Vec<ApprovalQuestion>>,
 }
 
+impl ApprovalRequest {
+    /// The questions of an agent that go on as an open item when nobody answers in time. Not those of a form (it has a
+    /// schema), whose answer only the waiting request can take, and none of a set with a secret: its answer would be a message.
+    pub fn lasting_questions(&self) -> Option<&[ApprovalQuestion]> {
+        let questions = self.questions.as_deref().filter(|q| !q.is_empty() && q.iter().all(|q| !q.secret))?;
+        (self.kind == ApprovalKind::Question && self.details["requestedSchema"].is_null()).then_some(questions)
+    }
+
+    /// Whether an answer of this request must not be written anywhere.
+    pub fn has_secret(&self) -> bool {
+        self.questions.iter().flatten().any(|q| q.secret)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ApprovalKind {
@@ -416,9 +492,78 @@ pub struct ApprovalQuestion {
     /// What a choice means, by its text; the choices without a description are left out.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub choice_descriptions: BTreeMap<String, String>,
+    /// A word or two that name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    /// Whether several choices are an answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi_select: bool,
+    /// Whether the user can answer beside the choices.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub allow_other: bool,
+    /// The answer is a password or a key: nothing shows or keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The answer to one question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Answer {
+    One(String),
+    /// Of a question that takes several choices.
+    Many(Vec<String>),
+}
+
+impl Answer {
+    /// Each text by itself.
+    pub fn texts(&self) -> &[String] {
+        match self {
+            Self::One(text) => std::slice::from_ref(text),
+            Self::Many(texts) => texts,
+        }
+    }
+
+    pub fn joined(&self) -> String {
+        self.texts().join(", ")
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.texts().iter().all(|text| text.trim().is_empty())
+    }
+}
+
+impl From<&str> for Answer {
+    fn from(text: &str) -> Self {
+        Self::One(text.into())
+    }
 }
 
 impl ApprovalQuestion {
+    pub fn new(id: &str, text: &str) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            choices: None,
+            choice_descriptions: BTreeMap::new(),
+            header: None,
+            multi_select: false,
+            allow_other: true,
+            secret: false,
+        }
+    }
+
+    /// The same question with its short name, when there is one that the text does not say already.
+    pub fn with_header(mut self, header: &serde_json::Value) -> Self {
+        let header = header.as_str().map(str::trim).filter(|h| !h.is_empty() && *h != self.text);
+        self.header = header.map(str::to_string);
+        self
+    }
+
     /// `options`: the `[{ label, description? }]` of Claude and Codex; anything else asks for free text.
     pub fn with_options(id: &str, text: &str, options: &serde_json::Value) -> Self {
         let mut choices = Vec::new();
@@ -431,7 +576,7 @@ impl ApprovalQuestion {
             }
         }
         let choices = Some(choices).filter(|c| !c.is_empty());
-        Self { id: id.into(), text: text.into(), choices, choice_descriptions }
+        Self { choices, choice_descriptions, ..Self::new(id, text) }
     }
 }
 
@@ -545,7 +690,7 @@ mod tests {
         let events: Vec<ThreadEvent> = serde_json::from_value(original.clone()).unwrap();
         assert_eq!(serde_json::to_value(&events).unwrap(), original);
         let types: std::collections::BTreeSet<_> = events.iter().map(ThreadEvent::type_name).collect();
-        assert_eq!(types.len(), 18);
+        assert_eq!(types.len(), 19);
         let kinds: std::collections::BTreeSet<_> = events
             .iter()
             .filter_map(|e| match e {
@@ -553,7 +698,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
     }
 
     #[test]
@@ -571,10 +716,11 @@ mod tests {
     }
 
     #[test]
-    fn a_question_of_an_older_log_has_no_descriptions() {
+    fn a_question_of_an_older_log_has_the_defaults() {
         let old = serde_json::json!({ "id": "db", "text": "Which?", "choices": ["pg", "sqlite"] });
         let q: ApprovalQuestion = serde_json::from_value(old.clone()).unwrap();
         assert_eq!((q.choices.as_ref().unwrap().len(), q.choice_descriptions.len()), (2, 0));
+        assert_eq!((&q.header, q.multi_select, q.allow_other, q.secret), (&None, false, true, false));
         assert_eq!(serde_json::to_value(&q).unwrap(), old);
     }
 

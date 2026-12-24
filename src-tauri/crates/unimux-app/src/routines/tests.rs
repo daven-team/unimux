@@ -68,6 +68,30 @@ async fn a_routine_archives_its_own_old_threads() {
     assert!(threads[2..].iter().chain([&mine]).all(|id| !archived(id)));
 }
 
+/// The newest runs keep their questions; those of older ones do not hold a frequent routine back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_question_keeps_no_old_run() {
+    let (lab, factory) = roomy_lab();
+    let routine = saved(&lab.service, agent_target());
+    let mut threads = Vec::new();
+    for _ in 0..starts::KEPT_OPEN + 1 {
+        factory.push_turn(vec![ScriptStep::Hold]);
+        lab.service.engine.run_now(&routine.id).await.unwrap();
+        let id = ThreadId(wait_for("the thread", || lab.run(&routine).thread_id).await);
+        wait_for("the turn", || (lab.chat.thread(&id)?.status == ThreadStatus::Working).then_some(())).await;
+        lab.chat.ask_later(&id, vec![unimux_chat::ApprovalQuestion::new("1", "Which?")]).await.unwrap();
+        factory.release_hold(TurnStatus::Completed);
+        // The run is over all the same.
+        lab.status(&routine, RunStatus::Completed).await;
+        threads.push(id);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let thread = |id: &ThreadId| lab.chat.thread(id).unwrap();
+    wait_for("the oldest thread to be archived", || thread(&threads[0]).archived.then_some(())).await;
+    assert_eq!(thread(&threads[0]).open_questions, 0);
+    assert!(threads[1..].iter().all(|id| !thread(id).archived && thread(id).needs_you && thread(id).open_questions == 1));
+}
+
 /// Archived, an agent that a wait wakes would work where nobody sees it, and a queued message would be lost.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_thread_with_work_to_come_is_not_archived() {
@@ -288,6 +312,23 @@ async fn a_run_with_nothing_to_tell_archives_its_thread() {
     wait_for("the end of the turn", || workflows::at_rest(&lab.chat.thread(&id)?).then_some(())).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!lab.chat.thread(&id).unwrap().archived);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_with_nothing_to_tell_stays_while_its_question_is_open() {
+    let (lab, factory) = lab("agentMode=on");
+    let routine = saved(&lab.service, agent_target());
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let run_id = lab.service.engine.run_now(&routine.id).await.unwrap();
+    let id = ThreadId(wait_for("the thread", || lab.run(&routine).thread_id).await);
+    wait_for("the turn", || (lab.chat.thread(&id)?.status == ThreadStatus::Working).then_some(())).await;
+    lab.chat.ask_later(&id, vec![unimux_chat::ApprovalQuestion::new("1", "Which?")]).await.unwrap();
+    assert!(lab.service.engine.no_update(&run_id));
+    factory.release_hold(TurnStatus::Completed);
+    wait_for("the end of the turn", || workflows::at_rest(&lab.chat.thread(&id)?).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let thread = lab.chat.thread(&id).unwrap();
+    assert_eq!((thread.archived, thread.needs_you, thread.open_questions), (false, true, 1));
 }
 
 /// What the agent of a run is told when it ends the run without news.

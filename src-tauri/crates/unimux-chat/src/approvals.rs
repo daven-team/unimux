@@ -141,8 +141,9 @@ impl ApprovalBroker {
             .or_else(|| options.iter().find(|o| o.kind == OptionKind::Cancel))
             .map(|o| (o.id.clone(), o.kind))
             .unwrap_or_else(|| ("deny".to_string(), OptionKind::Deny));
-        let note = note.or_else(|| (by == ApprovedBy::Timeout).then(|| expired::note_for(pending.request.kind)));
-        let decision = ApprovalDecision { option_id: option_id.clone(), note: note.map(str::to_string), ..Default::default() };
+        let note = note.map(str::to_string);
+        let note = note.or_else(|| (by == ApprovedBy::Timeout).then(|| expired::note_for(&pending.request)));
+        let decision = ApprovalDecision { option_id: option_id.clone(), note, ..Default::default() };
         let outcome = ApprovalOutcome { option_id, kind, by };
         self.finish(id, pending, decision, outcome);
     }

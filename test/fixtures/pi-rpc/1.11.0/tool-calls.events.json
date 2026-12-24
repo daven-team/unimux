@@ -128,7 +128,8 @@
       "cwd": "/p",
       "exitCode": 3,
       "outputTail": "",
-      "durationMs": 284
+      "durationMs": 284,
+      "isError": true
     }
   },
   {

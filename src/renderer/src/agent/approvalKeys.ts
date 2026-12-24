@@ -1,6 +1,6 @@
 /** What answers an approval request: the options behind Enter and Escape, and the decisions of plans and questions. */
 import type { ApprovalDecision } from '../../../shared/chat';
-import type { ApprovalOption, ApprovalRequest } from '../../../shared/chatEvents';
+import type { Answers, ApprovalOption, ApprovalRequest } from '../../../shared/chatEvents';
 
 const firstOf = (options: readonly ApprovalOption[], ...kinds: ApprovalOption['kind'][]): ApprovalOption | null =>
   kinds.map((kind) => options.find((o) => o.kind === kind)).find((o) => o !== undefined) ?? null;
@@ -24,7 +24,7 @@ export function shouldFocusApproval(s: { visible: boolean; composerText: string 
   return s.visible && s.composerText === '';
 }
 
-export function questionDecision(request: ApprovalRequest, answers: Record<string, string>): ApprovalDecision {
+export function questionDecision(request: ApprovalRequest, answers: Answers): ApprovalDecision {
   return { optionId: firstOf(request.options, 'answer')?.id ?? 'answer', answers };
 }
 

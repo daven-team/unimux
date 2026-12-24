@@ -51,7 +51,8 @@
       "cwd": "/p",
       "exitCode": null,
       "outputTail": "started\n\n\nCommand aborted",
-      "durationMs": 921
+      "durationMs": 921,
+      "isError": true
     }
   },
   {
