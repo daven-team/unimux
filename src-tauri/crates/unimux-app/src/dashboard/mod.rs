@@ -86,7 +86,7 @@ fn card_subject(id: &str) -> String {
     format!("card:{id}")
 }
 
-fn card_question(ctx: &AppContext, card: Card, spec: &RefreshSpec, script: ConsentScript, changed: bool) -> ConsentSubject {
+fn card_question(ctx: &Arc<AppContext>, card: Card, spec: &RefreshSpec, script: ConsentScript, changed: bool) -> ConsentSubject {
     ConsentSubject {
         subject: card_subject(&card.id),
         changed,

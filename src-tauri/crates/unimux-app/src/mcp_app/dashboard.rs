@@ -330,7 +330,7 @@ mod tests {
 
     use super::*;
     use crate::context::AppContext;
-    use crate::dashboard::tests::{wait_for, watched};
+    use crate::dashboard::tests::{seed_cell_runs, wait_for, watched};
     use crate::mcp_app::tests::{Sent, bridge_over, call, state};
 
     type Lab = (TempDir, Arc<AppContext>, Router, Arc<AppBridge>, Sent);
@@ -488,6 +488,39 @@ mod tests {
             }
         }
         assert_eq!(ctx.dashboard.get().unwrap().snapshot().pages.len(), 1);
+        ctx.saver.stop();
+    }
+
+    /// The same for a routine that starts a CLI in a new cell every time.
+    #[tokio::test]
+    async fn every_new_cell_of_a_routine_goes_on_with_its_page() {
+        let mut state = state();
+        let cell = |id: &str| json!({ "id": id, "profileId": "claude" });
+        state["projects"][0]["tabs"][0]["cells"] = json!([cell("mon"), cell("tue"), cell("mine")]);
+        let overrides = DevOverrides { features: Some("dashboard=on".into()), ..DevOverrides::default() };
+        let (_dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state);
+        let (b, _sent) = bridge_over(&ctx, &[]);
+        // An earlier build: the cell of the run owned what it added.
+        seed_card(&ctx, "old", "mon", Some("p"));
+        seed_cell_runs(&ctx, &["mon", "tue"]);
+
+        let create = json!({ "action": "pages", "op": "create", "title": "Daily report", "content": "monday" });
+        let id = run_as(&b, "mon", create).await.unwrap()["pageId"].clone();
+        let update = json!({ "action": "pages", "op": "update", "pageId": id, "content": "tuesday" });
+        let list = run_as(&b, "tue", json!({ "action": "list" })).await.unwrap();
+        assert_eq!((&list["pages"][0]["id"], &list["pages"][0]["own"]), (&id, &json!(true)));
+        run_as(&b, "tue", update.clone()).await.unwrap();
+        // A cell of the user is no run.
+        assert!(error(run_as(&b, "mine", update).await).contains("Refused (notOwner)"));
+        let pages = ctx.dashboard.get().unwrap().snapshot().pages;
+        assert_eq!((pages.len(), pages[0].content.as_str()), (1, "tuesday"));
+        assert_eq!((pages[0].owner_kind, pages[0].owner_id.as_str()), (OwnerKind::Thread, "routine:r"));
+
+        let resize = json!({ "action": "resize", "cardId": "old", "size": "wide" });
+        assert!(error(run_as(&b, "tue", resize.clone()).await).contains("Refused (notOwner)"));
+        run_as(&b, "mon", resize).await.unwrap();
+        let card = ctx.dashboard.get().unwrap().snapshot().cards[0].clone();
+        assert_eq!((card.size, card.owner_id.as_str()), (CardSize::Wide, "mon"));
         ctx.saver.stop();
     }
 

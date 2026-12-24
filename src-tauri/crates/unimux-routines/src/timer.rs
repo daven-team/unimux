@@ -283,6 +283,23 @@ impl RoutineEngine {
         self.end_turn(run_id, RunStatus::NoUpdate)
     }
 
+    /// The routine whose run went to this cell, while its history or the routine itself still knows that.
+    pub fn routine_in_cell(&self, cell_id: &str) -> Option<String> {
+        let state = self.state.lock();
+        let data = &state.store.data;
+        let run = data.runs.iter().rev().find(|run| run.cell_id.as_deref() == Some(cell_id));
+        let remembers = || data.routines.iter().find(|routine| routine.cell_id.as_deref() == Some(cell_id));
+        run.map(|run| run.routine_id.clone()).or_else(|| remembers().map(|routine| routine.id.clone()))
+    }
+
+    /// The cells the runs of a routine went to, the newest first.
+    pub fn cells_of(&self, id: &str) -> Vec<String> {
+        let state = self.state.lock();
+        let data = &state.store.data;
+        let last = data.routine(id).and_then(|routine| routine.cell_id.clone());
+        data.runs_of(id).rev().filter_map(|run| run.cell_id.clone()).chain(last).collect()
+    }
+
     /// The oldest first.
     pub fn history(&self, id: &str) -> Vec<RoutineRun> {
         self.state.lock().store.data.runs_of(id).cloned().collect()

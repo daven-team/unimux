@@ -1,5 +1,7 @@
 //! The refresh scripts as Settings > Pulpit lists them (`dashboard:scripts`): one row for every card with a refresh.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use unimux_core::time::now_ms;
 use unimux_dashboard::model::{Card, LastRefresh, OwnerKind, RefreshSpec};
@@ -51,7 +53,7 @@ impl DashboardService {
         cards.filter_map(|card| card.refresh.clone().map(|spec| self.script_info(&ctx, card, spec, stopped))).collect()
     }
 
-    fn script_info(&self, ctx: &AppContext, card: Card, spec: RefreshSpec, stopped: bool) -> ScriptInfo {
+    fn script_info(&self, ctx: &Arc<AppContext>, card: Card, spec: RefreshSpec, stopped: bool) -> ScriptInfo {
         let consent = self.consent_state(ctx, &card, &spec);
         let now = now_ms();
         let runs = !stopped && consent == ConsentState::Allowed;

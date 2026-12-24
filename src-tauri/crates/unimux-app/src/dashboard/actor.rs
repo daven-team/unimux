@@ -1,17 +1,22 @@
 //! Who a caller of the `dashboard` MCP group is to the Dashboard, and so what it owns: a terminal cell by its ID; an Agent
 //! mode thread of a named agent by the agent, so that each of its threads goes on with the same cards; one of a built-in agent
-//! by the thread, or by the routine that started it: a routine starts a new thread every time, and all of them go on with what
-//! any of them added.
+//! by the thread. A cell or a thread of a built-in agent that a routine started owns by the routine: the next run may be in
+//! another one, and all of them go on with what any of them added.
+
+use std::sync::Arc;
 
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadFilter};
+use unimux_core::i18n::translate;
 use unimux_dashboard::model::OwnerKind;
 use unimux_dashboard::{Actor, Dashboard};
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::{AppCall, OpError};
 
+use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::mcp_app::AppBridge;
 use crate::mcp_app::caller::{caller_of, cell_name, thread_name};
+use crate::routines::RoutineService;
 
 pub const NO_OWNER: &str = "Dashboard changes need a cell or chat token.";
 /// The refs of the agents every provider has without a definition.
@@ -36,8 +41,8 @@ pub fn routine_thread(threads: Vec<ChatThread>, routine: &str) -> Option<ChatThr
 pub struct Owner {
     /// Owns what the caller adds.
     pub actor: Actor,
-    /// What else it may change: a thread of a routine what that thread added before routines owned anything, and what the
-    /// routine added while it ran a built-in agent.
+    /// What else it may change: a thread or cell of a routine what it added itself before routines owned anything, and a named
+    /// agent what the routine added while it ran a built-in one or a CLI in a cell.
     also: Vec<Actor>,
 }
 
@@ -62,13 +67,18 @@ impl Owner {
 /// The owner behind a call and its project. A thread that is gone is refused.
 pub async fn owner_of(bridge: &AppBridge, call: &AppCall) -> Result<(Owner, Option<String>), OpError> {
     let caller = caller_of(bridge, &call.cell).await;
+    let of_routine = |id: String| Actor::agent(OwnerKind::Thread, &format!("{ROUTINE_OWNER}{id}"));
     let Some(thread) = call.cell.strip_prefix(THREAD_ACTOR_PREFIX) else {
-        let owner = Owner { actor: Actor::agent(OwnerKind::Cell, &call.cell), also: Vec::new() };
+        let cell = Actor::agent(OwnerKind::Cell, &call.cell);
+        let owner = match routine_in_cell(bridge.ctx()?, &call.cell).await.map(of_routine) {
+            Some(routine) => Owner { actor: routine, also: vec![cell] },
+            None => Owner { actor: cell, also: Vec::new() },
+        };
         return Ok((owner, caller.and_then(|c| c.project_id)));
     };
     let caller = caller.ok_or_else(|| OpError::message(NO_OWNER))?;
     let thread = Actor::agent(OwnerKind::Thread, thread);
-    let routine = caller.routine.map(|id| Actor::agent(OwnerKind::Thread, &format!("{ROUTINE_OWNER}{id}")));
+    let routine = caller.routine.map(of_routine);
     let owner = match (caller.agent_ref.filter(|agent| !agent.starts_with(BUILTIN_PREFIX)), routine) {
         (Some(agent), routine) => Owner { actor: Actor::agent(OwnerKind::Agent, &agent), also: routine.into_iter().collect() },
         (None, Some(routine)) => Owner { actor: routine, also: vec![thread] },
@@ -77,18 +87,28 @@ pub async fn owner_of(bridge: &AppBridge, call: &AppCall) -> Result<(Owner, Opti
     Ok((owner, caller.project_id))
 }
 
+/// The routine whose run went to the cell.
+async fn routine_in_cell(ctx: Arc<AppContext>, cell: &str) -> Option<String> {
+    let cell = cell.to_owned();
+    let find = move || RoutineService::if_any(&ctx)?.engine.routine_in_cell(&cell);
+    tokio::task::spawn_blocking(find).await.ok().flatten()
+}
+
 /// What the questions about scripts call an owner: the cell, conversation or routine by its name, an agent by the last part of
-/// its ref; the ID of one that is gone.
-pub fn owner_label(ctx: &AppContext, kind: OwnerKind, id: &str) -> String {
+/// its ref; the ID of one that is gone, for a routine that it was deleted. May read the file of the routines.
+pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
     let threads = || {
         let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
         crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&all)).unwrap_or_default()
     };
     let name = match (kind, routine_of(kind, id)) {
         (_, Some(routine)) => {
-            let routines = ctx.routines.get().map(|service| service.engine.list()).unwrap_or_default();
+            let routines = RoutineService::if_any(ctx).map(|service| service.engine.list()).unwrap_or_default();
             let name = routines.into_iter().find(|r| r.id == routine).map(|r| r.name.trim().to_owned());
-            name.filter(|name| !name.is_empty()).or_else(|| routine_thread(threads(), routine).as_ref().map(thread_name))
+            let name = name.filter(|name| !name.is_empty());
+            let name = name.or_else(|| routine_thread(threads(), routine).as_ref().map(thread_name));
+            // As owners.ts names it on the card.
+            name.or_else(|| Some(translate(&language(&ctx.state.get()), "Usunięte zadanie", &[])))
         }
         (OwnerKind::Cell, _) => cell_name(&ctx.state.get(), id),
         (OwnerKind::Thread, _) => threads().iter().find(|thread| thread.id.0 == id).map(thread_name),

@@ -360,7 +360,42 @@ async fn a_routine_is_called_by_its_name() {
         "target": { "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" }, "schedule": { "kind": "daily", "time": "08:00" } });
     let service = crate::routines::RoutineService::ensure(&rig.ctx);
     let routine = service.save(serde_json::from_value(routine).unwrap()).unwrap();
-    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &format!("routine:{}", routine.id)), "Daily report");
+    let owner = format!("routine:{}", routine.id);
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &owner), "Daily report");
+    // Nobody can tell its name any more: the user does not read an ID.
+    assert!(service.remove(&routine.id));
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &owner), "Deleted routine");
+    rig.ctx.saver.stop();
+}
+
+/// The file of the routines with `Daily report` (the ID `r`) and its runs in `cells`, the oldest first.
+pub(crate) fn seed_cell_runs(ctx: &AppContext, cells: &[&str]) {
+    let routine = json!({ "id": "r", "name": "Daily report", "prompt": "Go.", "schedule": { "kind": "daily", "time": "08:00" },
+        "target": { "kind": "cell", "projectId": "p", "profileId": "claude", "cellMode": "new" } });
+    let run =
+        |cell: &&str| json!({ "id": format!("run-{cell}"), "routineId": "r", "dueAt": 1, "status": "sent", "cellId": cell });
+    let runs: Vec<Value> = cells.iter().map(run).collect();
+    std::fs::create_dir_all(ctx.data_dir.join("automation")).unwrap();
+    let file = json!({ "version": 1, "routines": [routine], "runs": runs, "starts": {} }).to_string();
+    std::fs::write(ctx.data_dir.join("automation/routines.json"), file).unwrap();
+}
+
+/// Also right after a start with the routines turned off, and without Agent mode.
+#[tokio::test]
+async fn a_routine_in_cells_is_named_and_asked_in_its_newest_cell() {
+    let rig = ask_rig_with("dashboard=on,agentMode=off", &Actor::agent(OwnerKind::Thread, "routine:r"));
+    seed_cell_runs(&rig.ctx, &["older", "plain", "closed"]);
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, "routine:r"), "Daily report");
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+    assert_eq!(answer["target"], json!({ "kind": "cell", "cellId": "plain" }));
+    let close = |state: &Value| {
+        let mut next = state.clone();
+        next["projects"][0]["tabs"] = json!([]);
+        Ok(next)
+    };
+    rig.ctx.state.change(close, None, false).unwrap();
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+    assert_eq!(answer, json!({ "ok": false, "reason": "ownerGone" }));
     rig.ctx.saver.stop();
 }
 

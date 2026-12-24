@@ -5,6 +5,7 @@
 //! are in [`workflows`], the waits of the agents in [`waits`].
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -77,9 +78,15 @@ impl RoutineService {
         ctx.routines.get_or_init(|| Self::start(ctx)).clone()
     }
 
+    /// The service for a question about routines that may not be there: `None` while it is not made and no file has any. Like
+    /// [`RoutineService::ensure`] it may read the file.
+    pub fn if_any(ctx: &Arc<AppContext>) -> Option<Arc<RoutineService>> {
+        (ctx.routines.get().is_some() || routines_file(ctx).exists()).then(|| Self::ensure(ctx))
+    }
+
     fn start(ctx: &Arc<AppContext>) -> Arc<RoutineService> {
         let deps = Arc::new(AppRoutineDeps::new(ctx));
-        let store = RoutineStore::open(ctx.data_dir.join("automation").join("routines.json"));
+        let store = RoutineStore::open(routines_file(ctx));
         if store.read_only() {
             ctx.crash.warn("routines: the file was written by a newer version or cannot be read, so nothing runs");
         }
@@ -226,6 +233,10 @@ impl RoutineService {
             forget_consent(&ctx, &ScriptOwner::Routine { id: routine_id.into(), name: String::new() });
         }
     }
+}
+
+fn routines_file(ctx: &AppContext) -> PathBuf {
+    ctx.data_dir.join("automation").join("routines.json")
 }
 
 /// `settings.routinesEnabled`: only `true` is on.

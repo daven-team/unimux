@@ -21,7 +21,7 @@ export interface CardOwner {
 /** What tells the owner of a card or a page. */
 type Owned = { ownerKind: OwnerKind; ownerId: string };
 type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'agentRef' | 'provider' | 'updatedAt' | 'automation'>;
-type OwnerRoutine = Pick<Routine, 'id' | 'name'>;
+type OwnerRoutine = Pick<Routine, 'id' | 'name' | 'target'>;
 
 const BUILTIN = 'builtin:';
 
@@ -49,8 +49,12 @@ export function cardOwner(
   const routineId = routineOf(card);
   if (routineId !== null) {
     const newest = newestOf(threads.filter(({ automation }) => automation?.kind === 'routine' && automation.routineId === routineId));
-    const name = routines.find((r) => r.id === routineId)?.name.trim();
-    return { label: name || newest?.title.trim() || tr('Usunięte zadanie'), provider: newest?.provider ?? null };
+    const routine = routines.find((r) => r.id === routineId);
+    // One that runs in cells may have no thread; its profile tells the CLI.
+    const target = routine?.target;
+    const cli = target?.kind === 'cell' ? s.profiles.find((p) => p.id === target.profileId)?.cli : undefined;
+    const provider = cli && cli !== 'shell' ? cli : newest?.provider ?? null;
+    return { label: routine?.name.trim() || newest?.title.trim() || tr('Usunięte zadanie'), provider };
   }
   if (ownerKind === 'thread') {
     const thread = threads.find((t) => t.id === ownerId);

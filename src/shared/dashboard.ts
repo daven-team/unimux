@@ -5,8 +5,8 @@ import { parseChart } from './chartFormat';
 
 export type OwnerKind = 'thread' | 'cell' | 'agent';
 /**
- * A routine owns as a `thread` with this before its id: every run is a new thread, and all of them go on with the same cards
- * and pages.
+ * A routine owns as a `thread` with this before its id: a run may be in a new thread or cell, and all of them go on with the
+ * same cards and pages.
  */
 export const ROUTINE_OWNER = 'routine:';
 export type CardSize = 'small' | 'wide' | 'tall' | 'large' | 'full' | 'fullTall';
