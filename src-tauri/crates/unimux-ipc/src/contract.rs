@@ -70,11 +70,11 @@ mod tests {
         // mcp:secret events. 1.3.0 adds app:features, the providers, ledger, chat, dashboard, catalog, skills,
         // mcpServers, routines and workflows domains and their events, app:takeNotices, cell:draft and cell:signals, and makes
         // db:history:record an invoke.
-        assert_eq!(c.channels.len(), 329);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 282);
+        assert_eq!(c.channels.len(), 332);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 285);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 47);
-        assert_eq!(c.method_count(), 360);
-        assert_eq!(c.events.len(), 64);
+        assert_eq!(c.method_count(), 363);
+        assert_eq!(c.events.len(), 65);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

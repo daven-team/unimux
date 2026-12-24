@@ -25,7 +25,7 @@ export function StartingMessage({ threadId }: { threadId: string }) {
   return (
     <div className="chat-starting" data-testid="chat-starting">
       {message && (
-        <UserMessageRow entry={{ kind: 'user', id: message.id, turnId: null, text: message.text, attachments: message.attachments, at: message.createdAt }} />
+        <UserMessageRow threadId={threadId} entry={{ kind: 'user', id: message.id, turnId: null, text: message.text, attachments: message.attachments, at: message.createdAt }} />
       )}
       {thread && starts && <StartingNote agentRef={thread.agentRef} provider={thread.provider} />}
     </div>

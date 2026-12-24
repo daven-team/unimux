@@ -19,6 +19,7 @@ import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { hasMessages, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
 import { canHandOver, openInTerminal } from './handover';
+import { deleteMedia } from './mediaSpace';
 import { ThreadCost } from './ThreadCost';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
@@ -260,6 +261,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
             onSelect: () => void archiveThread(thread.id, !thread.archived),
           },
           { id: 'diagnostics', label: tr('Kopiuj diagnostykę'), icon: 'copy', testId: 'chat-diagnostics', onSelect: () => void copyDiagnostics(thread.id) },
+          { id: 'deleteMedia', label: tr('Usuń obrazy i pliki tego czatu'), icon: 'trash', danger: true, testId: 'chat-delete-media', onSelect: () => void deleteMedia(thread.id) },
         ])}
       />
     </Head>

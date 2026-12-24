@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 363,
-  "invokeMethods": 312,
+  "methods": 366,
+  "invokeMethods": 315,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 329,
-  "invokeChannels": 282,
+  "channels": 332,
+  "invokeChannels": 285,
   "sendChannels": 47,
-  "events": 64
+  "events": 65
  },
  "ports": [
   "mc:pty-port",
@@ -422,6 +422,13 @@
     "chat.media.addPath"
    ]
   },
+  "chat:media:clear": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.clear"
+   ]
+  },
   "chat:media:open": {
    "kind": "invoke",
    "domain": "chat",
@@ -443,6 +450,13 @@
     "chat.media.remove"
    ]
   },
+  "chat:media:removed": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.removed"
+   ]
+  },
   "chat:media:reveal": {
    "kind": "invoke",
    "domain": "chat",
@@ -455,6 +469,13 @@
    "domain": "chat",
    "methods": [
     "chat.media.saveAs"
+   ]
+  },
+  "chat:media:usage": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.usage"
    ]
   },
   "chat:models": {
@@ -3024,6 +3045,17 @@
    ]
   },
   {
+   "name": "chat:mediaRemoved",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "dashboard:changed",
    "domain": "dashboard",
    "params": [
@@ -4094,6 +4126,51 @@
    ],
    "returns": "Promise<ChatResult<{ saved: boolean }>>",
    "call": "t.invoke('chat:media:saveAs', threadId, mediaId)"
+  },
+  {
+   "path": "chat.media.usage",
+   "kind": "invoke",
+   "channel": "chat:media:usage",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{ usage: MediaUsage }>>",
+   "call": "t.invoke('chat:media:usage', threadId)"
+  },
+  {
+   "path": "chat.media.clear",
+   "kind": "invoke",
+   "channel": "chat:media:clear",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{ freed: number }>>",
+   "call": "t.invoke('chat:media:clear', threadId)"
+  },
+  {
+   "path": "chat.media.removed",
+   "kind": "invoke",
+   "channel": "chat:media:removed",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ removed: Record<string, MediaRemoval> }>>",
+   "call": "t.invoke('chat:media:removed', threadId)"
   },
   {
    "path": "chat.resolveLink",

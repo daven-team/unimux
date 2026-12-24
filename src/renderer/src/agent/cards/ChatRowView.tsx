@@ -32,14 +32,14 @@ interface ContentProps {
   cwd: string;
 }
 
-function ItemCard({ entry: { item, streaming }, expanded, cwd }: { entry: StoredItem; expanded?: boolean; cwd: string }) {
+function ItemCard({ threadId, entry: { item, streaming }, expanded, cwd }: { threadId: string; entry: StoredItem; expanded?: boolean; cwd: string }) {
   switch (item.kind) {
     case 'agentMessage': return <AssistantRow entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'command': return <CommandCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'fileChange': return <FileChangeCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'plan': return <PlanCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'subagent': return <SubagentCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
-    case 'media': return <MediaCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
+    case 'media': return <MediaCard threadId={threadId} entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     default: return <StepsRow entries={[{ kind: 'item', item, streaming }]} expanded={expanded} cwd={cwd} />;
   }
 }
@@ -47,11 +47,11 @@ function ItemCard({ entry: { item, streaming }, expanded, cwd }: { entry: Stored
 function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   switch (entry?.kind) {
-    case 'user': return <UserMessageRow entry={entry} />;
+    case 'user': return <UserMessageRow threadId={threadId} entry={entry} />;
     case 'item':
       return row.kind === 'steps'
         ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded} cwd={cwd} />
-        : <ItemCard entry={entry} expanded={expanded} cwd={cwd} />;
+        : <ItemCard threadId={threadId} entry={entry} expanded={expanded} cwd={cwd} />;
     case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} />;
     case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;

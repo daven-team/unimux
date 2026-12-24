@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::media::{
-    MediaError, MediaOwner, MediaPlace, MediaStore, NewMedia, OpenTarget, RefuseReason, Resolved, Roots, open_resolved,
+    MediaError, MediaOwner, MediaPlace, MediaStore, NewMedia, OpenTarget, RefuseReason, Removal, Resolved, Roots, open_resolved,
     resolve_link, resolve_local, shown_path,
 };
 use unimux_chat::{ChatError, ChatErrorCode, ChatMedia, ChatService, MediaId, MediaKind, MediaOrigin, ThreadFilter, ThreadId};
@@ -33,6 +33,12 @@ const PRIVATE: &str = "To są dane unimux. Nie da się ich użyć w czacie.";
 const UNREADABLE: &str = "unimux nie może odczytać tego pliku. Może używa go inny program albo nie masz do niego dostępu.";
 const NO_PATH: &str = "Ta ścieżka nie prowadzi do pliku.";
 const NOT_GIVEN: &str = "Ten plik nie jest w projekcie. Przeciągnij go do czatu albo wybierz w oknie.";
+const REMOVED_FOR_SPACE: &str = "Ten plik usunięto, aby zwolnić miejsce.";
+const REMOVED_BY_USER: &str = "Ten plik usunięto z czatu.";
+const NO_ROOM: &str = "Obrazy i pliki czatów zajmują już 5 GB. Usuń je w Ustawienia > Tryb Agent i spróbuj jeszcze raz.";
+const DISK_FULL: &str = "Na dysku jest za mało miejsca. Zwolnij go trochę i spróbuj jeszcze raz.";
+const NOT_ALL_DELETED: &str = "Nie udało się usunąć wszystkich plików. Może używa ich inny program. Spróbuj jeszcze raz.";
+const NOT_COUNTED: &str = "Nie udało się sprawdzić, ile miejsca zajmują obrazy i pliki.";
 const SAVE_TITLE: &str = "Zapisz plik z czatu";
 
 /// Types that run code or load from the network in the program that opens them, on top of `launches_program`. From a chat they
@@ -146,6 +152,11 @@ fn media_error(e: MediaError) -> ChatError {
         MediaError::DraftFull => DRAFT_FULL,
         MediaError::NotAPicture => NOT_A_PICTURE,
         MediaError::Gone | MediaError::Refused(RefuseReason::NotFound) => GONE,
+        MediaError::Removed(Removal::Space) => REMOVED_FOR_SPACE,
+        MediaError::Removed(Removal::User) => REMOVED_BY_USER,
+        MediaError::NoRoom => NO_ROOM,
+        MediaError::DiskFull => DISK_FULL,
+        MediaError::Io(e) if e.kind() == std::io::ErrorKind::StorageFull => DISK_FULL,
         MediaError::Refused(RefuseReason::NotAFile) => NOT_A_FILE,
         MediaError::Refused(RefuseReason::Network) => ELSEWHERE,
         MediaError::Refused(RefuseReason::Private) => PRIVATE,
@@ -154,6 +165,11 @@ fn media_error(e: MediaError) -> ChatError {
         MediaError::Refused(RefuseReason::Changed) | MediaError::UnknownOwner | MediaError::Io(_) => UNUSABLE,
     };
     refused(&e.to_string(), key)
+}
+
+/// The refusal for a copy that is not there.
+fn why_gone(removed: Option<Removal>) -> ChatError {
+    media_error(removed.map_or(MediaError::Gone, MediaError::Removed))
 }
 
 /// Runs work that waits for the disk.
@@ -221,8 +237,11 @@ async fn save_as(
     let (store, owner): (Arc<MediaStore>, _) = (chat.media(), MediaOwner::Thread(thread));
     let name = {
         let (store, owner, id) = (store.clone(), owner.clone(), id.clone());
-        let is_there = move || store.get(&owner, &id).filter(|s| s.path.is_some()).ok_or_else(|| media_error(MediaError::Gone));
-        on_disk(is_there).await?.media.name
+        let copy = move || match store.get(&owner, &id) {
+            Some(stored) if stored.path.is_some() => Ok(stored.media.name),
+            gone => Err(why_gone(gone.and_then(|stored| stored.removed))),
+        };
+        on_disk(copy).await?
     };
     let title = translate(&language(&ctx.state.get()), SAVE_TITLE, &[]);
     let request = SaveRequest { title, default_path: name, filters: Vec::new() };
@@ -318,6 +337,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Err(e) => Err(e),
         })
     });
+    register_space(r, ctx);
     action(r, ctx, "chat:link:resolve", |at, call| async move {
         let (thread, text): (ThreadId, String) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(on_disk(move || {
@@ -328,17 +348,51 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
+/// What the pictures and files take, and their removal. Without a thread: those of all chats.
+fn register_space(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    let check = |chat: &ChatService, thread: &Option<ThreadId>| match thread {
+        Some(thread) => check_owner(chat, &MediaOwner::from(thread)),
+        None => Ok(()),
+    };
+    action(r, ctx, "chat:media:usage", move |at, call| async move {
+        let thread: Option<ThreadId> = call.arg_as(0)?;
+        Ok(on_disk(move || {
+            check(&at.chat, &thread)?;
+            let usage = at.chat.media().usage(thread.as_ref()).map_err(|e| refused(&e.to_string(), NOT_COUNTED))?;
+            Ok(json!({ "usage": usage }))
+        })
+        .await)
+    });
+    action(r, ctx, "chat:media:clear", move |at, call| async move {
+        let thread: Option<ThreadId> = call.arg_as(0)?;
+        Ok(on_disk(move || {
+            check(&at.chat, &thread)?;
+            let freed = at.chat.media().clear(thread.as_ref()).map_err(|e| refused(&e.to_string(), NOT_ALL_DELETED))?;
+            Ok(json!({ "freed": freed }))
+        })
+        .await)
+    });
+    action(r, ctx, "chat:media:removed", move |at, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(on_disk(move || {
+            check_owner(&at.chat, &MediaOwner::from(&thread))?;
+            Ok(json!({ "removed": at.chat.media().removed(&thread).map_err(media_error)? }))
+        })
+        .await)
+    });
+}
+
 /// The picture `read` answers with, or why there is none.
 fn read_picture(chat: &ChatService, owner: &MediaOwner, id: &MediaId) -> Result<(ChatMedia, Vec<u8>), ChatError> {
     check_owner(chat, owner)?;
     let store = chat.media();
-    store.read_picture(owner, id).ok_or_else(|| match store.get(owner, id).filter(|stored| stored.path.is_some()) {
+    store.read_picture(owner, id).ok_or_else(|| match store.get(owner, id) {
         // Only a picture has a width.
-        Some(stored) if stored.media.kind == MediaKind::File => match stored.media.width {
+        Some(stored) if stored.path.is_some() && stored.media.kind == MediaKind::File => match stored.media.width {
             Some(_) => refused("the picture is too large to be drawn", TOO_LARGE_TO_SHOW),
             None => media_error(MediaError::NotAPicture),
         },
-        _ => media_error(MediaError::Gone),
+        gone => why_gone(gone.and_then(|stored| stored.removed)),
     })
 }
 

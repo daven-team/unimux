@@ -112,6 +112,9 @@ export function createMcApi(t: McTransport): McApi {
         open: (threadId, mediaId) => t.invoke('chat:media:open', threadId, mediaId),
         reveal: (threadId, mediaId) => t.invoke('chat:media:reveal', threadId, mediaId),
         saveAs: (threadId, mediaId) => t.invoke('chat:media:saveAs', threadId, mediaId),
+        usage: (threadId) => t.invoke('chat:media:usage', threadId),
+        clear: (threadId) => t.invoke('chat:media:clear', threadId),
+        removed: (threadId) => t.invoke('chat:media:removed', threadId),
       },
       resolveLink: (threadId, text) => t.invoke('chat:link:resolve', threadId, text),
       channels: {

@@ -2,6 +2,7 @@
 // of unused threads, the Claude notice and the limits for agents that agents start. The rows are declared in
 // agent/agentModeSettings.ts.
 import { AGENT_MODE_RANGES, setAgentModeField } from '../../agent/agentModeSettings';
+import { MediaSpaceRow } from '../../agent/MediaSpaceRow';
 import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { SpawnCapsRows } from '../../routines/SpawnCapsRows';
@@ -35,6 +36,7 @@ export function AgentModeSection() {
       <SettingRow rowId="idleStopMinutes" title={tr('Zatrzymuj bezczynne sesje po (min)')} htmlFor="settings-agent-mode-idleStopMinutes">{number('idleStopMinutes')}</SettingRow>
       <SettingRow rowId="approvalTimeoutMinutes" title={tr('Czas na odpowiedź na prośbę o zgodę (min)')} htmlFor="settings-agent-mode-approvalTimeoutMinutes">{number('approvalTimeoutMinutes')}</SettingRow>
       <SettingRow rowId="archiveAfterDays" title={tr('Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)')} htmlFor="settings-agent-mode-archiveAfterDays">{number('archiveAfterDays')}</SettingRow>
+      <MediaSpaceRow />
       <SettingRow rowId="claudeNotice" title={tr('Pokaż ponownie informację o Claude')} htmlFor="settings-agent-mode-claudeNotice">
         <Button id="settings-agent-mode-claudeNotice" disabled={!settings.agentModeNoticeSeen}
           onClick={() => update((st) => updateSettings(st, { agentModeNoticeSeen: undefined }))}>{tr('Pokaż ponownie')}</Button>
