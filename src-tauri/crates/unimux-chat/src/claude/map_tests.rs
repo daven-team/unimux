@@ -88,6 +88,7 @@ fn a_turn_after_a_result_is_announced_with_its_origin() {
 fn tool_uses_map_to_item_kinds() {
     let cases = [
         ("Bash", json!({ "command": "ls" }), "command"),
+        ("PowerShell", json!({ "command": "npm test" }), "command"),
         ("Edit", json!({ "file_path": "/p/a.txt", "old_string": "a", "new_string": "b" }), "fileChange"),
         ("MultiEdit", json!({ "file_path": "/p/a.txt", "edits": [{ "old_string": "a", "new_string": "b" }] }), "fileChange"),
         ("Write", json!({ "file_path": "/p/new.txt", "content": "x" }), "fileChange"),
@@ -120,6 +121,7 @@ fn mcp_calls_name_their_server_and_plans_their_steps() {
         input_summary: r#"{"action":"list"}"#.into(),
         result_summary: None,
         is_error: false,
+        action: None,
         media: Vec::new(),
     };
     assert_eq!(item.body, call);
@@ -194,8 +196,10 @@ fn commands_end_with_their_exit_code_and_output_tail() {
         let mut m = mapper();
         m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "x" })));
         let ev = feed(&mut m, tool_result("t", content, is_error, output));
-        let ItemBody::Command { cwd, exit_code, output_tail, duration_ms, .. } = completed(&ev) else { panic!("{ev:?}") };
-        assert!(cwd == "/p" && duration_ms.is_some());
+        let ItemBody::Command { cwd, exit_code, output_tail, duration_ms, is_error: failed, .. } = completed(&ev) else {
+            panic!("{ev:?}")
+        };
+        assert!(cwd == "/p" && duration_ms.is_some() && *failed == is_error);
         (*exit_code, output_tail.clone())
     };
     let ok = json!({ "stdout": "out", "stderr": "warn", "interrupted": false });
@@ -250,6 +254,7 @@ fn a_finished_edit_shows_what_the_tool_wrote_and_a_refused_one_no_change() {
         input_summary: "/p/a.txt".into(),
         result_summary: Some("The user denied this.".into()),
         is_error: true,
+        action: None,
         media: Vec::new(),
     };
     assert_eq!(completed(&ev), &refused);

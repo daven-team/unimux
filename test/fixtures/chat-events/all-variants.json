@@ -109,7 +109,8 @@
       "cwd": "D:\\Projects\\demo app",
       "exitCode": 101,
       "outputTail": "test result: FAILED. 2 passed; 1 failed\n",
-      "durationMs": 3000
+      "durationMs": 3000,
+      "isError": true
     }
   },
   {
@@ -166,7 +167,8 @@
       "name": "Grep",
       "inputSummary": "pattern: sort",
       "resultSummary": "No matches",
-      "isError": true
+      "isError": true,
+      "action": { "kind": "search", "path": "src" }
     }
   },
   {

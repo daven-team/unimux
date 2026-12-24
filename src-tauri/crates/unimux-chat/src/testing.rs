@@ -925,6 +925,7 @@ pub fn command_completed_local(key: &str, output_tail: &str) -> ThreadEvent {
         exit_code: Some(0),
         output_tail: output_tail.to_string(),
         duration_ms: Some(1),
+        is_error: false,
         media: Vec::new(),
     };
     completed_local(key, body)

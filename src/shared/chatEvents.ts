@@ -69,12 +69,19 @@ export interface WebSearchResult {
   url: string;
 }
 
+/** What a call of an ACP agent does, whose `name` is only its title: `read`, `edit`, `delete`, `move`, `search`, `other` and so on. */
+export interface ToolAction {
+  kind: string;
+  /** The one file or folder it is about. */
+  path?: string;
+}
+
 export type ItemBody =
   | { kind: 'agentMessage'; text: string; media?: ChatMedia[] }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; media?: ChatMedia[] }
+  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; /** The provider calls it failed, also when no exit code says so. */ isError?: boolean; media?: ChatMedia[] }
   | { kind: 'fileChange'; changes: FileChangeEntry[] }
-  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; media?: ChatMedia[] }
+  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; action?: ToolAction; media?: ChatMedia[] }
   | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'subagent'; name: string; description: string; status: SubagentStatus }

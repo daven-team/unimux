@@ -36,7 +36,7 @@ export function AgentModeSection() {
       <SettingRow rowId="idleStopMinutes" title={tr('Zatrzymuj bezczynne sesje po (min)')} htmlFor="settings-agent-mode-idleStopMinutes">{number('idleStopMinutes')}</SettingRow>
       <SettingRow rowId="approvalTimeoutMinutes" title={tr('Czas na odpowiedź na prośbę o zgodę (min)')} htmlFor="settings-agent-mode-approvalTimeoutMinutes">{number('approvalTimeoutMinutes')}</SettingRow>
       <SettingRow rowId="archiveAfterDays" title={tr('Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)')} htmlFor="settings-agent-mode-archiveAfterDays">{number('archiveAfterDays')}</SettingRow>
-      <SettingRow rowId="turnSteps" title={tr('Kroki zakończonej tury')} hint={tr('Gdy agent skończy, jego kroki są jednym wierszem, który otwiera kliknięcie. Odpowiedź, obrazy i pliki zawsze widać.')}>
+      <SettingRow rowId="turnSteps" title={tr('Kroki zakończonej tury')} hint={tr('Gdy agent skończy, jego kroki są jednym wierszem, który otwiera kliknięcie. Odpowiedź oraz obrazy i pliki, które Ci przekazał, zostają na widoku. Zmiany w plikach zobaczysz po otwarciu wiersza.')}>
         <SegmentedControl
           wrap
           ariaLabel={tr('Kroki zakończonej tury')}

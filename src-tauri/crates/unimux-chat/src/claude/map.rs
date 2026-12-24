@@ -367,6 +367,7 @@ impl ClaudeMapper {
             input_summary: if input.is_null() { String::new() } else { summary(&input.to_string()) },
             result_summary: None,
             is_error: false,
+            action: None,
             media: Vec::new(),
         };
         match shapes::tool(name, input) {
@@ -376,6 +377,7 @@ impl ClaudeMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                is_error: false,
                 media: Vec::new(),
             },
             Tool::Edit { path, edits } => ItemBody::FileChange { changes: vec![edit_entry(&self.cwd, path, &edits)] },
@@ -550,6 +552,8 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
                 exit_code,
                 output_tail: tail(&output).to_string(),
                 duration_ms: Some(took),
+                // A call that was cut has no word about how it ended.
+                is_error: result.is_error && !result.content.is_empty(),
                 media: Vec::new(),
             }
         }
@@ -560,6 +564,7 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: result_text(),
             is_error: true,
+            action: None,
             media: Vec::new(),
         },
         // The tool knows better than the file did when the call came: it may have been written by then.
@@ -579,6 +584,7 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
             input_summary,
             result_summary: result_text(),
             is_error: result.is_error,
+            action: None,
             media: Vec::new(),
         },
         ItemBody::WebSearch { query, .. } => ItemBody::WebSearch { query, results: shapes::web_links(result.output) },

@@ -2844,6 +2844,7 @@ fn tool_call_local(id: &str, result: Option<&str>) -> ThreadEvent {
         input_summary: String::new(),
         result_summary,
         is_error: false,
+        action: None,
         media: Vec::new(),
     };
     ThreadEvent::ItemCompleted { item }

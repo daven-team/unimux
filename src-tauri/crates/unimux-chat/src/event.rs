@@ -190,6 +190,9 @@ pub enum ItemBody {
         exit_code: Option<i32>,
         output_tail: String,
         duration_ms: Option<u64>,
+        /// The provider calls it failed, also when no exit code says so (a timeout).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_error: bool,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -203,6 +206,9 @@ pub enum ItemBody {
         input_summary: String,
         result_summary: Option<String>,
         is_error: bool,
+        /// What the call does, when `name` is only its title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<ToolAction>,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -251,6 +257,17 @@ impl ItemBody {
             _ => &[],
         }
     }
+}
+
+/// What a call of an ACP agent does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolAction {
+    /// As the agent says it: `read`, `edit`, `delete`, `move`, `search`, `other` and so on.
+    pub kind: String,
+    /// The one file or folder it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// A picture or a file of a chat. unimux keeps a copy of it (`media::MediaStore`), which `id` finds in the thread the item is

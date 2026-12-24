@@ -469,6 +469,7 @@ impl PiMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                is_error: false,
                 media: Vec::new(),
             },
             // The diff comes with the result.
@@ -553,6 +554,7 @@ fn tool_call(name: &str, args: &Value) -> ItemBody {
         input_summary,
         result_summary: None,
         is_error: false,
+        action: None,
         media: Vec::new(),
     }
 }
@@ -573,6 +575,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
                 exit_code: ended["exit_code"].as_i64().and_then(|code| i32::try_from(code).ok()),
                 output_tail: if result.is_null() { output_tail } else { tail(output).to_string() },
                 duration_ms: u64::try_from(now - item.started_at).ok(),
+                is_error,
                 media: Vec::new(),
             }
         }
@@ -583,6 +586,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: summary,
             is_error,
+            action: None,
             media: Vec::new(),
         },
         ItemBody::FileChange { changes } => {
@@ -598,7 +602,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
             ItemBody::FileChange { changes: changes.collect() }
         }
         ItemBody::ToolCall { server, name, input_summary, .. } => {
-            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error, media: Vec::new() }
+            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error, action: None, media: Vec::new() }
         }
         other => other,
     };

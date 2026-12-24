@@ -23,10 +23,10 @@ function textOf(live: Live, tr: Say): string {
     case 'waiting': return tr('Czeka na Ciebie');
     case 'retry':
       return live.max === null
-        ? tr('Dostawca nie odpowiedział, próbuje ponownie ({attempt})', { attempt: live.attempt })
-        : tr('Dostawca nie odpowiedział, próbuje ponownie ({attempt} z {max})', { attempt: live.attempt, max: live.max });
+        ? tr('Zapytanie się nie udało, próbuje ponownie ({attempt})', { attempt: live.attempt })
+        : tr('Zapytanie się nie udało, próbuje ponownie ({attempt} z {max})', { attempt: live.attempt, max: live.max });
     case 'compacting': return tr('Skraca rozmowę, żeby zmieściła się w modelu');
-    case 'step': return tr(live.label.key, live.label.params);
+    case 'step': return 'text' in live.label ? live.label.text : tr(live.label.key, live.label.params);
     case 'plan': return tr('Krok planu: {text}', { text: live.text });
     case 'writing': return tr('Pisze odpowiedź');
     case 'thinking': return tr('Myśli');

@@ -273,7 +273,8 @@ pub(super) fn tool<'a>(name: &'a str, input: &'a Value) -> Tool<'a> {
         Some(Edit { old: v["old_string"].as_str()?, new: v["new_string"].as_str()?, all: v["replace_all"] == true })
     };
     let read = match name {
-        "Bash" => text(input, "command").map(|command| Tool::Command { command }),
+        // `PowerShell`: on Windows.
+        "Bash" | "PowerShell" => text(input, "command").map(|command| Tool::Command { command }),
         "Edit" => path.zip(edit(input)).map(|(path, e)| Tool::Edit { path, edits: vec![e] }),
         "MultiEdit" => path
             // All of them or none: a change that cannot be read must not vanish from what the user sees.

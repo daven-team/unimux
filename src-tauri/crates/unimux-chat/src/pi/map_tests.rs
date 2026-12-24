@@ -231,6 +231,7 @@ fn a_failed_change_is_a_failed_call() {
         input_summary: "x".into(),
         result_summary: Some("no such file".into()),
         is_error: true,
+        action: None,
         media: Vec::new(),
     };
     assert_eq!(bodies(events), [failed]);

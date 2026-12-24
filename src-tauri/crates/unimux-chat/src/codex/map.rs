@@ -401,6 +401,7 @@ impl CodexMapper {
                     exit_code: item["exitCode"].as_i64().and_then(|c| i32::try_from(c).ok()),
                     output_tail,
                     duration_ms: item["durationMs"].as_u64(),
+                    is_error: item["status"] == "failed",
                     media: Vec::new(),
                 }
             }
@@ -511,6 +512,7 @@ impl CodexMapper {
             exit_code: None,
             output_tail: String::new(),
             duration_ms: None,
+            is_error: false,
             media: Vec::new(),
         });
         let ItemBody::Command { output_tail, .. } = &mut open.item.body else { return Vec::new() };
@@ -787,7 +789,15 @@ fn fail_kind(info: &Value, message: &str) -> FailKind {
 
 /// The row of something Codex does without a tool of a server.
 fn own_tool(name: &str, input_summary: String, result_summary: Option<String>, is_error: bool) -> ItemBody {
-    ItemBody::ToolCall { server: None, name: name.into(), input_summary, result_summary, is_error, media: Vec::new() }
+    ItemBody::ToolCall {
+        server: None,
+        name: name.into(),
+        input_summary,
+        result_summary,
+        is_error,
+        action: None,
+        media: Vec::new(),
+    }
 }
 
 fn tool_call(item: &Value, server: Option<&str>, text: String, error: Option<&str>) -> ItemBody {
@@ -799,6 +809,7 @@ fn tool_call(item: &Value, server: Option<&str>, text: String, error: Option<&st
         input_summary: shorten(&input, INPUT_SUMMARY_CHARS),
         result_summary: result.map(|r| shorten(&r, RESULT_SUMMARY_CHARS)),
         is_error: error.is_some() || item["status"] == "failed" || item["success"] == false,
+        action: None,
         media: Vec::new(),
     }
 }

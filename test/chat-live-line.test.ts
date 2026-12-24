@@ -42,6 +42,10 @@ describe('what the agent does now', () => {
     expect(liveState(after(begin, started('s', sub, 10), started('c', command('npm test'), 20), started('d', command('git log'), 30)))).toMatchObject({ label: { params: { name: 'git' } }, since: 30 });
     expect(liveState(after(begin, started('c', command('npm test'), 20), started('s', sub, 30)))).toMatchObject({ label: { key: 'Uruchamia testy' } });
     expect(liveState(after(begin, started('s', sub, 10)))).toMatchObject({ label: { key: 'Czeka na subagenta: {name}' } });
+    // In the background it runs on while the agent writes or thinks, and nobody waits for it.
+    expect(kind(begin, started('s', sub, 10), started('a', { kind: 'agentMessage', text: 'H' }))).toBe('writing');
+    expect(kind(begin, started('s', sub, 10), started('r', { kind: 'reasoning', text: 'H' }))).toBe('thinking');
+    expect(kind(begin, started('s', sub, 10), ended('a', { kind: 'agentMessage', text: 'H' }))).toBe('step');
   });
 
   it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {
@@ -150,7 +154,7 @@ describe('the live line', () => {
     expect([text(), said()]).toEqual(['Running tests', 'Running git']);
     await stream({ type: 'activity', activity: { kind: 'retry', attempt: 2, max: 5, nextAt: Date.now() + 10_000 } });
     await wait(700);
-    expect(text()).toBe('The provider did not answer, trying again (2 of 5)');
+    expect(text()).toBe('The request failed, trying again (2 of 5)');
     expect(said()).toBe(text());
     expect(q('chat-live-clock')!.textContent).toMatch(/^in \d s$/);
     expect(q('chat-live')!.getAttribute('aria-live')).toBe('off');

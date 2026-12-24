@@ -1,11 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ChatItem, ItemBody } from '../src/shared/chatEvents';
+import type { ChatItem, ItemBody, ThreadEvent } from '../src/shared/chatEvents';
 import { translate } from '../src/shared/i18n';
 import { stepLabel } from '../src/shared/stepLabel';
 
 const said = (body: ItemBody): string | null => {
   const label = stepLabel({ id: 'i', turnId: 't', startedAt: 1, endedAt: null, ...body } as ChatItem);
-  return label && translate('en', label.key, label.params);
+  return label && ('text' in label ? label.text : translate('en', label.key, label.params));
 };
 const command = (line: string) => said({ kind: 'command', command: line, cwd: '', exitCode: null, outputTail: '', durationMs: null });
 const tool = (name: string, inputSummary = '', server: string | null = null) => said({ kind: 'toolCall', server, name, inputSummary, resultSummary: null, isError: false });
@@ -30,7 +32,37 @@ describe('the label of a step', () => {
     expect(command('')).toBe('Running a command');
     expect(command('$(cat secret.txt)')).toBe('Running a command');
     expect(command('ghp_abcdefghijklmnop0123')).toBe('Running a command');
-    expect(command('cat <<EOF > a\nnpm test\nEOF')).toBe('Running tests');
+  });
+
+  it.each([
+    "# don't run all\nnpm test", '(cd app && npm test)', 'timeout 60 npm test', 'timeout -k 5 2m npm test', 'if (Test-Path x) { npm test }', 'if [ -f a ]; then npm test; fi',
+    'foreach ($a in $all) { npm test }', 'cat <<EOF > a\nx\nEOF\nnpm test', '@"\nit\'s\n"@ | Set-Content a\nnpm test', 'npm --prefix app test', 'pnpm --filter app run test:unit',
+    'yarn workspace app test', 'yarn vitest', 'mvn -q clean test', 'cd "${APP}" && go test ./...',
+  ])('finds the tests in a script: %s', (line) => expect(command(line)).toBe('Running tests'));
+
+  it.each([
+    ['cat <<EOF > a.md\nnpm install\nEOF', 'cat'], ["cat <<-'END' > a\nnpm test\n\tEND", 'cat'], ['cat <<EOF > a\nnpm test', 'cat'], ['bash -lc "cat <<EOF > a\nnpm test\nEOF"', 'cat'],
+    ['npm run lint tests', 'npm'], ['yarn eslint src test', 'yarn'], ['npm view test', 'npm'], ['npm create vite test', 'npm'],
+    ['npm run build --workspace test', 'npm'], ['node build.js test', 'node'], ['for i in 1 2 3; do curl x; done', 'curl'], ['while true; do deploy; done', 'deploy'],
+    ['foreach ($f in $files) { git add $f }', 'git'], ['if (Test-Path x) { git status }', 'git'], ['if [ -f a ]; then git status; fi', 'git'],
+  ])('does not say what does not happen: %s', (line, name) => expect(command(line)).toBe(`Running ${name}`));
+
+  it('names no word of the shell as a program', () => {
+    for (const line of ['for i in 1 2 3', 'if (Test-Path x)', 'function build', 'foreach ($a in $b) {', 'while true', "@'\nnpm test\n'@ > a"]) expect(command(line)).toBe('Running a command');
+  });
+
+  it('says what the calls of an ACP agent do, whose names are whole phrases', () => {
+    const calls = (name: string) => (JSON.parse(readFileSync(join(__dirname, `fixtures/acp/spec/${name}.events.json`), 'utf8')) as ThreadEvent[])
+      .flatMap((e) => (e.type === 'itemStarted' && e.item.kind === 'toolCall' ? [said(e.item)] : []));
+    expect(calls('tool-calls')).toEqual(['Reading README.md']);
+    expect(calls('file-edit')).toEqual(['Changing hello.txt']);
+    expect(calls('interrupt')).toEqual(['Changing story.md']);
+    const phrase = (name: string, kind: string, path?: string) => said({ kind: 'toolCall', server: null, name, inputSummary: '', resultSummary: null, isError: false, action: { kind, ...(path && { path }) } });
+    expect(phrase("Search 'hunter2' in src", 'search', 'src')).toBe('Searching the files');
+    expect(phrase('Read three files', 'read')).toBe('Read three files');
+    expect(phrase('Move a to b', 'move')).toBe('Changing files');
+    expect(phrase('Deploy with --token abc', 'other')).toBe('Deploy with --token ***');
+    expect(phrase('', 'other')).toBe('Using other');
   });
 
   it('names files, tools, searches and subagents', () => {

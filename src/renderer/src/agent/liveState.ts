@@ -22,7 +22,7 @@ function labelOf(item: ChatItem): StepLabel | null {
   return label;
 }
 
-/** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks. */
+/** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks; it waits for a subagent only when it does nothing itself. */
 export function liveState(m: ThreadModel): Live | null {
   if (!m.working || m.hasNewer) return null;
   if (pendingApprovalKeys(m).length > 0) return { kind: 'waiting' };
@@ -32,6 +32,7 @@ export function liveState(m: ThreadModel): Live | null {
   }
   let step: ChatItem | null = null;
   let isWriting = false;
+  let isThinking = false;
   let plan: string | null = null;
   let hasPlan = false;
   let since: number | null = null;
@@ -50,10 +51,12 @@ export function liveState(m: ThreadModel): Live | null {
     }
     if (!streaming || item.endedAt !== null) continue;
     if (item.kind === 'agentMessage') isWriting = true;
+    else if (item.kind === 'reasoning') isThinking = true;
     // The newest one, and a subagent only while nothing else runs.
     else if (labelOf(item) && (!step || step.kind === 'subagent' && item.kind !== 'subagent')) step = item;
   }
-  if (step) return { kind: 'step', label: labelOf(step)!, since: step.startedAt };
+  // A subagent in the background keeps nobody waiting while the agent writes or thinks.
+  if (step && !(step.kind === 'subagent' && (isWriting || isThinking))) return { kind: 'step', label: labelOf(step)!, since: step.startedAt };
   if (isWriting) return { kind: 'writing', since };
   if (plan) return { kind: 'plan', text: shortText(plan, LABEL_CHARS), since };
   return { kind: 'thinking', since };
