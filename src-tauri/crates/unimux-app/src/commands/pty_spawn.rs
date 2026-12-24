@@ -394,8 +394,8 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         }
     }
     // The same rule for every other provider: only a definite "missing" refuses.
-    let plan = match pty_provider::look_for_program(ctx, cell, plan, req.force).await {
-        Ok(plan) => plan,
+    let (plan, unknown_version) = match pty_provider::look_for_program(ctx, plan, req.force).await {
+        Ok(found) => found,
         Err((name, status)) => {
             host().spawn_refused(ctx, cell);
             return Ok(json!({
@@ -697,6 +697,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         // A stop after the last look found no terminal to end.
         service().kill(cell);
         return Ok(answer);
+    }
+    if let (Some(why), Some((_, d, _))) = (unknown_version, provider) {
+        ProviderService::get(ctx).tell_unknown_version(ctx, d, cell, why);
     }
     if !ctx.timer.has("first-spawn") {
         ctx.mark("first-spawn");

@@ -246,6 +246,23 @@ async fn a_start_waits_for_the_search_for_the_program() {
     assert_eq!(h.calls(), ["start", "send:queue:x"]);
 }
 
+/// The messages of an endpoint would go to another model when the release of its program is guessed wrong.
+#[tokio::test(start_paused = true)]
+async fn a_start_does_not_guess_a_version_that_is_only_late() {
+    let h = harness_deps(FakeDeps::default(), AdapterCaps::all());
+    let t = h.started_thread().await;
+    h.deps.set_version_late(true);
+    let refused = h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Failed, Some(notices::VERSION_LATE)));
+    h.settle().await;
+    assert!(h.calls().is_empty());
+    assert_eq!(notice_keys(&h.events(&t.id)), [(notices::VERSION_LATE.to_string(), BTreeMap::new())]);
+    h.deps.set_version_late(false);
+    h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:x"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_command_only_a_terminal_can_start_is_no_search_to_repeat() {
     let h = harness_deps(FakeDeps::default().with_alias(), AdapterCaps::all());

@@ -20,6 +20,9 @@ pub const NOT_INSTALLED: &str = "{provider} nie jest zainstalowany.";
 pub const PROGRAM_UNKNOWN: &str = "Nie udało się jeszcze znaleźć programu dostawcy. Spróbuj ponownie za chwilę.";
 /// Looking again does not help: an alias, a function or a path relative to the folder of a cell.
 pub const PROGRAM_ONLY_IN_A_CELL: &str = "Program dostawcy działa tylko w terminalu: to alias, funkcja powłoki albo ścieżka względna. Podaj jego pełną ścieżkę w ustawieniach dostawcy.";
+/// An endpoint whose OpenCode was too slow to tell its version.
+pub const VERSION_LATE: &str =
+    "OpenCode nie podał jeszcze swojej wersji, a od niej zależy, który model dostanie wiadomość. Spróbuj ponownie za chwilę.";
 /// The user stopped the thread before its session started. In `src/shared/orchestrationMessages.ts`.
 pub const STOPPED: &str = "Zatrzymano";
 /// The message of the error with the key [`STOPPED`]: the agents read it.
@@ -112,6 +115,7 @@ pub const CHAT_KEYS: &[&str] = &[
     NOT_INSTALLED,
     PROGRAM_UNKNOWN,
     PROGRAM_ONLY_IN_A_CELL,
+    VERSION_LATE,
     SIGN_IN,
     ACCOUNT_CHANGED,
     SIGN_IN_CHANGED,

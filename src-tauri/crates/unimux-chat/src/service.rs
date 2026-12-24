@@ -110,6 +110,11 @@ pub trait ChatDeps: Send + Sync {
     fn program_only_in_a_cell(&self, _provider: &ProviderId) -> bool {
         false
     }
+    /// Whether the program takes another form with another version and was too slow to tell its own: a session on a guess might
+    /// give the messages to another model.
+    fn version_is_late(&self, _provider: &ProviderId) -> bool {
+        false
+    }
     /// The complete provider env (registry env with auto update off and quirks, prefs env, vault secrets); never logged.
     fn spawn_env(&self, provider: &ProviderId) -> Vec<(String, String)>;
     /// [`Self::spawn_env`] for a session that starts now: the app tells the user which saved secrets it starts without. Model

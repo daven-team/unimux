@@ -1421,7 +1421,7 @@ impl Actor {
     }
 
     /// Builds the session spec and the adapter. Gates, in order: the app is not closing, the project is still there, the binary
-    /// exists, the version is neither blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not
+    /// exists, the version is known when it matters, and it is neither blocked nor below `agent.minVersion`, the user trusts the folder, the session id is not
     /// held elsewhere, a live session slot is free.
     fn pass_gates(&mut self, base_env: Vec<(String, String)>) -> Result<Prepared, ChatError> {
         if self.shared.shutting_down.load(Ordering::SeqCst) {
@@ -1450,6 +1450,10 @@ impl Actor {
             let message = format!("{} is not installed", provider.as_str());
             return Err(self.refuse(ChatErrorCode::NotInstalled, message, notices::NOT_INSTALLED, &[("provider", name)]));
         };
+        if deps.version_is_late(&provider) {
+            let message = format!("the program of {} has not told its version yet, try again in a moment", provider.as_str());
+            return Err(self.refuse(ChatErrorCode::Failed, message, notices::VERSION_LATE, &[]).with_key(notices::VERSION_LATE));
+        }
         let version = deps.provider_version(&provider);
         match policy::version_gate(descriptor.as_ref(), version.as_deref(), &deps.blocklist()) {
             Ok(()) => {}
@@ -1713,7 +1717,7 @@ impl Actor {
                 | ChatErrorCode::OwnedElsewhere
         ) || matches!(
             e.key.as_deref(),
-            Some(notices::AGENT_UNREADABLE | notices::PROGRAM_UNKNOWN | notices::PROGRAM_ONLY_IN_A_CELL)
+            Some(notices::AGENT_UNREADABLE | notices::PROGRAM_UNKNOWN | notices::PROGRAM_ONLY_IN_A_CELL | notices::VERSION_LATE)
         );
         if e.code == ChatErrorCode::SignedOut {
             self.halt_with(notices::SIGN_IN);

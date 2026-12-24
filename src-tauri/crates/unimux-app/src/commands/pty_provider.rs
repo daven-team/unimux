@@ -13,7 +13,7 @@ use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use crate::context::AppContext;
 use crate::providers::view::provider_enabled;
-use crate::providers::{ProviderService, descriptor_of, prefs_of, updates_by_unimux};
+use crate::providers::{ProviderService, UnknownVersion, descriptor_of, prefs_of, updates_by_unimux};
 
 /// How a cell of a profile starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,14 +58,14 @@ pub fn launch_plan(state: &Value, profile_cli: &str, providers_on: bool) -> Prov
 
 /// The plan with the descriptor for the installed version of its program (OpenCode 1 takes other arguments than 2), looked
 /// for now. `Err` with its name and status: it is definitely not installed. `anyway`: the user starts it without a search.
-/// The user hears it when the version stays unknown.
+/// With a version that stays unknown the plan is a guess, which the caller tells once the cell really starts
+/// ([`ProviderService::tell_unknown_version`]).
 pub async fn look_for_program(
     ctx: &Arc<AppContext>,
-    cell: &str,
     plan: ProviderLaunch,
     anyway: bool,
-) -> Result<ProviderLaunch, (String, Box<CliStatus>)> {
-    let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok(plan) };
+) -> Result<(ProviderLaunch, Option<UnknownVersion>), (String, Box<CliStatus>)> {
+    let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok((plan, None)) };
     // Before the search: it gives the detector what the settings say about the program.
     let service = ProviderService::get(ctx);
     let mut found = None;
@@ -79,9 +79,9 @@ pub async fn look_for_program(
     if let Some(fitted) = service.descriptor(id.as_str()) {
         *descriptor = fitted;
     }
-    service.tell_unknown_version(ctx, &descriptor, Some(cell));
+    let unknown = service.unknown_version(id.as_str());
     run_the_found_one(&mut descriptor, found.as_deref());
-    Ok(ProviderLaunch::Provider { id, descriptor, updates_by_unimux })
+    Ok((ProviderLaunch::Provider { id, descriptor, updates_by_unimux }, unknown))
 }
 
 /// OpenCode by the path it was found at. A login shell may order its PATH another way than unimux searches, and the other

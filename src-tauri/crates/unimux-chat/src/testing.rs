@@ -93,6 +93,8 @@ pub struct FakeDeps {
     search: watch::Sender<bool>,
     /// The answer of `program_only_in_a_cell`.
     only_in_a_cell: AtomicBool,
+    /// The answer of `version_is_late`.
+    version_late: AtomicBool,
     /// How many sessions asked for `session_env`.
     session_envs: AtomicUsize,
     /// The variables of `env` the user keeps as secrets.
@@ -143,6 +145,7 @@ impl Default for FakeDeps {
             vars: Mutex::new(Vec::new()),
             search: watch::Sender::new(false),
             only_in_a_cell: AtomicBool::new(false),
+            version_late: AtomicBool::new(false),
             session_envs: AtomicUsize::new(0),
             secret_env: Mutex::default(),
             homes: Mutex::new(HashMap::new()),
@@ -186,6 +189,10 @@ impl FakeDeps {
     pub fn with_alias(self) -> Self {
         self.only_in_a_cell.store(true, Ordering::Relaxed);
         self.without_binary()
+    }
+
+    pub fn set_version_late(&self, late: bool) {
+        self.version_late.store(late, Ordering::Relaxed);
     }
 
     pub fn with_version(self, version: &str) -> Self {
@@ -363,6 +370,10 @@ impl ChatDeps for FakeDeps {
 
     fn program_only_in_a_cell(&self, _provider: &ProviderId) -> bool {
         self.only_in_a_cell.load(Ordering::Relaxed)
+    }
+
+    fn version_is_late(&self, _provider: &ProviderId) -> bool {
+        self.version_late.load(Ordering::Relaxed)
     }
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {

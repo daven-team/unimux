@@ -322,6 +322,48 @@ async fn working_agents_count_as_sessions_and_changed_settings_reach_the_idle_on
     ctx.saver.stop();
 }
 
+/// OpenCode 1 gives the messages of a session in the form of 2 to another model: it goes on only until that is known.
+#[tokio::test]
+async fn a_thread_that_started_as_the_wrong_opencode_starts_anew_once_the_version_is_known() {
+    for (printed, is_wrong) in [("1.19.6", true), ("2.6.7", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(if cfg!(windows) { "opencode.cmd" } else { "opencode" });
+        let print = |text: &str| {
+            let script = if cfg!(windows) { format!("@echo {text}\r\n") } else { format!("#!/bin/sh\necho {text}\n") };
+            std::fs::write(&file, script).unwrap();
+            #[cfg(unix)]
+            std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        };
+        print("hello");
+        let ctx = test_context(json!({
+            "version": 1,
+            "projects": [{ "id": "p1", "path": dir.path(), "tabs": [], "archive": [] }],
+            "settings": {
+                "providers": { "opencode": { "enabled": true, "binaryPath": file } },
+                "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+            },
+        }));
+        ctx.main_shown.store(true, std::sync::atomic::Ordering::SeqCst);
+        let lab = pid("endpoint-lab");
+        let factory = ScriptedFactory::new(AdapterCaps::all());
+        let chat = ChatService::with_factory(Arc::new(AppChatDeps::new(&ctx)), ctx.data_dir.clone(), factory.clone());
+        assert!(ctx.chat.set(chat.clone()).is_ok());
+        let req = StartThreadRequest { project_id: "p1".into(), provider: Some(lab.clone()), ..Default::default() };
+        let t = chat.start(req).await.unwrap().id;
+        chat.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        let status = || chat.list(&ThreadFilter::default())[0].status;
+        let settle = || tokio::time::sleep(Duration::from_millis(300));
+        settle().await;
+        assert_eq!(status(), ThreadStatus::Idle);
+        print(printed);
+        crate::commands::agents::cli_detector(&ctx).recheck_provider(Some(&lab)).await;
+        assert_eq!(ProviderService::get(&ctx).version(&lab).as_deref(), Some(printed));
+        settle().await;
+        assert_eq!(status(), if is_wrong { ThreadStatus::Stopped } else { ThreadStatus::Idle }, "{printed}");
+        ctx.saver.stop();
+    }
+}
+
 /// A provider nobody has looked for yet is not "not installed".
 #[test]
 fn a_cli_that_was_not_looked_for_yet_is_unknown() {
