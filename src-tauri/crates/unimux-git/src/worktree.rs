@@ -538,6 +538,8 @@ fn count(stdout: &str) -> u64 {
 pub struct ListedWorktree {
     pub head: String,
     pub folder: String,
+    /// Git still makes it, or was stopped before its files were there: it holds this lock until then.
+    pub unfinished: bool,
 }
 
 /// The entry of the porcelain listing whose folder is `want` (compared with `same`).
@@ -548,7 +550,8 @@ pub fn find_listed(stdout: &str, mut same: impl FnMut(&str) -> bool) -> Option<L
         let Some(folder) = lines.iter().find_map(|l| l.strip_prefix("worktree ")) else { continue };
         if same(folder) {
             let head = lines.iter().find_map(|l| l.strip_prefix("HEAD ")).unwrap_or("").to_string();
-            return Some(ListedWorktree { head, folder: folder.to_string() });
+            let unfinished = lines.contains(&"locked initializing");
+            return Some(ListedWorktree { head, folder: folder.to_string(), unfinished });
         }
     }
     None
@@ -694,13 +697,26 @@ impl Git {
     /// `createWorktree(projectPath, name)`: `<parent>/<repo>-wt-<slug>` on the new branch `mc/<slug>` from HEAD; a taken
     /// folder or branch moves on to `<slug>-2` ... `<slug>-99`.
     pub async fn create_worktree(&self, project_path: &str, name: &str) -> Result<Worktree, String> {
+        self.create_chosen_worktree(project_path, name, |_| ()).await
+    }
+
+    /// [`Git::create_worktree`] whose caller hears where the worktree will be before anything is made.
+    pub async fn create_chosen_worktree(
+        &self,
+        project_path: &str,
+        name: &str,
+        chosen: impl FnOnce(&Worktree) + Send,
+    ) -> Result<Worktree, String> {
         for i in 1..100 {
             let (path, branch) = candidate(project_path, name, i);
             if Path::new(&path).exists() || !self.branch_tip(project_path, &branch).await.is_empty() {
                 continue;
             }
-            self.wt_write(project_path, &["worktree", "add", "-b", &branch, &path, "HEAD"]).await.map_err(|e| e.text())?;
-            return Ok(Worktree { path, branch, adopted: None });
+            let worktree = Worktree { path, branch, adopted: None };
+            chosen(&worktree);
+            let add = ["worktree", "add", "-b", &worktree.branch, &worktree.path, "HEAD"];
+            self.wt_write(project_path, &add).await.map_err(|e| e.text())?;
+            return Ok(worktree);
         }
         Err(NO_FREE_NAME.into())
     }
@@ -948,6 +964,60 @@ impl Git {
         left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder)
     }
 
+    /// Removes `wt` when git was stopped before its files were there: nobody can have worked in it, and what git says about it
+    /// (every file it did not get to is deleted) would keep it for good. `None` for any other worktree. Whoever calls it made
+    /// `wt`, and nothing makes it now.
+    pub async fn remove_unfinished_worktree(&self, project_path: &str, wt: &Worktree) -> Option<WorktreeRemoveResult> {
+        self.listed_worktree(project_path, &wt.path).await.ok()?.filter(|listed| listed.unfinished)?;
+        if let Err(error) = self.unlink_worktree_links(&wt.path, true).await {
+            return Some(WorktreeRemoveResult::Failed(error));
+        }
+        // Twice: also a locked one. The lock stays until it is gone, so the next try knows it again.
+        let args = [&LONG_PATHS[..], &["worktree", "remove", "--force", "--force", &wt.path]].concat();
+        let mut left = None;
+        if let Err(error) = self.wt_write(project_path, &args).await {
+            let is_listed = async || !matches!(self.listed_worktree(project_path, &wt.path).await, Ok(None));
+            if has_git(&wt.path) && is_listed().await {
+                return Some(WorktreeRemoveResult::Failed(error.text()));
+            }
+            left = delete_folder(&wt.path).await.err();
+            if is_listed().await {
+                let _ = self.wt_write(project_path, &args).await;
+            }
+        }
+        self.drop_spare_branch(project_path, wt).await;
+        Some(left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder))
+    }
+
+    /// Removes what is left of `wt` when git no longer knows it: told to stop while it made `wt`, git deletes the registration
+    /// first and then the files, and may be killed before it is through. `None` while git can still answer for the folder.
+    /// Only for a worktree the caller asked for and never got: the files of any other wreck may be work.
+    pub async fn remove_unfinished_wreck(&self, project_path: &str, wt: &Worktree) -> Option<WorktreeRemoveResult> {
+        if !Path::new(&wt.path).exists() || !self.is_lost_worktree(project_path, &wt.path).await {
+            return None;
+        }
+        let left = match self.finish_removal(project_path, &wt.path).await {
+            Ok(left) => left,
+            Err(error) => return Some(WorktreeRemoveResult::Failed(error)),
+        };
+        self.drop_spare_branch(project_path, wt).await;
+        Some(left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder))
+    }
+
+    /// Deletes the branch of an unfinished worktree, unless it has a commit that is nowhere else.
+    async fn drop_spare_branch(&self, project_path: &str, wt: &Worktree) {
+        if owns_branch(wt) && self.is_branch_spare(project_path, &wt.branch).await {
+            let _ = self.wt_write(project_path, &["branch", "-D", &wt.branch]).await;
+        }
+    }
+
+    /// Whether every commit of `branch` is somewhere else too.
+    async fn is_branch_spare(&self, project_path: &str, branch: &str) -> bool {
+        let (tip, others) = (format!("refs/heads/{branch}"), format!("--exclude={branch}"));
+        let args = ["rev-list", "--count", &tip, "--not", "HEAD", &others, "--branches", "--remotes", "--tags"];
+        self.wt_read(project_path, &args).await.is_ok_and(|out| js_trim(&out) == "0")
+    }
+
     /// `git worktree remove`; why the folder stayed, when only that did.
     async fn remove_folder(&self, project_path: &str, path: &str, force: bool) -> Result<Option<String>, String> {
         if self.listed_worktree(project_path, path).await.map_err(|e| e.text())?.is_none() {
@@ -1065,8 +1135,11 @@ mod tests {
         let out = "worktree D:/p\nHEAD aaa\nbranch refs/heads/main\n\nworktree D:/p-wt-x\nHEAD bbb\nbranch refs/heads/mc/x\n\n";
         assert_eq!(
             find_listed(out, |f| f == "D:/p-wt-x"),
-            Some(ListedWorktree { head: "bbb".into(), folder: "D:/p-wt-x".into() })
+            Some(ListedWorktree { head: "bbb".into(), folder: "D:/p-wt-x".into(), unfinished: false })
         );
+        let locked = |line: &str| find_listed(&format!("worktree D:/p\nHEAD aaa\n{line}\n\n"), |_| true).unwrap().unfinished;
+        assert!(locked("locked initializing"));
+        assert!(!locked("locked") && !locked("locked on a stick"));
         let crlf = out.replace('\n', "\r\n");
         assert_eq!(find_listed(&crlf, |f| f == "D:/p").map(|l| l.head), Some("aaa".into()));
         assert_eq!(find_listed(out, |f| f == "D:/q"), None);

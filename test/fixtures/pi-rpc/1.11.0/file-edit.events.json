@@ -145,6 +145,17 @@
     }
   },
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:2:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
+    }
+  },
+  {
     "type": "textDelta",
     "itemId": "local:2:0",
     "text": "Both files are done."

@@ -342,15 +342,26 @@ impl PiMapper {
 
     fn text_delta(&mut self, index: u64, kind: TextKind, delta: &Value) -> Vec<ThreadEvent> {
         let Some(delta) = delta.as_str().filter(|d| !d.is_empty()) else { return Vec::new() };
+        let item_id = self.block_id(index);
+        let mut events = Vec::new();
         match self.texts.iter_mut().find(|t| t.index == index) {
             Some(open) => open.text.push_str(delta),
-            None => self.texts.push(OpenText { index, kind, started_at: (self.clock)(), text: delta.to_string() }),
+            None => {
+                let started_at = (self.clock)();
+                self.texts.push(OpenText { index, kind, started_at, text: delta.to_string() });
+                // The thread shows the text of an item only when it knows its start.
+                let (id, body) = (item_id.clone(), kind.body(String::new()));
+                events.push(ThreadEvent::ItemStarted {
+                    item: ChatItem { id, turn_id: no_turn(), started_at, ended_at: None, body },
+                });
+            }
         }
-        let (item_id, text) = (self.block_id(index), delta.to_string());
-        vec![match kind {
+        let text = delta.to_string();
+        events.push(match kind {
             TextKind::Text => ThreadEvent::TextDelta { item_id, text },
             TextKind::Thinking => ThreadEvent::ReasoningDelta { item_id, text },
-        }]
+        });
+        events
     }
 
     fn block_id(&self, index: u64) -> ItemId {

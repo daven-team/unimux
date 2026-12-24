@@ -313,4 +313,18 @@ describe('MessageList', () => {
     expect(atEnd()).toBe(true);
     expect(drawn()).toContain('b0');
   });
+
+  it('shows the message whose session starts below the others, once', async () => {
+    await open(pageOf(thread, ids('a', 3), 1, null));
+    const starting = () => mounted.container.querySelector('[data-testid="chat-starting"]');
+    expect(starting()).toBeNull();
+    await stream({ type: 'starting', message: { id: 'q', text: 'fix it', attachments: [], createdAt: 1 } });
+    expect(starting()!.textContent).toBe('fix it');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await stream(
+      { type: 'turnStarted', turnId: 't:2', origin: 'user' }, { type: 'userMessage', itemId: 't:2:0', text: 'fix it', attachments: [] }, { type: 'starting', message: null },
+    );
+    expect(starting()).toBeNull();
+    expect(drawn()).toEqual(['a0', 'a1', 'a2', 't:2:0']);
+  });
 });

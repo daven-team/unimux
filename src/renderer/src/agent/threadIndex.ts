@@ -50,6 +50,9 @@ export function noteThread(thread: ChatThread): void {
   if (!threads.has(thread.id)) change([thread], []);
 }
 
+/** Whether the session of a thread is on its way: Git makes the worktree, the program is searched for or it starts. */
+export const isStarting = (thread: ChatThread | undefined): boolean => thread?.status === 'starting' || thread?.status === 'resuming';
+
 export function getThread(threadId: string): ChatThread | undefined {
   return threads.get(threadId);
 }

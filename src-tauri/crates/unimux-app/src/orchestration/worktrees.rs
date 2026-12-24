@@ -43,8 +43,9 @@ pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, project_id
     wants(git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
 }
 
-/// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost.
-pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Result<WorktreeRemoval, String> {
+/// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost. `never_made`: the thread
+/// asked for it and never got it, so files that git does not know any more are no work.
+pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef, never_made: bool) -> Result<WorktreeRemoval, String> {
     if cell_in(&ctx.state.get(), &wt.path).is_some() {
         return Ok(WorktreeRemoval::KeptInUse);
     }
@@ -53,7 +54,15 @@ pub async fn remove(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> Re
         return Ok(WorktreeRemoval::KeptContents);
     }
     let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
-    match git.remove_worktree(project_root, &wt, true, None).await {
+    let mut unfinished = git.remove_unfinished_worktree(project_root, &wt).await;
+    if unfinished.is_none() && never_made {
+        unfinished = git.remove_unfinished_wreck(project_root, &wt).await;
+    }
+    let removed = match unfinished {
+        Some(removed) => removed,
+        None => git.remove_worktree(project_root, &wt, true, None).await,
+    };
+    match removed {
         // Only the branch stayed: the folder is gone.
         WorktreeRemoveResult::Ok | WorktreeRemoveResult::Branch(_) => Ok(WorktreeRemoval::Removed),
         WorktreeRemoveResult::Folder(_) => Ok(WorktreeRemoval::FolderStays),

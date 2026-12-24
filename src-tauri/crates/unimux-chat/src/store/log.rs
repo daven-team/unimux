@@ -85,9 +85,9 @@ impl EventLog {
         self
     }
 
-    /// Buffers one event and returns its `seq`; `None` for streaming deltas, which are never persisted.
+    /// Buffers one event and returns its `seq`; `None` for one that is never persisted, like the streaming deltas.
     pub fn append(&mut self, at_ms: i64, event: &ThreadEvent) -> Option<u64> {
-        if event.is_delta() {
+        if !event.is_persisted() {
             return None;
         }
         let seq = self.next_seq;

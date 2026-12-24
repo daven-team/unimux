@@ -187,6 +187,32 @@ async fn prompt_streams_and_file_writes_become_diffs() {
     assert!(ev.iter().any(|e| matches!(e, ThreadEvent::Usage { reported_cost_usd: Some(c), .. } if *c > 0.0)));
 }
 
+/// The window that shows the thread folds the parts into the message that started; one that opens it meanwhile reads it.
+#[tokio::test(flavor = "multi_thread")]
+async fn text_that_is_still_written_shows_to_a_late_reader_and_is_logged_once() {
+    let h = Harness::acp("opencode", "slow-stream").await;
+    let t = h.thread().await;
+    h.say(&t, "go").await;
+    let events = h.until(&t, "text", |e| matches!(e, ThreadEvent::TextDelta { .. })).await;
+    let Some(ThreadEvent::TextDelta { item_id, .. }) = events.last() else { unreachable!() };
+    let starts = |e: &ThreadEvent| matches!(e, ThreadEvent::ItemStarted { item } if item.id == *item_id);
+    assert!(events.iter().any(starts), "{events:#?}");
+    let page = h.svc.read(&t, None).await.unwrap().events;
+    let written = page.iter().rev().find_map(|e| match &e.event {
+        ThreadEvent::ItemStarted { item } if item.id == *item_id => Some(item.body.clone()),
+        _ => None,
+    });
+    assert!(matches!(&written, Some(ItemBody::AgentMessage { text }) if !text.is_empty()), "{written:?}");
+
+    h.svc.interrupt(&t).await.unwrap();
+    h.until_turn_end(&t).await;
+    // Read in a new run: only what is on disk.
+    h.svc.shutdown(Duration::from_secs(5)).await;
+    let log = std::fs::read_to_string(h.dir.path().join(format!("data/chat/threads/{}.jsonl", t.0))).unwrap();
+    assert!(!log.contains("textDelta"));
+    assert!(log.lines().filter(|line| line.contains(&item_id.0)).count() <= 2, "{log}");
+}
+
 #[tokio::test]
 async fn permission_cancel_resume_and_shared_process() {
     let h = Harness::acp("kimi", "approval").await;

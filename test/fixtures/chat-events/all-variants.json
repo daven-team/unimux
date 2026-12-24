@@ -331,6 +331,19 @@
     ]
   },
   {
+    "type": "starting",
+    "message": {
+      "id": "d5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80",
+      "text": "Start with the failing test",
+      "attachments": [],
+      "createdAt": 1766300020000
+    }
+  },
+  {
+    "type": "starting",
+    "message": null
+  },
+  {
     "type": "titleChanged",
     "title": "Fix the sort test",
     "source": "agent"

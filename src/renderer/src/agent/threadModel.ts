@@ -40,6 +40,8 @@ export interface ThreadModel {
   /** Every entry of `order`, and any unanswered approval outside the held part (it must still reach the user). */
   entries: ReadonlyMap<string, Entry>;
   queue: readonly QueuedMessage[];
+  /** The message whose session starts first: in no queue, and no entry before its turn begins. */
+  starting: QueuedMessage | null;
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
@@ -204,6 +206,7 @@ class Draft {
   notices: number;
   openTurn: string | null;
   queue: readonly QueuedMessage[];
+  starting: QueuedMessage | null;
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
@@ -222,6 +225,7 @@ class Draft {
     this.notices = base.memory.notices;
     this.openTurn = base.memory.openTurn;
     this.queue = base.queue;
+    this.starting = base.starting;
     this.caps = base.caps;
     this.model = base.model;
     this.working = base.working;
@@ -236,6 +240,7 @@ class Draft {
       order: this.rowsChanged ? this.order : this.base.order,
       entries: this.rowsChanged ? this.entries : this.base.entries,
       queue: this.queue,
+      starting: this.starting,
       caps: this.caps,
       model: this.model,
       working: this.working,
@@ -260,6 +265,8 @@ class Draft {
       case 'userMessage': {
         const turnId = turnOfItemId(this.base.threadId, e.itemId) ?? this.openTurn;
         this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at });
+        // Its turn begins; the service says so with the next event.
+        if (this.starting?.text === e.text) this.starting = null;
         break;
       }
       case 'textDelta':
@@ -305,6 +312,9 @@ class Draft {
       }
       case 'queueChanged':
         this.queue = e.items;
+        break;
+      case 'starting':
+        this.starting = e.message;
         break;
       case 'notice': {
         const last = this.entries.get(this.order[this.order.length - 1]);
@@ -405,7 +415,7 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, order: [], entries: new Map(), queue: [], caps: null, model: null, working: false, stale: false, hasOlder: false,
+    threadId, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
@@ -458,6 +468,8 @@ const foldPage = (draft: Draft, events: readonly PersistedEvent[]): void => {
 /** The newest page folded on its own, with the session state it leaves. */
 function newestDraft(m: Model, { events }: ThreadPage): Draft {
   const draft = pageDraft(m);
+  // The page has the message that waits for its session, if one does.
+  draft.starting = null;
   if (!events.some(({ event: { type } }) => type === 'turnStarted' || type === 'turnEnded' || type === 'sessionEnded')) {
     // A page without a turn boundary lies inside one turn, and the newest page inside a running one.
     draft.openTurn = m.memory.openTurn;
@@ -484,6 +496,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     order,
     entries,
     queue: draft.queue,
+    starting: draft.starting,
     caps: draft.caps,
     model: draft.model,
     working: draft.working,
@@ -629,6 +642,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     order: [...m.order, ...added],
     entries,
     queue: draft.queue,
+    starting: draft.starting,
     caps: draft.caps,
     model: draft.model,
     working: draft.working,

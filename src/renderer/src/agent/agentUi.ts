@@ -18,9 +18,9 @@ import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText } from './chatErrors';
-import { draftKey, type DraftThread } from './composerContent';
+import { changeContent, contentOf, draftKey, returnToContent, type DraftThread } from './composerContent';
 import { withFolderTrust } from './folderTrust';
-import { getThread, noteThread } from './threadIndex';
+import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
 
@@ -87,19 +87,60 @@ export function useDraftPermission(draft: DraftThread): PermissionLevel | null {
   return permissionOfDraft(draft);
 }
 
+/** The thread of a refused start when it took another message meanwhile and so stays. The service knows it: `chat:threads` comes a little later. */
+async function threadThatStayed(threadId: string): Promise<ChatThread | undefined> {
+  try {
+    return (await window.mc.chat.list({ includeArchived: true })).find((t) => t.id === threadId);
+  } catch {
+    return getThread(threadId);
+  }
+}
+
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
- *  Without a level the user picked, the app takes the one of the agent's file. */
-export async function startFromDraft(draft: DraftThread, input: UserInput): Promise<string> {
+ *  Without a level the user picked, the app takes the one of the agent's file. A start that takes its time is shown in the thread
+ *  already, with its message and the stop button; the draft comes back when it is refused, unless the thread took another message.
+ *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one. */
+export async function startFromDraft(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
-  const request = { agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
-  const result = await withFolderTrust(() => window.mc.chat.start(request));
-  if (!result.ok) throw new ChatRequestError(result);
-  const { thread } = result;
-  noteThread(thread);
-  const now = useAgentUi.getState();
-  changeTabs((open) => openThreadTab(open, thread.id, now.visibleThreadId));
-  if (now.draft && draftKey(now.draft) === draftKey(draft)) show(thread.id);
-  return thread.id;
+  const threadId = crypto.randomUUID();
+  const request = { threadId, agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
+  let left: DraftThread | null = null;
+  let isOver = false;
+  let isOpen = false;
+  const open = (id: string): void => {
+    if (isOpen) return;
+    isOpen = true;
+    const now = useAgentUi.getState();
+    changeTabs((tabs) => openThreadTab(tabs, id, now.visibleThreadId));
+    if (now.draft && draftKey(now.draft) === draftKey(draft)) {
+      left = now.draft;
+      show(id);
+    }
+    onOpen(id);
+  };
+  void whenThread(threadId, (thread) => isOver || isStarting(thread)).then(() => { if (!isOver) open(threadId); });
+  try {
+    const result = await withFolderTrust(() => window.mc.chat.start(request));
+    if (!result.ok) throw new ChatRequestError(result);
+    const { thread } = result;
+    noteThread(thread);
+    open(thread.id);
+    return thread.id;
+  } catch (e) {
+    const stayed = isOpen ? await threadThatStayed(threadId) : undefined;
+    if (stayed) {
+      returnToContent(threadId, input);
+      changeContent(threadId, { failure: failureOf(e) });
+      return threadId;
+    }
+    // What the user began to write there is not lost with the thread.
+    if (isOpen) returnToContent(draftKey(draft), contentOf(threadId));
+    changeTabs((tabs) => closeThreadTab(tabs, threadId));
+    if (left && useAgentUi.getState().visibleThreadId === threadId) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
+    throw e;
+  } finally {
+    isOver = true;
+  }
 }
 
 /** Opens a new thread that goes on from `fromItemId`, or from the end of the thread. */

@@ -5,6 +5,17 @@
     "origin": "agent"
   },
   {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:1:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "reasoning",
+      "text": ""
+    }
+  },
+  {
     "type": "reasoningDelta",
     "itemId": "local:1:0",
     "text": "I will look "
@@ -133,6 +144,17 @@
       "exitCode": 0,
       "outputTail": "one\n",
       "durationMs": 296
+    }
+  },
+  {
+    "type": "itemStarted",
+    "item": {
+      "id": "local:2:0",
+      "turnId": "",
+      "startedAt": 1800000000000,
+      "endedAt": null,
+      "kind": "agentMessage",
+      "text": ""
     }
   },
   {

@@ -405,6 +405,7 @@ impl Route {
             return Ok(());
         }
         state.cancelled = false;
+        state.mapper.begin_turn();
         if mode == SendMode::Steer {
             // The turn it was meant for just ended.
             self.emit(vec![ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::User }]);
@@ -1318,8 +1319,15 @@ mod tests {
         assert!(*route.prompting.borrow() && events.try_recv().is_err());
         route.prompt_ended(cx, ended());
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+        // Text that came between the two is no start of the next answer.
+        let text = |text: &str| json!({ "update": { "sessionUpdate": "agent_message_chunk", "content": { "text": text } } });
+        route.on_notification("session/update", &text("late"));
         prompt(SendMode::Steer);
+        assert!(matches!(events.recv().await, Some(ThreadEvent::ItemStarted { .. })));
+        assert!(matches!(events.recv().await, Some(ThreadEvent::TextDelta { .. })));
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnStarted { .. })));
+        route.on_notification("session/update", &text("next"));
+        assert!(matches!(events.recv().await, Some(ThreadEvent::ItemStarted { .. })));
     }
 
     #[test]

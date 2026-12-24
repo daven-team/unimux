@@ -53,6 +53,8 @@ export interface ChatThread {
   projectId: string;
   cwd: string;
   worktree?: { path: string; branch: string };
+  /** It is to work in a git worktree of its own that is not made yet; `chosen`: where Git makes it. */
+  worktreeDue?: { chosen?: { path: string; branch: string } };
   title: string;
   titleSource: TitleSource;
   provider: ProviderId;
@@ -108,6 +110,8 @@ export interface ChatWireBatch {
 }
 
 export interface StartThreadRequest {
+  /** The id the thread gets (a new UUID), so that whoever starts it can stop it while the start still waits. */
+  threadId?: string;
   agentRef?: string;
   provider?: ProviderId;
   model?: string;

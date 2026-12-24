@@ -136,14 +136,16 @@ export type ThreadEvent =
   | { type: 'limits'; provider: ProviderId; windows: LimitWindow[] }
   | { type: 'turnEnded'; turnId: string; status: TurnStatus; durationMs: number }
   | { type: 'queueChanged'; items: QueuedMessage[] }
+  /** The message whose session starts first, which the queue does not have; `null` once it is somewhere else. Never in the log. */
+  | { type: 'starting'; message: QueuedMessage | null }
   | { type: 'titleChanged'; title: string; source: TitleSource }
   | { type: 'notice'; level: NoticeLevel; key: string; params: Record<string, string> }
   | { type: 'sessionEnded'; reason: SessionEndReason };
 
 export type ThreadEventType = ThreadEvent['type'];
 
-/** What each field must be: s string, n number, a array, o object, sn string or null, nn number or null. */
-type FieldCheck = 's' | 'n' | 'a' | 'o' | 'sn' | 'nn';
+/** What each field must be: s string, n number, a array, o object, sn string or null, nn number or null, on object or null. */
+type FieldCheck = 's' | 'n' | 'a' | 'o' | 'sn' | 'nn' | 'on';
 
 const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
   sessionReady: { providerSessionId: 's', model: 'sn', cwd: 's', capabilities: 'o' },
@@ -160,6 +162,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
   limits: { provider: 's', windows: 'a' },
   turnEnded: { turnId: 's', status: 'o', durationMs: 'n' },
   queueChanged: { items: 'a' },
+  starting: { message: 'on' },
   titleChanged: { title: 's', source: 's' },
   notice: { level: 's', key: 's', params: 'o' },
   sessionEnded: { reason: 's' },
@@ -180,6 +183,7 @@ function fieldOk(v: unknown, check: FieldCheck): boolean {
     case 'o': return isObject(v);
     case 'sn': return v === null || typeof v === 'string';
     case 'nn': return v === null || typeof v === 'number';
+    case 'on': return v === null || isObject(v);
   }
 }
 

@@ -287,6 +287,13 @@ fn local(key: &str) -> ItemId {
     ItemId(format!("local:{key}"))
 }
 
+fn text_body(reasoning: bool, text: String) -> ItemBody {
+    match reasoning {
+        true => ItemBody::Reasoning { text },
+        false => ItemBody::AgentMessage { text },
+    }
+}
+
 fn item(id: ItemId, started_at: i64, ended_at: Option<i64>, body: ItemBody) -> ChatItem {
     ChatItem { id, turn_id: TurnId(String::new()), started_at, ended_at, body }
 }
@@ -380,8 +387,11 @@ impl AcpMapper {
             events.extend(self.close_text());
         }
         if self.text.is_none() {
-            let id = self.new_id("text");
-            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at: (self.now)() });
+            let (id, started_at) = (self.new_id("text"), (self.now)());
+            // The thread shows the text of an item only when it knows its start.
+            events
+                .push(ThreadEvent::ItemStarted { item: item(local(&id), started_at, None, text_body(reasoning, String::new())) });
+            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at });
         }
         let open = self.text.as_mut().expect("opened above");
         open.text.push_str(text);
@@ -393,12 +403,15 @@ impl AcpMapper {
         events
     }
 
+    /// A prompt goes out: text that came after the answer to the one before is no part of what the agent writes now. The thread
+    /// has it already and ends it with the turn it came after.
+    pub fn begin_turn(&mut self) {
+        self.text = None;
+    }
+
     fn close_text(&mut self) -> Option<ThreadEvent> {
         let open = self.text.take()?;
-        let body = match open.reasoning {
-            true => ItemBody::Reasoning { text: open.text },
-            false => ItemBody::AgentMessage { text: open.text },
-        };
+        let body = text_body(open.reasoning, open.text);
         Some(ThreadEvent::ItemCompleted { item: item(local(&open.id), open.started_at, Some((self.now)()), body) })
     }
 
@@ -742,6 +755,47 @@ mod tests {
             .collect();
         assert_eq!(texts, ["one two", "three", "four", "toolCall"]);
         assert!(m.finish_turn().is_empty());
+    }
+
+    /// Without its start the window, and whoever opens the thread in the middle of the answer, drops the text.
+    #[test]
+    fn a_text_starts_before_its_first_part() {
+        let mut m = AcpMapper::new();
+        let mut events = update(
+            &mut m,
+            json!({ "sessionUpdate": "agent_thought_chunk", "messageId": "a", "content": { "type": "text", "text": "hm" } }),
+        );
+        for text in ["one", " two"] {
+            events.extend(update(&mut m, chunk("a", text)));
+        }
+        let started = |key: &str, body| ThreadEvent::ItemStarted { item: item(local(key), 0, None, body) };
+        let ended = |key: &str, body| ThreadEvent::ItemCompleted { item: item(local(key), 0, Some(0), body) };
+        let delta = |text: &str| ThreadEvent::TextDelta { item_id: local("text:2"), text: text.into() };
+        let expected = [
+            started("text:1", ItemBody::Reasoning { text: String::new() }),
+            ThreadEvent::ReasoningDelta { item_id: local("text:1"), text: "hm".into() },
+            ended("text:1", ItemBody::Reasoning { text: "hm".into() }),
+            started("text:2", ItemBody::AgentMessage { text: String::new() }),
+            delta("one"),
+            delta(" two"),
+        ];
+        assert_eq!(events, expected);
+    }
+
+    /// The answer of the next prompt is a text of its own, else the window would not know its start.
+    #[test]
+    fn text_after_the_answer_does_not_go_on_in_the_next_turn() {
+        let mut m = AcpMapper::new();
+        let plain = |text: &str| json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text } });
+        update(&mut m, plain("one"));
+        m.finish_turn();
+        update(&mut m, plain(" late"));
+        m.begin_turn();
+        let events = update(&mut m, plain("two"));
+        assert!(matches!(&events[..], [ThreadEvent::ItemStarted { .. }, ThreadEvent::TextDelta { text, .. }] if text == "two"));
+        let ended = m.finish_turn();
+        let [ThreadEvent::ItemCompleted { item }] = &ended[..] else { panic!("{ended:?}") };
+        assert_eq!(item.body, ItemBody::AgentMessage { text: "two".into() });
     }
 
     #[test]

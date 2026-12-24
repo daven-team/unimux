@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
+use unimux_exec::{ExecOptions, Program};
 use unimux_git::paths::realpath_native;
 use unimux_git::{Git, GitOptions, Worktree, WorktreeInspection, WorktreeRemoveResult};
 
@@ -111,6 +113,71 @@ fn a_fresh_worktree_is_clean_removed_without_force_its_branch_deleted_with_d() {
         assert!(git.is_git_repo(&s(&repo)).await);
         assert!(!git.is_git_repo(&s(&lab.dir.join("home"))).await);
         assert!(!git.is_git_repo(&s(&lab.dir.join("missing"))).await);
+    });
+}
+
+/// Whoever asks may be gone by the time Git is done, so it knows the place before there is anything.
+#[test]
+fn the_place_of_a_worktree_is_told_before_git_makes_it() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        let mut told = None;
+        let hear = |wt: &Worktree| told = Some((wt.clone(), Path::new(&wt.path).exists(), lab.branch_exists(&repo, &wt.branch)));
+        let wt = git.create_chosen_worktree(&s(&repo), "told", hear).await.unwrap();
+        assert_eq!(told, Some((wt.clone(), false, false)));
+        assert!(Path::new(&wt.path).exists());
+
+        // A quit before Git began leaves only the place: there is nothing to keep.
+        let never = Worktree { path: s(&lab.dir.join("proj-wt-never")), branch: "mc/never".into(), adopted: None };
+        assert_eq!(git.remove_worktree(&s(&repo), &never, true, None).await, WorktreeRemoveResult::Ok);
+    });
+}
+
+/// Git killed in the middle of the checkout, by the quit of unimux or by the time limit: its lock stays and most files count
+/// as deleted, so the safety check would keep it for good.
+#[test]
+fn a_worktree_whose_checkout_was_cut_goes_with_its_branch() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    std::fs::write(repo.join(".gitattributes"), "slow.txt filter=slow\n").unwrap();
+    std::fs::write(repo.join("slow.txt"), "two\n").unwrap();
+    lab.sh(&repo, &["add", "."]);
+    lab.sh(&repo, &["commit", "-q", "-m", "second"]);
+    lab.sh(&repo, &["config", "filter.slow.smudge", "sleep 60; cat"]);
+    let git = lab.git();
+    rt().block_on(async {
+        let wt = Worktree { path: s(&lab.dir.join("proj-wt-cut")), branch: "mc/cut".into(), adopted: None };
+        let add = ["worktree", "add", "-b", "mc/cut", &wt.path, "HEAD"].map(OsString::from).to_vec();
+        let options = ExecOptions {
+            env: Some(lab.env.clone()),
+            cwd: Some(repo.clone()),
+            timeout: Duration::from_secs(5),
+            ..ExecOptions::default()
+        };
+        assert!(unimux_exec::run_async(Program::Args { program: "git".into(), args: add }, options).await.unwrap().timed_out);
+        assert!(lab.sh(&repo, &["worktree", "list", "--porcelain"]).contains("locked initializing"));
+        assert!(Path::new(&wt.path).join(".git").exists() && !Path::new(&wt.path).join("slow.txt").exists());
+        let kept = git.remove_worktree(&s(&repo), &wt, true, None).await;
+        assert!(unsafe_inspection(kept).dirty > 0);
+
+        // The project went on elsewhere: its HEAD does not have the commit any more, `main` does.
+        lab.sh(&repo, &["checkout", "-q", "--orphan", "other"]);
+        lab.sh(&repo, &["commit", "-q", "-m", "elsewhere"]);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, Some(WorktreeRemoveResult::Ok));
+        assert!(!Path::new(&wt.path).exists() && !lab.branch_exists(&repo, "mc/cut"));
+        assert_eq!(lab.sh(&repo, &["worktree", "list"]).lines().count(), 1);
+        lab.sh(&repo, &["checkout", "-q", "-f", "main"]);
+        lab.sh(&repo, &["config", "--unset", "filter.slow.smudge"]);
+
+        // Anything else is not for this removal, locked by the user or not.
+        let whole = git.create_worktree(&s(&repo), "whole").await.unwrap();
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &whole).await, None);
+        lab.sh(&repo, &["worktree", "lock", &whole.path]);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &whole).await, None);
+        assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, None);
+        assert!(Path::new(&whole.path).join("slow.txt").exists());
     });
 }
 
@@ -770,6 +837,36 @@ fn a_worktree_whose_repository_entry_is_gone_can_be_removed_or_left() {
         let info = git.inspect_worktree(&s(&repo), &wt).await.unwrap();
         assert_eq!(git.remove_worktree(&s(&repo), &wt, true, Some(&info)).await, WorktreeRemoveResult::Ok);
         assert!(!p.exists());
+    });
+}
+
+/// Git that is told to stop (macOS) drops its entry first and is killed among the files: they are nobody's work.
+#[test]
+fn what_git_left_of_a_worktree_it_never_finished_goes_with_its_branch() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        for has_link in [true, false] {
+            let wt = git.create_worktree(&s(&repo), "cut").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, None, "git knows it");
+            std::fs::remove_dir_all(repo.join(".git/worktrees/proj-wt-cut")).unwrap();
+            if !has_link {
+                std::fs::remove_file(p.join(".git")).unwrap();
+            }
+            assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, None, "its lock is gone too");
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, Some(WorktreeRemoveResult::Ok));
+            assert!(!p.exists() && !lab.branch_exists(&repo, "mc/cut"), "link: {has_link}");
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, None);
+        }
+
+        // A repository of its own at that place is not what git left.
+        let other = Worktree { path: s(&lab.dir.join("proj-wt-other")), branch: "mc/other".into(), adopted: None };
+        std::fs::create_dir_all(&other.path).unwrap();
+        lab.sh(Path::new(&other.path), &["init", "-q", "."]);
+        assert_eq!(git.remove_unfinished_wreck(&s(&repo), &other).await, None);
+        assert!(Path::new(&other.path).join(".git").is_dir());
     });
 }
 
