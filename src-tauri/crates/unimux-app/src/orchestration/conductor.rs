@@ -102,6 +102,8 @@ pub struct TeamTask {
     pub undelivered: bool,
     /// The user stopped the member before it began: it is not told again.
     pub stopped: bool,
+    /// Why the member could not be told.
+    pub delivery_error: Option<String>,
     /// The tasks that have to be completed first.
     pub depends_on: Vec<String>,
 }
@@ -141,6 +143,7 @@ impl Team {
                 outcome: summary.or_else(|| text(t, "blockedReason")).or_else(|| text(t, "cancelReason")),
                 undelivered: model::text(t, "delivery") == Some("pending"),
                 stopped: model::text(t, "deliveryError") == Some(STOPPED_BEFORE_START),
+                delivery_error: text(t, "deliveryError"),
                 depends_on: model::list(t, "dependsOn").iter().filter_map(|d| d.as_str().map(str::to_string)).collect(),
             }
         });
@@ -787,7 +790,7 @@ impl Conductor {
             if team.waits(task) {
                 return false;
             }
-            None
+            task.delivery_error.clone()
         } else if task.undelivered && !begun {
             if team.paused {
                 return false;

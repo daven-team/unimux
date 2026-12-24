@@ -954,6 +954,25 @@ async fn a_restart_closes_the_tasks_that_are_in_no_request() {
     assert!(t2.conductor.requests("c")[0].queued.is_empty());
 }
 
+/// Its turn came while the user had paused the team: no session was ever told about it.
+#[tokio::test]
+async fn a_task_a_restart_closes_says_why_nobody_was_told() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("split it").await;
+    let first = t.lead_creates_task("unimux:a").await.unwrap();
+    let then = json!({ "cellId": t.actor("unimux:b"), "title": "Then", "prompt": "go on", "dependsOn": [first["id"]] });
+    t.ports.execute("create_task", then, Some(t.actor(LEAD))).await.unwrap();
+    t.pause(true).await;
+    let done = json!({ "taskId": first["id"], "status": "completed", "result": { "summary": "ok" } });
+    t.update(&t.actor("unimux:a"), done).await.unwrap();
+    assert_eq!(t.task_of("unimux:b")["deliveryError"], "Automation is paused by the user.");
+
+    let t2 = t.restart_at_rest().await;
+    let task = t2.task_of("unimux:b");
+    let why = json!("Not started: Automation is paused by the user.");
+    assert_eq!((&task["status"], &task["blockedReason"]), (&json!("cancelled"), &why));
+}
+
 /// It waits for a terminal cell, which goes on.
 #[tokio::test]
 async fn a_restart_leaves_a_task_whose_turn_still_comes() {
