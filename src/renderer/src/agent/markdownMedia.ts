@@ -26,8 +26,13 @@ type Found = { kind: 'picture'; raw: string; address: string; label: string } | 
 
 // ---- the text ----
 
+/** A longer span is no picture and no link (`SPAN_BYTES` of the service): a line full of open brackets would take seconds. */
+const SPAN_CHARS = 4096;
+
 /** Where the bracket ends that is open at `at`; -1 without an end. */
 function endOfBrackets(text: string, at: number, open: string, close: string, hasEscapes: boolean): number {
+  // Asked first, as it takes no time: a line may have thousands of open brackets.
+  if (text.indexOf(close, at) < 0) return -1;
   let depth = 0;
   for (let i = at; i < text.length; i++) {
     if (hasEscapes && text[i] === '\\') i++;
@@ -39,7 +44,7 @@ function endOfBrackets(text: string, at: number, open: string, close: string, ha
 
 /** `[label](address "title")` at the start of `text`. Unlike Markdown it takes spaces and backslashes in the address. */
 function readSpan(text: string): { raw: string; label: string; address: string } | null {
-  const [line] = text.split('\n', 1);
+  const [line] = text.slice(0, SPAN_CHARS).split('\n', 1);
   const label = endOfBrackets(line, 1, '[', ']', true);
   if (label < 0 || line[label + 1] !== '(') return null;
   const start = label + 2;
@@ -55,7 +60,12 @@ function readSpan(text: string): { raw: string; label: string; address: string }
 
 /** A drive, a backslash, a path from the root, a `file:` address, or a file with a line that would read as the scheme of an address. */
 const isLocal = (address: string): boolean =>
-  /^(?:[a-z]:[\\/]|file:|\/(?!\/))/i.test(address) || address.includes('\\') || /^[\w.-]+\.\w+:\d+(?:[:-]\d+)*$/.test(address);
+  /^(?:[a-z]:[\\/]|file:|\/(?!\/))/i.test(address) || address.includes('\\') || /^[\w.-]+\.\w+:\d+(?:[:-]\d+)*$/.test(address)
+  || hasSpaces(address);
+
+/** `docs/my report.md`, which is no link for Markdown. Words in brackets that name no file stay words. */
+const hasSpaces = (address: string): boolean =>
+  /[ \t]/.test(address) && !/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(address) && /\/|\.\w+(?:[:#?]\S*)?$/.test(address);
 
 const PLACE = '#chat-found-';
 

@@ -11,7 +11,7 @@ import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { mediaMenu, openMedia, revealMedia } from '../mediaActions';
-import { isPicture, pictureBox, TILES_SHOWN, type TileSize } from '../mediaLayout';
+import { isPicture, pictureFrame, TILES_SHOWN, type TileSize } from '../mediaLayout';
 import { usePicture } from '../mediaThumb';
 import { openMediaViewer } from '../MediaViewer';
 import type { CardProps } from './entries';
@@ -59,10 +59,10 @@ function Picture({ owner, items, at, more = 0, isAlone = false }: PictureProps) 
   const { tr } = useI18n();
   const media = items[at];
   const isWaiting = !isDrawnAtOnce(media);
-  const { src, isMissing, onError } = usePicture(owner, media, !isWaiting);
-  const note = isMissing ? tr('Tego pliku już nie ma.') : isWaiting ? tr('Duży obraz. Kliknij, żeby go zobaczyć.') : null;
+  const { src, problem, onError } = usePicture(owner, media, !isWaiting);
+  const note = problem ? tr(problem) : isWaiting ? tr('Duży obraz. Kliknij, żeby go zobaczyć.') : null;
   const origin = ORIGINS[media.origin];
-  const box = pictureBox(media);
+  const box = pictureFrame(media);
   const isSmall = (media.width ?? 0) < 160 && (media.height ?? 0) < 160;
   return (
     <span

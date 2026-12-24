@@ -1,5 +1,6 @@
 /** The heights of the message list's rows: measured when a row is drawn, estimated by its kind before that. */
-import { filesHeight, isPicture, MEDIA_GAP, mediaHeight, pictureHeight, tilesHeight } from './mediaLayout';
+import { isDrawnAtOnce } from '../../../shared/chatMedia';
+import { filesHeight, isPicture, MEDIA_GAP, mediaHeight, PICTURE_LEAST, pictureHeight, tilesHeight } from './mediaLayout';
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
@@ -19,7 +20,7 @@ export function estimateRowHeight({ kind, media = [] }: Pick<ChatRow, 'kind' | '
   if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * 0.72 - BUBBLE_SIDES);
   if (kind === 'assistant') {
     const pictures = media.filter(isPicture);
-    return plain + filesHeight(media.length - pictures.length) + pictures.reduce((sum, m) => sum + pictureHeight(m, width) + MEDIA_GAP, 0);
+    return plain + filesHeight(media.length - pictures.length) + pictures.reduce((sum, m) => sum + (isDrawnAtOnce(m) ? pictureHeight(m, width) : PICTURE_LEAST) + MEDIA_GAP, 0);
   }
   return plain;
 }

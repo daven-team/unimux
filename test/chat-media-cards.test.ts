@@ -21,6 +21,7 @@ const T = '11111111-1111-4111-8111-111111111111';
 beforeAll(async () => {
   Object.assign(window, { mc: { platform: 'win32', clipboardWrite, chat: { media } } });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   h = (await import('react')).createElement;
   cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);
   ({ MediaViewerHost } = await import(/* @vite-ignore */ `${src}agent/MediaViewer`));
@@ -51,6 +52,18 @@ describe('pictures and files the agent shows', () => {
     expect(tile.getAttribute('aria-label')).toBe('a.png, from the agent');
     expect(mounted!.container.querySelector('figcaption')!.textContent).toBe('The new page');
     expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('gives a very narrow and a very flat picture the box the list counts with', async () => {
+    for (const [width, height, box] of [[390, 4000, [48, 360]], [8000, 100, [480, 48]], [6000, 40, [480, 48]]] as const) {
+      const one = picture('a', { width, height });
+      await show(entryOf([one]));
+      const { style } = q('chat-media-a').parentElement!;
+      expect([style.width, style.aspectRatio]).toEqual([`${box[0]}px`, box.join(' / ')]);
+      expect(estimateRowHeight({ kind: 'media', media: [one] }, 800)).toBe(box[1] + 12);
+      await mounted!.unmount();
+    }
+    mounted = null;
   });
 
   it('shows eight of nine pictures and how many more there are', async () => {
@@ -86,10 +99,21 @@ describe('pictures and files the agent shows', () => {
     expect(await axeViolations(mounted!.container)).toEqual([]);
   });
 
-  it('says when a picture is gone, and draws a very large one only in the viewer', async () => {
+  it('says when a picture is gone and when it only cannot be drawn', async () => {
+    media.read.mockImplementation(async (_owner, id) => (id === 'gone' ? { ok: false, code: 'refused', key: 'Tego pliku już nie ma.' } : ok({ data: new Uint8Array([1]) })));
+    await show(entryOf([picture('gone'), picture('half')]));
+    const fail = (id: string) => act(async () => { q(id).querySelector('img')!.dispatchEvent(new Event('error')); });
+    await fail('chat-media-gone');
+    await fail('chat-media-half');
+    expect(q('chat-media-gone').textContent).toContain('This file is no longer there.');
+    expect(q('chat-media-half').textContent).toContain('This picture could not be shown.');
+    await click(q('chat-media-half'));
+    await fail('chat-viewer-stage');
+    expect(q('chat-viewer-stage').textContent).toBe('This picture could not be shown.');
+  });
+
+  it('draws a very large one only in the viewer', async () => {
     await show(entryOf([picture('a'), picture('big', { width: 7000, height: 7000 })]));
-    await act(async () => { q('chat-media-a').querySelector('img')!.dispatchEvent(new Event('error')); });
-    expect(q('chat-media-a').textContent).toContain('This file is no longer there.');
     expect(q('chat-media-big').querySelector('img')).toBeNull();
     expect(q('chat-media-big').textContent).toContain('Large picture');
     await click(q('chat-media-big'));
@@ -196,6 +220,9 @@ describe('row heights', () => {
     expect(height('media', nine)).toBe(2 * 160 + 8 + 12);
     expect(height('media', nine, 208)).toBe(4 * 100 + 3 * 8 + 12);
     expect(height('media', [file('f'), file('g')])).toBe(98 + 12);
+    // One that waits for a click has a box or a line of its own.
+    expect(height('media', [picture('a', { width: 6000, height: 4000 })])).toBe(120 + 12);
+    expect(height('assistant', [picture('a', { width: 6000, height: 4000 })])).toBe(96 + 48 + 8);
     expect(height('user', [picture('a')])).toBe(56 + 96);
     expect(height('assistant', [picture('a', { width: 400, height: 300 })])).toBe(96 + 300 + 8);
   });
@@ -207,5 +234,34 @@ describe('row heights', () => {
       item('m', { kind: 'media', items: [file('f')] }), item('a', { kind: 'agentMessage', text: 'x' }), call('1', [picture('p')]), call('2', [picture('q')]),
     ] as any, { visible: true });
     expect(rowsOf(model).map((row) => row.media?.map((m) => m.id))).toEqual([['f'], undefined, ['p', 'q']]);
+  });
+});
+
+describe('pictures that came after their message', () => {
+  const [a, b] = ['![a](a.png)', '![b](b.png)'];
+  const answer = (id: string, src?: string) => picture(id, { origin: 'answer', src });
+  const item = (id: string, turnId: string, body: object) => ({ type: 'itemCompleted', item: { id, turnId, startedAt: 1, endedAt: 2, ...body } });
+  const message = item('m', 't:1', { kind: 'agentMessage', text: `${a} and ${b}`, media: [answer('1', a)] });
+  const end = { type: 'turnEnded', turnId: 't:1', status: { status: 'completed' }, durationMs: 1 };
+  const fold = (model: any, ...events: object[]) => applyEvents(model, events as any, { visible: true });
+  const rows = (model: any) => rowsOf(model).map((row) => [row.key, row.media?.map((m) => m.id)]);
+
+  it('are drawn in it, not once more under it', async () => {
+    const before = fold(createThreadModel('t'), message, end);
+    const after = fold(before, item('late', 't:1', { kind: 'media', items: [answer('2', b)] }));
+    expect(rows(after)).toEqual([['m', ['1', '2']], ['turn:t:1', undefined]]);
+    const [row] = rowsOf(after);
+    expect(row.version).not.toBe(rowsOf(before)[0].version);
+    mounted = await mount(h(cards.ChatRowViewForTest, { threadId: T, cwd: '', row, entries: Object.fromEntries(after.entries) }));
+    expect(mounted.container.querySelectorAll('img')).toHaveLength(2);
+    expect(mounted.container.textContent).not.toContain('could not be shown');
+  });
+
+  it('have a row where no message draws them', () => {
+    const late = item('late', 't:1', { kind: 'media', items: [answer('2', b)] });
+    expect(rows(fold(createThreadModel('t'), late))).toEqual([['late', ['2']]]);
+    const files = item('files', 't:1', { kind: 'media', items: [answer('3')] });
+    const other = item('other', 't:2', { kind: 'media', items: [answer('4', b)] });
+    expect(rows(fold(createThreadModel('t'), message, files, other))).toEqual([['m', ['1']], ['files', ['3']], ['other', ['4']]]);
   });
 });

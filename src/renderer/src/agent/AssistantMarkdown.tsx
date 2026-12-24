@@ -11,7 +11,7 @@ import { useCodeHighlight } from '../useCodeHighlight';
 import { handleMarkdownClick } from './markdownClick';
 import { chartSource, createBlockRenderer, createBlockSplitter, type MdBlock } from './markdownBlocks';
 import { chatMarkdown, mediaKey, type AnswerMedia } from './markdownMedia';
-import { readUrl } from './mediaThumb';
+import { pictureProblem, readUrl } from './mediaThumb';
 import { useRowThread } from './cards/threadContext';
 import './assistantMarkdown.css';
 
@@ -43,16 +43,17 @@ function blockHtml(block: MdBlock, language: string, highlight: HighlightHtml | 
   return shared.blocks.html(block, !!highlight && !block.open && FENCE.test(block.raw), mediaKey(block.raw, media));
 }
 
-/** Brings the small copies of large pictures, and puts the name in place of a picture that is gone. */
+/** Brings the small copies of large pictures, and puts the name in place of a picture that cannot be drawn. */
 function fillPictures(root: HTMLElement, { threadId, media, tr }: AnswerMedia): () => void {
   const leave: (() => void)[] = [];
-  const drop = (image: Element) => {
+  const drop = async (image: Element) => {
     const frame = image.closest<HTMLElement>('.chat-md-picture');
     if (!frame) return;
+    const problem = await pictureProblem({ thread: threadId }, { id: frame.dataset.mediaId! });
     const name = frame.getAttribute('aria-label') ?? (image as HTMLImageElement).alt;
     const note = document.createElement('span');
     note.className = 'chat-md-note';
-    note.textContent = `${name}: ${tr('Tego pliku już nie ma.')}`;
+    note.textContent = `${name}: ${tr(problem)}`;
     frame.replaceWith(note);
   };
   for (const image of root.querySelectorAll<HTMLImageElement>('img[data-small]')) {
@@ -60,11 +61,11 @@ function fillPictures(root: HTMLElement, { threadId, media, tr }: AnswerMedia): 
     if (!one) continue;
     const { url, done } = readUrl({ thread: threadId }, one);
     let isHere = true;
-    url.then((src) => { if (isHere) image.src = src; }, () => { if (isHere) drop(image); });
+    url.then((src) => { if (isHere) image.src = src; }, () => { if (isHere) void drop(image); });
     leave.push(() => { isHere = false; done(); });
   }
   // The error of an image does not bubble.
-  const onError = (e: Event) => { if (e.target instanceof HTMLImageElement) drop(e.target); };
+  const onError = (e: Event) => { if (e.target instanceof HTMLImageElement) void drop(e.target); };
   root.addEventListener('error', onError, true);
   leave.push(() => root.removeEventListener('error', onError, true));
   return () => leave.forEach((stop) => stop());

@@ -20,7 +20,8 @@ const clipboardWrite = vi.fn();
 const resolveLink = vi.fn();
 const openMedia = vi.fn(async () => ({ ok: true, isCopy: false, revealed: false }));
 const revealPath = vi.fn();
-const mc = { platform: 'win32', clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia } } };
+const readMedia = vi.fn();
+const mc = { platform: 'win32', clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia, read: readMedia } } };
 
 beforeAll(async () => {
   Object.assign(window, { mc });
@@ -114,14 +115,19 @@ describe('links to files in an answer', () => {
 
   it('hand the address on as it is written, also a path of Windows', async () => {
     resolveLink.mockResolvedValue({ ok: true, target: { kind: 'inside', path: 'C:\\p\\x' } });
-    const text = '[a](C:\\Projekty\\_x\\a_b.ts:12) [**b**](docs\\my report.md) [c](file:///C:/a%20b.txt) [d](src/a%20b.ts:12) [e](main.rs:7) [f](/Users/me/a b.txt)';
+    const text = '[a](C:\\Projekty\\_x\\a_b.ts:12) [**b**](docs\\my report.md) [c](file:///C:/a%20b.txt) [d](src/a%20b.ts:12) [e](main.rs:7) [f](/Users/me/a b.txt) [g](./x/../y.md#top) [h](docs/my report.md) [i](my report.pdf#top)';
     mounted = await mount(el(text));
     const links = [...root().querySelectorAll('a')];
     expect(links[1].innerHTML).toBe('<strong>b</strong>');
     await act(async () => { for (const link of links) click(link); });
-    expect(resolveLink.mock.calls).toEqual(['C:\\Projekty\\_x\\a_b.ts:12', 'docs\\my report.md', 'file:///C:/a%20b.txt', 'src/a%20b.ts:12', 'main.rs:7', '/Users/me/a b.txt'].map((address) => ['t1', address]));
-    expect(openLocalFile).toHaveBeenCalledTimes(6);
+    expect(resolveLink.mock.calls).toEqual(['C:\\Projekty\\_x\\a_b.ts:12', 'docs\\my report.md', 'file:///C:/a%20b.txt', 'src/a%20b.ts:12', 'main.rs:7', '/Users/me/a b.txt', './x/../y.md#top', 'docs/my report.md', 'my report.pdf#top'].map((address) => ['t1', address]));
+    expect(openLocalFile).toHaveBeenCalledTimes(9);
     expect(openLocalFile).toHaveBeenCalledWith('C:\\p\\x');
+  });
+
+  it('are not made of words in brackets', async () => {
+    mounted = await mount(el('Take item[i](the first one) or [this](x: a b.c)'));
+    expect(root().querySelector('a')).toBeNull();
   });
 
   it('only show a file outside the project in its folder, after a question', async () => {
@@ -194,7 +200,19 @@ describe('pictures in an answer', () => {
     expect(openMedia).toHaveBeenCalledWith('t1', 'm2');
   });
 
-  it('say so when the copy is gone', async () => {
+  it('are read at once from a line full of open brackets', async () => {
+    const { pictureSpans } = await import(/* @vite-ignore */ `${src}agent/markdownMedia`);
+    expect(pictureSpans(`${'['.repeat(5000)} ![a](a.png)`)).toEqual([['![a](a.png)', 'a.png']]);
+    expect(pictureSpans(`![${'a'.repeat(5000)}](a.png)`)).toEqual([]);
+  });
+
+  it('say so when the copy is gone or cannot be drawn', async () => {
+    readMedia.mockResolvedValue({ ok: true, data: new Uint8Array([1]) });
+    mounted = await mount(el(span, false, [picture('m1', span)]));
+    await act(async () => { root().querySelector('img')!.dispatchEvent(new Event('error')); });
+    expect(root().textContent).toContain('The page: This picture could not be shown.');
+    await mounted.unmount();
+    readMedia.mockResolvedValue({ ok: false, code: 'refused', key: 'Tego pliku już nie ma.' });
     mounted = await mount(el(span, false, [picture('m1', span)]));
     await act(async () => { root().querySelector('img')!.dispatchEvent(new Event('error')); });
     expect(root().textContent).toContain('The page: This file is no longer there.');
