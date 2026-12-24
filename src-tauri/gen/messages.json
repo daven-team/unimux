@@ -4114,7 +4114,7 @@
 "Akcja":["Action","Aktion","Acción","Action","Ação"],
 "Zakładka":["Tab","Tab","Pestaña","Onglet","Separador"],
 "Szablon":["Template","Vorlage","Plantilla","Modèle","Predefinição"],
-"Siatka":["Siatka","Raster","Cuadrícula","Grille","Grelha"],
+"Siatka":["Grid","Raster","Cuadrícula","Grille","Grelha"],
 "Terminal":["Terminal","Terminal","Terminal","Terminal","Terminal"],
 "Wiersz polecenia":["Command Prompt","Eingabeaufforderung","Símbolo del sistema","Invite de commandes","Prompt de comando"],
 "Zamknij zakładkę „{name}”":["Close tab “{name}”","Tab „{name}“ schließen","Cerrar pestaña «{name}»","Fermer l’onglet « {name} »","Fechar separador «{name}»"],
