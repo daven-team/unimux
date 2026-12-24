@@ -46,7 +46,7 @@ describe('chat costs', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let index: any; let Header: any; let Footer: any; let List: any;
+let React: any; let store: any; let index: any; let Header: any; let RightPanel: any; let Footer: any; let List: any;
 let mounted: Mounted | null = null;
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const costs = vi.fn<(q: object) => Promise<Record<string, SessionCost>>>();
@@ -76,6 +76,7 @@ beforeAll(async () => {
   store = await load('store');
   index = await load('agent/threadIndex');
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  ({ RightPanel } = await load('agent/RightPanel'));
   ({ TurnFooter: Footer } = await load('agent/cards/TurnFooter'));
   ({ AgentList: List } = await load('agent/AgentList'));
   const { setProviderViews } = await load('agent/agentDirectory');
@@ -151,6 +152,19 @@ describe('cost of a thread', () => {
     expect(q('chat-cost').getAttribute('aria-label')).toBe('Thread cost: ≥ $1.84 (Some turns have no price)');
     await click(q('chat-cost'));
     expect(lines()).toEqual(['Thread cost ≥ $1.84', 'API price estimate $1.50', 'Some turns have no price']);
+  });
+  it('is told in full by the details too: a narrow head has no room for it', async () => {
+    costs.mockResolvedValue({ main: cost() });
+    const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+    useAgentUi.setState({ rightPanel: 'details' });
+    const details = (o: object) => React.createElement(RightPanel, { thread: thread('main', o), draft: null });
+    mounted = await mount(details({ costUsd: 1.84, costPartial: true }));
+    const told = [...q('chat-details-cost').children].map((el) => [...el.children].map((c) => c.textContent).join(' ') || el.textContent);
+    expect(told).toEqual(['≥ $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%', 'Some turns have no price']);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await mounted.rerender(details({ costUsd: null }));
+    expect(q('chat-details-cost')).toBeNull();
+    useAgentUi.setState({ rightPanel: null });
   });
   it('shows its total alone while the ledger has nothing, and no cost it does not know', async () => {
     await show();

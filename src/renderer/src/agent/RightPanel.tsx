@@ -17,6 +17,7 @@ import { threadCostText } from './costText';
 import { focusComposer } from './focusComposer';
 import { PERMISSION_LABELS } from './headerLogic';
 import { closePanel } from './rightPanelActions';
+import { CostLines } from './ThreadCost';
 import { useThreadValue } from './threadStore';
 
 const loadGitPanel = () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel }));
@@ -46,6 +47,7 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
   const { tr, language } = useI18n();
   // What the provider runs when the thread chose no model.
   const reported = useThreadValue(thread.id, (m) => m.model);
+  const cost = threadCostText(thread, language);
   return (
     <AgentDetails
       agentRef={thread.agentRef}
@@ -54,7 +56,8 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
       model={thread.model ?? reported}
       more={[
         [tr('Tokeny'), thread.tokens && formatTokens(thread.tokens, language)],
-        [tr('Koszt'), threadCostText(thread, language)],
+        // All that the card in the head tells: a narrow head does not show the cost.
+        [tr('Koszt'), cost && <div className="chat-details__cost" data-testid="chat-details-cost"><div>{cost}</div><CostLines threadId={thread.id} isPartial={thread.costPartial === true} /></div>],
         // Only an agent with a worktree of its own works somewhere else than in the project folder.
         [tr('Gałąź'), thread.worktree?.branch],
         [tr('Folder'), thread.worktree?.path],
