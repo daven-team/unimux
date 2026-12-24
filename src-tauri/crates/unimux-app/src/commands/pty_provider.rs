@@ -13,7 +13,7 @@ use unimux_providers::{ProviderDescriptor, ProviderId};
 
 use crate::context::AppContext;
 use crate::providers::view::provider_enabled;
-use crate::providers::{ProviderService, UnknownVersion, descriptor_of, prefs_of, updates_by_unimux};
+use crate::providers::{ProviderService, UnknownVersion, descriptor_of, is_version_late, prefs_of, updates_by_unimux};
 
 /// How a cell of a profile starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,18 +68,21 @@ pub async fn look_for_program(
     let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok((plan, None)) };
     // Before the search: it gives the detector what the settings say about the program.
     let service = ProviderService::get(ctx);
-    let mut found = None;
+    let (mut found, mut is_late) = (None, false);
     if !anyway {
         let status = crate::commands::agents::cli_detector(ctx).get_for_start(&id, CLI_WAIT_MS).await;
         if status.state == CliState::Missing {
             return Err((descriptor.display_name, Box::new(status)));
         }
+        is_late = is_version_late(&status);
         found = status.path;
     }
-    if let Some(fitted) = service.descriptor(id.as_str()) {
+    // While the check still runs, the service only has the version of before.
+    let fitted = if is_late { descriptor_of(&ctx.state.get(), id.as_str()) } else { service.descriptor(id.as_str()) };
+    if let Some(fitted) = fitted {
         *descriptor = fitted;
     }
-    let unknown = service.unknown_version(id.as_str());
+    let unknown = service.unknown_version(id.as_str()).or(is_late.then_some(UnknownVersion::NotRead));
     run_the_found_one(&mut descriptor, found.as_deref());
     Ok((ProviderLaunch::Provider { id, descriptor, updates_by_unimux }, unknown))
 }

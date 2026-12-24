@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unimux_chat::ChatService;
 use unimux_core::i18n::translate;
-use unimux_core::json_file::{JsonRead, backups_of, read_json_file, write_private_file};
+use unimux_core::json_file::{JsonRead, backups_of, newest_backup, read_json_file, write_private_file};
 use unimux_state::StateController;
 use unimux_state::store::{FILE, SavedState, StateDamage, StateLoss};
 
@@ -26,6 +26,7 @@ pub const STATE_GONE: &str = "Brakowało pliku z projektami i ustawieniami, wię
 pub const STATE_LOST: &str =
     "Plik z projektami i ustawieniami był uszkodzony, więc unimux zaczyna od nowa. Uszkodzony plik to {file}.";
 pub const STATE_GONE_WHOLE: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Zapisane hasła i historia zostały w folderze danych.";
+pub const STATE_GONE_BUT_COPY: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Starsza kopia, która może być uszkodzona, to {file}.";
 pub const THREADS_LOST: &str =
     "Nie udało się odczytać listy wątków, więc jest pusta. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
 pub const THREADS_LOST_BUT_BAK: &str =
@@ -53,8 +54,10 @@ const REMOVED_VERSION: u32 = 1;
 #[serde(rename_all = "camelCase", default)]
 struct Removed {
     version: u32,
-    /// state.json was gone with its .bak: no copy of it lies there to tell the later starts.
+    /// state.json was gone with its .bak: no copy of what it had last lies there to tell the later starts.
     is_state_lost: bool,
+    /// The user heard that the state begins anew, and no start found a saved one since.
+    is_told: bool,
     ids: BTreeSet<String>,
 }
 
@@ -100,18 +103,23 @@ impl SavedIds {
         save(file.as_deref(), removed);
     }
 
-    /// Once, before anything is deleted. `is_state_lost`: there was a state.json, and nothing is left of it.
-    fn start(&self, data_dir: &Path, state: &Value, is_whole: bool, is_state_lost: bool) {
+    /// Once, before anything is deleted. `is_state_lost`: there was a state.json, and nothing is left of it. `begins_anew`: for
+    /// that reason or a damaged file the state has only the defaults. Answers whether the user heard so at an earlier start.
+    fn start(&self, data_dir: &Path, state: &Value, is_whole: bool, is_state_lost: bool, begins_anew: bool) -> bool {
         let file = data_dir.join(REMOVED_FILE);
-        let mut removed = match read_json_file(&file) {
-            JsonRead::Value(raw) => Removed::deserialize(raw).unwrap_or_default(),
-            _ => Removed::default(),
+        let read = match read_json_file(&file) {
+            JsonRead::Value(raw) => Removed::deserialize(raw).ok(),
+            JsonRead::Missing => Some(Removed::default()),
+            JsonRead::Failed => None,
         };
+        // Its being there says that something may be missing, and one that cannot be read may say that the state was lost.
+        let mut removed = read.unwrap_or_else(|| Removed { is_state_lost: true, ..Removed::default() });
         removed.is_state_lost |= is_state_lost;
         if is_whole && !removed.is_state_lost {
             let _ = std::fs::remove_file(&file);
-            return;
+            return false;
         }
+        let was_told = std::mem::replace(&mut removed.is_told, begins_anew);
         let kept = ids_of(state);
         // Put back with the file, or its removal was not saved.
         removed.ids.retain(|id| !kept.contains(id.as_str()));
@@ -119,6 +127,7 @@ impl SavedIds {
         save(Some(&file), &removed);
         *self.removed.lock() = (Some(file), removed);
         self.may_lack.store(true, Ordering::Relaxed);
+        was_told
     }
 
     #[cfg(test)]
@@ -165,13 +174,19 @@ fn cells_of(state: &Value) -> HashSet<&str> {
 
 /// What the start found of state.json: what must not be deleted, and what the user hears. Before anything asks for the ids.
 pub fn state_loaded(ctx: &AppContext, saved: &Found) {
-    let is_lost = saved.is_new && KEPT_FOR_IDS.iter().any(|file| ctx.data_dir.join(file).exists());
-    ctx.saved_ids.start(&ctx.data_dir, &ctx.state.get(), saved.is_whole, is_lost);
+    // A copy of an earlier state.json says so too: without one a missing file counts as whole.
+    let had_state = !saved.is_whole || KEPT_FOR_IDS.iter().any(|file| ctx.data_dir.join(file).exists());
+    let is_lost = saved.is_missing && had_state;
+    let begins_anew = is_lost || saved.damage.as_ref().is_some_and(|damage| damage.loss == StateLoss::Fresh);
+    let was_told = ctx.saved_ids.start(&ctx.data_dir, &ctx.state.get(), saved.is_whole, is_lost, begins_anew);
     match &saved.damage {
         Some(damage) => tell_state(ctx, damage),
-        None if is_lost => {
+        None if is_lost && !was_told => {
             ctx.crash.warn("state.json and its backup are gone; what other files keep for it stays");
-            ctx.saved_data_notice(&translate(&crate::lifecycle::language(ctx), STATE_GONE_WHOLE, &[]));
+            let copy = newest_backup(&ctx.data_dir.join(FILE)).map(|copy| copy.to_string_lossy().into_owned());
+            let key = if copy.is_some() { STATE_GONE_BUT_COPY } else { STATE_GONE_WHOLE };
+            let vars = [("file", copy.as_deref().unwrap_or_default())];
+            ctx.saved_data_notice(&translate(&crate::lifecycle::language(ctx), key, &vars));
         }
         None => {}
     }
@@ -181,13 +196,13 @@ pub fn state_loaded(ctx: &AppContext, saved: &Found) {
 pub struct Found {
     damage: Option<StateDamage>,
     is_whole: bool,
-    is_new: bool,
+    is_missing: bool,
 }
 
 impl Found {
     pub fn split(saved: SavedState) -> (Value, Found) {
-        let SavedState { state, damage, is_whole, is_new } = saved;
-        (state, Found { damage, is_whole, is_new })
+        let SavedState { state, damage, is_whole, is_missing } = saved;
+        (state, Found { damage, is_whole, is_missing })
     }
 }
 
@@ -259,7 +274,7 @@ mod tests {
         let start = |hosts: &[&str], is_whole: bool| {
             let all = StateController::new(state([hosts, &[], &[], &[]]), Arc::new(unimux_state::PassThrough));
             let ids = SavedIds::following(&all);
-            ids.start(dir.path(), &all.get(), is_whole, false);
+            ids.start(dir.path(), &all.get(), is_whole, false, false);
             (all, ids)
         };
         let (all, ids) = start(&["a", "b"], false);
@@ -291,7 +306,7 @@ mod tests {
         std::fs::write(&file, json!({ "version": 1, "hosts": hosts }).to_string()).unwrap();
         let run = |hosts: &[&str]| {
             let ctx = context_in(dir.path(), DevOverrides::default(), state([hosts, &[], &[], &[]]));
-            state_loaded(&ctx, &Found { damage: None, is_whole: false, is_new: false });
+            state_loaded(&ctx, &Found { damage: None, is_whole: false, is_missing: false });
             ctx
         };
         let ctx = run(&[removed, left]);
@@ -309,7 +324,7 @@ mod tests {
     /// Without any state file the passwords and histories say that there was one.
     #[test]
     fn a_state_that_is_gone_without_a_backup_costs_no_secrets() {
-        let new = || Found { damage: None, is_whole: true, is_new: true };
+        let new = || Found { damage: None, is_whole: true, is_missing: true };
         let ctx = test_context_with(DevOverrides::default(), state([&[], &[], &[], &[]]));
         state_loaded(&ctx, &new());
         assert!(ctx.saved_ids.may_forget("x") && ctx.take_notices("main", 9).is_empty(), "a first start");
@@ -319,10 +334,68 @@ mod tests {
         std::fs::write(vault, "{}").unwrap();
         state_loaded(&ctx, &new());
         assert!(!ctx.saved_ids.may_forget("x"));
-        assert_eq!(ctx.take_notices("main", 9).len(), 1);
-        // The next start reads a good file and knows it all the same.
-        state_loaded(&ctx, &Found { is_new: false, ..new() });
+        let told = ctx.take_notices("main", 9);
+        assert!(told.len() == 1 && told[0].contains("passwords"), "{told:?}");
+        // Nothing was saved since.
+        state_loaded(&ctx, &new());
         assert!(!ctx.saved_ids.may_forget("x") && ctx.take_notices("main", 9).is_empty());
+        // The next start reads a good file and knows it all the same.
+        state_loaded(&ctx, &Found { is_missing: false, ..new() });
+        assert!(!ctx.saved_ids.may_forget("x") && ctx.take_notices("main", 9).is_empty());
+        state_loaded(&ctx, &new());
+        assert_eq!(ctx.take_notices("main", 9).len(), 1, "lost once more");
+    }
+
+    /// One start after another over the files of `dir`: what the user hears, and whether what is kept for a lost id may go.
+    fn start_over(dir: &Path) -> (usize, bool) {
+        let (told, may_forget) = told_at_start(dir);
+        (told.len(), may_forget)
+    }
+
+    fn told_at_start(dir: &Path) -> (Vec<String>, bool) {
+        use crate::chat_wiring::tests::context_in;
+        use unimux_state::store::{LoadOptions, load_saved_state};
+
+        let platform = unimux_state::Platform::current();
+        let saved = load_saved_state(dir, platform, &unimux_state::StateNormalizer, &LoadOptions::default());
+        let (state, found) = Found::split(saved.unwrap_or_else(|e| panic!("{e}")));
+        let ctx = context_in(dir, DevOverrides::default(), state);
+        state_loaded(&ctx, &found);
+        ctx.saver.stop();
+        (ctx.take_notices("main", 9), ctx.saved_ids.may_forget("x"))
+    }
+
+    #[test]
+    fn a_state_that_is_gone_is_told_and_costs_nothing_beside_an_old_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let [file, copy] = [FILE, "state.json.bak-2026-11-01T10-00-00-000Z"].map(|name| dir.path().join(name));
+        let empty = state([&[], &[], &[], &[]]).to_string();
+        std::fs::write(&copy, &empty).unwrap();
+        std::fs::write(dir.path().join("state.json.bak-2026-10-01T10-00-00-000Z"), &empty).unwrap();
+        let (told, may_forget) = told_at_start(dir.path());
+        assert!(told.len() == 1 && !may_forget);
+        assert!(told[0].contains(&*copy.to_string_lossy()), "the newest copy is named: {told:?}");
+        assert_eq!(start_over(dir.path()), (0, false), "nothing was saved since");
+        // Without the copy the later starts still know.
+        std::fs::write(&file, &empty).unwrap();
+        backups_of(&file).for_each(|copy| std::fs::remove_file(copy).unwrap());
+        assert_eq!(start_over(dir.path()), (0, false));
+
+        // A damaged file is told by its own notice: the start after it finds no file, for it was moved away.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), "{ half").unwrap();
+        assert_eq!([start_over(dir.path()), start_over(dir.path())], [(1, false), (0, false)]);
+    }
+
+    #[test]
+    fn what_was_removed_cannot_be_read_so_nothing_is_deleted() {
+        for damaged in ["{ half", r#"{"isStateLost":1}"#] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(FILE), state([&[], &[], &[], &[]]).to_string()).unwrap();
+            assert_eq!(start_over(dir.path()), (0, true));
+            std::fs::write(dir.path().join(REMOVED_FILE), damaged).unwrap();
+            assert_eq!([start_over(dir.path()), start_over(dir.path())], [(0, false); 2], "{damaged}");
+        }
     }
 
     #[test]

@@ -179,8 +179,8 @@ pub struct SavedState {
     /// The state is all that was ever saved: the file was read, and no copy of a damaged one lies beside it. Otherwise the
     /// lists in it may lack what the user never removed.
     pub is_whole: bool,
-    /// There was neither a state.json nor a .bak nor a copy: a first start, unless other files say that there was one.
-    pub is_new: bool,
+    /// There was neither a state.json nor a .bak: a first start, unless a copy or other files say that there was one.
+    pub is_missing: bool,
 }
 
 /// [`load_saved_state`] without what it says about the file.
@@ -245,10 +245,11 @@ pub fn load_saved_state(
                 let kept = keep_partial(&main, &main, &bytes, options.log).unwrap_or(Some(bak));
                 damage = kept.map(|kept| StateDamage { kept, loss: StateLoss::Partly });
             }
-            Ok(SavedState { state, damage, is_whole: !is_partial && newest_backup(&main).is_none(), is_new: false })
+            Ok(SavedState { state, damage, is_whole: !is_partial && newest_backup(&main).is_none(), is_missing: false })
         }
         other => {
             let mut kept = None;
+            let is_missing = matches!(other, ReadResult::Missing) && !bak.exists();
             if matches!(other, ReadResult::Corrupt) {
                 match keep_damaged(&main, &main) {
                     Ok(path) => {
@@ -286,8 +287,8 @@ pub fn load_saved_state(
                     (normalizer.default_state(platform), kept.map(|kept| StateDamage { kept, loss: StateLoss::Fresh }))
                 }
             };
-            let is_new = damage.is_none() && newest_backup(&main).is_none();
-            Ok(SavedState { state, damage, is_whole: is_new, is_new })
+            let is_whole = is_missing && newest_backup(&main).is_none();
+            Ok(SavedState { state, damage, is_whole, is_missing })
         }
     }
 }
@@ -605,12 +606,13 @@ mod tests {
             fs::write(&bak_file, bak).unwrap();
             let found = read(dir.path());
             let damage = found.damage.unwrap();
-            assert_eq!((found.is_whole, found.is_new, damage.loss), (false, false, loss));
+            assert_eq!((found.is_whole, found.is_missing, damage.loss), (false, false, loss));
             assert_eq!(found.state.get("from").is_some(), loss == StateLoss::GoneFromBackup);
             assert_eq!(fs::read_to_string(&damage.kept).unwrap(), bak);
             // Nothing was saved since: the same again, without another copy or notice.
             let again = read(dir.path());
-            assert!(!again.is_whole && !again.is_new && again.damage.is_none());
+            assert!(!again.is_whole && again.damage.is_none());
+            assert_eq!(again.is_missing, loss == StateLoss::Fresh, "the damaged .bak was moved away");
             write_state_now(dir.path(), &found.state).unwrap();
             let next = read(dir.path());
             assert!(!next.is_whole && next.damage.is_none());
@@ -618,7 +620,7 @@ mod tests {
             assert!(read(dir.path()).is_whole);
         }
         let first = read(tempfile::tempdir().unwrap().path());
-        assert!(first.is_new && first.is_whole && first.damage.is_none());
+        assert!(first.is_missing && first.is_whole && first.damage.is_none());
     }
 
     #[test]

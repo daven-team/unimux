@@ -148,30 +148,31 @@ fn whole(n: Number) -> Option<Number> {
 /// text goes on until the next line with a name, and may begin below its own name. The last line with a name wins.
 pub fn parse_answer_text(decls: &[OutputDecl], text: &str) -> Result<BTreeMap<String, Value>, Vec<String>> {
     let mut values = Map::new();
-    // The text that goes on, and whether it began inside a code block.
-    let mut open: Option<(&str, String, bool)> = None;
-    let mut fence = None;
+    // The text that goes on, and how many code blocks were open where it began.
+    let mut open: Option<(&str, String, usize)> = None;
+    // The open code blocks from the outermost one, each by the number of its backticks.
+    let mut blocks = Vec::new();
     for line in text.lines() {
-        let was_fenced = fence.is_some();
-        fence = fence_after(fence, line);
-        if let Some((name, mut value, in_fence)) = open.take() {
+        let before = blocks.len();
+        follow_blocks(&mut blocks, line);
+        if let Some((name, mut value, around)) = open.take() {
             // A name inside a code block of the text is part of that code.
-            let is_code = !in_fence && (was_fenced || fence.is_some());
+            let is_code = before > around || blocks.len() > around;
             // The code block around all of the answers ends here.
-            let is_end = in_fence && fence.is_none();
+            let is_end = blocks.len() < around;
             if !is_end && (is_code || answer_line(decls, line).is_none()) {
                 value.push('\n');
                 value.push_str(line);
-                open = Some((name, value, in_fence));
+                open = Some((name, value, around));
                 continue;
             }
             values.insert(name.into(), unwrapped(&value).into());
         }
         match answer_line(decls, line) {
             Some((decl, value)) if decl.kind == OutputKind::Text => {
-                open = Some((&decl.name, value.into(), fence.is_some()));
+                open = Some((&decl.name, value.into(), blocks.len()));
                 // `plan: ```` begins a code block too.
-                fence = fence.or_else(|| fence_after(None, value));
+                blocks.extend(fence(value).map(|(marks, _)| marks));
             }
             Some((decl, value)) => drop(values.insert(decl.name.clone(), unwrapped(value).into())),
             None => {}
@@ -200,15 +201,24 @@ fn answer_line<'a, 't>(decls: &'a [OutputDecl], line: &'t str) -> Option<(&'a Ou
     decls.iter().find(|decl| decl.name == name).map(|decl| (decl, value))
 }
 
-/// The code block that is open after `line`, by the number of its backticks.
-fn fence_after(open: Option<usize>, line: &str) -> Option<usize> {
+/// The backticks of a line that begins or ends a code block, and whether a language follows them.
+fn fence(line: &str) -> Option<(usize, bool)> {
     let line = js_trim(line);
     let rest = line.trim_start_matches('`');
     let marks = line.len() - rest.len();
-    match open {
-        // Three backticks in one line are code inside a sentence.
-        None => (marks >= 3 && !rest.contains('`')).then_some(marks),
-        Some(at_least) => (marks < at_least || !rest.is_empty()).then_some(at_least),
+    // Three backticks in one line are code inside a sentence.
+    (marks >= 3 && !rest.contains('`')).then_some((marks, !rest.is_empty()))
+}
+
+/// The open code blocks after `line`. Agents nest blocks with the same number of backticks too: then only the language tells
+/// a beginning from an end.
+fn follow_blocks(blocks: &mut Vec<usize>, line: &str) {
+    let Some((marks, has_language)) = fence(line) else { return };
+    // A block ends with at least its own number of backticks, and whatever is still open inside it ends too.
+    let first = blocks.iter().rposition(|block| *block > marks).map_or(0, |longer| longer + 1);
+    match (first..blocks.len()).max_by_key(|at| blocks[*at]) {
+        Some(ended) if !has_language => blocks.truncate(ended),
+        _ => blocks.push(marks),
     }
 }
 
@@ -368,6 +378,38 @@ mod tests {
         assert_eq!(read("plan: x\n```a``` it\nsteps: 1"), Ok(json!(["x\n```a``` it", 1, null])));
         assert_eq!(read("plan: ```\nx: 1\n```\nsteps: 1"), Ok(json!(["```\nx: 1\n```", 1, null])));
         assert!(read("plan:\nsteps: 1").is_err());
+        // A code block inside the one around the answers.
+        let nested = "Goal\n1. Config:\n```yaml\nsteps: many\n```\n2. Tests";
+        for text in [
+            format!("steps: 2\n```\nplan: {nested}\n```\nDone."),
+            format!("```text\nplan: {nested}\nsteps: 2\n```\nDone."),
+            format!("````\nplan: {nested}\nsteps: 2\n````\nDone."),
+        ] {
+            assert_eq!(read(&text), Ok(json!([nested, 2, null])), "{text}");
+        }
+        assert_eq!(read("```\nplan: ```\nx: 1\n```\nsteps: 1\n```\nDone."), Ok(json!(["```\nx: 1\n```", 1, null])));
+        // A text that is one code block with another one inside.
+        for inner in ["note: remember this\n2. Tests", "2. Tests"] {
+            let whole = format!("```markdown\n# Goal\n```yaml\na: 1\n```\n{inner}\n```");
+            for text in [
+                format!("steps: 2\nplan:\n{whole}"),
+                format!("plan:\n{whole}\nsteps: 2"),
+                format!("plan: {whole}\nsteps: 2"),
+                format!("```\nplan:\n{whole}\nsteps: 2\n```\nDone."),
+            ] {
+                assert_eq!(read(&text), Ok(json!([whole, 2, null])), "{text}");
+            }
+        }
+        // Fewer backticks than those of the block around them begin a block without a language too.
+        let bare = "Goal\n```\nnote: in code\n```\nEnd";
+        for text in [format!("````\nsteps: 2\nplan: {bare}\n````"), format!("````\nplan: {bare}\nsteps: 2\n````\nDone.")] {
+            assert_eq!(read(&text), Ok(json!([bare, 2, null])), "{text}");
+        }
+        // One that was left open ends with the block around it.
+        for open in ["```", "```yaml"] {
+            let text = format!("````\nplan: Goal\n{open}\nnote: in code\n````\nsteps: 2");
+            assert_eq!(read(&text), Ok(json!([format!("Goal\n{open}\nnote: in code"), 2, null])), "{text}");
+        }
     }
 
     #[test]

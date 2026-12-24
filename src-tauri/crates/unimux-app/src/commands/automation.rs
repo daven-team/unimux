@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use unimux_agents::cli::status::CliState;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
+use unimux_core::utf16::{self, js_trim};
 use unimux_ipc::{RouterBuilder, Scope};
 use unimux_mcp::service::{AgentThreadInfo, AutomationDeps, Report, Restart, model};
 use unimux_mcp::tools::BoxFuture;
@@ -73,14 +74,25 @@ fn after_start(state: &Value, cell: &str, answer: &Value) -> Option<Value> {
         && let Some(text) = answer.get("queuedPrompt").or(startup).and_then(Value::as_str)
     {
         let current = found.get("promptQueue");
-        let waits = |queue: Option<&Value>| queue.is_some_and(|q| model::list(q, "items").iter().any(|i| i["text"] == text));
-        handed_over = waits(current);
-        if !handed_over {
-            let next = model::enqueue_prompt(current, text, &model::uid(), false);
-            handed_over = waits(next.as_ref());
-            if handed_over {
-                patch.push(("promptQueue", next));
+        let any =
+            |queue: Option<&Value>, is: &dyn Fn(&Value) -> bool| queue.is_some_and(|q| model::list(q, "items").iter().any(is));
+        let agent = answer.get("queuedInstructions").and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n as usize);
+        let next = match agent {
+            Some(agent) => model::enqueue_agent_prompt(current, text, agent, &model::uid()),
+            None if any(current, &|i| i["text"] == text) => current.cloned(),
+            None => model::enqueue_prompt(current, text, &model::uid(), false),
+        };
+        handed_over = match agent {
+            Some(agent) => {
+                let startup = utf16::slice(text, agent, model::QUEUE_MAX_TEXT);
+                let startup = js_trim(&startup);
+                let ends = |i: &Value| i["text"].as_str().is_some_and(|text| js_trim(text).ends_with(startup));
+                any(next.as_ref(), &|i| (i.get("agent").is_some() || !startup.is_empty()) && ends(i))
             }
+            None => any(next.as_ref(), &|i| i["text"] == text),
+        };
+        if handed_over && next.as_ref() != current {
+            patch.push(("promptQueue", next));
         }
     }
     if handed_over && startup.is_some() {
@@ -639,6 +651,14 @@ mod tests {
         assert!(cell(&next).get("startupPrompt").is_none());
         // The same start again adds no second copy.
         assert!(after_start(&next, "w1", &via_queue).is_none());
+        // One that says how much of it is of the agent marks that copy, and the next one renews it.
+        let told = |text: &str, agent: u32| json!({ "ok": true, "promptViaQueue": true, "queuedPrompt": text, "queuedInstructions": agent });
+        let next = after_start(&next, "w1", &told("Review.\n\nStart with src.", 7)).unwrap();
+        let next = after_start(&next, "w1", &told("Look.", 5)).unwrap();
+        let items = cell(&next)["promptQueue"]["items"].clone();
+        assert_eq!((items.as_array().unwrap().len(), &items[0]["text"]), (1, &json!("Look.\n\nStart with src.")));
+        assert_eq!(items[0]["agent"], 5);
+        assert!(after_start(&next, "w1", &told("Look.", 5)).is_none());
         // Without an agent the startup prompt itself waits there.
         let next = after_start(&state, "w1", &json!({ "ok": true, "promptViaQueue": true })).unwrap();
         assert_eq!(cell(&next)["promptQueue"]["items"][0]["text"], "Start with src.");
@@ -650,6 +670,7 @@ mod tests {
         let items: Vec<Value> = (0..model::QUEUE_MAX_ITEMS).map(|i| json!({ "id": format!("u{i}"), "text": "x" })).collect();
         model::update_cell(&mut state, "w1", &[("promptQueue", Some(json!({ "items": items })))]);
         assert!(after_start(&state, "w1", &via_queue).is_none());
+        assert!(after_start(&state, "w1", &told("Review.\n\nStart with src.", 7)).is_none());
     }
 
     #[test]

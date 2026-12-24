@@ -100,13 +100,15 @@ export function editQueued(queue: PromptQueue | undefined, id: string, text: str
 /**
  * The first prompt of a cell whose agent is told its instructions in it: `text` begins with `agent` characters of them, then
  * comes the startup prompt, if any. One that the last start left is not doubled: it gets the instructions of now and keeps the
- * rest, which exists nowhere else; one the user edited stays as it is.
+ * rest, which exists nowhere else; one the user edited stays as it is. The Rust side does the same (`enqueue_agent_prompt`).
  */
 export function enqueueAgentPrompt(queue: PromptQueue | undefined, text: string, agent: number, id: string): PromptQueue | undefined {
   const waiting = queue?.items.find((item) => item.agent !== undefined);
   if (!queue || !waiting) {
-    const next = enqueuePrompt(queue, text, id);
-    return next && settle(next.items.map((item) => (item.id === id ? { ...item, agent } : item)), next.paused);
+    // The same text without `agent` is of an earlier 1.3.0 build.
+    const copy = queue?.items.find((item) => !item.auto && item.text === text.slice(0, QUEUE_MAX_TEXT))?.id;
+    const next = copy === undefined ? enqueuePrompt(queue, text, id) : queue;
+    return next && settle(next.items.map((item) => (item.id === (copy ?? id) ? { ...item, agent } : item)), next.paused);
   }
   const startup = text.slice(agent);
   const left = waiting.text.slice(waiting.agent);

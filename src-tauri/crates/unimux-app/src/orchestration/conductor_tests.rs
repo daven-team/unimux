@@ -1377,6 +1377,26 @@ async fn a_stop_ends_only_the_task_of_its_card() {
     assert_eq!(t.conductor.stop_task("c", "gone", "unimux:a").await.unwrap_err().message, NO_REQUEST);
 }
 
+/// The member starts for another message, which has left its queue, while the task of the card waits for the one of `b`.
+#[tokio::test]
+async fn a_stop_of_a_task_the_member_was_not_told_about_leaves_its_start_alone() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("split it").await;
+    let first = t.lead_creates_task("unimux:b").await.unwrap();
+    let then = json!({ "cellId": t.actor("unimux:a"), "title": "Then", "prompt": "go on", "dependsOn": [first["id"]] });
+    let then = t.ports.execute("create_task", then, Some(t.actor(LEAD))).await.unwrap();
+    t.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, None).await;
+    t.hand_out("@a quick thing").await;
+    t.ports.threads.delivered.lock().clear();
+    let requests = t.conductor.requests("c");
+    let card = requests.iter().find(|r| r.tasks.get("unimux:a").is_some_and(|id| then["id"] == json!(id))).unwrap();
+    t.conductor.stop_task("c", &card.id, "unimux:a").await.unwrap();
+    assert!(t.ports.interrupted.lock().is_empty());
+    let after = t.tasks();
+    let status = |id: &Value| after.iter().find(|t| t["id"] == *id).unwrap()["status"].clone();
+    assert_eq!((status(&then["id"]), t.task_of("unimux:a")["status"].clone()), (json!("cancelled"), json!("queued")));
+}
+
 /// Its session did not start after all: a lead that waits for the task in its turn hears why, not only once its turn ends.
 #[tokio::test]
 async fn a_lead_in_its_turn_hears_that_a_member_did_not_start() {

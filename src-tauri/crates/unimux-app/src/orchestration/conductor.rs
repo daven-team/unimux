@@ -170,6 +170,13 @@ impl Team {
         let mut before = task.depends_on.iter().map(status);
         before.clone().any(|s| s != "completed") && before.all(|s| s != "cancelled")
     }
+
+    /// Whether nobody tells the member about `task` now: other tasks come first, or the notice failed. One that is on its way
+    /// is `undelivered` too, and the member may start for it already.
+    fn is_untold(&self, task: &TeamTask) -> bool {
+        let is_done = |id: &String| self.task(id).is_some_and(|t| t.status == "completed");
+        task.undelivered && (task.delivery_error.is_some() || !task.depends_on.iter().all(is_done))
+    }
 }
 
 /// The chat service, the team service and the app as the conductor needs them.
@@ -533,8 +540,8 @@ impl Conductor {
             self.not_started(&request.lead_thread_id, &self.name_of(member, task), self.ports.tr(TASK_STOPPED));
         }
         // The member starts for this very task, or began it just now. For what waits behind it the start goes on, and
-        // `may_begin` drops this one.
-        let starts = !waited && !self.ports.has_queued(&thread).await;
+        // `may_begin` drops this one. A start of a member that was not told about it is for something else.
+        let starts = !waited && !team.is_untold(task) && !self.ports.has_queued(&thread).await;
         if starts || turn().as_ref() == Some(&task.id) {
             self.ports.interrupt(&thread).await?;
         }
