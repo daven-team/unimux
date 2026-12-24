@@ -13,6 +13,13 @@ export const libraryMessages = {
   'Edytuj prompt {name}': ['Edit prompt {name}', 'Prompt {name} bearbeiten', 'Editar el prompt {name}', 'Modifier le prompt {name}', 'Editar o prompt {name}'],
   'Prompt bez nazwy': ['Untitled prompt', 'Unbenannter Prompt', 'Prompt sin nombre', 'Prompt sans nom', 'Prompt sem nome'],
   'Pusty prompt': ['Empty prompt', 'Leerer Prompt', 'Prompt vacío', 'Prompt vide', 'Prompt vazio'],
+  'Klik: wyślij do czatu · Shift+klik: do wszystkich komórek': [
+    'Click: send to the chat · Shift+click: to all cells',
+    'Klick: an den Chat senden · Umschalt+Klick: an alle Zellen',
+    'Clic: enviar al chat · Mayús+clic: a todas las celdas',
+    'Clic : envoyer au chat · Maj+clic : à toutes les cellules',
+    'Clique: enviar ao chat · Shift+clique: para todas as células',
+  ],
   'Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę': [
     'Click: send to the active cell · Shift+click: to all cells · drag onto a cell',
     'Klick: an die aktive Zelle senden · Umschalt+Klick: an alle Zellen · auf eine Zelle ziehen',

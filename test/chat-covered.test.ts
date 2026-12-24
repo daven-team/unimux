@@ -5,6 +5,9 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, typeInto, type Mounted } from './helpers/dom';
 
+const first = vi.hoisted(() => vi.fn(async (..._args: any[]) => 'started'));
+const pickFolder = vi.fn(async () => null);
+
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 vi.mock('../src/renderer/src/providers/useProviders', () => ({ useProviders: () => ({ views: [], loading: true, failed: false }) }));
@@ -19,7 +22,7 @@ vi.mock('../src/renderer/src/agent/ChatView', async () => {
     useEffect(focusComposer, [thread?.id, draft?.agentRef]);
     return createElement('section', { className: 'chat-view' },
       createElement('button', { 'data-testid': 'chat-panel-toggle' }),
-      createElement(Composer, { threadId: thread?.id ?? null, draft, onFirstSend: async () => '' }));
+      createElement(Composer, { threadId: thread?.id ?? null, draft, onFirstSend: first }));
   };
   return { ChatView };
 });
@@ -31,7 +34,7 @@ vi.mock('../src/renderer/src/components/GitPanel', async () => {
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${src}${file}`);
-let h: any; let store: any; let ui: any; let AgentMain: any; let chatTarget: any; let openAgentDraft: any;
+let h: any; let store: any; let ui: any; let AgentMain: any; let chatTarget: any; let openAgentDraft: any; let useContents: any;
 let mounted: Mounted;
 const seen = vi.fn(); const send = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
 const observers = new Set<(entries: object[]) => void>();
@@ -51,13 +54,14 @@ beforeAll(async () => {
   });
   const chat = { list: async () => [thread('a'), thread('b'), thread('other', 'q')], read: () => new Promise(() => undefined), visible: seen, send };
   const answers: Record<string, unknown> = {
-    platform: 'win32', chat, on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', chat, pickFolder, on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;
   store = await load('store');
   ui = await load('agent/agentUi');
   chatTarget = await load('library/chatTarget');
+  ({ useContents } = await load('agent/composerContent'));
   ({ openAgentDraft } = await load('agent/openThread'));
   ({ AgentMain } = await load('agent/AgentMain'));
 }, 60000);
@@ -90,6 +94,7 @@ beforeEach(async () => {
   await nextFrame();
   seen.mockClear();
   send.mockClear();
+  first.mockClear();
 });
 // The focus of a closed panel moves in the next frame: not in the next test.
 afterEach(async () => { await mounted.unmount(); style.remove(); await nextFrame(); });
@@ -187,6 +192,61 @@ describe('a text sent from the Library to a covered chat', () => {
     await openPanel();
     await run(() => chatTarget.getLibraryChatTarget().insert('again', { send: true }));
     expect(panel()).toBe('details');
+  });
+});
+
+describe('a prompt of the Library in Agent mode', () => {
+  const card = async (snippet: object) => {
+    store.useStore.setState((st: any) => ({ s: { ...st.s, notes: [], snippets: [{ id: 's', name: 's', text: 'Describe it', autoSend: false, ...snippet }] } }));
+    const { LibraryPanel } = await load('library/LibraryPanel');
+    const panelOfLibrary = await mount(h(LibraryPanel));
+    await run(() => get('library-card-s')!.click());
+    return panelOfLibrary;
+  };
+  afterEach(async () => { await run(() => useContents.setState({}, true)); });
+
+  it('goes to the open chat, not to a cell', async () => {
+    const library = await card({});
+    expect(composer().value).toBe('Describe it');
+    expect(store.getS().settings.appMode).toBe('agent');
+    expect(send).not.toHaveBeenCalled();
+    expect(get('library-card-s')!.title).toContain('do czatu');
+    await library.unmount();
+  });
+
+  it('goes to a new chat, behind what was written there', async () => {
+    await run(() => ui.openDraft('builtin:codex'));
+    await typeInto(composer(), 'Hi. ');
+    const library = await card({ autoSend: true });
+    expect(composer().value).toBe('Hi. Describe it');
+    await library.unmount();
+  });
+
+  it('starts a new chat when it is sent at once', async () => {
+    await run(() => ui.openDraft('builtin:codex'));
+    const library = await card({ autoSend: true });
+    expect(first.mock.calls.map(([input]) => input)).toEqual([{ text: 'Describe it', attachments: [] }]);
+    await library.unmount();
+  });
+
+  it('brings the chat back from under a page', async () => {
+    await run(() => store.setUi({ railView: 'threads' }));
+    const library = await card({});
+    expect(store.getUi().railView).toBeNull();
+    await library.unmount();
+  });
+});
+
+describe('without a project', () => {
+  it('leads to the first one', async () => {
+    await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [], activeProjectId: null } })));
+    const { AgentList } = await load('agent/AgentList');
+    const list = await mount(h(AgentList));
+    pickFolder.mockClear();
+    await run(() => get('agent-add-project')!.click());
+    await run(() => get('agent-list-add-project')!.click());
+    expect(pickFolder).toHaveBeenCalledTimes(2);
+    await list.unmount();
   });
 });
 

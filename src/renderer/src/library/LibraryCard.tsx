@@ -2,13 +2,15 @@
 // project badge, pin, relative time, a short preview and up to 4 tags. The panel owns the actions and the drag and drop; the
 // card only reports them. Its markup (class, role, test id, data attributes) is what the panel and the real-app scripts use.
 import { memo, useMemo, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import type { AppMode } from '../../../shared/appMode';
 import type { LibraryFields, LibraryItem } from '../../../shared/library';
 import type { DropEdge } from '../../../shared/state';
 import type { Language } from '../../../shared/languages';
-import { translate } from '../../../shared/i18n';
+import { translate, type MessageKey } from '../../../shared/i18n';
 import { hitRanges, noteExcerpt, taskProgress } from '../../../shared/noteTools';
 import { snippetVarMatches } from '../../../shared/snippetVars';
 import { useI18n } from '../i18n';
+import { useAppMode } from '../shell/appModeActions';
 import { useCodeHighlight } from '../useCodeHighlight';
 import { Badge } from '../ui/Badge';
 import { Chip } from '../ui/Chip';
@@ -37,6 +39,11 @@ export interface LibraryCardProps {
   onMenu(e: MouseEvent): void;
   drag: Pick<HTMLAttributes<HTMLDivElement>, 'draggable' | 'onDragStart' | 'onDragEnd' | 'onDragOver' | 'onDrop'>;
 }
+
+/** What a click on a prompt does. */
+export const promptHint = (mode: AppMode): MessageKey => (mode === 'agent'
+  ? 'Klik: wyślij do czatu · Shift+klik: do wszystkich komórek'
+  : 'Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę');
 
 /** Tags shown on a card. */
 const TAGS_SHOWN = 4;
@@ -139,6 +146,7 @@ function NotePreview({ text, terms, empty, tasksLabel }: { text: string; terms: 
 export const LibraryCard = memo(function LibraryCard(props: LibraryCardProps) {
   const { item, fields, terms, activeTags, dragging, drop, now, onActivate, onEdit, onTogglePin, onTag, onMenu, drag } = props;
   const { tr, language } = useI18n();
+  const mode = useAppMode();
   const prompt = item.kind === 'prompt';
   const title = fields.name.trim() || (prompt ? tr('Prompt bez nazwy') : tr('Notatka bez nazwy'));
   const emoji = prompt && typeof item.snippet.icon === 'string' && item.snippet.icon ? item.snippet.icon : null;
@@ -156,7 +164,7 @@ export const LibraryCard = memo(function LibraryCard(props: LibraryCardProps) {
       style={fields.color ? ({ '--lib-color': fields.color } as CSSProperties) : undefined}
       aria-label={title}
       title={prompt
-        ? tr('Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę')
+        ? tr(promptHint(mode))
         : tr('Klik: otwórz · przeciągnij na komórkę, aby wkleić')}
       onClick={(e) => onActivate({ shift: e.shiftKey })}
       onKeyDown={cardKeyDown(onActivate)}

@@ -1,7 +1,7 @@
 // The Library column (1.3.0): notes and prompts in one list at the right of the terminals, behind the `library` switch until
 // LB-2.5. The header (help, new item), the search field (#tag, typ:prompt, words), the chips (kind, pinned, this project), the
 // order, the tag chips and the cards; the item open in the column shows its editor in place of the list. A prompt card sends
-// itself to the active cell (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
+// itself to the active cell, in Agent mode to the chat (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
 // the list moves it among the items of its own kind (only in the user's own order); .md and .txt files dropped on the panel
 // become notes.
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
@@ -15,6 +15,7 @@ import type { DropEdge } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { shortcutText, useShortcutText } from '../shortcuts';
 import { useFeature } from '../features';
+import { getAppMode, useAppMode } from '../shell/appModeActions';
 import { openGallery } from '../starterGallery/openGallery';
 import { getS, update, useStore } from '../store';
 import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
@@ -33,10 +34,10 @@ import { SearchField } from '../ui/SearchField';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
 import { cx } from '../ui/cx';
-import { LibraryCard } from './LibraryCard';
+import { LibraryCard, promptHint } from './LibraryCard';
 import { LibraryEditor } from './LibraryEditor';
 import { libraryMenuItems } from './libraryMenu';
-import { sendLibraryItem } from './librarySend';
+import { sendLibraryItem, sendLibraryItemToChat } from './librarySend';
 import {
   closeLibraryItem, createPrompt, openLibraryItem, setLibraryFilter, setLibraryQuery, setLibrarySort, showLibrary, useLibraryUi,
 } from './libraryUi';
@@ -182,8 +183,9 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
       onActivate: ({ shift }) => {
         const item = current();
         if (!item) return;
-        if (item.kind === 'prompt') sendLibraryItem(item, shift ? 'all' : 'focused');
-        else openLibraryItem(id);
+        if (item.kind !== 'prompt') openLibraryItem(id);
+        else if (getAppMode() === 'agent' && !shift) void sendLibraryItemToChat(item);
+        else sendLibraryItem(item, shift ? 'all' : 'focused');
       },
       onEdit: () => openLibraryItem(id),
       onTogglePin: () => update((s) => toggleLibraryPin(s, id)),
@@ -243,6 +245,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
   };
 
   const hasGallery = useFeature('agentMode');
+  const mode = useAppMode();
   const hide = onHide ?? (() => showLibrary(null));
   const newItems = (): MenuItem[] => [
     { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
@@ -303,7 +306,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
       label={tr('Pomoc: {panel}', { panel: tr('Biblioteka') })}
       intro={tr('Notatki i prompty, zawsze pod ręką, obok terminali.')}
       rows={[
-        [tr('Prompt'), tr('Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę')],
+        [tr('Prompt'), tr(promptHint(mode))],
         [tr('Notatka'), tr('Klik: otwórz · przeciągnij na komórkę, aby wkleić')],
         [tr('Prawy klik'), tr('otwórz w karcie, wklej do komórki, przypnij i więcej')],
         [tr('Przeciągnij'), tr('zmień kolejność albo wklej do komórki')],
