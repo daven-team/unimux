@@ -163,8 +163,13 @@ impl ConductorPorts for FakePorts {
     fn threads_are_sound(&self) -> bool {
         !*self.lost_threads.lock()
     }
-    fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
-        [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
+    fn shown_name(&self, agent_ref: &str) -> Option<String> {
+        let names = [
+            ("builtin:copilot", "GitHub Copilot"),
+            ("unimux:code-reviewer", "Recenzent: kodu"),
+            ("unimux:test-writer", "Autor testów"),
+        ];
+        names.iter().find(|(agent, _)| *agent == agent_ref).map(|(_, name)| name.to_string())
     }
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread> {
         let all = self.threads.all.lock();
@@ -490,9 +495,30 @@ fn an_own_agent_answers_to_the_name_the_user_reads() {
     file("code-reviewer", "unimux:\n  displayName: Recenzent kodu\n");
     file("plain", "");
     let members = ["builtin:copilot", "unimux:code-reviewer", "unimux:plain", "unimux:gone"].map(String::from);
-    let names = shown_names(&ctx, &members);
-    let shown: Vec<_> = names.iter().map(|(member, name)| (member.as_str(), name.as_str())).collect();
-    assert_eq!(shown, [("builtin:copilot", "GitHub Copilot"), ("unimux:code-reviewer", "Recenzent kodu")]);
+    let shown = || members.each_ref().map(|member| crate::catalog_wiring::shown_name(&ctx, member));
+    assert_eq!(shown(), [Some("GitHub Copilot".into()), None, None, None], "nothing reads the files for a message");
+    crate::catalog_wiring::refresh(&ctx);
+    std::fs::remove_dir_all(&agents).unwrap();
+    assert_eq!(shown(), [Some("GitHub Copilot".into()), Some("Recenzent kodu".into()), None, None]);
+    let called = members.each_ref().map(|member| crate::catalog_wiring::name_of_agent(&ctx, member));
+    assert_eq!(called, ["GitHub Copilot", "Recenzent kodu", "plain", "gone"]);
+}
+
+/// The chat says the names the head above it says, and the lead reads the ones it knows its members by.
+#[tokio::test]
+async fn the_notices_of_a_channel_use_the_names_the_window_shows() {
+    let t = Harness::channel(&["unimux:code-reviewer", "unimux:test-writer", "unimux:a"], 3).await;
+    t.ports.broken.lock().push("unimux:test-writer".into());
+    t.user_sends("@all go").await;
+    let notices = |key: &str, names: &str| (key.to_string(), names.to_string());
+    let said = [notices(NOT_STARTED, "Autor testów"), notices(ROUTED, "Recenzent: kodu, a")];
+    assert_eq!(t.ports.notices_on_lead(), said);
+    let refused = t.conductor.reroute("c", "r", vec!["builtin:copilot".into()]).await.unwrap_err();
+    assert_eq!(refused.message, NOT_A_MEMBER.replace("{name}", "GitHub Copilot"));
+    t.member_completes("unimux:a", "fine").await;
+    t.member_completes("unimux:code-reviewer", "checked").await;
+    let digest = t.ports.lead_turns().pop().unwrap();
+    assert!(digest.contains("### code-reviewer\n"), "{digest}");
 }
 
 #[tokio::test]
@@ -1706,12 +1732,9 @@ async fn the_app_sees_channel_threads_as_team_members() {
     let (lead, plain) = (start(Some("ch")).await, start(None).await);
     assert!(agent_thread(&ctx, &plain.0).is_none());
 
-    let names = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) }.shown_names(
-        &serde_json::from_value(json!({ "id": "ch", "name": "T", "projectId": "p1", "leadAgentRef": "builtin:codex",
-            "memberAgentRefs": ["builtin:claude", "unimux:a"], "maxParallel": 1, "maxAutoAssignmentsPerRequest": 1 }))
-        .unwrap(),
-    );
-    assert_eq!(names, BTreeMap::from([("builtin:claude".to_string(), "Claude Code".to_string())]));
+    let ports = AppPorts { ctx: Arc::downgrade(&ctx), chat: Arc::downgrade(&chat) };
+    let names = ["builtin:claude", "unimux:a"].map(|agent| ports.shown_name(agent));
+    assert_eq!(names, [Some("Claude Code".to_string()), None]);
 
     let input = UserInput { text: "@codex look".into(), attachments: vec![] };
     chat.send(&lead, input, SendMode::Queue).await.unwrap();
@@ -1723,7 +1746,7 @@ async fn the_app_sees_channel_threads_as_team_members() {
     assert_eq!(started.automation, Some(AutomationOrigin::Conductor { channel_id: "ch".into() }));
     let log: Vec<_> = chat.read(&lead, None).await.unwrap().events.into_iter().map(|e| e.event).collect();
     let [ThreadEvent::UserMessage { .. }, ThreadEvent::Notice { level, key, params }] = &log[..] else { panic!("{log:?}") };
-    assert_eq!((*level, key.as_str(), params["name"].as_str()), (NoticeLevel::Warning, NOT_STARTED, "codex"));
+    assert_eq!((*level, key.as_str(), params["name"].as_str()), (NoticeLevel::Warning, NOT_STARTED, "Codex"));
 
     assert_eq!(conductor.task_allowed(&lead.0), Ok(()));
     assert!(conductor.task_allowed(&lead.0).is_err());

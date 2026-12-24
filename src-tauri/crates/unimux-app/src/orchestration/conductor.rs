@@ -21,7 +21,9 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_chat::conductor::{agent_name, cut_text, fenced, members_digest, plan_assignments, prune_requests, strip_mentions};
+use unimux_chat::conductor::{
+    agent_name, cut_text, fenced, may_mention, members_digest, plan_assignments, prune_requests, strip_mentions,
+};
 use unimux_chat::notices::STOPPED_BEFORE_START;
 use unimux_chat::policy::asks_approval;
 use unimux_chat::store::ChatDirs;
@@ -41,7 +43,7 @@ use unimux_mcp::catalog::Role;
 use unimux_mcp::service::{AgentThreadInfo, model};
 use unimux_providers::AgentTransport;
 
-use crate::catalog_wiring::ensure_catalog;
+use crate::catalog_wiring::{name_of_agent, shown_name};
 use crate::commands::chat::channel_store;
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
@@ -184,9 +186,8 @@ pub trait ConductorPorts: Send + Sync {
     fn threads_are_sound(&self) -> bool {
         true
     }
-    /// What the window calls the members whose names are not in their refs: the built-in agents, and own ones with a name for
-    /// the user.
-    fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
+    /// What the window calls an agent when its ref does not say it ([`shown_name`]). Never waits for a disk.
+    fn shown_name(&self, agent_ref: &str) -> Option<String>;
     /// The threads of a channel that are not archived, the last used first.
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread>;
     /// The thread of a member, started when it has none.
@@ -377,7 +378,7 @@ impl Conductor {
         let mut members: Vec<String> = Vec::new();
         for member in member_refs {
             if !channel.member_agent_refs.contains(&member) {
-                return Err(refused(self.ports.tr(NOT_A_MEMBER).replace("{name}", agent_name(&member))));
+                return Err(refused(self.ports.tr(NOT_A_MEMBER).replace("{name}", &self.called(&member))));
             }
             if !members.contains(&member) {
                 members.push(member);
@@ -501,7 +502,7 @@ impl Conductor {
         }
         let waited = self.ports.take_back(&thread, &task.id).await;
         if self.cancel_task(&task.id, Some(STOPPED_BY_USER)).await {
-            self.not_started(&request.lead_thread_id, &self.name_of(member, task), self.ports.tr(TASK_STOPPED));
+            self.not_started(&request.lead_thread_id, self.name_of(member, task), self.ports.tr(TASK_STOPPED));
         }
         // The member starts for this very task, or began it just now. For what waits behind it the start goes on, and
         // `may_begin` drops this one.
@@ -537,7 +538,11 @@ impl Conductor {
 
     /// Where a message to the lead of `channel` goes instead; `None`: the lead gets it.
     fn way_of(&self, channel: ConductorChannel, input: &UserInput) -> Option<Route> {
-        let names = self.ports.shown_names(&channel);
+        if !may_mention(&input.text) {
+            return None;
+        }
+        let members = channel.member_agent_refs.iter();
+        let names = members.filter_map(|member| Some((member.clone(), self.ports.shown_name(member)?))).collect();
         let members = match route_message(&input.text, &channel, &names) {
             RouteDecision::Lead => return None,
             RouteDecision::All => channel.member_agent_refs.clone(),
@@ -554,7 +559,7 @@ impl Conductor {
         let started = without.map(async |member| (member, self.ports.ensure_member(channel, member).await));
         for (member, started) in futures::future::join_all(started).await {
             if let Err(e) = started {
-                self.not_started(&lead.0, member, e.message);
+                self.not_started(&lead.0, self.called(member), e.message);
             }
         }
     }
@@ -679,7 +684,7 @@ impl Conductor {
                         }
                         Err(reason) => {
                             request.routed_to.retain(|m| *m != member);
-                            self.not_started(&request.lead_thread_id, &member, reason);
+                            self.not_started(&request.lead_thread_id, self.called(&member), reason);
                         }
                     }
                 } else {
@@ -722,15 +727,25 @@ impl Conductor {
         self.ports.execute("update_task", args, None).await.is_ok()
     }
 
-    fn not_started(&self, lead: &str, member: &str, reason: String) {
-        let params = BTreeMap::from([("name".to_string(), agent_name(member).to_string()), ("reason".to_string(), reason)]);
+    /// What the user reads instead of a ref, the same as in the rest of the window.
+    fn called(&self, agent_ref: &str) -> String {
+        self.ports.shown_name(agent_ref).unwrap_or_else(|| agent_name(agent_ref).to_string())
+    }
+
+    fn not_started(&self, lead: &str, name: String, reason: String) {
+        let params = BTreeMap::from([("name".to_string(), name), ("reason".to_string(), reason)]);
         self.ports.notice(&ThreadId(lead.to_string()), NOT_STARTED, params);
     }
 
     fn tell_routing(&self, lead: &str, members: &[String], names: &[String]) {
-        let mut all: Vec<&str> = members.iter().map(|m| agent_name(m)).chain(names.iter().map(String::as_str)).collect();
+        // Two members may have one name.
         let mut seen = HashSet::new();
-        all.retain(|name| seen.insert(*name));
+        let mut all: Vec<String> = members.iter().filter(|m| seen.insert(*m)).map(|m| self.called(m)).collect();
+        for name in names {
+            if !all.contains(name) {
+                all.push(name.clone());
+            }
+        }
         if !all.is_empty() {
             let params = BTreeMap::from([("names".to_string(), all.join(", "))]);
             self.ports.notice(&ThreadId(lead.to_string()), ROUTED, params);
@@ -967,7 +982,7 @@ impl Conductor {
             let params = BTreeMap::from([("name".to_string(), name)]);
             self.ports.notice(&ThreadId(open.lead.clone()), INTERRUPTED, params);
         } else {
-            self.not_started(&open.lead, &name, reason.unwrap_or_else(|| self.ports.tr(NO_SESSION)));
+            self.not_started(&open.lead, name, reason.unwrap_or_else(|| self.ports.tr(NO_SESSION)));
         }
         true
     }
@@ -1069,8 +1084,12 @@ impl Conductor {
     /// What to call whoever has `task`: its terminal cell, else the agent of its thread. A request knows a member of another
     /// channel, which the lead may choose too, only by that thread.
     fn name_of(&self, member: &str, task: &TeamTask) -> String {
-        let agent = || Some(self.ports.thread(&ThreadId(as_thread(&task.cell)?.to_string()))?.agent_ref);
-        task.cell_name.clone().unwrap_or_else(|| agent_name(agent().as_deref().unwrap_or(member)).to_string())
+        task.cell_name.clone().unwrap_or_else(|| self.called(&self.agent_of(member, task)))
+    }
+
+    fn agent_of(&self, member: &str, task: &TeamTask) -> String {
+        let thread = as_thread(&task.cell).and_then(|id| self.ports.thread(&ThreadId(id.to_string())));
+        thread.map_or_else(|| member.to_string(), |thread| thread.agent_ref)
     }
 
     /// Goes through the open requests: lost tasks are closed, members that wait start when there is a place, and a request
@@ -1180,7 +1199,9 @@ impl Conductor {
         request.prompt.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
             let task = team.task(id)?;
-            let name = self.name_of(member, task);
+            // The lead knows its members by the names in their refs (`agent_threads`).
+            let name = || agent_name(&self.agent_of(member, task)).to_string();
+            let name = task.cell_name.clone().unwrap_or_else(name);
             let outcome = task.outcome.clone().unwrap_or_default();
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });
@@ -1406,7 +1427,7 @@ async fn start_member(
         // With its first task, so that a message to the channel does not wait for Git.
         worktree_later: true,
         // Else its first notice would name it.
-        title: Some(agent_name(&member).to_string()),
+        title: Some(name_of_agent(&ctx, &member)),
         agent_ref: Some(member),
         project_id: channel.project_id,
         automation: Some(AutomationOrigin::Conductor { channel_id: channel.id.clone() }),
@@ -1415,16 +1436,6 @@ async fn start_member(
         ..Default::default()
     };
     Ok(chat.start(request).await?.id)
-}
-
-/// Ref -> what the window calls the agent, for those whose ref does not say it.
-pub(crate) fn shown_names(ctx: &Arc<AppContext>, members: &[String]) -> BTreeMap<String, String> {
-    let (state, catalog) = (ctx.state.get(), ensure_catalog(ctx));
-    let shown = |member: &String| match member.strip_prefix("builtin:") {
-        Some(id) => Some(descriptor_of(&state, id)?.display_name),
-        None => catalog.read_agent(member).ok()?.def.unimux?.display_name.filter(|name| !name.trim().is_empty()),
-    };
-    members.iter().filter_map(|member| Some((member.clone(), shown(member)?))).collect()
 }
 
 impl ConductorPorts for AppPorts {
@@ -1444,9 +1455,8 @@ impl ConductorPorts for AppPorts {
         self.chat.upgrade().is_some_and(|chat| chat.index_is_sound())
     }
 
-    fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {
-        let Some(ctx) = self.ctx.upgrade() else { return BTreeMap::new() };
-        shown_names(&ctx, &channel.member_agent_refs)
+    fn shown_name(&self, agent_ref: &str) -> Option<String> {
+        shown_name(&*self.ctx.upgrade()?, agent_ref)
     }
 
     fn threads(&self, channel: &ConductorChannel) -> Vec<ChatThread> {

@@ -8,6 +8,7 @@ use unimux_dashboard::model::OwnerKind;
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::{AppCall, OpError};
 
+use crate::catalog_wiring::name_of_agent;
 use crate::context::AppContext;
 use crate::mcp_app::AppBridge;
 use crate::mcp_app::caller::{caller_of, cell_name, thread_name};
@@ -30,8 +31,8 @@ pub async fn actor_of(bridge: &AppBridge, call: &AppCall) -> Result<(Actor, Opti
     Ok((actor, caller.project_id))
 }
 
-/// What the questions about scripts call an owner: the cell or conversation by its name, an agent by the last part of its
-/// ref; the ID of one that is gone.
+/// What the questions about scripts call an owner: the cell or conversation by its name, an agent by the name the
+/// window shows; the ID of one that is gone.
 pub fn owner_label(ctx: &AppContext, kind: OwnerKind, id: &str) -> String {
     let name = match kind {
         OwnerKind::Cell => cell_name(&ctx.state.get(), id),
@@ -40,7 +41,7 @@ pub fn owner_label(ctx: &AppContext, kind: OwnerKind, id: &str) -> String {
             let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&all)).unwrap_or_default();
             threads.iter().find(|thread| thread.id.0 == id).map(thread_name)
         }
-        OwnerKind::Agent => id.rsplit(':').next().filter(|name| !name.is_empty()).map(str::to_owned),
+        OwnerKind::Agent => Some(name_of_agent(ctx, id)).filter(|name| !name.is_empty()),
     };
     name.unwrap_or_else(|| id.to_owned())
 }

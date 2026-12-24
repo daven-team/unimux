@@ -95,6 +95,11 @@ pub fn agent_name(agent_ref: &str) -> &str {
     agent_ref.rsplit(':').next().unwrap_or(agent_ref)
 }
 
+/// Whether `text` begins with something that may be a mention: only then the names of the members matter.
+pub fn may_mention(text: &str) -> bool {
+    text.trim_start_matches(separates).starts_with('@')
+}
+
 /// Where a message to `channel` goes: to the members the mentions it starts with name, any other one to the lead, also in a
 /// channel with a single member and while only one works. With a mention nobody or more than one member answers to the
 /// message goes to the lead, never to a guessed member. A member answers to the name in its ref and to the one in `names`
@@ -129,36 +134,60 @@ fn separates(c: char) -> bool {
     c.is_whitespace() || c == ','
 }
 
-/// The mention `text` starts with and what follows it. A shown name of more words wins ("@Claude Code look"), then the name
-/// in a ref, then a shown name of one word. Where the first word is a name of its own, the others count only as they are
-/// shown: "@claude code the page" tells claude to code.
+/// The mention `text` starts with and what follows it; None when it starts with none, also for a file (`@src/main.rs`).
+///
+/// A shown name may have more words than a mention can tell apart from the message: "@code review the page" tells `code` to
+/// review, whoever is called "Code review". So where the first word is a name of its own, a longer one counts only when it
+/// ends with a colon, or for a built-in agent when it is written as it is shown ("@Claude Code look"). An own name written
+/// exactly as shown can mean both, so it is unclear. "@reviewer: look" means the reviewer too: no name ends with punctuation.
 fn next_mention<'a>(text: &'a str, members: &[String], names: &BTreeMap<String, String>) -> Option<(Mention, &'a str)> {
-    let text = text.trim_start_matches(separates);
+    let text = text.trim_start_matches(separates).strip_prefix('@')?;
     let (word, after) = text.split_at(text.find(separates).unwrap_or(text.len()));
-    let name = mention_key(mentioned(word)?);
-    let one = |mut found: Vec<&String>| match found.pop() {
-        Some(member) if found.is_empty() => Mention::Member(member.clone()),
+    let word = word.trim_end_matches(ENDS_MENTION);
+    let shown = members.iter().filter_map(|member| {
+        let name = names.get(member)?;
+        Some((member, name.as_str(), after_name(text, name, false)?))
+    });
+    let shown: Vec<(&String, &str, &str)> = shown.collect();
+    let is_file = word.contains(['/', '\\', '.']);
+    if is_file && shown.is_empty() {
+        return None;
+    }
+    let key = mention_key(word);
+    let for_all = key == "wszyscy" || key == "all";
+    let one = |found: Vec<&String>| match found[..] {
+        [member] => Mention::Member(member.clone()),
         _ => Mention::Unclear,
     };
-    let named: Vec<&String> = members.iter().filter(|m| mention_key(agent_name(m)) == name).collect();
-    let shown = members.iter().filter_map(|m| Some((m, after_name(&text[1..], names.get(m)?, !named.is_empty())?)));
-    let shown: Vec<(&String, &str)> = shown.collect();
-    let after_shown = shown.iter().map(|(_, rest)| *rest).min_by_key(|rest| rest.len());
-    let longest = || shown.iter().filter(|(_, rest)| Some(*rest) == after_shown).map(|(member, _)| *member).collect();
-    if let Some(rest) = after_shown.filter(|rest| rest.len() < after.len()) {
-        return Some((one(longest()), rest));
-    }
-    if name == "wszyscy" || name == "all" {
-        return Some((Mention::All, after));
-    }
-    Some((one(if named.is_empty() { longest() } else { named }), after))
-}
 
-/// The name in the word `@name`; None for any other word, also for a file (`@src/main.rs`). "@reviewer: look" means the
-/// reviewer too: no agent name ends with punctuation.
-fn mentioned(word: &str) -> Option<&str> {
-    let name = word.strip_prefix('@')?.trim_end_matches(ENDS_MENTION);
-    (!name.contains(['/', '\\', '.'])).then_some(name)
+    // Whom the first word alone names.
+    let mut first: Vec<&String> = members.iter().filter(|m| !is_file && mention_key(agent_name(m)) == key).collect();
+    let by_ref = !first.is_empty();
+    for (member, name, _) in shown.iter().filter(|(.., rest)| rest.len() == after.len()) {
+        // "@claude-code" is the name in a ref before it is another way to write "Claude Code".
+        if !first.contains(member) && (!by_ref || word.to_lowercase() == name.to_lowercase()) {
+            first.push(member);
+        }
+    }
+    let first_word = || if for_all { Mention::All } else { one(first.clone()) };
+
+    let Some(rest) = shown.iter().map(|(.., rest)| *rest).min_by_key(|rest| rest.len()).filter(|rest| rest.len() < after.len())
+    else {
+        return Some((first_word(), after));
+    };
+    let longest: Vec<(&String, &str)> =
+        shown.iter().filter(|(.., r)| r.len() == rest.len()).map(|(member, name, _)| (*member, *name)).collect();
+    let long = || one(longest.iter().map(|(member, _)| *member).collect());
+    let typed = &text[..text.len() - rest.len()];
+    let is_builtin = |(member, name): &(&String, &str)| member.starts_with("builtin:") && after_name(text, name, true).is_some();
+    if (first.is_empty() && !for_all) || typed.ends_with(':') || longest.iter().any(is_builtin) {
+        return Some((long(), rest));
+    }
+    let is_same = longest.iter().all(|(member, _)| first.contains(member));
+    if !is_same && longest.iter().any(|(_, name)| typed.trim_end_matches(ENDS_MENTION) == *name) {
+        return Some((Mention::Unclear, after));
+    }
+    Some((first_word(), after))
 }
 
 /// The punctuation that may follow a mention.
@@ -538,6 +567,66 @@ mod tests {
         let own = channel(&refs);
         assert_eq!(route_message("@claude-code go", &own, &names), members(&["user:claude-code"]));
         assert_eq!(route_message("@Claude Code go", &own, &names), members(&["builtin:claude"]));
+    }
+
+    /// Names the user gives are free text: two of them, or one and the text after a mention, may read the same.
+    #[test]
+    fn an_own_shown_name_never_takes_a_message_or_a_word_from_another_member() {
+        let route = |members: &[(&str, &str)], text: &str| {
+            let refs = members.iter().map(|(member, _)| member.to_string()).collect();
+            let names = members.iter().filter(|(_, name)| !name.is_empty());
+            let names = names.map(|(member, name)| (member.to_string(), name.to_string())).collect();
+            let channel = ConductorChannel { member_agent_refs: refs, ..ch() };
+            let to = match route_message(text, &channel, &names) {
+                RouteDecision::Members(to) => to.join(" "),
+                RouteDecision::All => "all".into(),
+                RouteDecision::Lead => return ("lead".to_string(), text.to_string()),
+            };
+            (to, strip_mentions(text, &channel, &names).to_string())
+        };
+        // The window shows only "Tester" and "Integration".
+        let swapped = [("unimux:qa", "Tester"), ("unimux:tester", "Integration")];
+        // The verb of the user is no part of the name, and a file name is meant when it is written as one.
+        let verb = [("unimux:release", "Release check")];
+        let review = [("unimux:code", ""), ("unimux:other", "Code review")];
+        let short = [("unimux:a", "Code"), ("unimux:b", "Code review")];
+        let files =
+            [("unimux:ci", "CI/CD helper"), ("unimux:node", "Node.js expert"), ("unimux:reviewer", ""), ("user:n", "Next.js")];
+        let stars = [("unimux:x", "All stars")];
+        for (members, text, to, rest) in [
+            (&swapped[..], "@Tester run the suite", "lead", "@Tester run the suite"),
+            (&swapped, "@tester run the suite", "lead", "@tester run the suite"),
+            (&swapped, "@qa run", "unimux:qa", "run"),
+            (&swapped, "@Integration run", "unimux:tester", "run"),
+            (&verb, "@release check the version", "unimux:release", "check the version"),
+            (&verb, "@Release check: the version", "unimux:release", "the version"),
+            (&verb, "@release-check the version", "unimux:release", "the version"),
+            (&verb, "@ReleaseCheck the version", "unimux:release", "the version"),
+            (&review, "@code review the login page", "unimux:code", "review the login page"),
+            (&review, "@Code review: the login page", "unimux:other", "the login page"),
+            (&review, "@code-review the login page", "unimux:other", "the login page"),
+            // Both read right, so the lead asks or decides.
+            (&review, "@Code review the login page", "lead", "@Code review the login page"),
+            (&short, "@Code review the login page", "lead", "@Code review the login page"),
+            (&short, "@code look", "unimux:a", "look"),
+            // A name may hold what a file name does.
+            (&files, "@CI/CD helper check the pipeline", "unimux:ci", "check the pipeline"),
+            (&files, "@Node.js expert fix it", "unimux:node", "fix it"),
+            (&files, "@reviewer @Node.js expert check it", "unimux:reviewer unimux:node", "check it"),
+            (&files, "@next.js: look", "user:n", "look"),
+            (&files, "@src/main.rs look", "lead", "@src/main.rs look"),
+            (&files, "@reviewer @src/main.rs look", "unimux:reviewer", "@src/main.rs look"),
+            (&stars, "@all stars look bright", "all", "stars look bright"),
+            (&stars, "@All stars: look", "unimux:x", "look"),
+        ] {
+            assert_eq!(route(members, text), (to.to_string(), rest.to_string()), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_a_text_that_begins_with_a_mention_needs_the_names() {
+        assert!(may_mention(" , @reviewer look") && may_mention("@"));
+        assert!(!may_mention("and the tests?") && !may_mention("ask @reviewer") && !may_mention(""));
     }
 
     #[test]

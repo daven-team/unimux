@@ -306,6 +306,21 @@ async fn ask_agent_names_the_agent_for_agent_owned_cards() {
     rig.ctx.saver.stop();
 }
 
+#[test]
+fn the_questions_about_scripts_call_an_agent_by_its_shown_name() {
+    let rig = rig("dashboard=on");
+    let agents = rig.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let definition = "---\nname: reporter\ndescription: Reports.\nunimux:\n  displayName: Weekly numbers\n---\nReport.\n";
+    std::fs::write(agents.join("reporter.md"), definition).unwrap();
+    crate::catalog_wiring::ensure_catalog(&rig.ctx).list_agents(None);
+    let label = |id: &str| actor::owner_label(&rig.ctx, OwnerKind::Agent, id);
+    assert_eq!(label("unimux:reporter"), "Weekly numbers");
+    assert_eq!(label("builtin:copilot"), "GitHub Copilot");
+    assert_eq!(label("user:gone"), "gone");
+    rig.ctx.saver.stop();
+}
+
 #[tokio::test]
 async fn ask_agent_opens_the_owner_thread() {
     let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
