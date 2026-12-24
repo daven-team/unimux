@@ -1,6 +1,6 @@
 import { useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { strictFieldMerge } from '../../../shared/fuzzy';
 import type { MessageKey } from '../../../shared/i18n';
 import { describeLayout } from '../../../shared/layout';
@@ -48,6 +48,8 @@ import { pageEntries } from './palettePages';
 import './commandPalette.css';
 
 export interface PaletteEntry {
+  /** Tells the row from others of the same text, and stays when its texts change. */
+  id?: string;
   kind: string;
   title: string;
   /** A second line under the title: where it is, what it does. */
@@ -67,22 +69,42 @@ const MAX_ROWS = 80;
 /** And how many pages a query shows. */
 const MAX_PAGES = 6;
 
+/** A name for each row, the same one while the list around it changes. */
+function rowKeys(rows: readonly PaletteEntry[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map(({ id, kind, title, desc }) => {
+    const key = id ?? JSON.stringify([kind, title, desc]);
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    return n ? `${key}#${n}` : key;
+  });
+}
+
+type PaletteMore = typeof import('./paletteMore');
+const NO_SOURCES: PaletteSources = { threads: [], agents: [] };
+/** The file of the other rows, once this window has loaded it. */
+let loadedMore: PaletteMore | null = null;
+
 /** 1.3.0: threads, agents and settings (paletteMore.tsx), from the first letter typed; in Agent mode at once, for the threads that wait. */
-function useMore(isWanted: boolean, projectId: string | null) {
-  const [more, setMore] = useState<typeof import('./paletteMore') | null>(null);
-  const [sources, setSources] = useState<PaletteSources>({ threads: [], agents: [] });
+function useMore(isWanted: boolean, projectId: string | null): { more: PaletteMore | null; sources: PaletteSources } {
+  const [more, setMore] = useState(loadedMore);
+  // What is known already is there from the start, so fewer rows come late.
+  const [sources, setSources] = useState(() => loadedMore?.knownSources() ?? NO_SOURCES);
   useEffect(() => {
     if (!isWanted) return;
     let isCurrent = true;
-    import('./paletteMore').then(async (loaded) => {
+    // Each as soon as it is read. What cannot be read is left out: the palette goes on without it.
+    const add = (read: Partial<PaletteSources>): void => { if (isCurrent) setSources((now) => ({ ...now, ...read })); };
+    import('./paletteMore').then((loaded) => {
+      loadedMore = loaded;
       if (!isCurrent) return;
       setMore(loaded);
-      const read = await loaded.readSources(projectId);
-      if (isCurrent) setSources(read);
+      loaded.readThreads().then((threads) => add({ threads }), () => undefined);
+      loaded.readAgents(projectId).then((agents) => add({ agents }), () => undefined);
     }, () => undefined);
     return () => { isCurrent = false; };
   }, [isWanted, projectId]);
-  return { more, sources };
+  return isWanted ? { more, sources } : { more: null, sources: NO_SOURCES };
 }
 
 /** The icon of a row without its own: by its kind (projects, tabs, snippets, notes, sessions…). */
@@ -112,7 +134,6 @@ function PaletteInner() {
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const { providers: usageCards } = useUsage();
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState(0);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -140,7 +161,7 @@ function PaletteInner() {
       listedWaiting.add(entry.cellId);
       const what = waitText(entry);
       const age = waitAge(entry.since, waitingNow);
-      out.push({ kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.place}`, run: () => revealWaiting(entry.cellId) });
+      out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.place}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
     out.push({ kind: tr('Akcja'), title: tr("Nowy projekt") + '…', icon: 'plus', run: () => void createProject() });
@@ -251,7 +272,7 @@ function PaletteInner() {
           const title = cellLabel(c, sessionTitles, profile.name);
           const conversation = c.session ? sessionTitles[c.session.id]?.trim() : undefined;
           const where = `${p.name} · ${t.name}`;
-          out.push({ kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
+          out.push({ id: `cell:${c.id}`, kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
       out.push({ kind: tr('Prompt'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });
@@ -289,7 +310,18 @@ function PaletteInner() {
     const added = more && threads ? more.moreRows(threads.all, sources, settings, project?.id ?? null, tr) : [];
     return strictFieldMerge(items, [{ rows: pages, limit: MAX_PAGES }, ...added], q, searchedFields, MAX_ROWS);
   }, [items, q, typed, pages, more, threads, sources, settings, project?.id, tr]);
-  useEffect(() => setSel(0), [q]);
+  // The highlight stays on its row when others arrive around it. Without a picked one it is on the best match, the first row.
+  const rowKey = useMemo(() => rowKeys(results), [results]);
+  const [picked, setPicked] = useState<string | undefined>(rowKey[0]);
+  const sel = Math.max(0, picked === undefined ? 0 : rowKey.indexOf(picked));
+  const pick = (index: number): void => setPicked(rowKey[index]);
+  /** Where the pointer was: rows that move under a resting one also report a mouse move. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const onRowMouseMove = (e: MouseEvent, index: number): void => {
+    const last = pointer.current;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    if (last && (last.x !== e.clientX || last.y !== e.clientY) && index !== sel) pick(index);
+  };
   useEffect(() => {
     listRef.current?.querySelector('.ui-item.is-selected')?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
@@ -302,8 +334,8 @@ function PaletteInner() {
 
   // The highlight moves with the arrows while the focus stays in the search field (aria-activedescendant names the row).
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((x) => Math.min(results.length - 1, x + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((x) => Math.max(0, x - 1)); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); pick(Math.min(results.length - 1, sel + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); pick(Math.max(0, sel - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); run(results[sel], e.shiftKey); }
   };
 
@@ -320,7 +352,7 @@ function PaletteInner() {
           aria-activedescendant={results[sel] ? `${listId}-${sel}` : undefined}
           placeholder={tr('Szukaj projektów, zakładek, promptów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
           value={q}
-          onChange={setQ}
+          onChange={(next) => { setQ(next); setPicked(undefined); }}
           // One Esc closes the palette also with a query typed in: taken before the field would only clear its text.
           onKeyDownCapture={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }}
           onKeyDown={onKeyDown}
@@ -345,7 +377,7 @@ function PaletteInner() {
                       {item.combo ? <Kbd combo={item.combo} /> : null}
                     </>
                   )}
-                  onMouseMove={() => { if (i !== sel) setSel(i); }}
+                  onMouseMove={(e) => onRowMouseMove(e, i)}
                   onClick={(e) => run(item, e.shiftKey)}
                 />
               );

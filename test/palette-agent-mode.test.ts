@@ -11,13 +11,19 @@ vi.mock('../src/renderer/src/features', () => ({
 }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
 const loaded = vi.hoisted(() => ({ more: 0, chat: 0 }));
-vi.mock('../src/renderer/src/components/paletteMore', async (original) => { loaded.more++; return original(); });
+/** What the window knows when the palette opens and what it reads then, where a test says so. */
+const late = vi.hoisted(() => ({ known: null as object | null, read: null as Promise<unknown> | null }));
+vi.mock('../src/renderer/src/components/paletteMore', async (original) => {
+  loaded.more++;
+  const real = await original<any>();
+  return { ...real, knownSources: () => late.known ?? real.knownSources(), readThreads: () => late.read ?? real.readThreads() };
+});
 vi.mock('../src/renderer/src/agent/agentUi', async (original) => { loaded.chat++; return original(); });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${src}${file}`);
-let h: any; let store: any; let CommandPalette: any;
+let h: any; let store: any; let threads: any; let CommandPalette: any;
 let mounted: Mounted | null = null;
 
 const thread = (id: string, title: string, more: object = {}) => ({
@@ -29,9 +35,10 @@ const chatList = vi.fn(async () => [
   thread('gone', 'Napraw stare', { projectId: 'removed' }), thread('old', 'Napraw archiwum', { archived: true }),
   ...Array.from({ length: 12 }, (_, n) => thread(`many${n}`, `Porządki ${n}`)),
 ]);
-const providers = vi.fn(async () => [
+const READY = [
   { id: 'claude', displayName: 'Claude', enabled: true, agentReady: true }, { id: 'codex', displayName: 'Codex', enabled: true, agentReady: false },
-]);
+];
+const providers = vi.fn(async () => READY);
 const entry = (name: string, more: object = {}) => ({
   agentRef: `unimux:${name}`, scope: 'unimux', projectId: null, path: 'x', hash: 'h', problems: [], editable: true, readByClaude: false,
   def: { name, description: '', instructions: '', extra: {}, unimux: { provider: 'claude' } }, ...more,
@@ -41,14 +48,16 @@ const catalog = vi.fn(async () => [entry('tester'), entry('zepsuty', { editable:
 beforeAll(async () => {
   Element.prototype.scrollIntoView = () => undefined;
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, listSessions: async () => [], getUsage: async () => ({ providers: [] }),
-    chat: { list: chatList }, providers: { list: providers }, catalog: { list: catalog },
+    chat: { list: chatList, models: async () => [], visible: async () => undefined, read: () => new Promise(() => undefined) }, providers: { list: providers }, catalog: { list: catalog },
     loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;
   store = await load('store');
+  threads = await load('agent/threadIndex');
   ({ CommandPalette } = await load('components/CommandPalette'));
 }, 60000);
 
@@ -68,7 +77,7 @@ const open = async (appMode = 'cli') => {
 };
 const search = async (text: string) => { await typeInto(input(), text); await settle(); };
 
-beforeEach(() => { flags.on = { agentMode: true, dashboard: true, usageLedger: true, library: true }; });
+beforeEach(() => { late.known = late.read = null; flags.on = { agentMode: true, dashboard: true, usageLedger: true, library: true }; });
 afterEach(async () => {
   await act(async () => { store.setUi({ palette: false }); });
   await mounted?.unmount();
@@ -160,6 +169,88 @@ describe('the palette in 1.3.0', () => {
     expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Nowy projekt…']);
     expect(rows()[0].textContent).toContain('Czeka na Ciebie');
     expect(await axeViolations(document.querySelector('[data-testid="dialog-palette"]')!)).toEqual([]);
+  });
+
+  const highlighted = () => titles()[rows().findIndex((el) => el.querySelector('[aria-selected="true"]'))];
+  /** A read of the agents that ends when the test says so. */
+  const slowAgents = () => {
+    let end = (): void => undefined;
+    providers.mockImplementationOnce(() => new Promise((done) => { end = () => done(READY); }));
+    return () => act(async () => { end(); });
+  };
+
+  it('keeps the highlight on its row when others arrive, and on the best match while nothing was picked', async () => {
+    await open();
+    const agents = slowAgents();
+    await typeInto(input(), 'nowy');
+    await settle();
+    for (let i = 0; i < 6; i++) await press(input(), 'ArrowDown');
+    const chosen = highlighted();
+    const place = titles().indexOf(chosen);
+    // The threads are there before the agents.
+    expect(titles()).toContain('Nowy wątek');
+    expect(titles()).not.toContain('Nowy wątek: Claude');
+    await agents();
+    await settle();
+    expect(titles()).toContain('Nowy wątek: Claude');
+    expect(titles().indexOf(chosen)).toBeGreaterThan(place);
+    expect(highlighted()).toBe(chosen);
+    // A resting pointer reports a move when the rows move under it.
+    const point = (el: Element, x: number) => act(async () => { el.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: 5 })); });
+    await point(rows()[0], 5);
+    await point(rows()[1], 5);
+    expect(highlighted()).toBe(chosen);
+    await point(rows()[1], 6);
+    expect(highlighted()).toBe(titles()[1]);
+    await search('ust');
+    expect(highlighted()).toBe('Ustawienia');
+  });
+
+  it('has the threads that wait first at once when they are known, and keeps the highlight when they come late', async () => {
+    late.read = new Promise(() => undefined);
+    await open('agent');
+    expect([titles()[0], highlighted()]).toEqual(['Zbuduj raport', 'Zbuduj raport']);
+    await act(async () => { store.setUi({ palette: false }); });
+    // The first time the palette opens nothing is known yet.
+    let read = (_: unknown): void => undefined;
+    late.known = { threads: [], agents: [] };
+    late.read = new Promise((done) => { read = done; });
+    await act(async () => { store.setUi({ palette: true }); });
+    expect(highlighted()).toBe('Nowy projekt…');
+    await act(async () => { read(threads.listThreads()); });
+    await settle();
+    expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Nowy projekt…']);
+    expect(highlighted()).toBe('Nowy projekt…');
+  });
+
+  describe('the keyboard after a chat was picked', () => {
+    let chat: Mounted; let terminal: HTMLTextAreaElement; let ui: any;
+    const composer = () => document.querySelector('[data-testid="chat-composer"]');
+    beforeEach(async () => {
+      ui = await load('agent/agentUi');
+      await open('agent');
+      await act(async () => { store.setUi({ palette: false }); });
+      const { AgentMain } = await load('agent/AgentMain');
+      chat = await mount(h(AgentMain));
+      await act(async () => { ui.openThread('login'); });
+      await settle();
+      await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })); });
+      // jsdom hides nothing, so the field in use stays the one that opened the palette, as a terminal does for a moment.
+      terminal = document.body.appendChild(document.createElement('textarea'));
+      terminal.focus();
+      await act(async () => { store.setUi({ palette: true }); });
+    });
+    afterEach(() => chat.unmount());
+
+    it.each([
+      ['a new thread', 'nowy wątek', 'Nowy wątek: tester'], ['another thread', 'porządki', 'Porządki 3'], ['the thread that is shown already', 'napraw', 'Napraw logowanie'],
+    ])('is in the composer: %s', async (_name, query, title) => {
+      await search(query);
+      await act(async () => { row(title).querySelector<HTMLElement>('[role="option"]')!.click(); });
+      await vi.waitFor(async () => { await settle(); expect(document.activeElement).toBe(composer()); });
+      expect(composer()).not.toBeNull();
+      expect(mode()).toBe('agent');
+    });
   });
 
   it('has nothing of a feature that is off', async () => {

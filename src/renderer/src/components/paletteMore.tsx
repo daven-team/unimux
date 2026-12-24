@@ -7,6 +7,7 @@ import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import { withProviderChoices } from '../../../shared/providers';
 import type { AppState } from '../../../shared/types';
 import { builtinAgents, isDirectoryRead, listAgents, nameOfAgent, type AgentSummary } from '../agent/agentDirectory';
+import { focusComposer } from '../agent/focusComposer';
 import { initThreadIndex, listThreads } from '../agent/threadIndex';
 import { catalogAgents } from '../catalog/agentFeed';
 import { featureFlags, featureOn } from '../features';
@@ -30,7 +31,8 @@ export interface PaletteSources {
 }
 
 /** The agents of Agent mode; while it was not opened yet, they are read as it reads them. */
-async function readAgents(projectId: string | null): Promise<readonly AgentSummary[]> {
+export async function readAgents(projectId: string | null): Promise<readonly AgentSummary[]> {
+  if (!featureOn('agentMode')) return [];
   if (isDirectoryRead()) return listAgents();
   const [list, entries] = await Promise.all([window.mc.providers.list(), projectId === null ? [] : window.mc.catalog.list(projectId)]);
   const { settings } = getS();
@@ -39,20 +41,29 @@ async function readAgents(projectId: string | null): Promise<readonly AgentSumma
   return [...builtinAgents(views), ...catalogAgents(own, views, agentModeSettingsOf(settings).defaultPermission)];
 }
 
-/** The threads and agents as they are now. What cannot be read is left out: the palette goes on without it. */
-export async function readSources(projectId: string | null): Promise<PaletteSources> {
-  if (!featureOn('agentMode')) return { threads: [], agents: [] };
-  const [threads, agents] = await Promise.all([
-    initThreadIndex().then(() => listThreads(), () => []),
-    readAgents(projectId).catch(() => []),
-  ]);
-  return { threads, agents };
+/** The threads as they are now. */
+export async function readThreads(): Promise<readonly ChatThread[]> {
+  if (!featureOn('agentMode')) return [];
+  await initThreadIndex();
+  return listThreads();
 }
 
+/** What this window knows without asking for anything. */
+export function knownSources(): PaletteSources {
+  if (!featureOn('agentMode')) return { threads: [], agents: [] };
+  return { threads: listThreads(), agents: isDirectoryRead() ? listAgents() : [] };
+}
+
+/** Shows a chat that the user picked to write in. */
 const inChat = (show: (ui: typeof import('../agent/agentUi')) => void): void => {
   void import('../agent/agentUi').then((ui) => {
+    // The palette gave the keyboard back to where it was opened, often a terminal. One that is hidden with the grid still counts
+    // for a moment as the field in use, and the composer leaves that alone.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     setAppMode('agent');
     show(ui);
+    // Also for the chat that was the visible one already: nothing in it changes.
+    requestAnimationFrame(focusComposer);
   });
 };
 
@@ -66,6 +77,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
     const needsYou = thread.needsYou || thread.status === 'needsYou';
     const agent = agents.find((a) => a.agentRef === thread.agentRef)?.name ?? nameOfAgent(thread.agentRef);
     const entry: PaletteEntry = {
+      id: `thread:${thread.id}`,
       kind: tr(needsYou ? 'Czeka na Ciebie' : 'Wątek'),
       title: thread.title || tr('Nowy wątek'),
       icon: needsYou ? 'bell' : <ProviderIcon provider={thread.provider} size={14} />,
@@ -82,6 +94,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
 function newThreadEntries(agents: readonly AgentSummary[], projectId: string | null, tr: Translate): PaletteEntry[] {
   if (projectId === null) return [];
   return agents.filter((a) => a.ready && !a.broken).map(({ agentRef, name, provider }) => ({
+    id: `draft:${agentRef}`,
     kind: tr('Akcja'),
     title: tr('Nowy wątek: {agent}', { agent: name }),
     icon: <ProviderIcon provider={provider} size={14} />,
