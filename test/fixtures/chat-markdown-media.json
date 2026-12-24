@@ -1,0 +1,173 @@
+[
+  {
+    "name": "a Windows path keeps its backslashes",
+    "text": "Here it is:\n\n![a](C:\\Projekty\\_x\\shot.png)",
+    "pictures": [
+      [
+        "![a](C:\\Projekty\\_x\\shot.png)",
+        "C:\\Projekty\\_x\\shot.png"
+      ]
+    ]
+  },
+  {
+    "name": "spaces with and without angle brackets",
+    "text": "![one](C:/x/a b.png) and ![two](<C:/x/a b.png>)",
+    "pictures": [
+      [
+        "![one](C:/x/a b.png)",
+        "C:/x/a b.png"
+      ],
+      [
+        "![two](<C:/x/a b.png>)",
+        "C:/x/a b.png"
+      ]
+    ]
+  },
+  {
+    "name": "a title is no part of the address",
+    "text": "![one](a b.png \"A title\") ![two](<c.png> 'T')",
+    "pictures": [
+      [
+        "![one](a b.png \"A title\")",
+        "a b.png"
+      ],
+      [
+        "![two](<c.png> 'T')",
+        "c.png"
+      ]
+    ]
+  },
+  {
+    "name": "Polish letters",
+    "text": "- ![zażółć](wyniki/gęślą jaźń.png)",
+    "pictures": [
+      [
+        "![zażółć](wyniki/gęślą jaźń.png)",
+        "wyniki/gęślą jaźń.png"
+      ]
+    ]
+  },
+  {
+    "name": "escapes and file addresses stay as written",
+    "text": "> ![a](out/a%20b.png)\n> ![b](file:///C:/x/a%20b.png)",
+    "pictures": [
+      [
+        "![a](out/a%20b.png)",
+        "out/a%20b.png"
+      ],
+      [
+        "![b](file:///C:/x/a%20b.png)",
+        "file:///C:/x/a%20b.png"
+      ]
+    ]
+  },
+  {
+    "name": "brackets in the name and the label",
+    "text": "**![a [1]](out/plot (2).png)**",
+    "pictures": [
+      [
+        "![a [1]](out/plot (2).png)",
+        "out/plot (2).png"
+      ]
+    ]
+  },
+  {
+    "name": "a picture that is a link",
+    "text": "[![small](out/s.png)](https://example.com)",
+    "pictures": [
+      [
+        "![small](out/s.png)",
+        "out/s.png"
+      ]
+    ]
+  },
+  {
+    "name": "code is only code",
+    "text": "Write `![a](a.png)` or ``x ` ![b](b.png)``.\n\n```md\n![c](c.png)\n```\n\n~~~\n![d](d.png)\n```\n~~~\n\n![e](e.png)",
+    "pictures": [
+      [
+        "![e](e.png)",
+        "e.png"
+      ]
+    ]
+  },
+  {
+    "name": "a backtick without its end opens nothing",
+    "text": "It`s ![a](a.png)",
+    "pictures": [
+      [
+        "![a](a.png)",
+        "a.png"
+      ]
+    ]
+  },
+  {
+    "name": "a fence in a list ends there",
+    "text": "1. ```\n   ![a](a.png)\n   ```\n2. ![b](b.png)\n\n- - ```md\n    ![c](c.png)\n    ```\n\n![d](d.png)",
+    "pictures": [
+      [
+        "![b](b.png)",
+        "b.png"
+      ],
+      [
+        "![d](d.png)",
+        "d.png"
+      ]
+    ]
+  },
+  {
+    "name": "no picture",
+    "text": "\\![a](a.png) ![b] (b.png) ![c][ref] ![d]() ![e](e.png\n\n[ref]: r.png",
+    "pictures": []
+  },
+  {
+    "name": "eleven pictures",
+    "text": "![p](p0.png) ![p](p1.png) ![p](p2.png) ![p](p3.png) ![p](p4.png) ![p](p5.png) ![p](p6.png) ![p](p7.png) ![p](p8.png) ![p](p9.png) ![p](p10.png)",
+    "pictures": [
+      [
+        "![p](p0.png)",
+        "p0.png"
+      ],
+      [
+        "![p](p1.png)",
+        "p1.png"
+      ],
+      [
+        "![p](p2.png)",
+        "p2.png"
+      ],
+      [
+        "![p](p3.png)",
+        "p3.png"
+      ],
+      [
+        "![p](p4.png)",
+        "p4.png"
+      ],
+      [
+        "![p](p5.png)",
+        "p5.png"
+      ],
+      [
+        "![p](p6.png)",
+        "p6.png"
+      ],
+      [
+        "![p](p7.png)",
+        "p7.png"
+      ],
+      [
+        "![p](p8.png)",
+        "p8.png"
+      ],
+      [
+        "![p](p9.png)",
+        "p9.png"
+      ],
+      [
+        "![p](p10.png)",
+        "p10.png"
+      ]
+    ]
+  }
+]

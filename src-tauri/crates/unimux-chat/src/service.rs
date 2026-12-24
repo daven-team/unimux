@@ -419,6 +419,7 @@ impl Shared {
     pub(crate) fn media_place(&self, thread: &ChatThread) -> MediaPlace {
         let base = PathBuf::from(&thread.cwd);
         let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
+        // The project comes last: its files are shown under its own path (`Roots::path_for_user`).
         let roots = [Some(base.clone()), worktree, self.deps.project_root(&thread.project_id)];
         MediaPlace { base, roots: Roots::new(roots.into_iter().flatten()).never(&self.data_dir) }
     }

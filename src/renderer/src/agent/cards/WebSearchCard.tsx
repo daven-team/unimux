@@ -5,9 +5,9 @@ import { Spinner } from '../../ui/Spinner';
 import { handleMarkdownClick } from '../markdownClick';
 import type { CardProps } from './entries';
 
-export function WebSearchCard({ entry: { item, streaming }, cwd }: CardProps<'webSearch'>) {
+export function WebSearchCard({ entry: { item, streaming } }: CardProps<'webSearch'>) {
   const { tr } = useI18n();
-  const follow = (e: React.MouseEvent) => handleMarkdownClick(e, cwd);
+  const follow = (e: React.MouseEvent) => handleMarkdownClick(e, { threadId: '', media: [] });
   return (
     <div className="chat-step">
       <div className="chat-step__head">

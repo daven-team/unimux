@@ -9,7 +9,8 @@
 .chat-media__tiles--lg { --tile: min(160px, calc((100% - var(--space-4)) / 2)); width: 100%; }
 
 .chat-media__picture { position: relative; display: block; flex: none; box-sizing: border-box; width: var(--tile); aspect-ratio: 1; max-width: 100%; }
-.chat-media__picture--alone { min-width: 48px; min-height: 48px; }
+/* No least width: the browser would pass it on to the height. mediaLayout.ts gives none below 48 px. */
+.chat-media__picture--alone { min-height: 48px; }
 .chat-media__picture--alone.is-plain { width: 320px; height: 120px; aspect-ratio: auto; }
 .chat-media__picture > .ui-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; overflow: hidden; border-color: var(--border-subtle); border-radius: var(--radius-lg); background-color: var(--surface-card); }
 .chat-media__tiles--sm .ui-button { border-radius: var(--radius-sm); }
@@ -40,6 +41,7 @@
 .chat-media__file + .chat-media__file { border-top: 1px solid var(--border-subtle); }
 .chat-media__file > :not(.chat-media__about) { flex: none; }
 .chat-media__about { flex: 1; min-width: 0; padding-left: var(--space-2); }
+.chat-markdown + .chat-media__files { margin-top: var(--space-4); }
 /* The menu has it too. */
 @container chat-media-files (max-width: 300px) {
   .chat-media__reveal { display: none; }

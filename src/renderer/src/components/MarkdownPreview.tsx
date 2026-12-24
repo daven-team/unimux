@@ -86,6 +86,9 @@ function markTags(fragment: DocumentFragment): void {
 /** Dashboard pages (1.3.0): what stands in for a picture carries `data-blocked-image="1"`. */
 export interface MarkdownPageOptions { markImages?: boolean }
 
+/** The chat (1.3.0): its own reading of the text, and what becomes of its pictures and links after the sanitizer (`agent/markdownMedia.ts`). */
+export interface MarkdownChatOptions { parse(text: string): string; finish(fragment: DocumentFragment): void }
+
 /** The file name (else the host) in the address of a picture; empty when the address has none, like a `data:` one. */
 function pictureName(src: string): string {
   const path = src.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
@@ -94,7 +97,7 @@ function pictureName(src: string): string {
   try { return decodeURIComponent(name); } catch { return name; }
 }
 
-export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions): string {
+export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions, chat?: MarkdownChatOptions): string {
   // The language of a fenced block (class="language-ts") survives the sanitizer; any other class does not.
   DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName === 'class' && node.nodeName === 'CODE' && CODE_CLASS.test(data.attrValue)) data.forceKeepAttr = true;
@@ -102,7 +105,7 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
   // Marked parses Markdown; DOMPurify is the boundary for untrusted file HTML.
   let fragment: DocumentFragment;
   try {
-    fragment = DOMPurify.sanitize(marked.parse(text, { gfm: true, async: false, breaks: !!note }), {
+    fragment = DOMPurify.sanitize(chat ? chat.parse(text) : marked.parse(text, { gfm: true, async: false, breaks: !!note }), {
       ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 's', 'a', 'img',
         'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'input', 'details', 'summary', 'kbd', 'sup', 'sub'],
       ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'start', 'align', 'type', 'checked', 'disabled'],
@@ -149,9 +152,11 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
     }
     input.setAttribute('aria-label', input.parentElement?.textContent?.trim() || 'Markdown task');
   });
+  chat?.finish(fragment);
   // The app CSP does not permit remote or arbitrary local image loads. Keep the
   // descriptive image text visible and make HTTP(S) images explicit links.
   fragment.querySelectorAll('img').forEach((image) => {
+    if (image.closest('.chat-md-picture')) return;
     const saved = note?.noteImages ? noteImageName(image.getAttribute('src') ?? '') : null;
     if (saved) {
       // Read by MarkdownPreview from the data folder (a data: URL); no src until then.

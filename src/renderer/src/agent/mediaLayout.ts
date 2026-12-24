@@ -1,5 +1,5 @@
 /** The sizes of pictures and files in the chat. The rows of the list count with them before a picture is there, so nothing jumps when it comes. */
-import type { ChatMedia } from '../../../shared/chatMedia';
+import { isDrawnAtOnce, type ChatMedia } from '../../../shared/chatMedia';
 
 /** One picture alone is drawn inside this, never larger than it is. */
 export const PICTURE_WIDTH = 480;
@@ -7,7 +7,6 @@ export const PICTURE_HEIGHT = 360;
 /** Smaller than this nothing can be clicked. */
 export const PICTURE_LEAST = 48;
 /** What stands in for a picture that waits for a click or is gone. */
-export const PLAIN_WIDTH = 320;
 export const PLAIN_HEIGHT = 120;
 /** The sides of the tiles: several pictures of a message, those of a user's message, those of a step. */
 export const TILE = { lg: 160, md: 96, sm: 64 } as const;
@@ -33,9 +32,15 @@ export function pictureBox({ width = 0, height = 0 }: Sized): { width: number; h
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+/** The same box where it can be clicked: a very narrow or flat picture stands in the middle of a wider or higher one. */
+export function pictureFrame(media: Sized): { width: number; height: number } {
+  const { width, height } = pictureBox(media);
+  return { width: Math.max(PICTURE_LEAST, width), height: Math.max(PICTURE_LEAST, height) };
+}
+
 /** How high it is in a list of `room` px. */
 export function pictureHeight(media: Sized, room: number): number {
-  const box = pictureBox(media);
+  const box = pictureFrame(media);
   const drawn = room > 0 ? Math.min(box.width, room) : box.width;
   return Math.max(PICTURE_LEAST, box.height * drawn / box.width);
 }
@@ -55,6 +60,7 @@ export const filesHeight = (count: number): number => (count === 0 ? 0 : count *
 export function mediaHeight(items: readonly ChatMedia[], room: number): number {
   const pictures = items.filter(isPicture);
   const files = items.length - pictures.length;
-  const drawn = pictures.length === 1 ? pictureHeight(pictures[0], room) : tilesHeight(Math.min(pictures.length, TILES_SHOWN), 'lg', room);
+  const alone = pictures.length === 1 ? pictures[0] : null;
+  const drawn = alone ? (isDrawnAtOnce(alone) ? pictureHeight(alone, room) : PLAIN_HEIGHT) : tilesHeight(Math.min(pictures.length, TILES_SHOWN), 'lg', room);
   return drawn + filesHeight(files) + (drawn > 0 && files > 0 ? MEDIA_GAP : 0);
 }

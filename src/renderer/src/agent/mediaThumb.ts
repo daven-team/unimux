@@ -3,8 +3,9 @@
  * the memory of all its pixels for a few hundred on the screen, so the chat draws a small copy of it, and only one picture at a
  * time in the whole window is unpacked for that. The pictures of a draft have no address: they are read.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { mediaUrl, type ChatMedia, type MediaOwner } from '../../../shared/chatMedia';
+import type { MessageKey } from '../../../shared/i18n';
 
 /** Up to here a picture is drawn as it is. */
 export const DRAWN_AS_IS = 2_500_000;
@@ -26,6 +27,13 @@ export async function readPicture(owner: MediaOwner, media: Pick<ChatMedia, 'id'
   const result = await window.mc.chat.media.read(owner, media.id);
   if (!result.ok) throw new Error(result.message ?? result.code);
   return new Blob([result.data as BlobPart], { type: media.mime });
+}
+
+/** Why a picture is not drawn, for the user: the service is asked whether its file is still there. */
+export async function pictureProblem(owner: MediaOwner, { id }: Pick<ChatMedia, 'id'>): Promise<MessageKey> {
+  const gone = 'Tego pliku już nie ma.';
+  const result = await window.mc.chat.media.read(owner, id).catch(() => null);
+  return result?.ok === false && result.key === gone ? gone : 'Nie udało się pokazać tego obrazu.';
 }
 
 async function smaller(whole: Blob, media: ChatMedia): Promise<Blob> {
@@ -115,8 +123,8 @@ export function readUrl(owner: MediaOwner, media: ChatMedia): { url: Promise<str
 export interface PictureSource {
   /** `null` while it is read. */
   src: string | null;
-  /** The picture is gone. */
-  isMissing: boolean;
+  /** Why there is none. */
+  problem: MessageKey | null;
   /** For `onError` of the `img`. */
   onError: () => void;
 }
@@ -125,20 +133,23 @@ export interface PictureSource {
 export function usePicture(owner: MediaOwner, media: ChatMedia, isWanted = true): PictureSource {
   const key = keyOf(owner, media);
   const direct = isWanted ? directUrl(owner, media) : null;
-  const [read, setRead] = useState<{ key: string; src: string | null; isMissing: boolean }>({ key, src: null, isMissing: false });
+  const [read, setRead] = useState<{ key: string; src: string | null; problem: MessageKey | null }>({ key, src: null, problem: null });
+  const shown = useRef(key);
+  shown.current = key;
+  const onError = () => void pictureProblem(owner, media).then((problem) => { if (shown.current === key) setRead({ key, src: null, problem }); });
   useEffect(() => {
     if (!isWanted || direct !== null) return undefined;
     let isShown = true;
     const { url, done } = readUrl(owner, media);
     url.then(
-      (src) => { if (isShown) setRead({ key, src, isMissing: false }); },
-      () => { if (isShown) setRead({ key, src: null, isMissing: true }); },
+      (src) => { if (isShown) setRead({ key, src, problem: null }); },
+      () => { if (isShown) onError(); },
     );
     return () => {
       isShown = false;
       done();
     };
   }, [key, isWanted, direct]);
-  const known = read.key === key ? read : { src: null, isMissing: false };
-  return { src: known.isMissing ? null : direct ?? known.src, isMissing: known.isMissing, onError: () => setRead({ key, src: null, isMissing: true }) };
+  const known = read.key === key ? read : { src: null, problem: null };
+  return { src: known.problem ? null : direct ?? known.src, problem: known.problem, onError };
 }

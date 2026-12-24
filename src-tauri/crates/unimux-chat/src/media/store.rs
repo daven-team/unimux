@@ -347,6 +347,14 @@ impl MediaStore {
         locks.entry(owner.clone()).or_default().clone()
     }
 
+    /// Keeps every copy for `owner` waiting while `work` runs.
+    #[cfg(test)]
+    pub(crate) fn hold_for_test(&self, owner: &MediaOwner, work: impl FnOnce()) {
+        let lock = self.lock(owner);
+        let _held = lock.lock();
+        work();
+    }
+
     /// Reads `from` into a new file for the owner.
     fn take_in(&self, owner: &MediaOwner, from: &mut impl Read, new: &NewMedia) -> Result<Taken, MediaError> {
         self.make_folder(owner)?;

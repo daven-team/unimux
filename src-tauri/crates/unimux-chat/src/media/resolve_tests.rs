@@ -275,6 +275,15 @@ fn the_links_on_the_way_to_the_project_are_the_users_own() {
         assert_eq!(resolve_local(text, &way, &roots), rig.inside("a.png"), "{text}");
     }
     assert_eq!(resolve_local("../elsewhere/a.png", &way, &roots), rig.outside("a.png"));
+    // What it finds is told by the path of the project, which the user knows.
+    let real = std::fs::canonicalize(rig.root.join("sub").join("b.png")).unwrap();
+    let shown = way.join("sub").join("b.png");
+    assert_eq!(Path::new(&roots.path_for_user(&real)), shown);
+    let working_in_real = Roots::new([rig.root.clone(), way]);
+    assert_eq!(Path::new(&working_in_real.path_for_user(&real)), shown);
+    assert_eq!(rig.roots.below(&real), Some(Path::new("sub").join("b.png").as_path()));
+    let outside = std::fs::canonicalize(rig.outside.join("a.png")).unwrap();
+    assert_eq!((roots.path_for_user(&outside), roots.below(&outside)), (shown_path(&outside), None));
 }
 
 #[test]
@@ -364,6 +373,11 @@ fn a_link_may_name_a_line_and_be_escaped() {
         ("a b.rs#L7-L9", Some(7)),
         ("a b.rs:120-140", Some(120)),
         ("a%20b.rs:12:5-14:2", Some(12)),
+        ("a b.rs#top", None),
+        ("a%20b.rs#top", None),
+        ("a b.rs#Licence", None),
+        ("a b.rs?x", None),
+        ("a%20b.rs?plain=1#L7", Some(7)),
     ] {
         assert_eq!(resolve(text), (file.clone(), line), "{text}");
     }
@@ -376,6 +390,12 @@ fn a_link_may_name_a_line_and_be_escaped() {
     std::fs::write(rig.root.join("day-2"), "x").unwrap();
     assert_eq!(resolve("day-2:12"), (rig.inside("day-2"), Some(12)));
     assert_eq!(resolve("none.rs:3"), (MISSING, None));
+    assert_eq!(resolve("none.rs#top"), (MISSING, None));
+    // A name may have such a sign.
+    std::fs::write(rig.root.join("a#b.rs"), "x").unwrap();
+    std::fs::write(rig.root.join("a"), "x").unwrap();
+    assert_eq!(resolve("a#b.rs"), (rig.inside("a#b.rs"), None));
+    assert_eq!(resolve("a%23b.rs#top"), (rig.inside("a#b.rs"), None));
     // What the escapes hide is judged like any other text.
     for text in ["%5C%5Chost.invalid/s/a.png", "//host.invalid/s/a.png:3", "%2F%2Fhost.invalid/s/a.png"] {
         assert_eq!(resolve(text).0, NETWORK, "{text}");

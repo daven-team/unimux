@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { create } from 'zustand';
 import { mediaUrl, type ChatMedia, type MediaOwner } from '../../../shared/chatMedia';
+import type { MessageKey } from '../../../shared/i18n';
 import { formatBytes } from '../../../shared/sftpView';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
@@ -9,7 +10,7 @@ import { Dialog } from '../ui/Dialog';
 import { IconButton } from '../ui/IconButton';
 import { Spinner } from '../ui/Spinner';
 import { revealMedia, saveMedia } from './mediaActions';
-import { readPicture } from './mediaThumb';
+import { pictureProblem, readPicture } from './mediaThumb';
 import './mediaViewer.css';
 
 const useViewer = create<{ shown: { owner: MediaOwner; items: readonly ChatMedia[]; at: number } | null }>(() => ({ shown: null }));
@@ -34,10 +35,11 @@ const ZOOM_STEP = 1.5;
 const PAN_PX = 80;
 
 /** The whole picture, whatever its size: the user asked for it. */
-function useWhole(owner: MediaOwner, media: ChatMedia): { src: string | null; isMissing: boolean; onError: () => void } {
+function useWhole(owner: MediaOwner, media: ChatMedia): { src: string | null; problem: MessageKey | null; onError: () => void } {
   const direct = 'thread' in owner ? mediaUrl(window.mc.platform, owner.thread, media.id) : null;
   const [read, setRead] = useState<string | null>(null);
-  const [isMissing, setIsMissing] = useState(false);
+  const [problem, setProblem] = useState<MessageKey | null>(null);
+  const onError = () => void pictureProblem(owner, media).then(setProblem);
   useEffect(() => {
     if (direct !== null) return undefined;
     let url: string | null = null;
@@ -46,21 +48,21 @@ function useWhole(owner: MediaOwner, media: ChatMedia): { src: string | null; is
       if (!isShown) return;
       url = URL.createObjectURL(blob);
       setRead(url);
-    }, () => { if (isShown) setIsMissing(true); });
+    }, () => { if (isShown) onError(); });
     return () => {
       isShown = false;
       if (url) URL.revokeObjectURL(url);
     };
   }, []);
-  return { src: isMissing ? null : direct ?? read, isMissing, onError: () => setIsMissing(true) };
+  return { src: problem ? null : direct ?? read, problem, onError };
 }
 
 function WholePicture({ owner, media, zoom }: { owner: MediaOwner; media: ChatMedia; zoom: number }) {
   const { tr } = useI18n();
-  const { src, isMissing, onError } = useWhole(owner, media);
+  const { src, problem, onError } = useWhole(owner, media);
   const [isLoaded, setIsLoaded] = useState(false);
   const { width = 1, height = 1 } = media;
-  if (isMissing) return <p className="chat-viewer__missing">{tr('Tego pliku już nie ma.')}</p>;
+  if (problem) return <p className="chat-viewer__missing">{tr(problem)}</p>;
   return (
     <>
       {!isLoaded && <Spinner className="chat-viewer__loading" size={16} label={tr('Wczytywanie…')} />}

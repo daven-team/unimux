@@ -74,18 +74,18 @@ export function chartSource(raw: string): string {
 
 /**
  * The html of blocks, kept for the `max` used last. An open block is rendered every time, as its text differs with every
- * call, and with the marks of its emphasis closed.
+ * call, and with the marks of its emphasis closed. `kind` tells apart blocks of the same text that are drawn differently.
  */
 export function createBlockRenderer(render: (raw: string, highlighted: boolean) => string, max = 2000): {
-  html(block: MdBlock, highlighted: boolean): string;
+  html(block: MdBlock, highlighted: boolean, kind?: string): string;
   size(): number;
 } {
   // `raw` tells apart two blocks with the same hash. A Map keeps the order of insertion: the first one was used longest ago.
   const kept = new Map<string, { raw: string; html: string }>();
   return {
-    html(block, highlighted) {
+    html(block, highlighted, kind = '') {
       if (block.open) return render(closeEmphasis(block.raw), highlighted);
-      const key = block.hash + (highlighted ? 'h' : 'p');
+      const key = `${block.hash}${highlighted ? 'h' : 'p'}${kind}`;
       const known = kept.get(key);
       const entry = known?.raw === block.raw ? known : { raw: block.raw, html: render(block.raw, highlighted) };
       kept.delete(key);

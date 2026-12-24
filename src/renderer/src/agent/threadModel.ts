@@ -723,6 +723,39 @@ function mediaOf(entry: Entry): readonly ChatMedia[] {
   return entry.item.kind === 'media' ? entry.item.items : ('media' in entry.item && entry.item.media) || [];
 }
 
+/** What the messages of a model got after their end, by their keys, and the rows that brought it. */
+interface LateMedia {
+  ofMessage: ReadonlyMap<string, { media: readonly ChatMedia[]; version: number }>;
+  drawn: ReadonlySet<string>;
+}
+
+/**
+ * The pictures of an answer whose copies took long come in an item of their own (`Cmd::LateMedia` of the service). While the
+ * message that names them is held, it draws them, and the item gets no row.
+ */
+function lateMedia(m: ThreadModel): LateMedia {
+  const messages = new Map<string, { key: string; item: Extract<ChatItem, { kind: 'agentMessage' }> }[]>();
+  const ofMessage = new Map<string, { media: ChatMedia[]; version: number }>();
+  const drawn = new Set<string>();
+  for (const key of m.order) {
+    const entry = m.entries.get(key);
+    if (entry?.kind !== 'item') continue;
+    const { item } = entry;
+    let inTurn = messages.get(item.turnId);
+    if (!inTurn) messages.set(item.turnId, inTurn = []);
+    if (item.kind === 'agentMessage') inTurn.push({ key, item });
+    if (item.kind !== 'media' || item.items.length === 0) continue;
+    const places = item.items.map(({ src }) => (!src ? [] : inTurn
+      .filter((message) => message.item.text.includes(src) && !message.item.media?.some((one) => one.src === src))));
+    if (places.some((found) => found.length === 0)) continue;
+    drawn.add(key);
+    places.forEach((found, i) => found.forEach((message) => {
+      ofMessage.set(message.key, { media: [...ofMessage.get(message.key)?.media ?? [], item.items[i]], version: madeIn.get(entry) ?? 0 });
+    }));
+  }
+  return { ofMessage, drawn };
+}
+
 /** The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. */
 const rowsCache = new WeakMap<Model['entries'], readonly ChatRow[]>();
 
@@ -731,12 +764,16 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
   const cached = rowsCache.get(m.entries);
   if (cached) return cached;
   const rows: ChatRow[] = [];
+  const { ofMessage, drawn } = lateMedia(m);
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
   for (const key of m.order) {
     const entry = m.entries.get(key);
-    if (!entry) continue;
-    const version = madeIn.get(entry) ?? 0;
-    const media = mediaOf(entry);
+    if (!entry || drawn.has(key)) continue;
+    const late = ofMessage.get(key);
+    const ownVersion = madeIn.get(entry) ?? 0;
+    // As for the steps below, the count is part of it.
+    const version = late ? Math.max(ownVersion, late.version) * 1000 + late.media.length : ownVersion;
+    const media = [...mediaOf(entry), ...late?.media ?? []];
     if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
       if (group === null || group.turnId !== entry.item.turnId) {
         group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };

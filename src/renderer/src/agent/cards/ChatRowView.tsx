@@ -33,9 +33,9 @@ interface ContentProps {
   cwd: string;
 }
 
-function ItemCard({ entry: { item, streaming }, expanded, cwd }: { entry: StoredItem; expanded?: boolean; cwd: string }) {
+function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: ChatRow; entry: StoredItem; expanded?: boolean; cwd: string }) {
   switch (item.kind) {
-    case 'agentMessage': return <AssistantRow entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
+    case 'agentMessage': return <AssistantRow entry={{ kind: 'item', item, streaming }} media={row.media} cwd={cwd} />;
     case 'command': return <CommandCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'fileChange': return <FileChangeCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'plan': return <PlanCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
@@ -52,7 +52,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
     case 'item':
       return row.kind === 'steps'
         ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded} cwd={cwd} />
-        : <ItemCard entry={entry} expanded={expanded} cwd={cwd} />;
+        : <ItemCard row={row} entry={entry} expanded={expanded} cwd={cwd} />;
     case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} />;
     case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;

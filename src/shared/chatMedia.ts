@@ -77,6 +77,9 @@ export const DRAWN_SIDE = 8192;
 export const isDrawnAtOnce = ({ kind, width = 0, height = 0 }: Pick<ChatMedia, 'kind' | 'width' | 'height'>): boolean =>
   kind === 'image' && width * height <= DRAWN_PIXELS && Math.max(width, height) <= DRAWN_SIDE;
 
+/** Whether a message only names it: the agent handed it over or the provider made it, so it has a card of its own in the turn. */
+export const hasOwnCard = ({ origin, src }: Pick<ChatMedia, 'origin' | 'src'>): boolean => src !== undefined && origin !== 'answer';
+
 /** The address an `img` draws a picture of a thread from. WebView2 serves an own scheme over http, WKWebView as it is. */
 export const mediaUrl = (platform: string, threadId: string, mediaId: string): string =>
   `${platform === 'win32' ? 'http://unimux-media.localhost' : 'unimux-media://localhost'}/${encodeURIComponent(threadId)}/${encodeURIComponent(mediaId)}`;

@@ -105,7 +105,7 @@ function Plan({ request, cwd }: RequestProps) {
   const plan = textOf(request.details) || request.summary;
   return (
     <>
-      <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} cwd={cwd} /></div>
+      <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
       {UNDRAWN.test(plan) && <>
         <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
         <LongText className="chat-request__code" text={plan} />
