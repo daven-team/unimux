@@ -800,7 +800,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("mcpServers", "url") => "http: address",
         ("agents", "name") => "lower-case words joined with -",
         ("agents", "description") => "when to use it",
-        ("agents", "provider") => "default: yours",
+        ("agents", "provider") => "default: yours; IDs from agents list",
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",

@@ -78,7 +78,7 @@ Dostawcy inni niż Claude Code i Codex dostają narzędzia unimux tylko w trybie
 
 ### Agenci uruchamiający agentów
 
-`agents` `start` otwiera wątek trybu Agent z agentem i promptem, `status` mówi, jak mu idzie i ile kosztował, a `stop` kończy wątek uruchomiony przez agenta (nigdy Twój). **Ustawienia > Tryb Agent > Agenci uruchamiani przez agentów** zawiera limity, liczone osobno dla każdego projektu:
+`agents` `start` otwiera wątek trybu Agent z agentem i promptem, `status` mówi, jak mu idzie, ile kosztował i, gdy ma własny worktree, podaje jego gałąź i folder, a `stop` kończy wątek uruchomiony przez agenta (nigdy Twój). **Ustawienia > Tryb Agent > Agenci uruchamiani przez agentów** zawiera limity, liczone osobno dla każdego projektu:
 
 | Limit | Domyślnie | Zakres |
 | --- | --- | --- |

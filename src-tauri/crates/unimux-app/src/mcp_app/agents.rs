@@ -37,7 +37,7 @@ use super::skills::project_arg;
 use super::threads::{NOT_FOUND, OFF};
 use super::{AppBridge, not_implemented};
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
-use crate::providers::descriptor_of;
+use crate::providers::{ProviderService, descriptor_of};
 
 const DEFAULT_PROVIDER: &str = "claude";
 const NOTHING: &str = "Give at least one field to change.";
@@ -66,7 +66,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "update" => update(&bridge, &call, agent).await,
         "delete" => {
             let entry = deletable(&bridge, agent).await?;
-            checked(bridge.core("catalog:remove", vec![json!(agent), json!(entry.hash)]).await?, agent)?;
+            checked(&bridge, bridge.core("catalog:remove", vec![json!(agent), json!(entry.hash)]).await?, agent)?;
             Ok(json!({ "deleted": true, "agentRef": agent }))
         }
         "start" | "stop" | "status" if !bridge.ctx()?.features.on(FeatureId::AgentMode) => Err(OpError::message(OFF)),
@@ -133,7 +133,7 @@ fn not_found(agent: &str) -> OpError {
 }
 
 /// The fields of a `CatalogResult`; its refusal in words the agent can act on.
-fn checked(answer: Value, agent: &str) -> Result<Value, OpError> {
+fn checked(bridge: &AppBridge, answer: Value, agent: &str) -> Result<Value, OpError> {
     if answer["ok"] == true {
         return Ok(answer);
     }
@@ -143,7 +143,7 @@ fn checked(answer: Value, agent: &str) -> Result<Value, OpError> {
         "conflict" => OpError::message("The agent changed meanwhile. Read it again."),
         "invalid" => {
             let problems = Vec::<CatalogProblem>::deserialize(&answer["problems"]).unwrap_or_default();
-            OpError::message(problems.first().map_or(BROKEN.to_string(), problem))
+            OpError::message(problems.first().map_or(BROKEN.to_string(), |p| problem(bridge, p)))
         }
         "readOnly" => OpError::message(BROKEN),
         _ => OpError::message("The file of the agent could not be changed."),
@@ -154,7 +154,7 @@ fn exists(agent: &str) -> OpError {
     OpError::message(format!("{agent} exists already."))
 }
 
-fn problem(problem: &CatalogProblem) -> String {
+fn problem(bridge: &AppBridge, problem: &CatalogProblem) -> String {
     let detail = &problem.detail;
     match problem.code {
         ProblemCode::NameFormat => {
@@ -162,7 +162,17 @@ fn problem(problem: &CatalogProblem) -> String {
         }
         ProblemCode::DescriptionLength => "description must have 1 to 1024 characters.".into(),
         ProblemCode::TooLarge => "The agent is too large (at most 256 KB).".into(),
-        ProblemCode::UnknownProvider => format!("Unknown provider: {detail}."),
+        ProblemCode::UnknownProvider => {
+            let ids: Vec<String> = bridge
+                .ctx()
+                .map(|ctx| ProviderService::get(&ctx).agent_providers())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|d| d.id)
+                .collect();
+            let known = if ids.is_empty() { String::new() } else { format!(" Providers turned on: {}.", ids.join(", ")) };
+            format!("Unknown provider: {detail}.{known} agents list has a built-in agent for each of them.")
+        }
         ProblemCode::UnknownSkill => {
             format!("Unknown skill: {detail}. Agents outside a project know the user's skills only (skills list).")
         }
@@ -172,7 +182,7 @@ fn problem(problem: &CatalogProblem) -> String {
 }
 
 async fn read(bridge: &AppBridge, agent: &str) -> Result<AgentEntry, OpError> {
-    let mut answer = checked(bridge.core("catalog:read", vec![json!(agent)]).await?, agent)?;
+    let mut answer = checked(bridge, bridge.core("catalog:read", vec![json!(agent)]).await?, agent)?;
     entry_of(answer["entry"].take())
 }
 
@@ -300,12 +310,12 @@ async fn check(bridge: &AppBridge, agent: &str, def: &AgentDefinition, before: &
     let name = |p: &CatalogProblem| {
         matches!(p.code, UnknownProvider | UnknownSkill | UnknownMcpServer | UnknownSubagent | BadPermission)
     };
-    problems.iter().find(|p| !(name(p) && before.contains(p))).map_or(Ok(()), |p| Err(OpError::message(problem(p))))
+    problems.iter().find(|p| !(name(p) && before.contains(p))).map_or(Ok(()), |p| Err(OpError::message(problem(bridge, p))))
 }
 
 async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Option<&str>) -> Result<Value, OpError> {
     let answer = bridge.core("catalog:save", vec![json!(agent), json!(def), json!(hash)]).await?;
-    Ok(view(&entry_of(checked(answer, agent)?["entry"].take())?))
+    Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
 /// A new agent in the unimux folder, by default of the caller's own provider.
@@ -426,14 +436,20 @@ fn started_by(thread: &ChatThread, caller: &Caller) -> bool {
     by.as_ref() == Some(&caller.id)
 }
 
+/// A thread with a worktree of its own says where its work is.
 fn thread_view(thread: &ChatThread) -> Value {
-    json!({
+    let mut view = json!({
         "threadId": thread.id,
         "agentRef": thread.agent_ref,
         "status": thread.status,
         "title": thread.title,
         "costUsd": thread.cost_usd,
-    })
+    });
+    if let Some(worktree) = &thread.worktree {
+        view["branch"] = json!(worktree.branch);
+        view["worktree"] = json!(worktree.path);
+    }
+    view
 }
 
 /// The open threads the caller started, or the thread named, of its project or its own.
@@ -510,7 +526,7 @@ pub(super) struct Launch {
 }
 
 pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<Launch, OpError> {
-    let mut answer = checked(bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
+    let mut answer = checked(bridge, bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
     let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
     let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);
     Ok(Launch { permission: permission_for(transport, spec.permission), provider: spec.provider, model: spec.model })

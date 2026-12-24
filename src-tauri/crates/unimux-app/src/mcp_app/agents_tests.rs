@@ -175,7 +175,7 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     for (more, words) in [
         (json!({ "name": "other", "mcpServers": ["gone"] }), "Unknown MCP server: gone."),
         (json!({ "name": "other", "skills": ["gone"] }), "Unknown skill: gone."),
-        (json!({ "name": "other", "provider": "gone" }), "Unknown provider: gone."),
+        (json!({ "name": "other", "provider": "gone" }), "Unknown provider: gone. Providers turned on: claude"),
         (json!({ "name": "No Such" }), "no agent name"),
     ] {
         let error = error(run(&lab, create(more)).await);
@@ -325,7 +325,11 @@ async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
     write(&lab, "reader", "---\nname: reader\ndescription: Reads.\ntools: Read, Grep\n---\nRead.\n");
     let writer = run(&lab, start_args("unimux:reviewer")).await.unwrap();
     let reader = run(&lab, start_args("unimux:reader")).await.unwrap();
-    let writer = started(&lab, &writer["threadId"]).await;
+    let id = writer["threadId"].clone();
+    let writer = started(&lab, &id).await;
+    let status = run(&lab, json!({ "action": "status", "threadId": id })).await.unwrap();
+    let place = writer.worktree.clone().unwrap();
+    assert_eq!((&status["worktree"], &status["branch"]), (&json!(place.path), &json!(place.branch)));
     assert_eq!(writer.worktree.map(|w| w.path), Some(writer.cwd));
     // Its list of tools does not limit a thread of its own.
     let reader = started(&lab, &reader["threadId"]).await;
