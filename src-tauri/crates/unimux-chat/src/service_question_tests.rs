@@ -115,6 +115,36 @@ async fn a_question_nobody_answered_stays_open_and_its_late_answer_is_the_next_m
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_session_that_an_answer_starts_can_ask_and_stops_when_idle() {
+    for is_answer in [true, false] {
+        for restarted in [true, false] {
+            let h = harness(AdapterCaps::all());
+            let t = with_open_question(&h).await;
+            let h = if restarted { next_run(h, false).await } else { h };
+            assert!(h.svc.shared.live.lock().entries.is_empty());
+            h.factory.push_turn(vec![ScriptStep::Hold]);
+            if is_answer {
+                h.svc.answer_question(&t, open_one(&h, &t).await, answers("db", "sqlite")).await.unwrap();
+            } else {
+                h.svc.send(&t, input("use sqlite"), SendMode::Queue).await.unwrap();
+            }
+            h.settle().await;
+            assert!(h.svc.uses_approval_tool(&t), "answer {is_answer}, restarted {restarted}");
+            let bash = serde_json::json!({ "tool_name": "Bash", "input": { "command": "ls" }, "tool_use_id": "toolu_1" });
+            let call = tokio::spawn(h.svc.approval_from_tool(&t, bash));
+            h.settle().await;
+            assert_eq!(h.thread(&t).status, ThreadStatus::NeedsYou);
+            let allow = ApprovalDecision { option_id: "allowOnce".into(), ..Default::default() };
+            h.svc.respond(&h.pending_request(&t), allow).await.unwrap();
+            assert_eq!(call.await.unwrap()["behavior"], "allow");
+            h.factory.release_hold(TurnStatus::Completed);
+            h.settle_for(HOUR).await;
+            assert_eq!(h.thread(&t).status, ThreadStatus::Stopped, "answer {is_answer}, restarted {restarted}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_open_question_outlives_unimux() {
     for crash in [false, true] {
         for expired in [false, true] {

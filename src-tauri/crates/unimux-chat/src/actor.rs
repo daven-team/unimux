@@ -1941,6 +1941,8 @@ impl Actor {
         self.pending_model = None;
         self.pending_permission = None;
         let cannot_ask = policy::cannot_ask(transport, spec.permission, &spec.mcp.url);
+        // From here on the session has its slot: a status told before the start would give it back.
+        self.phase = Phase::Starting { resume: spec.resume.is_some() };
         Ok(Prepared { adapter, spec, claimed: resume, cannot_ask })
     }
 
@@ -1990,7 +1992,6 @@ impl Actor {
         self.generation += 1;
         self.ready_sent = None;
         self.died_while_starting = false;
-        self.phase = Phase::Starting { resume: spec.resume.is_some() };
         self.refresh_status();
         let cwd = spec.cwd.to_string_lossy().into_owned();
         let (model, permission) = (spec.model.clone(), spec.permission);
