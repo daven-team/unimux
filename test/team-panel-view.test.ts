@@ -149,10 +149,10 @@ describe('AutomationPanel', () => {
     expect(await said('team-task-a')).toBe('AnulowanePraca agenta została przerwana.');
   });
 
-  it('keeps the first letters of a short name next to a long one', async () => {
+  it('keeps a short name whole next to a long one, which keeps its first letters', async () => {
     await show({ tasks: [task('a', 'in_progress', 'gone', { fromCellId: undefined })] });
-    const widths = [...get('team-task-a')!.querySelectorAll<HTMLElement>('.team-name')].map((el) => [el.textContent, el.style.minWidth]);
-    expect(widths).toEqual([['Ty', '2ch'], ['Agent niedostępny', '6ch']]);
+    const widths = [...get('team-task-a')!.querySelectorAll<HTMLElement>('.team-name')].map((el) => [el.textContent, el.style.flexShrink, el.style.minWidth]);
+    expect(widths, 'the short one does not shrink at all').toEqual([['Ty', '0', ''], ['Agent niedostępny', '', '6ch']]);
   });
 
   it('assigns a task from the form with Ctrl+Enter and closes it with Escape', async () => {
@@ -262,6 +262,8 @@ describe('AutomationPanel', () => {
     expect(rule(640, '.team-body.is-messages')).toContain('grid-template-rows: minmax(36px, 2fr) minmax(64px, 3fr)');
     expect(rule(640, '.team-thread')).toContain('overflow-y: auto');
     expect(rule(640, '.team-messages')).toContain('flex: 1 0 auto');
+    // The field stays in view with its button while it grows.
+    expect(rule(640, '.team-reply')).toContain('position: sticky; bottom: 0; background: var(--surface-sidebar)');
   });
 
   it('names an Agent mode thread in the activity by its title', async () => {

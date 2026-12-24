@@ -1021,6 +1021,16 @@ export const SURFACES = [
         store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: [...st.automation.messages, { ...st.automation.messages[0], id: 'look-m3', text: 'One more.' }] } }));
         await frames();
         replyInView('a message came');
+        const field = panel.querySelector(${js(tid('team-reply-text'))});
+        const write = (text) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })); };
+        write('One line\\n'.repeat(5));
+        await frames();
+        // Of five lines the end counts: the last line and the button.
+        const send = panel.querySelector(${js(tid('team-reply'))}).getBoundingClientRect();
+        const view = panel.querySelector('[data-testid="team-body"]').getBoundingClientRect();
+        if (send.bottom > view.bottom + 1) out.push('low panel, a long text: the send button is out of view');
+        write('');
+        await frames();
         store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: st.automation.messages.filter((m) => m.id !== 'look-m3') } }));
         panel.style.cssText = before;
         panel.querySelector(${js(tid('team-tab-agents'))}).click();
