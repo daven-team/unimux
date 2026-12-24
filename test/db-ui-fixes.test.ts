@@ -1,11 +1,12 @@
 // Database UI fix round 1 (1.0.0): what a save leaves staged, the cell editor's commit, the transaction toggle, the row a
 // failed save names, and the query history's masking and size.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   addInsert, cellCommit, conflictRowIndex, EMPTY_STAGED, failedTarget, pruneHistory, pushHistory, redactSql, setInsertValue, stageCell, stagedCount,
   stagedEdits, toggleDeletes, txToggle, withoutSent,
 } from '../src/shared/dbTabs';
+import { translate } from '../src/shared/i18n';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
@@ -93,4 +94,12 @@ it('the page buttons of a table wrap together', () => {
   const pager = view.slice(view.indexOf('<span className="db-pager">')).split('\n        </span>')[0];
   for (const part of ['db-pagesize', "tr('Pierwsza strona')", 'prev-page', 'db-field-pageinfo', 'next-page']) expect(pager, part).toContain(part);
   expect(readFileSync('src/renderer/src/components/db/db.css', 'utf8')).toMatch(/\n\.db-pager \{ display: inline-flex; flex: none;/);
+});
+
+it('counts the rows of a query result with the words of the database view, not with the lines of a terminal', () => {
+  const dir = 'src/renderer/src/components/db';
+  const lines = readdirSync(dir).filter((file) => file.endsWith('.tsx') && readFileSync(`${dir}/${file}`, 'utf8').includes("tr('{count} wierszy'"));
+  expect(lines).toEqual([]);
+  expect(translate('en', 'wiersze: {count}', { count: 1000 })).toBe('rows: 1000');
+  expect(translate('es', 'wiersze: {count}', { count: 1000 })).toBe('filas: 1000');
 });
