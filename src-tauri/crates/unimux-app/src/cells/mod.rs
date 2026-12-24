@@ -90,6 +90,9 @@ pub struct CellSignals {
     /// The next report of the page that took the terminal over only repeats the status it was given.
     #[serde(skip)]
     repeats: bool,
+    /// The provider was not available, so the cell started its plain shell.
+    #[serde(skip)]
+    plain: bool,
 }
 
 impl CellSignals {
@@ -221,6 +224,15 @@ impl Cells {
         let away = signals.get(cell).is_some_and(|known| known.away);
         let new = CellSignals { prompted, resumed: prompted && resumed, away, ..CellSignals::default() };
         signals.insert(cell.to_string(), new);
+    }
+
+    /// The process that just started is only the shell of the cell: the provider of its profile is not available.
+    pub fn starts_plain_shell(&self, cell: &str) {
+        self.signals.write().entry(cell.to_string()).or_default().plain = true;
+    }
+
+    pub fn runs_plain_shell(&self, cell: &str) -> bool {
+        self.signals.read().get(cell).is_some_and(|known| known.plain)
     }
 
     /// The page that followed these cells is gone, or another window shows them now. Until a page asks for the signals of a

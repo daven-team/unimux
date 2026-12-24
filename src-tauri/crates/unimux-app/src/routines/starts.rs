@@ -18,6 +18,7 @@ use super::agreed;
 use super::workflows::at_rest;
 use crate::chat_wiring::ensure_chat;
 use crate::commands::os::language;
+use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan};
 use crate::context::AppContext;
 
 /// The reason in the history of a run; [`shown`] has the key of its text.
@@ -30,6 +31,7 @@ pub(super) const NO_AGENT: &str = "Agent tego zadania już nie istnieje.";
 pub(super) const NO_PROJECT: &str = "Projekt tego zadania już nie istnieje.";
 pub(super) const NO_PROFILE: &str = "Profil tego zadania już nie istnieje.";
 const NOT_INSTALLED: &str = "Dostawca nie jest zainstalowany";
+const PROVIDER_OFF: &str = "Dostawca tego profilu jest wyłączony, więc agent nie dostał polecenia.";
 const QUEUE_FULL: &str = "Kolejka poleceń tej komórki jest pełna.";
 const TOO_LONG: &str = "Polecenie jest za długie dla kolejki komórki (najwyżej 20 000 znaków).";
 /// The name of the grid for the cells of routines, in the language of the user.
@@ -204,7 +206,8 @@ pub struct ToCell {
     pub is_new: bool,
 }
 
-/// No cell is made for a CLI that is not installed: it would only show the install prompt.
+/// No cell is made for a CLI that is not installed: it would only show the install prompt. Nor for a provider that is turned off:
+/// the cell would start a plain shell, which is no agent, so it does not get the prompt either when it runs already.
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
@@ -214,9 +217,14 @@ pub async fn send_to_cell(
     let state = ctx.state.get();
     let project = project(&state, project_id).ok_or(NO_PROJECT)?;
     // The team service would take the first profile instead.
-    profile(&state, profile_id).ok_or(NO_PROFILE)?;
+    let cli = model::text(profile(&state, profile_id).ok_or(NO_PROFILE)?, "cli").unwrap_or_default();
+    if matches!(launch_plan(&state, cli, ctx.features.on(FeatureId::Providers)), ProviderLaunch::Unavailable { .. }) {
+        return Err(PROVIDER_OFF.into());
+    }
 
-    let working = |cell: &&str| ctx.cells.is_alive(cell) && team.statuses.get(cell).as_deref() != Some("exited");
+    let working = |cell: &&str| {
+        ctx.cells.is_alive(cell) && !ctx.cells.runs_plain_shell(cell) && team.statuses.get(cell).as_deref() != Some("exited")
+    };
     if let Some(cell) = last.filter(|cell| belongs(&state, cell, project_id, profile_id)).filter(working) {
         queue(ctx, cell, prompt, id, keep)?;
         return Ok(ToCell { cell: cell.into(), is_new: false });
