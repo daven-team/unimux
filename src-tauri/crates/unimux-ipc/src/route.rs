@@ -1,6 +1,6 @@
 //! Which window hears a main-to-renderer message: port of `routeMessage` (src/shared/detached.ts). The state, the CLI and MCP
-//! status, the host crashes and the quit go to every window; a cell's messages to the window that shows the cell; the
-//! `automation:start-cells` list is split by owner; everything else goes to the main window.
+//! status, the usage of the accounts, the host crashes and the quit go to every window; a cell's messages to the window that
+//! shows the cell; the `automation:start-cells` list is split by owner; everything else goes to the main window.
 //!
 //! The cases are shared with vitest through test/golden/route-message.jsonl (scripts/goldens-detached.mjs writes it from the TS
 //! function, `test/route-message-fixtures.test.ts` reads it back on the TS side, `tests::golden_rows_match_the_ts_reference`
@@ -26,6 +26,7 @@ pub const BROADCAST_CHANNELS: &[&str] = &[
     "sftp:session",
     "sftp:prompt",
     "sftp:hostCrashed",
+    "usage:state",
 ];
 
 /// Messages about one cell: its id is the first argument, or `cellId` of the first argument (CELL_CHANNELS).
@@ -198,6 +199,12 @@ mod tests {
             assert_eq!(short(route_message(channel, &[json!({})], &none)), vec![(Some("*".into()), json!([{}]))]);
         }
         assert_eq!(short(route_message("db:other", &[json!(1)], &none)), vec![(None, json!([1]))]);
+    }
+
+    /// A cell stopped at the usage limit is resumed by the window that holds it, when the usage names another login.
+    #[test]
+    fn sends_the_usage_of_the_accounts_to_every_window() {
+        assert_eq!(route_message("usage:state", &[json!({})], &owners()), vec![(RouteTarget::All, vec![json!({})])]);
     }
 
     #[test]

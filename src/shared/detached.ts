@@ -305,6 +305,8 @@ export const BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
   'state:changed', 'cli:changed', 'mcp:info', 'ptyhost:crashed', 'ptyhost:fatal', 'app:before-quit', 'ssh:vault:changed',
   // 1.0.8: database, Redis and remote file tabs live in any window; each window shows the sessions and prompts of its own tabs.
   'db:session', 'db:prompt', 'db:hostCrashed', 'db:vault:changed', 'sftp:session', 'sftp:prompt', 'sftp:hostCrashed',
+  // 1.3.0: the window that holds a cell stopped at the usage limit resumes it after a switch of the login (renderer loginResume.ts).
+  'usage:state',
 ]);
 /** Messages about one cell (its id is the first argument, or `cellId` of the first argument): they go to the window showing it. */
 export const CELL_CHANNELS: ReadonlySet<string> = new Set([
