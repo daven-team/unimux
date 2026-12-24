@@ -119,7 +119,12 @@ describe('branching', () => {
     await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
     expect(contentOf('old').text).toBe('> first\n>\n> second\n\n');
-    changeContent('old', { text: '' });
+    // One that is sent and waits for its picture goes without a quote.
+    changeContent('old', { text: 'sent', due: true });
+    await click(q('chat-row-menu-u1'));
+    await click(q('chat-row-quote-u1'));
+    expect(contentOf('old').text).toBe('sent');
+    changeContent('old', { text: '', due: false });
     // A message without words can only be branched at.
     await click(q('chat-row-menu-u2'));
     expect([q('chat-row-copy-u2'), q('chat-row-quote-u2')]).toEqual([null, null]);
