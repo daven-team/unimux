@@ -4,7 +4,7 @@ use std::time::Duration;
 use futures::FutureExt;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, PermissionLevel, SendMode};
-use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{ChatItem, ChatMedia, ItemBody, MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
 use crate::store::queue::SavedQueue;
@@ -1369,6 +1369,94 @@ async fn the_skills_of_an_agent_follow_its_instructions() {
 
     agent.instructions = "\n".into();
     assert_eq!(agent.told(), "## Your skills\n- lint\n");
+}
+
+/// The words of unimux itself come first, for every agent and every session; a branch gets its own.
+#[tokio::test(start_paused = true)]
+async fn the_app_layer_stands_before_the_instructions() {
+    use crate::service::ChatDeps;
+
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "developer_instructions = \"House rules.\"\n").unwrap();
+    let deps = FakeDeps::default().with_app_layer("You work in unimux.").with_env("CODEX_HOME", &home.path().to_string_lossy());
+    let agent = |provider: &str, name: &str, block: Option<&str>| AgentLaunchSpec {
+        agent_ref: format!("unimux:{name}"),
+        instructions: if block.is_some() { String::new() } else { "You review.".into() },
+        skills_block: block.map(Into::into),
+        ..deps.agent_spec(&format!("builtin:{provider}"), "p1").unwrap()
+    };
+    let (reviewer, coder, skilled) =
+        (agent("claude", "reviewer", None), agent("codex", "coder", None), agent("codex", "skilled", Some("## Your skills")));
+    let deps = deps.with_agent(reviewer).with_agent(coder).with_agent(skilled);
+    let h = harness_deps(deps, AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let mut parent = None;
+    for (agent_ref, told) in [
+        ("unimux:reviewer", "You work in unimux.\n\nYou review."),
+        ("builtin:claude", "You work in unimux."),
+        ("unimux:coder", "You work in unimux.\n\nYou review."),
+        // Without a text of its own the agent keeps the user's config.
+        ("builtin:codex", "House rules.\n\nYou work in unimux."),
+        ("unimux:skilled", "House rules.\n\nYou work in unimux.\n\n## Your skills"),
+    ] {
+        let done = ScriptStep::Emit(agent_message_local("m", "done"));
+        h.factory.push_turn(vec![done, ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let agent_ref = Some(agent_ref.to_string());
+        let request =
+            StartThreadRequest { project_id: "p1".into(), agent_ref, initial_message: Some(input("go")), ..Default::default() };
+        let id = h.svc.start(request).await.unwrap().id;
+        h.settle().await;
+        assert_eq!(h.factory.specs().pop().unwrap().instructions.as_deref(), Some(told));
+        parent.get_or_insert(id);
+    }
+    let branch = h.svc.branch(&parent.unwrap(), None).await.unwrap().id;
+    let packet = std::fs::read_to_string(h.dir.path().join(format!("chat/branches/{branch}.json"))).unwrap();
+    assert!(packet.contains("You review.") && !packet.contains("You work in unimux"), "{packet}");
+}
+
+/// Two copies of one content, as two calls of an agent make them.
+fn kept(h: &Harness, thread: &ThreadId, name: &str, content: &str) -> ChatMedia {
+    use crate::media::{MediaOwner, NewMedia, open_resolved};
+    let path = h.dir.path().join(name);
+    std::fs::write(&path, content).unwrap();
+    let file = open_resolved(&std::fs::canonicalize(&path).unwrap()).unwrap();
+    h.svc.media().add_file(&MediaOwner::from(thread), file, NewMedia::new(name, MediaOrigin::HandedOver)).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_an_agent_shows_is_an_entry_of_its_turn_and_comes_once() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await;
+    let (a, again, b) = (kept(&h, &t.id, "a.txt", "a"), kept(&h, &t.id, "c.txt", "a"), kept(&h, &t.id, "b.txt", "b"));
+    let error = h.svc.show_media(&t.id, vec![a.clone()], None).await.unwrap_err();
+    assert_eq!(error.code, ChatErrorCode::Refused, "nothing was asked of the agent yet");
+
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t.id, input("show me"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let shown = h.svc.show_media(&t.id, vec![a.clone()], Some("One".into())).await.unwrap();
+    assert_eq!(shown, std::slice::from_ref(&a));
+    let shown = h.svc.show_media(&t.id, vec![b.clone(), again.clone()], None).await.unwrap();
+    assert_eq!(shown, [b.clone(), a.clone()], "the first copy stands for the second");
+    assert_eq!(h.svc.show_media(&t.id, vec![again], None).await.unwrap(), std::slice::from_ref(&a));
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+
+    let events = h.events(&t.id);
+    let turn = events.iter().find_map(|e| match e {
+        ThreadEvent::TurnStarted { turn_id, .. } => Some(turn_id.clone()),
+        _ => None,
+    });
+    let entries: Vec<_> = events
+        .into_iter()
+        .filter_map(|e| match e {
+            ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::Media { items, caption }, turn_id, .. } } => {
+                assert_eq!(Some(turn_id), turn);
+                Some((items, caption))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(entries, [(vec![a], Some("One".to_string())), (vec![b], None)]);
 }
 
 /// What unimux writes about the skills never takes the place of what the user wrote down for Codex.

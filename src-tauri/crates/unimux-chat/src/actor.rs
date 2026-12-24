@@ -41,8 +41,8 @@ use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage,
-    SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, NoticeLevel, OptionKind,
+    QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -161,6 +161,12 @@ pub(crate) enum Cmd {
     Rename {
         title: String,
         reply: Reply<()>,
+    },
+    /// See [`crate::service::ChatService::show_media`].
+    ShowMedia {
+        items: Vec<ChatMedia>,
+        caption: Option<String>,
+        reply: Reply<Result<Vec<ChatMedia>, ChatError>>,
     },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
@@ -468,6 +474,8 @@ struct OpenTurn {
     last_text: Option<String>,
     next_item: u32,
     locals: HashMap<String, ItemId>,
+    /// What the agent showed in it.
+    shown: Vec<ChatMedia>,
 }
 
 impl OpenTurn {
@@ -685,6 +693,11 @@ fn fail_kind(code: ChatErrorCode) -> FailKind {
     }
 }
 
+/// Two texts for the agent, one below the other.
+fn joined(first: &str, second: &str) -> String {
+    if second.trim().is_empty() { first.to_string() } else { format!("{first}\n\n{second}") }
+}
+
 fn client_of(deps: &dyn ChatDeps, provider: &ProviderId) -> Option<McpClientKind> {
     deps.descriptor(provider).and_then(|d| d.agent.map(|agent| client_kind(agent.transport)))
 }
@@ -899,6 +912,9 @@ impl Actor {
             Cmd::Rename { title, reply } => {
                 self.rename(title);
                 let _ = reply.send(());
+            }
+            Cmd::ShowMedia { items, caption, reply } => {
+                let _ = reply.send(self.show_media(items, caption));
             }
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
@@ -1635,6 +1651,8 @@ impl Actor {
         let client = client_kind(transport);
         let mut not_told = Vec::new();
         let mut instructions = agent.as_ref().map(|a| a.told()).unwrap_or_default();
+        let (agent_text, skills_block) = agent.as_ref().map(|a| (a.instructions.clone(), a.skills_block.clone())).unzip();
+        let skills_block = skills_block.flatten();
         if client == McpClientKind::Codex
             && let Some(agent) = agent.as_ref().filter(|a| a.instructions.trim().is_empty())
             && let Some(block) = &agent.skills_block
@@ -1711,6 +1729,16 @@ impl Actor {
             d.version = version;
             d.secrets = secrets;
         });
+        if let Some(layer) = deps.app_layer(&thread, &mcp) {
+            let is_own_text = agent_text.as_ref().is_some_and(|text| !text.trim().is_empty());
+            instructions = if client == McpClientKind::Codex && !is_own_text {
+                // As with the list of skills: the user's config keeps its word.
+                let ours = joined(&layer, skills_block.as_deref().unwrap_or_default());
+                beside_codex_instructions(&ours, &env, Path::new(&thread.cwd)).unwrap_or(instructions)
+            } else {
+                joined(&layer, &instructions)
+            };
+        }
         let spec = SessionSpec {
             thread: self.thread.clone(),
             provider,
@@ -2214,6 +2242,33 @@ impl Actor {
         }
     }
 
+    fn show_media(&mut self, items: Vec<ChatMedia>, caption: Option<String>) -> Result<Vec<ChatMedia>, ChatError> {
+        // A call that ends after its turn belongs to it all the same.
+        let turn_id = self.turn.as_ref().map(|turn| &turn.id).or(self.last_turn.as_ref()).cloned();
+        let turn_id = turn_id.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "no answer is being written"))?;
+        let mut shown = self.turn.as_ref().map(|turn| turn.shown.clone()).unwrap_or_default();
+        let known = shown.len();
+        let mut answer = Vec::new();
+        for media in items {
+            let earlier = shown.iter().find(|earlier| earlier.sha256 == media.sha256).cloned();
+            answer.push(earlier.unwrap_or_else(|| {
+                shown.push(media.clone());
+                media
+            }));
+        }
+        let new = shown[known..].to_vec();
+        if !new.is_empty() {
+            let id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
+            let now = self.now();
+            let body = ItemBody::Media { items: new, caption };
+            self.emit(ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id, started_at: now, ended_at: Some(now), body } });
+        }
+        if let Some(turn) = self.turn.as_mut() {
+            turn.shown = shown;
+        }
+        Ok(answer)
+    }
+
     /// Shows a message no turn answers: in the running turn, else under an id of its own.
     fn record(&mut self, input: UserInput) {
         let item_id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
@@ -2258,6 +2313,7 @@ impl Actor {
             last_text: None,
             next_item: 1,
             locals: HashMap::new(),
+            shown: Vec::new(),
         });
         self.last_turn = Some(id.clone());
         self.emit(ThreadEvent::TurnStarted { turn_id: id.clone(), origin });

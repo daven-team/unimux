@@ -32,7 +32,7 @@ use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::orchestration::AutomationOrigin;
 use crate::service::{ChatDeps, SessionClaims, WorktreeChosen, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
-use crate::thread::{AgentLaunchSpec, WorktreeRef};
+use crate::thread::{AgentLaunchSpec, ChatThread, WorktreeRef};
 use crate::trust::FolderTrust;
 
 /// Session claims in memory.
@@ -126,6 +126,8 @@ pub struct FakeDeps {
     pub removals: Mutex<Vec<String>>,
     /// Those of `removals` that it never finished.
     pub unfinished_removals: Mutex<Vec<String>>,
+    /// The answer of `app_layer`.
+    layer: Option<String>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
     /// The automation behind every session that got an MCP grant, in order.
@@ -168,6 +170,7 @@ impl Default for FakeDeps {
             creations: Mutex::default(),
             removals: Mutex::default(),
             unfinished_removals: Mutex::default(),
+            layer: None,
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
         }
@@ -270,6 +273,11 @@ impl FakeDeps {
         self
     }
 
+    pub fn with_app_layer(mut self, text: &str) -> Self {
+        self.layer = Some(text.to_string());
+        self
+    }
+
     pub fn with_usage_sink(self, sink: Arc<dyn UsageSink>) -> Self {
         FakeDeps { usage_sink: Some(sink), ..self }
     }
@@ -347,6 +355,10 @@ impl FakeDeps {
 }
 
 impl ChatDeps for FakeDeps {
+    fn app_layer(&self, _thread: &ChatThread, _mcp: &McpGrant) -> Option<String> {
+        self.layer.clone()
+    }
+
     fn provider_binary(&self, _provider: &ProviderId) -> Option<PathBuf> {
         self.binary.lock().clone()
     }
