@@ -273,3 +273,104 @@ fn versions_are_looked_up_for_enabled_providers_and_shown() {
     assert!(row("endpoint-lab").updatable, "an endpoint updates OpenCode");
     assert_eq!(serde_json::to_value(row("antigravity")).unwrap().get("updatable"), None, "the vendor's page only");
 }
+
+/// A data folder of another computer, or a Keychain the user refused: the agent starts without the secret, and the user hears it.
+#[test]
+fn a_provider_secret_that_cannot_be_read_is_told() {
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::spawn::start_vars;
+    use unimux_chat::ChatDeps;
+    use unimux_oscrypt::{Cipher, Origin};
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let ctx = test_context_with(Default::default(), json!({ "version": 1, "projects": [], "settings": { "language": "en" } }));
+    let with =
+        |cipher: fn() -> Cipher| ProviderService::with_storage(&ctx, Arc::new(SafeStorage::with_opener("test", false, cipher)));
+    let id = ProviderId::new("gemini").unwrap();
+    let key = || Cipher::with_gcm_key([7; 32]);
+    with(key).vault().set("gemini", "GEMINI_API_KEY", Some("s3cr3t")).unwrap();
+    let start = |cipher: fn() -> Cipher| {
+        let env = with(cipher).spawn_env_telling(&ctx, &id, Some("c1"));
+        (env.iter().any(|(name, _)| name == "GEMINI_API_KEY"), ctx.take_notices("main", 9))
+    };
+    assert_eq!(start(key), (true, vec![]));
+    let retype = "Gemini: the secret GEMINI_API_KEY cannot be read. Type it again in the provider's settings.";
+    assert_eq!(start(|| Cipher::with_gcm_key([8; 32])), (false, vec![retype.to_string()]));
+    let (has_key, told) = start(|| Cipher::unavailable(Origin::Failed("refused".into())));
+    assert!(!has_key && told.len() == 1 && told[0].contains("Restart unimux"), "nobody types it again: {told:?}");
+
+    // One notice names all of them, for a cell and for a thread; the checks in the background tell nothing.
+    with(key).vault().set("gemini", "GOOGLE_API_KEY", Some("s3cr3t")).unwrap();
+    assert!(ctx.providers.set(with(|| Cipher::with_gcm_key([8; 32]))).is_ok());
+    let threads = AppChatDeps::new(&ctx);
+    threads.spawn_env(&id);
+    assert!(ctx.take_notices("main", 9).is_empty());
+    let all = "Gemini: these secrets cannot be read: GEMINI_API_KEY, GOOGLE_API_KEY. Type them again in the provider's settings.";
+    threads.session_env(&id);
+    assert_eq!(ctx.take_notices("main", 9), [all]);
+    tauri::async_runtime::block_on(start_vars(&ctx, &id, "c1")).unwrap();
+    assert_eq!(ctx.take_notices("main", 9), [all]);
+}
+
+/// A cell and a thread start the installed OpenCode: 1.x takes another line and another config.
+#[test]
+fn an_endpoint_starts_the_way_its_opencode_understands() {
+    let state = json!({ "settings": {
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let start = |version: Option<&str>| {
+        let d = descriptor_for(&state, "endpoint-lab", version).unwrap();
+        let config = d.quirks.env.last().unwrap().value.clone();
+        (d.tui.unwrap().args, config.contains("\"provider\":"))
+    };
+    assert_eq!(start(Some("1.19.6")), (vec![], true));
+    assert_eq!(start(Some("2.6.7")), (vec!["--standalone".to_string()], false));
+    assert_eq!(start(None), start(Some("2.6.7")));
+    assert_eq!(descriptor_of(&state, "endpoint-lab"), descriptor_for(&state, "endpoint-lab", None));
+    let source = |version| descriptor_for(&state, "opencode", version).unwrap().update.version_source;
+    assert_eq!([source(Some("1.19.6")), source(None)], ["npm:opencode-ai", "npm:@opencode/cli"]);
+}
+
+/// The same through the detection: a stand-in OpenCode that only prints its version, set as the binary of the user.
+#[test]
+fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan, look_for_program};
+    use unimux_chat::ChatDeps;
+    use unimux_providers::flavor::{TuiLaunch, tui_argv};
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let dir = tempfile::tempdir().unwrap();
+    let id = ProviderId::new("endpoint-lab").unwrap();
+    for (printed, is_v1) in [("1.19.6", true), ("opencode v2.6.7", false)] {
+        let file = dir.path().join(if cfg!(windows) { "opencode.cmd" } else { "opencode" });
+        let script = if cfg!(windows) { format!("@echo {printed}\r\n") } else { format!("#!/bin/sh\necho '{printed}'\n") };
+        std::fs::write(&file, &script).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let state = json!({ "version": 1, "projects": [], "settings": {
+            "providers": { "opencode": { "enabled": true, "binaryPath": file } },
+            "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+        } });
+        let ctx = test_context_with(Default::default(), state);
+        let service = ProviderService::get(&ctx);
+        let plan = launch_plan(&ctx.state.get(), "endpoint-lab", true);
+        let Ok(ProviderLaunch::Provider { descriptor, .. }) = tauri::async_runtime::block_on(look_for_program(&ctx, plan, false))
+        else {
+            panic!("{printed}: found")
+        };
+        let argv: &[&str] = if is_v1 { &["opencode"] } else { &["opencode", "--standalone"] };
+        assert_eq!(tui_argv(&descriptor, &TuiLaunch::default()).unwrap(), argv);
+        assert!(printed.ends_with(&service.version(&id).unwrap()), "{printed}");
+        let threads = AppChatDeps::new(&ctx);
+        assert_eq!(threads.descriptor(&id).unwrap(), *descriptor);
+        for env in [service.spawn_env(&id), threads.spawn_env(&id)] {
+            let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
+            assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");
+        }
+        // The user replaced the program: a thread that starts next asks it again.
+        std::fs::write(&file, script.replace(printed, "3.0.0")).unwrap();
+        tauri::async_runtime::block_on(threads.program_vars(&id));
+        assert_eq!(service.version(&id).as_deref(), Some("3.0.0"));
+    }
+}

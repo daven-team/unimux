@@ -185,7 +185,7 @@
       "windowsFallbacks": [],
       "macFallbacks": [],
       "versionArgs": ["--version"],
-      "versionParse": "semver-first",
+      "versionParse": "semver-or-v",
       "tui": {
         "args": [],
         "resume": ["--session", "{sessionId}"],
@@ -239,7 +239,7 @@
       "updatesByDefault": "unimux",
       "quirks": { "env": [], "windowsShell": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
       "docsUrl": "https://opencode.ai/docs/",
-      "notes": "Vendor page (2026-12-21) differs from the spec table: npm package is @opencode/cli (not opencode-ai), the script is opencode.ai/v2/install, the brew tap is anomalyco/tap/opencode-v2, and Windows package managers (scoop) are not supported, so no scoop row. acp, auth login/logout, upgrade and OPENCODE_DISABLE_AUTOUPDATE are not on the current CLI page: recheck in the CLI contract check. signOut is null on purpose: opencode auth logout without an integration and a credential asks in a prompt (source of 1.0.0) or needs a terminal (source of 2.x), and it removes one credential, not all: recheck in the CLI contract check. modelFlag is null on purpose: in 2.x (source of 2.6.6) only the mini and run subcommands take --model, the root command that opens the TUI does not; the model is chosen in the TUI or its config. windowsShell is exported as SHELL (the PowerShell 7 Store alias can fail with error 5). Skill folders: https://opencode.ai/docs/skills/ (2026-12-22) (also .opencode/skills, ~/.config/opencode/skills and .agents/skills)."
+      "notes": "Vendor page (2026-12-21) differs from the spec table: npm package is @opencode/cli (not opencode-ai), the script is opencode.ai/v2/install, the brew tap is anomalyco/tap/opencode-v2, and Windows package managers (scoop) are not supported, so no scoop row. acp, auth login, upgrade, --session and OPENCODE_DISABLE_AUTOUPDATE are in 1.19.6 and 2.6.7 (help and binary, 2026-12-23). OpenCode 1 (npm opencode-ai) is another release line: what differs is in custom.rs. 1.x prints 1.19.6, 2.x prints 'opencode v2.6.7'. signOut is null on purpose: opencode auth logout without an integration and a credential asks in a prompt (source of 1.0.0) or needs a terminal (source of 2.x), and it removes one credential, not all: recheck in the CLI contract check. modelFlag is null on purpose: in 2.x (source of 2.6.6) only the mini and run subcommands take --model, the root command that opens the TUI does not; the model is chosen in the TUI or its config. windowsShell is exported as SHELL (the PowerShell 7 Store alias can fail with error 5). Skill folders: https://opencode.ai/docs/skills/ (2026-12-22) (also .opencode/skills, ~/.config/opencode/skills and .agents/skills)."
     },
     {
       "id": "cursor",

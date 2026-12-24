@@ -35,6 +35,8 @@ use unimux_agents::install::manager::StartError;
 use unimux_agents::install::{InstallKind, InstallManager, Started};
 use unimux_chat::RestartWhy;
 use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
+use unimux_oscrypt::SafeStorage;
 use unimux_providers::blocklist::{self, BlockEntry};
 use unimux_providers::status::{AgentGate, ProviderStatusKind};
 use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod, UpdatesBy, custom, flavor, registry};
@@ -73,6 +75,15 @@ pub fn own_descriptors(state: &Value) -> Vec<ProviderDescriptor> {
 /// The descriptor of a provider id: a registry row, a `custom-*` item of `settings.customProviders` or an `endpoint-*` item
 /// of `settings.endpoints`. None when the id is in neither.
 pub fn descriptor_of(state: &Value, id: &str) -> Option<ProviderDescriptor> {
+    descriptor_for(state, id, None)
+}
+
+/// [`descriptor_of`] as it holds for the installed `version` of the program: OpenCode 1 takes other arguments and another
+/// config than OpenCode 2. Whatever starts the program or asks for its newest version needs this one.
+pub fn descriptor_for(state: &Value, id: &str, version: Option<&str>) -> Option<ProviderDescriptor> {
+    if id == "opencode" {
+        return custom::opencode_for(version);
+    }
     if let Some(d) = registry().get(id) {
         return Some(d.clone());
     }
@@ -80,7 +91,7 @@ pub fn descriptor_of(state: &Value, id: &str) -> Option<ProviderDescriptor> {
     if id.starts_with("custom-") {
         custom::descriptor_for_custom(item("customProviders")?)
     } else if id.starts_with("endpoint-") {
-        custom::descriptor_for_endpoint(item("endpoints")?)
+        custom::descriptor_for_endpoint_on(item("endpoints")?, version)
     } else {
         None
     }
@@ -241,6 +252,11 @@ pub struct UpdateAll {
     pub skipped: Vec<String>,
 }
 
+/// Polish message keys of [`ProviderService::spawn_env_telling`].
+const SECRET_UNREADABLE: &str = "{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.";
+const SECRETS_UNREADABLE: &str = "{name}: nie można odczytać sekretów: {variables}. Wpisz je ponownie w ustawieniach dostawcy.";
+const SECRETS_LOCKED: &str = "{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.";
+
 /// An update waits this long at most for the idle agents that hold its program.
 const RESTART_WAIT: Duration = Duration::from_secs(5);
 
@@ -270,17 +286,24 @@ impl ProviderService {
     }
 
     fn new(ctx: &Arc<AppContext>) -> Arc<Self> {
+        Self::with_storage(ctx, ctx.safe_storage.clone())
+    }
+
+    fn with_storage(ctx: &Arc<AppContext>, storage: Arc<SafeStorage>) -> Arc<Self> {
         let dir = ctx.data_dir.join("providers");
         let fetch: Arc<dyn fetch::JsonFetch> = Arc::new(fetch::NetFetch::default());
+        let detector = crate::commands::agents::cli_detector(ctx);
+        let found = detector.clone();
+        let installed = move |id: &str| found.peek_provider(id)?.version;
         let service = Arc::new(Self {
             ctx: Arc::downgrade(ctx),
             state: ctx.state.clone(),
             cells: ctx.cells.clone(),
-            detector: crate::commands::agents::cli_detector(ctx),
-            vault: Arc::new(SecretVault::open(dir.join("vault.json"), ctx.safe_storage.clone())),
+            detector,
+            vault: Arc::new(SecretVault::open(dir.join("vault.json"), storage)),
             blocklist: Arc::new(BlocklistStore::new(dir.clone(), fetch.clone(), blocklist_store::blocklist_url(&ctx.overrides))),
             models: ModelStore::new(dir.clone()),
-            versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()),
+            versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()).with_installed(installed),
             updates: Mutex::default(),
             sign_ins: SignIns::default(),
             events: ctx.events.clone(),
@@ -366,7 +389,7 @@ impl ProviderService {
     pub fn program_vars(&self, id: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
         let (detector, id) = (self.detector.clone(), id.clone());
         async move {
-            detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+            detector.get_for_start(&id, CLI_WAIT_MS).await;
             let vars = detector.program_vars(Some(&id));
             tokio::time::timeout(Duration::from_millis(CLI_WAIT_MS), vars).await.unwrap_or_default()
         }
@@ -388,9 +411,9 @@ impl ProviderService {
                 .is_none_or(|s| s.state == CliState::Unknown && s.reason != Some(CliReason::Disabled))
     }
 
-    /// The registry row, or the descriptor of one of the user's custom providers and endpoints.
+    /// The registry row, or the descriptor of one of the user's custom providers and endpoints, for the version found.
     pub fn descriptor(&self, id: &str) -> Option<ProviderDescriptor> {
-        descriptor_of(&self.state.get(), id)
+        descriptor_for(&self.state.get(), id, self.status(id).and_then(|s| s.version).as_deref())
     }
 
     /// What the provider's process gets on top of a cell's environment ([`compose_spawn_env`]). Decrypts the provider's
@@ -399,9 +422,28 @@ impl ProviderService {
         self.env_with(id, self.vault.env_for(id.as_str()))
     }
 
+    /// [`Self::spawn_env`] for a thread or the `cell` that starts now: the user hears in one notice which secrets it starts
+    /// without.
+    pub fn spawn_env_telling(&self, ctx: &AppContext, id: &ProviderId, cell: Option<&str>) -> Vec<(String, String)> {
+        let secrets = self.vault.secrets_of(id.as_str()).unwrap_or_default();
+        crate::vault::tell(ctx, cell, &self.vault, false);
+        if !secrets.unreadable.is_empty() {
+            let name = self.descriptor(id.as_str()).map_or_else(|| id.as_str().to_string(), |d| d.display_name);
+            let names = secrets.unreadable.join(", ");
+            let (key, variable) = match secrets.unreadable.len() {
+                _ if secrets.is_locked => (SECRETS_LOCKED, None),
+                1 => (SECRET_UNREADABLE, Some(("variable", names.as_str()))),
+                _ => (SECRETS_UNREADABLE, Some(("variables", names.as_str()))),
+            };
+            let params: Vec<_> = [("name", name.as_str())].into_iter().chain(variable).collect();
+            ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, &params));
+        }
+        self.env_with(id, secrets.values)
+    }
+
     fn env_with(&self, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
         let state = self.state.get();
-        let Some(d) = descriptor_of(&state, id.as_str()) else { return Vec::new() };
+        let Some(d) = self.descriptor(id.as_str()) else { return Vec::new() };
         let updates = updates_by_unimux(&state, &d);
         compose_spawn_env(&d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process)
     }
@@ -472,6 +514,10 @@ impl ProviderService {
             let me = self.clone();
             tauri::async_runtime::spawn(async move {
                 (me.first_paint)().await;
+                // Which package OpenCode comes from depends on the version found.
+                for id in ids.iter().filter(|id| program_id(id) == "opencode").filter_map(|id| ProviderId::new(id)) {
+                    me.detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+                }
                 let before = me.versions.versions();
                 me.versions.latest(&ids, force, unimux_core::time::now_ms()).await;
                 if me.versions.versions() != before {

@@ -81,6 +81,8 @@ pub enum VersionParse {
     Claude,
     Codex,
     PrefixedV,
+    /// The plain version of one release line or the `v` version of another (OpenCode 1 and 2).
+    SemverOrV,
 }
 
 /// CLI (terminal) mode; `None` on the descriptor means the provider has no CLI mode.

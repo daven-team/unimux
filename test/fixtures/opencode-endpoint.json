@@ -20,5 +20,20 @@
       }
     },
     "model": "endpoint-contract/contract-model"
+  },
+  "v1": {
+    "args": [],
+    "config": {
+      "$schema": "https://opencode.ai/config.json",
+      "provider": {
+        "endpoint-contract": {
+          "name": "Contract check",
+          "npm": "@ai-sdk/openai-compatible",
+          "options": { "baseURL": "http://127.0.0.1:9/v1", "apiKey": "{env:UNIMUX_CONTRACT_KEY}" },
+          "models": { "contract-model": {} }
+        }
+      },
+      "model": "endpoint-contract/contract-model"
+    }
   }
 }

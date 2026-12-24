@@ -26,7 +26,7 @@
 //!
 //! 1.3.0 (Task CL-1b): the launch plan (`pty_provider::launch_plan`) picks the path first. Claude and Codex keep theirs
 //! (Claude only gains `DISABLE_AUTOUPDATER=1` when the user lets unimux update it). Every agent cell gets the environment the
-//! user gave its provider, secrets included (`ProviderService::spawn_env`, Task PR-3c); a Codex gateway also needs `-c`
+//! user gave its provider, secrets included (`ProviderService::spawn_env_telling`, Task PR-3c); a Codex gateway also needs `-c`
 //! overrides. A version on the blocklist still starts and the answer names the reason (`versionBlocked`). Another enabled provider gets its own
 //! detection, its registry env, no MCP and no hook files, and its startup prompt goes through the prompt queue
 //! (`promptViaQueue`). An unavailable provider (unknown id, turned off, the feature off) starts the plain shell and the
@@ -303,13 +303,36 @@ async fn user_servers(
     let (ctx, cell) = (ctx.clone(), cell.to_string());
     let read = move || {
         let state = ctx.state.get();
-        let Some((project, _, cell)) = unimux_mcp::automation::find_cell(&state, &cell) else { return Vec::new() };
+        let id = cell;
+        let Some((project, _, cell)) = unimux_mcp::automation::find_cell(&state, &id) else { return Vec::new() };
         if truthy(cell.get("ssh")) {
             return Vec::new();
         }
-        let id = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
-        let (project, agent, profile) = (id(project, "id"), id(cell, "agentRef"), id(cell, "profileId"));
-        crate::mcp_servers::for_session(&ctx, project.as_deref(), agent.as_deref(), profile.as_deref(), client, &taken)
+        let text = |of: &Value, key: &str| of.get(key).and_then(Value::as_str).map(str::to_string);
+        let (project, agent, profile) = (text(project, "id"), text(cell, "agentRef"), text(cell, "profileId"));
+        crate::mcp_servers::for_session(
+            &ctx,
+            project.as_deref(),
+            agent.as_deref(),
+            profile.as_deref(),
+            client,
+            &taken,
+            Some(id.as_str()),
+        )
+    };
+    tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
+}
+
+/// What the user gave the provider of the cell that starts now: its environment, and the arguments for its command line.
+pub(crate) async fn start_vars(
+    ctx: &Arc<AppContext>,
+    id: &ProviderId,
+    cell: &str,
+) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    let (c, id, cell) = (ctx.clone(), id.clone(), cell.to_string());
+    let read = move || {
+        let service = ProviderService::get(&c);
+        (service.spawn_env_telling(&c, &id, Some(&cell)), service.extra_args(&id))
     };
     tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
 }
@@ -332,10 +355,6 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let profile_cli = profile.cli.as_str();
     let is_claude = matches!(plan, ProviderLaunch::Claude);
     let is_codex = matches!(plan, ProviderLaunch::Codex);
-    let provider = match &plan {
-        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
-        _ => None,
-    };
     // Taken before the first await: a kill while the folder or the CLI is being checked must not be undone by this spawn.
     let kills_before = host().kill_count(cell);
     // "Stop all agents" came before the terminal of a cell that an agent made: only the user starts it now.
@@ -372,21 +391,23 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }));
         }
     }
-    if let Some((id, d, _)) = provider
-        && !req.force
-    {
-        // The same rule for every other provider: only a definite "missing" refuses.
-        let status = detector.get_provider(id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
-        if status.state == CliState::Missing {
+    // The same rule for every other provider: only a definite "missing" refuses.
+    let plan = match pty_provider::look_for_program(ctx, plan, req.force).await {
+        Ok(plan) => plan,
+        Err((name, status)) => {
             host().spawn_refused(ctx, cell);
             return Ok(json!({
                 "ok": false,
-                "error": tr(ctx, "{name} nie jest zainstalowany", &[("name", &d.display_name)]),
-                "cliMissing": id,
+                "error": tr(ctx, "{name} nie jest zainstalowany", &[("name", &name)]),
+                "cliMissing": status.cli,
                 "cliStatus": serde_json::to_value(&status).unwrap_or(Value::Null),
             }));
         }
-    }
+    };
+    let provider = match &plan {
+        ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
+        _ => None,
+    };
     let mut base = match provider {
         Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
         None => detector.apply_env(base_env(cell), cli).await,
@@ -409,13 +430,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         let version = claude_version.clone().or_else(|| service.version(&id));
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
-        let c = ctx.clone();
-        let read = move || {
-            let read = (service.spawn_env(&id), service.extra_args(&id));
-            crate::vault::tell(&c, &service.vault(), false);
-            read
-        };
-        let (env, args) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?;
+        let (env, args) = start_vars(ctx, &id, cell).await?;
         extra_args = args;
         for (name, value) in env {
             // The cell's own id is unimux's: the hooks find the cell by it.
@@ -647,7 +662,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     {
         for name in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, opts.shell).1 {
             let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
-            crate::mcp_servers::notice(ctx, key, &[("name", &name)]);
+            crate::mcp_servers::notice(ctx, Some(cell), key, &[("name", &name)]);
         }
     }
 

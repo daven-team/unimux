@@ -11,6 +11,7 @@ pub fn parse_version(d: &ProviderDescriptor, output: &str) -> Option<String> {
     match d.version_parse {
         VersionParse::SemverFirst | VersionParse::Claude | VersionParse::Codex => semver_first(output),
         VersionParse::PrefixedV => prefixed_v(output),
+        VersionParse::SemverOrV => semver_first(output).or_else(|| prefixed_v(output)),
     }
 }
 
@@ -136,6 +137,11 @@ fn parse(version: &str) -> Option<Parsed<'_>> {
 /// The text is a version [`compare`] can read (`1`, `1.2`, `1.2.3`, optional `v`, `-pre` and `+build`).
 pub fn is_version(version: &str) -> bool {
     parse(version).is_some()
+}
+
+/// The first number of a version; None when it cannot be read.
+pub fn major(version: &str) -> Option<u64> {
+    parse(version).map(|v| v.core[0])
 }
 
 /// Semver order of two pre-release identifier lists (both non-empty).

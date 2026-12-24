@@ -14,6 +14,7 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use parking_lot::Mutex;
 
+use unimux_providers::custom::OPENCODE_1_PACKAGE;
 use unimux_providers::{ProviderDescriptor, ProviderId, expand_placeholders, registry};
 
 use super::status::*;
@@ -333,6 +334,14 @@ impl CliDetector {
                 CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::Timeout), self.deps.now())
             }
         }
+    }
+
+    /// [`Self::get_provider`] for a start. The arguments and the config of an endpoint follow the version of OpenCode, and a
+    /// wrong form is ignored without a word: its program is asked for its version every time, the user may have replaced it.
+    pub async fn get_for_start(self: &Arc<Self>, id: &ProviderId, wait_ms: u64) -> CliStatus {
+        let force =
+            id.as_str().starts_with("endpoint-") && self.peek_provider(id.as_str()).is_some_and(|s| s.state == CliState::Found);
+        self.get_provider(id, GetOptions { wait_ms, force }).await
     }
 
     /// Forgets cached results (and the shell / registry snapshots); the next `get` detects again. None = Claude and Codex.
@@ -1156,7 +1165,8 @@ impl CliDetector {
             args = vec!["/d".into(), "/s".into(), "/c".into(), format!("\"{quoted} {}\"", version_args.join(" "))];
             verbatim = true;
         }
-        let descriptor = registry().get(cli.as_str());
+        let descriptor = self.descriptor(cli.as_str());
+        let descriptor = descriptor.as_ref();
         let parse = |result: &ExecResult| match descriptor {
             Some(d) => unimux_providers::version::parse_version(d, &result.stdout),
             None => parse_version(&result.stdout),
@@ -1186,10 +1196,22 @@ impl CliDetector {
         base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at)
     }
 
-    /// `<shim dir>\node_modules\<pkg>\package.json` `version` for a descriptor whose `versionSource` is `npm:<pkg>`.
+    /// `<shim dir>\node_modules\<pkg>\package.json` `version` for a descriptor whose `versionSource` is `npm:<pkg>`; OpenCode
+    /// may come from the package of its first release line too.
     async fn shim_package_version(&self, shim: &str, descriptor: Option<&ProviderDescriptor>) -> Option<String> {
+        let d = descriptor?;
+        let pkg = d.update.version_source.strip_prefix("npm:")?;
+        let older = (d.binary == "opencode").then_some(OPENCODE_1_PACKAGE);
+        for pkg in [Some(pkg), older].into_iter().flatten() {
+            if let Some(version) = self.package_version(shim, pkg).await {
+                return Some(version);
+            }
+        }
+        None
+    }
+
+    async fn package_version(&self, shim: &str, pkg: &str) -> Option<String> {
         let os = self.os();
-        let pkg = descriptor?.update.version_source.strip_prefix("npm:")?;
         if pkg.is_empty() || pkg.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
             return None;
         }

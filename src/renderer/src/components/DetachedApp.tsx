@@ -21,6 +21,7 @@ import { useRedisDrafts } from '../redis/redisDrafts';
 import { initSftpFollow } from '../sftp';
 import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
+import { initNotices, showNotices } from '../notices';
 import { useShortcuts, shortcutText, titleWithShortcut } from '../shortcuts';
 import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh, sshHostMenuItems } from '../ssh';
@@ -89,6 +90,7 @@ export async function attachBack(overMain = false, closing = false): Promise<boo
 async function boot(): Promise<void> {
   if (booted) return;
   booted = true;
+  initNotices();
   terminals.setWindowsBuild(window.mc.windowsBuild);
   window.mc.on('state:changed', (change) => useStore.getState().applyChange(change));
   // A cell removed from this grid (closed here, by MCP or in the main window) loses its terminal.
@@ -117,6 +119,8 @@ async function boot(): Promise<void> {
   initPromptQueue();
   // 1.1.1: one prompt to several agents, for the cells this window holds.
   initAgentPrompt();
+  // Once more, as the main window does: one that came while the listener was still being registered said nothing.
+  showNotices();
   window.mc.on('mcp:info', (info) => setUi({ mcpInfo: info }));
   window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
   window.mc.on('cell:stopped', cellStopped);

@@ -7,6 +7,7 @@ pub mod import;
 mod literals;
 pub mod probe;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -22,8 +23,10 @@ use crate::context::AppContext;
 use crate::vault::{SecretVault, Secrets, Unread, tell};
 
 /// Not in `<data>/mcp`: at its start 1.2.8 removes every `<name>.json` there that belongs to no cell, so the secrets would
-/// not survive a downgrade.
-const VAULT_FILE: &str = "mcp-servers/vault.json";
+/// not survive a downgrade. Joined part by part: a notice shows the path.
+fn vault_path(ctx: &AppContext) -> PathBuf {
+    ctx.data_dir.join("mcp-servers").join("vault.json")
+}
 
 /// The secrets of the user's MCP servers.
 pub struct McpServersService {
@@ -57,8 +60,7 @@ impl McpServersService {
     }
 
     pub(crate) fn with_storage(ctx: &AppContext, storage: Arc<SafeStorage>) -> Arc<McpServersService> {
-        let path = ctx.data_dir.join(VAULT_FILE);
-        Arc::new(McpServersService { vault: SecretVault::open(path, storage) })
+        Arc::new(McpServersService { vault: SecretVault::open(vault_path(ctx), storage) })
     }
 
     /// The servers with the values of their secrets. A secret nobody typed gets the value of the user's environment, as a CLI
@@ -109,8 +111,8 @@ impl McpServersService {
     }
 
     /// Tells the user when the file of the secrets cannot be read or was damaged ([`tell`]).
-    pub fn tell_problem(&self, ctx: &AppContext, again: bool) {
-        tell(ctx, &self.vault, again);
+    pub fn tell_problem(&self, ctx: &AppContext, cell: Option<&str>, again: bool) {
+        tell(ctx, cell, &self.vault, again);
     }
 
     /// Saves (`Some`) or removes (`None`) a secret of the server.
@@ -147,8 +149,8 @@ pub fn ensure(ctx: &Arc<AppContext>) -> Arc<McpServersService> {
 }
 
 /// The user's servers for a session in the project, with their secrets; a server that is left out is told in a notice. `taken`
-/// are the variables the agent has from its provider's settings: no secret replaces one. Without servers in the settings
-/// nothing is read or opened. Blocks like [`McpServersService::resolve`].
+/// are the variables the agent has from its provider's settings: no secret replaces one. `cell`: the cell that starts, whose
+/// window shows the notices. Without servers in the settings nothing is read or opened. Blocks like [`McpServersService::resolve`].
 pub fn for_session(
     ctx: &Arc<AppContext>,
     project_id: Option<&str>,
@@ -156,7 +158,9 @@ pub fn for_session(
     profile_id: Option<&str>,
     client: McpClientKind,
     taken: &[String],
+    cell: Option<&str>,
 ) -> Vec<ResolvedMcpServer> {
+    let notice = |key: &str, params: &[(&str, &str)]| notice(ctx, cell, key, params);
     let defs = user_mcp::servers_of(&ctx.state.get());
     if defs.is_empty() {
         return Vec::new();
@@ -170,35 +174,35 @@ pub fn for_session(
     let defs = user_mcp::select(&all, &query);
     for def in all.iter().filter(|def| def.enabled && named.contains(&def.name) && !defs.contains(def)) {
         let key = "Pominięto serwer MCP {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.";
-        notice(ctx, key, &[("name", &def.name)]);
+        notice(key, &[("name", &def.name)]);
     }
     if defs.is_empty() {
         return Vec::new();
     }
     let service = ensure(ctx);
     let Resolved { servers, duplicates, unreadable } = service.resolve(defs);
-    service.tell_problem(ctx, false);
+    service.tell_problem(ctx, cell, false);
     for (name, why) in unreadable {
         match why {
             UnreadableSecret::Value(variable) => {
                 let key = "Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.";
-                notice(ctx, key, &[("name", &name), ("variable", &variable)]);
+                notice(key, &[("name", &name), ("variable", &variable)]);
             }
             UnreadableSecret::Locked => {
                 let key = "Pominięto serwer MCP {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
-                notice(ctx, key, &[("name", &name)]);
+                notice(key, &[("name", &name)]);
             }
             UnreadableSecret::Vault => {
-                notice(ctx, "Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
+                notice("Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
             }
         }
     }
     for name in duplicates {
-        notice(ctx, "Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
+        notice("Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
     }
     let (servers, skipped) = user_mcp::split_taken(servers, taken);
     for (name, variable) in skipped {
-        notice(ctx, unimux_chat::notices::MCP_SERVER_TAKEN, &[("name", &name), ("variable", &variable)]);
+        notice(unimux_chat::notices::MCP_SERVER_TAKEN, &[("name", &name), ("variable", &variable)]);
     }
     if client != McpClientKind::Codex {
         return servers;
@@ -206,14 +210,14 @@ pub fn for_session(
     let (servers, skipped) = user_mcp::split_for_codex(servers);
     for name in skipped {
         let key = "Pominięto serwer MCP {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.";
-        notice(ctx, key, &[("name", &name)]);
+        notice(key, &[("name", &name)]);
     }
     servers
 }
 
 /// Tells the user in a toast that the session starts without a server.
-pub fn notice(ctx: &AppContext, key: &str, params: &[(&str, &str)]) {
-    ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, params));
+pub fn notice(ctx: &AppContext, cell: Option<&str>, key: &str, params: &[(&str, &str)]) {
+    ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, params));
 }
 
 #[cfg(test)]
@@ -236,7 +240,7 @@ mod tests {
         let ctx = test_context_with(DevOverrides::default(), state);
         // A key of the test's own: the real one of a Mac is in the user's Keychain.
         let storage = SafeStorage::with_opener("test", false, || Cipher::with_gcm_key([7; 32]));
-        let path = ctx.data_dir.join(VAULT_FILE);
+        let path = vault_path(&ctx);
         let service = McpServersService::with_storage(&ctx, Arc::new(storage));
         assert!(ctx.mcp_servers.set(service.clone()).is_ok());
         service.set_secret("s1", "GH_TOKEN", Some("s3cr3t")).unwrap();
@@ -261,7 +265,7 @@ mod tests {
         assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
 
         let names = |project, taken: &[String]| {
-            let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken);
+            let servers = for_session(&ctx, Some(project), None, None, McpClientKind::Claude, taken, None);
             servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
         };
         assert_eq!(names("p1", &[]), ["gh"]);
@@ -288,7 +292,7 @@ mod tests {
         };
         ctx.state.change(next, None, false).unwrap();
         let agent = |agent: &str, project: &str| {
-            let servers = for_session(&ctx, Some(project), Some(agent), None, McpClientKind::Claude, &[]);
+            let servers = for_session(&ctx, Some(project), Some(agent), None, McpClientKind::Claude, &[], None);
             servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>()
         };
         assert_eq!(agent("unimux:dev", "p2"), ["gh"]);
@@ -298,6 +302,15 @@ mod tests {
         service.prune(&ctx.state.get());
         assert!(service.secret_names("gone").unwrap().is_empty());
         assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
+    }
+
+    #[test]
+    fn the_notices_about_the_vault_show_a_path_of_the_system() {
+        let ctx = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+        // Compared as text: two paths are equal whatever their separators are.
+        let path = vault_path(&ctx).to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert!(path.ends_with(&format!("{sep}mcp-servers{sep}vault.json")), "{path}");
     }
 
     #[test]
@@ -324,7 +337,7 @@ mod tests {
         let why = UnreadableSecret::Value(secret.into());
         assert_eq!(found.unreadable, [("gh".to_string(), why.clone())]);
         for client in [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp] {
-            let servers = for_session(&ctx, None, None, None, client, &[]);
+            let servers = for_session(&ctx, None, None, None, client, &[], None);
             assert_eq!(servers.into_iter().map(|s| s.def.name).collect::<Vec<_>>(), ["free"]);
         }
         // A test of the form says so too, unless the secret is typed again.
@@ -340,7 +353,7 @@ mod tests {
         assert_eq!(locked.resolve_typed(defs[0].clone(), &typed).unwrap().secret_values, typed);
 
         // The file itself cannot be read: neither the environment nor an empty text stands in.
-        let path = ctx.data_dir.join(VAULT_FILE);
+        let path = vault_path(&ctx);
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         let found = with_key(7).resolve(defs);

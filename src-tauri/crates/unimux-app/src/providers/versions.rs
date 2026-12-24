@@ -13,8 +13,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
-use unimux_providers::registry;
 use unimux_providers::version::{parse_latest, version_source_url};
+use unimux_providers::{custom, registry};
 
 use super::fetch::{FetchOutcome, JsonFetch};
 use super::program_id;
@@ -38,8 +38,9 @@ pub struct LatestVersion {
 #[derive(Default)]
 struct Cache {
     entries: BTreeMap<String, LatestVersion>,
-    /// The last lookup of a provider (answered or not), so a failing network is not asked again on every call.
-    attempts: BTreeMap<String, i64>,
+    /// The last lookup of a provider (answered or not) and the source it asked, so a failing network is not asked again on
+    /// every call.
+    attempts: BTreeMap<String, (i64, String)>,
     /// The file on disk has a newer format than this build knows: it is left as it is.
     read_only: bool,
 }
@@ -50,26 +51,23 @@ fn load(file: &Path) -> Cache {
     let read_only = json.get("version").and_then(Value::as_u64).is_some_and(|v| v > 1);
     let mut entries = BTreeMap::new();
     for (id, entry) in json.get("entries").and_then(Value::as_object).into_iter().flatten() {
-        // A provider whose source changed since is asked again.
-        if let Ok(entry) = serde_json::from_value::<LatestVersion>(entry.clone())
-            && entry.source == source_of(id)
-        {
+        // One whose source changed since is not used, and the provider is asked again (`Cache::entry`, `take_due`).
+        if let Ok(entry) = serde_json::from_value::<LatestVersion>(entry.clone()) {
             entries.insert(id.clone(), entry);
         }
     }
-    let attempts = entries.iter().map(|(id, e)| (id.clone(), e.checked_at)).collect();
+    let attempts = entries.iter().map(|(id, e)| (id.clone(), (e.checked_at, e.source.clone()))).collect();
     Cache { entries, attempts, read_only }
 }
 
-/// Where a provider publishes its versions; an endpoint runs OpenCode, the user's own command has no source.
-fn source_of(id: &str) -> &'static str {
-    registry().get(program_id(id)).map_or(NO_SOURCE, |d| d.update.version_source.as_str())
-}
+/// The version of a provider's program that is installed, when it is known.
+type Installed = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct VersionStore {
     file: PathBuf,
     fetch: Arc<dyn JsonFetch>,
     override_file: Option<PathBuf>,
+    installed: Installed,
     cache: Mutex<Cache>,
 }
 
@@ -79,20 +77,37 @@ impl VersionStore {
     pub fn new(dir: PathBuf, fetch: Arc<dyn JsonFetch>, override_file: Option<PathBuf>) -> Self {
         let file = dir.join(FILE_NAME);
         let cache = if override_file.is_some() { Cache::default() } else { load(&file) };
-        Self { file, fetch, override_file, cache: Mutex::new(cache) }
+        Self { file, fetch, override_file, installed: Box::new(|_| None), cache: Mutex::new(cache) }
+    }
+
+    /// Asks `installed` which release line of a program the user has: OpenCode 1 and 2 are published apart.
+    pub fn with_installed(self, installed: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
+        Self { installed: Box::new(installed), ..self }
+    }
+
+    /// Where a provider publishes its versions; an endpoint runs OpenCode, the user's own command has no source.
+    fn source_of(&self, id: &str) -> String {
+        let source = match program_id(id) {
+            "opencode" => custom::opencode_for((self.installed)(id).as_deref()).map(|d| d.update.version_source),
+            id => registry().get(id).map(|d| d.update.version_source.clone()),
+        };
+        source.unwrap_or_else(|| NO_SOURCE.to_string())
     }
 
     /// What is known about `ids` without a lookup.
     pub fn cached(&self, ids: &[String]) -> BTreeMap<String, LatestVersion> {
-        let cache = self.cache.lock();
-        let unknown = |id: &str| LatestVersion { version: None, checked_at: 0, source: source_of(id).to_string() };
-        ids.iter().map(|id| (id.clone(), cache.entries.get(id).cloned().unwrap_or_else(|| unknown(id)))).collect()
+        let known = |id: &String| {
+            let source = self.source_of(id);
+            let entry = self.cache.lock().entries.get(id).filter(|e| e.source == source).cloned();
+            (id.clone(), entry.unwrap_or(LatestVersion { version: None, checked_at: 0, source }))
+        };
+        ids.iter().map(known).collect()
     }
 
     /// Provider id -> newest version, for every provider that has one.
     pub fn versions(&self) -> BTreeMap<String, String> {
-        let cache = self.cache.lock();
-        cache.entries.iter().filter_map(|(id, e)| Some((id.clone(), e.version.clone()?))).collect()
+        let ids: Vec<String> = self.cache.lock().entries.keys().cloned().collect();
+        self.cached(&ids).into_iter().filter_map(|(id, e)| Some((id, e.version?))).collect()
     }
 
     /// [`Self::cached`] after asking for the versions older than 6 hours (`force`: all of `ids`), three at a time.
@@ -103,16 +118,16 @@ impl VersionStore {
             if let Some(file) = &self.override_file {
                 self.read_override(file, due, now_ms);
             } else if !due.is_empty() {
-                let lookups = due.into_iter().map(|id| async move {
-                    let version = self.look_up(source_of(&id)).await;
-                    (id, version)
+                let lookups = due.into_iter().map(|(id, source)| async move {
+                    let version = self.look_up(&source).await;
+                    (id, source, version)
                 });
                 let answers: Vec<_> = futures::stream::iter(lookups).buffer_unordered(PARALLEL).collect().await;
                 let mut changed = false;
-                for (id, answer) in answers {
+                for (id, source, answer) in answers {
                     match answer {
                         Ok(version) => {
-                            self.put(id, Some(version), now_ms);
+                            self.put(id, source, Some(version), now_ms);
                             changed = true;
                         }
                         Err(e) => eprintln!("provider versions: {id}: {e}"),
@@ -126,31 +141,33 @@ impl VersionStore {
         })
     }
 
-    /// The ids to ask now, marked as asked, so a second call in the meantime does not ask again.
-    fn take_due(&self, ids: &[String], force: bool, now_ms: i64) -> Vec<String> {
+    /// The ids to ask now with their sources, marked as asked, so a second call in the meantime does not ask again.
+    fn take_due(&self, ids: &[String], force: bool, now_ms: i64) -> Vec<(String, String)> {
+        let sources = ids.iter().map(|id| (id.clone(), self.source_of(id))).filter(|(_, source)| source != NO_SOURCE);
+        let mut due: Vec<(String, String)> = sources.collect();
         let mut cache = self.cache.lock();
-        let mut due = Vec::new();
-        for id in ids.iter().filter(|id| source_of(id) != NO_SOURCE) {
-            let recent = cache.attempts.get(id).is_some_and(|at| (now_ms - at).abs() < LOOKUP_EVERY_MS);
-            if self.override_file.is_some() || force || !recent {
-                cache.attempts.insert(id.clone(), now_ms);
-                due.push(id.clone());
+        due.retain(|(id, source)| {
+            let recent =
+                cache.attempts.get(id).is_some_and(|(at, asked)| asked == source && (now_ms - at).abs() < LOOKUP_EVERY_MS);
+            let is_due = self.override_file.is_some() || force || !recent;
+            if is_due {
+                cache.attempts.insert(id.clone(), (now_ms, source.clone()));
             }
-        }
+            is_due
+        });
         due
     }
 
-    fn put(&self, id: String, version: Option<String>, now_ms: i64) {
-        let source = source_of(&id).to_string();
+    fn put(&self, id: String, source: String, version: Option<String>, now_ms: i64) {
         self.cache.lock().entries.insert(id, LatestVersion { version, checked_at: now_ms, source });
     }
 
-    fn read_override(&self, file: &Path, ids: Vec<String>, now_ms: i64) {
+    fn read_override(&self, file: &Path, due: Vec<(String, String)>, now_ms: i64) {
         let text = std::fs::read_to_string(file).unwrap_or_default();
         let map: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        for id in ids {
+        for (id, source) in due {
             let version = map.get(&id).and_then(Value::as_str).map(str::to_string);
-            self.put(id, version, now_ms);
+            self.put(id, source, version, now_ms);
         }
     }
 
@@ -242,5 +259,23 @@ mod tests {
         assert_eq!(found["gemini"].version.as_deref(), Some("0.1.0"));
         assert_eq!(found["qwen"].version.as_deref(), Some("0.2.0"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer.to_string());
+    }
+    /// The number of `@opencode/cli` (2.x) says nothing about an installed `opencode-ai` (1.x).
+    #[tokio::test]
+    async fn opencode_1_is_compared_with_its_own_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids: Vec<String> = ["opencode", "endpoint-lab"].map(String::from).to_vec();
+        let answers = ["2.6.7", "2.6.7", "1.19.6", "1.19.6"].map(|v| body(&format!(r#"{{"version":"{v}"}}"#)));
+        let fake = Arc::new(FakeFetch::new(answers.into()));
+        let installed = Arc::new(Mutex::new("2.6.0"));
+        let now = installed.clone();
+        let store =
+            VersionStore::new(dir.path().to_path_buf(), fake.clone(), None).with_installed(move |_| Some(now.lock().to_string()));
+        let newest = |found: BTreeMap<String, LatestVersion>| ids.iter().map(|id| found[id].version.clone()).collect::<Vec<_>>();
+        assert_eq!(newest(store.latest(&ids, false, 0).await), [Some("2.6.7".to_string()), Some("2.6.7".to_string())]);
+        *installed.lock() = "1.19.5";
+        assert!(store.versions().is_empty(), "the other line is not an update");
+        assert_eq!(newest(store.latest(&ids, false, 1).await), [Some("1.19.6".to_string()), Some("1.19.6".to_string())]);
+        assert_eq!((fake.calls(), store.versions().len()), (4, 2));
     }
 }

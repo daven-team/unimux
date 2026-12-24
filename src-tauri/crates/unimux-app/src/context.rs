@@ -31,6 +31,11 @@ pub fn app_origins() -> Vec<String> {
     origins
 }
 
+/// The window that shows a notice: the one with the cell, else the main one.
+fn notice_scope(cell: Option<&str>) -> Scope {
+    cell.map_or(Scope::Main, |cell| Scope::Cell(cell.to_string()))
+}
+
 /// Emits through Tauri once the app exists (events before that are dropped: no window can listen yet).
 #[derive(Default)]
 pub struct TauriSink {
@@ -134,6 +139,8 @@ pub struct AppContext {
     pub main_page_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
     /// Files the OS asked to open (command line, a second start, Finder), waiting for the main window's renderer.
     pub open_files: crate::open_files::OpenFiles,
+    /// The notices no page has shown yet ([`Self::app_notice`]).
+    notices: crate::notices::Notices,
     /// Check build only: not-yet calls and recorded calls for the real-app harness (test_bridge `notYet`, `record`).
     #[cfg(feature = "test-bridge")]
     pub test_record: crate::test_record::TestRecorder,
@@ -295,6 +302,7 @@ impl AppContext {
             test_marks: Mutex::new(Vec::new()),
             main_page_hooks: Mutex::new(Vec::new()),
             open_files: Default::default(),
+            notices: Default::default(),
             #[cfg(feature = "test-bridge")]
             test_record: crate::test_record::TestRecorder::from_env(),
             #[cfg(feature = "test-bridge")]
@@ -373,10 +381,21 @@ impl AppContext {
         self.app_start_unclaimed.store(false, Ordering::SeqCst);
     }
 
-    /// `send('app:notice', text)`: a one-line notice the main window shows as a toast (H2's hook fallback and later notices).
-    #[cfg_attr(not(feature = "test-bridge"), allow(dead_code, reason = "the HTTP hook fallback notice (H2) sends through it"))]
+    /// A one-line notice the main window shows as a toast. It waits here until the page takes it (`app:takeNotices`, at its
+    /// start and on every `app:notice`): a cell may start before the page listens, and a page that reloads hears nothing.
     pub fn app_notice(&self, text: &str) {
-        self.events.emit(Scope::Main, "app:notice", vec![Value::String(text.to_string())]);
+        self.cell_notice(None, text);
+    }
+
+    /// [`Self::app_notice`] about a cell: the window that shows the cell takes it.
+    pub fn cell_notice(&self, cell: Option<&str>, text: &str) {
+        self.notices.push(cell, text);
+        self.events.emit(notice_scope(cell), "app:notice", vec![]);
+    }
+
+    /// The oldest `max` notices that wait for the window; each is handed over once.
+    pub fn take_notices(&self, label: &str, max: usize) -> Vec<String> {
+        self.notices.take(max, |cell| self.events.targets(&notice_scope(cell)).iter().any(|l| l == label))
     }
 }
 

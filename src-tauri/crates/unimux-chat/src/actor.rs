@@ -1472,7 +1472,7 @@ impl Actor {
             .map(|a| a.transport)
             .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, format!("{} has no Agent mode", provider.as_str())))?;
         self.shared.check_folder(&provider, &thread.project_id, Path::new(&thread.cwd))?;
-        let mut env = self.shared.provider_env(&provider, descriptor.as_ref());
+        let mut env = self.shared.provider_env(deps.session_env(&provider), &provider, descriptor.as_ref());
         // The folder is trusted: a CLI with a question of its own hears so. What the user set for it stays.
         if let Some((name, value)) = flavor_for(provider.as_str()).trust_env
             && !env.iter().any(|(known, _)| known == name)

@@ -17,8 +17,26 @@ pub const OPENCODE_CONFIG_ENV: &str = "OPENCODE_CONFIG_CONTENT";
 
 /// Runs the OpenCode TUI with its own server. Without it `opencode` joins the user's one background server, which read its
 /// config when it started: the endpoint would be ignored, or leak into the user's other sessions. (`opencode acp` always has
-/// a private server and takes no such flag.) Checked 2026-12-21 at opencode.ai/docs/cli.
+/// a private server and takes no such flag.) Checked 2026-12-21 at opencode.ai/docs/cli. OpenCode 1 does not know the option
+/// and ends with its help; there every TUI has its own server.
 const OPENCODE_PRIVATE_SERVER: &str = "--standalone";
+
+/// The npm package of OpenCode 1, a release line of its own beside `@opencode/cli` (2.x): `opencode upgrade` stays on it.
+pub const OPENCODE_1_PACKAGE: &str = "opencode-ai";
+
+/// OpenCode 1, whose CLI line and config differ. A version that is not known counts as 2.x, which unimux installs.
+fn is_opencode_1(version: Option<&str>) -> bool {
+    version.and_then(crate::version::major).is_some_and(|major| major < 2)
+}
+
+/// The registry row of OpenCode as it holds for the installed `version`: 1.x is compared with the versions of its own package.
+pub fn opencode_for(version: Option<&str>) -> Option<ProviderDescriptor> {
+    let mut d = crate::registry().get("opencode")?.clone();
+    if is_opencode_1(version) {
+        d.update.version_source = format!("npm:{OPENCODE_1_PACKAGE}");
+    }
+    Some(d)
+}
 
 /// `<prefix><slug>` with slug = `[a-z0-9-]{1,40}` (the custom and endpoint ids of `ProviderId::new`).
 fn has_id(id: &str, prefix: &str) -> bool {
@@ -131,58 +149,81 @@ pub fn descriptor_for_custom(custom: &Value) -> Option<ProviderDescriptor> {
     })
 }
 
-/// The OpenCode package that speaks the endpoint's API.
-fn opencode_package(api: &str) -> &'static str {
-    match api {
-        "anthropic" => "@opencode/ai/providers/anthropic-compatible",
-        _ => "@opencode/ai/providers/openai-compatible",
+/// The OpenCode package that speaks the endpoint's API: a module of OpenCode 2, an AI SDK package that OpenCode 1 has built in
+/// (`BUNDLED_PROVIDERS` in packages/opencode/src/provider/provider.ts of 1.19.6). Both add `/messages` or `/chat/completions`
+/// to the base URL.
+fn opencode_package(api: &str, is_v1: bool) -> &'static str {
+    match (api, is_v1) {
+        ("anthropic", false) => "@opencode/ai/providers/anthropic-compatible",
+        ("anthropic", true) => "@ai-sdk/anthropic",
+        (_, false) => "@opencode/ai/providers/openai-compatible",
+        (_, true) => "@ai-sdk/openai-compatible",
     }
+}
+
+/// An endpoint of the settings as an OpenCode provider.
+struct Endpoint<'a> {
+    id: &'a str,
+    name: &'a str,
+    base_url: &'a str,
+    api: &'a str,
+    model: &'a str,
+    key_env: Option<&'a str>,
 }
 
 /// The inline OpenCode config of an endpoint: one provider under the endpoint's id with its base URL and model, the API key
 /// read by OpenCode from the env var the endpoint names (`{env:NAME}`; the value stays in the vault and reaches the process as
 /// that variable, never in this text), and the endpoint's model as the default. Key names follow OpenCode's current config
-/// format (opencode.ai/docs/providers and /docs/config, checked 2026-12-21: `providers`, `package`, `settings`).
-fn opencode_config(id: &str, name: &str, base_url: &str, api: &str, model: &str, key_env: Option<&str>) -> String {
-    let mut settings = json!({ "baseURL": base_url });
-    if let Some(env) = key_env {
+/// format (opencode.ai/docs/providers and /docs/config, checked 2026-12-21: `providers`, `package`, `settings`); OpenCode 1
+/// ignores that one and reads `provider`, `npm`, `options` (its docs at v1.19.6; checked with `opencode models` and a session
+/// of `opencode acp`). Without a key variable no key is named, but the Anthropic package of OpenCode 1 gets an empty one: it
+/// would send the user's `ANTHROPIC_API_KEY` to the endpoint, or refuse to work when there is none.
+fn opencode_config(e: &Endpoint, is_v1: bool) -> String {
+    let mut settings = json!({ "baseURL": e.base_url });
+    if let Some(env) = e.key_env {
         settings["apiKey"] = Value::from(format!("{{env:{env}}}"));
+    } else if is_v1 && e.api == "anthropic" {
+        settings["apiKey"] = Value::from("");
     }
     let mut models = serde_json::Map::new();
-    models.insert(model.to_string(), json!({}));
+    models.insert(e.model.to_string(), json!({}));
+    let package = opencode_package(e.api, is_v1);
+    let (list, item) = if is_v1 {
+        ("provider", json!({ "name": e.name, "npm": package, "options": settings, "models": models }))
+    } else {
+        ("providers", json!({ "name": e.name, "package": package, "settings": settings, "models": models }))
+    };
     let mut provider = serde_json::Map::new();
-    provider.insert(
-        id.to_string(),
-        json!({ "name": name, "package": opencode_package(api), "settings": settings, "models": Value::Object(models) }),
-    );
-    json!({
-        "$schema": "https://opencode.ai/config.json",
-        "providers": Value::Object(provider),
-        "model": format!("{id}/{model}"),
-    })
-    .to_string()
+    provider.insert(e.id.to_string(), item);
+    let mut config = json!({ "$schema": "https://opencode.ai/config.json", "model": format!("{}/{}", e.id, e.model) });
+    config[list] = Value::Object(provider);
+    config.to_string()
 }
 
-/// The descriptor of a `settings.endpoints[]` item: the registry's OpenCode descriptor under the endpoint's id and name, with
-/// `OPENCODE_CONFIG_CONTENT` (the endpoint as an OpenCode provider and default model) added to its env and a private server for
-/// its CLI mode. None for a bad id, an
-/// unknown API, a missing base URL or model.
+/// [`descriptor_for_endpoint_on`] while the installed version of OpenCode is not known.
 pub fn descriptor_for_endpoint(endpoint: &Value) -> Option<ProviderDescriptor> {
+    descriptor_for_endpoint_on(endpoint, None)
+}
+
+/// The descriptor of a `settings.endpoints[]` item: OpenCode's ([`opencode_for`] the installed `version`) under the endpoint's
+/// id and name, with `OPENCODE_CONFIG_CONTENT` (the endpoint as an OpenCode provider and default model) added to its env and a
+/// private server for its CLI mode. None for a bad id, an unknown API, a missing base URL or model.
+pub fn descriptor_for_endpoint_on(endpoint: &Value, version: Option<&str>) -> Option<ProviderDescriptor> {
     let id = endpoint.get("id").and_then(Value::as_str).filter(|id| has_id(id, "endpoint-"))?;
     let base_url = text(endpoint, "baseUrl")?;
     let model = text(endpoint, "model")?;
     let api = endpoint.get("api").and_then(Value::as_str).filter(|a| matches!(*a, "openai" | "anthropic"))?;
     let name = text(endpoint, "name").unwrap_or(id);
     let key_env = endpoint.get("secretEnv").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str);
-    let mut d = crate::registry().get("opencode")?.clone();
+    let is_v1 = is_opencode_1(version);
+    let mut d = opencode_for(version)?;
     d.id = id.to_string();
     d.display_name = name.to_string();
-    if let Some(tui) = d.tui.as_mut() {
+    if let Some(tui) = d.tui.as_mut().filter(|_| !is_v1) {
         tui.args.push(OPENCODE_PRIVATE_SERVER.to_string());
     }
+    let value = opencode_config(&Endpoint { id, name, base_url, api, model, key_env }, is_v1);
     d.quirks.env.retain(|p| p.name != OPENCODE_CONFIG_ENV);
-    d.quirks
-        .env
-        .push(EnvPair { name: OPENCODE_CONFIG_ENV.to_string(), value: opencode_config(id, name, base_url, api, model, key_env) });
+    d.quirks.env.push(EnvPair { name: OPENCODE_CONFIG_ENV.to_string(), value });
     Some(d)
 }

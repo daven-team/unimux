@@ -77,6 +77,28 @@ export const providerMessages = {
   'Nie udało się zapisać sekretu. Spróbuj ponownie.': ['Could not save the secret. Try again.', 'Das Geheimnis konnte nicht gespeichert werden. Versuche es erneut.', 'No se pudo guardar el secreto. Inténtalo de nuevo.', "Impossible d'enregistrer le secret. Réessayez.", 'Não foi possível guardar o segredo. Tente novamente.'],
   'Nie udało się usunąć sekretu. Spróbuj ponownie.': ['Could not remove the secret. Try again.', 'Das Geheimnis konnte nicht entfernt werden. Versuche es erneut.', 'No se pudo quitar el secreto. Inténtalo de nuevo.', 'Impossible de supprimer le secret. Réessayez.', 'Não foi possível remover o segredo. Tente novamente.'],
   'Nie udało się odczytać listy sekretów.': ['Could not read the list of secrets.', 'Die Liste der Geheimnisse konnte nicht gelesen werden.', 'No se pudo leer la lista de secretos.', 'Impossible de lire la liste des secrets.', 'Não foi possível ler a lista de segredos.'],
+  // A cell or a thread that starts without a saved secret (src-tauri/crates/unimux-app/src/providers.rs).
+  '{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.': [
+    "{name}: the secret {variable} cannot be read. Type it again in the provider's settings.",
+    '{name}: Das Geheimnis {variable} kann nicht gelesen werden. Gib es in den Einstellungen des Anbieters erneut ein.',
+    '{name}: no se puede leer el secreto {variable}. Escríbelo de nuevo en los ajustes del proveedor.',
+    '{name} : le secret {variable} ne peut pas être lu. Saisissez-le à nouveau dans les réglages du fournisseur.',
+    '{name}: não é possível ler o segredo {variable}. Escreva-o novamente nas definições do fornecedor.',
+  ],
+  '{name}: nie można odczytać sekretów: {variables}. Wpisz je ponownie w ustawieniach dostawcy.': [
+    "{name}: these secrets cannot be read: {variables}. Type them again in the provider's settings.",
+    '{name}: Diese Geheimnisse können nicht gelesen werden: {variables}. Gib sie in den Einstellungen des Anbieters erneut ein.',
+    '{name}: no se pueden leer estos secretos: {variables}. Escríbelos de nuevo en los ajustes del proveedor.',
+    '{name} : ces secrets ne peuvent pas être lus : {variables}. Saisissez-les à nouveau dans les réglages du fournisseur.',
+    '{name}: não é possível ler estes segredos: {variables}. Escreva-os novamente nas definições do fornecedor.',
+  ],
+  '{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.': [
+    "{name}: unimux has no access to the system's key store, so the agent runs without the saved secrets. Restart unimux and allow the access.",
+    '{name}: unimux hat keinen Zugriff auf den Schlüsselspeicher des Systems, daher läuft der Agent ohne die gespeicherten Geheimnisse. Starte unimux neu und erlaube den Zugriff.',
+    '{name}: unimux no tiene acceso al almacén de claves del sistema, así que el agente funciona sin los secretos guardados. Reinicia unimux y permite el acceso.',
+    "{name} : unimux n'a pas accès au magasin de clés du système, l'agent fonctionne donc sans les secrets enregistrés. Redémarrez unimux et autorisez l'accès.",
+    '{name}: o unimux não tem acesso ao armazenamento de chaves do sistema, por isso o agente funciona sem os segredos guardados. Reinicie o unimux e permita o acesso.',
+  ],
   // The install window for the providers beyond Claude and Codex (Task PR-4a).
   'Otwórz stronę instalacji': ['Open the install page', 'Installationsseite öffnen', 'Abrir la página de instalación', "Ouvrir la page d'installation", 'Abrir a página de instalação'],
   'Instalacja ręczna': ['Manual install', 'Manuelle Installation', 'Instalación manual', 'Installation manuelle', 'Instalação manual'],
@@ -85,12 +107,12 @@ export const providerMessages = {
   // Updates of the programs (Task PR-4b).
   'Aktualizuj': ['Update', 'Aktualisieren', 'Actualizar', 'Mettre à jour', 'Atualizar'],
   'Aktualizuj wszystkie': ['Update all', 'Alle aktualisieren', 'Actualizar todos', 'Tout mettre à jour', 'Atualizar todos'],
-  'Zatrzymaj {count} sesji {name}, aby zaktualizować.': [
-    'Stop {count} sessions of {name} to update.',
-    'Beende {count} Sitzungen von {name}, um zu aktualisieren.',
-    'Detén {count} sesiones de {name} para actualizar.',
-    'Arrêtez {count} sessions de {name} pour mettre à jour.',
-    'Pare {count} sessões de {name} para atualizar.',
+  'Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.': [
+    'Stop the running sessions of {name} ({count}) to update.',
+    'Beende die laufenden Sitzungen von {name} ({count}), um zu aktualisieren.',
+    'Detén las sesiones en curso de {name} ({count}) para actualizar.',
+    'Arrêtez les sessions en cours de {name} ({count}) pour mettre à jour.',
+    'Pare as sessões em curso de {name} ({count}) para atualizar.',
   ],
   'Działające sesje użyją nowej wersji po ponownym uruchomieniu.': [
     'Running sessions use the new version after a restart.',

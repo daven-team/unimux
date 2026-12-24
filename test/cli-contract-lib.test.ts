@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without type declarations
-import { accountHomes, acpAnswer, agentProgram, arity, arityOfMissingValue, expectedInHelp, findProviderCli, mentions, parseVersion, providerCliEnv, schemaDiff, schemaVersion, usedCodexMethods } from '../scripts/cli-contract-lib.mjs';
+import { accountHomes, acpAnswer, agentProgram, arity, arityOfMissingValue, expectedInHelp, findProviderCli, mentions, openCodeForm, parseVersion, providerCliEnv, schemaDiff, schemaVersion, usedCodexMethods } from '../scripts/cli-contract-lib.mjs';
 
 const { providers } = JSON.parse(readFileSync('src-tauri/crates/unimux-providers/registry.json', 'utf8'));
 const row = (id: string) => providers.find((p: { id: string }) => p.id === id);
@@ -18,10 +18,19 @@ describe('version rules', () => {
     expect(parseVersion('prefixed-v', 'tool v1.2.3 v4.5.6')).toBe('1.2.3');
     expect(parseVersion('prefixed-v', 'v1.2.3a v10.23x dev1.2')).toBeNull();
     expect(parseVersion('prefixed-v', 'no version here')).toBeNull();
+    expect(['1.19.6\n', 'opencode v2.6.7\n', 'none'].map((text) => parseVersion(row('opencode').versionParse, text))).toEqual(['1.19.6', '2.6.7', null]);
     expect(() => parseVersion('other', '1.2.3')).toThrow(/other/);
   });
   it('knows the rule of every provider', () => {
     for (const p of providers) if (!['claude', 'codex'].includes(p.id)) expect(parseVersion(p.versionParse, 'v1.2.3 1.2.3')).toBe('1.2.3');
+  });
+});
+
+describe('the endpoint of an OpenCode cell', () => {
+  it('has the form of the installed release line', () => {
+    const fixture = JSON.parse(readFileSync('test/fixtures/opencode-endpoint.json', 'utf8'));
+    expect(openCodeForm(fixture, '1.19.6')).toBe(fixture.v1);
+    for (const version of ['2.6.7', null]) expect(openCodeForm(fixture, version).args).toEqual(['--standalone']);
   });
 });
 

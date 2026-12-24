@@ -2,13 +2,18 @@
 //! Codex keep their 1.2.8 paths and never depend on the `providers` feature; another registry provider, a custom provider
 //! command or a compatible endpoint (PR-3b) starts only while the feature is on and it is enabled; anything else (an id this
 //! build does not know, a disabled provider, a provider without a CLI mode) starts the cell's plain shell and the renderer
-//! says why. Pure: no I/O.
+//! says why. Pure, but for [`look_for_program`], which fits the plan to the installed program.
+
+use std::sync::Arc;
 
 use serde_json::Value;
+use unimux_agents::cli::CLI_WAIT_MS;
+use unimux_agents::cli::status::{CliState, CliStatus};
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
+use crate::context::AppContext;
 use crate::providers::view::provider_enabled;
-use crate::providers::{descriptor_of, prefs_of, updates_by_unimux};
+use crate::providers::{ProviderService, descriptor_of, prefs_of, updates_by_unimux};
 
 /// How a cell of a profile starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +54,26 @@ pub fn launch_plan(state: &Value, profile_cli: &str, providers_on: bool) -> Prov
             ProviderLaunch::Provider { id: pid, descriptor: Box::new(d), updates_by_unimux }
         }
     }
+}
+
+/// The plan with the descriptor for the installed version of its program (OpenCode 1 takes other arguments than 2), looked
+/// for now. `Err` with its name and status: it is definitely not installed. `anyway`: the user starts it without a search.
+pub async fn look_for_program(
+    ctx: &Arc<AppContext>,
+    plan: ProviderLaunch,
+    anyway: bool,
+) -> Result<ProviderLaunch, (String, Box<CliStatus>)> {
+    let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok(plan) };
+    if !anyway {
+        let status = crate::commands::agents::cli_detector(ctx).get_for_start(&id, CLI_WAIT_MS).await;
+        if status.state == CliState::Missing {
+            return Err((descriptor.display_name, Box::new(status)));
+        }
+    }
+    if let Some(fitted) = ProviderService::get(ctx).descriptor(id.as_str()) {
+        *descriptor = fitted;
+    }
+    Ok(ProviderLaunch::Provider { id, descriptor, updates_by_unimux })
 }
 
 #[cfg(test)]

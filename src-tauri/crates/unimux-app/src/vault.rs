@@ -315,10 +315,10 @@ impl SecretVault {
 }
 
 /// Tells the user in a toast when the file of the vault could not be read or was damaged: once, or with `again` (the user
-/// tried to save something) every time while it cannot be read.
-pub fn tell(ctx: &AppContext, vault: &SecretVault, again: bool) {
+/// tried to save something) every time while it cannot be read. `cell`: the cell that starts, whose window shows it.
+pub fn tell(ctx: &AppContext, cell: Option<&str>, vault: &SecretVault, again: bool) {
     if let Some((key, file)) = vault.take_problem(again) {
-        ctx.app_notice(&translate(&crate::lifecycle::language(ctx), key, &[("file", &file.to_string_lossy())]));
+        ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, &[("file", &file.to_string_lossy())]));
     }
 }
 

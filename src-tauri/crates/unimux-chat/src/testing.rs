@@ -93,6 +93,8 @@ pub struct FakeDeps {
     search: watch::Sender<bool>,
     /// The answer of `program_only_in_a_cell`.
     only_in_a_cell: AtomicBool,
+    /// How many sessions asked for `session_env`.
+    session_envs: AtomicUsize,
     /// The variables of `env` the user keeps as secrets.
     secret_env: Mutex<Vec<String>>,
     homes: Mutex<HashMap<String, PathBuf>>,
@@ -141,6 +143,7 @@ impl Default for FakeDeps {
             vars: Mutex::new(Vec::new()),
             search: watch::Sender::new(false),
             only_in_a_cell: AtomicBool::new(false),
+            session_envs: AtomicUsize::new(0),
             secret_env: Mutex::default(),
             homes: Mutex::new(HashMap::new()),
             auto_continue: AtomicBool::new(true),
@@ -312,6 +315,11 @@ impl FakeDeps {
         *self.removal.lock() = answer;
     }
 
+    /// How many sessions started with the environment that tells about unreadable secrets.
+    pub fn session_envs(&self) -> usize {
+        self.session_envs.load(Ordering::Relaxed)
+    }
+
     pub fn delay_removal(&self, delay: Duration) {
         *self.removal_delay.lock() = delay;
     }
@@ -359,6 +367,11 @@ impl ChatDeps for FakeDeps {
 
     fn spawn_env(&self, _provider: &ProviderId) -> Vec<(String, String)> {
         self.env.lock().clone()
+    }
+
+    fn session_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
+        self.session_envs.fetch_add(1, Ordering::Relaxed);
+        self.spawn_env(provider)
     }
 
     fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
