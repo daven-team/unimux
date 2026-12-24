@@ -16,8 +16,9 @@ import { Tabs, type TabDef } from '../ui/Tabs';
 import { toast } from '../ui/Toast';
 import { CardView } from './CardView';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
-import { cardOwner, useOwnerThreads } from './owners';
+import { cardOwner, useOwnerRoutines, useOwnerThreads } from './owners';
 import { PageView } from './PageView';
+import { projectNames } from './ProjectName';
 import './dashboard.css';
 
 export { CardView } from './CardView';
@@ -62,12 +63,13 @@ function dropSide(slot: Element, grid: Element, x: number, y: number): DropSide 
   return x >= box.left + box.width / 2 ? 'right' : 'left';
 }
 
-function CardGrid({ cards, readOnly }: { cards: readonly Card[]; readOnly: boolean }) {
+function CardGrid({ cards, projects, readOnly }: { cards: readonly Card[]; projects: ReadonlyMap<string, string>; readOnly: boolean }) {
   const { tr } = useI18n();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads(cards);
-  const owners = useMemo(() => cards.map((card) => cardOwner(card, s, sessionTitles, threads, tr)), [cards, s, sessionTitles, threads, tr]);
+  const routines = useOwnerRoutines(cards);
+  const owners = useMemo(() => cards.map((card) => cardOwner(card, s, sessionTitles, threads, tr, routines)), [cards, s, sessionTitles, threads, tr, routines]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
@@ -126,7 +128,7 @@ function CardGrid({ cards, readOnly }: { cards: readonly Card[]; readOnly: boole
           data-dragged={card.id === dragged || undefined}
           data-drop={drop?.id === card.id && card.id !== dragged ? drop.side : undefined}
         >
-          <CardView card={card} ownerLabel={owners[i].label} ownerProvider={owners[i].provider} readOnly={readOnly} last={i === cards.length - 1} now={now} />
+          <CardView card={card} ownerLabel={owners[i].label} ownerProvider={owners[i].provider} projectName={projects.get(card.projectId ?? '')} readOnly={readOnly} last={i === cards.length - 1} now={now} />
         </li>
       ))}
     </ul>
@@ -205,12 +207,14 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
   // Chosen once: a page that becomes the main one later does not take the user away from what they read.
   const [tab, setTab] = useState(() => pages.find((p) => p.main)?.id ?? CARDS_TAB);
   const page = pages.find((p) => p.id === tab);
+  const known = useStore((st) => st.s.projects);
+  const projects = useMemo(() => projectNames([...cards, ...pages], known), [cards, pages, known]);
   return (
     <>
       <Head count={cards.length} pages={pages} tab={page ? page.id : CARDS_TAB} onTab={setTab} />
       <Notes dashboard={dashboard} />
       {/* While nothing can be written, agents cannot add cards either: no use telling the user to ask for one. */}
-      {page ? <PageView key={page.id} page={page} readOnly={readOnly} /> : cards.length > 0 ? <CardGrid cards={cards} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
+      {page ? <PageView key={page.id} page={page} projectName={projects.get(page.projectId ?? '')} readOnly={readOnly} /> : cards.length > 0 ? <CardGrid cards={cards} projects={projects} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
     </>
   );
 }

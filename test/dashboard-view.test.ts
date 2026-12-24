@@ -335,6 +335,52 @@ describe('owners', () => {
     expect(ownerOf('agent', 'project:p:docs')).toEqual({ label: 'docs', provider: null });
     expect(ownerOf('agent', 'builtin:claude')).toEqual({ label: 'Claude Code', provider: 'claude' });
   });
+  it('calls a routine by its name, whichever of its threads added the card', () => {
+    const run = (id: string, routineId: string, updatedAt: number, provider: string) =>
+      ({ id, title: `Report ${id}`, agentRef: 'builtin:claude', provider, updatedAt, automation: { kind: 'routine', routineId, runId: id } });
+    const threads = [run('mon', 'r', 1, 'claude'), run('tue', 'r', 2, 'codex'), run('wed', 'q', 3, 'gemini')];
+    const nameOf = (routineId: string, routines: object[]) =>
+      owners.cardOwner({ ownerKind: 'thread', ownerId: `routine:${routineId}` }, state, {}, threads, (key: string) => en(key), routines);
+    expect(nameOf('r', [{ id: 'q', name: 'Other' }, { id: 'r', name: 'Daily report' }])).toEqual({ label: 'Daily report', provider: 'codex' });
+    expect(nameOf('r', [])).toEqual({ label: 'Report tue', provider: 'codex' });
+    expect(nameOf('gone', [])).toEqual({ label: en('Usunięte zadanie'), provider: null });
+  });
+  it('reads the routines only while one of them owns a card, and again when they change', async () => {
+    const list = vi.fn(async () => [{ id: 'r', name: list.mock.calls.length > 1 ? 'Renamed' : 'Daily report' }]);
+    let changed = () => {};
+    const [before, on] = [mc.routines, mc.on as (channel: string, cb: () => void) => () => void];
+    mc.routines = { list };
+    mc.on = (channel: string, cb: () => void) => { if (channel === 'routines:changed') changed = cb; return on(channel, cb); };
+    const Probe = ({ ownerId }: { ownerId: string }) =>
+      react.createElement('output', null, owners.useOwnerRoutines([{ ownerKind: 'thread', ownerId }]).map((r: { name: string }) => r.name).join());
+    mounted = await mount(h(Probe, { ownerId: 't1' }));
+    expect(list).not.toHaveBeenCalled();
+    await mounted.rerender(h(Probe, { ownerId: 'routine:r' }));
+    expect(mounted.container.textContent).toBe('Daily report');
+    await act(async () => { changed(); });
+    expect(mounted.container.textContent).toBe('Renamed');
+    Object.assign(mc, { routines: before, on });
+  });
+});
+
+describe('the project of a card', () => {
+  const projects = [{ id: 'p', name: 'Shop' }, { id: 'q', name: 'Blog' }, { id: 'z', name: 'Empty' }];
+  const cardOf = (id: string, projectId?: string) => ({ ...rich().cards[0], id, projectId, refresh: undefined }) as Card;
+  const shown = async (cards: Card[]) => {
+    const { useStore } = await import(/* @vite-ignore */ base + 'store');
+    const before = useStore.getState().s;
+    await act(async () => { useStore.setState({ s: { ...before, projects: projects.map((p) => ({ ...p, path: '/', tabs: [] })) } }); });
+    mounted = await mount(h(view.DashboardBody, { dashboard: { ...emptyDashboard(), cards } }));
+    const names = [...mounted.container.querySelectorAll('.dash-slot')].map((slot) => slot.querySelector('.dash-project')?.textContent ?? null);
+    await act(async () => { useStore.setState({ s: before }); });
+    return names;
+  };
+  it('is named while cards of more than one project are there', async () => {
+    expect(await shown([cardOf('a', 'p'), cardOf('b', 'q'), cardOf('c'), cardOf('d', 'removed')])).toEqual(['Shop', 'Blog', null, null]);
+  });
+  it('is not named when there is only one', async () => {
+    expect(await shown([cardOf('a', 'p'), cardOf('b', 'p'), cardOf('c')])).toEqual([null, null, null]);
+  });
 });
 
 describe('dashboardStore', () => {

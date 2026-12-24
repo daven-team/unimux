@@ -15,6 +15,7 @@ import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { refreshNow, userChange } from './dashboardStore';
+import { ProjectName } from './ProjectName';
 import { failReason } from './scriptText';
 
 const SIZE_LABEL: Readonly<Record<CardSize, MessageKey>> = {
@@ -27,6 +28,8 @@ export interface CardViewProps {
   ownerLabel: string;
   /** Whose mark stands before the name; none when the provider is not known. */
   ownerProvider?: ProviderId | null;
+  /** The project of the card, when the dashboard has more than one. */
+  projectName?: string;
   /** Shown without the menu and without dragging. */
   readOnly: boolean;
   /** The last card of the dashboard (it cannot move later). */
@@ -47,7 +50,7 @@ function dragWholeCard(e: DragEvent<HTMLElement>): void {
 const useAllPaused = (): boolean => useStore((st) => st.s.settings.dashboardScriptsPaused) === true;
 
 /** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
-function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardViewProps, 'last'>) {
+function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last'>) {
   const { tr, language } = useI18n();
   const allPaused = useAllPaused();
   const { refresh, lastRefresh } = card;
@@ -81,6 +84,7 @@ function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardV
         {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : <Icon name="agent" size={12} />}
         <span className="dash-owner-name">{ownerLabel}</span>
       </span>
+      {projectName ? <ProjectName name={projectName} /> : null}
       {refresh && refreshPaused
         ? <span className="dash-refresh" title={tr('Odświeżanie wstrzymane')}><Icon name="pause" size={12} /><span className="dash-refresh-text">{tr('Odświeżanie wstrzymane')}</span></span>
         : <span className="dash-updated" title={`${refreshing}\n${new Date(at).toLocaleString(language)}`}>
@@ -91,7 +95,7 @@ function CardFoot({ card, ownerLabel, ownerProvider, readOnly, now }: Omit<CardV
   );
 }
 
-export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, readOnly, last = false, now }: CardViewProps) {
+export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, projectName, readOnly, last = false, now }: CardViewProps) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const { id, position } = card;
@@ -142,11 +146,11 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
       aria-label={card.title}
       menu={menu}
       actions={fromScript && card.body.kind === 'text' ? <Chip icon="terminal" className="dash-script" title={tr('Treść z wyniku skryptu: zwykły tekst, linki nie działają')}>{tr('ze skryptu')}</Chip> : undefined}
-      title={<div className={readOnly ? 'dash-card-title' : 'dash-card-title is-handle'} title={card.title} draggable={readOnly ? undefined : true} onDragStart={readOnly ? undefined : dragWholeCard}>{card.title}</div>}
+      title={<div className={readOnly ? 'dash-card-title' : 'dash-card-title is-handle'} title={projectName ? `${card.title}\n${projectName}` : card.title} draggable={readOnly ? undefined : true} onDragStart={readOnly ? undefined : dragWholeCard}>{card.title}</div>}
     >
       <div className="dash-card-content"><CardBodyView body={card.body} plain={fromScript} size={card.size} label={card.title} /></div>
-      <CardFoot card={card} ownerLabel={ownerLabel} ownerProvider={ownerProvider} readOnly={readOnly} now={now} />
-      {askFrom ? <AskAgentPopover card={card} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
+      <CardFoot card={card} ownerLabel={ownerLabel} ownerProvider={ownerProvider} projectName={projectName} readOnly={readOnly} now={now} />
+      {askFrom ? <AskAgentPopover item={card} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
     </Card>
   );
 });

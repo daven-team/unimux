@@ -1,12 +1,14 @@
-// Who added a card or a page, as the user knows them: a cell by its label, a conversation by its title, an agent by its name, with the
-// provider whose mark the card shows. Conversations are read only while a card belongs to one or to an agent.
+// Who added a card or a page, as the user knows them: a cell by its label, a conversation by its title, a routine or an agent by its
+// name, with the provider whose mark the card shows. Conversations are read only while a card belongs to one, to a routine or to an
+// agent, and routines only while it belongs to one.
 import { useEffect, useState } from 'react';
 import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
-import type { OwnerKind } from '../../../shared/dashboard';
+import { ROUTINE_OWNER, type OwnerKind } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import type { Routine } from '../../../shared/routines';
 import { findCell, getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
 
@@ -18,13 +20,21 @@ export interface CardOwner {
 
 /** What tells the owner of a card or a page. */
 type Owned = { ownerKind: OwnerKind; ownerId: string };
-type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'agentRef' | 'provider' | 'updatedAt'>;
+type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'agentRef' | 'provider' | 'updatedAt' | 'automation'>;
+type OwnerRoutine = Pick<Routine, 'id' | 'name'>;
 
 const BUILTIN = 'builtin:';
 
+/** The routine that owns a card or a page. */
+const routineOf = ({ ownerKind, ownerId }: Owned): string | null =>
+  ownerKind === 'thread' && ownerId.startsWith(ROUTINE_OWNER) ? ownerId.slice(ROUTINE_OWNER.length) : null;
+
+const newestOf = (threads: readonly OwnerThread[]): OwnerThread | null =>
+  threads.reduce<OwnerThread | null>((a, b) => (a && a.updatedAt >= b.updatedAt ? a : b), null);
+
 export function cardOwner(
   card: Owned, s: AppState, sessionTitles: Readonly<Record<string, string>>, threads: readonly OwnerThread[],
-  tr: (key: MessageKey) => string,
+  tr: (key: MessageKey) => string, routines: readonly OwnerRoutine[] = [],
 ): CardOwner {
   const { ownerKind, ownerId } = card;
   if (ownerKind === 'cell') {
@@ -36,6 +46,12 @@ export function cardOwner(
       provider: profile.cli === 'shell' ? cell.session?.cli ?? null : profile.cli,
     };
   }
+  const routineId = routineOf(card);
+  if (routineId !== null) {
+    const newest = newestOf(threads.filter(({ automation }) => automation?.kind === 'routine' && automation.routineId === routineId));
+    const name = routines.find((r) => r.id === routineId)?.name.trim();
+    return { label: name || newest?.title.trim() || tr('Usunięte zadanie'), provider: newest?.provider ?? null };
+  }
   if (ownerKind === 'thread') {
     const thread = threads.find((t) => t.id === ownerId);
     if (!thread) return { label: tr('Nieznana rozmowa'), provider: null };
@@ -46,7 +62,7 @@ export function cardOwner(
     return { label: providerDisplayName(provider, s.settings), provider };
   }
   // `unimux:<name>`, `user:<name>` or `project:<projectId>:<name>`; its newest conversation tells the provider it runs on.
-  const newest = threads.filter((t) => t.agentRef === ownerId).reduce<OwnerThread | null>((a, b) => (a && a.updatedAt >= b.updatedAt ? a : b), null);
+  const newest = newestOf(threads.filter((t) => t.agentRef === ownerId));
   return { label: ownerId.slice(ownerId.lastIndexOf(':') + 1), provider: newest?.provider ?? null };
 }
 
@@ -74,4 +90,25 @@ export function useOwnerThreads(cards: readonly Owned[]): readonly ChatThread[] 
     return () => { closed = true; off(); };
   }, [needed]);
   return threads;
+}
+
+const NO_ROUTINES: readonly OwnerRoutine[] = [];
+
+/** The routines the names of the owners need, kept up to date; none are read when no routine owns anything. */
+export function useOwnerRoutines(cards: readonly Owned[]): readonly OwnerRoutine[] {
+  const needed = cards.some((card) => routineOf(card) !== null);
+  const [routines, setRoutines] = useState<readonly OwnerRoutine[]>(NO_ROUTINES);
+  useEffect(() => {
+    if (!needed) return;
+    /** An older answer that comes late is dropped. */
+    let last = 0;
+    const read = () => {
+      const id = ++last;
+      window.mc.routines.list().then((list) => { if (id === last) setRoutines(list); }, () => undefined);
+    };
+    const off = window.mc.on('routines:changed', read);
+    read();
+    return () => { last++; off(); };
+  }, [needed]);
+  return routines;
 }

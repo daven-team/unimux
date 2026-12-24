@@ -4,6 +4,11 @@
 import { parseChart } from './chartFormat';
 
 export type OwnerKind = 'thread' | 'cell' | 'agent';
+/**
+ * A routine owns as a `thread` with this before its id: every run is a new thread, and all of them go on with the same cards
+ * and pages.
+ */
+export const ROUTINE_OWNER = 'routine:';
 export type CardSize = 'small' | 'wide' | 'tall' | 'large' | 'full' | 'fullTall';
 
 export const CARD_SIZES: readonly CardSize[] = ['small', 'wide', 'tall', 'large', 'full', 'fullTall'];
@@ -132,11 +137,14 @@ export type UserChange =
 
 export type ApplyResult = { ok: true; dashboard: Dashboard } | { ok: false; refusal: Refusal };
 
-/** The longest request of the user about a card, in characters. */
+/** The longest request of the user about a card or page, in characters. */
 export const ASK_AGENT_MAX = 2000;
-/** Where the owner of a card reads a request about it. */
+/** Where the owner of a card or page reads a request about it. */
 export type AskTarget = { kind: 'cell'; cellId: string } | { kind: 'thread'; threadId: string } | { kind: 'agent'; agentRef: string; projectId: string };
-/** `prompt` is in the user's language and never holds the content of the card. `empty` is also a request that is too long. */
+/**
+ * `prompt` is in the user's language and never holds the content of the card or page. `unknownCard` is also a page that is
+ * gone, `empty` a request that is too long.
+ */
 export type AskAgentResult = { ok: true; target: AskTarget; prompt: string } | { ok: false; reason: 'unknownCard' | 'ownerGone' | 'agentModeOff' | 'empty' };
 
 /** A file of a script as the consent dialog shows it: its text (only the start when `truncated`), nothing when it is no text. */
@@ -214,8 +222,8 @@ export interface DashboardApi {
   refreshNow(cardId: string): Promise<{ ok: boolean }>;
   /** Every card with a refresh script, in the order of the dashboard. */
   scripts(): Promise<ScriptInfo[]>;
-  /** Makes the prompt that asks the owner of a card to change it as `text` says; it sends nothing. */
-  askAgent(cardId: string, text: string): Promise<AskAgentResult>;
+  /** Makes the prompt that asks the owner of a card or page to change it as `text` says; it sends nothing. */
+  askAgent(id: string, text: string): Promise<AskAgentResult>;
   /** Answers a `dashboard:consent` question. Rejects when the consent could not be saved; the question is then still open. */
   answerConsent(id: string, allow: boolean): Promise<void>;
   /**

@@ -4280,7 +4280,7 @@
    "domain": "dashboard",
    "params": [
     {
-     "name": "cardId",
+     "name": "id",
      "type": "string",
      "optional": false
     },
@@ -4291,7 +4291,7 @@
     }
    ],
    "returns": "Promise<AskAgentResult>",
-   "call": "t.invoke('dashboard:askAgent', cardId, text)"
+   "call": "t.invoke('dashboard:askAgent', id, text)"
   },
   {
    "path": "dashboard.answerConsent",

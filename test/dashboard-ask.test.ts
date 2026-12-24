@@ -2,7 +2,7 @@
 // "Poproś agenta o zmianę" (1.3.0, plan 11): the request of the user reaches the owner of a card and waits there to be sent.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AskAgentResult, Card } from '../src/shared/dashboard';
+import type { AskAgentResult, Card, Page } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
@@ -26,7 +26,7 @@ const en = (key: string): string => translate('en', key as never);
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let askAgent: (card: Card, text: string) => Promise<void>; let CardView: any; let ui: any; let menus: any; let react: any;
+let askAgent: (item: Card | Page, text: string) => Promise<void>; let CardView: any; let PageView: any; let ui: any; let menus: any; let react: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', {
     platform: 'win32', dashboard: { askAgent: m.askAgent }, clipboardWrite: m.clipboardWrite, on: () => () => undefined,
@@ -36,6 +36,7 @@ beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   ({ askAgent } = await load('dashboard/askAgent'));
   ({ CardView } = await load('dashboard/CardView'));
+  ({ PageView } = await load('dashboard/PageView'));
   [ui, menus, react] = [await load('ui/Toast'), await load('ui/ContextMenu'), await import('react')];
 }, 60000);
 
@@ -80,6 +81,49 @@ describe('askAgent', () => {
     m.askAgent.mockResolvedValue({ ok: true, target: { kind: 'agent', agentRef: 'unimux:reporter', projectId: 'p' }, prompt: PROMPT });
     await askAgent(card, 'x');
     expect(m.openAgentDraft.mock.calls).toEqual([[{ agentRef: 'unimux:reporter', projectId: 'p' }, PROMPT]]);
+  });
+});
+
+describe('asking about a page', () => {
+  const page: Page = { id: 'w', ownerKind: 'cell', ownerId: 'c1', title: 'Plan', kind: 'markdown', content: '# Plan', rev: 1, updatedAt: 1 };
+  let mounted: Mounted | undefined;
+  const find = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`);
+  const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
+  const open = async () => {
+    mounted = await mount(react.createElement(react.Fragment, null, react.createElement(PageView, { page }), react.createElement(ui.ToastHost)));
+    await click(find('dashboard-page-ask'));
+    return find<HTMLTextAreaElement>('dashboard-ask-text')!;
+  };
+  afterEach(() => mounted?.unmount());
+
+  it('passes the request on from the head of the page', async () => {
+    const field = await open();
+    expect(find('dashboard-page-ask')!.getAttribute('aria-expanded')).toBe('true');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await typeInto(field, 'shorter');
+    await press(field, 'Enter', { ctrlKey: true });
+    expect(m.askAgent.mock.calls).toEqual([['w', 'shorter']]);
+    expect(m.paste).toHaveBeenCalledWith('c1', PROMPT, false, { focus: true });
+    expect(find('dashboard-ask')).toBeNull();
+  });
+  it('gives the focus back to its button when the user cancels', async () => {
+    await press(await open(), 'Escape');
+    expect(find('dashboard-ask')).toBeNull();
+    expect(document.activeElement).toBe(find('dashboard-page-ask'));
+  });
+  it.each([
+    ['ownerGone', 'Agent, który dodał tę stronę, już nie istnieje. Możesz ją usunąć.'],
+    ['agentModeOff', 'Tę stronę dodał agent z trybu Agent, a ten tryb jest wyłączony. Włącz go, aby poprosić o zmianę.'],
+    ['unknownCard', 'Tej strony już nie ma na pulpicie.'],
+  ])('speaks of a page when it is refused with %s', async (reason, text) => {
+    m.askAgent.mockResolvedValue({ ok: false, reason });
+    await typeInto(await open(), 'shorter');
+    await click(find('dashboard-ask-send'));
+    expect(document.body.textContent).toContain(en(text));
+  });
+  it('is not offered while the dashboard is read-only', async () => {
+    mounted = await mount(react.createElement(PageView, { page, readOnly: true }));
+    expect(find('dashboard-page-ask')).toBeNull();
   });
 });
 

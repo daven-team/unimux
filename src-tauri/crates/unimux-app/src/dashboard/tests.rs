@@ -306,6 +306,64 @@ async fn ask_agent_names_the_agent_for_agent_owned_cards() {
     rig.ctx.saver.stop();
 }
 
+fn page(id: &str) -> Change {
+    let page_kind = unimux_dashboard::model::PageKind::Markdown;
+    let content = "SECRET-OUTPUT".into();
+    Change::PageCreate { id: id.into(), project_id: Some("p".into()), title: "Plan".into(), page_kind, content, main: None }
+}
+
+#[tokio::test]
+async fn ask_agent_takes_a_page_too() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
+    let service = rig.ctx.dashboard.get().unwrap();
+    service.apply(page("w"), &Actor::agent(OwnerKind::Cell, "plain")).unwrap();
+    service.apply(page("x"), &Actor::agent(OwnerKind::Cell, "closed")).unwrap();
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("w"), json!("shorter")]).await.unwrap();
+    let prompt = "Please change the dashboard page \"Plan\" (id: w) with the dashboard tool. My request: shorter";
+    assert_eq!(answer, json!({ "ok": true, "target": { "kind": "cell", "cellId": "plain" }, "prompt": prompt }));
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("x"), json!("shorter")]).await.unwrap();
+    assert_eq!(answer, json!({ "ok": false, "reason": "ownerGone" }));
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn ask_agent_opens_the_newest_thread_of_a_routine() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Thread, "routine:r"));
+    // Threads not used for long are archived at the start.
+    let now = now_ms();
+    let thread = |id: &str, routine: &str, at: i64, archived: bool| {
+        json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": format!("Report {id}"),
+            "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": now + at,
+            "updatedAt": now - at, "archived": archived, "unread": 0, "needsYou": false,
+            "automation": { "kind": "routine", "routineId": routine, "runId": id } })
+    };
+    let threads = [thread("a", "r", 1, false), thread("b", "r", 2, false), thread("c", "r", 3, true), thread("d", "q", 4, false)];
+    std::fs::create_dir_all(rig.ctx.data_dir.join("chat/threads")).unwrap();
+    let index = json!({ "version": 1, "threads": threads }).to_string();
+    std::fs::write(rig.ctx.data_dir.join("chat/threads.json"), index).unwrap();
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("a"), json!("hi")]).await.unwrap();
+    assert_eq!(answer["target"], json!({ "kind": "thread", "threadId": "b" }));
+    // The questions about scripts call it the same while the routine itself is gone.
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, "routine:r"), "Report b");
+
+    let service = rig.ctx.dashboard.get().unwrap();
+    service.apply(page("w"), &Actor::agent(OwnerKind::Thread, "routine:never")).unwrap();
+    let answer = rig.invoke("dashboard:askAgent", vec![json!("w"), json!("hi")]).await.unwrap();
+    assert_eq!(answer, json!({ "ok": false, "reason": "ownerGone" }));
+    rig.ctx.saver.stop();
+}
+
+#[tokio::test]
+async fn a_routine_is_called_by_its_name() {
+    let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
+    let routine = json!({ "id": "", "name": "Daily report", "enabled": false, "prompt": "Go.", "timezone": "UTC",
+        "target": { "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" }, "schedule": { "kind": "daily", "time": "08:00" } });
+    let service = crate::routines::RoutineService::ensure(&rig.ctx);
+    let routine = service.save(serde_json::from_value(routine).unwrap()).unwrap();
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &format!("routine:{}", routine.id)), "Daily report");
+    rig.ctx.saver.stop();
+}
+
 #[tokio::test]
 async fn ask_agent_opens_the_owner_thread() {
     let rig = ask_rig(&Actor::agent(OwnerKind::Cell, "plain"));
