@@ -43,10 +43,13 @@ export function useGitRepo(projectId: string, worktree: string | undefined, enab
     }
   }, [projectId, worktree, enabled]);
 
+  // What is on screen when the wait is over: an operation can end after the panel went on to another worktree.
+  const current = useRef(load);
+  current.current = load;
   const refresh = useCallback((delay = 250) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void load(), delay);
-  }, [load]);
+    timer.current = window.setTimeout(() => void current.current(), delay);
+  }, []);
 
   useEffect(() => {
     setStatus(null);
