@@ -96,8 +96,11 @@ it('has rules for a narrow view: the panel over the whole chat, a head that keep
   expect(covering).toContain('.chat-view + .agent-side { position: absolute; inset: 0;');
   expect(css).toMatch(/\n\.agent-main \{ position: relative;[^}]*container: agent-main/);
   expect(css).toMatch(/\n\.chat-head__agent \{ min-width: 0;[^}]*ellipsis/);
-  expect(block('chat-view (max-width: 560px)')).toContain('.chat-head > .ui-chip { display: none; }');
-  expect(block('chat-view (max-width: 360px)')).toContain('.chat-head .chat-head__cost { display: none; }');
+  expect(css).toMatch(/\n\.chat-head \.chat-head__permission \{ flex: none;/);
+  expect(css.match(/chat-head__permission \{[^}]*(?:flex-shrink|flex: 0 1)/)).toBeNull();
+  const narrow = block('chat-view (max-width: 560px)');
+  expect(narrow).toContain('.chat-head > .ui-chip { display: none; }');
+  expect(narrow).toContain('.chat-head .chat-head__cost { display: none; }');
 });
 
 it('leads to the prompts of the gallery from an empty library, its menu and the list of prompts', async () => {
