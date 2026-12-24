@@ -115,6 +115,12 @@ impl LiveSessions {
         }
     }
 
+    /// Whether [`Self::pick`] would find neither room nor an idle session.
+    pub fn is_full(&self, me: &ThreadId, max: usize) -> bool {
+        let counted = || self.entries.iter().filter(|(id, e)| *id != me && !e.stopping);
+        counted().count() >= max && !counted().any(|(_, e)| matches!(e.state, LiveState::Idle { .. }))
+    }
+
     /// Records a starting session of `me`.
     pub fn insert(&mut self, me: &ThreadId, provider: ProviderId, project_id: String) {
         let used = self.next_use();

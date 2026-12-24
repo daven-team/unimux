@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 361,
-  "invokeMethods": 311,
+  "methods": 362,
+  "invokeMethods": 312,
   "sendMethods": 47,
   "syncMembers": 3,
-  "channels": 327,
-  "invokeChannels": 281,
+  "channels": 328,
+  "invokeChannels": 282,
   "sendChannels": 46,
   "events": 64
  },
@@ -357,6 +357,13 @@
    "domain": "chat",
    "methods": [
     "chat.channels.save"
+   ]
+  },
+  "chat:channels:stopTask": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.channels.stopTask"
    ]
   },
   "chat:close": {
@@ -4165,6 +4172,31 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:channels:reroute', channelId, requestId, memberRefs)"
+  },
+  {
+   "path": "chat.channels.stopTask",
+   "kind": "invoke",
+   "channel": "chat:channels:stopTask",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "channelId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "requestId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "memberRef",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:channels:stopTask', channelId, requestId, memberRef)"
   },
   {
    "path": "chat.channels.requests",

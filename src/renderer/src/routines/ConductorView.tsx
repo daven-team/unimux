@@ -14,7 +14,7 @@ import { useStore } from '../store';
 import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
 import { ChannelDialog } from './ChannelDialog';
 import {
-  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
+  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
 } from './conductorStore';
 import './routines.css';
 
@@ -174,21 +174,21 @@ interface RequestProps {
   threadOf: (ref: string) => ChatThread | undefined;
 }
 
-/** How the task goes. A member has one open task at a time, and not every agent reports that it began: its thread shows it. */
-function workStatus(request: ConductorRequestView, member: string, task: AgentTask | undefined, thread: ChatThread | undefined): AgentTask['status'] | undefined {
-  if (request.queued.includes(member)) return 'queued';
-  const isAtWork = thread !== undefined && ['working', 'needsYou'].includes(agentStatus([thread]));
-  return task?.status === 'queued' && isAtWork ? 'in_progress' : task?.status;
-}
+const STARTING: { label: MessageKey; tone: Tone } = { label: 'Uruchamianie', tone: 'warning' };
 
-function MemberWork({ member, task, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined }) {
+/** `isNext`: of the tasks its member has not begun, this one comes first. */
+function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined; isNext: boolean }) {
   const { tr } = useI18n();
   const name = useMemberName()(member);
   const slug = agentRefSlug(member);
   const thread = threadOf(member);
-  const status = workStatus(request, member, task, thread);
+  // The backend notes when the turn of a task begins; every other task of the member waits, whatever its thread does.
+  const status = request.queued.includes(member) ? 'queued' : task?.status;
   const waitsForUser = status === 'in_progress' && thread !== undefined && agentStatus([thread]) === 'needsYou';
-  const badge = waitsForUser ? STATUS.needsYou : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
+  // Git may still make its folder, or its session starts.
+  const isStarting = status === 'queued' && isNext && (thread?.status === 'starting' || thread?.status === 'resuming');
+  const badge = waitsForUser ? STATUS.needsYou : isStarting ? STARTING : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
+  const canStop = thread !== undefined && (isStarting || (status === 'in_progress' && ['working', 'needsYou'].includes(agentStatus([thread]))));
   const reason = task?.blockedReason ?? task?.cancelReason;
   const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
   return (
@@ -197,7 +197,10 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
         {thread
           ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
           : <span className="conductor-work__name">{name}</span>}
-        {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
+        <span className="conductor-work__state">
+          {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
+          {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopTask(channel.id, request.id, member)} />}
+        </span>
       </div>
       {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}
       {channel.memberAgentRefs.includes(member) && (
@@ -211,13 +214,16 @@ function RequestCard(props: RequestProps) {
   const { request } = props;
   const { tr } = useI18n();
   const tasks = useStore((st) => st.s.automation.tasks);
+  // The oldest one comes first in the state.
+  const isNext = (task: AgentTask | undefined) => task !== undefined && tasks.find((t) => t.cellId === task.cellId && t.status === 'queued') === task;
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
       {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
       <ul className="conductor-request__members">
-        {requestMembers(request).map((member) => (
-          <MemberWork key={member} {...props} member={member} task={tasks.find((t) => t.id === request.tasks[member])} />
-        ))}
+        {requestMembers(request).map((member) => {
+          const task = tasks.find((t) => t.id === request.tasks[member]);
+          return <MemberWork key={member} {...props} member={member} task={task} isNext={isNext(task)} />;
+        })}
       </ul>
     </Card>
   );

@@ -49,7 +49,7 @@ use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
-use crate::orchestration::{TurnEnd, Withdrawal};
+use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread};
 use crate::store::queue::{SavedQueue, WaitingMessage};
@@ -62,6 +62,9 @@ use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_token
 pub(crate) const STREAM_CAP: usize = 256 * 1024;
 /// How many sent messages of the queue a thread remembers.
 const SENT_IDS: usize = 32;
+/// How long the conductor waits for the search for a program before it has its answer: an ordinary search ends in this time,
+/// and then the gates have passed too.
+const ANSWER_WITHIN: Duration = Duration::from_millis(500);
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -539,6 +542,9 @@ struct Actor {
     shows_held: bool,
     /// What the next start waits for first.
     before: Option<Before>,
+    /// The conductor, which gave the message of this start: it hands out nothing else until it has the answer, so it does not
+    /// wait for Git or a long search. See [`Actor::answer_early`].
+    asker: Option<Reply<Result<(), ChatError>>>,
     /// The id of a message of an automation that has no answer yet. Not on disk: after a crash the automation sends it again.
     unanswered: Option<String>,
     /// The messages that went out and stay in the file of the queue, the newest last: the log on disk does not have them yet,
@@ -632,6 +638,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         held: None,
         shows_held: false,
         before: None,
+        asker: None,
         unanswered: None,
         sent_ids: VecDeque::new(),
         branch,
@@ -924,9 +931,41 @@ impl Actor {
         let before = self.phase;
         self.phase = self.searching(thread);
         self.refresh_status();
-        let vars = self.wait_in_start(search).await;
+        let vars = async {
+            if self.asker.is_some() {
+                if let Ok(vars) = self.wait_in_start(tokio::time::timeout(ANSWER_WITHIN, &mut search)).await? {
+                    return Ok(vars);
+                }
+                self.answer_early(thread)?;
+            }
+            self.wait_in_start(search).await
+        };
+        let vars = vars.await;
         self.phase = before;
         vars
+    }
+
+    /// Tells the conductor that the thread has the message, before a wait that may take long: the message is on disk, the
+    /// thread shows the start, and it says itself when that fails. What can be known by now comes first, as the answer.
+    fn answer_early(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
+        if self.asker.is_none() {
+            return Ok(());
+        }
+        self.shared.check_folder(&thread.provider, &thread.project_id, Path::new(&thread.cwd))?;
+        if let Some(max) = self.shared.is_full(&self.thread) {
+            return Err(self.cap_reached(max));
+        }
+        self.unanswered = None;
+        self.save_queue();
+        if let Some(asker) = self.asker.take() {
+            let _ = asker.send(Ok(()));
+        }
+        Ok(())
+    }
+
+    fn cap_reached(&mut self, max: String) -> ChatError {
+        let message = format!("{max} live sessions are running");
+        self.refuse(ChatErrorCode::CapReached, message, notices::CAP_REACHED, &[("count", max)])
     }
 
     /// While a session starts: queue messages, keep events flowing and hold back what needs the adapter. A stop ends the
@@ -969,7 +1008,11 @@ impl Actor {
             Cmd::SendQueued { id, before, reply } => {
                 self.note_before(before);
                 self.release_queue(TurnOrigin::User);
-                self.move_to_front(&id);
+                // One for others needs no session, only a thread that is back.
+                let is_back = self.shared.index.get(&self.thread).is_some_and(|t| !t.archived);
+                if !(is_back && self.hand_out_queued(&id)) {
+                    self.move_to_front(&id);
+                }
                 let _ = reply.send(Ok(()));
             }
             // The start reads both from the index after the search.
@@ -1063,11 +1106,21 @@ impl Actor {
         }
         // The list names the thread while it starts.
         let named = self.name_after(&input.text);
-        let prepared = match self.prepare_start().await {
+        let mut reply = Some(reply);
+        if origin == TurnOrigin::Conductor {
+            self.asker = reply.take();
+        }
+        let prepared = self.prepare_start().await;
+        let reply = reply.or_else(|| self.asker.take());
+        let has_answer = reply.is_none();
+        let answer = |answer| reply.map(|reply| reply.send(answer));
+        let prepared = match prepared {
             Ok(p) => p,
             Err(e) => {
-                let kept = self.stop_keeps_messages();
-                if kept || self.stop_waits() {
+                let stopped = self.stop_waits();
+                // Whoever has its answer already does not have the message any more.
+                let kept = self.stop_keeps_messages() || (has_answer && !stopped);
+                if kept || stopped {
                     self.start_failed(&e);
                 }
                 if kept {
@@ -1076,7 +1129,7 @@ impl Actor {
                         Some(_) => self.save_queue(),
                         None => self.requeue_front(input, origin, None),
                     }
-                    let _ = reply.send(Ok(()));
+                    let _ = answer(Ok(()));
                     return;
                 }
                 self.take_back(queued);
@@ -1095,7 +1148,7 @@ impl Actor {
                 if origin != TurnOrigin::User && !self.quiet && is_about_folder(&e) {
                     self.notice(NoticeLevel::Error, e.key.as_deref().unwrap_or(&e.message));
                 }
-                let _ = reply.send(Err(e));
+                let _ = answer(Err(e));
                 return;
             }
         };
@@ -1105,7 +1158,7 @@ impl Actor {
             self.save_queue();
         }
         let first = queued.is_none().then_some((input, origin));
-        let _ = reply.send(Ok(()));
+        let _ = answer(Ok(()));
         if self.run_start(prepared).await.is_err() {
             if let Some((input, origin)) = first {
                 self.requeue_front(input, origin, None);
@@ -1222,6 +1275,18 @@ impl Actor {
             return;
         }
         self.shared.touch(&self.thread);
+        if self.way_to_others(id).is_some() {
+            if let Some(answer) = self.keeps_from_others().await {
+                let _ = reply.send(answer);
+                return;
+            }
+            // The user may have changed it meanwhile.
+            if self.hand_out_queued(id) || !self.move_to_front(id) {
+                self.release_queue(TurnOrigin::User);
+                let _ = reply.send(Ok(()));
+                return;
+            }
+        }
         if self.can_steer() && !self.queued_origins.contains_key(id) {
             self.parked.clear();
             let _ = reply.send(Ok(()));
@@ -1250,6 +1315,55 @@ impl Actor {
         }
         self.release_queue(TurnOrigin::User);
         let _ = reply.send(Ok(()));
+    }
+
+    /// What there is to do with the queued message `id` when it is for others ([`crate::orchestration::SendInterceptor::hand_out`]).
+    /// What an automation says is for this thread.
+    fn way_to_others(&self, id: &str) -> Option<HandOut> {
+        let message = self.queue.iter().find(|m| m.id == id).filter(|_| !self.queued_origins.contains_key(id))?;
+        let input = UserInput { text: message.text.clone(), attachments: message.attachments.clone() };
+        self.shared.hand_out(&self.thread, &input)
+    }
+
+    /// Whether the queued message `id` was for others: they have it now, and the thread shows it.
+    fn hand_out_queued(&mut self, id: &str) -> bool {
+        let Some(work) = self.way_to_others(id) else { return false };
+        let Some(at) = self.queue.iter().position(|m| m.id == id) else { return false };
+        if let Some(message) = self.queue.remove(at) {
+            self.went_out(message.id);
+            self.record(UserInput { text: message.text, attachments: message.attachments });
+            // Here and not in the spawned task: of two messages in a row the first one goes first.
+            tokio::spawn(work());
+            self.emit_queue();
+        }
+        true
+    }
+
+    /// Whether a queued message for others has to stay in the queue: the answer for whoever sends it. The folder has to be one
+    /// they may work in, and an archived thread comes back first.
+    async fn keeps_from_others(&mut self) -> Option<Result<(), ChatError>> {
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            return Some(Ok(()));
+        }
+        let thread = self.shared.index.get(&self.thread)?;
+        if let Err(e) = self.shared.check_folder(&thread.provider, &thread.project_id, Path::new(&thread.cwd)) {
+            return Some(Err(e));
+        }
+        if self.adapter.is_some() || self.before.is_none() {
+            return None;
+        }
+        let back = self.wait_for_folder().await;
+        let kept = back.is_err() && self.stop_keeps_messages();
+        match back {
+            Err(e) if kept || self.stop_waits() => {
+                self.start_failed(&e);
+                Some(if kept { Ok(()) } else { Err(e) })
+            }
+            back => {
+                self.refresh_status();
+                back.err().map(Err)
+            }
+        }
     }
 
     /// Starts a turn, first applying a model or permission change (a session that cannot switch is restarted with
@@ -1348,6 +1462,11 @@ impl Actor {
         if !self.pump || self.turn.is_some() || matches!(self.phase, Phase::Starting { .. }) {
             return false;
         }
+        // One that was kept while its archived thread came back, or that the user changed in the queue.
+        let first = self.next_at().map(|at| self.queue[at].id.clone());
+        if first.is_some_and(|id| self.hand_out_queued(&id)) {
+            return true;
+        }
         let Some(next) = self.take_next() else { return false };
         let origin = self.queued_origins.remove(&next.id).unwrap_or(TurnOrigin::Queue);
         self.dispatch_turn(UserInput { text: next.text, attachments: next.attachments }, origin, Some(next.id)).await;
@@ -1391,11 +1510,12 @@ impl Actor {
 
     /// Brings an archived thread back, and waits while Git makes the worktree the thread is to work in.
     async fn wait_for_folder(&mut self) -> Result<(), ChatError> {
-        let before = self.before.take();
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
-        if before.is_none() && (thread.worktree_due.is_none() || thread.archived) {
+        if self.before.is_none() && (thread.worktree_due.is_none() || thread.archived) {
             return Ok(());
         }
+        self.answer_early(&thread)?;
+        let before = self.before.take();
         let phase = self.phase;
         self.phase = self.searching(&thread);
         self.refresh_status();
@@ -1512,8 +1632,7 @@ impl Actor {
         };
         if let Err(e) = self.shared.reserve(&self.thread, &provider, &thread.project_id) {
             release(self);
-            let message = format!("{} live sessions are running", e.message);
-            return Err(self.refuse(ChatErrorCode::CapReached, message, notices::CAP_REACHED, &[("count", e.message)]));
+            return Err(self.cap_reached(e.message));
         }
         let client = client_kind(transport);
         let mut mcp = deps.issue_mcp_for(&self.thread, client, thread.automation.as_ref());
@@ -2177,20 +2296,29 @@ impl Actor {
 
     /// Whether a queued message may go out.
     fn has_next(&self) -> bool {
-        self.queue.iter().any(|m| !self.parked.contains(&m.id))
+        self.next_at().is_some()
+    }
+
+    /// Where in the queue the first message stands that may go out.
+    fn next_at(&self) -> Option<usize> {
+        self.queue.iter().position(|m| !self.parked.contains(&m.id))
     }
 
     /// Takes the first message of the queue that may go out, to send it. On disk it stays until its turn starts.
     fn take_next(&mut self) -> Option<QueuedMessage> {
-        let at = self.queue.iter().position(|m| !self.parked.contains(&m.id))?;
-        let next = self.queue.remove(at)?;
+        let next = self.queue.remove(self.next_at()?)?;
         self.held = Some(WaitingMessage { message: next.clone(), origin: self.queued_origins.get(&next.id).copied() });
-        self.sent_ids.push_back(next.id.clone());
+        self.went_out(next.id.clone());
+        self.show_queue();
+        Some(next)
+    }
+
+    /// Remembers that the queued message `id` went out.
+    fn went_out(&mut self, id: String) {
+        self.sent_ids.push_back(id);
         if self.sent_ids.len() > SENT_IDS {
             self.sent_ids.pop_front();
         }
-        self.show_queue();
-        Some(next)
     }
 
     /// Whether the message is in the queue, now at its head.

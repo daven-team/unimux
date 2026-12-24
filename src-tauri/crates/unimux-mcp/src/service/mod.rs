@@ -1251,7 +1251,10 @@ impl AutomationService {
                     *t = item.clone();
                 }
             }
-            model::log(s, &pid, &format!("task_{status}"), &title, actor, now);
+            // The conductor of a channel says it too once the turn of the task began.
+            if status != "in_progress" || text(&task, "status") != Some("in_progress") {
+                model::log(s, &pid, &format!("task_{status}"), &title, actor, now);
+            }
             Ok(())
         })?;
         // Only the agent's own report says what it does now; a coordinator closing a dead worker's task must not hide "exited".

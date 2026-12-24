@@ -38,9 +38,20 @@ pub enum Withdrawal {
     },
 }
 
+/// Takes over a message that waited in the queue of a thread. The call must not block and keeps the order: of two messages the
+/// one called first goes first. The future does the rest.
+pub type HandOut = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
+
 /// Asked about every message the user sends to a thread of a channel, before the thread gets it.
 pub trait SendInterceptor: Send + Sync {
+    /// The thread shows and saves nothing of the message before the answer, so it must not wait for anything.
     fn intercept(&self, thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision>;
+    /// What there is to do before the agent of the thread starts for a message of the user. It is a part of the start: the
+    /// thread has the message by then, shows that it starts and can be stopped, which drops the future. An agent whose session
+    /// lives does not wait for it.
+    fn prepare(&self, _thread: &ChatThread) -> Option<BoxFuture<'static, ()>> {
+        None
+    }
     /// The thread shows a message that was [`SendDecision::Handled`]; the send is done when this is. What comes of the message
     /// happens here, so that it shows after the message.
     fn handled(&self, _thread: &ChatThread, _input: &UserInput) -> BoxFuture<'static, ()> {
@@ -49,6 +60,12 @@ pub trait SendInterceptor: Send + Sync {
     /// A message that was [`SendDecision::Handled`] does not go anywhere after all: its archived thread did not come back, or
     /// the user stopped the wait for it.
     fn refused(&self, _thread: &ChatThread, _input: &UserInput) {}
+    /// Asked about a message of the user that waited in the queue of the thread, when it goes out: what there is to do when it
+    /// is for others, by now. The thread shows the message first. `None`: its own agent gets it. Asked on the task of the
+    /// thread, so an implementation must not block and must not ask the thread anything.
+    fn hand_out(&self, _thread: &ChatThread, _input: &UserInput) -> Option<HandOut> {
+        None
+    }
     /// Whether a turn may still begin with `text`, which may have waited since the thread took it, also through a restart. A
     /// message that may not is gone. Asked on the task of the thread, so an implementation must not block.
     fn may_begin(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) -> bool {

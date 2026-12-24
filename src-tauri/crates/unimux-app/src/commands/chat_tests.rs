@@ -140,6 +140,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         "channels:save",
         "channels:remove",
         "channels:reroute",
+        "channels:stopTask",
     ] {
         assert_eq!(router.invoke_json(&format!("chat:{channel}"), vec![]).await.unwrap(), refused, "{channel}");
     }

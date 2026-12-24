@@ -40,7 +40,7 @@ use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots};
 use crate::notices;
-use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
+use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
@@ -447,6 +447,8 @@ impl Shared {
         let thread = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
         let Some(due) = thread.worktree_due else { return Ok(()) };
         let root = self.deps.project_root(&thread.project_id).ok_or_else(project_removed)?;
+        // Git runs hooks of the project, and the user may have taken the trust back since the thread was made.
+        self.check_folder(&thread.provider, &thread.project_id, &root)?;
         if let Some(left) = due.chosen {
             // Of a run of unimux that ended before Git did, or of a creation that failed.
             self.remove_unfinished(id, &root, left).await;
@@ -843,10 +845,42 @@ impl Shared {
         Ok(())
     }
 
+    /// The live session limit when every slot is busy, so that `thread` could not start now.
+    pub fn is_full(&self, thread: &ThreadId) -> Option<String> {
+        let max = self.deps.settings().max_live_sessions.max(1);
+        self.live.lock().is_full(thread, max as usize).then(|| max.to_string())
+    }
+
     /// See [`SendInterceptor::may_begin`]; what the user or the thread itself sends always may.
     pub fn may_begin(&self, thread: &ThreadId, origin: TurnOrigin, text: &str) -> bool {
         let interceptor = self.interceptor.lock().clone().filter(|_| origin == TurnOrigin::Conductor);
         interceptor.is_none_or(|interceptor| interceptor.may_begin(thread, origin, text))
+    }
+
+    /// See [`SendInterceptor::hand_out`]; `None` outside a channel.
+    pub fn hand_out(&self, thread: &ThreadId, input: &UserInput) -> Option<HandOut> {
+        let (interceptor, thread) = self.asked_about(thread)?;
+        interceptor.hand_out(&thread, input)
+    }
+
+    /// `before` of a start for a message of the user, with what the interceptor does first.
+    fn prepared(&self, thread: &ThreadId, before: Option<Before>) -> Option<Before> {
+        let work = self.asked_about(thread).and_then(|(interceptor, thread)| interceptor.prepare(&thread));
+        let Some(work) = work else { return before };
+        let both = async move {
+            if let Some(before) = before {
+                before.await?;
+            }
+            work.await;
+            Ok(())
+        };
+        Some(both.boxed())
+    }
+
+    /// The interceptor for a thread of a channel.
+    fn asked_about(&self, thread: &ThreadId) -> Option<(Arc<dyn SendInterceptor>, ChatThread)> {
+        let thread = self.index.get(thread).filter(|t| t.channel_id.is_some())?;
+        Some((self.interceptor.lock().clone()?, thread))
     }
 
     /// The state of `thread`'s session (`None`: no session any more).
@@ -1209,6 +1243,7 @@ impl ChatService {
                 return Err(stopped);
             }
         } else if req.worktree
+            && !req.worktree_later
             && let Err(refused) = self.shared.make_due_worktree(&id).await.and_then(|()| place.check())
         {
             self.undo_start(&thread, made_in.as_deref()).await;
@@ -1478,7 +1513,7 @@ impl ChatService {
             self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
             t.archived &= before.is_none();
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
-                return own(input, before).await?;
+                return own(input, self.shared.prepared(thread, before)).await?;
             }
             let kept = match before {
                 Some(before) => {
@@ -1551,9 +1586,11 @@ impl ChatService {
     }
 
     /// The user sends the message `id` of the queue now: into the running turn, or as the next one when it came from an
-    /// automation or the provider cannot steer. A thread at rest starts with it. The interceptor had it when it was queued.
+    /// automation or the provider cannot steer. A thread at rest starts with it. In a channel it goes to the members it is for,
+    /// as it would have when it was sent ([`SendInterceptor::hand_out`]).
     pub async fn send_queued(&self, thread: &ThreadId, id: String) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::SendQueued { id, before: None, reply }).await?
+        let before = self.shared.prepared(thread, None);
+        self.ask(thread, |reply| Cmd::SendQueued { id, before, reply }).await?
     }
 
     /// `send_queued` in an archived thread that `before` brings back (see [`ChatService::send_after`]).
@@ -1563,7 +1600,8 @@ impl ChatService {
         id: String,
         before: BoxFuture<'static, Result<(), ChatError>>,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::SendQueued { id, before: Some(before), reply }).await?
+        let before = self.shared.prepared(thread, Some(before));
+        self.ask(thread, |reply| Cmd::SendQueued { id, before, reply }).await?
     }
 
     /// Takes back the queued messages of `thread` that begin with `start` when the thread is at rest: the next send would

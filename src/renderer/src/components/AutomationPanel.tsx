@@ -72,10 +72,10 @@ const actionTones: Record<string, string> = {
 
 /**
  * The name of an agent or a grid: a long one ends with an ellipsis and is whole in its tooltip. It keeps room for its first
- * letters, else the long name next to a short one takes that all ("Ty").
+ * letters and leaves a short one next to it whole ("Ty", "Du"): letters may be wider than a digit, which is what `ch` measures.
  */
 function Name({ children }: { children: string }) {
-  return <span className="team-name" title={children} style={{ minWidth: `${Math.min(children.length, 6)}ch` }}>{children}</span>;
+  return <span className="team-name" title={children} style={children.length <= 6 ? { flexShrink: 0 } : { minWidth: '6ch' }}>{children}</span>;
 }
 
 /** The mark of an agent (Claude's spark, Codex's cloud) or the user. */

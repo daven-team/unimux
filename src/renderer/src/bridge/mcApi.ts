@@ -119,6 +119,7 @@ export function createMcApi(t: McTransport): McApi {
         save: (channel) => t.invoke('chat:channels:save', channel),
         remove: (id) => t.invoke('chat:channels:remove', id),
         reroute: (channelId, requestId, memberRefs) => t.invoke('chat:channels:reroute', channelId, requestId, memberRefs),
+        stopTask: (channelId, requestId, memberRef) => t.invoke('chat:channels:stopTask', channelId, requestId, memberRef),
         requests: (channelId) => t.invoke('chat:channels:requests', channelId),
       },
     },

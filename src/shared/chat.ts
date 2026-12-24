@@ -234,6 +234,8 @@ export interface ChatApi {
      * goes on; `refused` when the request is finished or somebody is not a member.
      */
     reroute(channelId: string, requestId: string, memberRefs: string[]): Promise<ChatResult<{}>>;
+    /** Stops what one member does or is about to begin for the request; its other tasks go on. */
+    stopTask(channelId: string, requestId: string, memberRef: string): Promise<ChatResult<{}>>;
     /** The requests of a channel, the oldest first; `chat:conductor` tells when they changed. */
     requests(channelId: string): Promise<ConductorRequestView[]>;
   };

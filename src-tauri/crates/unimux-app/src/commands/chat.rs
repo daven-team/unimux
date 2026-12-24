@@ -633,6 +633,17 @@ fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
     let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:channels:stopTask", move |_, call| {
+        let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
+        async move {
+            let (channel, request, member): (String, String, String) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let Some(conductor) = conductor else {
+                return Ok(Err(ChatError::new(ChatErrorCode::Failed, "the conductor is not running")));
+            };
+            Ok(conductor.stop_task(&channel, &request, &member).await.map(empty))
+        }
+    });
+    let weak = Arc::downgrade(ctx);
     read(r, ctx, "chat:channels:requests", move |_, call| {
         let conductor = weak.upgrade().and_then(|ctx| ctx.conductor.get().cloned());
         async move {
