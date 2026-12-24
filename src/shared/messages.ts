@@ -72,6 +72,7 @@ import { usageLedgerMessages } from './usageLedgerMessages';
 import { libraryMessages } from './libraryMessages';
 import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
+import { galleryMessages } from './galleryMessages';
 export const messages = {
   ...accountSwitchMessages,
   ...agentModeMessages,
@@ -145,6 +146,7 @@ export const messages = {
   ...libraryMessages,
   ...dashboardMessages,
   ...settingsSearchMessages,
+  ...galleryMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],

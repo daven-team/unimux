@@ -1,0 +1,157 @@
+[
+  {
+    "id": "review-before-commit",
+    "name": "review-before-commit",
+    "projectId": "p1",
+    "version": 0,
+    "steps": [
+      {
+        "kind": "prompt",
+        "id": "review",
+        "title": "Review of the changes",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "Check the changes in this project that are not committed yet: git status, git diff HEAD and the new files. Do not change anything.\n\nLook for problems that can really happen: a wrong result, lost data, an error nobody handles, a place that was missed, new behaviour without a test. Before you write one down, check in the code that it is not covered already. Leave out style.\n\nIn the answer problems give how many things have to be fixed before the commit. In findings describe each one: file and line, when it happens, the proposed fix. If there are none, write in findings what you checked.",
+        "outputs": "problems: int\nfindings: text"
+      },
+      {
+        "kind": "condition",
+        "id": "any",
+        "title": "Is there anything to fix",
+        "expr": "problems > 0"
+      },
+      {
+        "kind": "approval",
+        "id": "agree",
+        "title": "Permission to fix",
+        "text": "To fix before the commit: {{problems}}\n\n{{findings}}\n\nApprove to let the agent fix this. Reject to end without changes."
+      },
+      {
+        "kind": "prompt",
+        "id": "fix",
+        "title": "Fixes",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "The user agreed that you fix these problems:\n\n{{findings}}\n\nFix only these, each with the smallest change. If one turns out to be a false alarm, leave the code and write why. Then run the tests of what you change. Do not commit.\n\nIn the answer report write what was fixed, what was not and which tests you ran. In tests_passed give their result, if there were any.",
+        "outputs": "report: text\ntests_passed?: yes/no"
+      }
+    ],
+    "trigger": "manual",
+    "inputs": [],
+    "updatedAt": 0
+  },
+  {
+    "id": "plan-approve-build",
+    "name": "plan-approve-build",
+    "projectId": "p1",
+    "version": 0,
+    "steps": [
+      {
+        "kind": "prompt",
+        "id": "plan",
+        "title": "Plan",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "Prepare a plan for this task. Do not change any files yet.\n\nTask: {{task}}\n\nRead the code it is about and the rules of the project. In the answer plan give: the goal in one sentence, the steps in order with the files they change, how the result will be checked, the risks, your assumptions and what stays out of scope. Write it so that it can be judged in two minutes.",
+        "outputs": "plan: text"
+      },
+      {
+        "kind": "approval",
+        "id": "agree",
+        "title": "Permission for the plan",
+        "text": "{{plan}}\n\nApprove to let the agent carry it out. Reject if something should be different, and run the workflow again with a more exact description."
+      },
+      {
+        "kind": "prompt",
+        "id": "build",
+        "title": "Work",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "The user agreed to this plan:\n\n{{plan}}\n\nCarry it out step by step and stay within its scope. Add tests for new behaviour. If something in the plan turns out to be wrong, deviate as little as needed and note it. If the goal would have to change or data would have to be deleted, stop. Do not commit.\n\nIn the answer report write what is done, with the files, and every deviation from the plan with its reason.",
+        "outputs": "report: text"
+      },
+      {
+        "kind": "prompt",
+        "id": "check",
+        "title": "Check",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "Check the finished changes as if somebody else had made them. This was the plan:\n\n{{plan}}\n\nRead the whole diff and compare it with the plan. Run the tests and the type check if the project has them. Fix what does not work or differs from the plan without a reason, and check again. Remove what is left over from the work. Do not commit.\n\nIn the answer result write whether the plan is carried out, what you ran with what result, and what is left for the user. In tests_passed give the result of the tests, if there were any.",
+        "outputs": "result: text\ntests_passed?: yes/no"
+      }
+    ],
+    "trigger": "manual",
+    "inputs": [
+      "task"
+    ],
+    "updatedAt": 0
+  },
+  {
+    "id": "release-notes",
+    "name": "release-notes",
+    "projectId": "p1",
+    "version": 0,
+    "steps": [
+      {
+        "kind": "prompt",
+        "id": "collect",
+        "title": "Collecting the changes",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "Collect the changes for the release notes from the git history. Do not change anything.\n\nFrom (tag or commit): \"{{since}}\"\nTo: HEAD\n\nIf there is nothing after From, begin at the latest tag, and without tags take the last 50 commits. Where the title of a commit is unclear, look at its changes. Keep what somebody who uses the program will notice and leave out internal work.\n\nIn the answer changes give the number of such changes. In facts give the range, then each change in one line with its commit. Mark those that need the user to do something.",
+        "outputs": "changes: int\nfacts: text"
+      },
+      {
+        "kind": "condition",
+        "id": "any",
+        "title": "Are there changes to describe",
+        "expr": "changes > 0"
+      },
+      {
+        "kind": "prompt",
+        "id": "draft",
+        "title": "Draft of the notes",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "Write the release notes from these facts:\n\n{{facts}}\n\nLook at earlier notes in the project and keep to their language, layout and length. Write for the people who use the program: what they can do now and what no longer gets in their way. Begin with what needs action. Add nothing that is not in the facts.\n\nIn the answer notes give the finished text.",
+        "outputs": "notes: text"
+      },
+      {
+        "kind": "approval",
+        "id": "agree",
+        "title": "Permission for the notes",
+        "text": "{{notes}}\n\nApprove to save this text in the project. Reject to save nothing; the draft stays in the thread of the agent, where you can ask for changes."
+      },
+      {
+        "kind": "prompt",
+        "id": "save",
+        "title": "Saving",
+        "target": {
+          "kind": "agent",
+          "agentRef": "builtin:claude"
+        },
+        "template": "The user approved these notes:\n\n{{notes}}\n\nSave them unchanged where the project keeps its release notes. If there is no such place, create the file RELEASE_NOTES.md; if it exists already, put the notes at its beginning. Do not commit, do not create a tag and do not publish anything.\n\nIn the answer file give the path of the file.",
+        "outputs": "file: text"
+      }
+    ],
+    "trigger": "manual",
+    "inputs": [
+      "since"
+    ],
+    "updatedAt": 0
+  }
+]
