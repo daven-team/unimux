@@ -107,7 +107,7 @@ pub async fn start_thread(
 
 /// Archives the threads that are `its`, but for the `kept` ones that were used last. They do not count for the limit of open
 /// threads, so nothing else would hold a frequent routine back. A thread that works, asks the user, is on screen or has
-/// [`more_to_do`] stays.
+/// [`more_to_do`] stays. One with nothing but an open question goes: the question is as old as the runs that came after it.
 pub(super) fn archive_later(
     ctx: &Arc<AppContext>,
     chat: Arc<ChatService>,
@@ -119,7 +119,9 @@ pub(super) fn archive_later(
         let open = chat.list(&ThreadFilter::default()).into_iter();
         let older: Vec<_> = open.filter(|thread| thread.automation.as_ref().is_some_and(&its)).skip(kept).collect();
         for thread in older {
-            let unused = |now: ChatThread| now.updated_at == thread.updated_at && at_rest(&now) && !now.needs_you;
+            let unused = |now: ChatThread| {
+                now.updated_at == thread.updated_at && at_rest(&now) && now.needs_you == (now.open_questions > 0)
+            };
             if more_to_do(&ctx, &chat, &thread.id).await
                 || ctx.lifecycle.is_quitting()
                 || !chat.thread(&thread.id).is_some_and(unused)

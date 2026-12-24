@@ -184,6 +184,11 @@ impl RoutineService {
         }
     }
 
+    /// Whether the user hears of a run of the routine only when it has something to tell.
+    pub fn is_quiet(&self, routine_id: &str) -> bool {
+        self.engine.list().iter().any(|routine| routine.id == routine_id && routine.quiet)
+    }
+
     /// The workflows that start with `trigger`: a wait of `project` starts only the ones of that project, a routine all that the
     /// user put after it, also from other projects.
     pub fn followers(&self, trigger: &Trigger, project: &str) -> Vec<Workflow> {
@@ -419,7 +424,9 @@ async fn follow_ends(ctx: Weak<AppContext>, engine: Weak<RoutineEngine>, mut end
         let Some(ctx) = ctx.upgrade() else { return };
         let Some(chat) = chat_if_running(&ctx) else { continue };
         tauri::async_runtime::spawn(async move {
-            if starts::more_to_do(&ctx, &chat, &thread.id).await {
+            // Archived, a question the agent left open would be over before the user saw it.
+            let asks = chat.thread(&thread.id).is_some_and(|now| now.open_questions > 0);
+            if asks || starts::more_to_do(&ctx, &chat, &thread.id).await {
                 return;
             }
             if let Err(error) = chat.archive(&thread.id, true).await {
