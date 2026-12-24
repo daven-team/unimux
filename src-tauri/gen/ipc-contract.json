@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 363,
-  "invokeMethods": 312,
+  "methods": 364,
+  "invokeMethods": 313,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 329,
-  "invokeChannels": 282,
+  "channels": 330,
+  "invokeChannels": 283,
   "sendChannels": 47,
   "events": 64
  },
@@ -455,6 +455,13 @@
    "domain": "chat",
    "methods": [
     "chat.media.saveAs"
+   ]
+  },
+  "chat:media:saveToProject": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.saveToProject"
    ]
   },
   "chat:models": {
@@ -4094,6 +4101,31 @@
    ],
    "returns": "Promise<ChatResult<{ saved: boolean }>>",
    "call": "t.invoke('chat:media:saveAs', threadId, mediaId)"
+  },
+  {
+   "path": "chat.media.saveToProject",
+   "kind": "invoke",
+   "channel": "chat:media:saveToProject",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "owner",
+     "type": "MediaOwner",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "place",
+     "type": "{ thread: string } | { project: string }",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ path: string }>>",
+   "call": "t.invoke('chat:media:saveToProject', owner, mediaId, place)"
   },
   {
    "path": "chat.resolveLink",

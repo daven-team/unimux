@@ -19,6 +19,10 @@ export interface Attachment {
   mime: string | null;
   /** The copy unimux keeps of it. */
   media?: ChatMedia;
+  /** The smaller copy the agent gets of a picture that is too large for it. */
+  small?: ChatMedia;
+  /** Only in a message that the page sends: the draft its copies lie in (`MediaOwner`). With the message they go into the thread. */
+  draft?: string;
 }
 
 export interface UserInput {

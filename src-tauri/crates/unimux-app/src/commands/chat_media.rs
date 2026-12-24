@@ -16,6 +16,7 @@ use unimux_core::i18n::translate;
 use unimux_ipc::{Call, IpcError, Reply, RouterBuilder, binary};
 
 use super::chat::{chat_of, chat_result};
+use super::chat_pictures::{SavePlace, save_to_project};
 use super::git::worktree_paths;
 use super::os::{OsService, SaveRequest, language};
 use crate::context::AppContext;
@@ -139,7 +140,7 @@ fn refused(message: &str, key: &str) -> ChatError {
     ChatError::new(ChatErrorCode::Refused, message).with_key(key)
 }
 
-fn media_error(e: MediaError) -> ChatError {
+pub(super) fn media_error(e: MediaError) -> ChatError {
     let key = match &e {
         MediaError::PictureTooLarge => PICTURE_TOO_LARGE,
         MediaError::FileTooLarge => FILE_TOO_LARGE,
@@ -157,7 +158,9 @@ fn media_error(e: MediaError) -> ChatError {
 }
 
 /// Runs work that waits for the disk.
-async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> Result<T, ChatError> + Send + 'static) -> Result<T, ChatError> {
+pub(super) async fn on_disk<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ChatError> + Send + 'static,
+) -> Result<T, ChatError> {
     let done = tokio::task::spawn_blocking(work).await;
     done.unwrap_or_else(|e| Err(ChatError::new(ChatErrorCode::Failed, e.to_string()).with_key(UNUSABLE)))
 }
@@ -317,6 +320,14 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(os) => save_as(&at.ctx, &os, &at.chat, &call.caller.label, thread, id).await,
             Err(e) => Err(e),
         })
+    });
+    action(r, ctx, "chat:media:saveToProject", |at, call| async move {
+        let (owner, id, place): (MediaOwner, MediaId, SavePlace) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+        Ok(on_disk(move || {
+            check_owner(&at.chat, &owner)?;
+            Ok(json!({ "path": save_to_project(&at.ctx, &at.chat, &owner, &id, &place)? }))
+        })
+        .await)
     });
     action(r, ctx, "chat:link:resolve", |at, call| async move {
         let (thread, text): (ThreadId, String) = (call.arg_as(0)?, call.arg_as(1)?);

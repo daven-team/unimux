@@ -30,7 +30,7 @@ export interface ChatMedia {
   fromInternet?: boolean;
 }
 
-/** Whose a picture or a file is; the draft of a message is a new uuid. */
+/** Whose a picture or a file is; a draft is a new uuid, one for each picture that waits in a composer. */
 export type MediaOwner = { thread: string } | { draft: string };
 
 /** Where the text of a link leads. `outside`: a file elsewhere on this computer, only to be shown in its folder. */
@@ -63,6 +63,8 @@ export interface ChatMediaApi {
   reveal(threadId: string, mediaId: string): Promise<ChatResult<{ isCopy: boolean }>>;
   /** Asks where to. `saved: false`: the user closed the question. */
   saveAs(threadId: string, mediaId: string): Promise<ChatResult<{ saved: boolean }>>;
+  /** Saves a picture under a free name into the folder a thread works in, or the one of a project: for an agent that sees none. */
+  saveToProject(owner: MediaOwner, mediaId: string, place: { thread: string } | { project: string }): Promise<ChatResult<{ path: string }>>;
 }
 
 /** The largest picture that is kept (Rust `PICTURE_BYTES`). */

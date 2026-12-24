@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod cells;
 pub mod chat;
 pub mod chat_media;
+mod chat_pictures;
 pub mod dashboard;
 pub mod db;
 pub mod fallbacks;
