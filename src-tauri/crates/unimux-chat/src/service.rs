@@ -341,6 +341,13 @@ impl StartPlace<'_> {
     }
 }
 
+/// Gives `thread` the worktree Git made for it.
+fn work_in(thread: &mut ChatThread, made: &WorktreeRef) {
+    thread.cwd.clone_from(&made.path);
+    thread.worktree = Some(made.clone());
+    thread.worktree_due = None;
+}
+
 /// The answer to whatever would start an agent of a project that is gone: no list shows its threads any more.
 pub(crate) fn project_removed() -> ChatError {
     ChatError::new(ChatErrorCode::Refused, notices::PROJECT_REMOVED).with_key(notices::PROJECT_REMOVED)
@@ -487,16 +494,24 @@ impl Shared {
         let (shared, id) = (self.clone(), thread.clone());
         let made = tokio::spawn(async move {
             let _git = shared.git_of(&id).await;
-            shared.make_worktree(&id, || true).await.map(|_| ())
+            let index = &shared.index;
+            let take =
+                |made: &WorktreeRef| index.update(&id, |t| work_in(t, made)).map(|_| ()).ok_or_else(|| unknown_thread(&id));
+            shared.make_worktree(&id, take).await
         });
         made.await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?
     }
 
     /// [`Shared::make_due_worktree`] with [`Shared::git_of`] held. The index knows the place before Git works there, so a
-    /// quit leaves no folder or branch that no thread knows. `false`: once Git was done `is_wanted` said no, and it went again.
-    async fn make_worktree(&self, id: &ThreadId, is_wanted: impl Fn() -> bool) -> Result<bool, ChatError> {
+    /// quit leaves no folder or branch that no thread knows. Once Git is done `take` gives it to the thread ([`work_in`]) with
+    /// all else that changes then; it goes again when `take` refuses.
+    async fn make_worktree(
+        &self,
+        id: &ThreadId,
+        take: impl FnOnce(&WorktreeRef) -> Result<(), ChatError>,
+    ) -> Result<(), ChatError> {
         let thread = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
-        let Some(due) = thread.worktree_due else { return Ok(true) };
+        let Some(due) = thread.worktree_due else { return Ok(()) };
         let root = self.deps.project_root(&thread.project_id).ok_or_else(project_removed)?;
         // Git runs hooks of the project, and the user may have taken the trust back since the thread was made.
         self.check_folder(&thread.provider, &thread.project_id, &root)?;
@@ -515,32 +530,16 @@ impl Shared {
         });
         let made = self.deps.create_worktree(&root, &worktree_name(id), chosen).await;
         let result = match made {
-            Ok(made) if !is_wanted() => {
-                // The thread gets it only when it stays: else the user would be asked about it while it is removed here.
-                let removed = self.deps.remove_worktree(&root, &made).await;
-                let is_gone = matches!(removed, Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays));
-                let path = made.path.clone();
-                self.index.update(id, |t| {
-                    t.worktree_due = None;
-                    if !is_gone {
-                        t.cwd.clone_from(&made.path);
-                        t.worktree = Some(made);
-                    }
-                });
-                self.tell_removal(id, path, removed);
-                Ok(false)
-            }
             Ok(made) => {
-                let worktree = made.clone();
-                let known = self.index.update(id, |t| {
-                    t.cwd.clone_from(&worktree.path);
-                    t.worktree = Some(worktree);
-                    t.worktree_due = None;
-                });
-                if known.is_none() {
-                    let _ = self.deps.remove_worktree(&root, &made).await;
+                let taken = take(&made);
+                if taken.is_err() {
+                    // The thread gets it only when it stays: else the user would be asked about it while it is removed here.
+                    let removed = self.deps.remove_worktree(&root, &made).await;
+                    let is_gone = matches!(removed, Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays));
+                    self.index.update(id, |t| if is_gone { t.worktree_due = None } else { work_in(t, &made) });
+                    self.tell_removal(id, made.path, removed);
                 }
-                Ok(true)
+                taken
             }
             Err(e) => {
                 // A hook of the project may fail after Git made the folder. One that cannot be removed now, or whose folder
@@ -579,7 +578,7 @@ impl Shared {
         self.forget_lost_worktree(id).await;
         let known = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
         if !known.archived || known.worktree.is_some() {
-            return self.reopen(id);
+            return self.reopen(id, None);
         }
         // Before git works for nothing; `reopen` asks again. The quit, an update and the removal of the project know of it.
         let scheduled = is_scheduled(known.automation.as_ref());
@@ -589,14 +588,17 @@ impl Shared {
         self.index.update(id, |t| {
             t.worktree_due.get_or_insert_default();
         });
-        let made = self.make_worktree(id, &is_waited_for).await;
-        if matches!(made, Ok(false)) {
-            return Err(stopped());
-        }
-        let back = made.and_then(|_| place.check()).and_then(|()| self.reopen(id));
+        let take = |made: &WorktreeRef| {
+            if !is_waited_for() {
+                return Err(stopped());
+            }
+            place.check()?;
+            self.reopen(id, Some(made))
+        };
+        let back = self.make_worktree(id, take).await;
         if back.is_err() {
             // The project may be gone by now.
-            self.drop_worktree(id, &root).await;
+            self.drop_due_worktree(id, &root).await;
         }
         back
     }
@@ -611,8 +613,9 @@ impl Shared {
         }
     }
 
-    /// Brings an archived thread back when its agent may have one more open.
-    fn reopen(&self, thread: &ThreadId) -> Result<(), ChatError> {
+    /// Brings an archived thread back when its agent may have one more open. `made`: its new worktree, which comes with the same
+    /// change: the chat of an archived thread offers to remove the worktree it has.
+    fn reopen(&self, thread: &ThreadId, made: Option<&WorktreeRef>) -> Result<(), ChatError> {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
@@ -622,6 +625,9 @@ impl Shared {
         self.check_not_removed(&known)?;
         let now = self.deps.now_ms();
         self.index.update(thread, |t| {
+            if let Some(made) = made {
+                work_in(t, made);
+            }
             t.archived = false;
             t.worktree_waits = false;
             t.updated_at = now;
@@ -808,10 +814,10 @@ impl Shared {
         }
     }
 
-    /// [`Shared::remove_worktree`] with [`Shared::git_of`] held; `root`: the folder of the project.
-    async fn drop_worktree(&self, id: &ThreadId, root: &Path) {
-        // An archived thread waits for none. One that Git did not finish and that stays is tried again before the next one is
-        // made; it never becomes the worktree of the thread, whose agent would work among half of the files.
+    /// Lets an archived thread wait for no worktree any more, with [`Shared::git_of`] held; `root`: the folder of the project.
+    async fn drop_due_worktree(&self, id: &ThreadId, root: &Path) {
+        // One that Git did not finish and that stays is tried again before the next one is made; it never becomes the worktree
+        // of the thread, whose agent would work among half of the files.
         if let Some(due) = self.index.get(id).filter(|t| t.archived).and_then(|t| t.worktree_due) {
             let is_gone = match due.chosen {
                 Some(left) => self.remove_unfinished(id, root, left).await,
@@ -822,6 +828,11 @@ impl Shared {
                 self.index.schedule_save();
             }
         }
+    }
+
+    /// [`Shared::remove_worktree`] with [`Shared::git_of`] held; `root`: the folder of the project.
+    async fn drop_worktree(&self, id: &ThreadId, root: &Path) {
+        self.drop_due_worktree(id, root).await;
         let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
         let Some(worktree) = thread.worktree else { return };
         // A branch of a thread shares its folder.
@@ -1977,7 +1988,7 @@ impl ChatService {
             let _git = self.shared.git_of(thread).await;
             self.shared.forget_lost_worktree(thread).await;
             self.shared.forget_due_worktree(thread).await;
-            return self.shared.reopen(thread);
+            return self.shared.reopen(thread, None);
         }
         self.ask(thread, |reply| Cmd::Close { for_good: true, reply }).await?;
         self.shared.forget_session(thread);

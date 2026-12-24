@@ -744,7 +744,7 @@ describe('queue', () => {
 });
 
 describe('a thread of the archive', () => {
-  it('offers to remove its worktree, but not the new one while it comes back', async () => {
+  it('offers to remove its worktree, but not while it comes back', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
     Object.assign(window.mc.chat, { models: async () => [] });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
