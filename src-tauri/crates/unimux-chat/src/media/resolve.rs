@@ -188,18 +188,20 @@ pub fn resolve_local(text: &str, base: &Path, roots: &Roots) -> Resolved {
     }
 }
 
-/// The place in the text of a link: `src/a.rs:12`, `src/a.rs:12:5`, `src/a.rs#L12`.
+/// The place in the text of a link: `src/a.rs:12`, `src/a.rs:12:5`, `src/a.rs#L12`, and a range from there, `src/a.rs:12-20`.
 fn split_line(text: &str) -> Option<(&str, u32)> {
     let number = |digits: &str| Some(digits).filter(|d| d.bytes().all(|b| b.is_ascii_digit())).and_then(|d| d.parse().ok());
     if let Some((path, line)) = text.rsplit_once("#L") {
         let digits = line.split(['-', 'C', ':']).next().unwrap_or_default();
         return number(digits).map(|line| (path, line));
     }
-    let (start, last) = text.rsplit_once(':').and_then(|(start, last)| Some((start, number(last)?)))?;
-    match start.rsplit_once(':').and_then(|(path, line)| Some((path, number(line)?))) {
-        Some(with_column) => Some(with_column),
-        None => Some((start, last)),
-    }
+    let place = |text| {
+        let (start, last) = str::rsplit_once(text, ':').and_then(|(start, last)| Some((start, number(last)?)))?;
+        Some(start.rsplit_once(':').and_then(|(path, line)| Some((path, number(line)?))).unwrap_or((start, last)))
+    };
+    // The end of a range is a line, or a line and a column. In `day-2:12` the hyphen belongs to the name.
+    let is_end = |end: &str| end.split(':').count() <= 2 && end.split(':').all(|part| number(part).is_some());
+    text.rsplit_once('-').filter(|(_, end)| is_end(end)).and_then(|(start, _)| place(start)).or_else(|| place(text))
 }
 
 /// [`resolve_local`] for the text of a link in a message, which may name a line and may be escaped as an address. The file
@@ -215,6 +217,8 @@ pub fn resolve_link(text: &str, base: &Path, roots: &Roots) -> (Resolved, Option
     }
     let mut candidates = vec![path.to_string()];
     candidates.extend(unescape(path).ok().filter(|plain| plain != path));
+    // The path of an address without its `file:`.
+    candidates.iter_mut().for_each(|path| *path = without_slash(path, cfg!(windows)).to_string());
     let mut found: Vec<Resolved> = candidates.iter().map(|text| resolve_local(text, base, roots)).collect();
     let at = found.iter().position(|found| !is_missing(found));
     (found.swap_remove(at.unwrap_or(0)), line.filter(|_| at.is_some()))
@@ -375,10 +379,12 @@ fn file_address(text: &str, windows: bool) -> Result<Option<String>, RefuseReaso
         }
         None => rest,
     };
-    let path = unescape(path)?;
-    // `/C:/a`
-    let after_slash = path.strip_prefix(['/', '\\']).filter(|p| windows && drive_of(p).is_some());
-    Ok(Some(after_slash.map(str::to_string).unwrap_or(path)))
+    Ok(Some(without_slash(&unescape(path)?, windows).to_string()))
+}
+
+/// `C:/a` of `/C:/a`, as an address writes a drive.
+fn without_slash(path: &str, windows: bool) -> &str {
+    path.strip_prefix(['/', '\\']).filter(|rest| windows && drive_of(rest).is_some()).unwrap_or(path)
 }
 
 /// `%41` becomes `A`; a percent sign without two digits stays.

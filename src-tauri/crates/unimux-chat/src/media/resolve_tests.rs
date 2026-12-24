@@ -362,12 +362,19 @@ fn a_link_may_name_a_line_and_be_escaped() {
         ("a b.rs:12:5", Some(12)),
         ("a%20b.rs#L7", Some(7)),
         ("a b.rs#L7-L9", Some(7)),
+        ("a b.rs:120-140", Some(120)),
+        ("a%20b.rs:12:5-14:2", Some(12)),
     ] {
         assert_eq!(resolve(text), (file.clone(), line), "{text}");
     }
     let slash = if cfg!(windows) { "/" } else { "" };
     let address = format!("file://{slash}{}/a%20b.rs#L3", text(&rig.root).replace('\\', "/"));
-    assert_eq!(resolve(&address), (file, Some(3)));
+    assert_eq!(resolve(&address), (file.clone(), Some(3)));
+    // The path of an address alone, `/C:/project/a.rs` on Windows.
+    let path = address.trim_start_matches("file:").replacen("//", "", 1);
+    assert_eq!(resolve(&path), (file, Some(3)));
+    std::fs::write(rig.root.join("day-2"), "x").unwrap();
+    assert_eq!(resolve("day-2:12"), (rig.inside("day-2"), Some(12)));
     assert_eq!(resolve("none.rs:3"), (MISSING, None));
     // What the escapes hide is judged like any other text.
     for text in ["%5C%5Chost.invalid/s/a.png", "//host.invalid/s/a.png:3", "%2F%2Fhost.invalid/s/a.png"] {
