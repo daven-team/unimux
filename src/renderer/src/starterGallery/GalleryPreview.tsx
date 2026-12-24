@@ -4,7 +4,8 @@ import type { AgentEntry } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry, SkillScope } from '../../../shared/skills';
-import type { Workflow } from '../../../shared/workflows';
+import type { Step, Workflow } from '../../../shared/workflows';
+import { agentTransportOf } from '../agent/composerLogic';
 import { agentName, NAME_PROBLEM, TAKEN_PROBLEM } from '../catalog/agentForm';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ERRORS } from '../catalog/problemText';
@@ -23,7 +24,7 @@ import { readStarterFile } from './content/starterFile';
 import { addedAgent, addedPrompt, addedWorkflow, freeAgentName, freeTitle, workflowDraft, workflowSteps } from './drafts';
 import { addAgent, addSkill, startConversation, type AddedAgent } from './galleryActions';
 import type { StarterAgent, StarterFlow, StarterItem, StarterPrompt, StarterSkill } from './types';
-import { addedSkill, agentProviders, neededSkill, type NeededSkill, type OwnItems } from './useOwnItems';
+import { addedSkill, agentProviders, copyProviders, disabledSkill, neededSkill, type NeededSkill, type OwnItems } from './useOwnItems';
 
 interface PreviewProps<T extends StarterItem> {
   item: T;
@@ -36,6 +37,8 @@ interface FrameProps extends Pick<PreviewProps<StarterItem>, 'item' | 'onClose'>
   facts: readonly { label: MessageKey; value: ReactNode }[];
   /** What the user chooses before the item is added. */
   children?: ReactNode;
+  /** A choice that may find the item in one place and not in another, so it stays in both. */
+  choice?: ReactNode;
   notice?: ReactNode;
   /** Where the item is, once the user has it. */
   added: string | null;
@@ -45,14 +48,15 @@ interface FrameProps extends Pick<PreviewProps<StarterItem>, 'item' | 'onClose'>
   text: ReactNode;
 }
 
-function PreviewFrame({ item, onClose, facts, children, notice, added, actions, isBusy = false, textTitle, text }: FrameProps) {
+function PreviewFrame({ item, onClose, facts, children, choice, notice, added, actions, isBusy = false, textTitle, text }: FrameProps) {
   const { tr } = useI18n();
   const foot = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLDivElement>(null);
   const isAdded = added !== null;
   const wasAdded = useRef(isAdded);
-  // The button that added it is gone: the next step takes the focus.
+  // The button that added it is gone: the next step takes the focus. Another choice keeps it.
   useEffect(() => {
-    if (isAdded && !wasAdded.current) foot.current?.querySelector<HTMLElement>('button:last-child')?.focus();
+    if (isAdded && !wasAdded.current && !form.current?.contains(document.activeElement)) foot.current?.querySelector<HTMLElement>('button:last-child')?.focus();
     wasAdded.current = isAdded;
   }, [isAdded]);
   return (
@@ -73,7 +77,7 @@ function PreviewFrame({ item, onClose, facts, children, notice, added, actions, 
           {isAdded && <Callout tone="ok" title={tr('Już dodane')} testId="gallery-added"><span className="starter-preview__path">{added}</span></Callout>}
         </div>
         {notice}
-        {!isAdded && children && <div className="starter-preview__form">{children}</div>}
+        {((!isAdded && children) || choice) && <div ref={form} className="starter-preview__form">{!isAdded && children}{choice}</div>}
         <dl className="starter-preview__facts">
           {facts.map(({ label, value }) => <div key={label} className="starter-preview__fact"><dt>{tr(label)}</dt><dd>{value}</dd></div>)}
         </dl>
@@ -106,6 +110,31 @@ const folderOf = (path: string | null | undefined, parts: number, fallback: stri
 };
 const inFolder = (folder: string, ...parts: string[]): string => [folder, ...parts].join(folder.includes('\\') ? '\\' : '/');
 
+/** What an agent with the permission to ask may do without a question: that depends on its provider (`policy.rs`, `codex/map.rs`). */
+function Rights({ provider }: { provider: string }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const name = providerDisplayName(provider, settings);
+  switch (agentTransportOf(provider)) {
+    case 'pi-rpc': return <Callout tone="warning" testId="gallery-rights">{tr('{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.', { provider: name })}</Callout>;
+    case 'codex-app-server': return <span data-testid="gallery-rights">{tr('{provider} zmienia pliki projektu i uruchamia w nim polecenia bez pytania. Pyta, zanim wyjdzie poza jego folder.', { provider: name })}</span>;
+    default: return <span data-testid="gallery-rights">{tr('Agent pyta, zanim coś zmieni albo uruchomi.')}</span>;
+  }
+}
+
+/** Saving one skill brings the copies of all of them up to date (`sync_mirrors` of unimux-catalog). */
+function SkillCopies({ own }: { own: OwnItems }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const providers = copyProviders(agentProviders(own.agents)).map((id) => providerDisplayName(id, settings));
+  if (providers.length === 0) return null;
+  return (
+    <span className="starter-preview__muted" data-testid="gallery-copies">
+      {tr('unimux zapisze też kopie wszystkich Twoich umiejętności dla {providers}, także w folderach projektów, które mają własne umiejętności.', { providers: providers.join(', ') })}
+    </span>
+  );
+}
+
 function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAgent>) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
@@ -122,6 +151,7 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
   const provider = chosen ?? (providers.includes(usual) ? usual : providers.includes('claude') ? 'claude' : providers[0] ?? 'claude');
   const added: AgentEntry | undefined = result?.entry ?? addedAgent(item, own.agents);
   const skills = item.skills.flatMap((id) => starterSkill(id) ?? []);
+  const newSkills = skills.filter((skill) => neededSkill(skill, own) === 'new');
 
   const isTaken = ownAgents.some((entry) => entry.scope === 'unimux' && agentName(entry) === name);
   // Agents follow the same rule for names as skills.
@@ -156,7 +186,7 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
         </>
       ) : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
       facts={[
-        { label: 'Uprawnienia', value: tr('Agent pyta, zanim coś zmieni albo uruchomi.') },
+        { label: 'Uprawnienia', value: <Rights provider={added ? added.def.unimux?.provider || 'claude' : provider} /> },
         ...(skills.length > 0 ? [{
           label: 'Umiejętności' as const,
           value: (
@@ -177,7 +207,8 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
           value: (
             <>
               <span className="starter-preview__path">{inFolder(folder, `${name}.md`)}</span>
-              {skills.filter((skill) => neededSkill(skill, own) === 'new').map(({ id }) => <span key={id} className="starter-preview__path">{skillPath(own, 'user', null, id)}</span>)}
+              {newSkills.map(({ id }) => <span key={id} className="starter-preview__path">{skillPath(own, 'user', null, id)}</span>)}
+              {newSkills.length > 0 && <SkillCopies own={own} />}
             </>
           ),
         }]),
@@ -218,7 +249,8 @@ function SkillPreview({ item, own, projectId, onClose, onEdit }: PreviewProps<St
   const taken = own.skills.filter((entry) => entry.scope === scope).map((entry) => entry.name);
   const name = typed ?? freeAgentName(item.id, taken);
   const nameError = !isSkillName(name) ? NAME_PROBLEM : taken.includes(name) ? SKILL_ERRORS.exists : null;
-  const added = saved ?? addedSkill(item, own);
+  const added = saved ?? addedSkill(item, own, scope);
+  const isOff = !added && disabledSkill(item, own, scope) !== undefined;
 
   async function add(): Promise<void> {
     if (isBusy || nameError) return;
@@ -235,22 +267,23 @@ function SkillPreview({ item, own, projectId, onClose, onEdit }: PreviewProps<St
       onClose={onClose}
       isBusy={isBusy}
       added={added ? added.path : null}
-      notice={error && !added && <Callout tone="danger" testId="gallery-failure">{tr(error)}</Callout>}
+      notice={!added && (
+        <>
+          {error && <Callout tone="danger" testId="gallery-failure">{tr(error)}</Callout>}
+          {isOff && <Callout tone="info" testId="gallery-disabled">{tr('Masz już tę umiejętność, ale jest wyłączona. Włącz ją na stronie Umiejętności albo dodaj drugą.')}</Callout>}
+        </>
+      )}
       actions={added
         ? <Button variant="primary" testId="gallery-edit" onClick={() => { onClose(); onEdit(added.skillRef); }}>{tr('Edytuj')}</Button>
         : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
       facts={[
         { label: 'Uprawnienia', value: tr('To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.') },
-        ...(added ? [] : [{ label: 'Miejsce' as const, value: <span className="starter-preview__path">{skillPath(own, scope, scope === 'project' ? projectPath : null, name)}</span> }]),
+        ...(added ? [] : [{ label: 'Miejsce' as const, value: <><span className="starter-preview__path">{skillPath(own, scope, scope === 'project' ? projectPath : null, name)}</span><SkillCopies own={own} /></> }]),
         { label: 'Opis', value: item.description },
       ]}
       textTitle="Zawartość SKILL.md"
       text={<><p className="starter-preview__muted">{tr('Napisane po angielsku. Agent odpowiada w Twoim języku.')}</p><MarkdownText text={readStarterFile(item.text).body} /></>}
-    >
-      <Field label={tr('Nazwa')} error={nameError && tr(nameError)} hint={typed === null && name !== item.id ? tr('Nazwa {name} jest zajęta, więc ta jest inna.', { name: item.id }) : undefined}>
-        <Input value={name} onChange={setTyped} disabled={isBusy} testId="gallery-name" />
-      </Field>
-      {projectPath !== '' && (
+      choice={projectPath !== '' && saved === null && (
         <SegmentedControl
           ariaLabel={tr('Miejsce')}
           value={scope}
@@ -261,14 +294,18 @@ function SkillPreview({ item, own, projectId, onClose, onEdit }: PreviewProps<St
           onChange={setScope}
         />
       )}
+    >
+      <Field label={tr('Nazwa')} error={nameError && tr(nameError)} hint={typed === null && name !== item.id ? tr('Nazwa {name} jest zajęta, więc ta jest inna.', { name: item.id }) : undefined}>
+        <Input value={name} onChange={setTyped} disabled={isBusy} testId="gallery-name" />
+      </Field>
     </PreviewFrame>
   );
 }
 
-function PromptPreview({ item, onClose }: Pick<PreviewProps<StarterPrompt>, 'item' | 'onClose'>) {
+function PromptPreview({ item, projectId, onClose }: Omit<PreviewProps<StarterPrompt>, 'own'>) {
   const { tr, language } = useI18n();
   const snippets = useStore((st) => st.s.snippets);
-  const added = addedPrompt(item, snippets);
+  const added = addedPrompt(item, snippets, projectId);
   const text = item.texts[language];
   return (
     <PreviewFrame
@@ -285,6 +322,33 @@ function PromptPreview({ item, onClose }: Pick<PreviewProps<StarterPrompt>, 'ite
       textTitle="Prompt"
       text={<p className="starter-preview__plain">{text}</p>}
     />
+  );
+}
+
+function StepTexts({ steps }: { steps: readonly Step[] }) {
+  const { tr } = useI18n();
+  return (
+    <ol className="starter-preview__steps">
+      {steps.map((step) => (
+        <li key={step.id}>
+          <p className="starter-preview__step">{step.title} <span className="starter-preview__muted">({tr(STEP_KINDS[step.kind].label)})</span></p>
+          {(step.kind === 'condition' || step.kind === 'branch') && <code>{step.expr}</code>}
+          {(step.kind === 'approval' || step.kind === 'notify') && <p className="starter-preview__plain">{step.text}</p>}
+          {step.kind === 'prompt' && (
+            <>
+              <p className="starter-preview__plain">{step.template}</p>
+              <p className="starter-preview__plain starter-preview__muted">{tr('Odpowiedzi (nazwa: typ)')}{'\n'}{step.outputs}</p>
+            </>
+          )}
+          {step.kind === 'branch' && ([['Jeśli', step.thenSteps], ['W przeciwnym razie', step.elseSteps]] as const).map(([label, inside]) => inside.length > 0 && (
+            <div key={label}>
+              <p className="starter-preview__muted starter-preview__line">{tr(label)}</p>
+              <StepTexts steps={inside} />
+            </div>
+          ))}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -317,26 +381,14 @@ function FlowPreview({ item, own, projectId, onClose, onEdit }: PreviewProps<Sta
       facts={[
         { label: 'Uprawnienia', value: tr('Uruchamiasz go ręcznie, a kroki mają uprawnienia wybranego agenta.') },
         ...(added ? [] : [{ label: 'Miejsce' as const, value: tr('Ten projekt. Nic się nie zapisze, dopóki nie zapiszesz go w edytorze.') }]),
-        ...(item.flow.inputs.length > 0 ? [{ label: 'Zmienne' as const, value: <code>{item.flow.inputs.join(', ')}</code> }] : []),
+        ...(item.flow.inProjectFolder ? [{ label: 'Folder' as const, value: tr('Zawsze folder projektu, bo sprawdza zmiany, których nie ma w commicie.') }] : []),
+        ...(item.flow.inputs.length > 0 ? [{
+          label: 'Zmienne' as const,
+          value: item.flow.inputs.map(({ name, about }) => <span key={name} className="starter-preview__input"><code>{name}</code>: {tr(about)}</span>),
+        }] : []),
       ]}
       textTitle="Kroki"
-      text={(
-        <ol className="starter-preview__steps">
-          {steps.map((step) => (
-            <li key={step.id}>
-              <p className="starter-preview__step">{step.title} <span className="starter-preview__muted">({tr(STEP_KINDS[step.kind].label)})</span></p>
-              {step.kind === 'condition' && <code>{step.expr}</code>}
-              {step.kind === 'approval' && <p className="starter-preview__plain">{step.text}</p>}
-              {step.kind === 'prompt' && (
-                <>
-                  <p className="starter-preview__plain">{step.template}</p>
-                  <p className="starter-preview__plain starter-preview__muted">{tr('Odpowiedzi (nazwa: typ)')}{'\n'}{step.outputs}</p>
-                </>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
+      text={<StepTexts steps={steps} />}
     >
       {projectId !== null && (
         <Field label={tr('Agent, który wykona kroki')}>
@@ -356,7 +408,7 @@ export function GalleryPreview({ item, onEditSkill, onEditWorkflow, ...rest }: G
   switch (item.kind) {
     case 'agent': return <AgentPreview item={item} {...rest} />;
     case 'skill': return <SkillPreview item={item} onEdit={onEditSkill} {...rest} />;
-    case 'prompt': return <PromptPreview item={item} onClose={rest.onClose} />;
+    case 'prompt': return <PromptPreview item={item} projectId={rest.projectId} onClose={rest.onClose} />;
     case 'workflow': return <FlowPreview item={item} onEdit={onEditWorkflow} {...rest} />;
   }
 }

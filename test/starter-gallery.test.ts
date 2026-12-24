@@ -12,8 +12,9 @@ interface Item { id: string; title: string; about: string }
 interface Agent extends Item { description: string; instructions: string; skills: string[] }
 interface Skill extends Item { description: string; text: string }
 interface Prompt extends Item { texts: Record<string, string> }
+interface FlowStep { id: string; kind: string; outputs?: string; expr?: string; thenSteps?: FlowStep[]; elseSteps?: FlowStep[] }
 interface Flow extends Item {
-  flow: { inputs: string[]; steps: { id: string; kind: string; outputs?: string; expr?: string }[]; texts: Record<string, Record<string, { title: string; text?: string }>> };
+  flow: { inputs: { name: string; about: string }[]; steps: FlowStep[]; texts: Record<string, Record<string, { title: string; text?: string }>> };
 }
 interface Content {
   STARTER_AGENTS: Agent[]; STARTER_SKILLS: Skill[]; STARTER_PROMPTS: Prompt[]; STARTER_WORKFLOWS: Flow[]; starterSkill: (name: string) => Skill | undefined;
@@ -29,6 +30,8 @@ const CONTENT = join(__dirname, '../src/renderer/src/starterGallery/content');
 const files = (folder: string): string[] => readdirSync(join(CONTENT, folder)).map((file) => file.replace(/\.md$/, '')).sort();
 const all = [...STARTER_AGENTS, ...STARTER_SKILLS, ...STARTER_PROMPTS, ...STARTER_WORKFLOWS];
 const languages = LANGUAGES.map(({ code }) => code);
+/** Every step, those of the branches too. */
+const everyStep = (steps: FlowStep[]): FlowStep[] => steps.flatMap((step) => [step, ...everyStep(step.thenSteps ?? []), ...everyStep(step.elseSteps ?? [])]);
 const variables = (text: string): string[] => [...text.matchAll(/\{\{([^}]+)\}\}/g)].map((match) => match[1]).sort();
 
 describe('the content of the gallery', () => {
@@ -96,19 +99,21 @@ describe('the content of the gallery', () => {
 
   it('has workflow steps that say something and use only what is known by then', () => {
     for (const { id, flow } of STARTER_WORKFLOWS) {
-      expect(flow.steps.some(({ kind }) => kind === 'approval'), id).toBe(true);
+      const steps = everyStep(flow.steps);
+      expect(steps.some(({ kind }) => kind === 'approval'), id).toBe(true);
+      for (const { about } of flow.inputs) expect(translate('en', about as never), id).not.toBe(about);
       expect(Object.keys(flow.texts).sort(), id).toEqual([...languages].sort());
       for (const texts of Object.values(flow.texts)) {
-        const known = new Set(flow.inputs);
-        expect(Object.keys(texts)).toEqual(flow.steps.map((step) => step.id));
-        for (const step of flow.steps) {
+        const known = new Set(flow.inputs.map(({ name }) => name));
+        expect(Object.keys(texts)).toEqual(steps.map((step) => step.id));
+        for (const step of steps) {
           const { title, text = '' } = texts[step.id];
-          expect(['prompt', 'condition', 'approval']).toContain(step.kind);
+          expect(['prompt', 'condition', 'approval', 'notify', 'branch']).toContain(step.kind);
           expect(title.length, step.id).toBeGreaterThan(0);
-          if (step.kind !== 'condition') expect(text.length, step.id).toBeGreaterThan(30);
+          if (step.kind !== 'condition' && step.kind !== 'branch') expect(text.length, step.id).toBeGreaterThan(30);
           expect(variables(text), `${id} ${step.id}`).toEqual(variables(flow.texts.pl[step.id].text ?? ''));
           for (const name of variables(text)) expect(known, `${id} ${step.id}`).toContain(name);
-          if (step.expr) expect(known).toContain(step.expr.split(' ')[0]);
+          if (step.expr) expect(known).toContain(step.expr.replace('not ', '').split(' ')[0]);
           for (const line of step.outputs?.split('\n') ?? []) {
             const [name, type] = line.split(': ');
             // The text names each answer, so the agent knows what goes into it.
@@ -119,6 +124,20 @@ describe('the content of the gallery', () => {
         }
       }
     }
+  });
+
+  it('has a question to the user behind a step that was told to stop, and says so when a review found nothing', () => {
+    const { flow } = STARTER_WORKFLOWS.find(({ id }) => id === 'plan-approve-build')!;
+    const at = flow.steps.findIndex(({ id }) => id === 'build');
+    expect(flow.steps[at].outputs).toContain('finished: yes/no');
+    const [halted, check] = flow.steps.slice(at + 1);
+    expect(halted).toMatchObject({ kind: 'branch', expr: 'not finished' });
+    expect(halted.thenSteps![0].kind).toBe('approval');
+    for (const texts of Object.values(flow.texts)) for (const id of [halted.thenSteps![0].id, check.id]) expect(variables(texts[id].text!)).toContain('report');
+    const review = STARTER_WORKFLOWS.find(({ id }) => id === 'review-before-commit')!;
+    expect(review.flow.steps[1].elseSteps!.map(({ kind }) => kind)).toEqual(['notify']);
+    // It is about what is not committed, which a worktree does not have.
+    expect(workflowDraft(review, 'en', 'builtin:claude', 'Name', 'p1').inProjectFolder).toBe(true);
   });
 
   it('gives the app the workflows that its own check reads (unimux-routines, starter_workflows.rs)', async () => {

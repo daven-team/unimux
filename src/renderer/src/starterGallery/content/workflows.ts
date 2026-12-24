@@ -1,20 +1,25 @@
 /** The workflows of the gallery: their steps, and the texts of the steps in every language of the app. */
+import type { MessageKey } from '../../../../shared/i18n';
 import type { Language } from '../../../../shared/languages';
 
 export type WorkflowId = 'review-before-commit' | 'plan-approve-build' | 'release-notes';
 
-/** `text` of a prompt is what the agent is told, of an approval what the user is asked; a condition has only a title. */
+/** `text` of a prompt is what the agent is told, of an approval and a notification what the user reads; the others have only a title. */
 interface StepText { title: string; text?: string }
 
 /** The steps of a gallery workflow: a start by hand, and never a script. */
 export type StarterStep =
   | { kind: 'prompt'; id: string; outputs: string }
   | { kind: 'condition'; id: string; expr: string }
-  | { kind: 'approval'; id: string };
+  | { kind: 'approval'; id: string }
+  | { kind: 'notify'; id: string }
+  | { kind: 'branch'; id: string; expr: string; thenSteps: readonly StarterStep[]; elseSteps: readonly StarterStep[] };
 
 export interface StarterWorkflow {
-  /** The variables a run is asked for at its start. */
-  inputs: readonly string[];
+  /** The variables a run is asked for at its start, and what goes into them. */
+  inputs: readonly { name: string; about: MessageKey }[];
+  /** It works on what is not committed, so its runs never take a worktree. */
+  inProjectFolder?: true;
   steps: readonly StarterStep[];
   /** By language, then by the id of the step. */
   texts: Readonly<Record<Language, Readonly<Record<string, StepText>>>>;
@@ -23,11 +28,19 @@ export interface StarterWorkflow {
 export const WORKFLOWS: Readonly<Record<WorkflowId, StarterWorkflow>> = {
   'review-before-commit': {
     inputs: [],
+    inProjectFolder: true,
     steps: [
       { kind: 'prompt', id: 'review', outputs: 'problems: int\nfindings: text' },
-      { kind: 'condition', id: 'any', expr: 'problems > 0' },
-      { kind: 'approval', id: 'agree' },
-      { kind: 'prompt', id: 'fix', outputs: 'report: text\ntests_passed?: yes/no' },
+      {
+        kind: 'branch',
+        id: 'any',
+        expr: 'problems > 0',
+        thenSteps: [
+          { kind: 'approval', id: 'agree' },
+          { kind: 'prompt', id: 'fix', outputs: 'report: text\ntests_passed?: yes/no' },
+        ],
+        elseSteps: [{ kind: 'notify', id: 'clean' }],
+      },
     ],
     texts: {
       pl: {
@@ -37,7 +50,7 @@ export const WORKFLOWS: Readonly<Record<WorkflowId, StarterWorkflow>> = {
 
 Szukaj problemów, które naprawdę mogą wystąpić: zły wynik, utrata danych, nieobsłużony błąd, pominięte miejsce, brak testu dla nowego zachowania. Zanim coś zapiszesz, sprawdź w kodzie, czy nie jest już zabezpieczone. Styl pomiń.
 
-W odpowiedzi problems podaj, ile rzeczy trzeba poprawić przed commitem. W findings opisz każdą: plik i wiersz, kiedy wystąpi, proponowana poprawka. Jeśli nie ma żadnej, napisz w findings, co zostało sprawdzone.`,
+W odpowiedzi problems podaj, ile rzeczy trzeba poprawić przed commitem. W findings opisz każdą: plik i wiersz, kiedy wystąpi, proponowana poprawka. Jeśli nie ma żadnej, napisz w findings, co zostało sprawdzone, a jeśli nie było żadnych takich zmian, napisz właśnie to.`,
         },
         any: { title: 'Czy jest co poprawiać' },
         agree: {
@@ -46,7 +59,7 @@ W odpowiedzi problems podaj, ile rzeczy trzeba poprawić przed commitem. W findi
 
 {{findings}}
 
-Zatwierdź, aby agent to poprawił. Odrzuć, aby zakończyć bez zmian.`,
+Zatwierdź, aby agent to poprawił; w komentarzu możesz napisać, co ma pominąć. Odrzuć, aby zakończyć bez zmian.`,
         },
         fix: {
           title: 'Poprawki',
@@ -58,6 +71,12 @@ Popraw tylko je, każdy najmniejszą zmianą. Jeśli któryś okaże się fałsz
 
 W odpowiedzi report napisz, co zostało poprawione, co nie i jakie testy były uruchomione. W tests_passed podaj ich wynik, jeśli były.`,
         },
+        clean: {
+          title: 'Nic do poprawienia',
+          text: `Przegląd skończony, agent nie ma nic do poprawienia.
+
+{{findings}}`,
+        },
       },
       en: {
         review: {
@@ -66,7 +85,7 @@ W odpowiedzi report napisz, co zostało poprawione, co nie i jakie testy były u
 
 Look for problems that can really happen: a wrong result, lost data, an error nobody handles, a place that was missed, new behaviour without a test. Before you write one down, check in the code that it is not covered already. Leave out style.
 
-In the answer problems give how many things have to be fixed before the commit. In findings describe each one: file and line, when it happens, the proposed fix. If there are none, write in findings what you checked.`,
+In the answer problems give how many things have to be fixed before the commit. In findings describe each one: file and line, when it happens, the proposed fix. If there are none, write in findings what you checked, and if there were no such changes at all, write just that.`,
         },
         any: { title: 'Is there anything to fix' },
         agree: {
@@ -75,7 +94,7 @@ In the answer problems give how many things have to be fixed before the commit. 
 
 {{findings}}
 
-Approve to let the agent fix this. Reject to end without changes.`,
+Approve to let the agent fix this; in the comment you can say what to leave out. Reject to end without changes.`,
         },
         fix: {
           title: 'Fixes',
@@ -87,6 +106,12 @@ Fix only these, each with the smallest change. If one turns out to be a false al
 
 In the answer report write what was fixed, what was not and which tests you ran. In tests_passed give their result, if there were any.`,
         },
+        clean: {
+          title: 'Nothing to fix',
+          text: `The review is finished and the agent has nothing to fix.
+
+{{findings}}`,
+        },
       },
       de: {
         review: {
@@ -95,7 +120,7 @@ In the answer report write what was fixed, what was not and which tests you ran.
 
 Suche nach Problemen, die wirklich auftreten können: ein falsches Ergebnis, verlorene Daten, ein Fehler, den niemand behandelt, eine übersehene Stelle, neues Verhalten ohne Test. Bevor du etwas aufschreibst, prüfe im Code, ob es nicht schon abgesichert ist. Stil lässt du weg.
 
-In der Antwort problems steht, wie viele Dinge vor dem Commit korrigiert werden müssen. In findings beschreibst du jedes: Datei und Zeile, wann es auftritt, die vorgeschlagene Korrektur. Gibt es keine, schreibe in findings, was du geprüft hast.`,
+In der Antwort problems steht, wie viele Dinge vor dem Commit korrigiert werden müssen. In findings beschreibst du jedes: Datei und Zeile, wann es auftritt, die vorgeschlagene Korrektur. Gibt es keine, schreibe in findings, was du geprüft hast, und gab es gar keine solchen Änderungen, schreibe genau das.`,
         },
         any: { title: 'Gibt es etwas zu korrigieren' },
         agree: {
@@ -104,7 +129,7 @@ In der Antwort problems steht, wie viele Dinge vor dem Commit korrigiert werden 
 
 {{findings}}
 
-Gib es frei, damit der Agent das korrigiert. Lehne ab, um ohne Änderungen zu enden.`,
+Gib es frei, damit der Agent das korrigiert; im Kommentar kannst du schreiben, was er auslassen soll. Lehne ab, um ohne Änderungen zu enden.`,
         },
         fix: {
           title: 'Korrekturen',
@@ -116,6 +141,12 @@ Korrigiere nur diese, jedes mit der kleinsten Änderung. Stellt sich eines als F
 
 In der Antwort report steht, was korrigiert wurde, was nicht und welche Tests gelaufen sind. In tests_passed gibst du ihr Ergebnis an, falls es welche gab.`,
         },
+        clean: {
+          title: 'Nichts zu korrigieren',
+          text: `Die Prüfung ist fertig, der Agent hat nichts zu korrigieren.
+
+{{findings}}`,
+        },
       },
       es: {
         review: {
@@ -124,7 +155,7 @@ In der Antwort report steht, was korrigiert wurde, was nicht und welche Tests ge
 
 Busca problemas que puedan ocurrir de verdad: un resultado incorrecto, datos perdidos, un error que nadie trata, un lugar olvidado, un comportamiento nuevo sin prueba. Antes de anotar algo, comprueba en el código que no esté ya cubierto. Deja fuera el estilo.
 
-En la respuesta problems indica cuántas cosas hay que corregir antes del commit. En findings describe cada una: archivo y línea, cuándo ocurre, la corrección propuesta. Si no hay ninguna, escribe en findings lo que has comprobado.`,
+En la respuesta problems indica cuántas cosas hay que corregir antes del commit. En findings describe cada una: archivo y línea, cuándo ocurre, la corrección propuesta. Si no hay ninguna, escribe en findings lo que has comprobado, y si no había ningún cambio de ese tipo, escribe justo eso.`,
         },
         any: { title: 'Si hay algo que corregir' },
         agree: {
@@ -133,7 +164,7 @@ En la respuesta problems indica cuántas cosas hay que corregir antes del commit
 
 {{findings}}
 
-Aprueba para que el agente lo corrija. Rechaza para terminar sin cambios.`,
+Aprueba para que el agente lo corrija; en el comentario puedes decir qué debe dejar fuera. Rechaza para terminar sin cambios.`,
         },
         fix: {
           title: 'Correcciones',
@@ -145,6 +176,12 @@ Corrige solo estos, cada uno con el cambio más pequeño. Si alguno resulta ser 
 
 En la respuesta report escribe qué se ha corregido, qué no y qué pruebas has ejecutado. En tests_passed indica su resultado, si las hubo.`,
         },
+        clean: {
+          title: 'Nada que corregir',
+          text: `La revisión ha terminado y el agente no tiene nada que corregir.
+
+{{findings}}`,
+        },
       },
       fr: {
         review: {
@@ -153,7 +190,7 @@ En la respuesta report escribe qué se ha corregido, qué no y qué pruebas has 
 
 Cherche les problèmes qui peuvent vraiment se produire : un résultat faux, des données perdues, une erreur que personne ne traite, un endroit oublié, un nouveau comportement sans test. Avant d'en noter un, vérifie dans le code qu'il n'est pas déjà couvert. Laisse le style de côté.
 
-Dans la réponse problems, indique combien de choses sont à corriger avant le commit. Dans findings, décris chacune : fichier et ligne, quand cela se produit, la correction proposée. S'il n'y en a aucune, écris dans findings ce que tu as vérifié.`,
+Dans la réponse problems, indique combien de choses sont à corriger avant le commit. Dans findings, décris chacune : fichier et ligne, quand cela se produit, la correction proposée. S'il n'y en a aucune, écris dans findings ce que tu as vérifié, et s'il n'y avait aucun changement de ce genre, écris justement cela.`,
         },
         any: { title: 'Y a-t-il quelque chose à corriger' },
         agree: {
@@ -162,7 +199,7 @@ Dans la réponse problems, indique combien de choses sont à corriger avant le c
 
 {{findings}}
 
-Approuvez pour que l'agent corrige. Rejetez pour terminer sans changement.`,
+Approuvez pour que l'agent corrige ; dans le commentaire, vous pouvez dire ce qu'il doit laisser. Rejetez pour terminer sans changement.`,
         },
         fix: {
           title: 'Corrections',
@@ -174,6 +211,12 @@ Corrige seulement ceux-là, chacun avec le plus petit changement. Si l'un d'eux 
 
 Dans la réponse report, écris ce qui est corrigé, ce qui ne l'est pas et quels tests ont été lancés. Dans tests_passed, donne leur résultat, s'il y en a eu.`,
         },
+        clean: {
+          title: 'Rien à corriger',
+          text: `La revue est terminée et l'agent n'a rien à corriger.
+
+{{findings}}`,
+        },
       },
       pt: {
         review: {
@@ -182,7 +225,7 @@ Dans la réponse report, écris ce qui est corrigé, ce qui ne l'est pas et quel
 
 Procure problemas que possam mesmo acontecer: um resultado errado, dados perdidos, um erro que ninguém trata, um lugar esquecido, um comportamento novo sem teste. Antes de anotar algum, confirme no código que ainda não está protegido. Deixe de fora o estilo.
 
-Na resposta problems indique quantas coisas é preciso corrigir antes do commit. Em findings descreva cada uma: ficheiro e linha, quando acontece, a correção proposta. Se não houver nenhuma, escreva em findings o que verificou.`,
+Na resposta problems indique quantas coisas é preciso corrigir antes do commit. Em findings descreva cada uma: ficheiro e linha, quando acontece, a correção proposta. Se não houver nenhuma, escreva em findings o que verificou e, se não havia nenhuma alteração desse tipo, escreva precisamente isso.`,
         },
         any: { title: 'Há algo para corrigir' },
         agree: {
@@ -191,7 +234,7 @@ Na resposta problems indique quantas coisas é preciso corrigir antes do commit.
 
 {{findings}}
 
-Aprove para o agente corrigir. Rejeite para terminar sem alterações.`,
+Aprove para o agente corrigir; no comentário pode dizer o que deve ficar de fora. Rejeite para terminar sem alterações.`,
         },
         fix: {
           title: 'Correções',
@@ -203,15 +246,31 @@ Corrija só estes, cada um com a alteração mais pequena. Se algum for um falso
 
 Na resposta report escreva o que foi corrigido, o que não foi e que testes executou. Em tests_passed indique o resultado, se os houve.`,
         },
+        clean: {
+          title: 'Nada para corrigir',
+          text: `A revisão terminou e o agente não tem nada para corrigir.
+
+{{findings}}`,
+        },
       },
     },
   },
   'plan-approve-build': {
-    inputs: ['task'],
+    inputs: [{ name: 'task', about: 'co agent ma zrobić i po czym poznasz, że jest gotowe' }],
     steps: [
       { kind: 'prompt', id: 'plan', outputs: 'plan: text' },
       { kind: 'approval', id: 'agree' },
-      { kind: 'prompt', id: 'build', outputs: 'report: text' },
+      { kind: 'prompt', id: 'build', outputs: 'finished: yes/no\nreport: text' },
+      {
+        kind: 'branch',
+        id: 'halted',
+        expr: 'not finished',
+        thenSteps: [
+          { kind: 'approval', id: 'decide' },
+          { kind: 'prompt', id: 'go_on', outputs: 'report: text' },
+        ],
+        elseSteps: [],
+      },
       { kind: 'prompt', id: 'check', outputs: 'result: text\ntests_passed?: yes/no' },
     ],
     texts: {
@@ -228,7 +287,7 @@ Przeczytaj kod, którego to dotyczy, i zasady projektu. W odpowiedzi plan podaj:
           title: 'Zgoda na plan',
           text: `{{plan}}
 
-Zatwierdź, aby agent to wykonał. Odrzuć, jeśli coś ma być inaczej, i uruchom przepływ jeszcze raz z dokładniejszym opisem.`,
+Zatwierdź, aby agent to wykonał; komentarz dostanie razem z planem. Odrzuć, jeśli coś ma być inaczej, i uruchom przepływ jeszcze raz z dokładniejszym opisem.`,
         },
         build: {
           title: 'Wykonanie',
@@ -236,9 +295,32 @@ Zatwierdź, aby agent to wykonał. Odrzuć, jeśli coś ma być inaczej, i uruch
 
 {{plan}}
 
-Wykonaj go krok po kroku i nie wychodź poza jego zakres. Dodaj testy dla nowego zachowania. Jeśli coś w planie okaże się błędne, zrób najmniejsze potrzebne odstępstwo i je zapisz. Jeśli trzeba by zmienić cel albo usunąć dane, zatrzymaj się. Nie rób commita.
+Wykonaj go krok po kroku i nie wychodź poza jego zakres. Dodaj testy dla nowego zachowania. Jeśli coś w planie okaże się błędne, zrób najmniejsze potrzebne odstępstwo i je zapisz. Jeśli trzeba by zmienić cel albo usunąć dane, zatrzymaj się przed tym. Nie rób commita.
 
-W odpowiedzi report napisz, co jest zrobione, z plikami, oraz każde odstępstwo od planu i jego powód.`,
+W odpowiedzi finished podaj yes, gdy cały plan jest wykonany, albo no, gdy się zatrzymujesz. W report napisz, co jest zrobione, z plikami, oraz każde odstępstwo od planu i jego powód. Gdy się zatrzymujesz, zacznij od tego, co Cię zatrzymało, i zaproponuj, jak iść dalej.`,
+        },
+        halted: { title: 'Czy agent się zatrzymał' },
+        decide: {
+          title: 'Decyzja, jak iść dalej',
+          text: `Agent zatrzymał się w trakcie planu:
+
+{{report}}
+
+Zatwierdź, aby zrobił to, co proponuje; w komentarzu możesz zdecydować inaczej. Odrzuć, aby zakończyć. To, co już zrobił, zostaje w plikach.`,
+        },
+        go_on: {
+          title: 'Dokończenie',
+          text: `Praca nad planem zatrzymała się, a użytkownik zgodził się na to, co proponuje ten raport:
+
+{{report}}
+
+Dokończ plan w tym zakresie:
+
+{{plan}}
+
+Jeśli potrzeba jeszcze czegoś, na co nie ma zgody, pomiń to i zapisz. Nie rób commita.
+
+W odpowiedzi report podaj stan całej pracy: co jest zrobione, z plikami, każde odstępstwo od planu i jego powód oraz co zostało pominięte.`,
         },
         check: {
           title: 'Sprawdzenie',
@@ -246,7 +328,11 @@ W odpowiedzi report napisz, co jest zrobione, z plikami, oraz każde odstępstwo
 
 {{plan}}
 
-Przeczytaj cały diff i porównaj go z planem. Uruchom testy i sprawdzenie typów, jeśli projekt je ma. Popraw to, co nie działa albo odbiega od planu bez powodu, i sprawdź jeszcze raz. Usuń pozostałości po pracy. Nie rób commita.
+Raport z wykonania:
+
+{{report}}
+
+Przeczytaj cały diff i porównaj go z planem. Uruchom testy i sprawdzenie typów, jeśli projekt je ma. Popraw to, co nie działa albo odbiega od planu bez powodu, i sprawdź jeszcze raz. Nie rób tego, co raport zostawia do decyzji użytkownika. Usuń pozostałości po pracy. Nie rób commita.
 
 W odpowiedzi result napisz, czy plan jest wykonany, co było uruchomione i z jakim wynikiem oraz co zostaje dla użytkownika. W tests_passed podaj wynik testów, jeśli były.`,
         },
@@ -264,7 +350,7 @@ Read the code it is about and the rules of the project. In the answer plan give:
           title: 'Permission for the plan',
           text: `{{plan}}
 
-Approve to let the agent carry it out. Reject if something should be different, and run the workflow again with a more exact description.`,
+Approve to let the agent carry it out; it gets your comment with the plan. Reject if something should be different, and run the workflow again with a more exact description.`,
         },
         build: {
           title: 'Work',
@@ -272,9 +358,32 @@ Approve to let the agent carry it out. Reject if something should be different, 
 
 {{plan}}
 
-Carry it out step by step and stay within its scope. Add tests for new behaviour. If something in the plan turns out to be wrong, deviate as little as needed and note it. If the goal would have to change or data would have to be deleted, stop. Do not commit.
+Carry it out step by step and stay within its scope. Add tests for new behaviour. If something in the plan turns out to be wrong, deviate as little as needed and note it. If the goal would have to change or data would have to be deleted, stop before that. Do not commit.
 
-In the answer report write what is done, with the files, and every deviation from the plan with its reason.`,
+In the answer finished give yes when the whole plan is carried out, or no when you stop. In report write what is done, with the files, and every deviation from the plan with its reason. When you stop, begin with what stopped you and propose how to go on.`,
+        },
+        halted: { title: 'Did the agent stop' },
+        decide: {
+          title: 'Decision how to go on',
+          text: `The agent stopped in the middle of the plan:
+
+{{report}}
+
+Approve to let it do what it proposes; in the comment you can decide otherwise. Reject to end. What it has done already stays in the files.`,
+        },
+        go_on: {
+          title: 'Rest of the work',
+          text: `The work on the plan stopped, and the user agreed to what this report proposes:
+
+{{report}}
+
+Finish the plan within that:
+
+{{plan}}
+
+If something else is needed that nobody agreed to, leave it out and note it. Do not commit.
+
+In the answer report give the state of the whole work: what is done, with the files, every deviation from the plan with its reason, and what was left out.`,
         },
         check: {
           title: 'Check',
@@ -282,7 +391,11 @@ In the answer report write what is done, with the files, and every deviation fro
 
 {{plan}}
 
-Read the whole diff and compare it with the plan. Run the tests and the type check if the project has them. Fix what does not work or differs from the plan without a reason, and check again. Remove what is left over from the work. Do not commit.
+The report of the work:
+
+{{report}}
+
+Read the whole diff and compare it with the plan. Run the tests and the type check if the project has them. Fix what does not work or differs from the plan without a reason, and check again. Do not do what the report leaves for the user to decide. Remove what is left over from the work. Do not commit.
 
 In the answer result write whether the plan is carried out, what you ran with what result, and what is left for the user. In tests_passed give the result of the tests, if there were any.`,
         },
@@ -300,7 +413,7 @@ Lies den Code, um den es geht, und die Regeln des Projekts. In der Antwort plan 
           title: 'Zustimmung zum Plan',
           text: `{{plan}}
 
-Gib es frei, damit der Agent das ausführt. Lehne ab, wenn etwas anders sein soll, und starte den Workflow mit einer genaueren Beschreibung noch einmal.`,
+Gib es frei, damit der Agent das ausführt; deinen Kommentar bekommt er mit dem Plan. Lehne ab, wenn etwas anders sein soll, und starte den Workflow mit einer genaueren Beschreibung noch einmal.`,
         },
         build: {
           title: 'Umsetzung',
@@ -308,9 +421,32 @@ Gib es frei, damit der Agent das ausführt. Lehne ab, wenn etwas anders sein sol
 
 {{plan}}
 
-Setze ihn Schritt für Schritt um und bleibe in seinem Rahmen. Füge Tests für neues Verhalten hinzu. Stellt sich etwas im Plan als falsch heraus, weiche nur so weit ab wie nötig und halte es fest. Müsste sich das Ziel ändern oder müssten Daten gelöscht werden, höre auf. Mache keinen Commit.
+Setze ihn Schritt für Schritt um und bleibe in seinem Rahmen. Füge Tests für neues Verhalten hinzu. Stellt sich etwas im Plan als falsch heraus, weiche nur so weit ab wie nötig und halte es fest. Müsste sich das Ziel ändern oder müssten Daten gelöscht werden, höre davor auf. Mache keinen Commit.
 
-In der Antwort report steht, was erledigt ist, mit den Dateien, und jede Abweichung vom Plan mit ihrem Grund.`,
+In der Antwort finished steht yes, wenn der ganze Plan umgesetzt ist, oder no, wenn du aufhörst. In report steht, was erledigt ist, mit den Dateien, und jede Abweichung vom Plan mit ihrem Grund. Wenn du aufhörst, beginne mit dem, was dich aufgehalten hat, und schlage vor, wie es weitergeht.`,
+        },
+        halted: { title: 'Hat der Agent aufgehört' },
+        decide: {
+          title: 'Entscheidung, wie es weitergeht',
+          text: `Der Agent hat mitten im Plan aufgehört:
+
+{{report}}
+
+Gib es frei, damit er tut, was er vorschlägt; im Kommentar kannst du anders entscheiden. Lehne ab, um zu enden. Was er schon getan hat, bleibt in den Dateien.`,
+        },
+        go_on: {
+          title: 'Rest der Arbeit',
+          text: `Die Arbeit am Plan wurde unterbrochen, und der Benutzer hat dem zugestimmt, was dieser Bericht vorschlägt:
+
+{{report}}
+
+Führe den Plan in diesem Rahmen zu Ende:
+
+{{plan}}
+
+Ist noch etwas nötig, dem niemand zugestimmt hat, lass es aus und halte es fest. Mache keinen Commit.
+
+In der Antwort report steht der Stand der ganzen Arbeit: was erledigt ist, mit den Dateien, jede Abweichung vom Plan mit ihrem Grund und was ausgelassen wurde.`,
         },
         check: {
           title: 'Kontrolle',
@@ -318,7 +454,11 @@ In der Antwort report steht, was erledigt ist, mit den Dateien, und jede Abweich
 
 {{plan}}
 
-Lies den ganzen Diff und vergleiche ihn mit dem Plan. Führe die Tests und die Typprüfung aus, falls das Projekt sie hat. Korrigiere, was nicht funktioniert oder ohne Grund vom Plan abweicht, und prüfe noch einmal. Entferne Reste der Arbeit. Mache keinen Commit.
+Der Bericht über die Umsetzung:
+
+{{report}}
+
+Lies den ganzen Diff und vergleiche ihn mit dem Plan. Führe die Tests und die Typprüfung aus, falls das Projekt sie hat. Korrigiere, was nicht funktioniert oder ohne Grund vom Plan abweicht, und prüfe noch einmal. Tu nichts, was der Bericht dem Benutzer zur Entscheidung überlässt. Entferne Reste der Arbeit. Mache keinen Commit.
 
 In der Antwort result steht, ob der Plan umgesetzt ist, was mit welchem Ergebnis gelaufen ist und was für den Benutzer übrig bleibt. In tests_passed gibst du das Ergebnis der Tests an, falls es welche gab.`,
         },
@@ -336,7 +476,7 @@ Lee el código al que afecta y las reglas del proyecto. En la respuesta plan ind
           title: 'Permiso para el plan',
           text: `{{plan}}
 
-Aprueba para que el agente lo lleve a cabo. Rechaza si algo debe ser distinto y ejecuta el flujo de nuevo con una descripción más exacta.`,
+Aprueba para que el agente lo lleve a cabo; recibirá tu comentario junto con el plan. Rechaza si algo debe ser distinto y ejecuta el flujo de nuevo con una descripción más exacta.`,
         },
         build: {
           title: 'Ejecución',
@@ -344,9 +484,32 @@ Aprueba para que el agente lo lleve a cabo. Rechaza si algo debe ser distinto y 
 
 {{plan}}
 
-Llévalo a cabo paso a paso y no salgas de su alcance. Añade pruebas para el comportamiento nuevo. Si algo del plan resulta ser incorrecto, desvíate lo mínimo necesario y anótalo. Si hubiera que cambiar el objetivo o borrar datos, detente. No hagas commit.
+Llévalo a cabo paso a paso y no salgas de su alcance. Añade pruebas para el comportamiento nuevo. Si algo del plan resulta ser incorrecto, desvíate lo mínimo necesario y anótalo. Si hubiera que cambiar el objetivo o borrar datos, detente antes de hacerlo. No hagas commit.
 
-En la respuesta report escribe lo que está hecho, con los archivos, y cada desvío del plan con su motivo.`,
+En la respuesta finished indica yes cuando todo el plan esté cumplido, o no cuando te detengas. En report escribe lo que está hecho, con los archivos, y cada desvío del plan con su motivo. Si te detienes, empieza por lo que te ha detenido y propón cómo seguir.`,
+        },
+        halted: { title: 'Si el agente se ha detenido' },
+        decide: {
+          title: 'Decisión sobre cómo seguir',
+          text: `El agente se ha detenido a mitad del plan:
+
+{{report}}
+
+Aprueba para que haga lo que propone; en el comentario puedes decidir otra cosa. Rechaza para terminar. Lo que ya ha hecho se queda en los archivos.`,
+        },
+        go_on: {
+          title: 'Resto del trabajo',
+          text: `El trabajo del plan se detuvo y el usuario ha aceptado lo que propone este informe:
+
+{{report}}
+
+Termina el plan dentro de eso:
+
+{{plan}}
+
+Si hace falta algo más que nadie ha aceptado, déjalo fuera y anótalo. No hagas commit.
+
+En la respuesta report indica el estado de todo el trabajo: lo que está hecho, con los archivos, cada desvío del plan con su motivo y lo que se ha dejado fuera.`,
         },
         check: {
           title: 'Comprobación',
@@ -354,7 +517,11 @@ En la respuesta report escribe lo que está hecho, con los archivos, y cada desv
 
 {{plan}}
 
-Lee todo el diff y compáralo con el plan. Ejecuta las pruebas y la comprobación de tipos si el proyecto las tiene. Corrige lo que no funcione o se aparte del plan sin motivo, y comprueba otra vez. Quita los restos del trabajo. No hagas commit.
+El informe de la ejecución:
+
+{{report}}
+
+Lee todo el diff y compáralo con el plan. Ejecuta las pruebas y la comprobación de tipos si el proyecto las tiene. Corrige lo que no funcione o se aparte del plan sin motivo, y comprueba otra vez. No hagas lo que el informe deja a la decisión del usuario. Quita los restos del trabajo. No hagas commit.
 
 En la respuesta result escribe si el plan está cumplido, qué has ejecutado y con qué resultado, y qué queda para el usuario. En tests_passed indica el resultado de las pruebas, si las hubo.`,
         },
@@ -372,7 +539,7 @@ Lis le code concerné et les règles du projet. Dans la réponse plan, donne : l
           title: 'Accord sur le plan',
           text: `{{plan}}
 
-Approuvez pour que l'agent l'exécute. Rejetez si quelque chose doit être différent, puis relancez le workflow avec une description plus précise.`,
+Approuvez pour que l'agent l'exécute ; il reçoit votre commentaire avec le plan. Rejetez si quelque chose doit être différent, puis relancez le workflow avec une description plus précise.`,
         },
         build: {
           title: 'Réalisation',
@@ -380,9 +547,32 @@ Approuvez pour que l'agent l'exécute. Rejetez si quelque chose doit être diff�
 
 {{plan}}
 
-Exécute-le étape par étape sans sortir de son périmètre. Ajoute des tests pour le nouveau comportement. Si quelque chose dans le plan se révèle faux, écarte-t'en le moins possible et note-le. S'il fallait changer l'objectif ou supprimer des données, arrête-toi. Ne fais pas de commit.
+Exécute-le étape par étape sans sortir de son périmètre. Ajoute des tests pour le nouveau comportement. Si quelque chose dans le plan se révèle faux, écarte-t'en le moins possible et note-le. S'il fallait changer l'objectif ou supprimer des données, arrête-toi avant. Ne fais pas de commit.
 
-Dans la réponse report, écris ce qui est fait, avec les fichiers, et chaque écart par rapport au plan avec sa raison.`,
+Dans la réponse finished, donne yes quand tout le plan est réalisé, ou no quand tu t'arrêtes. Dans report, écris ce qui est fait, avec les fichiers, et chaque écart par rapport au plan avec sa raison. Quand tu t'arrêtes, commence par ce qui t'a arrêté et propose une suite.`,
+        },
+        halted: { title: "L'agent s'est-il arrêté" },
+        decide: {
+          title: 'Décision pour la suite',
+          text: `L'agent s'est arrêté au milieu du plan :
+
+{{report}}
+
+Approuvez pour qu'il fasse ce qu'il propose ; dans le commentaire, vous pouvez en décider autrement. Rejetez pour terminer. Ce qu'il a déjà fait reste dans les fichiers.`,
+        },
+        go_on: {
+          title: 'Reste du travail',
+          text: `Le travail sur le plan s'est arrêté, et l'utilisateur a accepté ce que propose ce rapport :
+
+{{report}}
+
+Termine le plan dans ce cadre :
+
+{{plan}}
+
+S'il faut encore autre chose que personne n'a accepté, laisse-le de côté et note-le. Ne fais pas de commit.
+
+Dans la réponse report, donne l'état de tout le travail : ce qui est fait, avec les fichiers, chaque écart par rapport au plan avec sa raison, et ce qui a été laissé de côté.`,
         },
         check: {
           title: 'Vérification',
@@ -390,7 +580,11 @@ Dans la réponse report, écris ce qui est fait, avec les fichiers, et chaque é
 
 {{plan}}
 
-Lis tout le diff et compare-le au plan. Lance les tests et la vérification des types si le projet en a. Corrige ce qui ne marche pas ou s'écarte du plan sans raison, puis vérifie encore. Enlève les restes du travail. Ne fais pas de commit.
+Le rapport de la réalisation :
+
+{{report}}
+
+Lis tout le diff et compare-le au plan. Lance les tests et la vérification des types si le projet en a. Corrige ce qui ne marche pas ou s'écarte du plan sans raison, puis vérifie encore. Ne fais pas ce que le rapport laisse à la décision de l'utilisateur. Enlève les restes du travail. Ne fais pas de commit.
 
 Dans la réponse result, écris si le plan est réalisé, ce que tu as lancé et avec quel résultat, et ce qui reste à l'utilisateur. Dans tests_passed, donne le résultat des tests, s'il y en a eu.`,
         },
@@ -408,7 +602,7 @@ Leia o código em causa e as regras do projeto. Na resposta plan indique: o obje
           title: 'Autorização do plano',
           text: `{{plan}}
 
-Aprove para o agente o executar. Rejeite se algo deve ser diferente e execute o fluxo outra vez com uma descrição mais exata.`,
+Aprove para o agente o executar; ele recebe o seu comentário com o plano. Rejeite se algo deve ser diferente e execute o fluxo outra vez com uma descrição mais exata.`,
         },
         build: {
           title: 'Execução',
@@ -416,9 +610,32 @@ Aprove para o agente o executar. Rejeite se algo deve ser diferente e execute o 
 
 {{plan}}
 
-Execute-o passo a passo e não saia do seu âmbito. Adicione testes para o comportamento novo. Se algo no plano estiver errado, desvie-se o mínimo necessário e anote-o. Se fosse preciso mudar o objetivo ou apagar dados, pare. Não faça commit.
+Execute-o passo a passo e não saia do seu âmbito. Adicione testes para o comportamento novo. Se algo no plano estiver errado, desvie-se o mínimo necessário e anote-o. Se fosse preciso mudar o objetivo ou apagar dados, pare antes disso. Não faça commit.
 
-Na resposta report escreva o que está feito, com os ficheiros, e cada desvio do plano com o seu motivo.`,
+Na resposta finished indique yes quando todo o plano estiver cumprido, ou no quando parar. Em report escreva o que está feito, com os ficheiros, e cada desvio do plano com o seu motivo. Se parar, comece pelo que o fez parar e proponha como continuar.`,
+        },
+        halted: { title: 'O agente parou' },
+        decide: {
+          title: 'Decisão sobre como continuar',
+          text: `O agente parou a meio do plano:
+
+{{report}}
+
+Aprove para ele fazer o que propõe; no comentário pode decidir de outra forma. Rejeite para terminar. O que já fez fica nos ficheiros.`,
+        },
+        go_on: {
+          title: 'Resto do trabalho',
+          text: `O trabalho no plano parou e o utilizador concordou com o que este relatório propõe:
+
+{{report}}
+
+Termine o plano dentro disso:
+
+{{plan}}
+
+Se for preciso mais alguma coisa com que ninguém concordou, deixe-a de fora e anote-a. Não faça commit.
+
+Na resposta report indique o estado de todo o trabalho: o que está feito, com os ficheiros, cada desvio do plano com o seu motivo e o que ficou de fora.`,
         },
         check: {
           title: 'Verificação',
@@ -426,7 +643,11 @@ Na resposta report escreva o que está feito, com os ficheiros, e cada desvio do
 
 {{plan}}
 
-Leia o diff inteiro e compare-o com o plano. Execute os testes e a verificação de tipos, se o projeto os tiver. Corrija o que não funciona ou se afasta do plano sem motivo e verifique outra vez. Retire os restos do trabalho. Não faça commit.
+O relatório da execução:
+
+{{report}}
+
+Leia o diff inteiro e compare-o com o plano. Execute os testes e a verificação de tipos, se o projeto os tiver. Corrija o que não funciona ou se afasta do plano sem motivo e verifique outra vez. Não faça o que o relatório deixa para o utilizador decidir. Retire os restos do trabalho. Não faça commit.
 
 Na resposta result escreva se o plano está cumprido, o que executou e com que resultado, e o que fica para o utilizador. Em tests_passed indique o resultado dos testes, se os houve.`,
         },
@@ -434,7 +655,7 @@ Na resposta result escreva se o plano está cumprido, o que executou e com que r
     },
   },
   'release-notes': {
-    inputs: ['since'],
+    inputs: [{ name: 'since', about: 'tag albo commit, od którego zacząć; puste = od ostatniego tagu' }],
     steps: [
       { kind: 'prompt', id: 'collect', outputs: 'changes: int\nfacts: text' },
       { kind: 'condition', id: 'any', expr: 'changes > 0' },
@@ -448,7 +669,7 @@ Na resposta result escreva se o plano está cumprido, o que executou e com que r
           title: 'Zebranie zmian',
           text: `Zbierz z historii git zmiany do notatek wydania. Niczego nie zmieniaj.
 
-Od (tag lub commit): "{{since}}"
+Od (tag lub commit, puste = od ostatniego tagu): "{{since}}"
 Do: HEAD
 
 Jeśli po słowie Od nic nie ma, zacznij od ostatniego tagu, a gdy nie ma tagów, weź 50 ostatnich commitów. Przy commitach z niejasnym tytułem zajrzyj do zmian. Zostaw to, co zauważy ktoś, kto używa programu; pracę wewnętrzną pomiń.
@@ -488,7 +709,7 @@ W odpowiedzi file podaj ścieżkę pliku.`,
           title: 'Collecting the changes',
           text: `Collect the changes for the release notes from the git history. Do not change anything.
 
-From (tag or commit): "{{since}}"
+From (tag or commit, empty = the latest tag): "{{since}}"
 To: HEAD
 
 If there is nothing after From, begin at the latest tag, and without tags take the last 50 commits. Where the title of a commit is unclear, look at its changes. Keep what somebody who uses the program will notice and leave out internal work.
@@ -528,7 +749,7 @@ In the answer file give the path of the file.`,
           title: 'Änderungen sammeln',
           text: `Sammle aus dem Git-Verlauf die Änderungen für die Versionshinweise. Ändere nichts.
 
-Von (Tag oder Commit): "{{since}}"
+Von (Tag oder Commit, leer = ab dem letzten Tag): "{{since}}"
 Bis: HEAD
 
 Steht nach Von nichts, beginne beim letzten Tag, und ohne Tags nimm die letzten 50 Commits. Ist der Titel eines Commits unklar, sieh dir seine Änderungen an. Behalte, was jemand bemerkt, der das Programm benutzt, und lass interne Arbeit weg.
@@ -568,7 +789,7 @@ In der Antwort file steht der Pfad der Datei.`,
           title: 'Reunir los cambios',
           text: `Reúne del historial de git los cambios para las notas de la versión. No cambies nada.
 
-Desde (etiqueta o commit): "{{since}}"
+Desde (etiqueta o commit, vacío = la última etiqueta): "{{since}}"
 Hasta: HEAD
 
 Si no hay nada después de Desde, empieza en la última etiqueta, y si no hay etiquetas toma los últimos 50 commits. Si el título de un commit no está claro, mira sus cambios. Conserva lo que notará quien usa el programa y deja fuera el trabajo interno.
@@ -608,7 +829,7 @@ En la respuesta file indica la ruta del archivo.`,
           title: 'Collecte des changements',
           text: `Rassemble dans l'historique git les changements pour les notes de version. Ne change rien.
 
-De (tag ou commit) : "{{since}}"
+De (tag ou commit, vide = le dernier tag) : "{{since}}"
 À : HEAD
 
 S'il n'y a rien après De, commence au dernier tag, et sans tag prends les 50 derniers commits. Si le titre d'un commit n'est pas clair, regarde ses changements. Garde ce que remarquera quelqu'un qui utilise le programme et laisse de côté le travail interne.
@@ -648,7 +869,7 @@ Dans la réponse file, donne le chemin du fichier.`,
           title: 'Reunir as alterações',
           text: `Reúna no histórico do git as alterações para as notas da versão. Não altere nada.
 
-De (etiqueta ou commit): "{{since}}"
+De (etiqueta ou commit, vazio = a última etiqueta): "{{since}}"
 Até: HEAD
 
 Se não houver nada depois de De, comece na última etiqueta e, se não houver etiquetas, use os últimos 50 commits. Se o título de um commit não for claro, veja as suas alterações. Mantenha o que será notado por quem usa o programa e deixe de fora o trabalho interno.

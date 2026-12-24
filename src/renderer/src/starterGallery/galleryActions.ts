@@ -41,15 +41,21 @@ export function startConversation(agentRef: string, projectId: string): void {
   openDraft(agentRef, projectId);
 }
 
+/** By composer: the request that was put there last. */
+const asked = new Map<string, string>();
+
 /**
  * Prepares the request for a new agent in an empty conversation; the user reads and sends it. What was begun in that composer
- * stays above it.
+ * stays above it, and a request from before that nobody changed gives way to the new one.
  */
 export function askForAgent(wish: string, agentRef: string, projectId: string): void {
   const key = draftKey({ agentRef, projectId });
   const { text, starting } = contentOf(key);
-  const begun = starting ? '' : text.trimEnd();
+  const before = asked.get(key);
+  const now = text.trimEnd();
+  const begun = starting ? '' : (before !== undefined && now.endsWith(before) ? now.slice(0, -before.length) : now).trimEnd();
   const wanted = tr('Utwórz nowego agenta w unimux: {wish}\n\nNajpierw sprawdź, jacy agenci i jakie umiejętności już są, żeby niczego nie powtarzać. Potem pokaż mi nazwę, opis w jednym zdaniu i pełne instrukcje: co agent robi krok po kroku, co sprawdza, co zgłasza i kiedy pyta. Jeśli brakuje Ci czegoś ważnego, zapytaj. Gdy się zgodzę, zapisz go narzędziem agents (action: create) z uprawnieniem „Pytaj”.', { wish: wish.trim() });
+  asked.set(key, wanted.trimEnd());
   setAppMode('agent');
   openDraft(agentRef, projectId);
   useAgentUi.setState({ composerSeed: { key, text: begun ? `${begun}\n\n${wanted}` : wanted } });

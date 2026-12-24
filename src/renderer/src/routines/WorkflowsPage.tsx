@@ -13,7 +13,7 @@ import {
   duplicateWorkflow, newWorkflow, removeWorkflow, restoreWorkflow, saveWorkflow, startWorkflow, type SaveAnswer,
 } from './workflowActions';
 import { WorkflowEditor } from './WorkflowEditor';
-import { triggerParts } from './workflowForm';
+import { triggerParts, variableHint } from './workflowForm';
 import './routines.css';
 
 /** Asks for the variables a run starts with. */
@@ -44,7 +44,7 @@ function VariablesDialog({ workflow, onStart, onClose }: { workflow: Workflow; o
     >
       <form id="workflow-vars" className="routine-form" onSubmit={(e) => { e.preventDefault(); void start(); }}>
         {workflow.inputs.map((name) => (
-          <Field key={name} label={name}>
+          <Field key={name} label={name} hint={variableHint(workflow.steps, name)}>
             <Input value={vars[name]} testId={`workflow-var-${name}`} onChange={(value) => setVars((now) => ({ ...now, [name]: value }))} />
           </Field>
         ))}

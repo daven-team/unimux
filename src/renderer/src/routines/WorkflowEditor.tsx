@@ -5,7 +5,7 @@ import { insertStep, moveStep, newStep, removeStep, type Step, type StepKind, ty
 import { dropEdge, scrollDragList } from '../components/listDrag';
 import { useI18n } from '../i18n';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
-import { Button, Callout, Dialog, Field, Icon, IconButton, Input, openMenuAt, Select, useConfirm } from '../ui';
+import { Button, Callout, Checkbox, Dialog, Field, Icon, IconButton, Input, openMenuAt, Select, useConfirm } from '../ui';
 import { useAgents } from './agentChoice';
 import { setRoutinesOn, useRoutineData, useRoutinesOn } from './routineActions';
 import { StepForm, usualTarget, type LastTargets } from './StepForm';
@@ -316,6 +316,12 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
             </Field>
           )}
         </div>
+        <Checkbox
+          checked={form.inProjectFolder}
+          label={tr('Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie')}
+          testId="workflow-in-folder"
+          onChange={(inProjectFolder) => change({ inProjectFolder })}
+        />
         {form.trigger !== 'manual' && !areRoutinesOn && (
           <Callout tone="warning" testId="workflow-opt-in" actions={<Button testId="workflow-turn-on" onClick={() => setRoutinesOn(true)}>{tr('Włącz harmonogram')}</Button>}>
             {tr('Bez harmonogramu ten przepływ pracy nie uruchomi się sam.')} {tr('Harmonogram uruchamia agentów bez Ciebie i zużywa Twoją subskrypcję.')}

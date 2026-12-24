@@ -119,6 +119,17 @@ describe('form of a workflow', () => {
     const old = { trigger: 'wait:a:b' as const, steps: [script, branch('b', [notify('c')])] };
     expect(made(old).workflow).toEqual(workflow(old));
   });
+  it('keeps and takes away the wish for the project folder', () => {
+    expect(made({ inProjectFolder: true }).workflow.inProjectFolder).toBe(true);
+    expect(made({ inProjectFolder: true }, { inProjectFolder: false }).workflow).toEqual(workflow());
+  });
+  it('finds what a workflow says about a start variable', () => {
+    const ask = (template: string): Step => ({ kind: 'prompt', id: template, title: '', template, outputs: '', target: { kind: 'agent', agentRef: 'x' } });
+    const steps = [ask('Look.\n\n{{task}}\n'), branch('b', [ask('Collect.\n From (tag): "{{ since }}" \nTo: HEAD')]), notify('n', 'Done: {{task}}')];
+    expect(form.variableHint(steps, 'since')).toBe('From (tag): "..."');
+    expect(form.variableHint(steps, 'task')).toBe('Done: ...');
+    expect(form.variableHint(steps, 'other')).toBeUndefined();
+  });
   it('cleans what the user typed', () => {
     const { workflow: saved } = made({}, {
       name: ' W ', inputs: 'branch, env  branch,',
@@ -170,6 +181,13 @@ describe('workflow editor', () => {
     await press($('workflow-step-a')!, 'ArrowDown', { altKey: true });
     expect(document.activeElement).toBe($('workflow-step-a'));
     expect(ids((await saved()).steps)).toEqual([['b', ['a'], []]]);
+  });
+
+  it('saves the wish for the project folder', async () => {
+    await open();
+    await click('workflow-in-folder');
+    await click('workflow-save');
+    expect(onSave.mock.calls[0][0]).toMatchObject({ inProjectFolder: true });
   });
 
   it('hides outputs for CLI cell targets', async () => {
@@ -320,10 +338,11 @@ describe('Workflows page', () => {
   });
 
   it('runs a workflow, with a question for its variables', async () => {
-    await show([workflow({ inputs: ['branch'] }), workflow({ id: 'v', name: 'Plain' })]);
+    await show([workflow({ inputs: ['branch'], steps: [notify('a', 'The branch to build: {{branch}}')] }), workflow({ id: 'v', name: 'Plain' })]);
     await click('workflow-run-v');
     expect(workflows.run).toHaveBeenCalledWith('v', {});
     await click('workflow-run-w');
+    expect($('dialog-workflow-vars')!.textContent).toContain('The branch to build: ...');
     await typeInto(field('workflow-var-branch'), 'main');
     workflows.run.mockResolvedValue({ ok: false, error: 'Ten przepływ pracy już działa.' });
     await click('workflow-start');

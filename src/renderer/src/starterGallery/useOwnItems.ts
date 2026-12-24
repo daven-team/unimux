@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import type { SkillEntry } from '../../../shared/skills';
+import type { SkillEntry, SkillScope } from '../../../shared/skills';
 import type { Workflow } from '../../../shared/workflows';
 import { agentName } from '../catalog/agentForm';
 import { withSkillName } from '../catalog/skillsView';
@@ -58,9 +58,15 @@ export function useOwnItems(projectId: string | null): OwnItems | null {
   return agents && skills && skillTexts && workflows ? { agents, skills, skillTexts, workflows } : null;
 }
 
-/** The skill of the user with the same text, whatever its name. */
-export const addedSkill = (item: StarterSkill, own: OwnItems): SkillEntry | undefined =>
-  own.skillTexts.find(({ entry, text }) => text.trim() === withSkillName(item.text, entry.name).trim())?.entry;
+const isSkillOf = (item: StarterSkill) => ({ entry, text }: OwnSkill): boolean => text.trim() === withSkillName(item.text, entry.name).trim();
+
+/** The skill with the same text that the agents can use, whatever its name; `scope`: only one of that place. */
+export const addedSkill = (item: StarterSkill, own: OwnItems, scope?: SkillScope): SkillEntry | undefined =>
+  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => entry.enabled && (scope === undefined || entry.scope === scope))?.entry;
+
+/** The same skill in that place, turned off. */
+export const disabledSkill = (item: StarterSkill, own: OwnItems, scope: SkillScope): SkillEntry | undefined =>
+  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => !entry.enabled && entry.scope === scope)?.entry;
 
 /** What an agent of the gallery finds under the name of a skill it needs. */
 export type NeededSkill = 'new' | 'same' | 'own' | 'disabled';
@@ -75,3 +81,9 @@ export function neededSkill(item: StarterSkill, own: OwnItems): NeededSkill {
 export const agentProviders = (agents: readonly AgentEntry[]): string[] => agents
   .filter(({ scope }) => scope === 'builtin').map(agentName)
   .filter((id) => PROVIDER_REGISTRY.every((p) => p.id !== id || p.agentTransport));
+
+/** Whether the agents of a provider get the unimux tools, with which they can create an agent. */
+export const hasUnimuxTools = (provider: string): boolean => PROVIDER_REGISTRY.every((p) => p.id !== provider || p.mcpInjection !== 'none');
+
+/** Those of `providers` for which unimux copies the skills, because they do not read the Claude folder. */
+export const copyProviders = (providers: readonly string[]): string[] => providers.filter((id) => PROVIDER_REGISTRY.some((p) => p.id === id && p.copiesSkills));

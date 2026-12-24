@@ -1,6 +1,7 @@
 /** The gallery (rail page `gallery`, a lazy chunk): ready agents, skills, prompts and workflows to read, add and change. */
 import { useState } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
+import { providerDisplayName } from '../../../shared/providers';
 import type { Workflow } from '../../../shared/workflows';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
 import { SkillEditor } from '../catalog/SkillEditor';
@@ -18,7 +19,7 @@ import { askForAgent } from './galleryActions';
 import { GalleryPreview } from './GalleryPreview';
 import { showGalleryTab, useGalleryTab } from './openGallery';
 import { GALLERY_TABS, type GalleryTab, type StarterItem } from './types';
-import { addedSkill, agentProviders, useOwnItems, type OwnItems } from './useOwnItems';
+import { addedSkill, agentProviders, hasUnimuxTools, useOwnItems, type OwnItems } from './useOwnItems';
 import './starterGallery.css';
 
 const TABS: Readonly<Record<GalleryTab, { label: MessageKey; icon: IconName; items: readonly StarterItem[] }>> = {
@@ -33,7 +34,8 @@ function AskForAgent({ own, projectId }: { own: OwnItems; projectId: string | nu
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const [wish, setWish] = useState('');
-  const providers = agentProviders(own.agents);
+  const all = agentProviders(own.agents);
+  const providers = all.filter(hasUnimuxTools);
   const usual = settings.defaultProvider ?? 'claude';
   const provider = providers.includes(usual) ? usual : providers[0];
   const canAsk = projectId !== null && provider !== undefined && settings.agentTools;
@@ -54,6 +56,11 @@ function AskForAgent({ own, projectId }: { own: OwnItems; projectId: string | nu
       {!settings.agentTools && (
         <p className="starter-gallery__note">
           {tr('Agent nie może teraz stworzyć agenta, bo narzędzia unimux dla agentów są wyłączone.')} <Button variant="link" size="sm" testId="gallery-tools" onClick={() => openSettings('agents')}>{tr('Ustawienia')}</Button>
+        </p>
+      )}
+      {settings.agentTools && provider === undefined && all.length > 0 && (
+        <p className="starter-gallery__note" data-testid="gallery-no-tools">
+          {tr('{providers} nie ma narzędzi unimux, więc nie zapisze nowego agenta. Włącz też innego dostawcę, na przykład Claude Code.', { providers: all.map((id) => providerDisplayName(id, settings)).join(', ') })}
         </p>
       )}
       {projectId === null && <p className="starter-gallery__note">{tr('Najpierw dodaj projekt')}</p>}
@@ -82,7 +89,7 @@ export function GalleryPage() {
     switch (item.kind) {
       case 'agent': return addedAgent(item, own.agents) !== undefined;
       case 'skill': return addedSkill(item, own) !== undefined;
-      case 'prompt': return addedPrompt(item, snippets) !== undefined;
+      case 'prompt': return addedPrompt(item, snippets, projectId) !== undefined;
       case 'workflow': return addedWorkflow(item, own.workflows) !== undefined;
     }
   }

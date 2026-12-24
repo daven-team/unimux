@@ -28,6 +28,8 @@ export interface Workflow {
   trigger: WorkflowTrigger;
   /** The variables a run is asked for at its start. */
   inputs: string[];
+  /** Its runs always work in the folder of the project; without it a run takes a worktree while another one is open there. */
+  inProjectFolder?: true;
   updatedAt: number;
 }
 
@@ -74,6 +76,8 @@ export interface WorkflowRunState {
   /** "thread id" or "cell:<id>" by agent, or by step for steps in a cell. */
   threadIds: Record<string, string>;
   worktree?: string;
+  /** Of the version the run started with. */
+  inProjectFolder?: true;
   /** Why an open run stands still, when neither an agent works on it nor the user is asked. */
   waitsFor?: { kind: 'pauseEnd' } | { kind: 'limitReset'; at: number };
   /** Written by a newer unimux: only what this version understands is here, and nothing can be done with the run. */
@@ -210,5 +214,5 @@ export function normalizeWorkflow(v: unknown): Workflow | null {
   const trigger = v.trigger ?? 'manual';
   if (!steps || !isTrigger(trigger)) return null;
   const inputs = Array.isArray(v.inputs) ? v.inputs.filter(isText) : [];
-  return { id: v.id, name: v.name, projectId: v.projectId, version: count(v.version), steps, trigger, inputs, updatedAt: count(v.updatedAt) };
+  return { id: v.id, name: v.name, projectId: v.projectId, version: count(v.version), steps, trigger, inputs, ...(v.inProjectFolder === true ? { inProjectFolder: true } : {}), updatedAt: count(v.updatedAt) };
 }

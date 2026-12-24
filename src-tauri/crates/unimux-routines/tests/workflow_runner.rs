@@ -237,6 +237,49 @@ async fn the_answers_of_other_steps_can_be_data_too() {
     assert_eq!(run.with_answers_as_data("Go on.".into()), "Go on.");
 }
 
+/// A workflow of the gallery with an agent that has no `workflow_answer` tool: it gives long texts in its last message.
+fn of_the_gallery(id: &str) -> Workflow {
+    let text = include_str!("../../../../test/fixtures/starter-workflows.json");
+    serde_json::from_str::<Vec<Workflow>>(text).unwrap().into_iter().find(|w| w.id == id).unwrap()
+}
+
+#[tokio::test]
+async fn the_gallery_workflows_take_long_texts_from_a_message() {
+    let (r, deps) = runner();
+    let plan = "Goal: add export\n\n1. src/a.ts: the button\n2. Tests: one for each format";
+    let id = r.start(&of_the_gallery("plan-approve-build"), vars(&[("task", "Export")])).await.unwrap();
+    r.turn_finished(&id, "plan", Some(format!("I read the code.\n\nplan:\n{plan}")), true).await;
+    assert!(deps.notifications()[0].starts_with(plan), "{:?}", deps.notifications());
+    assert!(r.approve(&id, "agree", true, Some("Do not change the public API.".into())).await);
+    assert!(deps.prompts()[1].contains(plan) && deps.prompts()[1].ends_with("Do not change the public API."));
+    // The agent stopped: the user decides before anything else is done.
+    let halted = "finished: no\nreport: The old table has to be dropped.\nI propose to keep it empty.";
+    r.turn_finished(&id, "build", Some(halted.into()), true).await;
+    assert_eq!(r.run(&id).unwrap().status, RunState::WaitingApproval);
+    assert!(deps.notifications()[1].contains("dropped.\nI propose to keep it empty."));
+    assert!(r.approve(&id, "decide", true, None).await);
+    r.turn_finished(&id, "go_on", Some("report: The table stays.".into()), true).await;
+    assert!(deps.prompts()[3].contains(plan) && deps.prompts()[3].contains("The table stays."));
+    r.turn_finished(&id, "check", Some("result: Done.".into()), true).await;
+    assert_eq!(r.run(&id).unwrap().status, RunState::Completed);
+
+    let notes = "## 1.4\n\n- Export to CSV\n- Faster start";
+    let id = r.start(&of_the_gallery("release-notes"), vars(&[("since", "")])).await.unwrap();
+    r.turn_finished(&id, "collect", Some("changes: 2\nfacts: v1.3..HEAD\n- export (a1)\n- start (b2)".into()), true).await;
+    assert!(deps.prompts().last().unwrap().contains("v1.3..HEAD\n- export (a1)\n- start (b2)"));
+    r.turn_finished(&id, "draft", Some(format!("notes: {notes}")), true).await;
+    assert!(deps.notifications().last().unwrap().starts_with(notes));
+    assert!(r.approve(&id, "agree", true, None).await);
+    assert!(deps.prompts().last().unwrap().contains(notes));
+
+    // A review that found nothing says what it looked at.
+    let id = r.start(&of_the_gallery("review-before-commit"), vars(&[])).await.unwrap();
+    assert!(r.run(&id).unwrap().in_project_folder);
+    r.turn_finished(&id, "review", Some("problems: 0\nfindings: There were no changes.".into()), true).await;
+    assert!(deps.notifications().last().unwrap().ends_with("There were no changes."));
+    assert_eq!(r.run(&id).unwrap().status, RunState::Completed);
+}
+
 /// What the user writes at an approval is a word of theirs for the agent of the next prompt.
 #[tokio::test]
 async fn the_comment_of_an_approval_reaches_the_next_prompt() {

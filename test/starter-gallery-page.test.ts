@@ -27,6 +27,8 @@ const skillEntry = (skillRef: string, text: string, enabled = true): SkillEntry 
 };
 
 let agents: AgentEntry[];
+/** The providers the user turned on. */
+let providers: string[];
 let skills: Map<string, { entry: SkillEntry; text: string }>;
 let workflows: Workflow[];
 /** The refs whose write the disk refuses. */
@@ -69,7 +71,7 @@ beforeAll(async () => {
         return () => set.delete(cb);
       },
       features: async () => ({ agentMode: true }),
-      catalog: { list: async () => [builtin('claude'), builtin('codex'), ...agents], save: saveAgent },
+      catalog: { list: async () => [...providers.map(builtin), ...agents], save: saveAgent },
       skills: {
         list: async () => [...skills.values()].map(({ entry }) => entry),
         read: async (ref: string) => (skills.has(ref) ? { ok: true, ...skills.get(ref) } : { ok: false, code: 'notFound' }),
@@ -99,6 +101,7 @@ const show = async (tab: string, id?: string) => {
 
 beforeEach(async () => {
   agents = [];
+  providers = ['claude', 'codex'];
   skills = new Map();
   workflows = [];
   broken = [];
@@ -144,6 +147,7 @@ describe('the gallery page', () => {
     expect(q('gallery-text').textContent).toContain(content.STARTER_PROMPTS.find((p: any) => p.id === 'handover').texts.en);
     await click('gallery-close');
     await show('workflows', 'plan-approve-build');
+    expect(document.querySelector('.starter-preview__input')!.textContent).toBe('task: what the agent has to do and how you will know that it is done');
     for (const { text = '' } of Object.values(content.STARTER_WORKFLOWS.find((w: any) => w.id === 'plan-approve-build').flow.texts.en) as { text?: string }[]) expect(q('gallery-text').textContent).toContain(text);
     expect(await axeViolations(q('gallery-preview'))).toEqual([]);
   });
@@ -176,6 +180,47 @@ describe('the gallery page', () => {
     await click('gallery-tab-skills');
     expect(q('gallery-has-commit-message')).not.toBeNull();
     expect(q('gallery-has-bug-report')).toBeNull();
+  });
+
+  it('says what the agent does without a question on the chosen provider', async () => {
+    await page.unmount();
+    providers = ['claude', 'codex', 'pi'];
+    page = await mount(React.createElement(parts[0]));
+    await click('gallery-open-security-reader');
+    expect(q('gallery-rights').textContent).toBe('The agent asks before it changes or runs anything.');
+    await click('gallery-provider');
+    await click('select-option-codex');
+    expect(q('gallery-rights').textContent).toMatch(/^Codex changes files of the project and runs commands in it without asking\./);
+    await click('gallery-provider');
+    await click('select-option-pi');
+    expect(q('gallery-rights').textContent).toMatch(/^Pi does not ask for approval.*full access/);
+    // The one that is there already runs on its own provider.
+    await click('gallery-add');
+    expect(q('gallery-rights').textContent).toMatch(/^Pi does not/);
+  });
+
+  it('says for which CLIs a new skill makes unimux copy the skills, and nothing when there are none', async () => {
+    await show('agents', 'release-assistant');
+    expect(q('gallery-copies').textContent).toContain('copies of all your skills for Codex');
+    await click('gallery-close');
+    await show('skills', 'bug-report');
+    expect(q('gallery-copies').textContent).toContain('for Codex');
+    await page.unmount();
+    providers = ['claude', 'opencode'];
+    page = await mount(React.createElement(parts[0]));
+    await show('skills', 'bug-report');
+    expect(q('gallery-copies')).toBeNull();
+  });
+
+  it('counts only an agent of the user that has nothing the gallery does not show', async () => {
+    const { addedAgent, agentDefinition } = await load('starterGallery/drafts');
+    const item = content.STARTER_AGENTS[0];
+    const def: AgentDefinition = agentDefinition(item, 'mine', 'codex');
+    const entry = (part: Partial<AgentDefinition> = {}, scope = 'unimux') => ({ ...agent('mine', { ...def, ...part }), scope });
+    expect(addedAgent(item, [entry()])).toBeDefined();
+    expect(addedAgent(item, [entry({}, 'user')])).toBeDefined();
+    const more = [{ mcpServers: ['db'] }, { subagents: ['x'] }, { strictMcp: true }].map((own) => entry({ unimux: { ...def.unimux!, ...own } }));
+    for (const other of [entry({}, 'project'), entry({ tools: ['Bash'] }), ...more]) expect(addedAgent(item, [other])).toBeUndefined();
   });
 
   it('starts from the default provider of the user', async () => {
@@ -253,6 +298,44 @@ describe('the gallery page', () => {
     expect((q('text') as HTMLTextAreaElement).value).toBe(text);
   });
 
+  it('adds a skill for every project next to one of this project, and one that is turned off again', async () => {
+    await page.unmount();
+    const { text } = content.STARTER_SKILLS.find((s: any) => s.id === 'bug-report');
+    skills.set('project:p:bug-report', { entry: skillEntry('project:p:bug-report', text), text });
+    page = await mount(React.createElement(parts[0]));
+    await show('skills', 'bug-report');
+    expect(q('gallery-add')).not.toBeNull();
+    // The other place has it, and the choice of the place stays with its focus.
+    q('gallery-scope-project').focus();
+    await click('gallery-scope-project');
+    expect(q('gallery-added')).not.toBeNull();
+    expect(document.activeElement).toBe(q('gallery-scope-project'));
+    await click('gallery-scope-user');
+    await click('gallery-add');
+    expect(saveSkill.mock.calls[0][0]).toBe('user:bug-report');
+    expect(document.activeElement).toBe(q('gallery-edit'));
+
+    await page.unmount();
+    skills = new Map([['user:bug-report', { entry: skillEntry('user:bug-report', text, false), text }]]);
+    page = await mount(React.createElement(parts[0]));
+    expect(q('gallery-has-bug-report')).toBeNull();
+    await click('gallery-open-bug-report');
+    expect(q('gallery-disabled')).not.toBeNull();
+    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
+  });
+
+  it('adds a prompt that only another project has', async () => {
+    const { texts } = content.STARTER_PROMPTS.find((p: any) => p.id === 'plan-first');
+    const inProject = (projectId: string) => store.update((s: any) => ({ ...s, snippets: [{ id: 's1', name: 'Plan first', text: texts.en, autoSend: false, projectId }] }));
+    await act(async () => inProject('other'));
+    await show('prompts', 'plan-first');
+    expect(q('gallery-has-plan-first')).toBeNull();
+    expect(q('gallery-add')).not.toBeNull();
+    await act(async () => inProject('p'));
+    expect(q('gallery-has-plan-first')).not.toBeNull();
+    expect(q('gallery-add')).toBeNull();
+  });
+
   it('adds a prompt once and shows it in the library', async () => {
     store.update((s: any) => ({ ...s, snippets: [{ id: 's1', name: 'Plan first', text: 'mine', autoSend: false }] }));
     await show('prompts', 'plan-first');
@@ -299,9 +382,35 @@ describe('the gallery page', () => {
     expect(draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
     expect(composerSeed.key).toBe('draft:builtin:claude:p');
     expect(composerSeed.text).toMatch(/^My half of a message\n\nCreate a new agent in unimux: checks my SQL\n/);
+    // A second request takes the place of the first, and what the user wrote stays.
+    contents.changeContent('draft:builtin:claude:p', { text: composerSeed.text });
+    await type('gallery-wish', 'checks my Go');
+    await click('gallery-ask-agent');
+    const { text } = agentUi.useAgentUi.getState().composerSeed;
+    expect(text).toMatch(/^My half of a message\n\nCreate a new agent in unimux: checks my Go\n/);
+    expect(text.match(/Create a new agent/g)).toHaveLength(1);
+    // One that the user changed is theirs.
+    contents.changeContent('draft:builtin:claude:p', { text: `${text} Be brief.` });
+    await click('gallery-ask-agent');
+    expect(agentUi.useAgentUi.getState().composerSeed.text.match(/Create a new agent/g)).toHaveLength(2);
     contents.changeContent('draft:builtin:claude:p', { text: '' });
     await click('gallery-ask-agent');
     expect(agentUi.useAgentUi.getState().composerSeed.text).toMatch(/^Create a new agent/);
+  });
+
+  it('asks only an agent that has the unimux tools', async () => {
+    await page.unmount();
+    providers = ['pi', 'codex'];
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, defaultProvider: 'pi' } }));
+    page = await mount(React.createElement(parts[0]));
+    await type('gallery-wish', 'checks my SQL');
+    await click('gallery-ask-agent');
+    expect(agentUi.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:codex' });
+    await page.unmount();
+    providers = ['pi'];
+    page = await mount(React.createElement(parts[0]));
+    expect((q('gallery-wish') as HTMLInputElement).disabled).toBe(true);
+    expect(q('gallery-no-tools').textContent).toContain('Pi has no unimux tools');
   });
 
   it('says why an agent cannot create one while the unimux tools are off', async () => {
