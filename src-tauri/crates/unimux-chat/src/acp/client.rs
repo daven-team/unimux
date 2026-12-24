@@ -343,6 +343,14 @@ impl Route {
         }
     }
 
+    /// Tells the mapper how many lines were dropped so far. In a process that serves several threads nobody knows whose line it
+    /// was, so nothing is said there.
+    fn count_dropped(&self, mapper: &mut AcpMapper) {
+        if !self.flavor.own_mcp_servers {
+            mapper.count_dropped(self.long_lines.load(Ordering::Relaxed));
+        }
+    }
+
     fn on_notification(&self, method: &str, params: &Value) {
         let mut state = self.state.lock();
         if state.replaying {
@@ -416,7 +424,7 @@ impl Route {
             return Ok(());
         }
         state.cancelled = false;
-        state.mapper.count_dropped(self.long_lines.load(Ordering::Relaxed));
+        self.count_dropped(&mut state.mapper);
         state.mapper.begin_turn();
         if mode == SendMode::Steer {
             // The turn it was meant for just ended.
@@ -454,7 +462,7 @@ impl Route {
         };
         let mut state = self.state.lock();
         self.drop_requests(&mut state);
-        state.mapper.count_dropped(self.long_lines.load(Ordering::Relaxed));
+        self.count_dropped(&mut state.mapper);
         let mut events = state.mapper.finish_turn();
         if status == TurnStatus::Completed
             && state.live
@@ -514,7 +522,7 @@ impl Route {
         let mut state = self.state.lock();
         state.pending.clear();
         if std::mem::take(&mut state.live) {
-            state.mapper.count_dropped(self.long_lines.load(Ordering::Relaxed));
+            self.count_dropped(&mut state.mapper);
             let mut events = state.mapper.finish_turn();
             events.push(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
             self.emit_mapped(&mut state.mapper, events);
@@ -1369,26 +1377,37 @@ mod tests {
     #[test]
     fn the_pictures_of_a_call_go_out_with_it() {
         let dir = tempfile::tempdir().unwrap();
+        let opencode = SessionSpec { provider: ProviderId::new("opencode").unwrap(), cwd: dir.path().into(), ..kimi() };
         let seen = Seen::new();
         let lost = Arc::new(AtomicU64::new(0));
-        let route = Route::new(&SessionSpec { cwd: dir.path().into(), ..kimi() }, seen.clone(), lost.clone(), false);
-        let call = |id: &str, status: &str| {
+        let route = Route::new(&opencode, seen.clone(), lost.clone(), false);
+        let call = |route: &Route, id: &str, status: &str| {
             let image = json!({ "type": "image", "data": encoded(&png()), "mimeType": "image/png" });
             let content = if status == "completed" { json!([{ "type": "content", "content": image }]) } else { json!([]) };
             let update =
                 json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": "shot", "status": status, "content": content });
             route.on_notification("session/update", &json!({ "sessionId": "s", "update": update }));
         };
-        {
-            let mut state = route.state.lock();
-            state.live = true;
-            state.mapper.begin_turn();
-        }
-        call("a", "completed");
-        call("b", "in_progress");
+        route.state.lock().mapper.begin_turn();
+        call(&route, "a", "completed");
+        call(&route, "b", "in_progress");
         lost.store(1, Ordering::Relaxed);
         route.crashed();
         assert_eq!(seen.completed(), [(1, Vec::new()), (0, vec![Note::NotReceived])]);
+
+        // The threads of a project share the process of this agent: the line may have been one of another thread.
+        let shared = SessionSpec { cwd: dir.path().into(), ..kimi() };
+        let lost = Arc::new(AtomicU64::new(0));
+        let [a, b] = [Seen::new(), Seen::new()].map(|seen| (Route::new(&shared, seen.clone(), lost.clone(), false), seen));
+        for (route, _) in [&a, &b] {
+            route.state.lock().mapper.begin_turn();
+            call(route, "c", "in_progress");
+        }
+        lost.store(1, Ordering::Relaxed);
+        for (route, seen) in [a, b] {
+            route.crashed();
+            assert_eq!(seen.completed(), [(0, Vec::new())]);
+        }
     }
 
     #[test]
