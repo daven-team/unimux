@@ -148,6 +148,14 @@ const PARTS = {
         await app.until(`document.querySelector('${D} [data-field=newKeyLabel]')?.value === 'check key'`, 'label kept');
         if (await app.evaluate(`[...document.querySelectorAll('${D} input[type=password]')].some((e) => e.value)`)) throw new Error('a hidden pane still held a typed secret');
         await app.screenshot('ssh-newkey-editor.png');
+        // The two password fields are level, also where the longer label wraps.
+        for (const [width, height] of [[800, 500], [1100, 700], [1400, 900]]) {
+          await app.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await sleep(500);
+          const tops = await app.evaluate(`[...document.querySelectorAll('${D} input[type=password]')].map((e) => Math.round(e.getBoundingClientRect().top))`);
+          if (tops.length !== 2 || tops[0] !== tops[1]) throw new Error(`the password fields are not level at ${width}x${height}: ${tops}`);
+        }
+        await app.cdp('Emulation.clearDeviceMetricsOverride');
         await app.click(`${D} [data-testid="ssh-editor"] [data-testid="ssh-editor-primary"]`, 'Wygeneruj klucz');
         await app.until(`!!document.querySelector('${D} [data-testid="ssh-public-key"]')`, 'key with its public key', 60000);
         const pub = await app.evaluate(`document.querySelector('${D} [data-testid="ssh-public-key"]').textContent`);
@@ -190,7 +198,7 @@ const PARTS = {
   async editorsNoProject() {
     const root = scratchRoot('editors-noproject');
     try {
-      writeState(root, { version: 1, settings: { language: 'pl' }, sshHosts: [], projects: [], activeProjectId: null });
+      writeState(root, { version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, sshHosts: [], projects: [], activeProjectId: null });
       const app = await launchApp(root);
       try {
         const A = '[data-testid="ssh-detail"]';
