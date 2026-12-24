@@ -40,6 +40,9 @@ export function useRespond(requestId: string): { sending: boolean; respond: (dec
   return { sending, respond };
 }
 
+/** The class of the field for the reason of a denial. */
+export const REASON_FIELD = 'chat-request__reason';
+
 const isTextField = (el: Element): boolean => el.matches('textarea, input:not([type="radio"])');
 
 interface RequestCardProps {
@@ -75,7 +78,8 @@ export function RequestCard({ request: { requestId, options }, title, onPick, ch
       onPick(picked.optionId);
     } else if (target === card && e.key.length === 1 && e.key !== ' ') {
       // The user writes and did not notice the card took the focus: the text goes where text belongs, and Enter after it too.
-      (card.querySelector<HTMLElement>('textarea, input:not([type="radio"])') ?? composerField())?.focus();
+      // A message for the composer is no reason of a denial.
+      (card.querySelector<HTMLElement>(`textarea:not(.${REASON_FIELD}), input:not([type="radio"])`) ?? composerField())?.focus();
     }
   }
 

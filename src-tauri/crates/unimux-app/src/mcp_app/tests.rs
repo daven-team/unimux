@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use unimux_ipc::{Call, Caller, Contract, Reply, RouterBuilder};
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::{AppActions, AppCall};
+use unimux_mcp::{AppActions, AppCall, OpError};
 
 use super::window::NOT_READY;
 use super::{AppBridge, Emit, Focus};
@@ -84,6 +84,30 @@ pub(crate) async fn sent_event(sent: &Sent, event: &str) -> Value {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     panic!("no {event}");
+}
+
+/// The registry's view of the app: every cell is a member over the app's state.
+pub(crate) struct Member(pub Arc<crate::context::AppContext>);
+
+impl unimux_mcp::Automation for Member {
+    fn state(&self) -> Arc<Value> {
+        self.0.state.get()
+    }
+    fn role_of(&self, _cell: &str) -> Option<unimux_mcp::Role> {
+        Some(unimux_mcp::Role::Member)
+    }
+    fn prompts_shown(&self, _cell: &str) -> Arc<parking_lot::Mutex<std::collections::HashSet<String>>> {
+        Arc::default()
+    }
+    fn execute(
+        &self,
+        _op: &str,
+        _args: Value,
+        _actor: &str,
+        _cancel: Option<tokio_util::sync::CancellationToken>,
+    ) -> unimux_mcp::tools::BoxFuture<'static, Result<Value, OpError>> {
+        Box::pin(async { Err(OpError::message("no team operations here")) })
+    }
 }
 
 #[tokio::test]

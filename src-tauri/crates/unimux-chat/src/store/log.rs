@@ -1,6 +1,7 @@
 //! Per-thread event logs `<data>/chat/threads/<threadId>.jsonl`: one `PersistedEvent` per line, streaming deltas never
 //! written, rolled at `ROLL_BYTES` to `<threadId>.1.jsonl` and read back from the end in `READ_CHUNK` blocks. A torn last
 //! line (the app killed mid-write) is ignored by readers and never glued to the next line.
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -9,10 +10,11 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
-use crate::event::{QueuedMessage, ThreadEvent};
+use crate::event::{ApprovalRequest, ApprovedBy, QueuedMessage, ThreadEvent};
 use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices::SESSION_EXPIRED;
 use crate::thread::{PersistedEvent, ThreadPage};
+use crate::thread_rules::is_command;
 
 /// The size at which the current log is rolled to `<threadId>.1.jsonl`.
 pub const ROLL_BYTES: u64 = 20 * 1024 * 1024;
@@ -323,6 +325,56 @@ pub(crate) fn last_turn_seq(dirs: &ChatDirs, thread: &ThreadId) -> u32 {
         }
     }
     0
+}
+
+/// The requests that ran out without an answer since the last turn began, oldest first. Not one the agent repeated and the user
+/// answered.
+pub(crate) fn expired_requests(dirs: &ChatDirs, thread: &ThreadId) -> Vec<ApprovalRequest> {
+    let (mut ids, mut answered, mut settled) = (HashSet::new(), HashSet::new(), HashSet::new());
+    let mut found: Vec<ApprovalRequest> = Vec::new();
+    'files: for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::TurnStarted { .. }) => break 'files,
+                Some(ThreadEvent::ApprovalDone { request_id, decision }) if decision.by == ApprovedBy::Timeout => {
+                    ids.insert(request_id);
+                }
+                Some(ThreadEvent::ApprovalDone { request_id, decision }) if decision.by == ApprovedBy::User => {
+                    answered.insert(request_id);
+                }
+                Some(ThreadEvent::Approval { request }) if answered.contains(&request.request_id) => {
+                    settled.insert(request.summary);
+                }
+                Some(ThreadEvent::Approval { request })
+                    if ids.contains(&request.request_id) && !settled.contains(&request.summary) =>
+                {
+                    found.push(request);
+                }
+                _ => {}
+            }
+        }
+    }
+    found.reverse();
+    found
+}
+
+/// Whether the provider session of the thread got only commands from the user so far ([`is_command`]). `false` when it got
+/// nothing.
+pub(crate) fn only_commands(dirs: &ChatDirs, thread: &ThreadId) -> bool {
+    let mut found = false;
+    'files: for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::UserMessage { text, .. }) if is_command(&text) => found = true,
+                Some(ThreadEvent::UserMessage { .. }) => return false,
+                Some(ThreadEvent::Notice { key, .. }) if key == SESSION_EXPIRED => break 'files,
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 /// Whether the provider session of the thread has answered anything: the logs have an item or a usage, and no notice after

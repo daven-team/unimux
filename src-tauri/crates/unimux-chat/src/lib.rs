@@ -9,6 +9,7 @@ pub mod codex;
 pub mod conductor;
 pub mod diff;
 pub mod event;
+mod expired;
 pub mod factory;
 mod footprint;
 pub mod handoff;

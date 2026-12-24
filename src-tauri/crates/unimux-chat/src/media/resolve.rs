@@ -22,7 +22,7 @@
 
 use std::collections::VecDeque;
 use std::fs::{File, Metadata};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -134,7 +134,7 @@ impl Roots {
         self.inside.iter().filter_map(|root| root.given.as_ref()).any(|given| given.is_in(place))
     }
 
-    fn hold(&self, real: &Path) -> bool {
+    pub(super) fn hold(&self, real: &Path) -> bool {
         self.inside.iter().any(|root| real.starts_with(&root.real))
     }
 
@@ -536,6 +536,15 @@ impl OpenedFile {
     pub fn is_unchanged(&self) -> bool {
         let same = |about: Metadata| about.len() == self.size && about.modified().ok() == self.modified;
         self.file.metadata().is_ok_and(same) && self.is_in_place()
+    }
+
+    /// The first bytes, at most `limit`. Who reads it next begins at the start again.
+    pub(super) fn peek(&mut self, limit: u64) -> io::Result<Vec<u8>> {
+        let mut start = Vec::new();
+        self.file.rewind()?;
+        self.file.by_ref().take(limit).read_to_end(&mut start)?;
+        self.file.rewind()?;
+        Ok(start)
     }
 
     /// Whether its path still leads to the open file.

@@ -208,8 +208,9 @@ pub trait AppActions: Send + Sync + 'static {
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
-    /// A change whose handler refuses it itself while automation is paused, before it does anything, so that the refusal is
-    /// logged like its other ones (`agents start`: the limits for agents starting agents).
+    /// A change that reaches its handler while automation is paused: the handler refuses it before it does anything, so that
+    /// the refusal is logged like its other ones (`agents start`: the limits for agents starting agents), or it is nothing
+    /// the pause is about (`chat show`).
     fn checks_pause(&self, _def: &'static ActionDef) -> bool {
         false
     }

@@ -20,18 +20,20 @@ use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, FolderTrust, McpGrant, SessionClaims,
-    TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef, WorktreeRemoval,
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust, McpGrant,
+    SessionClaims, TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef, WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_git::Worktree;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
+use unimux_mcp::automation::agent_tools_on;
 use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
+use crate::app_layer::{self, Facts};
 use crate::cells::ownership::SessionOwnership;
 use crate::chat_attention::wire_chat_attention;
 use crate::chat_usage::{self, ChatUsageSink};
@@ -404,6 +406,19 @@ impl ChatDeps for AppChatDeps {
     fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec> {
         let ctx = self.ctx.upgrade()?;
         blocking(|| crate::catalog_wiring::launch_spec(&ctx, agent_ref, project_id))
+    }
+
+    fn app_layer(&self, thread: &ChatThread, mcp: &McpGrant) -> Option<String> {
+        let state = self.ctx.upgrade()?.state.get();
+        // Pi takes no MCP servers.
+        let transport = self.descriptor(&thread.provider)?.agent?.transport;
+        let has_tools = transport != AgentTransport::PiRpc && !mcp.url.is_empty() && agent_tools_on(&state);
+        Some(app_layer::compose(&Facts {
+            name: app_layer::name_of(thread),
+            language: app_layer::language_of(&state),
+            has_tools,
+            is_run: app_layer::is_run(thread),
+        }))
     }
 
     /// The running ledger; the service starts none (the startup does after the first paint).

@@ -31,14 +31,16 @@ use crate::approvals::ApprovalBroker;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::codex::session as codex;
-use crate::event::{ApprovalOutcome, ChatItem, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin};
+use crate::event::{
+    ApprovalOutcome, ChatItem, ChatMedia, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin,
+};
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
     AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
 };
 use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
-use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots};
+use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -143,6 +145,11 @@ pub trait ChatDeps: Send + Sync {
     }
     /// How the agent starts; `None` for one that does not exist or is broken.
     fn agent_spec(&self, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec>;
+    /// What unimux itself tells the agent about the chat it is in, before the instructions of the agent. `mcp` is the grant of
+    /// the session that starts. A branch and a routine get their own, so it is no part of [`Self::agent_spec`].
+    fn app_layer(&self, _thread: &ChatThread, _mcp: &McpGrant) -> Option<String> {
+        None
+    }
     /// The usage ledger, `None` while it is off. Called from the thread actors, so the sink must not block.
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>>;
     /// The price of `o` in USD from the price table, for usage without a reported cost.
@@ -1725,6 +1732,57 @@ impl ChatService {
     /// unimux. `None` for an unknown thread. Asks the file system, so not on an async worker.
     pub fn media_place(&self, thread: &ThreadId) -> Option<MediaPlace> {
         self.shared.index.get(thread).map(|thread| self.shared.media_place(&thread))
+    }
+
+    /// Which files `thread` may show by itself (`media::find_file`). `None` for an unknown thread. Asks the file system and the
+    /// key store, so not on an async worker.
+    pub fn show_place(&self, thread: &ThreadId) -> Option<ShowPlace> {
+        let thread = self.shared.index.get(thread)?;
+        let deps = &self.shared.deps;
+        let env = deps.spawn_env(&thread.provider);
+        let var = |name: &str| {
+            let own = env.iter().rfind(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, value)| PathBuf::from(value));
+            own.filter(|value| !value.as_os_str().is_empty())
+        };
+        let mut temp: Vec<PathBuf> = ["TEMP", "TMP", "TMPDIR"].into_iter().filter_map(var).collect();
+        temp.push(std::env::temp_dir());
+        if cfg!(unix) {
+            temp.push("/tmp".into());
+        }
+        let home_of = |provider: &str, name: &str| {
+            let of_account = || ProviderId::new(provider).and_then(|provider| deps.account_home(&provider));
+            var(name).or_else(of_account)
+        };
+        let codex = home_of(ProviderId::CODEX, "CODEX_HOME").unwrap_or_else(unimux_core::home::codex_dir);
+        let claude = home_of(ProviderId::CLAUDE, "CLAUDE_CONFIG_DIR").unwrap_or_else(unimux_core::home::claude_dir);
+        let home = unimux_core::home::home_dir();
+        let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
+        Some(ShowPlace::new(ShowFolders {
+            base: PathBuf::from(&thread.cwd),
+            work: worktree.into_iter().chain(deps.project_root(&thread.project_id)).collect(),
+            temp,
+            generated: Some(codex.join("generated_images")),
+            secret: vec![codex, claude, home.join(".codex"), home.join(".claude"), home.join(".config").join("gcloud")],
+            home,
+            data: self.shared.data_dir.clone(),
+        }))
+    }
+
+    /// Shows `items`, which the store has for the thread, in the turn that runs, as one entry. What the turn showed already is
+    /// not shown again: the answer has the earlier one in its place, in the order of `items`.
+    pub async fn show_media(
+        &self,
+        thread: &ThreadId,
+        items: Vec<ChatMedia>,
+        caption: Option<String>,
+    ) -> Result<Vec<ChatMedia>, ChatError> {
+        self.ask(thread, |reply| Cmd::ShowMedia { items, caption, reply }).await?
+    }
+
+    /// Whether the user started the turn that runs in `thread` or wrote into it, and so is there. `false` for a turn of an
+    /// automation, also in a thread the user wrote in before, and while no turn runs.
+    pub async fn is_user_turn(&self, thread: &ThreadId) -> bool {
+        self.ask(thread, |reply| Cmd::IsUserTurn { reply }).await.unwrap_or(false)
     }
 
     pub fn list(&self, filter: &ThreadFilter) -> Vec<ChatThread> {

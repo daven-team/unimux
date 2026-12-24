@@ -30,7 +30,7 @@ use tokio::time::Instant;
 use unimux_agents::launch::{beside_codex_instructions, user_mcp};
 use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
-use unimux_providers::AgentTransport;
+use unimux_providers::{AgentTransport, ProviderId};
 
 use crate::acp::flavor::flavor_for;
 use crate::adapter::{
@@ -41,9 +41,10 @@ use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage,
-    SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, NoticeLevel, OptionKind,
+    QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
+use crate::expired;
 use crate::factory::AdapterContext;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
@@ -51,11 +52,13 @@ use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
-use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread};
+use crate::service::{
+    ChatDeps, DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread,
+};
 use crate::store::queue::{SavedQueue, WaitingMessage};
-use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
+use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
-use crate::thread_rules::{next_title, title_from_message};
+use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
 /// The open streaming text kept per thread for a window's catch-up.
@@ -158,6 +161,16 @@ pub(crate) enum Cmd {
     Rename {
         title: String,
         reply: Reply<()>,
+    },
+    /// See [`crate::service::ChatService::show_media`].
+    ShowMedia {
+        items: Vec<ChatMedia>,
+        caption: Option<String>,
+        reply: Reply<Result<Vec<ChatMedia>, ChatError>>,
+    },
+    /// See [`crate::service::ChatService::is_user_turn`].
+    IsUserTurn {
+        reply: Reply<bool>,
     },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
@@ -460,11 +473,15 @@ struct Session {
 struct OpenTurn {
     id: TurnId,
     origin: TurnOrigin,
+    /// The user started it or wrote into it.
+    has_user: bool,
     started_ms: i64,
     /// The newest message of the agent, for the observers.
     last_text: Option<String>,
     next_item: u32,
     locals: HashMap<String, ItemId>,
+    /// What the agent showed in it.
+    shown: Vec<ChatMedia>,
 }
 
 impl OpenTurn {
@@ -561,6 +578,10 @@ struct Actor {
     branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
     approvals: HashSet<RequestId>,
+    /// The open requests whose refusal carries no reason to the agent, with their summaries.
+    untold: HashMap<RequestId, String>,
+    /// Those of them that ran out since the last message: the next one tells the agent.
+    expired: Vec<String>,
     /// The tool each open request of the `approval` MCP tool is about.
     tool_requests: HashMap<RequestId, String>,
     /// The tools the user allowed for the live session.
@@ -601,6 +622,14 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let queued_origins = saved.iter().filter_map(|m| Some((m.message.id.clone(), m.origin?))).collect();
     let queue: VecDeque<QueuedMessage> = saved.into_iter().map(|m| m.message).collect();
     let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
+    let provider = shared.index.get(&thread).map(|t| t.provider);
+    let expired = match provider.and_then(|provider| client_of(shared.deps.as_ref(), &provider)) {
+        Some(McpClientKind::Claude) | None => Vec::new(),
+        Some(client) => {
+            let requests = expired_requests(&shared.dirs, &thread).into_iter().filter(|r| !expired::is_told(client, r));
+            requests.map(|r| r.summary).collect()
+        }
+    };
     let open = Arc::new(Mutex::new(OpenStreams::default()));
     let claims = shared.deps.session_ownership();
     let actor = Actor {
@@ -643,6 +672,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         sent_ids: VecDeque::new(),
         branch,
         approvals: HashSet::new(),
+        untold: HashMap::new(),
+        expired,
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
         deferred: VecDeque::new(),
@@ -666,6 +697,15 @@ fn fail_kind(code: ChatErrorCode) -> FailKind {
         ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld => FailKind::Version,
         _ => FailKind::Provider,
     }
+}
+
+/// Two texts for the agent, one below the other.
+fn joined(first: &str, second: &str) -> String {
+    if second.trim().is_empty() { first.to_string() } else { format!("{first}\n\n{second}") }
+}
+
+fn client_of(deps: &dyn ChatDeps, provider: &ProviderId) -> Option<McpClientKind> {
+    deps.descriptor(provider).and_then(|d| d.agent.map(|agent| client_kind(agent.transport)))
 }
 
 fn client_kind(transport: AgentTransport) -> McpClientKind {
@@ -878,6 +918,12 @@ impl Actor {
             Cmd::Rename { title, reply } => {
                 self.rename(title);
                 let _ = reply.send(());
+            }
+            Cmd::ShowMedia { items, caption, reply } => {
+                let _ = reply.send(self.show_media(items, caption));
+            }
+            Cmd::IsUserTurn { reply } => {
+                let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
             }
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
@@ -1247,7 +1293,9 @@ impl Actor {
         }
         let message = self.held.take().unwrap_or_else(|| self.waiting(&input, origin));
         let UserInput { text, attachments } = input;
-        if let Some(item_id) = self.turn.as_mut().map(OpenTurn::next_id) {
+        if let Some(turn) = self.turn.as_mut() {
+            turn.has_user |= automation_origin(origin).is_none();
+            let item_id = turn.next_id();
             self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
         }
         match result {
@@ -1614,6 +1662,8 @@ impl Actor {
         let client = client_kind(transport);
         let mut not_told = Vec::new();
         let mut instructions = agent.as_ref().map(|a| a.told()).unwrap_or_default();
+        let (agent_text, skills_block) = agent.as_ref().map(|a| (a.instructions.clone(), a.skills_block.clone())).unzip();
+        let skills_block = skills_block.flatten();
         if client == McpClientKind::Codex
             && let Some(agent) = agent.as_ref().filter(|a| a.instructions.trim().is_empty())
             && let Some(block) = &agent.skills_block
@@ -1690,6 +1740,16 @@ impl Actor {
             d.version = version;
             d.secrets = secrets;
         });
+        if let Some(layer) = deps.app_layer(&thread, &mcp) {
+            let is_own_text = agent_text.as_ref().is_some_and(|text| !text.trim().is_empty());
+            instructions = if client == McpClientKind::Codex && !is_own_text {
+                // As with the list of skills: the user's config keeps its word.
+                let ours = joined(&layer, skills_block.as_deref().unwrap_or_default());
+                beside_codex_instructions(&ours, &env, Path::new(&thread.cwd)).unwrap_or(instructions)
+            } else {
+                joined(&layer, &instructions)
+            };
+        }
         let spec = SessionSpec {
             thread: self.thread.clone(),
             provider,
@@ -2165,16 +2225,21 @@ impl Actor {
         self.hide_held();
         self.save_queue();
         self.name_after(&input.text);
-        let input = match &self.branch {
-            Some(branch) if branch.fork_session.is_none() => {
-                UserInput { text: with_packet(&branch.packet, &input.text), ..input }
-            }
-            _ => input,
+        let packet = self.branch.as_ref().filter(|branch| branch.fork_session.is_none()).map(|branch| &branch.packet);
+        // A command keeps its place at the start; the next message tells.
+        let tells = packet.is_some() || !(is_command(&input.text) && self.client() == Some(McpClientKind::Acp));
+        let input = if tells { UserInput { text: expired::with_word(&self.expired, &input.text), ..input } } else { input };
+        let input = match packet {
+            Some(packet) => UserInput { text: with_packet(packet, &input.text), ..input },
+            None => input,
         };
         let result = match self.adapter.as_mut() {
             Some(adapter) => adapter.send(input, SendMode::Queue).await,
             None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
         };
+        if result.is_ok() && tells {
+            self.expired.clear();
+        }
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
@@ -2186,6 +2251,33 @@ impl Actor {
                 self.dying = self.adapter.is_some();
             }
         }
+    }
+
+    fn show_media(&mut self, items: Vec<ChatMedia>, caption: Option<String>) -> Result<Vec<ChatMedia>, ChatError> {
+        // A call that ends after its turn belongs to it all the same.
+        let turn_id = self.turn.as_ref().map(|turn| &turn.id).or(self.last_turn.as_ref()).cloned();
+        let turn_id = turn_id.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "no answer is being written"))?;
+        let mut shown = self.turn.as_ref().map(|turn| turn.shown.clone()).unwrap_or_default();
+        let known = shown.len();
+        let mut answer = Vec::new();
+        for media in items {
+            let earlier = shown.iter().find(|earlier| earlier.sha256 == media.sha256).cloned();
+            answer.push(earlier.unwrap_or_else(|| {
+                shown.push(media.clone());
+                media
+            }));
+        }
+        let new = shown[known..].to_vec();
+        if !new.is_empty() {
+            let id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
+            let now = self.now();
+            let body = ItemBody::Media { items: new, caption };
+            self.emit(ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id, started_at: now, ended_at: Some(now), body } });
+        }
+        if let Some(turn) = self.turn.as_mut() {
+            turn.shown = shown;
+        }
+        Ok(answer)
     }
 
     /// Shows a message no turn answers: in the running turn, else under an id of its own.
@@ -2228,10 +2320,12 @@ impl Actor {
         self.turn = Some(OpenTurn {
             id: id.clone(),
             origin,
+            has_user: automation_origin(origin).is_none(),
             started_ms: self.now(),
             last_text: None,
             next_item: 1,
             locals: HashMap::new(),
+            shown: Vec::new(),
         });
         self.last_turn = Some(id.clone());
         self.emit(ThreadEvent::TurnStarted { turn_id: id.clone(), origin });
@@ -2593,9 +2687,17 @@ impl Actor {
         }
     }
 
+    fn client(&self) -> Option<McpClientKind> {
+        self.shared.index.get(&self.thread).and_then(|t| client_of(self.shared.deps.as_ref(), &t.provider))
+    }
+
     fn open_approval(&mut self, request: ApprovalRequest) {
         let adapter_id = request.request_id.clone();
-        let (_, decided) = self.ask_user(request);
+        let untold = self.client().is_some_and(|client| !expired::is_told(client, &request)).then(|| request.summary.clone());
+        let (id, decided) = self.ask_user(request);
+        if let Some(summary) = untold {
+            self.untold.insert(id, summary);
+        }
         let (tx, generation) = (self.tx.clone(), self.generation);
         tokio::spawn(async move {
             if let Ok(decision) = decided.await {
@@ -2639,6 +2741,14 @@ impl Actor {
             self.allowed_tools.allow(&tool);
         }
         let expired = outcome.by == ApprovedBy::Timeout;
+        if let Some(summary) = self.untold.remove(&id) {
+            match outcome.by {
+                ApprovedBy::Timeout => self.expired.push(summary),
+                // The agent asked again and has the user's word now.
+                ApprovedBy::User => self.expired.retain(|earlier| *earlier != summary),
+                _ => {}
+            }
+        }
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
         if expired {
             self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);

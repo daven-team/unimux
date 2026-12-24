@@ -133,7 +133,10 @@ pub fn decision_result(method: &str, req: &ApprovalRequest, d: &ApprovalDecision
             json!({ "permissions": granted.cloned().unwrap_or_else(|| json!({})), "scope": scope })
         }
         USER_INPUT => {
-            let given = d.answers.iter().flatten().filter(|_| allowed);
+            // Its answers are free texts, so they can also say why there is none.
+            let why = d.note.as_ref().filter(|_| !allowed);
+            let untold = why.into_iter().flat_map(|why| req.questions.iter().flatten().map(move |q| (&q.id, why)));
+            let given = d.answers.iter().flatten().filter(|_| allowed).chain(untold);
             let answers: Map<String, Value> = given.map(|(id, text)| (id.clone(), json!({ "answers": [text] }))).collect();
             json!({ "answers": answers })
         }

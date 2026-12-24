@@ -20,6 +20,12 @@
 //! Bytes that came in a result go in with [`MediaStore::add_bytes`]. Everything here waits for the disk: call it in
 //! `spawn_blocking`. While a question to the user waits, keep the [`OpenedFile`] and ask [`OpenedFile::is_unchanged`] after it.
 //!
+//! # What an agent shows
+//!
+//! A file an agent names goes through [`find_file`] with the [`ShowPlace`] of its thread (`ChatService::show_place`): it says
+//! whether the user is asked first. Pictures may come from more folders than other files, and a file that may hold a password is
+//! never shown without a question, wherever it lies.
+//!
 //! # Sending a draft
 //!
 //! Pictures of a message that is not sent yet belong to a draft. Sending has two steps, as a message can be refused and a
@@ -44,6 +50,7 @@
 //! - The page draws `unimux-media` addresses (`mediaUrl` of `src/shared/chatMedia.ts`, `unimux-app/src/media_scheme.rs`), which
 //!   serve the pictures of threads only, and asks for everything else through the `chat:media:*` and `chat:link:resolve`
 //!   channels (`unimux-app/src/commands/chat_media.rs`).
+mod handover;
 pub mod header;
 mod mark;
 mod resolve;
@@ -51,6 +58,7 @@ mod store;
 
 use std::path::PathBuf;
 
+pub use handover::{Consent, FoundFile, ShowFolders, ShowPlace, find_file};
 pub use resolve::{OpenedFile, RefuseReason, Resolved, Roots, open_resolved, resolve_link, resolve_local, shown_path};
 pub use store::{MediaOwner, MediaStore, NewMedia, OpenTarget, StoredMedia};
 

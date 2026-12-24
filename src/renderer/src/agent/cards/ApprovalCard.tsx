@@ -7,12 +7,12 @@ import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
 import { Textarea } from '../../ui/Textarea';
-import { defaultDeny, planApproval, planDecision } from '../approvalKeys';
+import { decisionWith, defaultDeny, planApproval, planDecision } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
 import type { Entry } from '../threadModel';
 import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
-import { OptionButton, RequestCard, useRespond, type RequestProps } from './RequestCard';
+import { OptionButton, REASON_FIELD, RequestCard, useRespond, type RequestProps } from './RequestCard';
 
 type Details = Record<string, unknown>;
 
@@ -156,7 +156,12 @@ function reasonOf({ kind, summary, details }: RequestProps['request']): string {
   return summary.includes(why) ? '' : why;
 }
 
-export function ApprovalCard({ request, cwd }: RequestProps) {
+interface ApprovalCardProps extends RequestProps {
+  /** The provider passes the reason of a denial on to the agent. */
+  takesReason: boolean;
+}
+
+export function ApprovalCard({ request, cwd, takesReason }: ApprovalCardProps) {
   const { tr } = useI18n();
   const { sending, respond } = useRespond(request.requestId);
   const [note, setNote] = useState('');
@@ -165,8 +170,9 @@ export function ApprovalCard({ request, cwd }: RequestProps) {
   const approval = planApproval(options);
   const shown = isPlan ? [approval, defaultDeny(options)].filter((o) => o !== null) : options;
   const reason = reasonOf(request);
+  const asksWhy = takesReason && ['command', 'fileChange', 'tool'].includes(request.kind) && defaultDeny(options) !== null;
 
-  const pick = (optionId: string) => void respond(isPlan ? planDecision(request, optionId === approval?.id, note) : { optionId });
+  const pick = (optionId: string) => void respond(isPlan ? planDecision(request, optionId === approval?.id, note) : decisionWith(request, optionId, note));
   const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? undefined : option === approval ? 'Zatwierdź' : 'Odrzuć');
 
   return (
@@ -177,6 +183,12 @@ export function ApprovalCard({ request, cwd }: RequestProps) {
         <Textarea
           value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Notatka dla agenta (opcjonalnie)')}
           placeholder={tr('Notatka dla agenta (opcjonalnie)')} testId={`approval-note-${request.requestId}`}
+        />
+      )}
+      {asksWhy && (
+        <Textarea
+          className={REASON_FIELD} value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Powód odmowy dla agenta (opcjonalnie)')}
+          placeholder={tr('Powód odmowy dla agenta (opcjonalnie)')} testId={`approval-reason-${request.requestId}`}
         />
       )}
       <div className="chat-request__options">

@@ -53,13 +53,19 @@ let React: any; let PendingApprovals: any; let ChatRowView: any; let toastRows: 
 let mounted: Mounted | null = null;
 let composer: HTMLTextAreaElement;
 let threadId = '';
+let index: any;
 let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const respond = vi.fn();
+let changeThreads: (change: unknown) => void = () => undefined;
 
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', chat: { respond, visible: vi.fn(), read: vi.fn() } } });
+  Object.assign(window, { mc: {
+    platform: 'win32',
+    on: (channel: string, cb: (change: unknown) => void) => { if (channel === 'chat:threads') changeThreads = cb; return () => undefined; },
+    chat: { respond, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+  } });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
@@ -67,6 +73,8 @@ beforeAll(async () => {
   ({ PendingApprovals } = await import(/* @vite-ignore */ `${src}agent/PendingApprovals`));
   ({ ChatRowView } = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`));
   ({ toastRows } = await import(/* @vite-ignore */ `${src}ui/Toast`));
+  index = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+  await index.initThreadIndex();
 });
 beforeEach(async () => {
   respond.mockReset().mockResolvedValue({ ok: true });
@@ -304,6 +312,46 @@ describe('pending approval cards', () => {
     await press(card(), 'Escape');
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'deny', note: 'smaller steps' }]]);
     expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  const threadOf = (provider: string) => act(async () => changeThreads({
+    upserts: [{ id: threadId, agentRef: `builtin:${provider}`, projectId: 'p', cwd: 'C:\\p', title: 'T', provider, status: 'needsYou', createdAt: 1, updatedAt: 1 }],
+    removed: [],
+  }));
+
+  it('takes the reason of a denial for Claude, which hears it at once', async () => {
+    await threadOf('claude');
+    await ask();
+    const why = q('approval-reason-r1') as HTMLTextAreaElement;
+    expect(why.getAttribute('aria-label')).toBe('Why not, for the agent (optional)');
+    // Typing with the focus on the card writes a message, not a reason.
+    card().focus();
+    await press(card(), 'x');
+    expect(document.activeElement).toBe(composer);
+    why.focus();
+    await typeInto(why, ' use pnpm ');
+    await click(q('approval-option-no'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'no', note: 'use pnpm' }]]);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('sends no reason with a yes, and asks for none in a request for access', async () => {
+    await threadOf('claude');
+    await ask();
+    await typeInto(q('approval-reason-r1') as HTMLTextAreaElement, 'never mind');
+    await click(q('approval-option-once'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'once' }]]);
+    await ask({ requestId: 'r2', kind: 'permissions', summary: 'x', details: {} });
+    expect(q('approval-reason-r2')).toBeNull();
+  });
+
+  it.each(['codex', 'gemini'])('has no field for a reason with %s, which could not pass it on', async (provider) => {
+    await threadOf(provider);
+    await ask();
+    expect(card()).not.toBeNull();
+    expect(q('approval-reason-r1')).toBeNull();
+    await click(q('approval-option-no'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'no' }]]);
   });
 
   it('sends the answers of a question once every choice is made', async () => {

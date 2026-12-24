@@ -49,6 +49,7 @@ New in 1.3.0:
 | `waits` | `create` (`name`, `timeoutMinutes`), `list`, `close` (see [Waits](#waits)) | `create`, only when the wait starts a workflow in which an agent has full access |
 | `routines` | The schedule of the agent's project: `list`, `create`, `update`, `delete`, `runNow` (see [Routines and workflows](#routines-and-workflows)) | `create`, `update` and `delete`, always; `runNow` when an agent with full access would start |
 | `workflows` | The workflows of the agent's project: `list`, `status`, `run`, `create` | `create`, always, with every step shown; `run`, always, when an agent of a step has full access, with the values it gets |
+| `chat` | `show` (`paths`, 1 to 10 files, `caption`): the agent shows a picture or hands over a file in its chat (see [Pictures and files from an agent](#pictures-and-files-from-an-agent)). Agent mode only | When the file lies outside the project or may hold passwords or keys |
 
 **Not every tool is listed.** Tool definitions cost tokens in every conversation, so each client gets a list of its own and finds the rest through `unimux_more`: `search` (`query`) finds tools, `describe` (`name`) shows the actions and fields of one, and `call` (`name`, `arguments`) runs it with the same questions, limits and Activity entries as a direct call.
 
@@ -56,6 +57,8 @@ New in 1.3.0:
 | --- | --- | --- |
 | Claude Code | `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library` | `threads`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines`, `workflows`, `waits` |
 | Codex and the other agents (ACP) | `projects`, `grids`, `library`, `usage` | everything else |
+
+A thread of Agent mode has `chat` in its list too; a thread of a conductor channel calls it through `unimux_more`.
 
 `get_context`, `help` and the team tools of the role are always listed directly.
 
@@ -67,6 +70,17 @@ New in 1.3.0:
 
 **Not included.** Claude accounts (adding, removing, switching, signing in) are left out on purpose. App settings, updates, alerts, the monitor and the search in the history of CLI conversations are not available either (`threads` searches Agent mode only). Agents edit project files with their own tools; through MCP they only open them.
 
+### Pictures and files from an agent
+
+Ask an agent in Agent mode for a screenshot, a plot or a report and you see it in the chat. The agent calls `chat` `show`; unimux keeps its own copy of the file, so the original may go afterwards. PNG, JPG, GIF and WebP (up to 20 MB) are drawn, every other file (up to 100 MB) is a card. A call shows all of its files or none, and the same file appears once per turn.
+
+- **Without a question:** files of the thread's folder, its worktree and its project, pictures from the temporary folder of the system and pictures Codex generated. When the project is the whole home folder or a drive, only pictures pass without a question.
+- **unimux asks, every time and with the full path:** files from anywhere else, and those that may hold passwords or keys (`.env`, `*.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, key stores, `.git/config`, the folders `.ssh`, `.aws`, `.claude`, `.codex` and the like), inside the project too. A file that changes during the question is not shown. Without an answer for 2 minutes nothing is shown, and the agent hears that nobody answered, not that you refused. Nobody would answer while a routine or a workflow runs, so such a file is refused then; when you write in that thread yourself, unimux asks.
+- **While automation is paused** all of this works as usual.
+- **Never:** the data of unimux itself and files on another computer.
+
+An agent without the unimux tools (Pi, or with the switch off) is told to put the picture or a link to the file into its answer.
+
 ### Agent mode
 
 A thread of Agent mode is an agent like a cell, with these differences:
@@ -74,6 +88,7 @@ A thread of Agent mode is an agent like a cell, with these differences:
 - **Its own token.** Every thread has one; starting its session again makes a new token and ends the earlier one. Archiving the thread takes back its token and removes its files.
 - **Its tools.** It gets the unimux tools without `create_grid`, `update_grid` and `close_grid`, which work on terminal cells: it starts other agents with `agents`. It has no team tools, except in a channel of the Conductor, where a thread works as a coordinator or a worker.
 - **Permission questions.** A Claude thread has one more tool, `approval`: Claude Code itself calls it when a tool needs a permission, and the card in the chat answers (allow or deny). Terminal cells and other providers never see it; Codex and ACP agents ask through their own protocol.
+- **What the agent knows about the chat.** Before the agent's own instructions unimux adds a few sentences: who it is, which language to write in and how to show a picture, a file or a chart. In Codex your own `developer_instructions` stay before them.
 - **How the token gets there.** Claude reads it from the private `--mcp-config` file of the thread (`chat/mcp/<thread>.json`), Codex gets it over the pipe to its app server, and an ACP agent in the protocol. An ACP agent that takes only stdio MCP servers starts `unimux --mcp-stdio-bridge <file>` instead, which passes the messages on to the running app; the token is in that file (`chat/bridge/<thread>.token`). Both files have mode 0600 on macOS and Linux and lie under the user profile on Windows. A token never stands in a command line.
 
 Providers other than Claude Code and Codex get the unimux tools in Agent mode only, not in terminal cells. Pi takes no MCP servers at all: in a channel of the Conductor it gets the whole text of its task as the message, and it cannot be the lead.
@@ -209,7 +224,7 @@ The worker should call `get_context` first, mark its assigned task `in_progress`
 | Tools | Purpose | Who |
 | --- | --- | --- |
 | `get_context`, `help` | Cell identity and inbox counts; longer guidance on demand (also a topic per unimux tool group) | every agent with MCP |
-| `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library`, `threads`, `agents`, `skills`, `mcpServers`, `dashboard`, `waits`, `routines`, `workflows` | unimux tools (see [unimux tools for agents](#unimux-tools-for-agents)) | every agent while the switch is on |
+| `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library`, `threads`, `agents`, `skills`, `mcpServers`, `dashboard`, `waits`, `routines`, `workflows`, `chat` | unimux tools (see [unimux tools for agents](#unimux-tools-for-agents)) | every agent while the switch is on |
 | `unimux_more` | `search`, `describe` and `call` for the unimux tools the client's list leaves out | every agent while the switch is on |
 | `notes`, `snippets` | The 1.2.8 names of `library`: callable, not listed. `snippets` also shows the team presets (`list`) and assigns a tracked task (`apply`, coordinator only); with the switch off a coordinator still has it in its list | every agent while the switch is on |
 | `approval` | Permission questions of a Claude thread; Claude Code calls it itself | Claude threads of Agent mode |
@@ -265,7 +280,7 @@ A user who trusts the team can pre-approve tools in Codex with `default_tools_ap
 
 You can check the connection without a model: `npm run test:mcp` (`scripts/verify-mcp-cli.mjs`, after `npm run build:check`) starts the check build's MCP server on scratch data, connects the installed `claude` and `codex` CLIs to it with a temporary `CLAUDE_CONFIG_DIR` / `CODEX_HOME` and the per-cell configuration unimux writes, and runs them against a local mock of the model API. A CLI that is not installed is skipped.
 
-Claude Code 2.1.x defers MCP tools behind its ToolSearch: the model first sees only the tool names (`mcp__unimux__read_inbox`, ...) and the server instructions, and loads the schemas when it needs them.
+Claude Code 2.1.x defers MCP tools behind its ToolSearch: the model first sees only the tool names (`mcp__unimux__read_inbox`, ...) and the server instructions, and loads the schemas when it needs them. The `chat` tool is exempt from that (`anthropic/alwaysLoad`).
 
 **Questions to the user (elicitations).** A client that declares the elicitation capability (Claude Code does) gets an MCP session; a tool call can then ask the user through the agent's own window instead of failing:
 

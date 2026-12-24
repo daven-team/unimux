@@ -4,7 +4,9 @@ use std::time::Duration;
 use futures::FutureExt;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, PermissionLevel, SendMode};
-use crate::event::{QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{
+    ApprovalRequest, ChatItem, ChatMedia, ItemBody, MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus,
+};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
 use crate::store::queue::SavedQueue;
@@ -529,6 +531,126 @@ async fn respond_routes_to_the_adapter_and_read_returns_persisted_items() {
     let page = h.svc.read(&t.id, None).await.unwrap();
     assert!(page.events.iter().all(|e| !e.event.is_delta()));
     assert!(page.events.iter().any(|e| e.event.type_name() == "approvalDone"));
+}
+
+/// A thread of `provider` whose command waits for the user until the time is over, and that is idle since.
+async fn expired_thread(h: &Harness, provider: &str) -> ThreadId {
+    h.factory.push_turn(vec![ScriptStep::Approval(command_request()), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid(provider)), ..Default::default() };
+    let t = h.svc.start(request).await.unwrap().id;
+    h.svc.send(&t, input("wait"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.settle_for(Duration::from_secs(60 * 60)).await;
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_message_says_that_nobody_answered_where_the_refusal_could_not() {
+    for (provider, is_told_late) in [("codex", true), ("gemini", true), ("claude", false)] {
+        // The session may have stopped while the user was away, and unimux too.
+        for stops in [false, true] {
+            let h = harness(AdapterCaps::all());
+            let t = expired_thread(&h, provider).await;
+            if stops {
+                h.svc.close(&t).await.unwrap();
+                h.settle().await;
+            }
+            for text in ["go on", "and more"] {
+                h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+                h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+                h.settle().await;
+            }
+            let sent: Vec<String> = h.calls().into_iter().filter(|c| c.starts_with("send:queue:")).collect();
+            let [_, first, second] = &sent[..] else { panic!("{sent:?}") };
+            assert_eq!(first.contains("nobody answered in time"), is_told_late, "{provider} {stops}: {first}");
+            assert!(first.ends_with("go on"), "{first}");
+            assert_eq!(second, "send:queue:and more");
+            // The user reads what the user wrote.
+            assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "go on")));
+        }
+    }
+}
+
+/// An agent finds its commands at the start of a prompt, so the word about the request waits for the next message.
+#[tokio::test(start_paused = true)]
+async fn a_command_goes_out_alone_and_the_message_after_it_says_that_nobody_answered() {
+    let h = harness(AdapterCaps::all());
+    let t = expired_thread(&h, "gemini").await;
+    for text in ["/memory show", "go on", "and more"] {
+        h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    }
+    let sent: Vec<String> = h.calls().into_iter().filter(|c| c.starts_with("send:queue:")).collect();
+    let [_, command, next, last] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!(command, "send:queue:/memory show");
+    assert!(next.contains("nobody answered in time") && next.ends_with("go on"), "{next}");
+    assert_eq!(last, "send:queue:and more");
+}
+
+/// The agent asked again in the same turn and the user was back: the command ran, so nobody says that it was declined.
+#[tokio::test(start_paused = true)]
+async fn a_request_the_user_answered_the_second_time_did_not_run_out() {
+    for (answer, stops) in [("allow", false), ("allow", true), ("deny", false)] {
+        let h = harness(AdapterCaps::all());
+        let other = ApprovalRequest { summary: "run rm".into(), ..command_request() };
+        let mut steps: Vec<_> = [command_request(), other, command_request()].map(ScriptStep::Approval).into();
+        steps.push(ScriptStep::EndTurn(TurnStatus::Completed));
+        h.factory.push_turn(steps);
+        let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("codex")), ..Default::default() };
+        let t = h.svc.start(request).await.unwrap().id;
+        h.svc.send(&t, input("wait"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        // The first two run out one after the other.
+        let minute = Duration::from_secs(60);
+        let expired = || h.events(&t).iter().filter(|e| e.type_name() == "approvalDone").count();
+        for _ in 0..200 {
+            if expired() == 2 {
+                break;
+            }
+            h.settle_for(minute).await;
+        }
+        assert_eq!(expired(), 2);
+        h.svc.respond(&h.pending_request(&t), ApprovalDecision { option_id: answer.into(), ..Default::default() }).await.unwrap();
+        h.settle().await;
+        if stops {
+            h.svc.close(&t).await.unwrap();
+            h.settle().await;
+        }
+        h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        h.svc.send(&t, input("go on"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let sent = h.calls().into_iter().rfind(|c| c.starts_with("send:queue:")).unwrap();
+        assert!(sent.contains(": run rm]") && !sent.contains("run ls"), "{answer} {stops}: {sent}");
+    }
+}
+
+/// The user is in a turn the user began or wrote into, whoever started the thread.
+#[tokio::test(start_paused = true)]
+async fn the_turn_of_an_automation_is_the_users_once_the_user_writes_into_it() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    assert!(!h.svc.is_user_turn(&t).await, "no turn runs");
+    for (origin, is_user) in [
+        (TurnOrigin::User, true),
+        (TurnOrigin::Queue, true),
+        (TurnOrigin::Routine, false),
+        (TurnOrigin::Workflow, false),
+        (TurnOrigin::Wait, false),
+    ] {
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send_as(&t, input("go"), SendMode::Queue, origin).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.svc.is_user_turn(&t).await, is_user, "{origin:?}");
+        h.svc.send_as(&t, input("a step"), SendMode::Steer, TurnOrigin::Workflow).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.svc.is_user_turn(&t).await, is_user, "{origin:?}");
+        h.svc.send(&t, input("and show me"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert!(h.svc.is_user_turn(&t).await, "{origin:?}");
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1331,6 +1453,94 @@ async fn the_skills_of_an_agent_follow_its_instructions() {
 
     agent.instructions = "\n".into();
     assert_eq!(agent.told(), "## Your skills\n- lint\n");
+}
+
+/// The words of unimux itself come first, for every agent and every session; a branch gets its own.
+#[tokio::test(start_paused = true)]
+async fn the_app_layer_stands_before_the_instructions() {
+    use crate::service::ChatDeps;
+
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "developer_instructions = \"House rules.\"\n").unwrap();
+    let deps = FakeDeps::default().with_app_layer("You work in unimux.").with_env("CODEX_HOME", &home.path().to_string_lossy());
+    let agent = |provider: &str, name: &str, block: Option<&str>| AgentLaunchSpec {
+        agent_ref: format!("unimux:{name}"),
+        instructions: if block.is_some() { String::new() } else { "You review.".into() },
+        skills_block: block.map(Into::into),
+        ..deps.agent_spec(&format!("builtin:{provider}"), "p1").unwrap()
+    };
+    let (reviewer, coder, skilled) =
+        (agent("claude", "reviewer", None), agent("codex", "coder", None), agent("codex", "skilled", Some("## Your skills")));
+    let deps = deps.with_agent(reviewer).with_agent(coder).with_agent(skilled);
+    let h = harness_deps(deps, AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let mut parent = None;
+    for (agent_ref, told) in [
+        ("unimux:reviewer", "You work in unimux.\n\nYou review."),
+        ("builtin:claude", "You work in unimux."),
+        ("unimux:coder", "You work in unimux.\n\nYou review."),
+        // Without a text of its own the agent keeps the user's config.
+        ("builtin:codex", "House rules.\n\nYou work in unimux."),
+        ("unimux:skilled", "House rules.\n\nYou work in unimux.\n\n## Your skills"),
+    ] {
+        let done = ScriptStep::Emit(agent_message_local("m", "done"));
+        h.factory.push_turn(vec![done, ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let agent_ref = Some(agent_ref.to_string());
+        let request =
+            StartThreadRequest { project_id: "p1".into(), agent_ref, initial_message: Some(input("go")), ..Default::default() };
+        let id = h.svc.start(request).await.unwrap().id;
+        h.settle().await;
+        assert_eq!(h.factory.specs().pop().unwrap().instructions.as_deref(), Some(told));
+        parent.get_or_insert(id);
+    }
+    let branch = h.svc.branch(&parent.unwrap(), None).await.unwrap().id;
+    let packet = std::fs::read_to_string(h.dir.path().join(format!("chat/branches/{branch}.json"))).unwrap();
+    assert!(packet.contains("You review.") && !packet.contains("You work in unimux"), "{packet}");
+}
+
+/// Two copies of one content, as two calls of an agent make them.
+fn kept(h: &Harness, thread: &ThreadId, name: &str, content: &str) -> ChatMedia {
+    use crate::media::{MediaOwner, NewMedia, open_resolved};
+    let path = h.dir.path().join(name);
+    std::fs::write(&path, content).unwrap();
+    let file = open_resolved(&std::fs::canonicalize(&path).unwrap()).unwrap();
+    h.svc.media().add_file(&MediaOwner::from(thread), file, NewMedia::new(name, MediaOrigin::HandedOver)).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_an_agent_shows_is_an_entry_of_its_turn_and_comes_once() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await;
+    let (a, again, b) = (kept(&h, &t.id, "a.txt", "a"), kept(&h, &t.id, "c.txt", "a"), kept(&h, &t.id, "b.txt", "b"));
+    let error = h.svc.show_media(&t.id, vec![a.clone()], None).await.unwrap_err();
+    assert_eq!(error.code, ChatErrorCode::Refused, "nothing was asked of the agent yet");
+
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t.id, input("show me"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let shown = h.svc.show_media(&t.id, vec![a.clone()], Some("One".into())).await.unwrap();
+    assert_eq!(shown, std::slice::from_ref(&a));
+    let shown = h.svc.show_media(&t.id, vec![b.clone(), again.clone()], None).await.unwrap();
+    assert_eq!(shown, [b.clone(), a.clone()], "the first copy stands for the second");
+    assert_eq!(h.svc.show_media(&t.id, vec![again], None).await.unwrap(), std::slice::from_ref(&a));
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+
+    let events = h.events(&t.id);
+    let turn = events.iter().find_map(|e| match e {
+        ThreadEvent::TurnStarted { turn_id, .. } => Some(turn_id.clone()),
+        _ => None,
+    });
+    let entries: Vec<_> = events
+        .into_iter()
+        .filter_map(|e| match e {
+            ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::Media { items, caption }, turn_id, .. } } => {
+                assert_eq!(Some(turn_id), turn);
+                Some((items, caption))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(entries, [(vec![a], Some("One".to_string())), (vec![b], None)]);
 }
 
 /// What unimux writes about the skills never takes the place of what the user wrote down for Codex.

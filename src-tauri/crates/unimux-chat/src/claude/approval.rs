@@ -16,7 +16,7 @@ use crate::ids::RequestId;
 use crate::notices;
 
 /// What the model reads after a deny without a note.
-const DENIED: &str = "The user denied this.";
+pub(crate) const DENIED: &str = "The user denied this.";
 /// What the model reads when nobody can be asked.
 const NOT_RUNNING: &str = "Agent mode is not running.";
 
@@ -195,11 +195,13 @@ mod tests {
         assert_eq!(out["updatedInput"]["answers"]["Which DB?"], "pg");
         assert_eq!(out["updatedInput"]["questions"], input["input"]["questions"]);
         assert_eq!(tool_result(&input["input"], &r, &decision("cancel")), json!({ "behavior": "deny", "message": DENIED }));
+        let late = ApprovalDecision { note: Some(crate::expired::note_for(r.kind).into()), ..decision("cancel") };
+        assert_eq!(tool_result(&input["input"], &r, &late)["message"], crate::expired::note_for(ApprovalKind::Question));
 
         let plan = request_for_tool(&json!({ "tool_name": "ExitPlanMode", "input": { "plan": "1. x" } }), Path::new("/p"));
         assert_eq!((plan.kind, plan.details.clone()), (ApprovalKind::Plan, json!("1. x")));
-        let no = ApprovalDecision { note: Some("use sqlite".into()), ..decision("deny") };
-        assert_eq!(tool_result(&json!({ "plan": "1. x" }), &plan, &no), json!({ "behavior": "deny", "message": "use sqlite" }));
+        let no = ApprovalDecision { note: Some("Not now.".into()), ..decision("deny") };
+        assert_eq!(tool_result(&json!({ "plan": "1. x" }), &plan, &no), json!({ "behavior": "deny", "message": "Not now." }));
         let yes = tool_result(&json!({ "plan": "1. x" }), &plan, &decision("allowOnce"));
         assert_eq!(yes, json!({ "behavior": "allow", "updatedInput": { "plan": "1. x" } }));
     }

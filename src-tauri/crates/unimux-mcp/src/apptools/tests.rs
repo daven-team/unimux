@@ -14,7 +14,7 @@ use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
-const GROUP_NAMES: [&str; 17] = [
+const GROUP_NAMES: [&str; 18] = [
     "projects",
     "grids",
     "ssh",
@@ -32,6 +32,7 @@ const GROUP_NAMES: [&str; 17] = [
     "routines",
     "workflows",
     "waits",
+    "chat",
 ];
 
 fn state() -> Value {

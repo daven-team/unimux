@@ -31,9 +31,9 @@ impl Dialogs {
         Self { emit, focus, confirms: Mutex::new(HashMap::new()), secrets: Mutex::new(HashMap::new()) }
     }
 
-    /// Shows a confirmation (`request` without its `id`) and waits for the user: false on deny or timeout.
-    pub async fn confirm(&self, request: Value) -> bool {
-        self.ask(&self.confirms, "mcp:confirm", request, CONFIRM_WAIT).await.unwrap_or(false)
+    /// Shows a confirmation (`request` without its `id`) and waits for the user: `None` when nobody answered in time.
+    pub async fn confirm(&self, request: Value) -> Option<bool> {
+        self.ask(&self.confirms, "mcp:confirm", request, CONFIRM_WAIT).await
     }
 
     /// Shows a password / host key question and waits: the reply of the SSH / DB prompt, None when cancelled or timed out.

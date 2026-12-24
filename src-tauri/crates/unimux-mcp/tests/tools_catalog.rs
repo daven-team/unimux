@@ -324,6 +324,42 @@ fn catalog_variants_fit_the_budget() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
+/// An agent that does not know it can show a picture says it cannot, so each thread has the tool or hears the way to it.
+#[test]
+fn a_thread_knows_how_to_show_a_picture() {
+    let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/mcp-budget-1.2.8.json");
+    let base: Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
+    for v in catalog::variants() {
+        let text = |cell| {
+            let who = Who { cell, name: Some(&json!("Dev")), project: Some(&json!("Shop")) };
+            catalog::variant_instructions(v, &who, &Delegation::default(), true)
+        };
+        let tools = tools_for(v, true);
+        let chat = tools.iter().find(|t| t["name"] == "chat");
+        let key = v.key();
+        if v.role == RoleKind::AgentSession {
+            // Claude Code would keep it behind a search otherwise.
+            let is_loaded = chat.unwrap()["_meta"]["anthropic/alwaysLoad"] == true;
+            assert_eq!(is_loaded, v.client == McpClientKind::Claude, "{key}");
+            assert!(text("thread:t1").contains("call chat {action:\"show\", paths}"), "{key}");
+            continue;
+        }
+        assert!(chat.is_none(), "{key}");
+        // Members are cells, and no cell has a chat.
+        assert_eq!(v.deferred().contains(&"chat"), v.role != RoleKind::Member, "{key}");
+        assert!(!text("c1").contains("show the user a picture"), "{key}");
+        if v.role != RoleKind::Member {
+            let told = text("thread:t1");
+            assert!(told.contains("name:\"chat\", arguments:{action:\"show\", paths}"), "{key}: {told}");
+            // The sentence fits as well (`catalog_variants_fit_the_budget` measures cells here).
+            let was = base["variants"][&key]["tokens"].as_u64().unwrap();
+            let limit = was * if v.client == McpClientKind::Claude { 115 } else { 110 } / 100;
+            let now = unimux_mcp::bench::variant_size(tools, &told).tokens;
+            assert!(now <= limit, "{key}: {now} tokens, allowed {limit}");
+        }
+    }
+}
+
 #[test]
 fn codex_member_lists_direct_groups_and_more() {
     let n = names(CatalogVariant { client: McpClientKind::Codex, role: RoleKind::Member });

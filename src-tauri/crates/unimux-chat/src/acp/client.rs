@@ -41,7 +41,8 @@ use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::ChatDeps;
-use crate::store::ChatDirs;
+use crate::store::{ChatDirs, only_commands};
+use crate::thread_rules::is_command;
 
 /// A cold start through npm takes seconds; an agent that says nothing for this long is not one.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -851,7 +852,7 @@ struct Session {
     cwd: PathBuf,
     /// The answer that opened the session.
     state: Value,
-    /// The agent definition's instructions, sent with the first message: ACP has no field for them.
+    /// The instructions, sent with the first message that is no command ([`is_command`]): ACP has no field for them.
     preface: Option<String>,
 }
 
@@ -940,7 +941,8 @@ impl AcpAdapter {
             };
             route.emit(vec![event]);
         }
-        let preface = spec.instructions.filter(|_| !resumed);
+        // A session that got only commands does not have them yet.
+        let preface = spec.instructions.filter(|_| !resumed || only_commands(&dirs, &spec.thread));
         let session = self.session.insert(Session { host, route, id, cwd: spec.cwd, state, preface });
 
         if let Some(choice) = choice(&session.state, "mode")
@@ -1037,7 +1039,8 @@ impl ProviderAdapter for AcpAdapter {
 
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         Box::pin(async move {
-            let preface = self.session.as_mut().and_then(|s| s.preface.take());
+            // The agent finds a command only at the start of the prompt.
+            let preface = self.session.as_mut().filter(|_| !is_command(&input.text)).and_then(|s| s.preface.take());
             let session = self.session()?;
             let images = session.host.capability("/promptCapabilities/image");
             let texts = preface.into_iter().chain(Some(input.text.clone())).filter(|t| !t.trim().is_empty());
