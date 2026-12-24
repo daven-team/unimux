@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fuzzyFilter, fuzzyScore, strictFieldFilter, strictFuzzyScore } from '../src/shared/fuzzy';
+import { fuzzyFilter, fuzzyScore, strictFieldFilter, strictFieldMerge, strictFuzzyScore } from '../src/shared/fuzzy';
 
 describe('fuzzy', () => {
   it('ranks word-start matches higher', () => {
@@ -68,5 +68,26 @@ describe('strict fuzzy (command palette)', () => {
     // a query of several words may span the title and the kind; a single word never does
     expect(strictFieldFilter(items, 'claude agent', (i) => [i.title, i.kind, i.desc]).map((i) => i.title)).toEqual(['Claude']);
     expect(strictFieldFilter([{ title: 'SFTP: połącz z hostem', kind: 'Akcja', desc: '' }], 'zak', (i) => [i.title, i.kind, i.desc])).toEqual([]);
+  });
+});
+
+describe('rows added to a list', () => {
+  const own = ['Historia projektu', 'Moja historia', 'Notatki'];
+  const added = [{ rows: ['Historia', 'Historia użycia', 'Historia przewijania'], limit: 2 }];
+  const merge = (query: string, limit?: number) => strictFieldMerge(own, added, query, (title) => [title], limit);
+
+  it('come by how well they match, a few of a group, after the row that was first without them', () => {
+    expect(merge('hist')).toEqual(['Historia projektu', 'Historia', 'Historia użycia', 'Moja historia']);
+    // The own rows that do not fit are cut, the added ones are still found.
+    expect(merge('hist', 1)).toEqual(['Historia projektu', 'Historia', 'Historia użycia']);
+  });
+
+  it('go first when the own rows match much worse', () => {
+    expect(strictFieldMerge(['Prahistoria'], added, 'hist', (title) => [title])).toEqual(['Historia', 'Historia użycia', 'Prahistoria']);
+    expect(strictFieldMerge([], added, 'hist', (title) => [title])).toEqual(['Historia', 'Historia użycia']);
+  });
+
+  it('follow the own ones without a query', () => {
+    expect(merge('')).toEqual([...own, 'Historia', 'Historia użycia']);
   });
 });

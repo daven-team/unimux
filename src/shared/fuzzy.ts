@@ -74,6 +74,11 @@ export function strictFuzzyScore(query: string, text: string): number | null {
  */
 export function strictFieldFilter<T>(items: T[], query: string, getFields: (item: T) => string[], limit = 50): T[] {
   if (!query.trim()) return items.slice(0, limit);
+  return strictFieldScores(items, query, getFields).slice(0, limit).map((x) => x.item);
+}
+
+/** What `strictFieldFilter` finds for a query that is not empty, with the scores, best first. */
+export function strictFieldScores<T>(items: readonly T[], query: string, getFields: (item: T) => string[]): Array<{ item: T; score: number }> {
   const words = /\s/.test(query.trim());
   const scored: Array<{ item: T; score: number }> = [];
   for (const item of items) {
@@ -89,7 +94,31 @@ export function strictFieldFilter<T>(items: T[], query: string, getFields: (item
     }
     if (top !== null) scored.push({ item, score: top });
   }
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item);
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+/** Rows a list got later than its own ones: at most `limit` of them are shown at once. */
+export interface AddedRows<T> {
+  rows: readonly T[];
+  limit: number;
+}
+
+/** How much better an added row has to match to come before the best own one: the title instead of the description. */
+const OWN_LEAD = 7;
+
+/**
+ * `own` as `strictFieldFilter` finds them, with the best of every group of `added` between them by how well they match. The
+ * best of `own` stays the first row unless it matches much worse: what the user got with a few letters and Enter stays the
+ * same. With an empty query the added rows follow the own ones.
+ */
+export function strictFieldMerge<T>(own: T[], added: readonly AddedRows<T>[], query: string, getFields: (item: T) => string[], limit = 50): T[] {
+  if (!query.trim()) return [...own.slice(0, limit), ...added.flatMap((group) => group.rows.slice(0, group.limit))];
+  const found = strictFieldScores(own, query, getFields).slice(0, limit);
+  const more = added.flatMap((group) => strictFieldScores(group.rows, query, getFields).slice(0, group.limit));
+  const all = [...found, ...more].sort((a, b) => b.score - a.score);
+  const [best] = found;
+  const rows = best && all[0].score - best.score < OWN_LEAD ? [best, ...all.filter((x) => x !== best)] : all;
+  return rows.map((x) => x.item);
 }
 
 /** `strict` drops weak scattered matches (see strictFuzzyScore); by default every subsequence matches. */

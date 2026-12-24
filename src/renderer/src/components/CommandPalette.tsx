@@ -1,7 +1,7 @@
 import { useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { strictFieldFilter } from '../../../shared/fuzzy';
+import { strictFieldMerge } from '../../../shared/fuzzy';
 import type { MessageKey } from '../../../shared/i18n';
 import { describeLayout } from '../../../shared/layout';
 import { activeProject, activeTab, findCell, getProfile } from '../../../shared/state';
@@ -37,15 +37,17 @@ import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
 import { waitingRowInfo } from './WaitingPanel';
 import { featureOn } from '../features';
 import { effectiveAppMode } from '../../../shared/appMode';
-import { toggleAppMode } from '../shell/appModeActions';
+import { toggleAppMode, useAppMode } from '../shell/appModeActions';
 import { isCliId } from '../../../shared/cliStatus';
 import { useUsage } from '../usage';
 import { switchToBest } from '../shell/usageActions';
 import { claudeLoginActions } from '../../../shared/usage';
 import { Dialog, EmptyState, Icon, Item, Kbd, PanelList, SearchField, type IconName } from '../ui';
+import type { PaletteSources } from './paletteMore';
+import { pageEntries } from './palettePages';
 import './commandPalette.css';
 
-interface PaletteEntry {
+export interface PaletteEntry {
   kind: string;
   title: string;
   /** A second line under the title: where it is, what it does. */
@@ -54,7 +56,33 @@ interface PaletteEntry {
   combo?: string;
   /** 1.0.7: a 14px icon like the menus' (a name of the registry or a provider mark); without one the row shows its kind's icon. */
   icon?: IconName | ReactElement;
+  /** 1.3.0: more words that find the row; it does not show them. */
+  find?: string;
   run: (shift: boolean) => void;
+}
+
+const searchedFields = (i: PaletteEntry): string[] => [i.title, i.kind, i.desc ?? i.combo ?? '', i.find ?? ''];
+/** How many of the palette's own rows are shown at once. */
+const MAX_ROWS = 80;
+/** And how many pages a query shows. */
+const MAX_PAGES = 6;
+
+/** 1.3.0: threads, agents and settings (paletteMore.tsx), from the first letter typed; in Agent mode at once, for the threads that wait. */
+function useMore(isWanted: boolean, projectId: string | null) {
+  const [more, setMore] = useState<typeof import('./paletteMore') | null>(null);
+  const [sources, setSources] = useState<PaletteSources>({ threads: [], agents: [] });
+  useEffect(() => {
+    if (!isWanted) return;
+    let isCurrent = true;
+    import('./paletteMore').then(async (loaded) => {
+      if (!isCurrent) return;
+      setMore(loaded);
+      const read = await loaded.readSources(projectId);
+      if (isCurrent) setSources(read);
+    }, () => undefined);
+    return () => { isCurrent = false; };
+  }, [isWanted, projectId]);
+  return { more, sources };
 }
 
 /** The icon of a row without its own: by its kind (projects, tabs, snippets, notes, sessions…). */
@@ -246,7 +274,21 @@ function PaletteInner() {
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.
-  const results = useMemo(() => strictFieldFilter(items, q, (i) => [i.title, i.kind, i.desc ?? i.combo ?? ''], 80), [items, q]);
+  const typed = q.trim() !== '';
+  const mode = useAppMode();
+  const { more, sources } = useMore(typed || mode === 'agent', project?.id ?? null);
+  const pages = useMemo(() => pageEntries(tr), [tr, mode, project?.id]);
+  const threads = useMemo(() => more?.threadEntries(sources, s, tr), [more, sources, s, tr]);
+  const settings = useMemo(() => more?.settingsEntries(tr) ?? [], [more, tr]);
+  const results = useMemo(() => {
+    if (!typed) {
+      // The threads that wait follow the cells that wait; settings come only once something is typed.
+      const waiting = items.filter((i) => i.kind === tr('Czeka na Ciebie')).length;
+      return strictFieldMerge([...items.slice(0, waiting), ...(threads?.waiting ?? []), ...items.slice(waiting)], [{ rows: pages, limit: pages.length }], '', searchedFields, MAX_ROWS);
+    }
+    const added = more && threads ? more.moreRows(threads.all, sources, settings, project?.id ?? null, tr) : [];
+    return strictFieldMerge(items, [{ rows: pages, limit: MAX_PAGES }, ...added], q, searchedFields, MAX_ROWS);
+  }, [items, q, typed, pages, more, threads, sources, settings, project?.id, tr]);
   useEffect(() => setSel(0), [q]);
   useEffect(() => {
     listRef.current?.querySelector('.ui-item.is-selected')?.scrollIntoView({ block: 'nearest' });
