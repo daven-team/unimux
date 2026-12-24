@@ -15,7 +15,7 @@
 .board-section--done { flex: 0 0 auto; max-height: 40%; }
 .board-section--done > .board-section__head { padding-left: var(--space-3); }
 .board-section--done .board-section__title { overflow: visible; }
-.board-section--done > .ui-panel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; }
+.board-section--done > .ui-panel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); align-content: start; }
 
 /* The face of the agent, or the mark of the provider of a cell, stands on the line of the title. */
 .ui-item.board-entry { flex: none; }

@@ -45,7 +45,8 @@ export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows 
     el.style.height = 'auto';
     const { height, overflow } = autoGrowHeight(el.scrollHeight - padding, lineHeight, padding + border, rows, maxRows);
     el.style.height = `${height}px`;
-    el.style.overflowY = overflow ? 'auto' : 'hidden';
+    // A low window can give the field less than it asks for.
+    el.style.overflowY = overflow || el.offsetHeight < Math.floor(height) ? 'auto' : 'hidden';
   }, [value, autoGrow, rows, maxRows]);
   const setRef = (el: HTMLTextAreaElement | null) => {
     own.current = el;

@@ -1,6 +1,7 @@
 /* The requests that wait for the user, between the message list and the composer. */
-/* The same width and gutter as the list, so the cards stand under its rows. */
-.chat-pending { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; max-height: 60%; padding: var(--space-4) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
+/* The same width and gutter as the list, so the cards stand under its rows. In a low window they give up height before the
+   composer does (.chat-dock in composer.css). */
+.chat-pending { display: flex; flex: 0 1000 auto; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: 88px; max-height: 60%; padding: var(--space-4) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
 .chat-pending:empty { display: none; }
 
 .chat-request { display: flex; flex: none; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; max-width: 860px; padding: var(--space-5) var(--space-6); border: 1px solid color-mix(in srgb, var(--status-waiting) 45%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--status-waiting) 7%, var(--surface-card)); font-size: var(--text-sm); }

@@ -107,9 +107,10 @@
   .settings-content { max-width: none; padding: 0 var(--space-2) var(--space-6) 0; }
   .settings-content h2 { margin-bottom: var(--space-6); font-size: var(--text-xl); }
 }
-/* A long label of a single button and the quiet hours are not cut while the text beside them can wrap. */
+/* A long label of a single button, the quiet hours and a choice that can break into rows keep their width while the text
+   beside them can wrap. */
 @container (min-width: 431px) {
-  .setting-control:has(> .ui-button:only-child), .setting-control:has(> .alert-quiet) { flex-shrink: 0; max-width: 60%; }
+  .setting-control:has(> .ui-button:only-child), .setting-control:has(> .alert-quiet), .setting-control:has(> .ui-segmented--wrap) { flex-shrink: 0; max-width: 60%; }
 }
 @container (max-width: 430px) {
   .setting-row { flex-wrap: wrap; gap: var(--space-4); }
