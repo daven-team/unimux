@@ -21,6 +21,7 @@ import { WaitingBadge, WaitingPanel } from './components/WaitingPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
+import { ApprovalsBadge } from './routines/ApprovalsBadge';
 import { openSshView } from './ssh';
 import { Icon } from './ui/Icon';
 import { showLibrary } from './library/libraryUi';
@@ -123,5 +124,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'gallery', label: 'Galeria', icon: TGallery, view: GalleryLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },
   { id: 'schedule', label: 'Harmonogram', icon: TSchedule, view: ScheduleLazy, available: (ctx) => ctx.features?.agentMode === true },
-  { id: 'workflows', label: 'Przepływy pracy', icon: TWorkflows, view: WorkflowsLazy, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'workflows', label: 'Przepływy pracy', icon: TWorkflows, view: WorkflowsLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
 ];
