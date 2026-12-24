@@ -75,6 +75,7 @@ import { libraryMessages } from './libraryMessages';
 import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
+import { needsYouMessages } from './needsYouMessages';
 /** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
@@ -152,6 +153,7 @@ export const messages = {
   ...settingsSearchMessages,
   ...savedDataMessages,
   ...galleryMessages,
+  ...needsYouMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],

@@ -1,5 +1,5 @@
 /** The Schedule page (rail page `schedule`, a lazy chunk): the routines with their next week, their runs, and the agents that wait. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
 import type { Routine, RoutineRun, RoutineView } from '../../../shared/routines';
 import {
@@ -8,12 +8,13 @@ import {
 import { findCell } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
-import { useStore } from '../store';
+import { toast, useStore } from '../store';
 import { Badge, Button, Callout, EmptyState, IconButton, openMenuAt, Skeleton, Switch, useConfirm } from '../ui';
 import { showCellAnywhere, useWaitClock } from '../waiting';
 import {
   duplicateRoutine, removeRoutine, routineOf, runRoutine, setRoutineEnabled, setRoutinesOn, showRunThread, useRoutineData, useRoutinesOn,
 } from './routineActions';
+import { forgetWanted, useBroughtUp, useWantedRoutine } from './openRuns';
 import { RoutineEditor } from './RoutineEditor';
 import { cellWaitText, runTime } from './runText';
 import { WaitsList } from './WaitsList';
@@ -133,7 +134,8 @@ function useTargetText(): (target: Routine['target']) => string {
   };
 }
 
-function RoutineRow({ routine, isOn, onEdit }: { routine: RoutineView; isOn: boolean; onEdit: () => void }) {
+/** `isWanted`: the user came for this routine, so its history is open. */
+function RoutineRow({ routine, isOn, isWanted, onEdit }: { routine: RoutineView; isOn: boolean; isWanted: boolean; onEdit: () => void }) {
   const { tr, language } = useI18n();
   const confirm = useConfirm();
   const targetText = useTargetText();
@@ -141,6 +143,9 @@ function RoutineRow({ routine, isOn, onEdit }: { routine: RoutineView; isOn: boo
   const [isHistoryOpen, setHistoryOpen] = useState(false);
   const [isStarting, setStarting] = useState(false);
   const { id, name, lastRun, nextRuns } = routine;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (isWanted) setHistoryOpen(true); }, [isWanted]);
+  useBroughtUp(row, isWanted, '[aria-expanded="true"]', isHistoryOpen);
 
   async function start(): Promise<void> {
     setStarting(true);
@@ -168,7 +173,7 @@ function RoutineRow({ routine, isOn, onEdit }: { routine: RoutineView; isOn: boo
   const hasZone = routine.timezone !== LOCAL_ZONE && routine.schedule.kind !== 'interval' && routine.schedule.kind !== 'once';
   const lastNote = lastRun && noteOf(lastRun);
   return (
-    <li className="routine-row" data-testid={`routine-row-${id}`}>
+    <li ref={row} className="routine-row" data-testid={`routine-row-${id}`}>
       <div className="routine-row__main">
         <div className="routine-row__text">
           <span className="routine-row__name">{name}</span>
@@ -215,6 +220,13 @@ export function SchedulePage() {
   const { data: routines, failed, reload } = useRoutineData(() => window.mc.routines.list(), new Date(now).toDateString());
   const [editor, setEditor] = useState<{ routine: Routine | null; id: number } | null>(null);
   const open = (routine: Routine | null) => setEditor((last) => ({ routine, id: (last?.id ?? 0) + 1 }));
+  const wanted = useWantedRoutine();
+  const isGone = wanted !== null && routines !== null && !routines.some((routine) => routine.id === wanted);
+  useEffect(() => {
+    if (!isGone) return;
+    toast(tr('Tego zadania harmonogramu już nie ma.'), 'error');
+    forgetWanted();
+  }, [isGone, tr]);
   const week = useMemo(() => (isOn ? routines?.filter((routine) => routine.nextRuns.length > 0) ?? [] : []), [isOn, routines]);
 
   return (
@@ -240,7 +252,7 @@ export function SchedulePage() {
         <section className="schedule-section" aria-labelledby="schedule-routines-title">
           <h2 id="schedule-routines-title" className="schedule-section__title">{tr('Zadania z harmonogramu')}</h2>
           <ul className="schedule-routines">
-            {routines.map((routine) => <RoutineRow key={routine.id} routine={routine} isOn={isOn} onEdit={() => open(routineOf(routine))} />)}
+            {routines.map((routine) => <RoutineRow key={routine.id} routine={routine} isOn={isOn} isWanted={routine.id === wanted} onEdit={() => open(routineOf(routine))} />)}
           </ul>
         </section>
       )}

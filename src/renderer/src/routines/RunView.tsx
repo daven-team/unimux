@@ -1,11 +1,12 @@
 /** One run of a workflow: how it goes, step by step, with the question of the approval it waits for. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Step, WorkflowRunState, WorkflowStepRecord } from '../../../shared/workflows';
 import { findCell } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
+import { useBroughtUp } from './openRuns';
 import { showRunThread } from './routineActions';
 import { cellWaitText, isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
@@ -76,7 +77,8 @@ function Approval({ run, step, text }: { run: WorkflowRunState; step: Step; text
   }
   return (
     <Card className="workflow-approval" testId={`workflow-approval-${id}`}>
-      <p className="workflow-approval__text">{text}</p>
+      {/* Focusable: a notification of the question opens the page here. */}
+      <p className="workflow-approval__text" tabIndex={-1}>{text}</p>
       <Field label={tr('Komentarz (opcjonalny)')}>
         <Textarea value={note} rows={1} autoGrow testId={`workflow-note-${id}`} onChange={setNote} />
       </Field>
@@ -114,16 +116,22 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
   );
 }
 
-/** `isNewest`: its steps are shown at first. Those of a run that goes on are always shown at first. */
-export function RunView({ run, isNewest = true }: { run: WorkflowRunState; isNewest?: boolean }) {
+/**
+ * `isNewest`: its steps are shown at first. Those of a run that goes on are always shown at first. `isWanted`: the user came for
+ * this run, so its question has the keyboard.
+ */
+export function RunView({ run, isNewest = true, isWanted = false }: { run: WorkflowRunState; isNewest?: boolean; isWanted?: boolean }) {
   const { tr, language, errorText } = useI18n();
   const [choice, setChoice] = useState<boolean | null>(null);
   const isOpen = isOpenRun(run);
   const isShown = choice ?? (isOpen || isNewest);
   const time = runTime(run.startedAt, language);
   const stepsId = `workflow-run-steps-${run.runId}`;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (isWanted) setChoice(true); }, [isWanted]);
+  useBroughtUp(row, isWanted, run.status === 'waitingApproval' ? '.workflow-approval__text' : 'button', isShown);
   return (
-    <li className="workflow-run" data-testid={`workflow-run-row-${run.runId}`}>
+    <li ref={row} className="workflow-run" data-testid={`workflow-run-row-${run.runId}`}>
       <div className="workflow-run__head">
         <IconButton
           icon={isShown ? 'chevron-down' : 'chevron-right'}

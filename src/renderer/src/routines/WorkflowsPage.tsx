@@ -1,11 +1,12 @@
 /** The Workflows page (rail page `workflows`, a lazy chunk): the workflows of the active project and the runs of one of them. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RoutineView } from '../../../shared/routines';
 import type { Workflow, WorkflowRunState } from '../../../shared/workflows';
 import { useI18n } from '../i18n';
 import { openGallery } from '../starterGallery/openGallery';
-import { useStore } from '../store';
+import { toast, useStore } from '../store';
 import { Button, Callout, Dialog, EmptyState, Field, IconButton, Input, openMenuAt, Skeleton, useConfirm } from '../ui';
+import { forgetWanted, useBroughtUp, useWantedRun } from './openRuns';
 import { setRoutinesOn, useRoutineData, useRoutinesOn } from './routineActions';
 import { RunBadge, RunView } from './RunView';
 import { isOpenRun, runTime } from './runText';
@@ -103,17 +104,21 @@ interface RowProps {
   trigger: string;
   lastRun: WorkflowRunState | undefined;
   isSelected: boolean;
+  /** The user came for this workflow. */
+  isWanted: boolean;
   onSelect: () => void;
   onRun: () => Promise<void>;
   onEdit: () => void;
   onVersions: () => void;
 }
 
-function WorkflowRow({ workflow, trigger, lastRun, isSelected, onSelect, onRun, onEdit, onVersions }: RowProps) {
+function WorkflowRow({ workflow, trigger, lastRun, isSelected, isWanted, onSelect, onRun, onEdit, onVersions }: RowProps) {
   const { tr, language } = useI18n();
   const confirm = useConfirm();
   const [isStarting, setStarting] = useState(false);
   const { id, name, version } = workflow;
+  const row = useRef<HTMLLIElement>(null);
+  useBroughtUp(row, isWanted, 'button');
 
   async function start(): Promise<void> {
     setStarting(true);
@@ -137,7 +142,7 @@ function WorkflowRow({ workflow, trigger, lastRun, isSelected, onSelect, onRun, 
   ]);
 
   return (
-    <li className="routine-row workflow-row" data-testid={`workflow-row-${id}`} data-selected={isSelected || undefined}>
+    <li ref={row} className="routine-row workflow-row" data-testid={`workflow-row-${id}`} data-selected={isSelected || undefined}>
       <div className="routine-row__main">
         <button type="button" className="routine-row__text workflow-row__pick" aria-pressed={isSelected} data-testid={`workflow-pick-${id}`} onClick={onSelect}>
           <span className="routine-row__name">{name}</span>
@@ -170,6 +175,15 @@ export function WorkflowsPage() {
   const { data: routines } = useRoutineData(() => window.mc.routines.list(), '');
   const triggerText = useTriggerText(routines);
   const [chosenId, setChosenId] = useState<string | null>(null);
+  const wanted = useWantedRun();
+  const isGone = wanted?.runId !== undefined && allRuns !== null && !allRuns.some((run) => run.runId === wanted.runId);
+  useEffect(() => {
+    if (!wanted) return;
+    setChosenId(wanted.workflowId);
+    if (!isGone) return;
+    toast(tr('Tego uruchomienia już nie ma.'), 'error');
+    forgetWanted();
+  }, [wanted, isGone, tr]);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const closeDialog = () => setDialog(null);
 
@@ -232,6 +246,7 @@ export function WorkflowsPage() {
               trigger={triggerText(workflow)}
               lastRun={runsOf(workflow.id)[0]}
               isSelected={workflow.id === selected?.id}
+              isWanted={wanted?.workflowId === workflow.id && wanted.runId === undefined}
               onSelect={() => setChosenId(workflow.id)}
               onRun={() => run(workflow)}
               onEdit={() => setDialog({ kind: 'edit', workflow })}
@@ -245,7 +260,7 @@ export function WorkflowsPage() {
           <h2 id="workflow-runs-title" className="schedule-section__title">{tr('Uruchomienia: {name}', { name: selected.name })}</h2>
           {runs.length === 0
             ? <p className="schedule-note">{tr('Nie ma jeszcze uruchomień')}</p>
-            : <ul className="workflow-runs">{runs.map((entry, i) => <RunView key={entry.runId} run={entry} isNewest={i === 0} />)}</ul>}
+            : <ul className="workflow-runs">{runs.map((entry, i) => <RunView key={entry.runId} run={entry} isNewest={i === 0} isWanted={entry.runId === wanted?.runId} />)}</ul>}
         </section>
       )}
       {dialog?.kind === 'edit' && <WorkflowEditor workflow={dialog.workflow} onSave={save} onClose={closeDialog} />}

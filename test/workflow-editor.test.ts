@@ -394,6 +394,30 @@ describe('Workflows page', () => {
     expect(step('n')!.dataset.status).toBe('skipped');
   });
 
+  it('opens on the question of a wanted run, also in another project', async () => {
+    mc.features = async () => ({ agentMode: true });
+    await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
+    const { openNotice } = await import(/* @vite-ignore */ `${base}openNotice`);
+    const { forgetWanted } = await import(/* @vite-ignore */ `${base}routines/openRuns`);
+    const steps: Step[] = [{ kind: 'approval', id: 'q', title: '', text: 'Go?' }];
+    const waiting = runOf({ runId: 'old', workflowId: 'v', steps, status: 'waitingApproval', currentStep: 'q', log: [{ stepId: 'q', status: 'running', startedAt: 3, notified: true, output: 'Go?' }] });
+    store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'z', projects: [...st.s.projects, { ...st.s.projects[0], id: 'z', name: 'Other' }] } }));
+    openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'old' });
+    expect([store.getS().activeProjectId, store.getUi().railView]).toEqual(['p', 'workflows']);
+    await show([workflow(), workflow({ id: 'v', name: 'Release' })], [runOf({ runId: 'new' }), waiting]);
+    expect($('workflow-pick-v')!.getAttribute('aria-pressed')).toBe('true');
+    // The question has the keyboard, so Enter decides nothing.
+    expect(document.activeElement).toBe($('workflow-approval-old-q')!.querySelector('.workflow-approval__text'));
+    expect(workflows.answerApproval).not.toHaveBeenCalled();
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'w' }); });
+    expect(document.activeElement).toBe($('workflow-pick-w'));
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'w', runId: 'gone' }); });
+    expect(toasts.toastRows().at(-1).text).toBe('This run no longer exists.');
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'gone', workflowId: 'w' }); });
+    expect(toasts.toastRows().at(-1).text).toBe(en('Projekt tego przepływu pracy już nie istnieje.'));
+    forgetWanted();
+  });
+
   it('approves without a note, and tells when the run does not wait any more', async () => {
     const steps: Step[] = [{ kind: 'approval', id: 'q', title: '', text: 'Go?' }];
     await show([workflow()], [runOf({ steps, status: 'waitingApproval', currentStep: 'q', log: [{ stepId: 'q', status: 'running', startedAt: 3, notified: true, output: 'Go?' }] })]);

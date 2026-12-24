@@ -18,7 +18,7 @@ Claude and Codex cells raise a desktop notification and a sound for three events
 
 Click a notification to jump to the cell.
 
-**Settings → Notifications and sounds** gives each event its own notification switch and sound: one of eight built-in synthesized presets (the default is a soft ding-dong), the system sound, your own file (wav, mp3, ogg, m4a, aac or flac, up to 5 MB) or off. There is also a volume slider, quiet hours (they may wrap past midnight) and a test button per event that plays exactly what would play.
+**Settings → Notifications and sounds** gives each event its own notification switch and sound: one of eight built-in synthesized presets (the default is a soft ding-dong), the system sound, your own file (wav, mp3, ogg, m4a, aac or flac, up to 5 MB) or off. There is also a volume slider, quiet hours (they may wrap past midnight) and a test button per event that plays exactly what would play. The main switch and the quiet hours also hold for the notifications of routines and workflows (a workflow step that notifies included) and of agents that ask you something. A click opens the thread, the routine or the workflow run; it never approves anything.
 
 Rules:
 

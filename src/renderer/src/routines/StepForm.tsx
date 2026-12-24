@@ -88,7 +88,7 @@ export function StepForm({ step, agents, lastTargets, onChange }: Props) {
     case 'approval':
     case 'notify':
       fields = (
-        <Field label={tr(step.kind === 'approval' ? 'O co zapytać' : 'Treść powiadomienia')} hint={tr('Zmienne wstawisz jako {example}.', { example: `{{${tr('zmienna')}}}` })}>
+        <Field label={tr(step.kind === 'approval' ? 'O co zapytać' : 'Treść powiadomienia')} hint={[tr('Zmienne wstawisz jako {example}.', { example: `{{${tr('zmienna')}}}` }), step.kind === 'notify' && tr('Powiadomienie nie pojawi się, gdy powiadomienia są wyłączone, ani w godzinach ciszy.')].filter(Boolean).join(' ')}>
           <Textarea value={step.text} rows={3} autoGrow testId="workflow-text" onChange={(text) => onChange({ ...step, text })} />
         </Field>
       );

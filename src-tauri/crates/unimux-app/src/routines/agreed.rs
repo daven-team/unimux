@@ -12,7 +12,7 @@ use unimux_core::i18n::translate;
 use unimux_routines::{Agreed, PromptTarget, Routine, RoutineTarget, Step, Workflow};
 
 use crate::catalog_wiring::resolve_launch;
-use crate::commands::os::language;
+use crate::commands::os::{NoticeKind, NoticeTarget, language};
 use crate::context::AppContext;
 use crate::mcp_app::caller::level_of_profile;
 use crate::providers::descriptor_of;
@@ -61,10 +61,15 @@ pub fn of_workflow(ctx: &Arc<AppContext>, workflow: &Workflow) -> Agreed {
     Agreed { id: workflow.id.clone(), version: workflow.version.into(), full_access }
 }
 
-/// Tells the user that `name` did not start.
-pub(super) fn notify_not_started(ctx: &AppContext, name: &str) {
+/// Tells the user that the workflow, or a step of its run `run_id`, did not start.
+pub(super) fn notify_not_started(ctx: &AppContext, workflow: &Workflow, run_id: Option<&str>) {
     if let Some(os) = ctx.os.get() {
-        os.notice(name, &translate(&language(&ctx.state.get()), NOT_AGREED, &[]), Vec::new(), None, None);
+        let target = NoticeTarget::Workflow {
+            project_id: workflow.project_id.clone(),
+            workflow_id: workflow.id.clone(),
+            run_id: run_id.map(str::to_string),
+        };
+        os.notice_by_rules(NoticeKind::News, target, &workflow.name, &translate(&language(&ctx.state.get()), NOT_AGREED, &[]));
     }
 }
 

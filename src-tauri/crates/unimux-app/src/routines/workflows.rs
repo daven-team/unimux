@@ -26,8 +26,8 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
-    AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, SAME_RESET_MS, ScriptOutcomeView, ScriptRef, Step,
-    Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
+    AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, RunState, SAME_RESET_MS, ScriptOutcomeView, ScriptRef,
+    Step, Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
     text_rule,
 };
 
@@ -36,6 +36,7 @@ use super::deps::{AccountLimit, MainAccount, known_reset, main_account, read_usa
 use super::scripts::{self, ScriptOwner, forget_consent, run_check_script};
 use super::starts::{self, CLOSING, CellPrompt, chat_for, cli_of, send_to_cell, shown, still_open, title_at, why};
 use crate::chat_wiring::{blocking, chat_if_running};
+use crate::commands::os::{NoticeKind, NoticeTarget};
 use crate::context::AppContext;
 use crate::orchestration::conductor::asks_nobody;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
@@ -88,6 +89,9 @@ const LIMIT_CHECK_MS: i64 = if cfg!(test) { 20 } else { 60_000 };
 /// How often the usage is read again meanwhile. An account that was read less than 30 s ago is not read.
 const USAGE_AGAIN: Duration = Duration::from_secs(31);
 
+/// The source of [`unimux_platform::taskbar::Taskbar::set_extra_attention`] for the runs that wait for an approval.
+const APPROVALS: &str = "workflows";
+
 /// Where the runs are kept.
 pub fn runs_dir(ctx: &AppContext) -> PathBuf {
     ctx.data_dir.join("automation").join("runs")
@@ -113,6 +117,7 @@ impl Workflows {
             store: store.clone(),
             runner: OnceLock::new(),
             clock_offset_ms: ctx.overrides.clock_offset_ms.unwrap_or(0),
+            counting: Mutex::default(),
             grids: tokio::sync::Mutex::default(),
             turns: Mutex::default(),
             #[cfg(test)]
@@ -120,6 +125,7 @@ impl Workflows {
         });
         let runner = WorkflowRunner::new(runs_dir(ctx), deps.clone());
         let _ = deps.runner.set(Arc::downgrade(&runner));
+        deps.count_approvals();
         Workflows { store, runner, deps }
     }
 
@@ -202,6 +208,11 @@ impl Workflows {
         let (runner, begun) = (self.runner.clone(), run_id.clone());
         tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
         Ok(run_id)
+    }
+
+    /// A project came or went.
+    pub(super) fn projects_changed(&self) {
+        self.deps.count_approvals();
     }
 
     /// The decision of the user about an approval; false when the run does not wait for it.
@@ -305,6 +316,8 @@ struct AppWorkflowDeps {
     store: Arc<WorkflowStore>,
     runner: OnceLock<Weak<WorkflowRunner>>,
     clock_offset_ms: i64,
+    /// Held while the waiting runs are counted, so that an older count never comes after a newer one.
+    counting: Mutex<()>,
     /// Held while a cell is added, so that runs of the same moment share a grid.
     grids: tokio::sync::Mutex<()>,
     /// The turns that did not end yet, by thread.
@@ -353,7 +366,14 @@ impl WorkflowDeps for AppWorkflowDeps {
     fn notify(&self, run: &WorkflowRunState, text: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         if let Some(os) = ctx.os.get() {
-            os.notice(&self.name_of(&run.workflow_id), text, Vec::new(), None, None);
+            let target = NoticeTarget::Workflow {
+                project_id: run.project_id.clone(),
+                workflow_id: run.workflow_id.clone(),
+                run_id: Some(run.run_id.clone()),
+            };
+            // An approval, or the message of a step.
+            let kind = if run.status == RunState::WaitingApproval { NoticeKind::NeedsYou } else { NoticeKind::News };
+            os.notice_by_rules(kind, target, &self.name_of(&run.workflow_id), text);
         }
     }
 
@@ -379,6 +399,7 @@ impl WorkflowDeps for AppWorkflowDeps {
         if let Some(ctx) = self.ctx.upgrade() {
             ctx.events.emit(Scope::Broadcast, "workflows:run", vec![json!(run)]);
         }
+        self.count_approvals();
     }
 }
 
@@ -400,6 +421,19 @@ fn of_the_runner(refusal: String) -> String {
 impl AppWorkflowDeps {
     fn runner(&self) -> Option<Arc<WorkflowRunner>> {
         self.runner.get()?.upgrade()
+    }
+
+    /// The runs that wait for an approval count with the others that need the user. One of a removed project cannot be opened.
+    fn count_approvals(&self) {
+        let Some((ctx, runner)) = self.ctx.upgrade().zip(self.runner()) else { return };
+        if let Some(os) = ctx.os.get() {
+            let _in_order = self.counting.lock();
+            let state = ctx.state.get();
+            let has_project =
+                |run: &WorkflowRunState| model::list(&state, "projects").iter().any(|p| model::id(p) == run.project_id);
+            let count = runner.waiting_approvals().into_iter().filter(has_project).count();
+            os.taskbar.set_extra_attention(APPROVALS, u32::try_from(count).unwrap_or(u32::MAX));
+        }
     }
 
     fn is_open(&self, run_id: &str) -> bool {
@@ -526,7 +560,11 @@ impl AppWorkflowDeps {
     /// A run may wait for days before a step: whether what the user agreed to for it covers who starts now. Tells them when not.
     fn check(&self, ctx: &AppContext, run: &WorkflowRunState, full: Option<String>) -> Result<(), String> {
         let checked = agreed::check(run.agreed.as_deref(), &run.workflow_id, run.workflow_version.into(), full);
-        checked.inspect_err(|_| agreed::notify_not_started(ctx, &self.name_of(&run.workflow_id)))
+        checked.inspect_err(|_| {
+            if let Some(workflow) = self.store.get(&run.workflow_id) {
+                agreed::notify_not_started(ctx, &workflow, Some(&run.run_id));
+            }
+        })
     }
 
     /// The thread in which `agent_ref` does its steps of the run, and whether it got a new worktree.

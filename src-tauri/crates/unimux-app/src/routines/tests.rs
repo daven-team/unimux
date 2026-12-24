@@ -22,7 +22,7 @@ use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
 use crate::mcp_app::routines::AutomationTools;
 
-fn state() -> Value {
+pub(super) fn state() -> Value {
     json!({ "version": 1, "settings": { "language": "en" },
         "projects": [{ "id": "p", "name": "P", "path": "C:/work/p", "tabs": [{ "id": "work", "name": "Work", "cells": [] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude", "args": "" }] })

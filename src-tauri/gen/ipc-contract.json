@@ -13,7 +13,7 @@
   "channels": 329,
   "invokeChannels": 282,
   "sendChannels": 47,
-  "events": 64
+  "events": 65
  },
  "ports": [
   "mc:pty-port",
@@ -2660,6 +2660,17 @@
     {
      "name": "answer",
      "type": "'allow' | 'deny'",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "notify:open",
+   "domain": "os",
+   "params": [
+    {
+     "name": "target",
+     "type": "NoticeTarget",
      "optional": false
     }
    ]
@@ -8262,7 +8273,7 @@
    "params": [
     {
      "name": "n",
-     "type": "{ title: string; body: string; cellId: string; actions?: 'answer' | 'show'; token?: string }",
+     "type": "{ title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string }",
      "optional": false
     }
    ],

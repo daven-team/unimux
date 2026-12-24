@@ -233,6 +233,8 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   // 1.0.9: Zezwól / Odrzuć from a permission notification; a stale one (the cell changed since) only shows the cell.
   window.mc.on('notify:answer', (cellId, token, answer) => { if (!isPermissionAnswer(answer) || !terminals.answerPermission(cellId, token, answer)) window.mc.showCell(cellId); });
   window.mc.on('focus-cell', (cellId) => revealCell(cellId));
+  // 1.3.0: a thread, a routine or a workflow run whose notification was clicked. Only Agent mode has them, so its code loads now.
+  window.mc.on('notify:open', (target) => { void import('./openNotice').then(({ openNotice }) => openNotice(target)); });
   // 1.1.1: a limit warning was clicked: the limits come to the front.
   window.mc.on('usage:open', showLimits);
   // 1.3.0: the limits that Agent-mode sessions report, for the rings of providers without accounts.

@@ -16,10 +16,13 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
+use unimux_accounts::limit_alerts::AlertSettings;
 use unimux_core::i18n::{detect_language, is_language, translate};
+use unimux_core::time::now_ms;
 use unimux_exec::{ExecOptions, Program};
 use unimux_ipc::{RouterBuilder, Scope, binary};
 use unimux_platform::clipboard::SecretClipboard;
@@ -54,10 +57,44 @@ pub struct OsService {
     /// The taskbar's OS calls since the harness asked for them (test bridge `taskbar {stub: true}`), None until then.
     #[cfg_attr(not(feature = "test-bridge"), allow(dead_code))]
     pub taskbar_calls: Arc<Mutex<Option<Vec<Value>>>>,
+    /// What clicks on notifications opened.
+    #[cfg(test)]
+    pub opened: Mutex<Vec<NoticeTarget>>,
 }
 
 /// What a notification's button does besides showing the window.
 pub type NoticeAction = Arc<dyn Fn(Option<usize>) + Send + Sync>;
+
+/// What a notification of [`OsService::notice_by_rules`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// Something waits for a decision or an answer of the user: the switch of the event "Potrzebuje Ciebie" counts too.
+    NeedsYou,
+    /// Something the user should know.
+    News,
+}
+
+/// What a click on a notification opens in the main window (`NoticeTarget` of src/shared/noticeTarget.ts). It only shows:
+/// nothing is ever approved or answered by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum NoticeTarget {
+    /// The window as it is.
+    Window,
+    Thread {
+        thread_id: String,
+    },
+    Routine {
+        routine_id: String,
+    },
+    /// Without a run the workflow alone.
+    Workflow {
+        project_id: String,
+        workflow_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
+    },
+}
 
 impl OsService {
     pub fn new(ctx: &Arc<AppContext>) -> Arc<Self> {
@@ -120,6 +157,8 @@ impl OsService {
             flash_watch: Mutex::new(HashSet::new()),
             taskbar,
             taskbar_calls,
+            #[cfg(test)]
+            opened: Mutex::default(),
         })
     }
 
@@ -208,6 +247,39 @@ impl OsService {
         }
     }
 
+    /// A notification by the alert settings: the main switch and the quiet hours, which [`OsService::notice`] leaves to its
+    /// callers. One that needs the user also makes the main window's taskbar button flash.
+    pub fn notice_by_rules(self: &Arc<Self>, kind: NoticeKind, target: NoticeTarget, title: &str, body: &str) {
+        let Some(ctx) = self.ctx() else { return };
+        let state = ctx.state.get();
+        let alerts = alerts(&state);
+        if !is_loud(alerts, now_ms()) {
+            return;
+        }
+        if kind == NoticeKind::NeedsYou {
+            self.flash(crate::windows::MAIN);
+            if alerts.pointer("/events/attention/notify") == Some(&Value::Bool(false)) {
+                return;
+            }
+        }
+        let open = self.opens(target);
+        self.notice_with(title, body, Vec::new(), None, Some(open.clone()), Some(open));
+    }
+
+    /// The click action that shows the main window with `target`.
+    fn opens(self: &Arc<Self>, target: NoticeTarget) -> NoticeAction {
+        let me = Arc::downgrade(self);
+        Arc::new(move |_| {
+            let Some(me) = me.upgrade() else { return };
+            me.show_cell(None);
+            #[cfg(test)]
+            me.opened.lock().push(target.clone());
+            if let (Some(ctx), false) = (me.ctx(), target == NoticeTarget::Window) {
+                ctx.events.emit(Scope::Main, "notify:open", vec![json!(target)]);
+            }
+        })
+    }
+
     /// `notify`: an agent's notification; 1.0.9 buttons for one cell's permission request when the setting is on.
     fn notify(self: &Arc<Self>, n: &Value) {
         let Some(ctx) = self.ctx() else { return };
@@ -221,6 +293,11 @@ impl OsService {
             Some(Value::String(s)) => Some(s.clone()),
             Some(_) => return,
         };
+        // A chat thread has no cell: a click opens the thread.
+        if let Some(thread) = obj.get("threadId").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+            let open = self.opens(NoticeTarget::Thread { thread_id: thread.to_string() });
+            return self.notice_with(title, body, Vec::new(), None, Some(open.clone()), Some(open));
+        }
         let token = obj.get("token").cloned().unwrap_or(Value::Null);
         let state = ctx.state.get();
         let actions_on = alerts(&state).get("notificationActions").and_then(Value::as_bool) == Some(true);
@@ -420,6 +497,12 @@ fn editor_command_line(editor: &str, path: &str) -> Option<(String, bool)> {
 /// `state.settings.alerts` (normalized; Null when missing).
 fn alerts(state: &Value) -> &Value {
     state.get("settings").and_then(|s| s.get("alerts")).unwrap_or(&Value::Null)
+}
+
+/// Whether the main switch and the quiet hours let a notification through.
+fn is_loud(alerts: &Value, now_ms: i64) -> bool {
+    let AlertSettings { enabled, quiet_hours, .. } = AlertSettings::from_value(Some(alerts));
+    enabled && !quiet_hours.contains(now_ms as f64)
 }
 
 /// The language of main's texts: the saved one, else the OS language (`detectLanguage([app.getLocale()])`).
@@ -718,8 +801,86 @@ pub fn test_op(ctx: &AppContext, args: &Value) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The service of a context made with `offscreen`: its notifications are only recorded.
+    pub(crate) fn recording(ctx: &Arc<AppContext>) -> Arc<OsService> {
+        let os = ctx.os.get_or_init(|| OsService::new(ctx)).clone();
+        assert!(os.recorder.is_some());
+        os
+    }
+
+    impl OsService {
+        /// The title and the text of the notifications so far.
+        pub(crate) fn told(&self) -> Vec<(String, String)> {
+            let text = |toast: &Value, key: &str| toast[key].as_str().unwrap().to_string();
+            self.recorder.as_ref().unwrap().toasts().iter().map(|toast| (text(toast, "title"), text(toast, "body"))).collect()
+        }
+
+        /// Clicks the last notification and answers what that opened.
+        pub(crate) fn click_last(&self) -> Option<NoticeTarget> {
+            let recorder = self.recorder.as_ref().unwrap();
+            assert!(recorder.activate(recorder.toasts().len() - 1, ToastEvent::Click));
+            self.opened.lock().pop()
+        }
+    }
+
+    fn offscreen(alerts: Value) -> (tempfile::TempDir, Arc<AppContext>, Arc<OsService>) {
+        let overrides = unimux_core::dev_overrides::DevOverrides { offscreen: true, ..Default::default() };
+        let state = json!({ "version": 1, "projects": [], "settings": { "alerts": alerts } });
+        let (dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state);
+        let os = recording(&ctx);
+        (dir, ctx, os)
+    }
+
+    #[test]
+    fn the_main_switch_and_the_quiet_hours_hold_for_every_notification() {
+        // Noon and midnight UTC are at least an hour from the ends of these ranges in every time zone with whole hours.
+        let at = |hour: i64| 1_800_000_000_000 / 86_400_000 * 86_400_000 + hour * 3_600_000;
+        let quiet =
+            |start: &str, end: &str| json!({ "enabled": true, "quietHours": { "enabled": true, "start": start, "end": end } });
+        assert!(is_loud(&json!({}), at(0)));
+        assert!(!is_loud(&json!({ "enabled": false }), at(0)));
+        for hour in 0..24 {
+            let night = is_loud(&quiet("00:00", "12:00"), at(hour));
+            assert_ne!(night, is_loud(&quiet("12:00", "00:00"), at(hour)), "{hour}");
+        }
+        assert!(is_loud(&json!({ "quietHours": { "enabled": false, "start": "00:00", "end": "23:59" } }), at(3)));
+    }
+
+    #[test]
+    fn a_notification_by_the_rules_is_shown_only_when_the_settings_allow_it() {
+        let shown = |alerts: Value, kind: NoticeKind| {
+            let (_dir, ctx, os) = offscreen(alerts);
+            os.notice_by_rules(kind, NoticeTarget::Window, "T", "B");
+            ctx.saver.stop();
+            os.told().len()
+        };
+        for kind in [NoticeKind::NeedsYou, NoticeKind::News] {
+            assert_eq!((shown(json!({}), kind), shown(json!({ "enabled": false }), kind)), (1, 0), "{kind:?}");
+        }
+        let without = json!({ "events": { "attention": { "notify": false } } });
+        assert_eq!((shown(without.clone(), NoticeKind::NeedsYou), shown(without, NoticeKind::News)), (0, 1));
+    }
+
+    #[test]
+    fn a_click_opens_what_the_notification_is_about() {
+        let (_dir, ctx, os) = offscreen(json!({}));
+        let run = NoticeTarget::Workflow { project_id: "p".into(), workflow_id: "w".into(), run_id: Some("r".into()) };
+        os.notice_by_rules(NoticeKind::NeedsYou, run.clone(), "Release", "Publish?");
+        assert!(os.opened.lock().is_empty(), "it only shows");
+        assert_eq!(os.click_last(), Some(run.clone()));
+        assert_eq!(json!(run), json!({ "kind": "workflow", "projectId": "p", "workflowId": "w", "runId": "r" }));
+        // The window sends the thread with the notification of a chat.
+        os.notify(&json!({ "title": "Shop", "body": "Plan", "cellId": "", "threadId": "t1" }));
+        assert_eq!(os.click_last(), Some(NoticeTarget::Thread { thread_id: "t1".into() }));
+        assert_eq!(json!(NoticeTarget::Thread { thread_id: "t1".into() }), json!({ "kind": "thread", "threadId": "t1" }));
+        // One without a thread only shows the window or its cell.
+        os.notify(&json!({ "title": "Shop", "body": "Test", "cellId": "" }));
+        assert_eq!(os.click_last(), None);
+        ctx.saver.stop();
+    }
 
     /// The W4 channels of the contract are implemented (and A5's alerts:testLimit).
     #[test]

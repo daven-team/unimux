@@ -9,7 +9,7 @@ export type Translate = (key: MessageKey, params?: MessageParams) => string;
 
 export interface AlertItem {
   event: AlertEventId;
-  /** Empty for a chat thread: a click on its notification only brings the window forward. */
+  /** Empty for a chat thread. */
   cellId: string;
   /** 1.3.0: the chat thread the alert is about. */
   threadId?: string;
@@ -24,7 +24,8 @@ export interface AlertItem {
   took?: number;
 }
 
-export interface AlertNotice { title: string; body: string; cellId: string }
+/** A click opens the cell, or without one the thread. */
+export interface AlertNotice { title: string; body: string; cellId: string; threadId?: string }
 
 /** How long the first alert of a burst waits for the others. */
 export const ALERT_BURST_MS = 1000;
@@ -61,18 +62,19 @@ const COMBINED: Record<AlertEventId, { inProject: MessageKey; anywhere: MessageK
 
 /**
  * One notification for a group of the same event. The title names the project and tab (never a slot number, which changes when
- * cells move); a click focuses the first cell of the group (chat threads have none).
+ * cells move); a click opens the first cell of the group, or its first thread when it has no cell.
  */
 export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNotice {
   const first = group[0];
   const oneProject = group.every((item) => item.projectId === first.projectId);
   const oneTab = oneProject && group.every((item) => item.tabId === first.tabId);
   const title = oneTab && first.tabName ? `${first.projectName} · ${first.tabName}` : (oneProject && first.projectName) || 'unimux';
-  if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), cellId: first.cellId };
+  const cellId = group.find((item) => item.cellId)?.cellId ?? '';
+  const opens = cellId || first.threadId === undefined ? { cellId } : { cellId, threadId: first.threadId };
+  if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens };
   const keys = COMBINED[first.event];
   const params = { project: first.projectName, count: group.length, names: namesList(group.map((item) => item.label)) };
-  const cellId = group.find((item) => item.cellId)?.cellId ?? '';
-  return { title, body: t(oneProject ? keys.inProject : keys.anywhere, params), cellId };
+  return { title, body: t(oneProject ? keys.inProject : keys.anywhere, params), ...opens };
 }
 
 export interface BurstTimers { setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
