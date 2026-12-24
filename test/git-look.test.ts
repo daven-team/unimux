@@ -96,6 +96,19 @@ describe('the Git panel', () => {
     expect(calls).toMatchObject([['commit', 'p', { message: 'Fix it' }]]);
   });
 
+  it('keeps an unfinished message while the panel is closed, and empties it with the commit', async () => {
+    const message = () => tid('git-message') as HTMLTextAreaElement;
+    await openPanel();
+    await until(message);
+    await typeInto(message(), 'Half a mess');
+    await mounted!.unmount();
+    await openPanel();
+    await until(message);
+    expect(message().value).toBe('Half a mess');
+    await click(tid('git-submit')!);
+    await until(() => message().value === '');
+  });
+
   it('folds each section and each group with a named, focusable button', async () => {
     await openPanel();
     await until(() => tid('git-change-src/a.ts') && tid('git-commit-c3'));
