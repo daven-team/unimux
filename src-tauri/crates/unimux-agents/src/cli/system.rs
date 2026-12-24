@@ -61,6 +61,8 @@ pub struct SystemOptions {
     pub probe_profile: Option<String>,
     /// Resolves once the main window was painted (None: at once). Providers other than Claude and Codex wait for it.
     pub first_paint: Option<Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>>,
+    /// `<data>/providers/program-versions.json`.
+    pub versions_file: Option<PathBuf>,
 }
 
 pub struct SystemCliDeps {
@@ -154,6 +156,18 @@ impl CliDeps for SystemCliDeps {
             (text.encode_utf16().count() <= MAX_TEXT).then_some(text)
         }
         .boxed()
+    }
+    fn file_stamp(&self, path: String) -> BoxFuture<'static, Option<String>> {
+        async move {
+            let file = tokio::fs::canonicalize(&path).await.ok()?;
+            let meta = tokio::fs::metadata(&file).await.ok()?;
+            let changed = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+            Some(format!("{}|{}|{changed}", file.to_string_lossy(), meta.len()))
+        }
+        .boxed()
+    }
+    fn versions_file(&self) -> Option<PathBuf> {
+        self.options.versions_file.clone()
     }
     fn exec(&self, request: ExecRequest) -> BoxFuture<'static, ExecResult> {
         run_program(request).boxed()
@@ -268,6 +282,24 @@ mod tests {
             assert!(deps.is_file(file(&ours).to_uppercase()).await);
         }
         assert!(SystemCliDeps::new(SystemOptions::default()).is_file(file(&theirs)).await);
+    }
+
+    #[tokio::test]
+    async fn the_stamp_of_a_file_changes_when_it_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("opencode");
+        let path = file.to_string_lossy().into_owned();
+        let deps = SystemCliDeps::new(SystemOptions::default());
+        assert_eq!(deps.file_stamp(path.clone()).await, None);
+        std::fs::write(&file, "one").unwrap();
+        let first = deps.file_stamp(path.clone()).await;
+        assert!(first.is_some());
+        assert_eq!(deps.file_stamp(path.clone()).await, first);
+        // The same size, another time.
+        std::fs::write(&file, "two").unwrap();
+        let later = std::time::SystemTime::now() + Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        assert_ne!(deps.file_stamp(path).await, first);
     }
 
     /// A probe whose profile writes far more than OUTPUT_LIMIT to stderr still runs to its end and prints its markers

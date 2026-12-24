@@ -92,6 +92,21 @@ export const providerMessages = {
     '{name} : ces secrets ne peuvent pas être lus : {variables}. Saisissez-les à nouveau dans les réglages du fournisseur.',
     '{name}: não é possível ler estes segredos: {variables}. Escreva-os novamente nas definições do fornecedor.',
   ],
+  // An endpoint that starts while nobody knows which OpenCode is installed.
+  '{name}: nie udało się sprawdzić wersji OpenCode, więc unimux uruchamia go jak wersję 2. Jeśli masz wersję 1, uruchom agenta ponownie.': [
+    '{name}: the version of OpenCode could not be checked, so unimux starts it like version 2. If you have version 1, start the agent again.',
+    '{name}: Die Version von OpenCode konnte nicht geprüft werden, daher startet unimux es wie Version 2. Wenn du Version 1 hast, starte den Agenten erneut.',
+    '{name}: no se pudo comprobar la versión de OpenCode, así que unimux lo inicia como la versión 2. Si tienes la versión 1, inicia el agente de nuevo.',
+    "{name} : la version d'OpenCode n'a pas pu être vérifiée, unimux le démarre donc comme la version 2. Si vous avez la version 1, relancez l'agent.",
+    '{name}: não foi possível verificar a versão do OpenCode, por isso o unimux inicia-o como a versão 2. Se tiver a versão 1, inicie o agente novamente.',
+  ],
+  '{name}: unimux nie może sprawdzić wersji OpenCode, więc uruchamia go jak wersję 2. Jeśli masz wersję 1, podaj pełną ścieżkę do programu w ustawieniach OpenCode.': [
+    '{name}: unimux cannot check the version of OpenCode, so it starts it like version 2. If you have version 1, set the full path to the program in the OpenCode settings.',
+    '{name}: unimux kann die Version von OpenCode nicht prüfen und startet es daher wie Version 2. Wenn du Version 1 hast, gib in den Einstellungen von OpenCode den vollständigen Pfad zum Programm an.',
+    '{name}: unimux no puede comprobar la versión de OpenCode, así que lo inicia como la versión 2. Si tienes la versión 1, indica la ruta completa del programa en los ajustes de OpenCode.',
+    "{name} : unimux ne peut pas vérifier la version d'OpenCode et le démarre donc comme la version 2. Si vous avez la version 1, indiquez le chemin complet du programme dans les réglages d'OpenCode.",
+    '{name}: o unimux não consegue verificar a versão do OpenCode, por isso inicia-o como a versão 2. Se tiver a versão 1, indique o caminho completo do programa nas definições do OpenCode.',
+  ],
   '{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.': [
     "{name}: unimux has no access to the system's key store, so the agent runs without the saved secrets. Restart unimux and allow the access.",
     '{name}: unimux hat keinen Zugriff auf den Schlüsselspeicher des Systems, daher läuft der Agent ohne die gespeicherten Geheimnisse. Starte unimux neu und erlaube den Zugriff.',

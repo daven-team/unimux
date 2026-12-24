@@ -61,8 +61,8 @@ use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
 use unimux_mcp::catalog::McpClientKind;
-use unimux_providers::ProviderId;
 use unimux_providers::types::McpInjection;
+use unimux_providers::{ProviderDescriptor, ProviderId};
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
 use unimux_pty::shell::{Platform, ShellKind, resolve_shell};
 use unimux_state::normalize::js::truthy;
@@ -324,15 +324,17 @@ async fn user_servers(
 }
 
 /// What the user gave the provider of the cell that starts now: its environment, and the arguments for its command line.
+/// `d`: the descriptor its command line is made from, when that one follows the version found.
 pub(crate) async fn start_vars(
     ctx: &Arc<AppContext>,
     id: &ProviderId,
     cell: &str,
+    d: Option<&ProviderDescriptor>,
 ) -> Result<(Vec<(String, String)>, Vec<String>), String> {
-    let (c, id, cell) = (ctx.clone(), id.clone(), cell.to_string());
+    let (c, id, cell, d) = (ctx.clone(), id.clone(), cell.to_string(), d.cloned());
     let read = move || {
         let service = ProviderService::get(&c);
-        (service.spawn_env_telling(&c, &id, Some(&cell)), service.extra_args(&id))
+        (service.spawn_env_telling(&c, &id, Some(&cell), d), service.extra_args(&id))
     };
     tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
 }
@@ -392,7 +394,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         }
     }
     // The same rule for every other provider: only a definite "missing" refuses.
-    let plan = match pty_provider::look_for_program(ctx, plan, req.force).await {
+    let plan = match pty_provider::look_for_program(ctx, cell, plan, req.force).await {
         Ok(plan) => plan,
         Err((name, status)) => {
             host().spawn_refused(ctx, cell);
@@ -430,7 +432,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         let version = claude_version.clone().or_else(|| service.version(&id));
         version_blocked = cli_block_warning(id.as_str(), version.as_deref(), &service.blocklist())
             .map(|entry| json!({ "version": version, "reason": entry.reason }));
-        let (env, args) = start_vars(ctx, &id, cell).await?;
+        let (env, args) = start_vars(ctx, &id, cell, provider.map(|(_, d, _)| d)).await?;
         extra_args = args;
         for (name, value) in env {
             // The cell's own id is unimux's: the hooks find the cell by it.

@@ -345,7 +345,14 @@ impl ChatDeps for AppChatDeps {
     }
 
     fn session_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
-        self.env_of(provider, |service, ctx| service.spawn_env_telling(ctx, provider, None))
+        self.env_of(provider, |service, ctx| {
+            let d = service.descriptor(provider.as_str());
+            // A fake provider has no version to read.
+            if let Some(d) = d.as_ref().filter(|_| ctx.overrides.fake_providers.is_none()) {
+                service.tell_unknown_version(ctx, d, None);
+            }
+            service.spawn_env_telling(ctx, provider, None, d)
+        })
     }
 
     fn extra_args(&self, provider: &ProviderId) -> Vec<String> {

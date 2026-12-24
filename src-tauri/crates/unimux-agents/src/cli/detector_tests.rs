@@ -20,6 +20,9 @@ struct World {
     calls: Vec<ExecRequest>,
     shell: Option<String>,
     probe_profile: Option<String>,
+    /// Changes when the programs are replaced.
+    stamp: String,
+    versions_file: Option<PathBuf>,
     /// Open once the main window was painted (`first_paint` waits for it).
     paint: tokio::sync::watch::Sender<bool>,
 }
@@ -53,6 +56,13 @@ impl CliDeps for Fake {
     fn read_file(&self, path: String) -> BoxFuture<'static, Option<String>> {
         let v = self.w.lock().texts.get(&path).cloned();
         async move { v }.boxed()
+    }
+    fn file_stamp(&self, _path: String) -> BoxFuture<'static, Option<String>> {
+        let stamp = self.w.lock().stamp.clone();
+        async move { Some(stamp) }.boxed()
+    }
+    fn versions_file(&self) -> Option<PathBuf> {
+        self.w.lock().versions_file.clone()
     }
     fn exec(&self, request: ExecRequest) -> BoxFuture<'static, ExecResult> {
         self.w.lock().calls.push(request.clone());
@@ -129,6 +139,8 @@ fn world() -> World {
         calls: vec![],
         shell: None,
         probe_profile: None,
+        stamp: "1".into(),
+        versions_file: None,
         paint: tokio::sync::watch::channel(true).0,
     }
 }
@@ -1002,11 +1014,77 @@ async fn an_endpoint_that_starts_asks_its_program_for_the_version_again() {
     assert_eq!(version("endpoint-lab").await.as_deref(), Some("1.19.6"));
     assert_eq!(version("gemini").await.as_deref(), Some("1.19.6"));
     *printed.lock() = res(false, "", true);
-    assert_eq!(version("endpoint-lab").await, None);
+    assert_eq!(version("endpoint-lab").await.as_deref(), Some("1.19.6"), "the same file, only slow");
+    assert_eq!(t.d.peek_provider("endpoint-lab").unwrap().version.as_deref(), Some("1.19.6"));
     *printed.lock() = res(true, "opencode v2.6.7\n", false);
-    assert_eq!(version("endpoint-lab").await.as_deref(), Some("2.6.7"), "an answer without a version is not kept either");
+    assert_eq!(version("endpoint-lab").await.as_deref(), Some("2.6.7"), "the last version is only for a slow program");
     assert_eq!(t.d.peek_provider("endpoint-lab").unwrap().version.as_deref(), Some("2.6.7"));
     assert_eq!(version("gemini").await.as_deref(), Some("1.19.6"), "nothing depends on the version of the others");
+}
+
+/// `--version` over the limit, on a busy computer or with an antivirus scan.
+#[tokio::test]
+async fn an_opencode_too_slow_to_answer_has_the_version_it_told_before_while_its_file_is_the_same() {
+    let endpoint = serde_json::json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "secretEnv": [] });
+    let dir = tempfile::tempdir().unwrap();
+    let slow = || res(false, "", true);
+    // One run of the app: another detector over the same data folder.
+    let run = async |ids: &[&str], stamp: &str, folder: &str, answer: ExecResult| {
+        let files = [format!("{folder}/opencode"), format!("{folder}/gemini")];
+        let w = World {
+            files: files.into(),
+            env: env(&[("PATH", folder), ("SHELL", "/bin/zsh")]),
+            stamp: stamp.into(),
+            versions_file: Some(dir.path().join("program-versions.json")),
+            ..world()
+        };
+        let t = detector(w, sync_exec(move |_| answer.clone()));
+        let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
+        t.d.set_custom_descriptors([("endpoint-lab".to_string(), d)].into());
+        let mut out = Vec::new();
+        for id in ids {
+            let s = t.d.get_for_start(&pid(id), 7000).await;
+            assert_eq!(s.state, CliState::Found);
+            out.push(s.version);
+        }
+        out
+    };
+    assert_eq!(run(&["endpoint-lab"], "1", "/opt/a", slow()).await, [None], "nothing is known yet");
+    let told = Some("1.19.6".to_string());
+    // What OpenCode itself told holds for the endpoints too.
+    assert_eq!(run(&["opencode", "gemini"], "1", "/opt/a", res(true, "1.19.6\n", false)).await, [told.clone(), told.clone()]);
+    assert_eq!(run(&["endpoint-lab", "gemini"], "1", "/opt/a", slow()).await, [told, None], "only OpenCode needs it");
+    assert_eq!(run(&["endpoint-lab"], "2", "/opt/a", slow()).await, [None], "another file under the same path");
+    assert_eq!(run(&["endpoint-lab"], "1", "/opt/b", slow()).await, [None], "another program");
+    assert_eq!(run(&["endpoint-lab"], "1", "/opt/a", res(false, "", false)).await, [None], "it did not run at all");
+}
+
+/// Only the arguments of an endpoint follow the version, so only its start waits longer for a slow program.
+#[tokio::test(start_paused = true)]
+async fn the_start_of_an_endpoint_waits_longer_for_the_version() {
+    let endpoint = serde_json::json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "secretEnv": [] });
+    // Answers after 12 s unless its limit comes first.
+    let exec: ExecFn = Arc::new(|r| {
+        let limit = r.timeout_ms;
+        async move {
+            tokio::time::sleep(Duration::from_millis(limit.min(12_000))).await;
+            if limit < 12_000 { res(false, "", true) } else { res(true, "1.19.6\n", false) }
+        }
+        .boxed()
+    });
+    let t = detector(World { files: set(&["/usr/local/bin/opencode", "/usr/local/bin/gemini"]), ..world() }, exec);
+    let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
+    t.d.set_custom_descriptors([("endpoint-lab".to_string(), d)].into());
+    assert_eq!(t.d.get_for_start(&pid("endpoint-lab"), 7000).await.version.as_deref(), Some("1.19.6"));
+    // Many of them start together, as at the start of the app: the program runs once for all.
+    let ids: Vec<ProviderId> = (0..9).map(|n| pid(&format!("endpoint-{n}"))).collect();
+    let d = t.d.descriptor("endpoint-lab").unwrap();
+    t.d.set_custom_descriptors(ids.iter().map(|id| (id.as_str().to_string(), d.clone())).collect());
+    let all = futures::future::join_all(ids.iter().map(|id| t.d.get_for_start(id, 7000))).await;
+    assert!(all.iter().all(|s| s.version.as_deref() == Some("1.19.6")), "{all:?}");
+    let gemini = t.d.get_for_start(&pid("gemini"), 7000).await;
+    assert_eq!((gemini.state, gemini.version), (CliState::Found, None));
+    assert_eq!(t.calls().iter().map(|c| c.timeout_ms).collect::<Vec<_>>(), [FORM_TIMEOUT_MS, FORM_TIMEOUT_MS, EXEC_TIMEOUT_MS]);
 }
 
 #[tokio::test]

@@ -58,12 +58,16 @@ pub fn launch_plan(state: &Value, profile_cli: &str, providers_on: bool) -> Prov
 
 /// The plan with the descriptor for the installed version of its program (OpenCode 1 takes other arguments than 2), looked
 /// for now. `Err` with its name and status: it is definitely not installed. `anyway`: the user starts it without a search.
+/// The user hears it when the version stays unknown.
 pub async fn look_for_program(
     ctx: &Arc<AppContext>,
+    cell: &str,
     plan: ProviderLaunch,
     anyway: bool,
 ) -> Result<ProviderLaunch, (String, Box<CliStatus>)> {
     let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok(plan) };
+    // Before the search: it gives the detector what the settings say about the program.
+    let service = ProviderService::get(ctx);
     let mut found = None;
     if !anyway {
         let status = crate::commands::agents::cli_detector(ctx).get_for_start(&id, CLI_WAIT_MS).await;
@@ -72,9 +76,10 @@ pub async fn look_for_program(
         }
         found = status.path;
     }
-    if let Some(fitted) = ProviderService::get(ctx).descriptor(id.as_str()) {
+    if let Some(fitted) = service.descriptor(id.as_str()) {
         *descriptor = fitted;
     }
+    service.tell_unknown_version(ctx, &descriptor, Some(cell));
     run_the_found_one(&mut descriptor, found.as_deref());
     Ok(ProviderLaunch::Provider { id, descriptor, updates_by_unimux })
 }

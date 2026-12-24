@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,11 +18,14 @@ use parking_lot::Mutex;
 use unimux_providers::custom::OPENCODE_1_PACKAGE;
 use unimux_providers::{ProviderDescriptor, ProviderId, expand_placeholders, registry};
 
+use super::known::KnownVersions;
 use super::status::*;
 
 pub const FOUND_TTL_MS: i64 = 10 * 60_000;
 pub const MISSING_TTL_MS: i64 = 30_000;
 pub const EXEC_TIMEOUT_MS: u64 = 5000;
+/// The same for a `--version` that decides how the program is started ([`follows_version`]).
+pub const FORM_TIMEOUT_MS: u64 = 15_000;
 /// A login shell that failed so often in a row, and never gave a PATH, is taken for one that gives none.
 const LOGIN_TRIES: u32 = 3;
 /// The registry PATH changes only when something is installed: re-read after a minute, on a window focus, on "check again"
@@ -62,6 +66,10 @@ pub trait CliDeps: Send + Sync + 'static {
     /// Directory entries; empty when it cannot be read.
     fn read_dir(&self, path: String) -> BoxFuture<'static, Vec<String>>;
     fn read_file(&self, path: String) -> BoxFuture<'static, Option<String>>;
+    /// Changes when the file at `path` is replaced: where it really is, its size and time. None when it cannot be read.
+    fn file_stamp(&self, path: String) -> BoxFuture<'static, Option<String>>;
+    /// Where the last known versions are kept over a restart; None: nowhere.
+    fn versions_file(&self) -> Option<PathBuf>;
     /// Never fails: a program that cannot start is `ok: false`.
     fn exec(&self, request: ExecRequest) -> BoxFuture<'static, ExecResult>;
     /// The registry is read at all (Windows, not `MC_CLI_NO_REGISTRY`).
@@ -138,6 +146,8 @@ struct Inner {
     registry: Option<(i64, u64, RegistryTask)>,
     win_probe: Option<(i64, Task<ProbeResult>)>,
     path_versions: HashMap<String, (Option<String>, i64)>,
+    /// Path -> the run of a program that tells its version to every endpoint that asks meanwhile.
+    version_runs: HashMap<String, Task<ExecResult>>,
 }
 
 /// Options of [`CliDetector::get`].
@@ -159,11 +169,13 @@ pub struct CliDetector {
     enabled: Mutex<Option<BTreeSet<String>>>,
     /// At most [`MAX_PARALLEL_PROBES`] provider detections at once.
     probes: tokio::sync::Semaphore,
+    known: KnownVersions,
 }
 
 impl CliDetector {
     pub fn new(deps: Arc<dyn CliDeps>) -> Arc<Self> {
         Arc::new(Self {
+            known: KnownVersions::new(deps.versions_file()),
             deps,
             inner: Mutex::new(Inner::default()),
             overrides: Mutex::new(BTreeMap::new()),
@@ -337,10 +349,12 @@ impl CliDetector {
     }
 
     /// [`Self::get_provider`] for a start. The arguments and the config of an endpoint follow the version of OpenCode, and a
-    /// wrong form is ignored without a word: its program is asked for its version every time, the user may have replaced it.
+    /// wrong form is ignored without a word: its program is asked for its version every time, the user may have replaced it,
+    /// and a slow one gets [`FORM_TIMEOUT_MS`] on top of `wait_ms`.
     pub async fn get_for_start(self: &Arc<Self>, id: &ProviderId, wait_ms: u64) -> CliStatus {
-        let force =
-            id.as_str().starts_with("endpoint-") && self.peek_provider(id.as_str()).is_some_and(|s| s.state == CliState::Found);
+        let fits = follows_version(id.as_str());
+        let force = fits && self.peek_provider(id.as_str()).is_some_and(|s| s.state == CliState::Found);
+        let wait_ms = if fits && wait_ms > 0 { wait_ms + FORM_TIMEOUT_MS } else { wait_ms };
         self.get_provider(id, GetOptions { wait_ms, force }).await
     }
 
@@ -723,6 +737,10 @@ impl CliDetector {
         }
         // Providers other than Claude and Codex: never before the first paint, and only a few at once.
         self.deps.first_paint().await;
+        // The endpoints share one run of their program: waiting for a turn would only add up its time.
+        if follows_version(id.as_str()) {
+            return self.detect_now(id).await;
+        }
         let Ok(_permit) = self.probes.acquire().await else {
             return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
         };
@@ -1128,7 +1146,7 @@ impl CliDetector {
     }
 
     /// `<bin> --version` (or the descriptor's `versionArgs`; empty = `--version`); the file existing is what makes it
-    /// `found`, the version is a bonus (fail open).
+    /// `found`, the version is a bonus (fail open). An OpenCode too slow to answer has the version it told before.
     async fn verify(self: &Arc<Self>, cli: ProviderId, path: String, source: CliSource, version_args: &[String]) -> CliStatus {
         let os = self.os();
         let base = |reason: Option<CliReason>, version: Option<String>, now: i64| CliStatus {
@@ -1171,8 +1189,16 @@ impl CliDetector {
             Some(d) => unimux_providers::version::parse_version(d, &result.stdout),
             None => parse_version(&result.stdout),
         };
-        let request = ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim };
-        let mut result = self.deps.exec(request.clone()).await;
+        // Read before the program runs: one that is replaced meanwhile is not taken for the new file.
+        let is_kept = descriptor.is_some_and(|d| d.binary == "opencode");
+        let stamp = if is_kept { self.deps.file_stamp(path.clone()).await } else { None };
+        let timeout_ms = if follows_version(cli.as_str()) { FORM_TIMEOUT_MS } else { EXEC_TIMEOUT_MS };
+        let request = ExecRequest { file, args, timeout_ms, env: exec_env, verbatim };
+        let mut result = if follows_version(cli.as_str()) {
+            self.shared_run(&path, request.clone()).await
+        } else {
+            self.deps.exec(request.clone()).await
+        };
         let mut parsed = parse(&result);
         if parsed.is_none() && !result.ok && !result.timed_out {
             // `node` may be somewhere else: only the user's shell or a newer PATH knows.
@@ -1183,6 +1209,9 @@ impl CliDetector {
             }
         }
         if let Some(version) = parsed {
+            if let Some(stamp) = &stamp {
+                self.known.set(&path, stamp, &version);
+            }
             return base(None, Some(version), checked_at);
         }
         // An npm `.cmd` shim of a new provider that did not answer: the version of the package it starts.
@@ -1193,7 +1222,28 @@ impl CliDetector {
         {
             return base(None, Some(version), checked_at);
         }
-        base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at)
+        if result.timed_out {
+            let last = stamp.and_then(|stamp| self.known.get(&path, &stamp));
+            return base(Some(CliReason::Timeout), last, checked_at);
+        }
+        base(Some(CliReason::VersionFailed), None, checked_at)
+    }
+
+    /// Runs `request` of the program at `path`, or joins the run that is on its way.
+    fn shared_run(self: &Arc<Self>, path: &str, request: ExecRequest) -> Task<ExecResult> {
+        let mut g = self.inner.lock();
+        if let Some(task) = g.version_runs.get(path) {
+            return task.clone();
+        }
+        let (me, key) = (self.clone(), path.to_string());
+        let run = async move {
+            let result = me.deps.exec(request).await;
+            me.inner.lock().version_runs.remove(&key);
+            result
+        };
+        let task = eager(run, ExecResult::default());
+        g.version_runs.insert(path.to_string(), task.clone());
+        task
     }
 
     /// `<shim dir>\node_modules\<pkg>\package.json` `version` for a descriptor whose `versionSource` is `npm:<pkg>`; OpenCode
@@ -1225,6 +1275,11 @@ impl CliDetector {
         // Only a real version, never other text of the file.
         (unimux_providers::version::semver_first(version).as_deref() == Some(version)).then(|| version.to_string())
     }
+}
+
+/// Whether the arguments and the config of a provider follow the version of its program: an endpoint runs OpenCode 1 or 2.
+pub fn follows_version(id: &str) -> bool {
+    id.starts_with("endpoint-")
 }
 
 fn is_claude_or_codex(id: &str) -> bool {
