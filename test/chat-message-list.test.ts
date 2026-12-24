@@ -462,6 +462,70 @@ describe('MessageList', () => {
       expect(held().order).toHaveLength(300);
     });
 
+    describe('after the way up above a turn that fits into the view', () => {
+      const wheel = (deltaY: number) => act(async () => { box().dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true })); await new Promise((done) => setTimeout(done, 20)); });
+      const asks = (n: number): ThreadEvent => ({ type: 'userMessage', itemId: `${thread}:${n}:0`, text: 'next', attachments: [] });
+      beforeEach(async () => {
+        const page = (events: ThreadEvent[], firstSeq: number, cursor: string | null) => ({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: firstSeq + i, at: 1, event })), cursor, hasOlder: cursor !== null } });
+        const newest = page([...ids('c', 320).map(command), answer(), end()], 1000, 'c1');
+        await open(newest);
+        await settle();
+        read.mockResolvedValueOnce(newest).mockResolvedValueOnce(page(ids('o', 80).map((id) => message(id)), 100, null));
+        await wheel(-120);
+        await wheel(-120);
+        expect(held().order[0]).toBe('o0');
+        await act(async () => { box().dispatchEvent(new Event('scroll', { bubbles: true })); });
+      });
+
+      it('shows what comes next, and keeps the older messages until the user scrolls', async () => {
+        await stream(asks(10));
+        expect(drawn()).toContain(`${thread}:10:0`);
+        expect(atEnd()).toBe(true);
+        let height = 100;
+        rowPx = (key) => (key === 'live' ? height : 100);
+        for (height of [100, 900, 1500]) {
+          await stream(message('live', `x${height}`));
+          await act(async () => { box().dispatchEvent(new Event('scroll', { bubbles: true })); });
+          expect(atEnd()).toBe(true);
+        }
+        expect(button()).toBeNull();
+        expect(held().order[0]).toBe('o0');
+        await scrollTo(box().scrollTop - 200);
+        const before = reading();
+        await stream(message('b0'));
+        expect(reading()).toEqual(before);
+        expect(button()?.textContent).toContain('(1)');
+      });
+
+      it('stays at the end also when the content below gets shorter', async () => {
+        await scrollTo(box().scrollTop - 150);
+        await stream(message('b0'));
+        expect(atEnd()).toBe(false);
+        rowPx = (key) => (key.startsWith('o') ? 100 : 20);
+        await act(async () => { onResize(); });
+        await act(async () => { box().dispatchEvent(new Event('scroll', { bubbles: true })); });
+        expect(atEnd()).toBe(true);
+        await stream(message('b1'));
+        expect(atEnd()).toBe(true);
+        expect(button()).toBeNull();
+      });
+
+      it.each([['the wheel', () => wheel(120)], ['the End key', () => press(box(), 'End')]])('follows its end again with %s', async (_, down) => {
+        await down();
+        expect(held().order).toHaveLength(300);
+        await stream(asks(10), message('b0'));
+        expect(atEnd()).toBe(true);
+        expect(held().order).toHaveLength(300);
+      });
+
+      it('drops the older messages once much more came', async () => {
+        for (let i = 0; i < 8; i++) await stream(...ids(`n${i}-`, 50).map((id) => message(id)));
+        expect(held().order).toHaveLength(300);
+        expect(held().hasNewer).toBe(false);
+        expect(atEnd()).toBe(true);
+      });
+    });
+
     it('does not count steps as new messages once their turn is over', async () => {
       await open(pageOf(thread, ids('a', 30), 1, null));
       await scrollTo(1030);

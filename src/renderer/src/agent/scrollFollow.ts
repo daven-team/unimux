@@ -6,7 +6,7 @@ export const AT_BOTTOM_SLACK_PX = 24;
 
 export interface ScrollBox { scrollTop: number; scrollHeight: number; clientHeight: number }
 
-const pxToEnd = (box: ScrollBox): number => box.scrollHeight - box.clientHeight - box.scrollTop;
+export const pxToEnd = (box: ScrollBox): number => box.scrollHeight - box.clientHeight - box.scrollTop;
 
 export function isAtBottom(box: ScrollBox): boolean {
   return pxToEnd(box) <= AT_BOTTOM_SLACK_PX;
