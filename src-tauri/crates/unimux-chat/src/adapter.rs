@@ -12,7 +12,7 @@ use unimux_agents::launch::direct::piped_program_with_path;
 use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
-use crate::event::ThreadEvent;
+use crate::event::{ChatMedia, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
 use crate::trust::UntrustedFolder;
 
@@ -80,6 +80,9 @@ pub struct Attachment {
     pub path: String,
     #[serde(default)]
     pub mime: Option<String>,
+    /// The copy unimux keeps of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<ChatMedia>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

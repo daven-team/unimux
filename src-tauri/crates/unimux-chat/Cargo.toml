@@ -24,6 +24,15 @@ agent-client-protocol.workspace = true # AG-5: ACP client
 base64.workspace = true # AG-5: image blocks of a prompt
 dunce.workspace = true # AG-5: the file gate compares canonical paths
 toml.workspace = true # the folders Codex trusts
+sha2.workspace = true # the names of the pictures and files of a chat
+
+# media/resolve.rs: the kind of a drive and the final path of a handle.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+# media/resolve.rs and media/mark.rs: opening without following a link, and the quarantine of macOS.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [features]
 # Test doubles (adapter factory, fake deps) for the crate's own tests and for dependent crates' tests.

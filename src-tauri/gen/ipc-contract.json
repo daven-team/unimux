@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 353,
-  "invokeMethods": 303,
+  "methods": 361,
+  "invokeMethods": 311,
   "sendMethods": 47,
   "syncMembers": 3,
-  "channels": 319,
-  "invokeChannels": 273,
+  "channels": 327,
+  "invokeChannels": 281,
   "sendChannels": 46,
   "events": 64
  },
@@ -387,11 +387,67 @@
     "chat.limits"
    ]
   },
+  "chat:link:resolve": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.resolveLink"
+   ]
+  },
   "chat:list": {
    "kind": "invoke",
    "domain": "chat",
    "methods": [
     "chat.list"
+   ]
+  },
+  "chat:media:add": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.add"
+   ]
+  },
+  "chat:media:addPath": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.addPath"
+   ]
+  },
+  "chat:media:open": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.open"
+   ]
+  },
+  "chat:media:read": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.read"
+   ]
+  },
+  "chat:media:remove": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.remove"
+   ]
+  },
+  "chat:media:reveal": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.reveal"
+   ]
+  },
+  "chat:media:saveAs": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.saveAs"
    ]
   },
   "chat:models": {
@@ -3874,6 +3930,171 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:trust:remove', path)"
+  },
+  {
+   "path": "chat.media.add",
+   "kind": "invoke",
+   "channel": "chat:media:add",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "owner",
+     "type": "MediaOwner",
+     "optional": false
+    },
+    {
+     "name": "bytes",
+     "type": "Uint8Array",
+     "optional": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ media: ChatMedia }>>",
+   "call": "t.invoke('chat:media:add', owner, bytes, name)"
+  },
+  {
+   "path": "chat.media.addPath",
+   "kind": "invoke",
+   "channel": "chat:media:addPath",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "owner",
+     "type": "MediaOwner",
+     "optional": false
+    },
+    {
+     "name": "path",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ media: ChatMedia }>>",
+   "call": "t.invoke('chat:media:addPath', owner, path)"
+  },
+  {
+   "path": "chat.media.remove",
+   "kind": "invoke",
+   "channel": "chat:media:remove",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "owner",
+     "type": "MediaOwner",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ removed: boolean }>>",
+   "call": "t.invoke('chat:media:remove', owner, mediaId)"
+  },
+  {
+   "path": "chat.media.read",
+   "kind": "invoke",
+   "channel": "chat:media:read",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "owner",
+     "type": "MediaOwner",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ media: ChatMedia; data: Uint8Array }>>",
+   "call": "t.invoke('chat:media:read', owner, mediaId)"
+  },
+  {
+   "path": "chat.media.open",
+   "kind": "invoke",
+   "channel": "chat:media:open",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ isCopy: boolean; revealed: boolean }>>",
+   "call": "t.invoke('chat:media:open', threadId, mediaId)"
+  },
+  {
+   "path": "chat.media.reveal",
+   "kind": "invoke",
+   "channel": "chat:media:reveal",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ isCopy: boolean }>>",
+   "call": "t.invoke('chat:media:reveal', threadId, mediaId)"
+  },
+  {
+   "path": "chat.media.saveAs",
+   "kind": "invoke",
+   "channel": "chat:media:saveAs",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "mediaId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ saved: boolean }>>",
+   "call": "t.invoke('chat:media:saveAs', threadId, mediaId)"
+  },
+  {
+   "path": "chat.resolveLink",
+   "kind": "invoke",
+   "channel": "chat:link:resolve",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ target: LinkTarget }>>",
+   "call": "t.invoke('chat:link:resolve', threadId, text)"
   },
   {
    "path": "chat.channels.list",

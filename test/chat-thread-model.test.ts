@@ -37,6 +37,12 @@ describe('thread model', () => {
     ]);
   });
 
+  it('gives shown files a row of their own between the steps', () => {
+    const step = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'x' } });
+    const m = applyEvents(createThreadModel('t1'), [step('r1'), { type: 'itemCompleted', item: { id: 'm1', turnId: turn, startedAt: 2, endedAt: 3, kind: 'media', items: [] } }, step('r2')], vis);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['steps', 'media', 'steps']);
+  });
+
   it('turns a question approval into a question row and records the outcome', () => {
     const request = { requestId: 'q1', kind: 'question' as const, summary: 'Which?', details: null, options: [{ id: 'ans', label: 'Answer', kind: 'answer' as const }], questions: [{ id: 'a', text: 'Which?', choices: ['x', 'y'] }] };
     let m = applyEvents(createThreadModel('t1'), [{ type: 'approval', request }], vis);

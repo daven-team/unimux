@@ -342,6 +342,7 @@ impl ClaudeMapper {
             input_summary: if input.is_null() { String::new() } else { summary(&input.to_string()) },
             result_summary: None,
             is_error: false,
+            media: Vec::new(),
         };
         match shapes::tool(name, input) {
             Tool::Command { command } => ItemBody::Command {
@@ -350,6 +351,7 @@ impl ClaudeMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                media: Vec::new(),
             },
             Tool::Edit { path, edits } => ItemBody::FileChange { changes: vec![edit_entry(&self.cwd, path, &edits)] },
             Tool::Write { path, content } => ItemBody::FileChange { changes: vec![write_entry(&self.cwd, path, content)] },
@@ -486,7 +488,7 @@ fn item(id: ItemId, started_at: i64, body: ItemBody) -> ChatItem {
 
 fn text_body(kind: TextKind, text: String) -> ItemBody {
     match kind {
-        TextKind::Text => ItemBody::AgentMessage { text },
+        TextKind::Text => ItemBody::AgentMessage { text, media: Vec::new() },
         TextKind::Thinking => ItemBody::Reasoning { text },
     }
 }
@@ -500,7 +502,14 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
     item.body = match item.body {
         ItemBody::Command { command, cwd, .. } => {
             let (exit_code, output) = shapes::command_end(result);
-            ItemBody::Command { command, cwd, exit_code, output_tail: tail(&output).to_string(), duration_ms: Some(took) }
+            ItemBody::Command {
+                command,
+                cwd,
+                exit_code,
+                output_tail: tail(&output).to_string(),
+                duration_ms: Some(took),
+                media: Vec::new(),
+            }
         }
         // Nothing was written: a change would tell a lie, so the card becomes the failed call.
         ItemBody::FileChange { changes } if result.is_error => ItemBody::ToolCall {
@@ -509,6 +518,7 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: result_text(),
             is_error: true,
+            media: Vec::new(),
         },
         // The tool knows better than the file did when the call came: it may have been written by then.
         ItemBody::FileChange { changes } => ItemBody::FileChange {
@@ -521,9 +531,14 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
                 })
                 .collect(),
         },
-        ItemBody::ToolCall { server, name, input_summary, .. } => {
-            ItemBody::ToolCall { server, name, input_summary, result_summary: result_text(), is_error: result.is_error }
-        }
+        ItemBody::ToolCall { server, name, input_summary, .. } => ItemBody::ToolCall {
+            server,
+            name,
+            input_summary,
+            result_summary: result_text(),
+            is_error: result.is_error,
+            media: Vec::new(),
+        },
         ItemBody::WebSearch { query, .. } => ItemBody::WebSearch { query, results: shapes::web_links(result.output) },
         ItemBody::Subagent { name, description, .. } => {
             let status = if result.is_error { SubagentStatus::Failed } else { SubagentStatus::Done };

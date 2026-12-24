@@ -17,6 +17,7 @@ use unimux_providers::ProviderId;
 
 use crate::event::{FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
 use crate::ids::{ItemId, ThreadId};
+use crate::media::Roots;
 use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
 use crate::thread::{ChatThread, PersistedEvent};
 pub use crate::thread::{HandoffCommand, TerminalHandoff};
@@ -71,8 +72,9 @@ pub fn branch_plan(caps_fork: bool, from_item_is_last: bool) -> BranchPlan {
     if caps_fork && from_item_is_last { BranchPlan::NativeFork } else { BranchPlan::Handoff }
 }
 
-/// What an agent gets to know about the conversation in `events`. For the agent only, so in English.
-pub fn handoff_packet(events: &[PersistedEvent], instructions: &str) -> String {
+/// What an agent gets to know about the conversation in `events`. For the agent only, so in English. Of the files the chat
+/// showed it learns the names, and the places of those that lie in `roots`.
+pub fn handoff_packet(events: &[PersistedEvent], instructions: &str, roots: &Roots) -> String {
     let title = title_of(events);
     let source = if title.is_empty() { "another thread".to_string() } else { format!("the thread \"{title}\"") };
     let mut messages = messages(events);
@@ -80,7 +82,7 @@ pub fn handoff_packet(events: &[PersistedEvent], instructions: &str) -> String {
     let older = messages.iter().map(Message::text).collect::<Vec<_>>().join(GAP);
     let sections = [
         ("Instructions", head(instructions.trim(), INSTRUCTION_CHARS)),
-        ("Steps so far", last_steps(events)),
+        ("Steps so far", last_steps(events, roots)),
         ("Earlier excerpts", head(&older, OLDER_CHARS)),
         ("Recent messages", recent),
     ];
@@ -114,7 +116,7 @@ fn messages(events: &[PersistedEvent]) -> Vec<Message<'_>> {
     let said = events.iter().filter_map(|e| match &e.event {
         ThreadEvent::UserMessage { text, .. } => Some(("User", text)),
         ThreadEvent::ItemCompleted { item } => match &item.body {
-            ItemBody::AgentMessage { text } => Some(("Assistant", text)),
+            ItemBody::AgentMessage { text, .. } => Some(("Assistant", text)),
             _ => None,
         },
         _ => None,
@@ -165,12 +167,12 @@ fn head(text: &str, max: usize) -> String {
 }
 
 /// The newest steps that fit, oldest first.
-fn last_steps(events: &[PersistedEvent]) -> String {
+fn last_steps(events: &[PersistedEvent], roots: &Roots) -> String {
     let mut left = STEP_CHARS;
     let mut steps = Vec::new();
     for event in events.iter().rev() {
         let ThreadEvent::ItemCompleted { item } = &event.event else { continue };
-        let Some(step) = step_text(&item.body) else { continue };
+        let Some(step) = step_text(&item.body, roots) else { continue };
         let line = head(&format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" ")), STEP_LINE_CHARS);
         let chars = line.chars().count() + 1;
         if chars > left {
@@ -183,7 +185,7 @@ fn last_steps(events: &[PersistedEvent]) -> String {
     steps.join("\n")
 }
 
-fn step_text(body: &ItemBody) -> Option<String> {
+fn step_text(body: &ItemBody, roots: &Roots) -> Option<String> {
     Some(match body {
         ItemBody::AgentMessage { .. } | ItemBody::Reasoning { .. } => return None,
         ItemBody::Command { command, exit_code, .. } => match exit_code {
@@ -218,6 +220,13 @@ fn step_text(body: &ItemBody) -> Option<String> {
             format!("plan: {}", steps.collect::<Vec<_>>().join("; "))
         }
         ItemBody::Subagent { name, description, .. } => format!("started the subagent {name}: {description}"),
+        ItemBody::Media { items, .. } => {
+            let files = items.iter().map(|file| match file.source_path.as_deref().filter(|path| roots.name_inside(path)) {
+                Some(path) => format!("{} ({path})", file.name),
+                None => file.name.clone(),
+            });
+            format!("showed the user {}", files.collect::<Vec<_>>().join(", "))
+        }
     })
 }
 
@@ -325,8 +334,8 @@ pub(crate) fn still_ends_at(dirs: &ChatDirs, parent: &ChatThread, session: &str,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{ChatItem, FileChangeEntry, FileStats, TitleSource};
-    use crate::ids::TurnId;
+    use crate::event::{ChatItem, ChatMedia, FileChangeEntry, FileStats, MediaKind, MediaOrigin, TitleSource};
+    use crate::ids::{MediaId, TurnId};
 
     fn user(seq: u64, text: &str) -> PersistedEvent {
         let event = ThreadEvent::UserMessage { item_id: ItemId(format!("u{seq}")), text: text.into(), attachments: vec![] };
@@ -340,20 +349,56 @@ mod tests {
     }
 
     fn agent(seq: u64, text: &str) -> PersistedEvent {
-        done(seq, ItemBody::AgentMessage { text: text.into() })
+        done(seq, ItemBody::AgentMessage { text: text.into(), media: Vec::new() })
     }
 
     fn command(seq: u64, command: &str) -> PersistedEvent {
         let output_tail = "secret output".into();
         done(
             seq,
-            ItemBody::Command { command: command.into(), cwd: "/p".into(), exit_code: Some(1), output_tail, duration_ms: None },
+            ItemBody::Command {
+                command: command.into(),
+                cwd: "/p".into(),
+                exit_code: Some(1),
+                output_tail,
+                duration_ms: None,
+                media: Vec::new(),
+            },
         )
     }
 
     fn section(packet: &str, name: &str) -> String {
         let rest = packet.split(&format!("## {name}\n")).nth(1).unwrap();
         rest.split("\n## ").next().unwrap().to_string()
+    }
+
+    #[test]
+    fn shown_files_are_named_and_only_those_of_the_project_have_a_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let shown = |folder: &std::path::Path| crate::media::shown_path(&std::fs::canonicalize(folder).unwrap());
+        let file = |name: &str, source_path: Option<String>| ChatMedia {
+            id: MediaId::new(),
+            name: name.into(),
+            mime: "text/plain".into(),
+            size: 1,
+            sha256: "0f".into(),
+            width: None,
+            height: None,
+            frames: None,
+            kind: MediaKind::File,
+            origin: MediaOrigin::HandedOver,
+            source_path,
+            src: None,
+            from_internet: false,
+        };
+        let inside = std::path::Path::new(&shown(&project)).join("a.txt").to_string_lossy().into_owned();
+        let outside = std::path::Path::new(&shown(dir.path())).join("b.txt").to_string_lossy().into_owned();
+        let items = vec![file("a.txt", Some(inside.clone())), file("b.txt", Some(outside)), file("c.png", None)];
+        let events = [done(1, ItemBody::Media { items, caption: None })];
+        let packet = handoff_packet(&events, "", &Roots::new([project]));
+        assert_eq!(section(&packet, "Steps so far"), format!("- showed the user a.txt ({inside}), b.txt, c.png"));
     }
 
     #[test]
@@ -365,7 +410,7 @@ mod tests {
             ]
         };
         let events: Vec<_> = (0..400).flat_map(pair).collect();
-        let p = handoff_packet(&events, &"i".repeat(5_000));
+        let p = handoff_packet(&events, &"i".repeat(5_000), &Roots::default());
         assert!(section(&p, "Instructions").chars().count() <= INSTRUCTION_CHARS);
         assert!(section(&p, "Recent messages").chars().count() <= RECENT_CHARS);
         assert!(section(&p, "Earlier excerpts").chars().count() <= OLDER_CHARS);
@@ -380,7 +425,7 @@ mod tests {
     #[test]
     fn the_packet_never_cuts_inside_a_char() {
         let events = vec![user(1, &"ż".repeat(30_000))];
-        let p = handoff_packet(&events, "");
+        let p = handoff_packet(&events, "", &Roots::default());
         assert!(std::str::from_utf8(p.as_bytes()).is_ok());
         // The end of a message too long for its section is recent, its start is an excerpt; no character is lost or doubled.
         let recent = section(&p, "Recent messages");
@@ -392,7 +437,7 @@ mod tests {
     #[test]
     fn a_long_answer_before_a_short_message_still_fills_the_recent_messages() {
         let answer = format!("{}THE END", "a".repeat(40_000));
-        let p = handoff_packet(&[user(1, "go"), agent(2, &answer), user(3, "thanks")], "");
+        let p = handoff_packet(&[user(1, "go"), agent(2, &answer), user(3, "thanks")], "", &Roots::default());
         let recent = section(&p, "Recent messages");
         assert!(recent.starts_with("Assistant: ...a") && recent.trim_end().ends_with("THE END\n\nUser: thanks"));
         assert!(recent.chars().count() <= RECENT_CHARS);
@@ -412,7 +457,7 @@ mod tests {
         let mut events: Vec<_> = (0..100).map(|i| command(i, &format!("step {i}\n{}", "x".repeat(500)))).collect();
         events.push(done(100, ItemBody::FileChange { changes: vec![change] }));
         events.push(command(101, "npm test"));
-        let steps = section(&handoff_packet(&events, ""), "Steps so far");
+        let steps = section(&handoff_packet(&events, "", &Roots::default()), "Steps so far");
         assert!(steps.chars().count() <= STEP_CHARS);
         assert!(steps.trim_end().ends_with("- edited src/a.rs (+3 -1)\n- ran npm test (exit code 1)"), "{steps}");
         assert!(steps.contains("step 99 ") && !steps.contains("step 1 ") && !steps.contains("secret output"));
@@ -422,9 +467,9 @@ mod tests {
     #[test]
     fn the_header_names_the_newest_title() {
         let title = ThreadEvent::TitleChanged { title: "Prices\nof models".into(), source: TitleSource::User };
-        let p = handoff_packet(&[user(1, "hi"), PersistedEvent { seq: 2, at: 0, event: title }], "");
+        let p = handoff_packet(&[user(1, "hi"), PersistedEvent { seq: 2, at: 0, event: title }], "", &Roots::default());
         assert!(p.starts_with("This conversation branches from the thread \"Prices\"; the files were not rolled back.\n"));
-        assert!(handoff_packet(&[], "").starts_with("This conversation branches from another thread;"));
+        assert!(handoff_packet(&[], "", &Roots::default()).starts_with("This conversation branches from another thread;"));
     }
 
     #[test]

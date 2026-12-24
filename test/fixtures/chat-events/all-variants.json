@@ -32,7 +32,17 @@
     "text": "Fix the failing test and explain why it failed.",
     "attachments": [
       { "kind": "path", "path": "src/main.rs", "mime": null },
-      { "kind": "image", "path": "C:\\Temp\\screen shot.png", "mime": "image/png" }
+      { "kind": "image", "path": "C:\\Temp\\screen shot.png", "mime": "image/png" },
+      {
+        "kind": "image",
+        "path": "C:\\Temp\\second shot.png",
+        "mime": "image/png",
+        "media": {
+          "id": "0c9d8e7f-6a5b-4c3d-8e2f-1a0b9c8d7e6f", "name": "second shot.png", "mime": "image/png", "size": 48213,
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "width": 1280, "height": 720,
+          "kind": "image", "origin": "user", "sourcePath": "C:\\Temp\\second shot.png"
+        }
+      }
     ]
   },
   {
@@ -224,6 +234,92 @@
       "name": "reviewer",
       "description": "Review the fix",
       "status": "failed"
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:8",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009100,
+      "endedAt": 1766300009200,
+      "kind": "toolCall",
+      "server": "browser",
+      "name": "screenshot",
+      "inputSummary": "{}",
+      "resultSummary": null,
+      "isError": false,
+      "media": [
+        {
+          "id": "1d0e9f80-7b6c-4d4e-9f30-2b1c0dae8f70", "name": "screenshot.png", "mime": "image/png", "size": 48213,
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "width": 1280, "height": 720,
+          "kind": "image", "origin": "toolResult"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:9",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009300,
+      "endedAt": 1766300009400,
+      "kind": "command",
+      "command": "cat chart.webp",
+      "cwd": "D:\\Projects\\demo app",
+      "exitCode": 0,
+      "outputTail": "",
+      "durationMs": 100,
+      "media": [
+        {
+          "id": "2e1fa091-8c7d-4e5f-a041-3c2d1ebf9081", "name": "chart.webp", "mime": "image/webp", "size": 900,
+          "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", "width": 64, "height": 48, "frames": 12,
+          "kind": "image", "origin": "viewed"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:10",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009500,
+      "endedAt": 1766300009600,
+      "kind": "agentMessage",
+      "text": "The chart: ![chart](out/chart.png)",
+      "media": [
+        {
+          "id": "3f20b1a2-9d8e-4f60-b152-4d3e2fc0a192", "name": "chart.png", "mime": "image/png", "size": 1200,
+          "sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9", "width": 640, "height": 480,
+          "kind": "image", "origin": "answer", "sourcePath": "D:\\Projects\\demo app\\out\\chart.png",
+          "src": "![chart](out/chart.png)"
+        }
+      ]
+    }
+  },
+  {
+    "type": "itemCompleted",
+    "item": {
+      "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1:11",
+      "turnId": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d:1",
+      "startedAt": 1766300009700,
+      "endedAt": 1766300009800,
+      "kind": "media",
+      "items": [
+        {
+          "id": "4031c2b3-ae9f-4071-8263-5e4f30d1b2a3", "name": "logo.png", "mime": "image/png", "size": 300,
+          "sha256": "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096", "width": 32, "height": 32,
+          "kind": "image", "origin": "generated"
+        },
+        {
+          "id": "5142d3c4-bfa0-4182-9374-6f5041e2c3b4", "name": "report.docx", "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size": 20480, "sha256": "18885f27b5af9012df19e496460f9294d5ab76128824c6f993787004f6d9a7db",
+          "kind": "file", "origin": "handedOver", "sourcePath": "C:\\Users\\u\\Downloads\\report.docx", "fromInternet": true
+        }
+      ],
+      "caption": "The report and its logo"
     }
   },
   {

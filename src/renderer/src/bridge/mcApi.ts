@@ -104,6 +104,16 @@ export function createMcApi(t: McTransport): McApi {
       trustedFolders: () => t.invoke('chat:trust:list'),
       trustFolder: (path) => t.invoke('chat:trust:add', path),
       distrustFolder: (path) => t.invoke('chat:trust:remove', path),
+      media: {
+        add: (owner, bytes, name) => t.invoke('chat:media:add', owner, bytes, name),
+        addPath: (owner, path) => t.invoke('chat:media:addPath', owner, path),
+        remove: (owner, mediaId) => t.invoke('chat:media:remove', owner, mediaId),
+        read: (owner, mediaId) => t.invoke('chat:media:read', owner, mediaId),
+        open: (threadId, mediaId) => t.invoke('chat:media:open', threadId, mediaId),
+        reveal: (threadId, mediaId) => t.invoke('chat:media:reveal', threadId, mediaId),
+        saveAs: (threadId, mediaId) => t.invoke('chat:media:saveAs', threadId, mediaId),
+      },
+      resolveLink: (threadId, text) => t.invoke('chat:link:resolve', threadId, text),
       channels: {
         list: (projectId) => t.invoke('chat:channels:list', projectId),
         save: (channel) => t.invoke('chat:channels:save', channel),

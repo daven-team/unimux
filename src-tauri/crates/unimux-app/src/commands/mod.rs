@@ -14,6 +14,7 @@ pub mod automation;
 pub mod catalog;
 pub mod cells;
 pub mod chat;
+pub mod chat_media;
 pub mod dashboard;
 pub mod db;
 pub mod fallbacks;
@@ -56,6 +57,7 @@ pub fn register_all(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     accounts::register(r, ctx);
     update::register(r, ctx);
     chat::register(r, ctx);
+    chat_media::register(r, ctx);
     providers::register(r, ctx);
     ledger::register(r, ctx);
     catalog::register(r, ctx);
@@ -92,7 +94,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 319);
+        assert_eq!(report.len(), 327);
         for channel in [
             "state:load",
             "state:snapshot",

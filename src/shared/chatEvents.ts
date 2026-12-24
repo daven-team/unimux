@@ -4,6 +4,7 @@
  * checks it with `isThreadEvent`). Fields typed `T | null` are always present; fields marked `?` may be absent.
  */
 import type { Attachment } from './chat';
+import type { ChatMedia } from './chatMedia';
 import type { ProviderId } from './providers';
 import type { LimitWindow } from './usage';
 
@@ -67,14 +68,15 @@ export interface WebSearchResult {
 }
 
 export type ItemBody =
-  | { kind: 'agentMessage'; text: string }
+  | { kind: 'agentMessage'; text: string; media?: ChatMedia[] }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null }
+  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; media?: ChatMedia[] }
   | { kind: 'fileChange'; changes: FileChangeEntry[] }
-  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean }
+  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; media?: ChatMedia[] }
   | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
   | { kind: 'plan'; steps: PlanStep[] }
-  | { kind: 'subagent'; name: string; description: string; status: SubagentStatus };
+  | { kind: 'subagent'; name: string; description: string; status: SubagentStatus }
+  | { kind: 'media'; items: ChatMedia[]; caption?: string };
 
 export type ChatItem = { id: string; turnId: string; startedAt: number; endedAt: number | null } & ItemBody;
 
@@ -171,7 +173,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
 /** Every event type, in the contract's order. */
 export const THREAD_EVENT_TYPES: readonly ThreadEventType[] = Object.keys(EVENT_FIELDS) as ThreadEventType[];
 
-export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent'];
+export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent', 'media'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

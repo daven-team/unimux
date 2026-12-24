@@ -335,7 +335,7 @@ mod tests {
                 turn_id: TurnId::of(t, 1),
                 started_at: 1,
                 ended_at: Some(2),
-                body: ItemBody::AgentMessage { text: text.to_string() },
+                body: ItemBody::AgentMessage { text: text.to_string(), media: Vec::new() },
             },
         }
     }

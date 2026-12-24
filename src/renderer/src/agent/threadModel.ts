@@ -61,7 +61,7 @@ export interface ThreadModel {
 }
 
 export type RowKind =
-  | 'user' | 'assistant' | 'steps' | 'command' | 'fileChange' | 'toolCall' | 'webSearch' | 'plan' | 'subagent' | 'approval'
+  | 'user' | 'assistant' | 'steps' | 'command' | 'fileChange' | 'toolCall' | 'webSearch' | 'plan' | 'subagent' | 'media' | 'approval'
   | 'question' | 'turnFooter' | 'error' | 'notice';
 
 /** One row of the list; `version` differs whenever the entries behind the same `key` do. */
@@ -705,7 +705,7 @@ function dropNewest(m: Model): Model {
 
 const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
   agentMessage: 'assistant', reasoning: 'steps', toolCall: 'steps', webSearch: 'steps', command: 'command',
-  fileChange: 'fileChange', plan: 'plan', subagent: 'subagent',
+  fileChange: 'fileChange', plan: 'plan', subagent: 'subagent', media: 'media',
 };
 
 /** The keys of the approvals that wait for an answer, also of those outside the held part. */

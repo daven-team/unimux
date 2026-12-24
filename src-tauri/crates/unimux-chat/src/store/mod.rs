@@ -87,6 +87,16 @@ impl ChatDirs {
     pub fn queue(&self, thread: &ThreadId) -> PathBuf {
         self.queues_dir().join(format!("{}.json", thread.0))
     }
+
+    /// `<data>/chat/media`, the pictures and files of the chats: a folder for each thread, and `drafts` (`media/store.rs`).
+    pub fn media_dir(&self) -> PathBuf {
+        self.root.join("media")
+    }
+
+    /// `<data>/chat/media-open`, the copies other programs opened.
+    pub fn media_open_dir(&self) -> PathBuf {
+        self.root.join("media-open")
+    }
 }
 
 const MCP_DIR: &str = "mcp";
@@ -223,7 +233,7 @@ pub(crate) mod test_support {
                 turn_id,
                 started_at: 1,
                 ended_at: Some(2),
-                body: ItemBody::AgentMessage { text: text.into() },
+                body: ItemBody::AgentMessage { text: text.into(), media: Vec::new() },
             },
         }
     }

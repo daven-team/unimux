@@ -9,7 +9,7 @@ use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
 use crate::adapter::{AdapterCaps, Attachment};
-use crate::ids::{ItemId, RequestId, TurnId};
+use crate::ids::{ItemId, MediaId, RequestId, TurnId};
 use crate::usage_feed::CostSource;
 
 /// One event of a thread.
@@ -150,14 +150,56 @@ pub struct ChatItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ItemBody {
-    AgentMessage { text: String },
-    Reasoning { text: String },
-    Command { command: String, cwd: String, exit_code: Option<i32>, output_tail: String, duration_ms: Option<u64> },
-    FileChange { changes: Vec<FileChangeEntry> },
-    ToolCall { server: Option<String>, name: String, input_summary: String, result_summary: Option<String>, is_error: bool },
-    WebSearch { query: String, results: Option<Vec<WebSearchResult>> },
-    Plan { steps: Vec<PlanStep> },
-    Subagent { name: String, description: String, status: SubagentStatus },
+    AgentMessage {
+        text: String,
+        /// The pictures the text names.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        media: Vec<ChatMedia>,
+    },
+    Reasoning {
+        text: String,
+    },
+    Command {
+        command: String,
+        cwd: String,
+        exit_code: Option<i32>,
+        output_tail: String,
+        duration_ms: Option<u64>,
+        /// The pictures in its result.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        media: Vec<ChatMedia>,
+    },
+    FileChange {
+        changes: Vec<FileChangeEntry>,
+    },
+    ToolCall {
+        server: Option<String>,
+        name: String,
+        input_summary: String,
+        result_summary: Option<String>,
+        is_error: bool,
+        /// The pictures in its result.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        media: Vec<ChatMedia>,
+    },
+    WebSearch {
+        query: String,
+        results: Option<Vec<WebSearchResult>>,
+    },
+    Plan {
+        steps: Vec<PlanStep>,
+    },
+    Subagent {
+        name: String,
+        description: String,
+        status: SubagentStatus,
+    },
+    /// Pictures and files the chat shows by themselves.
+    Media {
+        items: Vec<ChatMedia>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
 }
 
 impl ItemBody {
@@ -172,8 +214,76 @@ impl ItemBody {
             ItemBody::WebSearch { .. } => "webSearch",
             ItemBody::Plan { .. } => "plan",
             ItemBody::Subagent { .. } => "subagent",
+            ItemBody::Media { .. } => "media",
         }
     }
+
+    /// The pictures and files of this body.
+    pub fn media(&self) -> &[ChatMedia] {
+        match self {
+            ItemBody::AgentMessage { media, .. } | ItemBody::Command { media, .. } | ItemBody::ToolCall { media, .. } => media,
+            ItemBody::Media { items, .. } => items,
+            _ => &[],
+        }
+    }
+}
+
+/// A picture or a file of a chat. unimux keeps a copy of it (`media::MediaStore`), which `id` finds in the thread the item is
+/// in: the content itself is never in an event, nor is the place of the copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMedia {
+    pub id: MediaId,
+    /// The name to show and to save it under (`media::safe_file_name`).
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    /// Of the content, in lowercase hex.
+    pub sha256: String,
+    /// The size as it is seen, so of a turned photo after the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// More than one: a moving picture. Counted up to `media::FRAMES_COUNTED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u32>,
+    pub kind: MediaKind,
+    pub origin: MediaOrigin,
+    /// Where the original lies, as the user reads a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    /// How the text of the message writes it: the whole span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+    /// The system marked the original as downloaded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_internet: bool,
+}
+
+/// Whether the chat can draw it. Decided by its first bytes and its dimensions, never by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaKind {
+    Image,
+    File,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaOrigin {
+    /// The agent showed it on purpose.
+    HandedOver,
+    /// It was in the result of a tool.
+    ToolResult,
+    /// The provider made it.
+    Generated,
+    /// The agent looked at it.
+    Viewed,
+    /// The answer names it.
+    Answer,
+    /// The user attached it.
+    User,
 }
 
 /// One file of a `fileChange` item. `unified_diff` is capped at 200 KB (`truncated` beyond).
@@ -439,7 +549,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(kinds.len(), 8);
+        assert_eq!(kinds.len(), 9);
     }
 
     #[test]
@@ -462,6 +572,22 @@ mod tests {
         let q: ApprovalQuestion = serde_json::from_value(old.clone()).unwrap();
         assert_eq!((q.choices.as_ref().unwrap().len(), q.choice_descriptions.len()), (2, 0));
         assert_eq!(serde_json::to_value(&q).unwrap(), old);
+    }
+
+    #[test]
+    fn an_older_line_has_no_media_and_stays_as_it_is() {
+        for old in [
+            serde_json::json!({ "kind": "agentMessage", "text": "hi" }),
+            serde_json::json!({ "kind": "command", "command": "ls", "cwd": "/p", "exitCode": 0, "outputTail": "", "durationMs": 1 }),
+            serde_json::json!({ "kind": "toolCall", "server": null, "name": "Read", "inputSummary": "a", "resultSummary": null, "isError": false }),
+        ] {
+            let body: ItemBody = serde_json::from_value(old.clone()).unwrap();
+            assert!(body.media().is_empty());
+            assert_eq!(serde_json::to_value(&body).unwrap(), old);
+        }
+        let old = serde_json::json!({ "kind": "image", "path": "a.png", "mime": null });
+        let attachment: Attachment = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((attachment.media.is_none(), serde_json::to_value(&attachment).unwrap()), (true, old));
     }
 
     #[test]

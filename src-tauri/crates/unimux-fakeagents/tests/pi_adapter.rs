@@ -176,7 +176,7 @@ fn bodies(events: &[ThreadEvent]) -> Vec<&ItemBody> {
 
 fn texts(events: &[ThreadEvent]) -> Vec<&str> {
     let texts = bodies(events).into_iter().filter_map(|b| match b {
-        ItemBody::AgentMessage { text } => Some(text.as_str()),
+        ItemBody::AgentMessage { text, .. } => Some(text.as_str()),
         _ => None,
     });
     texts.collect()
@@ -407,7 +407,7 @@ async fn usage_and_images_use_the_shapes_of_pi() {
     let image = h.dir.path().join("a.png");
     std::fs::write(&image, [0x89, b'P', b'N', b'G', 1]).unwrap();
     let t = h.thread_with(Some("fake/pi-large")).await;
-    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None };
+    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None };
     let message = UserInput {
         text: "look".into(),
         attachments: vec![

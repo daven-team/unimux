@@ -4,6 +4,7 @@
  * are always present.
  */
 import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
 import type { ProviderId } from './providers';
@@ -16,6 +17,8 @@ export interface Attachment {
   kind: AttachmentKind;
   path: string;
   mime: string | null;
+  /** The copy unimux keeps of it. */
+  media?: ChatMedia;
 }
 
 export interface UserInput {
@@ -214,6 +217,10 @@ export interface ChatApi {
   /** The user trusts the folder `path`, as a `folderUntrusted` result named it. */
   trustFolder(path: string): Promise<ChatResult<{}>>;
   distrustFolder(path: string): Promise<ChatResult<{}>>;
+  /** The pictures and files of the chats. */
+  media: ChatMediaApi;
+  /** Where a link in a message of the thread leads. Reads nothing of the file. */
+  resolveLink(threadId: string, text: string): Promise<ChatResult<{ target: LinkTarget }>>;
   /** The conductor channels: a lead agent and its members on one conversation. */
   channels: {
     /** Of one project, or all. */

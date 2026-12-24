@@ -119,6 +119,7 @@ fn mcp_calls_name_their_server_and_plans_their_steps() {
         input_summary: r#"{"action":"list"}"#.into(),
         result_summary: None,
         is_error: false,
+        media: Vec::new(),
     };
     assert_eq!(item.body, call);
     let todos = json!([{ "content": "a", "status": "completed" }, { "content": "b", "status": "in_progress" }, { "content": "c", "status": "pending" }]);
@@ -248,6 +249,7 @@ fn a_finished_edit_shows_what_the_tool_wrote_and_a_refused_one_no_change() {
         input_summary: "/p/a.txt".into(),
         result_summary: Some("The user denied this.".into()),
         is_error: true,
+        media: Vec::new(),
     };
     assert_eq!(completed(&ev), &refused);
 }
@@ -651,7 +653,7 @@ fn broken_frames_never_panic() {
 fn encode_user_puts_paths_as_mentions() {
     let line = encode_user(&UserInput {
         text: "look".into(),
-        attachments: vec![Attachment { kind: AttachmentKind::Path, path: "/p/a b.txt".into(), mime: None }],
+        attachments: vec![Attachment { kind: AttachmentKind::Path, path: "/p/a b.txt".into(), mime: None, media: None }],
     })
     .unwrap();
     let v: Value = serde_json::from_str(&line).unwrap();
@@ -669,7 +671,7 @@ fn encode_user_sends_images_as_blocks_and_refuses_what_the_api_would() {
         // the content decides the type, not the name or what the caller says
         UserInput {
             text: String::new(),
-            attachments: vec![Attachment { kind: AttachmentKind::Image, path, mime: Some("image/webp".into()) }],
+            attachments: vec![Attachment { kind: AttachmentKind::Image, path, mime: Some("image/webp".into()), media: None }],
         }
     };
     let line = encode_user(&image("a.jpg", b"\x89PNG\r\n\x1a\nrest")).unwrap();

@@ -30,6 +30,7 @@ mod mac_chrome;
 mod mcp_app;
 mod mcp_bridge;
 mod mcp_servers;
+mod media_scheme;
 mod notices;
 mod notify_cli;
 mod open_files;
@@ -264,6 +265,8 @@ fn main() {
         .manage(ctx.clone())
         // The HTML pages of the Dashboard (1.3.0), served to a sandboxed frame.
         .register_asynchronous_uri_scheme_protocol(unimux_dashboard::pages_scheme::PAGE_SCHEME, dashboard::scheme::handle)
+        // The pictures of the chats (1.3.0), served to the app's own pages.
+        .register_asynchronous_uri_scheme_protocol(media_scheme::MEDIA_SCHEME, media_scheme::handle)
         // The key of the commands never reaches that frame.
         .invoke_system(windows::INVOKE_SYSTEM)
         .invoke_handler(handlers())

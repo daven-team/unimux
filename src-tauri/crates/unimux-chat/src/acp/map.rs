@@ -223,6 +223,7 @@ impl Call {
                 exit_code: self.exit_code,
                 output_tail: self.output().tail.clone(),
                 duration_ms: self.ended_at.map(|end| u64::try_from(end - self.started_at).unwrap_or(0)),
+                media: Vec::new(),
             },
             "fetch" => ItemBody::WebSearch {
                 query: first_text(&self.input, &["query", "url"]).unwrap_or(&self.title).to_string(),
@@ -245,6 +246,7 @@ impl Call {
                     input_summary: head(&input, INPUT_CAP),
                     result_summary: Some(output.clone()).filter(|o| !o.is_empty()),
                     is_error: self.failed,
+                    media: Vec::new(),
                 }
             }
         }
@@ -290,7 +292,7 @@ fn local(key: &str) -> ItemId {
 fn text_body(reasoning: bool, text: String) -> ItemBody {
     match reasoning {
         true => ItemBody::Reasoning { text },
-        false => ItemBody::AgentMessage { text },
+        false => ItemBody::AgentMessage { text, media: Vec::new() },
     }
 }
 
@@ -749,7 +751,7 @@ mod tests {
         let texts: Vec<_> = bodies(&events)
             .into_iter()
             .map(|(_, b)| match b {
-                ItemBody::AgentMessage { text } => text.clone(),
+                ItemBody::AgentMessage { text, .. } => text.clone(),
                 other => other.kind_name().to_string(),
             })
             .collect();
@@ -775,7 +777,7 @@ mod tests {
             started("text:1", ItemBody::Reasoning { text: String::new() }),
             ThreadEvent::ReasoningDelta { item_id: local("text:1"), text: "hm".into() },
             ended("text:1", ItemBody::Reasoning { text: "hm".into() }),
-            started("text:2", ItemBody::AgentMessage { text: String::new() }),
+            started("text:2", ItemBody::AgentMessage { text: String::new(), media: Vec::new() }),
             delta("one"),
             delta(" two"),
         ];
@@ -795,7 +797,7 @@ mod tests {
         assert!(matches!(&events[..], [ThreadEvent::ItemStarted { .. }, ThreadEvent::TextDelta { text, .. }] if text == "two"));
         let ended = m.finish_turn();
         let [ThreadEvent::ItemCompleted { item }] = &ended[..] else { panic!("{ended:?}") };
-        assert_eq!(item.body, ItemBody::AgentMessage { text: "two".into() });
+        assert_eq!(item.body, ItemBody::AgentMessage { text: "two".into(), media: Vec::new() });
     }
 
     #[test]
