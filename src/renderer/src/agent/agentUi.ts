@@ -33,12 +33,16 @@ export interface AgentUi {
   /** The agent a new thread is for. */
   selectedAgentRef: string | null;
   rightPanel: RightPanelId | null;
+  /** The panel lies over the chat, as there is no room for both: the user does not see the chat. */
+  isChatCovered: boolean;
+  /** A chat was opened and the panel has not made room for it yet. */
+  isChatWanted: boolean;
   /** A text prepared for the composer of `key` (a thread id or `draftKey`). */
   composerSeed: { key: string; text: string } | null;
 }
 
 export const useAgentUi = create<AgentUi>(() => ({
-  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null,
+  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, isChatCovered: false, isChatWanted: false, composerSeed: null,
 }));
 
 function changeTabs(change: (open: readonly string[]) => string[]): void {
@@ -63,13 +67,14 @@ export function openThread(id: string): void {
   else showTerminalTabs();
   changeTabs((open) => openThreadTab(open, id, useAgentUi.getState().visibleThreadId));
   show(id);
+  useAgentUi.setState({ isChatWanted: true });
 }
 
 /** An empty chat with an agent in a project (the active one by default); nothing starts before the first message. */
 export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
   if (!projectId) return;
   showTerminalTabs();
-  useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, selectedAgentRef: agentRef });
+  useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, selectedAgentRef: agentRef, isChatWanted: true });
 }
 
 /** The level a draft starts with; null while the file of its agent was not read yet. */
@@ -166,8 +171,10 @@ export function followProject(projectId: string | null): void {
     .flatMap((id) => getThread(id) ?? [])
     .filter((t) => t.projectId === projectId)
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  if (last) show(last.id);
-  else useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
+  if (last) {
+    show(last.id);
+    useAgentUi.setState({ isChatWanted: true });
+  } else useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
 }
 
 /** Removes a tab; the thread itself goes on. */
@@ -206,7 +213,7 @@ export function useIsChatInFront(): boolean {
 }
 
 /** Whether the chat is what the main area shows, outside React. */
-export function isChatInFront(): boolean {
+function isChatInFront(): boolean {
   const { settingsActive, railView } = getUi();
   return mainSurface({
     mode: getAppMode(), settingsActive, sshActive: useSshStore.getState().viewActive, railView, fileOpen: getShownFileId() !== null, split: false,
@@ -222,8 +229,20 @@ function subscribeWindow(listener: () => void): () => void {
   };
 }
 
-/** Whether the user can see the chat. */
+/** Whether the chat is on the screen, though the panel may lie over it. */
 export function useIsChatSeen(): boolean {
   const isWindowSeen = useSyncExternalStore(subscribeWindow, isWindowShown);
   return useIsChatInFront() && isWindowSeen;
+}
+
+/** The thread whose messages the user can see. */
+export function useSeenThreadId(): string | null {
+  const isSeen = useIsChatSeen();
+  return useAgentUi((ui) => (isSeen && !ui.isChatCovered ? ui.visibleThreadId : null));
+}
+
+/** Whether the messages of this thread are on the screen, outside React. */
+export function isThreadInFront(threadId: string): boolean {
+  const { visibleThreadId, isChatCovered } = useAgentUi.getState();
+  return visibleThreadId === threadId && !isChatCovered && isChatInFront();
 }

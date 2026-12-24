@@ -1,5 +1,5 @@
 /** The panel beside a chat: what is known about its thread, and the files, repository and Library next to it. */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { FilesPanel } from '../components/FilesPanel';
@@ -11,12 +11,12 @@ import { useStore } from '../store';
 import { isCovering, PANE_CLOSE, useCoveringPane } from '../ui/coveringPane';
 import { IconButton } from '../ui/IconButton';
 import { Tabs, type TabDef } from '../ui/Tabs';
-import { useAgent, useAgentUi, useDraftPermission, type DraftThread, type RightPanelId } from './agentUi';
+import { useAgent, useAgentUi, useDraftPermission, useIsChatInFront, type DraftThread, type RightPanelId } from './agentUi';
 import { formatTokens } from './chatText';
-import { draftKey } from './composerContent';
 import { threadCostText } from './costText';
 import { focusComposer } from './focusComposer';
 import { PERMISSION_LABELS } from './headerLogic';
+import { closePanel } from './rightPanelActions';
 import { useThreadValue } from './threadStore';
 
 const loadGitPanel = () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel }));
@@ -63,10 +63,12 @@ function DraftDetails({ draft }: { draft: DraftThread }) {
   return <AgentDetails agentRef={draft.agentRef} permission={useDraftPermission(draft)} model={draft.model} />;
 }
 
-/** Closes the panel; `then` moves the focus in the next frame, when the chat is no longer under it. */
-function closePanel(then: () => void): void {
-  useAgentUi.setState({ rightPanel: null });
-  requestAnimationFrame(then);
+const setChatCovered = (isChatCovered: boolean): void => useAgentUi.setState({ isChatCovered });
+
+/** Whether the user is writing in the panel: a commit message, a prompt of the Library. */
+function isTypingIn(panel: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !!panel?.contains(active) && active!.closest('input, textarea, [contenteditable="true"]') !== null;
 }
 
 const focusSwitch = () => document.querySelector<HTMLElement>('[data-testid="chat-panel-toggle"]')?.focus();
@@ -81,15 +83,16 @@ export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft
   const isLibraryMoved = panel === 'library' && isColumnOpen;
   useEffect(() => { if (isLibraryMoved) useAgentUi.setState({ rightPanel: null }); }, [isLibraryMoved]);
   const side = useRef<HTMLElement>(null);
-  useCoveringPane(side, panel === null || isLibraryMoved ? null : 'open');
-  // Over the chat in a narrow view, the panel gives way when the user opens another chat.
-  const chat = thread?.id ?? (draft && draftKey(draft));
-  const lastChat = useRef(chat);
-  useEffect(() => {
-    if (lastChat.current === chat) return;
-    lastChat.current = chat;
-    if (isCovering(side.current)) closePanel(focusComposer);
-  }, [chat]);
+  useCoveringPane(side, panel === null || isLibraryMoved ? null : 'open', setChatCovered);
+  // Over the chat in a narrow view, the panel gives way to a chat that was opened, but never takes away the field the user is
+  // typing in. Behind another screen nothing tells whether it covers the chat, so this waits until the chat is back in front.
+  const isChatWanted = useAgentUi((ui) => ui.isChatWanted);
+  const isInFront = useIsChatInFront();
+  useLayoutEffect(() => {
+    if (!isChatWanted || !isInFront) return;
+    useAgentUi.setState({ isChatWanted: false });
+    if (isCovering(side.current) && !isTypingIn(side.current)) closePanel(focusComposer);
+  }, [isChatWanted, isInFront]);
   if (panel === null || isLibraryMoved) return null;
 
   const tabs: (TabDef & { id: RightPanelId })[] = [

@@ -83,7 +83,7 @@ describe('the alerts of the chat stream', () => {
     vi.doMock('../src/renderer/src/alerts', () => ({ raiseAgentAlert: raised }));
     vi.doMock('../src/renderer/src/agent/chatPort', () => ({ takeChatPort: async () => port }));
     vi.doMock('../src/renderer/src/agent/agentUi', () => ({
-      isChatInFront: () => app.chatInFront, useAgentUi: { getState: () => ({ visibleThreadId: app.visibleThreadId }) },
+      isThreadInFront: (id: string) => app.chatInFront && id === app.visibleThreadId,
     }));
     vi.doMock('../src/renderer/src/store', () => ({
       getS: () => ({ projects: [{ id: 'p1', name: 'Project X' }], settings: { alerts: app.alerts } }),
@@ -114,7 +114,7 @@ describe('the alerts of the chat stream', () => {
     app.focused = true;
     stream('a', approval('command'));
     expect(notified()).toBe(false);
-    app.chatInFront = false; // Settings, a file or CLI mode covers the chat
+    app.chatInFront = false; // Settings, a file, CLI mode or the panel of the chat covers it
     stream('a', approval('command'));
     expect(notified()).toBe(true);
     Object.assign(app, { chatInFront: true, visibleThreadId: 'b' });

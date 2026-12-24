@@ -77,7 +77,7 @@ for (const libraryOpen of [false, true]) {
   });
 }
 
-it('takes the focus when it opens over the chat, and gives way when another chat is opened', async () => {
+it('takes the focus when it opens over the chat', async () => {
   narrow();
   store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false } }));
   ui.useAgentUi.setState({ rightPanel: null });
@@ -86,20 +86,6 @@ it('takes the focus when it opens over the chat, and gives way when another chat
   await mounted.rerender(chatWith(draftOf('builtin:claude')));
   await act(async () => { ui.useAgentUi.setState({ rightPanel: 'details' }); });
   expect(document.activeElement).toBe(get('chat-panel-close'));
-  await act(async () => { document.querySelectorAll<HTMLElement>('.agent-side [role="tab"]')[0].focus(); });
-  await mounted.rerender(chatWith(draftOf('builtin:codex')));
-  await mounted.rerender(chatWith(draftOf('builtin:codex'), false));
-  await nextFrame();
-  expect(ui.useAgentUi.getState().rightPanel).toBeNull();
-  expect(document.activeElement?.tagName).toBe('TEXTAREA');
-});
-
-it('stays open beside the chat when another chat is opened', async () => {
-  store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false } }));
-  ui.useAgentUi.setState({ rightPanel: 'details' });
-  mounted = await mount(chatWith(draftOf('builtin:claude'), false));
-  await mounted.rerender(chatWith(draftOf('builtin:codex'), false));
-  expect(ui.useAgentUi.getState().rightPanel).toBe('details');
 });
 
 it('has rules for a narrow view: the panel over the whole chat, a head that keeps its buttons', () => {

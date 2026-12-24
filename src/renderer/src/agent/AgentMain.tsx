@@ -7,7 +7,7 @@ import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
 import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
-import { followProject, useAgentUi, useIsChatSeen } from './agentUi';
+import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
 import { ChatView } from './ChatView';
 import { RightPanel } from './RightPanel';
 import { initThreadIndex, useThread } from './threadIndex';
@@ -17,7 +17,7 @@ import './agentMode.css';
 /** Connects this window to the threads and tells the service which one the user sees. */
 function useThreadFeed(): void {
   const isSeen = useIsChatSeen();
-  const threadId = useAgentUi((ui) => ui.visibleThreadId);
+  const seenThreadId = useSeenThreadId();
   const projectId = useStore((st) => st.s.activeProjectId);
   const [isIndexRead, setIndexRead] = useState(false);
 
@@ -31,7 +31,7 @@ function useThreadFeed(): void {
     );
   }, [isSeen, isIndexRead]);
   useEffect(() => { if (isIndexRead) followProject(projectId); }, [isIndexRead, projectId]);
-  useEffect(() => { void chatWire().setVisible(isSeen ? threadId : null); }, [isSeen, threadId]);
+  useEffect(() => { void chatWire().setVisible(seenThreadId); }, [seenThreadId]);
 }
 
 function useProviderFeed(): readonly ProviderView[] {
