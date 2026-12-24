@@ -276,6 +276,8 @@ describe('the row', () => {
     // A change that was not applied (Codex), then a denied edit (Claude), each after a tool that failed on its own.
     expect(await count(...items(1, 'kf'), ...answered('q', 'fileChange', {}))).toBe('steps: 2 · failed: 1 · denied: 1');
     expect(await count(...items(1, 'kk'), ...answered('q', 'fileChange', {}), ...answered('r', 'tool', { kind: 'allowOnce' }))).toBe('steps: 2 · failed: 1 · denied: 1');
+    // A refused page is no failure, and the tool that failed after it stays one.
+    expect(await count(...items(1, 'wk'), ...answered('q', 'tool', {}, { tool: 'WebFetch', input: {} }))).toBe('steps: 2 · failed: 1 · denied: 1');
     // Nobody refused what ran out of time, and more permissions are no step.
     expect(await count(begun, ...answered('q', 'command', { by: 'timeout' }, rm), denied)).toBe('steps: 1 · failed: 1');
     expect(await count(...items(1, 'k'), ...answered('q', 'permissions', {}))).toBe('steps: 1 · failed: 1');

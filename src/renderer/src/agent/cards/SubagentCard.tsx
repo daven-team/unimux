@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import type { SubagentStatus } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
@@ -6,6 +7,7 @@ import { Chip } from '../../ui/Chip';
 import { Spinner } from '../../ui/Spinner';
 import type { Tone } from '../../ui/types';
 import type { CardProps } from './entries';
+import { RefusedSteps } from './threadContext';
 
 const STATUSES: Record<SubagentStatus, { text: MessageKey; tone: Tone }> = {
   running: { text: 'pracuje', tone: 'warning' },
@@ -15,13 +17,14 @@ const STATUSES: Record<SubagentStatus, { text: MessageKey; tone: Tone }> = {
 
 export function SubagentCard({ entry: { item, streaming } }: CardProps<'subagent'>) {
   const { tr } = useI18n();
+  const isRefused = useContext(RefusedSteps).has(item);
   const status = STATUSES[item.status];
   return (
     <Card padding="none" className="chat-card">
       <div className="chat-card__head">
         <span className="chat-subagent__name">{item.name}</span>
         {streaming && item.status === 'running' && <Spinner size={12} />}
-        {status && <Chip tone={status.tone}>{tr(status.text)}</Chip>}
+        {status && !isRefused && <Chip tone={status.tone}>{tr(status.text)}</Chip>}
       </div>
       {item.description && <div className="chat-subagent__text" tabIndex={0}>{item.description}</div>}
     </Card>

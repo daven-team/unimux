@@ -7,7 +7,7 @@ import type { Entry, WorkOf } from '../threadModel';
 import { setTurnOpen } from '../turnFolds';
 import { StepPictures } from './StepPictures';
 
-function hasFailed(item: ChatItem): boolean {
+export function hasFailed(item: ChatItem): boolean {
   switch (item.kind) {
     case 'toolCall': return item.isError;
     case 'command': return !!item.isError || item.exitCode !== null && item.exitCode !== 0;
@@ -29,24 +29,56 @@ function isUndone(item: ChatItem): boolean {
 /** Requests for a step; more permissions and questions are none. */
 const ASKS_FOR_STEP: ReadonlySet<ApprovalRequest['kind']> = new Set(['command', 'fileChange', 'tool', 'plan']);
 
+type Asked = Extract<Entry, { kind: 'approval' }>;
+
+/** What nobody answered in time was not refused. */
+const isRefusal = (entry: Entry): entry is Asked =>
+  entry.kind === 'approval' && ASKS_FOR_STEP.has(entry.request.kind)
+  && entry.outcome?.by === 'user' && (entry.outcome.kind === 'deny' || entry.outcome.kind === 'cancel');
+
+/** Whether `item` can be the step `request` asked for, by what the request tells: it does not name its step. */
+function isAskedFor(item: ChatItem, { kind, summary, details }: ApprovalRequest): boolean {
+  // Claude names the tool, an ACP agent has the title of the call as the summary, and an MCP server that asks through Codex names itself.
+  const { command, changes, server, tool = summary } = (details ?? {}) as { command?: string; changes?: { path: string }[]; server?: string; tool?: string };
+  switch (item.kind) {
+    case 'command': return item.command === command;
+    case 'fileChange': return kind === 'fileChange';
+    case 'webSearch': return tool === 'WebSearch' || tool === 'WebFetch';
+    case 'subagent': return tool === 'Agent' || tool === 'Task';
+    case 'toolCall':
+      if (kind === 'plan') return item.name === 'ExitPlanMode';
+      if (server) return item.server === server;
+      // An edit of Claude that was not made is a call with only its paths.
+      return tool === (item.server ? `mcp__${item.server}__${item.name}` : item.name)
+        || !!changes?.length && item.inputSummary === changes.map((change) => change.path).join(', ');
+    default: return false;
+  }
+}
+
 /**
- * The steps the user did not allow, of the `entries` of one turn. A request does not name its step: it is one that never ran, with the same command, else the
- * nearest one of its kind before the request, else after it. What nobody answered in time was not refused.
+ * The steps the user did not allow, of the `entries` of one turn: those that never ran and fit a refused request. When none fits, or more than were refused,
+ * the nearest one of its kind stands for it, which is right for a count; with `onlySure` there is none, so that a step that failed keeps its error.
  */
-export function refusedSteps(entries: readonly Entry[]): ReadonlySet<ChatItem> {
+export function refusedSteps(entries: readonly Entry[], onlySure = false): ReadonlySet<ChatItem> {
   const refused = new Set<ChatItem>();
   entries.forEach((entry, at) => {
-    if (entry.kind !== 'approval' || !ASKS_FOR_STEP.has(entry.request.kind)) return;
-    const { request: { kind, details }, outcome } = entry;
-    if (outcome?.by !== 'user' || outcome.kind !== 'deny' && outcome.kind !== 'cancel') return;
-    const command = (details as { command?: unknown } | null)?.command;
-    const isPossible = (e: Entry): e is Extract<Entry, { kind: 'item' }> =>
-      e.kind === 'item' && (e.item.kind === 'command') === (kind === 'command') && isUndone(e.item) && !refused.has(e.item);
-    const before = entries.slice(0, at).filter(isPossible);
-    const after = entries.slice(at).filter(isPossible);
-    const same = [...before, ...after].find(({ item }) => item.kind === 'command' && item.command === command);
-    const step = same ?? before.at(-1) ?? after[0];
-    if (step) refused.add(step.item);
+    if (!isRefusal(entry)) return;
+    const { request } = entry;
+    const isPossible = (item: ChatItem) => (item.kind === 'command') === (request.kind === 'command') && isUndone(item) && !refused.has(item);
+    const itemsOf = (some: readonly Entry[]) => some.flatMap((e) => (e.kind === 'item' ? [e.item] : []));
+    const begun = itemsOf(entries.slice(0, at));
+    const before = begun.filter(isPossible);
+    const after = itemsOf(entries.slice(at)).filter(isPossible);
+    // The step waited for the answer, so it did not end before another one that was there by then began.
+    const lastStart = begun.reduce((last, item) => Math.max(last, item.startedAt), 0);
+    const waited = before.filter((item) => isAskedFor(item, request) && (item.endedAt === null || item.endedAt >= lastStart));
+    const fitting = waited.length ? waited : after.filter((item) => isAskedFor(item, request)).slice(0, 1);
+    // Calls made at once may look the same: all of them were refused, or nobody knows which.
+    const next = entries.findIndex((e, i) => i > at && e.kind === 'item');
+    const alike = entries.slice(at, next < 0 ? undefined : next).filter((e) => isRefusal(e) && fitting[0] && isAskedFor(fitting[0], e.request)).length;
+    const step = fitting.length <= alike ? fitting[0] : undefined;
+    const chosen = step ?? (onlySure ? undefined : fitting.at(-1) ?? before.at(-1) ?? after[0]);
+    if (chosen) refused.add(chosen);
   });
   return refused;
 }

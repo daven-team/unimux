@@ -26,7 +26,7 @@ import { SubagentCard } from './SubagentCard';
 import { RefusedSteps, RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
-import { refusedSteps, WorkRow } from './WorkRow';
+import { hasFailed, refusedSteps, WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -156,12 +156,12 @@ const beginsTurn = (entry: Entry | undefined): boolean => entry?.kind === 'user'
 
 /** The refused steps of the turn a row with an error is in: their requests have rows of their own. */
 function refusedAround({ order, entries }: ThreadModel, row: ChatRow, held: readonly Entry[]): ReadonlySet<ChatItem> {
-  if (row.work || !held.some((e) => e.kind === 'item' && (e.item.kind === 'command' || e.item.kind === 'toolCall') && e.item.isError)) return NONE;
+  if (row.work || !held.some((e) => e.kind === 'item' && hasFailed(e.item))) return NONE;
   const at = order.indexOf(row.entryIds[0]);
   let from = at;
   while (from > 0 && !beginsTurn(entries.get(order[from])) && entries.get(order[from - 1])?.kind !== 'turnEnd') from--;
   const end = order.findIndex((key, i) => i > at && (entries.get(key)?.kind === 'turnEnd' || beginsTurn(entries.get(key))));
-  return refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []));
+  return refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []), true);
 }
 
 function RowFrame(props: ContentProps) {
