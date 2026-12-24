@@ -38,6 +38,25 @@ fn option(pattern: &str) -> [Regex; 2] {
     [r"[^\S\r\n]+", r"\s+"].map(|space| regex(&pattern.replace("SPACE", space)))
 }
 
+/// `text` with the value masked after every option of `pattern` where `is_secret` says so. The first group of `pattern` is what
+/// stands before the option, its last two are the space and the value. What is no secret is read again: it may be an option
+/// itself, or have one in its quotes.
+fn mask_options(text: &str, pattern: &Regex, is_secret: impl Fn(&Captures, &str) -> bool) -> String {
+    let (mut out, mut from, mut at) = (String::with_capacity(text.len()), 0, 0);
+    while let Some(found) = pattern.captures_at(text, at) {
+        let group = |back: usize| found.get(found.len() - back).expect("a group of the pattern");
+        let (space, value) = (group(2), group(1));
+        if is_secret(&found, &text[..found.get(1).expect("the start").end()]) {
+            out.push_str(&text[from..value.start()]);
+            out.push_str(&quoted(value.as_str()));
+            (from, at) = (value.end(), value.end());
+        } else {
+            at = space.start();
+        }
+    }
+    out + &text[from..]
+}
+
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| regex(r#"://(?:[^\s"'/?#]*|[^\s"'/@:]*:([^\s"'@]*))@"#));
 static LOGIN: LazyLock<[Regex; 2]> =
     LazyLock::new(|| option(r#"(^|[\s"'`(])(-u|-U|--user|--userpwd|--proxy-user)(SPACE|=|)VALUE"#));
@@ -54,8 +73,20 @@ static REFERENCE: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?:\$\{[^}]*\}?|\$
 /// Values that say how, not what.
 const PLAIN_VALUES: [&str; 8] = ["true", "false", "none", "null", "oauth", "basic", "bearer", "env"];
 /// Commands whose `-p` is a password. The nearest known command before the option decides.
-const LOGIN_COMMANDS: [&str; 9] =
-    ["login", "sshpass", "mysql", "mysqldump", "mysqladmin", "mariadb", "mongo", "mongosh", "mongodump"];
+const LOGIN_COMMANDS: [&str; 5] = ["login", "sshpass", "mongo", "mongosh", "mongodump"];
+/// The same, but the password stands right behind the `-p`: a word after a space is something else.
+const GLUED_COMMANDS: [&str; 4] = ["mysql", "mysqldump", "mysqladmin", "mariadb"];
+/// Words that go on with a sentence after the name of an option (`--password is gone`), in the languages of the app. Any other
+/// word may be a password. `src/shared/secretMask.ts` has the same.
+const SENTENCE_WORDS: &str = "\
+    a al als an and ao aos are as au auch auf aus aux avant avec bei bis but by can cannot ce como con czy da das de del \
+    dem den der des did die do doch does dos du durch e ein eine einen el elle em en entfällt est esta este está et foi \
+    for from fue für gibt goes gone has hat have i ich if il im in instead into is ist it its jak jako jest jeśli już já \
+    kann können la las le les lo los lub ma mais mają mit może można musi muss must na ne nem nicht nie no non not now nur \
+    não o od oder ohne on once only or oraz ou para pas pero peut po pod podaj podaje pode por pour przed przez przy puede \
+    que qui sans se sem ser sera será sich sie sin sind sirve się soll sollte son sont steht sur só są służy tak takes te \
+    that the then this to tylko um uma un una und une usado uses using usunięto użyj von vor w was wenn were when where \
+    which will wird with without works wurde wymaga y z za zawsze ze został została zostało zu zum zur à é és";
 /// Commands whose `-p` is something else.
 const OTHER_COMMANDS: [&str; 41] = [
     "bun",
@@ -109,12 +140,9 @@ pub fn mask(text: &str) -> String {
 }
 
 /// Logins in addresses and in options, and keys known by their beginning. Unless `is_command`, `text` is prose or code: `-p` is
-/// a password only behind a command that takes one, and a plain word after `--password` is the next word of the sentence.
+/// a password only behind a command that takes one.
 fn mask_known(text: &str, is_command: bool) -> String {
     let at = usize::from(is_command);
-    let is_prose = |space: &str, value: &str| {
-        !is_command && (is_placeholder(value) || space.starts_with(char::is_whitespace) && is_word(value))
-    };
     let text = ADDRESS.replace_all(text, |c: &Captures| {
         // `localhost:3000/@vite` has a port and no login.
         let is_port = c.get(1).is_some_and(|rest| {
@@ -123,33 +151,32 @@ fn mask_known(text: &str, is_command: bool) -> String {
         });
         if is_port || c[0].len() == "://@".len() { c[0].to_string() } else { format!("://{MASK}@") }
     });
-    let text = LOGIN[at].replace_all(&text, |c: &Captures| {
+    let text = mask_options(&text, &LOGIN[at], |c, _| {
         let value = &c[4];
         let is_login = value.contains(':') && !value.contains("://") && !is_path(value) && !is_number(value);
         // `-url=...` is another option, and only the short one stands without a space.
         let is_other = c[3].is_empty() && (!c[2].eq("-u") || value.split(':').next().is_some_and(|name| name.contains('=')));
-        if is_login && !is_other && !is_prose(&c[3], value) {
-            format!("{}{}{}{}", &c[1], &c[2], &c[3], quoted(value))
-        } else {
-            c[0].to_string()
+        is_login && !is_other && !is_placeholder(value) && (is_command || !is_word(value))
+    });
+    let text = mask_options(&text, &PASSWORD[at], |c, before| {
+        let (is_glued, value) = (c[2].is_empty(), &c[3]);
+        if value.starts_with('-') || is_reference(value) || is_placeholder(value) {
+            return false;
+        }
+        match nearest_command(before) {
+            Some(Takes::Password) => true,
+            Some(Takes::GluedPassword) => is_glued || is_command || !is_word(value),
+            Some(Takes::Other) => false,
+            None => {
+                let is_other = is_glued && is_p_option(&format!("-p{value}"));
+                is_command && !is_other && !is_path(value) && !is_number(value) && !is_sentence(before, value)
+            }
         }
     });
-    let text = PASSWORD[at].replace_all(&text, |c: &Captures| {
-        let value = &c[3];
-        let is_other = match nearest_command(&text[..c.get(1).map_or(0, |m| m.end())]) {
-            Some(is_login) => !is_login,
-            None if !is_command => true,
-            None => c[2].is_empty() && is_p_option(&format!("-p{value}")),
-        };
-        let is_known =
-            value.starts_with('-') || is_path(value) || is_number(value) || is_reference(value) || is_prose(&c[2], value);
-        if is_other || is_known { c[0].to_string() } else { format!("{}-p{}{}", &c[1], &c[2], quoted(value)) }
-    });
-    let text = OPTION[at].replace_all(&text, |c: &Captures| {
+    let text = mask_options(&text, &OPTION[at], |c, before| {
         let (name, value) = (&c[3], &c[5]);
-        let is_other = is_switch(name) || value.starts_with('-') || is_plain(name, value) || is_prose(&c[4], value);
-        let is_secret = is_secret_name(name) && !is_other;
-        if is_secret { format!("{}{}{name}{}{}", &c[1], &c[2], &c[4], quoted(value)) } else { c[0].to_string() }
+        let is_other = is_switch(name) || value.starts_with('-') || is_plain(name, value) || is_placeholder(value);
+        is_secret_name(name) && !is_other && !is_sentence(before, value)
     });
     mask_keys(&text)
 }
@@ -214,16 +241,29 @@ fn is_plain(name: &str, value: &str) -> bool {
         || is_reference(value)
 }
 
-/// A word of a sentence in any language: letters, of which only the first may be a capital.
+/// Letters, of which only the first may be a capital.
 fn is_word(value: &str) -> bool {
     let word = value.trim_start_matches(['<', '[', '(']).trim_end_matches(['.', ',', ':', '?', '!', '>', ']', ')']);
     word.chars().enumerate().all(|(i, c)| c.is_alphabetic() && (i == 0 || !c.is_uppercase()))
 }
 
-/// What a help text writes for a value: `<key>`, `[KEY]`, `(optional)`.
+/// Whether `value` surely goes on with a sentence that names an option: one of the words that do, and `before` is neither in a
+/// code span nor a command. In doubt it is a password: a hidden word costs less than a shown one.
+fn is_sentence(before: &str, value: &str) -> bool {
+    let word = value.trim_end_matches(['.', ',', ':', '?', '!']).to_lowercase();
+    SENTENCE_WORDS.split(' ').any(|known| known == word)
+        && before.matches('`').count().is_multiple_of(2)
+        && nearest_command(before).is_none()
+}
+
+/// What a help text writes for a value: `<key>`, `[KEY]`, `(optional)`, `(default: ...`, `...`.
 fn is_placeholder(value: &str) -> bool {
-    let value = unquoted(value).trim_end_matches(['.', ',', ':', '?', '!']);
-    [('<', '>'), ('[', ']'), ('(', ')')].iter().any(|(open, close)| value.starts_with(*open) && value.ends_with(*close))
+    let value = unquoted(value);
+    let word = value.trim_end_matches(['.', ',', ':', '?', '!']);
+    word.is_empty() && value.starts_with("...")
+        || word == "(default"
+        || !word.contains(|c: char| c.is_ascii_digit())
+            && [('<', '>'), ('[', ']'), ('(', ')')].iter().any(|(open, close)| word.starts_with(*open) && word.ends_with(*close))
 }
 
 fn is_reference(value: &str) -> bool {
@@ -243,14 +283,27 @@ fn is_number(value: &str) -> bool {
     value.iter().any(u8::is_ascii_digit) && value.iter().all(|b| b.is_ascii_digit() || b".:-".contains(b))
 }
 
-/// Whether the nearest known command in the last command of `text` takes a password with `-p`.
-fn nearest_command(text: &str) -> Option<bool> {
+/// What `-p` means to a command.
+#[derive(Clone, Copy)]
+enum Takes {
+    Password,
+    GluedPassword,
+    Other,
+}
+
+/// The nearest known command in the last command of `text`.
+fn nearest_command(text: &str) -> Option<Takes> {
     let command = text.rsplit([';', '|', '&', '\n']).next().unwrap_or_default();
     command.split_whitespace().rev().find_map(|word| {
         let name = word.trim_matches(['"', '\'', '`', '(']).rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
         let name = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".cmd")).unwrap_or(&name);
-        let is_login = LOGIN_COMMANDS.contains(&name);
-        (is_login || OTHER_COMMANDS.contains(&name)).then_some(is_login)
+        let is_in = |commands: &[&str]| commands.contains(&name);
+        match () {
+            () if is_in(&LOGIN_COMMANDS) => Some(Takes::Password),
+            () if is_in(&GLUED_COMMANDS) => Some(Takes::GluedPassword),
+            () if is_in(&OTHER_COMMANDS) => Some(Takes::Other),
+            () => None,
+        }
     })
 }
 
@@ -317,7 +370,7 @@ mod tests {
             "Set `password: string` in the form, and pass --password only once.",
             "Use -p for the port, --token is gone, see sk-learn and npm_config_cache.",
             "Opcja --password została usunięta",
-            "opcja --token służy do logowania. Hasło --password Podaj sam.",
+            "opcja --token służy do logowania. Hasło --password podaj sam.",
             "Options:\n  --api-key\n  The key of the account",
             "--api-key <key>  The key, --secret [KEY], --password=<your-password>",
             "--token (optional), --api-key (default: none)",
@@ -340,6 +393,9 @@ mod tests {
             ("`tool --password=hunter --secret=\"two words\"`", "`tool --password=*** --secret=\"***\"`"),
             ("--token\n--password hunter2", "--token\n--password ***"),
             ("tool --password \"hunter\" --secret Hunter2x", "tool --password \"***\" --secret ***"),
+            ("Run `sshpass -p hunter ssh host` or login -p hunter", "Run `sshpass -p *** ssh host` or login -p ***"),
+            ("then mongosh -p hunter, tool --password Hunter", "then mongosh -p *** tool --password ***"),
+            ("Start it with tool --verbose --password hunter", "Start it with tool --verbose --password ***"),
             ("key: sk-ant-api03-AbCdEf0123456789", "key: ***"),
             ("Authorization: Bearer abc.def", "Authorization: Bearer ***"),
         ] {

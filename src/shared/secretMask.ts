@@ -33,7 +33,20 @@ const MIN_KEY = 12;
 /** Values that say how, not what. */
 const PLAIN_VALUES = ['true', 'false', 'none', 'null', 'oauth', 'basic', 'bearer', 'env'];
 /** Commands whose `-p` is a password. The nearest known command before the option decides. */
-const LOGIN_COMMANDS = ['login', 'sshpass', 'mysql', 'mysqldump', 'mysqladmin', 'mariadb', 'mongo', 'mongosh', 'mongodump'];
+const LOGIN_COMMANDS = ['login', 'sshpass', 'mongo', 'mongosh', 'mongodump'];
+/** The same, but the password stands right behind the `-p`: a word after a space is something else. */
+const GLUED_COMMANDS = ['mysql', 'mysqldump', 'mysqladmin', 'mariadb'];
+/** Words that go on with a sentence after the name of an option (`--password is gone`), in the languages of the app. Any other word may be a password. */
+const SENTENCE_WORDS = new Set(`
+  a al als an and ao aos are as au auch auf aus aux avant avec bei bis but by can cannot ce como con czy da das de del
+  dem den der des did die do doch does dos du durch e ein eine einen el elle em en entfällt est esta este está et foi
+  for from fue für gibt goes gone has hat have i ich if il im in instead into is ist it its jak jako jest jeśli już já
+  kann können la las le les lo los lub ma mais mają mit może można musi muss must na ne nem nicht nie no non not now nur
+  não o od oder ohne on once only or oraz ou para pas pero peut po pod podaj podaje pode por pour przed przez przy puede
+  que qui sans se sem ser sera será sich sie sin sind sirve się soll sollte son sont steht sur só są służy tak takes te
+  that the then this to tylko um uma un una und une usado uses using usunięto użyj von vor w was wenn were when where
+  which will wird with without works wurde wymaga y z za zawsze ze został została zostało zu zum zur à é és
+`.trim().split(/\s+/));
 /** Commands whose `-p` is something else. */
 const OTHER_COMMANDS = [
   'bun', 'bunx', 'cargo', 'claude', 'codex', 'compose', 'cp', 'docker', 'gemini', 'git', 'grep', 'install', 'jest', 'ls', 'mkdir', 'nc', 'node',
@@ -97,14 +110,50 @@ function isPlain(name: string, value: string): boolean {
   return !/[\p{L}\p{N}]/u.test(word) || word === MASK || isExitCode || PLAIN_VALUES.includes(word.toLowerCase()) || isReference(value);
 }
 
-/** Whether the nearest known command in the last command of `text` takes a password with `-p`; `null` without one. */
-function nearestCommand(text: string): boolean | null {
+/** What a help text writes for a value: `<key>`, `[KEY]`, `(optional)`, `(default: ...`, `...`. */
+function isPlaceholder(value: string): boolean {
+  const plain = unquoted(value);
+  const word = plain.replace(/[.,:?!]+$/, '');
+  return word === '' && plain.startsWith('...') || word === '(default' || !/\d/.test(word) && /^(?:<.*>|\[.*\]|\(.*\))$/s.test(word);
+}
+
+/** What `-p` of the nearest known command in the last command of `text` means; `null` without one. */
+function nearestCommand(text: string): 'password' | 'other' | null {
   for (const word of text.split(/[;|&\n]/).pop()!.split(/\s+/).reverse()) {
     const name = word.replace(/^["'`(]+|["'`(]+$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/\.(?:exe|cmd)$/, '');
-    if (LOGIN_COMMANDS.includes(name)) return true;
-    if (OTHER_COMMANDS.includes(name)) return false;
+    if (LOGIN_COMMANDS.includes(name) || GLUED_COMMANDS.includes(name)) return 'password';
+    if (OTHER_COMMANDS.includes(name)) return 'other';
   }
   return null;
+}
+
+/**
+ * Whether `value` surely goes on with a sentence that names an option: one of the words that do, and `before` is neither in a
+ * code span nor a command. In doubt it is a password: a hidden word costs less than a shown one.
+ */
+const isSentence = (before: string, value: string): boolean =>
+  SENTENCE_WORDS.has(value.replace(/[.,:?!]+$/, '').toLowerCase()) && before.split('`').length % 2 === 1 && nearestCommand(before) === null;
+
+/**
+ * `text` with the value masked after every option of `pattern` where `isSecret` says so. The first group of `pattern` is what
+ * stands before the option, its last two are the space and the value. What is no secret is read again: it may be an option
+ * itself, or have one in its quotes.
+ */
+function maskOptions(text: string, pattern: RegExp, isSecret: (groups: readonly string[], before: string) => boolean): string {
+  let out = '';
+  let from = 0;
+  pattern.lastIndex = 0;
+  for (let found = pattern.exec(text); found; found = pattern.exec(text)) {
+    const [space, value] = found.slice(-2);
+    const end = found.index + found[0].length;
+    if (isSecret(found, text.slice(0, found.index + found[1].length))) {
+      out += text.slice(from, end - value.length) + quoted(value);
+      from = end;
+    } else {
+      pattern.lastIndex = end - value.length - space.length;
+    }
+  }
+  return out + text.slice(from);
 }
 
 /** `name=value`, `name: value`, `"name":"value"`, `?name=value&`. What follows a name that is no secret may be such a name again. */
@@ -129,24 +178,23 @@ function maskNamed(text: string): string {
  * what tells it.
  */
 export function maskSecrets(text: string): string {
-  const known = text
-    // `localhost:3000/@vite` has a port and no login.
-    .replace(ADDRESS, (all, rest?: string) => (all === '://@' || rest !== undefined && /^\d+\//.test(rest) ? all : `://${MASK}@`))
-    .replace(LOGIN, (all: string, before: string, option: string, space: string, value: string) => {
-      const isLogin = value.includes(':') && !value.includes('://') && !isPath(value) && !isNumber(value);
-      // `-url=...` is another option, and only the short one stands without a space.
-      const isOther = space === '' && (option !== '-u' || value.split(':')[0].includes('='));
-      return isLogin && !isOther ? before + option + space + quoted(value) : all;
-    })
-    .replace(PASSWORD, (all: string, before: string, space: string, value: string, at: number, whole: string) => {
-      const isLogin = nearestCommand(whole.slice(0, at + before.length));
-      const isOther = isLogin === null ? space === '' && isPOption(`-p${value}`) : !isLogin;
-      const isKnown = value.startsWith('-') || isPath(value) || isNumber(value) || isReference(value);
-      return isOther || isKnown ? all : `${before}-p${space}${quoted(value)}`;
-    })
-    .replace(OPTION, (all: string, before: string, dashes: string, name: string, space: string, value: string) => (
-      isSecretName(name) && !isSwitch(name) && !value.startsWith('-') && !isPlain(name, value) ? before + dashes + name + space + quoted(value) : all
-    ));
+  // `localhost:3000/@vite` has a port and no login.
+  let known = text.replace(ADDRESS, (all, rest?: string) => (all === '://@' || rest !== undefined && /^\d+\//.test(rest) ? all : `://${MASK}@`));
+  known = maskOptions(known, LOGIN, ([, , option, space, value]) => {
+    const isLogin = value.includes(':') && !value.includes('://') && !isPath(value) && !isNumber(value);
+    // `-url=...` is another option, and only the short one stands without a space.
+    const isOther = space === '' && (option !== '-u' || value.split(':')[0].includes('='));
+    return isLogin && !isOther && !isPlaceholder(value);
+  });
+  known = maskOptions(known, PASSWORD, ([, , space, value], before) => {
+    if (value.startsWith('-') || isReference(value) || isPlaceholder(value)) return false;
+    const takes = nearestCommand(before);
+    if (takes !== null) return takes === 'password';
+    return !(space === '' && isPOption(`-p${value}`)) && !isPath(value) && !isNumber(value) && !isSentence(before, value);
+  });
+  known = maskOptions(known, OPTION, ([, , , name, , value], before) => (
+    isSecretName(name) && !isSwitch(name) && !value.startsWith('-') && !isPlain(name, value) && !isPlaceholder(value) && !isSentence(before, value)
+  ));
   return maskNamed(known).replace(WORD, (word) => (hasKeyStart(word.replace(/^-+/, '')) ? MASK : word));
 }
 
