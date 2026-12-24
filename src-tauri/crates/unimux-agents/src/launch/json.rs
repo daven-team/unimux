@@ -44,6 +44,7 @@ pub fn options(v: &Value) -> LaunchOptions {
         agent_instructions: s(v, "agentInstructions"),
         append_prompt_file: None,
         strict_mcp: false,
+        batch_alone: false,
     }
 }
 

@@ -211,6 +211,21 @@ pub struct LaunchOptions {
     /// 1.3.0: the cell's catalog agent uses only the MCP servers unimux names (Claude's `--strict-mcp-config`; Codex has no
     /// such switch).
     pub strict_mcp: bool,
+    /// 1.3.0: the cell's shell is PowerShell and the CLI a batch file without a `.ps1` ([`direct::batch_file_alone`]):
+    /// PowerShell starts it through cmd.exe, which ends the line at its first line break. The texts are those cmd gets.
+    pub batch_alone: bool,
+}
+
+impl LaunchOptions {
+    /// The shell whose rules the texts follow; the quotes around them are always those of `shell`.
+    fn text_shell(&self) -> Shell {
+        if self.batch_alone { Shell::Cmd } else { self.shell }
+    }
+
+    /// [`user_mcp::typed_codex_overrides`] for this line.
+    pub fn typed_codex_overrides(&self, mcp: &McpLaunch) -> (Vec<String>, Vec<String>) {
+        user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, self.text_shell())
+    }
 }
 
 fn truthy(s: &Option<String>) -> Option<&str> {
@@ -219,8 +234,8 @@ fn truthy(s: &Option<String>) -> Option<&str> {
 
 /// One of `LaunchOptions::extra_args` for the cell's shell. cmd has no quoting for `"` inside an argument: the TOML basic
 /// strings become literal ones there (`flavor::codex_env_overrides` never lets a quote into a value).
-fn extra_arg(arg: &str, shell: Shell) -> String {
-    if shell == Shell::Cmd { provider_word(&arg.replace('"', "'"), shell) } else { provider_word(arg, shell) }
+fn extra_arg(arg: &str, opts: &LaunchOptions) -> String {
+    if opts.text_shell() == Shell::Cmd { typed_word(&arg.replace('"', "'"), opts) } else { typed_word(arg, opts) }
 }
 
 /// The instructions of the cell's agent as plain text: LF line ends, none of the control characters a terminal or a process
@@ -237,13 +252,13 @@ fn system_text(opts: &LaunchOptions) -> String {
     let rules = truthy(&opts.system_prompt).map(shell_safe_text).unwrap_or_default();
     let Some(agent) = agent_text(opts) else { return rules };
     let text = if rules.is_empty() { agent } else { format!("{agent}\n\n{rules}") };
-    if opts.shell == Shell::Cmd { shell_safe_text(&text) } else { text }
+    if opts.text_shell() == Shell::Cmd { shell_safe_text(&text) } else { text }
 }
 
 /// Codex's `developer_instructions` override with [`system_text`]: a TOML literal string for plain words, a basic one for the
 /// text of an agent.
 fn codex_instructions(system: &str, opts: &LaunchOptions) -> String {
-    if opts.shell == Shell::Cmd || agent_text(opts).is_none() {
+    if opts.text_shell() == Shell::Cmd || agent_text(opts).is_none() {
         return format!("developer_instructions='{system}'");
     }
     let mut setting = String::from("developer_instructions=");
@@ -284,6 +299,28 @@ fn text_arg(text: &str, shell: Shell) -> String {
     shell_quote(&out, shell)
 }
 
+/// One argument of the launch line. For a batch file alone cmd.exe reads what PowerShell makes of it, and PowerShell puts only
+/// an argument with white space in double quotes: another one with an operator of cmd brings its own.
+fn typed_arg(text: &str, opts: &LaunchOptions) -> String {
+    if !opts.batch_alone {
+        return shell_quote(text, opts.shell);
+    }
+    if text.contains(char::is_whitespace) || !text.contains(['&', '|', '<', '>', '^', '(', ')']) {
+        return text_arg(text, opts.shell);
+    }
+    let trailing = text.len() - text.trim_end_matches('\\').len();
+    ps_quote(&format!("\"{text}{}\"", "\\".repeat(trailing)))
+}
+
+/// [`typed_arg`] for what is not a plain word (see [`provider_word`]).
+fn typed_word(word: &str, opts: &LaunchOptions) -> String {
+    if opts.batch_alone && provider_word(word, opts.shell) != word {
+        typed_arg(word, opts)
+    } else {
+        provider_word(word, opts.shell)
+    }
+}
+
 /// JS `s.replace(/\s+/g, ' ')`.
 fn squeeze_js_space(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -302,13 +339,21 @@ fn squeeze_js_space(s: &str) -> String {
     out
 }
 
-fn prompt_arg(p: &PromptFile, shell: Shell) -> String {
+/// The prompt as a cell with cmd gives it: one line without double quotes.
+fn one_line_prompt(p: &PromptFile) -> String {
+    js_trim(&squeeze_js_space(&p.text).replace('"', "'")).to_string()
+}
+
+fn prompt_arg(p: &PromptFile, opts: &LaunchOptions) -> String {
+    let shell = opts.shell;
     if shell.posix() {
         return format!("\"$(cat {})\"", posix_quote(&p.file));
     }
     if shell == Shell::Cmd {
-        let text = squeeze_js_space(&p.text).replace('"', "'");
-        return format!("\"{}\"", js_trim(&text));
+        return format!("\"{}\"", one_line_prompt(p));
+    }
+    if opts.batch_alone {
+        return typed_arg(&one_line_prompt(p), opts);
     }
     format!("(Get-Content -Raw -Encoding utf8 -LiteralPath {})", ps_quote(&p.file))
 }
@@ -415,7 +460,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
         None
     };
     let prompt = prompt.filter(|p| !js_trim(&p.text).is_empty());
-    let claude_prompt = (profile.cli == "claude").then(|| prompt.map(|p| prompt_arg(p, shell))).flatten();
+    let claude_prompt = (profile.cli == "claude").then(|| prompt.map(|p| prompt_arg(p, opts))).flatten();
     let system = system_text(opts);
     match profile.cli.as_str() {
         "claude" => {
@@ -429,11 +474,11 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
             }
             if let Some(path) = truthy(&opts.claude_settings_path) {
                 parts.push("--settings".into());
-                parts.push(shell_quote(path, shell));
+                parts.push(typed_arg(path, opts));
             }
             if let Some(path) = opts.mcp.as_ref().and_then(|m| m.claude_config_path.as_deref()).filter(|p| !p.is_empty()) {
                 parts.push("--mcp-config".into());
-                parts.push(shell_quote(path, shell));
+                parts.push(typed_arg(path, opts));
             }
             if opts.strict_mcp {
                 parts.push("--strict-mcp-config".into());
@@ -446,7 +491,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
         }
         "codex" => {
             parts.push("codex".into());
-            parts.extend(opts.extra_args.iter().map(|a| extra_arg(a, shell)));
+            parts.extend(opts.extra_args.iter().map(|a| extra_arg(a, opts)));
             if opts.resume
                 && let Some(id) = session
             {
@@ -457,7 +502,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
                 // Single-quoted TOML inside; cmd gets double quotes around the whole override.
                 for o in codex_hook_overrides(url)? {
                     parts.push("-c".into());
-                    parts.push(if shell == Shell::Cmd { format!("\"{o}\"") } else { shell_quote(&o, shell) });
+                    parts.push(if shell == Shell::Cmd { format!("\"{o}\"") } else { typed_arg(&o, opts) });
                 }
             } else {
                 parts.push("-c".into());
@@ -473,6 +518,8 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
                     // cmd does not interpret TOML single quotes; these generated values contain no spaces / apostrophes.
                     parts.push(if shell == Shell::Cmd {
                         format!("mcp_servers.unimux.{key}='{value}'")
+                    } else if opts.batch_alone {
+                        typed_arg(&format!("mcp_servers.unimux.{key}='{value}'"), opts)
                     } else {
                         shell_quote(&setting, shell)
                     });
@@ -481,9 +528,9 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
                 parts.push(format!("mcp_servers.unimux.tool_timeout_sec={MCP_TOOL_TIMEOUT_SEC}"));
             }
             if let Some(mcp) = &opts.mcp {
-                for o in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, shell).0 {
+                for o in opts.typed_codex_overrides(mcp).0 {
                     parts.push("-c".into());
-                    parts.push(provider_word(&o, shell));
+                    parts.push(typed_word(&o, opts));
                 }
             }
             if !system.is_empty() {
@@ -507,7 +554,7 @@ pub fn build_cli_command(profile: &Profile, opts: &LaunchOptions) -> Result<Opti
         && profile.cli == "codex"
         && let Some(p) = prompt
     {
-        parts.push(prompt_arg(p, shell));
+        parts.push(prompt_arg(p, opts));
     }
     Ok(Some(parts.join(" ")))
 }

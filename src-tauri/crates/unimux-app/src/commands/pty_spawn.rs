@@ -202,6 +202,23 @@ fn only_shell_finds(detected: Option<&CliStatus>) -> bool {
     detected.is_some_and(|s| s.state == CliState::Found && s.source == Some(CliSource::Shell))
 }
 
+/// The batch file that a cell with PowerShell starts for its CLI, when there is no more than that: it takes texts of one line only.
+fn batch_file_alone(
+    profile: &Profile,
+    descriptor: Option<&ProviderDescriptor>,
+    shell: Shell,
+    env: &[(String, String)],
+    cwd: &str,
+    detected: Option<&CliStatus>,
+) -> Option<PathBuf> {
+    if !cfg!(windows) || profile.cli == "shell" {
+        return None;
+    }
+    let opts = LaunchOptions { shell, descriptor: descriptor.cloned(), ..Default::default() };
+    let by_shell = only_shell_finds(detected);
+    launch::direct::batch_file_alone(profile, &opts, env, Path::new(cwd), found_path(detected), by_shell)
+}
+
 /// A provider beyond Claude and Codex prefers the path its detection found (Claude and Codex ignore it, as in 1.2.8).
 fn found_path(detected: Option<&CliStatus>) -> Option<&Path> {
     detected.filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref()).map(Path::new)
@@ -680,8 +697,15 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     let codex_notify_url = if is_codex { Some(ctx.hooks.prepare_codex(cell)) } else { None };
     let kind = ShellKind::parse(settings_shell(&state)).unwrap_or(ShellKind::Pwsh);
     let shell = line_shell(kind, &env);
+    let detected = match provider {
+        Some((id, ..)) => detector.peek_provider(id.as_str()),
+        None => cli.and_then(|id| detector.peek(id)),
+    };
+    let batch_file = batch_file_alone(profile, provider.map(|(_, d, _)| d), shell, &env, &req.cwd, detected.as_ref());
     if is_codex {
-        given.keep_codex_config(ctx, cell, &env, &req.cwd, shell);
+        // A batch file alone gets its texts as cmd does.
+        let text_shell = if batch_file.is_some() { Shell::Cmd } else { shell };
+        given.keep_codex_config(ctx, cell, &env, &req.cwd, text_shell);
     }
     // A coordinator gets its delegation rules as system instructions (none in "ask" mode); the user's own Codex
     // developer_instructions are never replaced by them. The instructions of an agent the user chose do replace those.
@@ -714,25 +738,20 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         agent_instructions: has_instructions.then(|| given.told.clone()),
         append_prompt_file,
         strict_mcp: given.strict_mcp,
+        batch_alone: batch_file.is_some(),
     };
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
     // fallback (launch::direct says when) and the way back for A/B (MC_AGENT_VIA_SHELL=1, check builds).
     // The last answer: the line is too long for the batch file it would start.
     let start = |opts: &LaunchOptions| -> Result<(Option<String>, Option<AgentLaunch>, bool), String> {
         let command = launch::build_launch_command(profile, opts).map_err(str::to_string)?;
-        if command.is_none() || !cfg!(windows) || ctx.overrides.agent_via_shell {
+        if command.is_none() || !cfg!(windows) {
             return Ok((command, None, false));
         }
-        let detected = match provider {
-            Some((id, ..)) => detector.peek_provider(id.as_str()),
-            None => cli.and_then(|id| detector.peek(id)),
-        };
-        let detected = detected.as_ref();
-        let agent = direct_agent(profile, opts, &env, &req.cwd, detected);
-        let is_over_batch = has_instructions
-            && agent.is_none()
-            && !only_shell_finds(detected)
-            && launch::direct::over_batch_line(profile, opts, &env, Path::new(&req.cwd), found_path(detected));
+        let agent =
+            if ctx.overrides.agent_via_shell { None } else { direct_agent(profile, opts, &env, &req.cwd, detected.as_ref()) };
+        let script = batch_file.as_deref().filter(|_| agent.is_none());
+        let is_over_batch = script.is_some_and(|script| launch::direct::over_batch_line(profile, opts, &env, script));
         Ok((command, agent, is_over_batch))
     };
     let (mut command, mut agent, mut is_over_batch) = start(&opts)?;
@@ -741,11 +760,15 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         opts.agent_instructions = Some(given.told.clone());
         (command, agent, is_over_batch) = start(&opts)?;
     }
-    if has_instructions
+    // The prompt stands in the line of a batch file alone.
+    let has_long_line = has_instructions || batch_file.is_some() && has_prompt;
+    if has_long_line
         && agent.is_none()
         && let Some(line) = &command
     {
-        if is_over_batch || opts.shell == Shell::Cmd && line.encode_utf16().count() > launch::direct::MAX_CMD_LINE {
+        if has_instructions && is_over_batch
+            || opts.shell == Shell::Cmd && line.encode_utf16().count() > launch::direct::MAX_CMD_LINE
+        {
             files.iter().for_each(|file| drop(std::fs::remove_file(file)));
             end_cell_mcp(ctx, cell);
             return Ok(refused(too_long_here(ctx, "8 000")));
@@ -780,7 +803,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     if agent.is_none()
         && let Some(mcp) = &opts.mcp
     {
-        for name in user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, opts.shell).1 {
+        for name in opts.typed_codex_overrides(mcp).1 {
             let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
             crate::mcp_servers::notice(ctx, Some(cell), key, &[("name", &name)]);
         }
@@ -1025,6 +1048,24 @@ mod tests {
         assert!(ctx.take_notices("main", 9).is_empty());
         assert_eq!(told(with_skills(""), Shell::Cmd), "", "cmd cannot take the user's text as it is");
         assert_eq!(ctx.take_notices("main", 9).len(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_batch_file_that_only_the_shell_finds_gets_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("claude.cmd");
+        std::fs::write(&file, "").unwrap();
+        let mut found = CliStatus::new(unimux_agents::cli::status::CliId::Claude, CliState::Found, None, 0);
+        found.path = Some(file.to_string_lossy().into_owned());
+        found.source = Some(CliSource::Shell);
+        let claude = Profile { cli: "claude".into(), args: String::new() };
+        let alone =
+            |profile: &Profile, shell, found: &CliStatus| batch_file_alone(profile, None, shell, &[], "C:\\", Some(found));
+        assert_eq!(alone(&claude, Shell::Pwsh, &found), Some(file));
+        assert_eq!(alone(&claude, Shell::Cmd, &found), None);
+        found.source = Some(CliSource::Path);
+        assert_eq!(alone(&claude, Shell::Pwsh, &found), None, "the cell's own PATH decides");
     }
 
     #[cfg(windows)]

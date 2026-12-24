@@ -475,15 +475,48 @@ fn a_batch_file_alone_gets_the_whole_text_as_plain_words() {
     // What passes unchanged stays unchanged.
     assert_eq!(args(&claude(), &opts("It's $5", Shell::Pwsh)).unwrap(), s(&["--append-system-prompt", "It's $5"]));
 
-    let over = |opts: &LaunchOptions| over_batch_line(&claude(), opts, &env, cwd.path(), None);
-    assert!(!over(&told));
-    let long = opts(&"word\n".repeat(2_000), Shell::Powershell);
-    assert!(over(&long) && args(&claude(), &long).is_none());
-    // cmd as the cell's shell has its own limit, and a .ps1 takes it all.
-    assert!(!over(&opts(&"word\n".repeat(2_000), Shell::Cmd)));
-    std::fs::write(bin.path().join("claude.cmd"), "rem %dp0%").unwrap();
+    // Up to the limit it starts, above it the cell says so: nothing in between.
+    let script = bin.path().join("claude.cmd");
+    let mut refused = 0;
+    for len in 7_600..8_000 {
+        let long = opts(&format!("a\n{}", "\u{17c}".repeat(len)), Shell::Powershell);
+        let is_over = over_batch_line(&claude(), &long, &env, &script);
+        assert_eq!(is_over, args(&claude(), &long).is_none(), "{len}");
+        refused += usize::from(is_over);
+    }
+    assert!((1..400).contains(&refused), "{refused}");
+    // Arguments that only the shell can read count as typed.
+    let quoted = Profile { args: format!("--allowedTools \"{}\"", "x".repeat(8_000)), ..claude() };
+    assert!(over_batch_line(&quoted, &told, &env, &script));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_batch_file_alone_is_seen_wherever_the_shell_finds_it() {
+    let (bin, cwd) = (dir(), dir());
+    let script = bin.path().join("claude.cmd");
+    std::fs::write(&script, "").unwrap();
+    let env = path_env(&[bin.path()]);
+    let alone = |shell, env: &[(String, String)], found: Option<&Path>, by_shell| {
+        let opts = LaunchOptions { shell, ..Default::default() };
+        batch_file_alone(&claude(), &opts, env, cwd.path(), found, by_shell)
+    };
+    assert_eq!(alone(Shell::Powershell, &env, None, false).as_ref(), Some(&script));
+    assert_eq!(alone(Shell::Cmd, &env, None, false), None, "cmd has its own line");
+    // Only the user's PowerShell profile leads there.
+    assert_eq!(alone(Shell::Pwsh, &[], None, false), None);
+    assert_eq!(alone(Shell::Pwsh, &[], Some(&script), true).as_ref(), Some(&script));
+    // A relative PATH entry: never started directly, but the shell runs it.
+    std::fs::create_dir(cwd.path().join("tools")).unwrap();
+    std::fs::write(cwd.path().join("tools/claude.cmd"), "").unwrap();
+    let relative = [("PATH".to_string(), "tools".to_string())];
+    assert_eq!(find_cli("claude", Shell::Pwsh, &relative, cwd.path()), None);
+    assert!(alone(Shell::Pwsh, &relative, None, false).is_some());
+    // The .ps1 beside it takes every text.
+    std::fs::write(&script, "rem %dp0%").unwrap();
     std::fs::write(bin.path().join("claude.ps1"), "").unwrap();
-    assert!(!over(&long));
+    assert_eq!(alone(Shell::Pwsh, &env, None, false), None);
+    assert_eq!(alone(Shell::Pwsh, &[], Some(&script), true), None);
 }
 
 // ── piped provider children ──────────────────────────────────────────────────

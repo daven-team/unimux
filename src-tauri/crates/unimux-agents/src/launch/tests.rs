@@ -360,6 +360,62 @@ fn windows_powershell_passes_the_texts_on_whole() {
     }
 }
 
+// What no direct start takes (arguments with quotes, a `%`) is typed: cmd.exe must get one line and no operator of its own.
+#[cfg(windows)]
+#[test]
+fn a_typed_line_reaches_a_batch_file_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let (script, got) = (dir.path().join("line.txt"), dir.path().join("args.json"));
+    let exe = std::env::current_exe().unwrap();
+    let batch = format!("@\"{}\" launch::tests::notes_its_arguments --exact -- %*\r\n", exe.display());
+    for cli in ["claude", "codex"] {
+        std::fs::write(dir.path().join(format!("{cli}.cmd")), &batch).unwrap();
+    }
+    let path = std::env::join_paths(
+        std::iter::once(dir.path().to_path_buf()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let prompts = ["Do 100% of it!\nThen say \"hi\" & stop\\", "one&two", "it\u{2019}s|(x)\\"];
+    for cli in ["claude", "codex"] {
+        for prompt in prompts {
+            let bare = Profile { cli: cli.into(), args: String::new() };
+            let quoted = Profile { args: "--allowedTools \"Bash(git *)\"".into(), ..bare.clone() };
+            let opts = LaunchOptions {
+                batch_alone: true,
+                claude_settings_path: Some("C:\\A&B\\s.json".into()),
+                extra_args: vec!["-c".into(), "x=\"a&b\"".into()],
+                mcp: Some(McpLaunch {
+                    url: "http://127.0.0.1:1/mcp".into(),
+                    token_env: Some("T".into()),
+                    codex_user_overrides: vec!["mcp_servers.u.args=[\"c&d\",\"e f\"]".into()],
+                    ..Default::default()
+                }),
+                initial_prompt: Some(PromptFile { file: "C:\\none".into(), text: prompt.into() }),
+                ..agent("You \"check\" things.\n\n## Skills\n- tone", Shell::Powershell)
+            };
+            std::fs::write(&script, build(&quoted, opts.clone())).unwrap();
+            let line = saved_line(&script.to_string_lossy(), Shell::Powershell).unwrap();
+            let status = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &line])
+                .env("UNIMUX_TEST_ARGS_FILE", &got)
+                .env("PATH", &path)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let args: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&got).unwrap()).unwrap();
+            // The same as without the shell; the user's own arguments stand before the prompt of Codex.
+            let mut wanted = direct::cli_args(&bare, &opts).unwrap();
+            wanted.iter_mut().filter(|a| *a == "x=\"a&b\"").for_each(|a| *a = "x='a&b'".into());
+            let at = if cli == "codex" { wanted.len() - 1 } else { wanted.len() };
+            wanted.splice(at..at, ["--allowedTools".to_string(), "Bash(git *)".to_string()]);
+            assert_eq!(args, wanted, "{prompt}");
+            assert!(args.iter().any(|a| a.contains("You check things. ## Skills - tone")), "{args:?}");
+            std::fs::remove_file(&got).unwrap();
+        }
+    }
+}
+
 #[test]
 fn too_long_agent_instructions_are_refused() {
     let o = agent(&"x".repeat(AGENT_INSTRUCTIONS_MAX + 1), Shell::Pwsh);
