@@ -9,7 +9,7 @@ use unimux_chat::media::{
 };
 use unimux_chat::{ChatMedia, ChatService, MediaOrigin, ThreadId};
 use unimux_core::features::FeatureId;
-use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
+use unimux_mcp::apptools::{Said, THREAD_ACTOR_PREFIX};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::{AppBridge, not_implemented};
@@ -21,8 +21,8 @@ pub const NOT_A_CHAT: &str =
 pub const PATHS: &str = "paths must name 1 to 10 files.";
 /// Nobody would answer the question in a turn that a routine or a workflow started.
 pub const NOBODY_THERE: &str = "The user has to allow this file, and nobody watches this run. Tell the user its path instead.";
-/// The dialog closed by itself: no word of the user.
-pub const NOBODY_ANSWERED: &str = "Nobody answered in time whether you may show this, which is not a decision of the user. Nothing was shown. Tell the user the path and offer to show the file when the user is back.";
+/// The dialog closed by itself: this goes beside the reason that all such questions have.
+pub const SHOW_LATER: &str = "Tell the user the path and offer to show the file when the user is back.";
 pub const CHANGED: &str = "The file changed while the user was asked. Nothing was shown.";
 const SEEN: &str = "The user sees it in the chat now. Do not repeat the path or the content.";
 
@@ -133,9 +133,9 @@ async fn show(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         }
         // The files stay open meanwhile.
         match bridge.user_says(call, text).await {
-            Some(true) => {}
-            Some(false) => return Ok(json!({ "denied": true })),
-            None => return fail(NOBODY_ANSWERED),
+            Said::Yes => {}
+            Said::No => return Ok(json!({ "denied": true })),
+            Said::Nothing => return Ok(json!({ "denied": true, "note": SHOW_LATER })),
         }
     }
     let owner = MediaOwner::from(&thread);

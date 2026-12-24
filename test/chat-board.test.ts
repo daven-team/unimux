@@ -93,6 +93,12 @@ describe('threads board', () => {
     expect(ids('done')).toEqual(['readErr']);
   });
 
+  it('has the workflow runs that wait for a decision under Needs you, by when they began to wait', () => {
+    const run = (runId: string, at: number) => ({ runId, workflowId: 'w', projectId: 'p', title: 'Release', question: 'Go?', at });
+    const { needsYou } = boardSections({ now: 100, threads: [thread('ask', { needsYou: true })], cells: [], runs: [run('early', 5), run('late', 20)] });
+    expect(needsYou.map((e) => (e.kind === 'run' ? e.run.runId : e.kind))).toEqual(['late', 'thread', 'early']);
+  });
+
   it('forgets finished cells after a day and keeps threads until they are archived', () => {
     const day = 24 * 60 * 60 * 1000;
     const now = 100 * day;
@@ -118,6 +124,7 @@ let mounted: Mounted;
 let threads: any[] = [];
 const list = vi.fn();
 const read = vi.fn(async (threadId: string): Promise<any> => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
+const workflows = { list: vi.fn(async (): Promise<any[]> => [{ id: 'w', name: 'Release' }]), runs: vi.fn(async (): Promise<any[]> => []) };
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -134,6 +141,7 @@ describe('ThreadsBoard', () => {
         features: async () => ({ agentMode: true }),
         on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
         chat: { list, visible: vi.fn(), read },
+        workflows,
         detach: { revealCell: vi.fn(), focus: vi.fn() },
         applyStateEdit: () => new Promise(() => undefined),
       },
@@ -183,6 +191,44 @@ describe('ThreadsBoard', () => {
     expect(q('board-section-needsYou').querySelector('.ui-badge')?.getAttribute('title')).toBe('Needs you: 2');
     expect(q('board-section-unread').textContent).toBe('UnreadNothing here');
     expect(await axeViolations(q('threads-board'))).toEqual([]);
+  });
+
+  it('lists a chat whose agent asks whether it may show a file from elsewhere, until the question is over', async () => {
+    const { receiveDialog } = await import(/* @vite-ignore */ `${src}mcpDialogs`);
+    await upsert(thread('show', { status: 'working', updatedAt: Date.now() }));
+    expect(entriesIn('needsYou')).toEqual(['cell-c1']);
+    const asks = (id: string, target: string) => ({ id, cell: 'thread:show', cellName: 'Claude', actionKey: 'pokazać w czacie coś spoza projektu: {target}', target });
+    await act(async () => { receiveDialog('confirm', asks('1', 'C:\\Downloads\\plan.pdf')); receiveDialog('confirm', asks('2', 'C:\\b.txt')); });
+    expect(entriesIn('needsYou')).toEqual(['thread-show', 'cell-c1']);
+    expect(q('board-entry-thread-show').textContent).toContain('C:\\Downloads\\plan.pdf');
+    expect(q('board-entry-thread-show').textContent).not.toContain('b.txt');
+    await act(async () => { receiveDialog('confirm', { id: '1', done: true }); });
+    expect(q('board-entry-thread-show').textContent).toContain('b.txt');
+    await act(async () => { receiveDialog('confirm', { id: '2', done: true }); });
+    expect(entriesIn('needsYou')).toEqual(['cell-c1']);
+    expect(entriesIn('working')).toContain('thread-show');
+  });
+
+  it('lists a workflow run that waits for an approval until it is decided, and opens it without deciding', async () => {
+    const { ApprovalsBadge } = await import(/* @vite-ignore */ `${src}routines/ApprovalsBadge`);
+    const tile = await mount(React.createElement(ApprovalsBadge));
+    const run = (runId: string, more = {}) => ({ runId, workflowId: 'w', projectId: 'p', status: 'waitingApproval', currentStep: 'q', startedAt: 1, log: [{ stepId: 'q', status: 'running', startedAt: Date.now() - 7.5 * 60_000, output: 'Publish 1.3.0?' }], ...more });
+    workflows.runs.mockResolvedValue([run('r'), run('gone', { projectId: 'gone' }), run('newer', { readOnly: true }), run('busy', { status: 'waitingTurn' })]);
+    await emit('workflows:run', run('r'));
+    expect(entriesIn('needsYou')).toEqual(['cell-c1', 'run-r']);
+    const row = q('board-entry-run-r');
+    for (const text of ['Release', 'Publish 1.3.0?', 'Workflow · Shop', '7 min']) expect(row.textContent).toContain(text);
+    expect(row.querySelectorAll('button')).toHaveLength(0);
+    expect(tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label')).toBe('Workflows waiting for your approval: 1');
+    expect(await axeViolations(q('threads-board'))).toEqual([]);
+    await press(row, 'Enter');
+    expect(store.getUi().railView).toBe('workflows');
+    // Its decision ends the wait.
+    workflows.runs.mockResolvedValue([run('r', { status: 'completed' })]);
+    await emit('workflows:run', run('r', { status: 'completed' }));
+    expect(q('board-entry-run-r')).toBeNull();
+    expect(tile.container.textContent).toBe('');
+    await tile.unmount();
   });
 
   it('keeps finished entries folded until they are asked for', async () => {

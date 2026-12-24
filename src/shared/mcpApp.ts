@@ -23,12 +23,12 @@ export interface McpAsker { cell: string; cellName: string; cellColor?: string }
 
 /** A confirmation (`mcp:confirm`), or `done` when it was answered elsewhere or timed out (the dialog drops it). */
 export type McpConfirmRequest =
-  | { id: string; done: true }
+  | { id: string; done: true; /** Nobody answered in time. */ expired?: true }
   | (McpAsker & { id: string; done?: undefined; actionKey: McpConfirmKey; target: string; params?: Record<string, string>; /** The unified diff of the change. */ diff?: string; /** What an agent will be told. */ prompt?: string; /** The arguments of the call. */ input?: Record<string, unknown> });
 
 /** A password question (`mcp:secret`) with the shape of today's SSH / DB prompts, or `done`. */
 export type McpSecretRequest =
-  | { id: string; done: true }
+  | { id: string; done: true; /** Nobody answered in time. */ expired?: true }
   | (McpAsker & { id: string; done?: undefined; target: string; prompt: DbPrompt });
 
 /** The user's answer to a password question: the reply of the SSH cell card / DB login (null: closed without answering). */

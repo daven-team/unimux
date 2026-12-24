@@ -83,6 +83,15 @@ impl CoordinatorEvents for AppSshEvents {
         }
     }
 
+    /// Only an agent's login tells a question the user answered from one that nobody did.
+    fn answered(&self, cell_id: &str) {
+        if is_mcp_session_id(cell_id)
+            && let Some(sink) = self.mcp.get()
+        {
+            sink.answered(cell_id);
+        }
+    }
+
     fn vault_changed(&self) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         tauri::async_runtime::spawn(async move {

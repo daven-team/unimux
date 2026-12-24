@@ -10,6 +10,7 @@ use unimux_providers::ProviderId;
 use unimux_routines::{RoutineEngine, RunState, RunStatus, Trigger, WaitsFor};
 
 use super::*;
+use crate::commands::os::NoticeTarget;
 use crate::dashboard::tests::{wait_for, watched};
 use crate::mcp_app::routines::AutomationTools;
 use crate::orchestration::worktrees::tests::{commit, git};
@@ -19,6 +20,13 @@ use crate::routines::starts::StartedRun;
 use crate::routines::tests::{
     Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, roomy_lab, router, saved, untrusting_lab,
 };
+
+/// Its notifications are only recorded.
+fn offscreen_context() -> crate::chat_wiring::tests::TestContext {
+    let overrides =
+        unimux_core::dev_overrides::DevOverrides { features: Some("agentMode=on".into()), offscreen: true, ..Default::default() };
+    crate::chat_wiring::tests::test_context_with(overrides, crate::routines::tests::state())
+}
 
 fn prompt(id: &str, agent: &str, outputs: &str) -> Value {
     json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "agent", "agentRef": agent },
@@ -78,6 +86,18 @@ fn routines_on(lab: &Lab) {
 
 async fn ipc(router: &Router, channel: &str, args: Value) -> Value {
     invoke(router, channel, args.as_array().unwrap().clone()).await
+}
+
+/// The rail asks for the runs at every start.
+#[tokio::test]
+async fn asking_for_the_runs_makes_no_service_for_a_user_without_any() {
+    let ctx = super::super::tests::context("agentMode=on");
+    let router = router(&ctx);
+    assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
+    assert!(ctx.routines.get().is_none());
+    std::fs::create_dir_all(runs_dir(&ctx).join("one")).unwrap();
+    assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
+    assert!(ctx.routines.get().is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -735,6 +755,57 @@ async fn approval_is_only_answered_through_the_window_channel() {
     assert_eq!(ipc(&router, "workflows:approval", json!([run, "b", false, "Later"])).await, json!({ "ok": true }));
     let run = ended(&lab, &run).await;
     assert_eq!((run.status, run.log[1].note.as_deref()), (RunState::Stopped, Some("Later")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_approval_counts_and_every_notification_opens_its_run() {
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let lab = lab_over(offscreen_context(), FakeDeps::default().with_project_root("p", "C:/work/p"), factory);
+    let os = crate::commands::os::tests::recording(&lab.ctx);
+    let waiting = || os.taskbar.counts().attention;
+    let done = json!({ "kind": "notify", "id": "n", "title": "", "text": "Done" });
+    let workflow = save(&lab, json!([approval("ok"), done]));
+    let target = |run: &str| {
+        let (project_id, workflow_id) = ("p".to_string(), workflow.id.clone());
+        Some(NoticeTarget::Workflow { project_id, workflow_id, run_id: Some(run.into()) })
+    };
+    let run = start(&lab, &workflow);
+    wait_for("the question", || (waiting() == 1 && os.told().len() == 1).then_some(())).await;
+    assert_eq!(os.told()[0], ("W".into(), "Go on?".into()));
+    assert_eq!(os.click_last(), target(&run));
+    assert_eq!(run_of(&lab, &run).status, RunState::WaitingApproval, "a click decides nothing");
+    assert!(lab.service.workflows.approve(&run, "ok", true, None).await);
+    assert_eq!(ended(&lab, &run).await.status, RunState::Completed);
+    wait_for("the end of the wait", || (waiting() == 0).then_some(())).await;
+    assert_eq!((os.told()[1].1.as_str(), os.click_last()), ("Done", target(&run)));
+
+    // The step shows nothing while notifications are off, and the run goes on. What waits still counts until its project goes.
+    set(&lab.ctx, "/settings", json!({ "language": "en", "alerts": { "enabled": false } }));
+    let quiet = start(&lab, &workflow);
+    wait_for("the question", || (waiting() == 1).then_some(())).await;
+    crate::routines::wire(&lab.ctx);
+    set(&lab.ctx, "/projects", json!([]));
+    assert_eq!((waiting(), os.told().len()), (0, 2));
+    lab.service.workflows.cancel(&quiet).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_notification_of_a_routine_or_a_workflow_that_did_not_start_opens_it() {
+    let lab = lab_over(offscreen_context(), FakeDeps::default(), ScriptedFactory::new(AdapterCaps::all()));
+    let os = crate::commands::os::tests::recording(&lab.ctx);
+    let deps = crate::routines::deps::AppRoutineDeps::new(&lab.ctx);
+    let routine = saved(&lab.service, agent_target());
+    let tell = || unimux_routines::RoutineDeps::notify(&deps, &routine.id, "Report: x");
+    tell();
+    assert_eq!(os.click_last(), Some(NoticeTarget::Routine { routine_id: routine.id.clone() }));
+    let workflow = save(&lab, json!([approval("ok")]));
+    agreed::notify_not_started(&lab.ctx, &workflow, None);
+    let opened = NoticeTarget::Workflow { project_id: "p".into(), workflow_id: workflow.id.clone(), run_id: None };
+    assert_eq!(os.click_last(), Some(opened));
+    set(&lab.ctx, "/settings", json!({ "alerts": { "enabled": false } }));
+    tell();
+    agreed::notify_not_started(&lab.ctx, &workflow, None);
+    assert_eq!(os.told().len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,7 +1,8 @@
-/** The "Wątki" page: every chat thread and CLI cell by what it needs from the user. Reached only through `import()` (panelRegistry.tsx). */
+/** The "Wątki" page: every chat thread, CLI cell and waiting workflow run by what it needs from the user. Reached only through `import()` (panelRegistry.tsx). */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
+import { threadIdOf } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
@@ -9,6 +10,9 @@ import type { AppState } from '../../../shared/types';
 import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { errorText, tr as say, useI18n } from '../i18n';
+import { questionText, useMcpDialogs } from '../mcpDialogs';
+import { useWaitingRuns } from '../routines/approvals';
+import { openWorkflowRun } from '../routines/openRuns';
 import { StopAllAgentsButton } from '../routines/StopAllAgents';
 import { setAppMode } from '../shell/appModeActions';
 import { toast, useStore } from '../store';
@@ -16,12 +20,13 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { EmptyState } from '../ui/EmptyState';
+import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
 import { PanelList } from '../ui/Panel';
 import { revealWaiting, useWaitClock } from '../waiting';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
-import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState } from './boardSections';
+import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
 import { failText } from './chatText';
 import { threadCostText } from './costText';
 import { initThreadIndex, useThreads } from './threadIndex';
@@ -82,6 +87,16 @@ function useBoardCells(): ShownCell[] {
   })));
 }
 
+/** What the agents of chats ask in the dialogs of this window, like whether they may show a file; by thread, the oldest question. */
+function useQuestions(): ReadonlyMap<string, string> {
+  const { tr } = useI18n();
+  const dialogs = useMcpDialogs();
+  return useMemo(() => new Map(dialogs.flatMap((dialog): [string, string][] => {
+    const threadId = threadIdOf(dialog.cell);
+    return threadId === null ? [] : [[threadId, questionText(dialog, tr)]];
+  }).reverse()), [dialogs, tr]);
+}
+
 /** Reads the thread index, also when Agent mode was not opened yet; true once it was read or could not be. */
 function useIsIndexRead(): boolean {
   const [isRead, setRead] = useState(false);
@@ -102,7 +117,7 @@ function Age({ at, now }: { at: number; now: number }) {
 
 interface RowProps {
   testId: string;
-  provider: ProviderId;
+  media: ReactNode;
   title: string;
   /** Why it is in its section, when the section alone does not say it. */
   reason: ReactNode;
@@ -112,12 +127,12 @@ interface RowProps {
   onOpen: () => void;
 }
 
-function Row({ testId, provider, title, reason, place, cost, meta, onOpen }: RowProps) {
+function Row({ testId, media, title, reason, place, cost, meta, onOpen }: RowProps) {
   return (
     <Item
       className="board-entry"
       testId={testId}
-      media={<ProviderIcon provider={provider} />}
+      media={media}
       title={<span title={title}>{title}</span>}
       description={(
         <>
@@ -140,7 +155,8 @@ const Reason = ({ tone, children }: { tone?: 'attention' | 'error'; children: Re
   <span className={cx('board-entry__reason', tone && `board-entry__reason--${tone}`)}>{children}</span>
 );
 
-function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState | undefined; now: number }) {
+/** `question`: what its agent asks in a dialog of this window. */
+function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: HeldState | undefined; question: string | undefined; now: number }) {
   const { tr, language } = useI18n();
   const title = useThreadTitle()(thread);
   const agent = useAgent(thread.agentRef, thread.provider);
@@ -149,13 +165,14 @@ function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState 
   const failed = shown === 'idle' ? held?.failed : undefined;
   const status = failed ? 'error' : shown;
   let reason: ReactNode = null;
-  if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
+  if (question) reason = <Reason tone="attention">{question}</Reason>;
+  else if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
   else if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
   return (
     <Row
       testId={`board-entry-thread-${thread.id}`}
-      provider={agent.provider}
+      media={<ProviderIcon provider={agent.provider} />}
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
@@ -187,12 +204,29 @@ function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSectio
   return (
     <Row
       testId={`board-entry-cell-${cellId}`}
-      provider={provider}
+      media={<ProviderIcon provider={provider} />}
       title={title}
       reason={reason}
       place={`${tr('Komórka CLI')} · ${place}`}
       meta={<><StatusMark status={cellStatus(section, wait)} /><Age at={updatedAt} now={now} /></>}
       onOpen={() => { setAppMode('cli'); revealWaiting(cellId); }}
+    />
+  );
+}
+
+/** A workflow run that waits for an approval. Its page has the whole question and the buttons: nothing is decided here. */
+function RunRow({ run, now }: { run: WaitingRun; now: number }) {
+  const { tr } = useI18n();
+  const project = useStore((st) => st.s.projects.find((p) => p.id === run.projectId)?.name ?? '');
+  return (
+    <Row
+      testId={`board-entry-run-${run.runId}`}
+      media={<Icon name="workflows" />}
+      title={run.title}
+      reason={run.question && <Reason tone="attention">{run.question}</Reason>}
+      place={`${tr('Przepływ pracy')} · ${project}`}
+      meta={<><StatusMark status="needsYou" /><Age at={run.at} now={now} /></>}
+      onOpen={() => openWorkflowRun(run)}
     />
   );
 }
@@ -209,12 +243,16 @@ export function ThreadsBoard() {
   const now = useWaitClock(true);
   const projects = useStore((st) => st.s.projects);
   const all = useThreads();
-  // A thread of a removed project cannot be opened.
-  const threads = useMemo(() => all.filter((t) => projects.some((p) => p.id === t.projectId)), [all, projects]);
+  const questions = useQuestions();
+  // A thread of a removed project cannot be opened. One whose agent asks in a dialog waits for the user as well.
+  const threads = useMemo(() => (
+    all.filter((t) => projects.some((p) => p.id === t.projectId)).map((t) => (questions.has(t.id) ? { ...t, needsYou: true } : t))
+  ), [all, projects, questions]);
   const cells = useBoardCells();
+  const runs = useWaitingRuns();
   const held = useHeldStates(threads);
   const [isDoneOpen, setDoneOpen] = useState(false);
-  const sections = boardSections({ threads, cells, now, held });
+  const sections = boardSections({ threads, cells, runs, now, held });
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   const cellsById = new Map(cells.map((cell) => [cell.cellId, cell]));
 
@@ -222,9 +260,11 @@ export function ThreadsBoard() {
     ? isRead && <EmptyState description={tr('Nic tu nie ma')} />
     : (
       <PanelList ariaLabel={tr(LABELS[section])}>
-        {sections[section].map((entry) => (entry.kind === 'thread'
-          ? <ThreadRow key={entry.threadId} thread={threadsById.get(entry.threadId)!} held={held[entry.threadId]} now={now} />
-          : <CellRow key={entry.cellId} cell={cellsById.get(entry.cellId)!} section={section} now={now} />))}
+        {sections[section].map((entry) => {
+          if (entry.kind === 'thread') return <ThreadRow key={entry.threadId} thread={threadsById.get(entry.threadId)!} held={held[entry.threadId]} question={questions.get(entry.threadId)} now={now} />;
+          if (entry.kind === 'run') return <RunRow key={entry.run.runId} run={entry.run} now={now} />;
+          return <CellRow key={entry.cellId} cell={cellsById.get(entry.cellId)!} section={section} now={now} />;
+        })}
       </PanelList>
     ));
 

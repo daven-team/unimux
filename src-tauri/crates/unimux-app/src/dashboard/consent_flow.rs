@@ -15,7 +15,7 @@ use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore, Preview, ShownFile, consent_preview, resolve_program};
 use unimux_dashboard::scripts::path_of;
 
-use crate::mcp_app::{Emit, Focus};
+use crate::mcp_app::{Asking, Attention, Emit};
 
 pub const EVENT: &str = "dashboard:consent";
 /// An agent waits so long for the answer; the question then stays open without it.
@@ -65,6 +65,8 @@ pub struct ConsentSubject {
     /// The user allowed another content for the same subject before.
     pub changed: bool,
     pub owner_label: String,
+    /// The terminal cell whose agent asks: the user may have muted it.
+    pub cell: Option<String>,
     pub card: Option<ConsentCard>,
     pub script: ConsentScript,
 }
@@ -112,7 +114,7 @@ pub type OnDeny = Box<dyn Fn(&ConsentRecord) + Send + Sync>;
 /// The open questions and the consents given so far.
 pub struct ConsentAsker {
     emit: Emit,
-    focus: Focus,
+    attention: Attention,
     consents: ConsentStore,
     on_deny: OnDeny,
     /// Oldest first, at most one for a subject. Events are sent under the lock, so the window sees them in order.
@@ -128,8 +130,8 @@ struct Question {
 }
 
 impl ConsentAsker {
-    pub fn new(emit: Emit, focus: Focus, consents: ConsentStore, on_deny: OnDeny) -> ConsentAsker {
-        ConsentAsker { emit, focus, consents, on_deny, open: Mutex::default() }
+    pub fn new(emit: Emit, attention: Attention, consents: ConsentStore, on_deny: OnDeny) -> ConsentAsker {
+        ConsentAsker { emit, attention, consents, on_deny, open: Mutex::default() }
     }
 
     pub fn consents(&self) -> &ConsentStore {
@@ -138,8 +140,9 @@ impl ConsentAsker {
 
     /// Asks the user and waits for the answer.
     pub async fn ask(&self, request: ConsentSubject, wait: Duration) -> ConsentAnswer {
+        let (owner, cell) = (request.owner_label.clone(), request.cell.clone());
         let answer = self.question(request);
-        (self.focus)();
+        (self.attention)(Asking::New { cell: cell.as_deref(), name: &owner });
         match tokio::time::timeout(wait, answer).await {
             Ok(Ok(true)) => ConsentAnswer::Allowed,
             Ok(Ok(false)) => ConsentAnswer::Denied,
@@ -147,7 +150,7 @@ impl ConsentAsker {
         }
     }
 
-    /// Asks the user while nobody waits (a script that changed before its next run): the window does not come to the front.
+    /// Asks the user while nobody waits (a script that changed before its next run): no notification comes.
     pub fn post(&self, request: ConsentSubject) {
         drop(self.question(request));
     }
@@ -168,6 +171,7 @@ impl ConsentAsker {
         let payload = request.payload(&id);
         (self.emit)(EVENT, payload.clone());
         open.push(Question { id, asked_at: now_ms(), payload, record: request.into_record(), waiting: vec![sender] });
+        self.count(&open);
         answer
     }
 
@@ -184,7 +188,9 @@ impl ConsentAsker {
                 let before = self.consents.granted_at(&record.subject).unwrap_or(0).max(open[at].asked_at);
                 self.consents.grant(ConsentRecord { granted_at: now_ms().max(before + 1), ..record })?;
             }
-            open.remove(at)
+            let question = open.remove(at);
+            self.count(&open);
+            question
         };
         if !allow {
             (self.on_deny)(&question.record);
@@ -217,6 +223,11 @@ impl ConsentAsker {
         for question in open.extract_if(.., |q| q.record.subject == subject) {
             (self.emit)(EVENT, json!({ "id": question.id, "done": true }));
         }
+        self.count(open);
+    }
+
+    fn count(&self, open: &[Question]) {
+        (self.attention)(Asking::Open(open.len()));
     }
 }
 
@@ -346,6 +357,26 @@ pub(super) mod tests {
         lab.answer(&question, true).await;
         assert_eq!(faster.await.unwrap(), Ok(SetRefreshOutcome::Allowed));
         lab.rig.ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn the_question_of_a_muted_cell_brings_no_notification() {
+        for (muted, told) in [(false, 1), (true, 0)] {
+            let lab = lab();
+            let mute = |state: &Value| {
+                let mut state = state.clone();
+                state["projects"][0]["tabs"][0]["cells"][0]["muted"] = json!(muted);
+                Ok(state)
+            };
+            lab.rig.ctx.state.change(mute, None, false).unwrap();
+            let os = crate::commands::os::tests::recording(&lab.rig.ctx);
+            let running = lab.set(script(), LONG);
+            let question = lab.question(0).await;
+            lab.answer(&question, false).await;
+            running.await.unwrap().unwrap();
+            assert_eq!(os.told().len(), told, "muted: {muted}");
+            lab.rig.ctx.saver.stop();
+        }
     }
 
     #[tokio::test]

@@ -83,7 +83,7 @@ pub(super) fn rig_over(features: &str, state: Value) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),
-        DevOverrides { features: Some(features.to_string()), ..DevOverrides::default() },
+        DevOverrides { features: Some(features.to_string()), offscreen: true, ..DevOverrides::default() },
         Arc::new(RollingLog::crash_log(dir.path())),
         Arc::new(StartupTimer::new(Instant::now())),
         Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),

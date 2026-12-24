@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use unimux_mcp::apptools::NO_ANSWER;
 use unimux_mcp::{AppCall, OpError};
 use unimux_sftp::backend::{SftpSession, attach_stream};
 use unimux_sftp::client::ClientError;
@@ -30,7 +31,7 @@ use unimux_ssh::login::{LOGIN_TIMERS, LoginHandle, LoginRequest};
 use unimux_ssh::protocol::{HostCommand, HostMessage, PromptAnswer};
 use unimux_ssh::session::{SessionHostKind, SshErrorCode, SshPhase, find_host};
 
-use super::AppBridge;
+use super::{AppBridge, Unanswered};
 use crate::commands::ssh::link::{SessionSink, link};
 use crate::context::AppContext;
 
@@ -94,7 +95,7 @@ async fn test(bridge: &Arc<AppBridge>, ctx: &Arc<AppContext>, call: &AppCall, ho
             }
             out
         }
-        Err(code) => json!({ "ok": false, "error": describe(code) }),
+        Err(code) => json!({ "ok": false, "error": why_not(call, code) }),
     })
 }
 
@@ -119,7 +120,7 @@ async fn install_key(
     public_key: &str,
 ) -> Result<Value, OpError> {
     let Some(line) = key_line(public_key) else { return Err(OpError::message("This key has no usable public key line.")) };
-    let (session, conn) = connect(bridge, ctx, call, host).await.map_err(|c| OpError::message(describe(c)))?;
+    let (session, conn) = connect(bridge, ctx, call, host).await.map_err(|c| OpError::message(why_not(call, c)))?;
     let files = conn.files().await.map_err(OpError::message)?;
     let installed = append_key(&*files, &line).await.map_err(OpError::message)?;
     drop(files);
@@ -155,11 +156,17 @@ async fn set_host_key(bridge: &AppBridge, call: &AppCall, host: &Value, key_id: 
         cancel: CancellationToken::new(),
         progress: None,
         pinned: Value::Null,
+        unanswered: Arc::default(),
     };
     match bridge.window(&update).await {
         Ok(_) => (true, None),
         Err(e) => (false, Some(format!("The key was installed, but the host was not updated: {}", e.describe()))),
     }
+}
+
+/// Why a login failed; one whose question nobody answered says so whatever the login made of it.
+fn why_not(call: &AppCall, code: SshErrorCode) -> String {
+    if call.unanswered.load(Ordering::SeqCst) { NO_ANSWER.into() } else { describe(code) }
 }
 
 /// The agent's text for an SSH error code (never server text or a credential).
@@ -179,7 +186,7 @@ fn describe(code: SshErrorCode) -> String {
         E::KeyLocked => "The host's key cannot be decrypted on this computer.".into(),
         E::KeyMissing => "The host's key is missing in unimux.".into(),
         E::HostMissing => "SSH host not found.".into(),
-        E::Cancelled => "The user cancelled the question, or it was not answered in time.".into(),
+        E::Cancelled => "The user cancelled the question.".into(),
         other => format!("The connection failed ({other})."),
     }
 }
@@ -214,6 +221,9 @@ struct Probe {
     target: String,
     /// The user accepted the server's host key during this login.
     host_key: Arc<AtomicBool>,
+    /// The login has a question that the user has not answered, neither in the dialog nor at another session with the same
+    /// question.
+    asking: Arc<AtomicBool>,
 }
 
 type Waiter = oneshot::Sender<Result<Arc<dyn Connection>, SshErrorCode>>;
@@ -264,6 +274,13 @@ fn spawn(f: impl Future<Output = ()> + Send + 'static) {
 }
 
 impl McpProbes {
+    /// The user answered the question of a probe's login (the coordinator's `answered`).
+    pub fn answered(&self, session_id: &str) {
+        if let Some(p) = self.probes.lock().get(session_id) {
+            p.asking.store(false, Ordering::SeqCst);
+        }
+    }
+
     fn sink(&self) -> MessageSink {
         let c = self.coordinator.clone();
         Arc::new(move |m| {
@@ -311,23 +328,36 @@ impl SessionSink for McpProbes {
         let Some(prompt) = prompt.cloned() else { return };
         let Some(prompt_id) = prompt.get("id").and_then(Value::as_str).map(str::to_string) else { return };
         let probe = self.probes.lock().get(session_id).cloned();
+        if let Some(p) = &probe {
+            p.asking.store(true, Ordering::SeqCst);
+        }
         let (coordinator, id) = (self.coordinator.clone(), session_id.to_string());
         spawn(async move {
             let bridge = probe.as_ref().and_then(|p| p.bridge.upgrade());
-            let reply = match (&probe, bridge) {
+            let said = match (&probe, bridge) {
                 (Some(p), Some(b)) => b.secret(&p.cell, &p.target, prompt).await,
-                _ => None,
+                _ => Err(Unanswered),
             };
-            let answer = answer_of(&id, &prompt_id, reply);
-            if let (PromptAnswer::HostKey { .. }, Some(p)) = (&answer, &probe) {
+            let answer = said.map(|reply| answer_of(&id, &prompt_id, reply));
+            if let (Ok(PromptAnswer::HostKey { .. }), Some(p)) = (&answer, &probe) {
                 p.host_key.store(true, Ordering::SeqCst);
             }
-            let Some(c) = coordinator.upgrade() else { return };
-            // An answer the coordinator refuses (a choice the question does not offer) must not leave the login waiting.
-            if !c.answer(answer) {
-                c.answer(PromptAnswer::Cancel { cell_id: id, prompt_id });
+            if let Some(c) = coordinator.upgrade() {
+                pass_on(&c, id, prompt_id, answer);
             }
         });
+    }
+}
+
+/// What came of the dialog, for the coordinator. No answer is no cancel: every session with this question hears that.
+fn pass_on(c: &SshCoordinator, cell_id: String, prompt_id: String, answer: Result<PromptAnswer, Unanswered>) {
+    let Ok(answer) = answer else {
+        c.expire(&cell_id, &prompt_id);
+        return;
+    };
+    // An answer the coordinator refuses (a choice the question does not offer) must not leave the login waiting.
+    if !c.answer(answer) {
+        c.answer(PromptAnswer::Cancel { cell_id, prompt_id });
     }
 }
 
@@ -377,10 +407,16 @@ async fn connect(
     let coordinator = link(ctx).coordinator.clone();
     let id = format!("mcp:{}", uuid::Uuid::new_v4());
     let (tx, rx) = oneshot::channel();
-    let host_key = Arc::new(AtomicBool::new(false));
+    let (host_key, asking) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     probes.waiters.lock().insert(id.clone(), tx);
     let target = endpoint_name(host, &bridge.state());
-    let probe = Probe { bridge: Arc::downgrade(bridge), cell: call.cell.clone(), target, host_key: host_key.clone() };
+    let probe = Probe {
+        bridge: Arc::downgrade(bridge),
+        cell: call.cell.clone(),
+        target,
+        host_key: host_key.clone(),
+        asking: asking.clone(),
+    };
     probes.probes.lock().insert(id.clone(), probe);
     let session = Session { probes, coordinator: coordinator.clone(), id: id.clone(), host_key };
     let login = async {
@@ -388,7 +424,13 @@ async fn connect(
         rx.await.unwrap_or(Err(SshErrorCode::Unknown))
     };
     let conn = tokio::select! {
-        r = login => r?,
+        r = login => r.inspect_err(|_| {
+            // The coordinator, the dialog and the server each have a time limit of their own. Whichever ends the login while
+            // its question is still open, nobody answered.
+            if asking.load(Ordering::SeqCst) {
+                call.unanswered.store(true, Ordering::SeqCst);
+            }
+        })?,
         _ = call.cancel.cancelled() => return Err(SshErrorCode::Cancelled),
     };
     Ok((session, conn))
@@ -677,19 +719,24 @@ mod tests {
         AskPassword {
             then_fail: bool,
         },
-        /// The server shows a host key unimux does not know; the login goes on only when it is accepted.
-        AskHostKey,
+        /// The server shows a host key unimux does not know; the login goes on only when it is accepted, and then fails
+        /// (`then_fail`) or succeeds.
+        AskHostKey {
+            then_fail: bool,
+        },
     }
 
     /// The login of a server: what it was asked to do and what it got.
     struct Fake {
         script: Script,
         files: Arc<FakeFiles>,
+        sessions: Mutex<Vec<String>>,
         users: Mutex<Vec<String>>,
         typed: Mutex<Vec<String>>,
         commands: Mutex<Vec<String>>,
         auth: Mutex<Option<oneshot::Sender<Option<Vec<String>>>>>,
-        host_key: Mutex<Option<oneshot::Sender<bool>>>,
+        /// By session: two logins can show the same host key.
+        host_key: Mutex<HashMap<String, oneshot::Sender<bool>>>,
     }
 
     struct FakeDialer(Arc<Fake>);
@@ -703,6 +750,7 @@ mod tests {
         ) -> BoxFuture<'static, Result<Arc<dyn Connection>, SshErrorCode>> {
             let (f, id) = (self.0.clone(), id.to_string());
             f.users.lock().push(req.username.clone());
+            f.sessions.lock().push(id.clone());
             Box::pin(async move {
                 let conn = || Ok(Arc::new(FakeConn(f.files.clone())) as Arc<dyn Connection>);
                 match f.script {
@@ -727,19 +775,23 @@ mod tests {
                             None => Err(SshErrorCode::Cancelled),
                         }
                     }
-                    Script::AskHostKey => {
+                    Script::AskHostKey { then_fail } => {
                         let (tx, rx) = oneshot::channel();
-                        *f.host_key.lock() = Some(tx);
+                        f.host_key.lock().insert(id.clone(), tx);
                         sink(HostMessage::HostKey { id, prompt_id: "k1".into(), key: BLOB.into() });
-                        if rx.await.unwrap_or(false) { conn() } else { Err(SshErrorCode::HostKeyRejected) }
+                        match rx.await.unwrap_or(false) {
+                            true if then_fail => Err(SshErrorCode::Auth),
+                            true => conn(),
+                            false => Err(SshErrorCode::HostKeyRejected),
+                        }
                     }
                 }
             })
         }
         fn answer(&self, cmd: HostCommand) {
             self.0.commands.lock().push(cmd.id().to_string());
-            if let HostCommand::HostKeyAnswer { accept, .. } = &cmd
-                && let Some(tx) = self.0.host_key.lock().take()
+            if let HostCommand::HostKeyAnswer { id, accept, .. } = &cmd
+                && let Some(tx) = self.0.host_key.lock().remove(id)
             {
                 let _ = tx.send(*accept);
             }
@@ -780,6 +832,7 @@ mod tests {
         let fake = Arc::new(Fake {
             script,
             files,
+            sessions: Mutex::default(),
             users: Mutex::default(),
             typed: Mutex::default(),
             commands: Mutex::default(),
@@ -863,7 +916,7 @@ mod tests {
     /// another server looked like the old one. It shows the address, port and user the login goes to.
     #[tokio::test]
     async fn the_host_key_question_shows_the_real_endpoint() {
-        let s = setup(Script::AskHostKey, FakeFiles::new(&[]));
+        let s = setup(Script::AskHostKey { then_fail: false }, FakeFiles::new(&[]));
         // The host now signs in through an identity: its user is the one shown.
         s.ctx
             .state
@@ -912,6 +965,84 @@ mod tests {
         assert_eq!(r, json!({ "ok": false, "error": describe(SshErrorCode::Cancelled) }));
         assert!(s.fake.typed.lock().is_empty());
         no_probe_left(&s);
+    }
+
+    /// The coordinator's own limit for a question may end before the one of the dialog: that is no cancel of the user.
+    #[tokio::test]
+    async fn a_question_that_the_login_did_not_wait_for_is_told_as_unanswered() {
+        for install in [false, true] {
+            let s = setup(Script::AskPassword { then_fail: false }, FakeFiles::new(&[]));
+            let running = tokio::spawn({
+                let (b, ctx, host) = (s.bridge.clone(), s.ctx.clone(), host(&s));
+                async move {
+                    if install {
+                        install_key(&b, &ctx, &install_call(), &host, KEY, &public()).await
+                    } else {
+                        run(b, call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await
+                    }
+                }
+            });
+            let request = sent_event(&s.sent, "mcp:secret").await;
+            // The login hears no answer while the dialog is still open, as when the time of the coordinator is up.
+            let cell_id = s.fake.sessions.lock()[0].clone();
+            let prompt_id = request["prompt"]["id"].as_str().unwrap().to_string();
+            pass_on(&link(&s.ctx).coordinator, cell_id, prompt_id, Err(Unanswered));
+            let answer = running.await.unwrap();
+            if install {
+                assert_eq!(answer, Err(OpError::message(NO_ANSWER)));
+            } else {
+                assert_eq!(answer, Ok(json!({ "ok": false, "error": NO_ANSWER })));
+            }
+            no_probe_left(&s);
+        }
+    }
+
+    /// Two agents test the same unknown server: the question is one, so the answer at one of them is the user's answer for
+    /// both, and a question whose time was up is unanswered for both.
+    #[tokio::test]
+    async fn an_answer_given_at_another_login_with_the_same_host_key_is_the_users() {
+        let rejected = describe(SshErrorCode::HostKeyRejected);
+        for (choice, told) in
+            [(Some("cancel"), rejected), (Some("once"), describe(SshErrorCode::Auth)), (None, NO_ANSWER.to_string())]
+        {
+            let s = setup(Script::AskHostKey { then_fail: true }, FakeFiles::new(&[]));
+            let test = || {
+                let b = s.bridge.clone();
+                tokio::spawn(async move { run(b, call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await })
+            };
+            let first = test();
+            let request = sent_event(&s.sent, "mcp:secret").await;
+            let second = test();
+            let shared = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let other = sent_event(&s.sent, "mcp:secret").await;
+                    if other["id"] != request["id"] {
+                        return other;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the second login asks too");
+            assert_eq!(shared["prompt"]["id"], request["prompt"]["id"], "one question for both");
+            // Only the dialog of the first login ends.
+            let prompt_id = request["prompt"]["id"].as_str().unwrap().to_string();
+            let reply = match choice {
+                Some("cancel") => Some(None),
+                Some(choice) => Some(Some(json!({ "promptId": prompt_id, "hostKey": choice }))),
+                None => None,
+            };
+            if let Some(reply) = reply {
+                assert!(s.bridge.dialogs.answer_secret(request["id"].as_str().unwrap(), reply));
+            } else {
+                let cell_id = s.fake.sessions.lock()[0].clone();
+                pass_on(&link(&s.ctx).coordinator, cell_id, prompt_id, Err(Unanswered));
+            }
+            for login in [first, second] {
+                assert_eq!(login.await.unwrap(), Ok(json!({ "ok": false, "error": told })), "{choice:?}");
+            }
+            no_probe_left(&s);
+        }
     }
 
     #[tokio::test]
@@ -1027,8 +1158,13 @@ mod tests {
         let s = setup(Script::Ok, FakeFiles::new(&[]));
         let link = link(&s.ctx);
         let id = "mcp:00000000-0000-4000-8000-0000000000d1".to_string();
-        let probe =
-            Probe { bridge: Arc::downgrade(&s.bridge), cell: "plain".into(), target: "web".into(), host_key: Arc::default() };
+        let probe = Probe {
+            bridge: Arc::downgrade(&s.bridge),
+            cell: "plain".into(),
+            target: "web".into(),
+            host_key: Arc::default(),
+            asking: Arc::default(),
+        };
         probes(&s.ctx).probes.lock().insert(id.clone(), probe);
         // A question of an `mcp:` session goes to the main window's dialog for the probe's cell.
         let prompt =

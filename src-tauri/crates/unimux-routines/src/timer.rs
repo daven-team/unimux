@@ -53,9 +53,9 @@ pub trait RoutineDeps: Send + Sync {
     fn run_check(&self, _routine: &Routine, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView> {
         self.run_script(script)
     }
-    /// Tells the user why a routine did not start: "<name>: <reason>". A reason of the engine is a Polish message key, which
+    /// Tells the user why the routine did not start: "<name>: <reason>". A reason of the engine is a Polish message key, which
     /// the app translates.
-    fn notify(&self, text: &str);
+    fn notify(&self, routine_id: &str, text: &str);
     /// Whose usage limit counts for the target.
     fn provider_of(&self, _target: &RoutineTarget) -> Option<String> {
         None
@@ -557,7 +557,7 @@ impl RoutineEngine {
             true
         });
         if let Some(name) = name {
-            self.deps.notify(&format!("{name}: {message}"));
+            self.deps.notify(&job.routine_id, &format!("{name}: {message}"));
         }
     }
 

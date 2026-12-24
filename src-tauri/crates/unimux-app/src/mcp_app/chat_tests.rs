@@ -5,7 +5,7 @@ use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{AdapterCaps, ItemBody, SendMode, ThreadEvent, TurnOrigin, TurnStatus, UserInput};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::AppActions;
-use unimux_mcp::apptools::find;
+use unimux_mcp::apptools::{NO_ANSWER, find};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
@@ -275,9 +275,8 @@ async fn a_question_nobody_answered_is_not_told_as_the_users_no() {
     sent_event(&lab.sent, "mcp:confirm").await;
     // Nothing else is left to do, so the clock goes on to the end of the dialog by itself.
     tokio::time::pause();
-    let told = error(running.await.unwrap());
-    assert_eq!(told, NOBODY_ANSWERED);
-    assert!(told.contains("not a decision of the user") && !told.contains("denied"), "{told}");
+    let told = running.await.unwrap().unwrap();
+    assert_eq!(told, json!({ "denied": true, "reason": NO_ANSWER, "note": SHOW_LATER }), "the words of every such question");
     assert_eq!((lab.entries().await.len(), lab.kept()), (0, 0));
 }
 

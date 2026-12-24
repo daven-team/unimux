@@ -1,4 +1,4 @@
-/** Which section of the threads board (`ThreadsBoard.tsx`) each chat thread and each CLI cell is in. */
+/** Which section of the threads board (`ThreadsBoard.tsx`) each chat thread, CLI cell and waiting workflow run is in. */
 import type { ChatThread } from '../../../shared/chat';
 import type { FailKind } from '../../../shared/chatEvents';
 import type { CellStatus } from '../../../shared/status';
@@ -9,7 +9,8 @@ export type BoardSection = 'needsYou' | 'working' | 'waiting' | 'unread' | 'done
 
 export type BoardEntry =
   | { kind: 'thread'; threadId: string; title: string; agentRef: string; projectId: string; at: number }
-  | { kind: 'cell'; cellId: string; title: string; projectId: string; tabId: string; at: number };
+  | { kind: 'cell'; cellId: string; title: string; projectId: string; tabId: string; at: number }
+  | { kind: 'run'; run: WaitingRun; at: number };
 
 export interface BoardCell {
   cellId: string;
@@ -26,6 +27,18 @@ export interface BoardCell {
   updatedAt: number;
 }
 
+/** A workflow run that waits for a decision of the user. */
+export interface WaitingRun {
+  runId: string;
+  workflowId: string;
+  projectId: string;
+  /** The name of the workflow. */
+  title: string;
+  question: string;
+  /** Since when it waits. */
+  at: number;
+}
+
 /** What only the model of a thread knows; the thread index does not hold it. */
 export interface HeldState {
   queued: number;
@@ -38,6 +51,8 @@ export interface HeldState {
 export interface BoardInput {
   threads: readonly ChatThread[];
   cells: readonly BoardCell[];
+  /** The workflow runs that wait for a decision. */
+  runs?: readonly WaitingRun[];
   now: number;
   /** By thread id, for the threads whose model is loaded. */
   held?: Readonly<Record<string, HeldState>>;
@@ -82,7 +97,7 @@ function sectionOfCell({ agent, status, wait, queued, updatedAt }: BoardCell, no
 }
 
 /** Every entry in the first section it fits, the newest first. */
-export function boardSections({ threads, cells, now, held = {} }: BoardInput): Record<BoardSection, BoardEntry[]> {
+export function boardSections({ threads, cells, runs = [], now, held = {} }: BoardInput): Record<BoardSection, BoardEntry[]> {
   const sections: Record<BoardSection, BoardEntry[]> = { needsYou: [], working: [], waiting: [], unread: [], done: [] };
   for (const thread of threads) {
     if (thread.archived) continue;
@@ -94,6 +109,7 @@ export function boardSections({ threads, cells, now, held = {} }: BoardInput): R
     const { cellId, title, projectId, tabId, updatedAt } = cell;
     if (section) sections[section].push({ kind: 'cell', cellId, title, projectId, tabId, at: updatedAt });
   }
+  for (const run of runs) sections.needsYou.push({ kind: 'run', run, at: run.at });
   for (const entries of Object.values(sections)) entries.sort((a, b) => b.at - a.at);
   return sections;
 }

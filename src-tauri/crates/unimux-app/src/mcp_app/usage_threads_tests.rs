@@ -17,7 +17,7 @@ use unimux_usage::report::BreakdownRow;
 
 use super::caller::{CallerKind, caller_of};
 use super::tests::{Sent, sent_event};
-use super::{AppBridge, Emit, Focus};
+use super::{AppBridge, Attention, Emit};
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 
 /// Threads of the lab: started by the user, started by an agent, of another project.
@@ -169,8 +169,8 @@ fn lab_with(features: &str, threads: &[Value], logs: &[(&str, Vec<Value>)]) -> L
     let sent: Sent = Arc::default();
     let s = sent.clone();
     let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
-    let focus: Focus = Arc::new(|| {});
-    let bridge = AppBridge::new(&ctx, None, emit, focus);
+    let attention: Attention = Arc::new(|_| {});
+    let bridge = AppBridge::new(&ctx, None, emit, attention);
     Lab { ctx, bridge, sent, asked }
 }
 
@@ -191,6 +191,7 @@ fn call_of(actor: &str, group: &str, args: Value) -> AppCall {
         cancel: CancellationToken::new(),
         progress: None,
         pinned: Value::Null,
+        unanswered: Arc::default(),
     }
 }
 
@@ -490,7 +491,7 @@ async fn a_thread_is_named_in_dialogs_the_window_and_activity() {
         (Some(me.as_str()), Some(format!("Thread {MINE}").as_str()))
     );
     lab.bridge.dialogs.answer_confirm(shown["id"].as_str().unwrap(), false);
-    assert!(!asking.await.unwrap());
+    assert_eq!(asking.await.unwrap(), unimux_mcp::apptools::Said::No);
     // Window actions get the thread's project as their default.
     lab.bridge.window_ready();
     let running = tokio::spawn({

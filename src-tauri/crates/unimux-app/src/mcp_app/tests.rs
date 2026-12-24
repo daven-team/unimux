@@ -9,10 +9,12 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use unimux_ipc::{Call, Caller, Contract, Reply, RouterBuilder};
 use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::{NO_ANSWER, Said};
 use unimux_mcp::{AppActions, AppCall, OpError};
 
 use super::window::NOT_READY;
-use super::{AppBridge, Emit, Focus};
+use super::{AppBridge, Attention, Emit, Unanswered};
+use crate::commands::os::NoticeTarget;
 
 pub(crate) type Sent = Arc<Mutex<Vec<(String, Value)>>>;
 
@@ -30,8 +32,8 @@ pub(crate) fn bridge() -> (tempfile::TempDir, Arc<crate::context::AppContext>, u
     let sent: Sent = Arc::default();
     let s = sent.clone();
     let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
-    let focus: Focus = Arc::new(|| {});
-    let bridge = AppBridge::new(&ctx, None, emit, focus);
+    let attention: Attention = Arc::new(|_| {});
+    let bridge = AppBridge::new(&ctx, None, emit, attention);
     (dir, ctx, router, bridge, sent)
 }
 
@@ -49,7 +51,7 @@ pub(crate) fn bridge_over(
     let sent: Sent = Arc::default();
     let s = sent.clone();
     let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
-    (AppBridge::new(ctx, None, emit, Arc::new(|| {})), sent)
+    (AppBridge::new(ctx, None, emit, Arc::new(|_| {})), sent)
 }
 
 /// A call of the cell `plain`.
@@ -62,6 +64,7 @@ pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
         cancel: CancellationToken::new(),
         progress: None,
         pinned: Value::Null,
+        unanswered: Arc::default(),
     }
 }
 
@@ -168,7 +171,7 @@ async fn confirm_times_out_as_deny() {
     let (_dir, _ctx, _router, bridge, sent) = bridge();
     let text = unimux_mcp::ConfirmText::new("usunąć notatkę {target}", "Plan");
     let started = tokio::time::Instant::now();
-    assert!(!bridge.confirm("plain", text).await);
+    assert_eq!(bridge.confirm("plain", text).await, Said::Nothing);
     assert!(started.elapsed() >= Duration::from_secs(120));
     let shown = sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").map(|(_, p)| p.clone()).collect::<Vec<_>>();
     assert_eq!(shown.len(), 2);
@@ -177,7 +180,100 @@ async fn confirm_times_out_as_deny() {
     assert_eq!(shown[0]["actionKey"], "usunąć notatkę {target}");
     assert_eq!(shown[0]["target"], "Plan");
     // The dialog is taken back when the time is up.
-    assert_eq!(shown[1], json!({ "id": shown[0]["id"], "done": true }));
+    assert_eq!(shown[1], json!({ "id": shown[0]["id"], "done": true, "expired": true }));
+}
+
+/// The handlers that ask on their own answer the same for a no and for no answer, so the bridge tells them apart.
+#[tokio::test(start_paused = true)]
+async fn an_action_whose_own_question_ran_out_says_that_nobody_answered() {
+    let (_dir, ctx, _router, bridge, sent) = bridge();
+    set(&ctx, |s| s["snippets"] = json!([{ "id": "s", "name": "Deploy", "text": "old", "kind": "prompt" }]));
+    let update = |b: &Arc<AppBridge>| {
+        let def = unimux_mcp::apptools::find("library", "update").unwrap();
+        let args = json!({ "action": "update", "itemId": "s", "text": "new" });
+        AppActions::run(&**b, call("library", "update", args), def)
+    };
+    assert_eq!(update(&bridge).await, Ok(json!({ "denied": true, "reason": NO_ANSWER })));
+    sent.lock().clear();
+    let running = tokio::spawn(update(&bridge));
+    let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();
+    bridge.dialogs.answer_confirm(&id, false);
+    assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_password_question_that_ran_out_is_no_cancel() {
+    let (_dir, _ctx, _router, bridge, sent) = bridge();
+    assert_eq!(bridge.secret("plain", "web", json!({ "id": "q" })).await, Err(Unanswered));
+    assert_eq!(last(&sent, "mcp:secret").unwrap()["expired"], true);
+    sent.lock().clear();
+    let asking = tokio::spawn({
+        let b = bridge.clone();
+        async move { b.secret("plain", "web", json!({ "id": "q" })).await }
+    });
+    let id = sent_event(&sent, "mcp:secret").await["id"].as_str().unwrap().to_string();
+    bridge.dialogs.answer_secret(&id, None);
+    assert_eq!(asking.await.unwrap(), Ok(None));
+}
+
+fn set(ctx: &crate::context::AppContext, edit: impl Fn(&mut Value)) {
+    let change = |state: &Value| {
+        let mut state = state.clone();
+        edit(&mut state);
+        Ok(state)
+    };
+    ctx.state.change(change, None, false).unwrap();
+}
+
+/// No window takes the focus for a question: its notification follows the alert settings, and the open questions count with
+/// what needs the user.
+#[tokio::test]
+async fn a_question_notifies_by_the_rules_and_counts_while_it_is_open() {
+    let overrides = unimux_core::dev_overrides::DevOverrides { offscreen: true, ..Default::default() };
+    let (_dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state());
+    set(&ctx, |s| s["settings"]["language"] = json!("en"));
+    let os = crate::commands::os::tests::recording(&ctx);
+    let sent: Sent = Arc::default();
+    let s = sent.clone();
+    let emit: Emit = Arc::new(move |event, payload| s.lock().push((event.to_string(), payload)));
+    let bridge = AppBridge::new(&ctx, None, emit, super::ask_user(&ctx, "questions"));
+    let ask = async || {
+        sent.lock().clear();
+        let b = bridge.clone();
+        let asking =
+            tokio::spawn(
+                async move { b.confirm("plain", unimux_mcp::ConfirmText::new("usunąć notatkę {target}", "Plan")).await },
+            );
+        (sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string(), asking)
+    };
+    let waiting = || os.taskbar.counts().attention;
+
+    let (first, asking) = ask().await;
+    assert_eq!(os.told(), [("Agent question".to_string(), "Builder is waiting for your answer.".to_string())]);
+    // A click shows the window with the dialog and answers nothing.
+    assert_eq!(os.click_last(), Some(NoticeTarget::Window));
+    let (_, withdrawn) = ask().await;
+    assert_eq!((waiting(), os.told().len(), asking.is_finished()), (2, 2, false));
+    // The agent is gone: its dialog leaves, and nothing expired.
+    withdrawn.abort();
+    assert!(withdrawn.await.is_err());
+    let done = last(&sent, "mcp:confirm").unwrap();
+    assert_eq!((waiting(), &done["done"], done.get("expired")), (1, &json!(true), None));
+    bridge.dialogs.answer_confirm(&first, true);
+    assert_eq!((asking.await.unwrap(), waiting()), (Said::Yes, 0));
+
+    // A muted cell and the main switch keep it quiet; the dialog and the count stay.
+    for quiet in ["/projects/0/tabs/0/cells/0/muted", "/settings/alerts"] {
+        set(&ctx, |s| {
+            s["projects"][0]["tabs"][0]["cells"][0]["muted"] = json!(quiet.ends_with("muted"));
+            s["settings"]["alerts"] = json!({ "enabled": quiet.ends_with("muted") });
+        });
+        let (id, asking) = ask().await;
+        assert_eq!((os.told().len(), waiting()), (2, 1), "{quiet}");
+        bridge.dialogs.answer_confirm(&id, false);
+        assert_eq!(asking.await.unwrap(), Said::No);
+    }
+    ctx.saver.stop();
 }
 
 #[tokio::test]
@@ -196,7 +292,7 @@ async fn confirm_request_carries_the_diff() {
         let request = sent_event(&sent, "mcp:confirm").await;
         assert_eq!(request.get("diff").and_then(Value::as_str), diff);
         bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
-        assert!(asking.await.unwrap());
+        assert_eq!(asking.await.unwrap(), Said::Yes);
     }
 }
 
@@ -212,7 +308,7 @@ async fn confirm_answer_true_allows() {
     bridge.window_ready();
     assert_eq!(sent.lock().iter().filter(|(e, _)| e == "mcp:confirm").count(), 2);
     assert!(bridge.dialogs.answer_confirm(&id, true));
-    assert!(asking.await.unwrap());
+    assert_eq!(asking.await.unwrap(), Said::Yes);
     assert!(!bridge.dialogs.answer_confirm(&id, true));
 }
 
@@ -261,16 +357,18 @@ async fn secret_answer_never_logged() {
     let answer = json!({ "promptId": "q1", "values": ["hunter2-secret"], "remember": false });
     assert!(bridge.dialogs.answer_secret(request["id"].as_str().unwrap(), Some(answer.clone())));
     // The answer goes to the caller (the SSH coordinator) as the reply of the prompt.
-    assert_eq!(asking.await.unwrap(), Some(answer));
+    assert_eq!(asking.await.unwrap(), Ok(Some(answer)));
     bridge.record("plain", "ssh", "installKey", "web", "ok");
     bridge.record("plain", "ssh", "test", "web", "Authentication failed");
+    bridge.record("plain", "ssh", "test", "web", "no answer");
     let events = ctx.state.get()["automation"]["events"].clone();
-    assert_eq!(events.as_array().unwrap().len(), 2, "{events}");
+    assert_eq!(events.as_array().unwrap().len(), 3, "{events}");
     assert_eq!(events[0]["action"], "app_ok");
     assert_eq!(events[0]["detail"], "ssh installKey: web");
     assert_eq!(events[0]["cellId"], "plain");
     assert_eq!(events[1]["action"], "app_failed");
     assert_eq!(events[1]["detail"], "ssh test: web (Authentication failed)");
+    assert_eq!((&events[2]["action"], &events[2]["detail"]), (&json!("app_denied"), &json!("ssh test: web (no answer)")));
     let everything = format!("{} {:?}", ctx.state.get(), sent.lock());
     assert!(!everything.contains("hunter2-secret"));
     ctx.saver.stop();
@@ -319,7 +417,7 @@ async fn an_unnamed_cell_is_named_by_its_profile() {
     assert_eq!(request["cellName"], "Claude");
     assert_eq!(request["cell"], "plain");
     bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
-    assert!(!asking.await.unwrap());
+    assert_eq!(asking.await.unwrap(), Said::No);
 }
 
 /// Review findings: removing a key showed its ID; publishing a public repository showed the local project, not the

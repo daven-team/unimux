@@ -15,7 +15,7 @@ use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
-use unimux_dashboard::model::{Card, RefreshSpec};
+use unimux_dashboard::model::{Card, OwnerKind, RefreshSpec};
 use unimux_dashboard::scripts::scrubbed_env_from;
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
@@ -67,6 +67,7 @@ fn card_question(ctx: &AppContext, card: Card, spec: &RefreshSpec, script: Conse
         subject: card_subject(&card.id),
         changed,
         owner_label: actor::owner_label(ctx, card.owner_kind, &card.owner_id),
+        cell: (card.owner_kind == OwnerKind::Cell).then_some(card.owner_id),
         card: Some(ConsentCard { id: card.id, title: card.title, every_seconds: spec.every_seconds }),
         script,
     }
@@ -148,7 +149,7 @@ impl DashboardService {
         }
         let to_window = events.clone();
         let emit: Emit = Arc::new(move |event, payload| to_window.emit(Scope::Main, event, vec![payload]));
-        let focus = crate::mcp_app::focus_main(ctx);
+        let attention = crate::mcp_app::ask_user(ctx, "scripts");
         let service = Arc::new_cyclic(|me: &Weak<DashboardService>| {
             let service = me.clone();
             let on_deny = Box::new(move |denied: &ConsentRecord| {
@@ -160,7 +161,7 @@ impl DashboardService {
                 me: me.clone(),
                 ctx: Arc::downgrade(ctx),
                 store,
-                consents: ConsentAsker::new(emit, focus, ConsentStore::open(&dir), on_deny),
+                consents: ConsentAsker::new(emit, attention, ConsentStore::open(&dir), on_deny),
                 scheduler: scheduler::Scheduler::default(),
                 script_env,
                 events,

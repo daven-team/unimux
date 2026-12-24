@@ -116,7 +116,8 @@ impl RoutineDeps for FakeDeps {
         Box::pin(async { outcome })
     }
 
-    fn notify(&self, text: &str) {
+    fn notify(&self, routine_id: &str, text: &str) {
+        assert!(!routine_id.is_empty());
         self.notifications.lock().push(text.into());
     }
 

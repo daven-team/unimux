@@ -371,6 +371,7 @@ export const EVENTS: readonly string[] = [
   "focus-cell",
   "agents:prompt:run",
   "notify:answer",
+  "notify:open",
   "ptyhost:crashed",
   "ptyhost:fatal",
   "ssh:session",

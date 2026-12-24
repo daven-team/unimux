@@ -227,7 +227,7 @@ impl DashboardService {
             Err(Blocked::NoConsent(script)) => {
                 let changed = self.consents.consents().hash_of(subject).is_some();
                 let (subject, owner_label) = (subject.to_owned(), owner_label.to_owned());
-                self.consents.post(ConsentSubject { subject, changed, owner_label, card: None, script: *script });
+                self.consents.post(ConsentSubject { subject, changed, owner_label, cell: None, card: None, script: *script });
                 failed(RefreshFailKind::Consent, if changed { CHANGED } else { NOT_ALLOWED })
             }
         }

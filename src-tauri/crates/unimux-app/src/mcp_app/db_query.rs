@@ -14,6 +14,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -25,11 +26,11 @@ use unimux_db::sql::sqlite::sqlite_read_only_allows;
 use unimux_db::sql::{Dialect, read_only_allows, split_sql};
 use unimux_ipc::ports::PortSink;
 use unimux_mcp::apptools::ConfirmText;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::CONFIRM_QUERY_WRITE;
+use unimux_mcp::apptools::{Gate, NO_ANSWER};
 use unimux_mcp::{AppCall, OpError};
 
-use super::{AppBridge, not_implemented};
+use super::{AppBridge, Unanswered, not_implemented};
 use crate::context::AppContext;
 
 /// Rows (or Redis entries) returned when `limit` is not given, and the most a call may ask for.
@@ -456,7 +457,14 @@ pub(super) struct Asked {
 /// Shows a session's question (`ssh:prompt` / `db:prompt` shape) in the app's dialog and passes the answer to the session
 /// (`db:prompt:answer`); never logged, never returned. `test`: a "Test connection" session, whose database password question
 /// says it cannot be saved; the dialog offers "remember" anyway and the caller saves it once the test worked.
-pub(super) async fn ask_prompt(bridge: &AppBridge, cell: &str, target: &str, session: &str, prompt: &Value, test: bool) -> Asked {
+pub(super) async fn ask_prompt(
+    bridge: &AppBridge,
+    call: &AppCall,
+    target: &str,
+    session: &str,
+    prompt: &Value,
+    test: bool,
+) -> Asked {
     let prompt_id = s(prompt, "id").to_string();
     let db_password = s(prompt, "kind") == "dbPassword";
     let mut shown = prompt.clone();
@@ -464,7 +472,10 @@ pub(super) async fn ask_prompt(bridge: &AppBridge, cell: &str, target: &str, ses
         let vault = bridge.core("db:vault:info", vec![]).await.unwrap_or(Value::Null);
         shown["canSave"] = json!(vault.get("readOnly") != Some(&Value::Bool(true)));
     }
-    let answer = bridge.secret(cell, target, shown).await;
+    let answer = bridge.secret(&call.cell, target, shown).await.unwrap_or_else(|Unanswered| {
+        call.unanswered.store(true, SeqCst);
+        None
+    });
     let mut out = Asked { cancelled: false, remember: None };
     let mut reply = match answer {
         Some(Value::Object(m)) if m.get("cancel").is_none() => m,
@@ -527,7 +538,9 @@ impl Session {
                 Some("error" | "closed") | None => {
                     let st = state.unwrap_or(Value::Null);
                     // An ended session leaves the snapshot; its reason went to the windows only.
-                    let why = if cancelled {
+                    let why = if call.unanswered.load(SeqCst) {
+                        NO_ANSWER.to_string()
+                    } else if cancelled {
                         error_text("cancelled", None)
                     } else if st.is_null() {
                         format!("Could not connect to {name}. databases test tells why.")
@@ -540,7 +553,7 @@ impl Session {
             }
             for (_, prompt) in new_prompts(&snap, &asked, |sid| sid == session.id) {
                 asked.insert(s(prompt, "id").to_string());
-                cancelled |= ask_prompt(bridge, &call.cell, &name, &session.id, prompt, false).await.cancelled;
+                cancelled |= ask_prompt(bridge, call, &name, &session.id, prompt, false).await.cancelled;
             }
             if tokio::time::Instant::now() >= deadline {
                 session.close(bridge).await;

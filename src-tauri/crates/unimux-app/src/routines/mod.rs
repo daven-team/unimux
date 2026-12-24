@@ -205,7 +205,7 @@ impl RoutineService {
             for workflow in followers {
                 let allowed = |agreed: &Vec<Agreed>| Agreed::allows(agreed, &agreed::of_workflow(&ctx, &workflow));
                 if !agreed.as_ref().is_none_or(allowed) {
-                    agreed::notify_not_started(&ctx, &workflow.name);
+                    agreed::notify_not_started(&ctx, &workflow, None);
                     refused.push(workflow.name);
                     continue;
                 }
@@ -278,6 +278,11 @@ pub fn wire(ctx: &Arc<AppContext>) {
         }
         if model::paused(previous) && !model::paused(next) {
             go_on_later(&weak);
+        }
+        if model::list(previous, "projects").len() != model::list(next, "projects").len()
+            && let Some(service) = weak.upgrade().and_then(|ctx| ctx.routines.get().cloned())
+        {
+            service.workflows.projects_changed();
         }
     });
     let weak = Arc::downgrade(ctx);

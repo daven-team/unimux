@@ -38,6 +38,7 @@ import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { ChatWork } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
+import type { NoticeTarget } from '../../../shared/noticeTarget';
 import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
@@ -210,10 +211,10 @@ export interface McApi {
   /** The command history of SSH hosts for the terminal autocomplete (kept by main on this computer only). */
   sshHistory: SshHistoryApi;
   /**
-   * An OS notification; a click shows the window and `cellId`. 1.0.9: `actions` 'answer' (with the cell's permission `token`)
+   * An OS notification; a click shows the window and `cellId`, or opens the chat thread `threadId`. 1.0.9: `actions` 'answer' (with the cell's permission `token`)
    * offers Zezwól / Odrzuć / Pokaż, 'show' only Pokaż (when the setting is on).
    */
-  notify(n: { title: string; body: string; cellId: string; actions?: 'answer' | 'show'; token?: string }): void;
+  notify(n: { title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string }): void;
   /** 1.0.9: an answer from a notification could not be typed (the cell changed): show the window and the cell instead. */
   showCell(cellId: string): void;
   /** 1.1.1: shows a sample limit warning (the "Test" button of the limit warnings). */
@@ -363,6 +364,8 @@ export interface McApi {
   /** 1.1.1: probe or send a prompt to cells this window holds; answer with agentPromptDone. */
   on(channel: 'agents:prompt:run', cb: (requestId: string, req: AgentPromptRequest) => void): () => void;
   on(channel: 'notify:answer', cb: (cellId: string, token: string, answer: 'allow' | 'deny') => void): () => void;
+  /** A notification about a thread, a routine or a workflow was clicked: open it. */
+  on(channel: 'notify:open', cb: (target: NoticeTarget) => void): () => void;
   on(channel: 'ptyhost:crashed', cb: (resumesConversation: boolean) => void): () => void;
   /** The Pty Host crashed too often and is not restarted until the user asks for it (cells show why they do not start). */
   on(channel: 'ptyhost:fatal', cb: () => void): () => void;

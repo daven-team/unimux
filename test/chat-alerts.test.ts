@@ -57,8 +57,11 @@ describe('notifications of chat threads', () => {
     expect(alertNotice(say, [item('a'), cell, { ...cell, cellId: 'c2' }]).cellId).toBe('c1');
     expect(alertNotice(say, [item('a'), item('b')]).cellId).toBe('');
   });
-  it('has the project alone as its title and no cell to focus', () => {
-    expect(alertNotice((key, params) => translate('en', key, params), [item('a')])).toEqual({ title: 'Project X', body: 'a has finished', cellId: '' });
+  it('has the project alone as its title and the thread to open', () => {
+    const say = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate('en', key, params);
+    expect(alertNotice(say, [item('a')])).toEqual({ title: 'Project X', body: 'a has finished', cellId: '', threadId: 'a' });
+    expect(alertNotice(say, [item('a'), item('b')])).toMatchObject({ cellId: '', threadId: 'a' });
+    expect(alertNotice(say, [item('a'), cell])).not.toHaveProperty('threadId');
   });
 });
 

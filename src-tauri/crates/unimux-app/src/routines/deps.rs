@@ -27,7 +27,7 @@ use super::starts::{self, CLOSING, CellPrompt, StartedRun};
 use super::workflows::{CellTurn, NOT_TAKEN, cell_turn, prompt_taken, says_when_done, waits_there};
 use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
-use crate::commands::os::language;
+use crate::commands::os::{NoticeKind, NoticeTarget, language};
 use crate::context::AppContext;
 use crate::mcp_app::routines::project_of;
 
@@ -233,13 +233,14 @@ impl RoutineDeps for AppRoutineDeps {
         scripts::run_check_script(&ctx, ScriptOwner::Routine { id: routine.id.clone(), name: routine.name.clone() }, script)
     }
 
-    fn notify(&self, text: &str) {
+    fn notify(&self, routine_id: &str, text: &str) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         let Some(os) = ctx.os.get() else { return };
         let names = ctx.routines.get().map(|service| service.engine.list()).unwrap_or_default();
         let names: Vec<&str> = names.iter().map(|routine| routine.name.as_str()).collect();
         let (title, body) = notice_of(text, &names, &language(&ctx.state.get()));
-        os.notice(&title, &body, Vec::new(), None, None);
+        let target = NoticeTarget::Routine { routine_id: routine_id.to_string() };
+        os.notice_by_rules(NoticeKind::News, target, &title, &body);
     }
 
     fn provider_of(&self, target: &RoutineTarget) -> Option<String> {

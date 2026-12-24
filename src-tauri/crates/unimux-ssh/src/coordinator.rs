@@ -63,6 +63,9 @@ pub trait SshHostLink: Send + Sync {
 pub trait CoordinatorEvents: Send + Sync {
     fn session(&self, state: &SessionState);
     fn prompt(&self, cell_id: &str, prompt: Option<&Value>);
+    /// The user answered or cancelled the open prompt of this session, here or at another session that shares it. Not
+    /// called for a prompt that ended without the user (its time was up, the session ended).
+    fn answered(&self, _cell_id: &str) {}
     fn vault_changed(&self);
 }
 
@@ -150,6 +153,7 @@ struct Inner {
 enum Out {
     Session(SessionState),
     Prompt(String, Option<Value>),
+    Answered(String),
     Resolve(oneshot::Sender<Reply>, Reply),
 }
 
@@ -204,6 +208,7 @@ impl SshCoordinator {
             match o {
                 Out::Session(s) => self.deps.events.session(&s),
                 Out::Prompt(cell, p) => self.deps.events.prompt(&cell, p.as_ref()),
+                Out::Answered(cell) => self.deps.events.answered(&cell),
                 Out::Resolve(tx, answer) => {
                     let _ = tx.send(answer);
                 }
@@ -495,9 +500,13 @@ impl SshCoordinator {
 
     fn finish(&self, inner: &mut Inner, out: &mut Vec<Out>, group_id: &str, answer: Reply) {
         let Some(group) = inner.groups.shift_remove(group_id) else { return };
+        let by_user = !matches!(answer.kind, AnswerKind::Cancel { timeout: true });
         for (cell, tx) in group.cells {
             if inner.prompt_of_cell.get(&cell).map(String::as_str) == Some(group_id) {
                 inner.prompt_of_cell.shift_remove(&cell);
+                if by_user {
+                    out.push(Out::Answered(cell.clone()));
+                }
                 out.push(Out::Prompt(cell.clone(), None));
             }
             out.push(Out::Resolve(tx, answer.clone()));
@@ -561,6 +570,18 @@ impl SshCoordinator {
                 }
             };
             self.finish(inner, out, &group_id, answer);
+            true
+        })
+    }
+
+    /// The time of the dialog that showed an open prompt is up: it ends like at [`CoordinatorDeps::prompt_timeout`], for
+    /// every session that shares it. False when the session has no such prompt any more.
+    pub fn expire(&self, cell_id: &str, prompt_id: &str) -> bool {
+        self.run(|inner, out| {
+            if inner.prompt_of_cell.get(cell_id).map(String::as_str) != Some(prompt_id) {
+                return false;
+            }
+            self.finish(inner, out, prompt_id, reply(AnswerKind::Cancel { timeout: true }));
             true
         })
     }

@@ -497,6 +497,12 @@ impl WorkflowRunner {
         runs.iter().rev().map(|entry| &entry.state).filter(wanted).cloned().collect()
     }
 
+    /// The runs that wait for a decision of the user.
+    pub fn waiting_approvals(&self) -> Vec<WorkflowRunState> {
+        let waits = |run: &&WorkflowRunState| run.status == RunState::WaitingApproval && !run.read_only;
+        self.runs.lock().iter().map(|entry| &entry.state).filter(waits).cloned().collect()
+    }
+
     /// Goes from step to step until the run waits or ends. The caller holds the gate.
     async fn drive(&self, run_id: &str, first: Effect) {
         self.take_interrupted(run_id);

@@ -74,6 +74,12 @@ const click = (id: string) => act(async () => { $(id)!.click(); });
 const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id)!.querySelector('input, textarea')!) as HTMLInputElement;
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
 
+/** The pages of the rail need the feature. */
+async function enableAgentMode() {
+  mc.features = async () => ({ agentMode: true });
+  await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
+}
+
 async function show(list: RoutineView[], settings: object = { routinesEnabled: true }) {
   routines.list.mockResolvedValue(list);
   store.useStore.setState((st: any) => ({
@@ -129,6 +135,26 @@ describe('Schedule page', () => {
     expect($('routine-status-busy')!.dataset.status).toBe('skipped');
     expect($('routine-status-daily')).toBeNull();
     expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('opens on the routine of a clicked notification', async () => {
+    const { openNotice } = await import(/* @vite-ignore */ `${base}openNotice`);
+    const { forgetWanted } = await import(/* @vite-ignore */ `${base}routines/openRuns`);
+    await enableAgentMode();
+    openNotice({ kind: 'routine', routineId: 'b' });
+    expect(store.getUi().railView).toBe('schedule');
+    await show([view('a'), view('b')]);
+    expect($('routine-history-b')).not.toBeNull();
+    expect($('routine-history-a')).toBeNull();
+    expect(document.activeElement).toBe($('routine-history-toggle-b'));
+    // It was brought up once: the user may close it.
+    await click('routine-history-toggle-b');
+    expect($('routine-history-b')).toBeNull();
+    await act(async () => { openNotice({ kind: 'routine', routineId: 'gone' });
+      openNotice({ kind: 'thread', threadId: 'gone' }); });
+    await settle();
+    expect(toasts.toastRows().map(({ text }: any) => text).sort()).toEqual(['This routine no longer exists.', 'This thread no longer exists.']);
+    forgetWanted();
   });
 
   it('turns a routine off, runs it, and tells why it could not', async () => {

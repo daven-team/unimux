@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::fake::FakeApp;
 use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys};
-use super::{Gate, SECRETS, TOOLS_OFF, schema};
+use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
@@ -519,6 +519,24 @@ async fn confirm_gate_denied_returns_denied() {
     let r = call(&tools, "plain", "notes", json!({ "action": "remove", "noteId": "n1" })).await.unwrap();
     assert_eq!(r, json!({ "ran": "notes.remove" }));
     assert_eq!(app.records().last().unwrap().4, "ok");
+}
+
+/// An agent that hears a plain denial takes it for the decision of the user.
+#[tokio::test]
+async fn a_question_nobody_answered_is_told_apart_from_a_refusal() {
+    let (_automation, app, tools) = setup();
+    app.stay_silent();
+    let unanswered = json!({ "denied": true, "reason": NO_ANSWER });
+    let removal = json!({ "action": "remove", "noteId": "n1" });
+    assert_eq!(call(&tools, "plain", "notes", removal).await, Ok(unanswered.clone()));
+    assert!(app.runs().is_empty(), "it is still a no");
+    // The tools of a team ask in the same way.
+    let team = super::AppTools::new(Arc::new(app.clone()));
+    let text = super::ConfirmText::new("x {target}", "Review");
+    let asked = team.team_confirm(&state(), "plain", Gate::AlwaysConfirm, "snippets", "remove", text).await;
+    assert_eq!(asked, Err(unanswered));
+    let outcomes: Vec<_> = app.records().into_iter().map(|(.., outcome)| outcome).collect();
+    assert_eq!(outcomes, ["no answer", "no answer"]);
 }
 
 #[tokio::test]

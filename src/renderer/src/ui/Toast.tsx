@@ -57,15 +57,15 @@ export function dismissToast(id: number): void {
   if (rows.some((r) => r.id === id)) publish(rows.filter((r) => r.id !== id));
 }
 
-/** Shows a toast (contract 9.3). The same tone and text as a shown toast folds into it; a fourth toast drops the oldest that is not sticky. */
-export function toast(o: ToastOptions): void {
+/** Shows a toast (contract 9.3). The same tone and text as a shown toast folds into it; a fourth toast drops the oldest that is not sticky. Returns its id, for dismissToast. */
+export function toast(o: ToastOptions): number {
   const ms = o.durationMs ?? (o.tone === 'danger' ? TOAST_DANGER_DURATION_MS : TOAST_DURATION_MS);
   const seq = nextSeq++;
   const same = rows.find((r) => r.tone === o.tone && r.text === o.text);
   if (same) {
     publish(rows.map((r) => (r === same ? { ...r, action: o.action ?? r.action, sticky: r.sticky || o.sticky, count: r.count + 1, seq } : r)));
     schedule(same.id, ms, same.sticky || o.sticky);
-    return;
+    return same.id;
   }
   const row: ToastRow = { id: nextId++, tone: o.tone, text: o.text, action: o.action, sticky: o.sticky, count: 1, seq };
   let next = [...rows, row];
@@ -79,6 +79,7 @@ export function toast(o: ToastOptions): void {
   }
   publish(next);
   schedule(row.id, ms, row.sticky);
+  return row.id;
 }
 
 /** The toasts on screen, oldest first (for the host and the real-app scripts). */

@@ -1,20 +1,20 @@
 //! What an agent hears about a request that ran out: nobody answered, which is no decision of the user. Claude hears it as the
 //! reason of the denial and Codex as the answer to its question. The other requests of Codex and those of ACP agents take a bare
 //! "declined", so the next message of the thread tells them.
+use unimux_mcp::apptools::NO_ANSWER;
 use unimux_mcp::catalog::McpClientKind;
 
 use crate::event::{ApprovalKind, ApprovalRequest};
 
-const NOT_ANSWERED: &str = "Nobody answered this request in time. This is not a decision of the user. Do not do it: go on without it, or stop and say what is missing.";
 const QUESTION_NOT_ANSWERED: &str = "Nobody answered this question in time. This is not a decision of the user. Go on only with what is easy to undo and name the assumption you made. Stop when the answer would change the work.";
 
 /// How many requests one message names, and how much of each.
 const NAMED: usize = 5;
 const NAME_CHARS: usize = 200;
 
-/// The note of the decision when the time for an answer is over.
+/// The note of the decision when the time for an answer is over: what a question of the app tools says too.
 pub(crate) fn note_for(kind: ApprovalKind) -> &'static str {
-    if kind == ApprovalKind::Question { QUESTION_NOT_ANSWERED } else { NOT_ANSWERED }
+    if kind == ApprovalKind::Question { QUESTION_NOT_ANSWERED } else { NO_ANSWER }
 }
 
 /// Whether the answer to `request` carries the note to the agent.
