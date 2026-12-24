@@ -2593,6 +2593,49 @@ async fn a_kept_message_for_others_goes_to_them_and_not_to_the_agent_of_the_thre
     }
 }
 
+/// Right after a stop, or after the thread was archived: its folder is gone from the disk, and Git is not done.
+#[tokio::test(start_paused = true)]
+async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
+    use crate::service::WorktreeRemoval;
+
+    for (waits_in_queue, is_lost) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (h, trust, root, _store) = asking_harness();
+        trust.trust(&root).unwrap();
+        let request = StartThreadRequest { channel_id: Some("c".into()), initial_message: None, ..in_worktree("") };
+        let id = h.svc.start(request).await.unwrap().id;
+        let folder = std::path::PathBuf::from(h.thread(&id).worktree.unwrap().path);
+        std::fs::create_dir_all(&folder).unwrap();
+        let others = std::sync::Arc::new(ToOthers::default());
+        h.svc.set_interceptor(others.clone());
+        if is_lost {
+            // The folder went without unimux: by hand, or it quit before Git was done.
+            h.deps.set_removal(Ok(WorktreeRemoval::KeptUnsafe));
+        } else {
+            h.deps.delay_removal(Duration::from_secs(60));
+        }
+        let (svc, of) = (h.svc.clone(), id.clone());
+        let archived = tokio::spawn(async move { svc.archive(&of, true).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        std::fs::remove_dir(&folder).unwrap();
+        assert!(archived.is_finished() == is_lost && h.thread(&id).worktree.is_some());
+        let told = notice_keys(&h, &id);
+
+        if waits_in_queue {
+            let work =
+                QueuedMessage { id: "m".into(), text: "@a work".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            h.svc.set_queue(&id, vec![work]).await.unwrap();
+            send_now(&h, &id, "m".into()).await.unwrap();
+        } else {
+            sent_back(&h, &id, "@a work").await.unwrap().unwrap();
+        }
+        h.settle_for(Duration::from_secs(120)).await;
+        let said = if waits_in_queue { "handed @a work" } else { "handled @a work" };
+        assert_eq!(*others.0.lock(), [said]);
+        let thread = h.thread(&id);
+        assert_eq!((thread.archived, thread.worktree.is_some(), notice_keys(&h, &id)), (false, true, told));
+    }
+}
+
 /// A thread of a member of a channel. Its worktree comes with the first message.
 async fn member(h: &Harness) -> ThreadId {
     let request = StartThreadRequest {

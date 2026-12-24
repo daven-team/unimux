@@ -47,7 +47,9 @@ use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, Po
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
-use crate::store::{ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
+use crate::store::{
+    ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, read_page, read_tail, recover_open_turns,
+};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
     ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -658,6 +660,26 @@ impl Shared {
         Err(ChatError { folder, ..ChatError::new(code, self.deps.tr(key, &[])).with_key(key) })
     }
 
+    /// [`Shared::check_folder`] for a message to `thread`, before the thread is brought back. While Git still removes its
+    /// worktree the folder may be gone already, and the worktree of an archived thread may be lost
+    /// ([`Shared::forget_lost_worktree`]): the thread goes on in the project's folder, or in a new worktree made from it.
+    pub async fn check_folder_of(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        let (known, is_going) = {
+            // The index gets the new folder before the old one leaves `removing`.
+            let removing = self.removing.lock();
+            let known = self.index.get(&thread.id).unwrap_or_else(|| thread.clone());
+            let is_going = known.worktree.as_ref().is_some_and(|worktree| removing.contains(&worktree.path));
+            (known, is_going)
+        };
+        let cwd = match (&known.worktree, self.deps.project_root(&known.project_id)) {
+            (Some(worktree), Some(root)) if is_going || (known.archived && self.deps.is_worktree_lost(&root, worktree).await) => {
+                root
+            }
+            _ => PathBuf::from(&known.cwd),
+        };
+        self.check_folder(&thread.provider, &thread.project_id, &cwd)
+    }
+
     fn untrusted_folder(&self, provider: &ProviderId, project_id: &str, cwd: &Path) -> Option<PathBuf> {
         let transport = self.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
         let root = self.deps.project_root(project_id);
@@ -1181,8 +1203,8 @@ impl ChatService {
     }
 
     /// Whether a thread this service does not know is really gone. Every clean-up of what is kept for threads (queues, branch
-    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged, now or at an earlier start, and an
-    /// unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
+    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged or gone, now or at an earlier
+    /// start, and an unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
     pub fn index_is_sound(&self) -> bool {
         self.shared.index.is_sound()
     }
@@ -1355,10 +1377,9 @@ impl ChatService {
     /// Whether a new thread may have the id `id`, which names its files too. The id of a thread that was lost with a damaged
     /// index is not free: its log and its pictures wait for it.
     fn is_free_id(&self, id: &ThreadId) -> bool {
-        let is_uuid = uuid::Uuid::parse_str(&id.0).is_ok_and(|uuid| uuid.to_string() == id.0);
         let is_starting = || self.shared.starting.lock().iter().any(|s| s.id == *id);
         let is_lost = || !self.index_is_sound() && self.shared.dirs.log(id).exists();
-        is_uuid && self.shared.index.get(id).is_none() && !is_starting() && !is_lost()
+        names_files(&id.0) && self.shared.index.get(id).is_none() && !is_starting() && !is_lost()
     }
 
     /// Removes a thread whose first message was refused, with what was made for it: nobody worked in it and the caller has
@@ -1613,7 +1634,7 @@ impl ChatService {
             && let Some(mut t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
         {
             // The members the message goes to have nobody to ask.
-            self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
+            self.shared.check_folder_of(&t).await?;
             t.archived &= before.is_none();
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
                 return own(input, self.shared.prepared(thread, before)).await?;

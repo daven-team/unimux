@@ -116,7 +116,43 @@ async fn the_threads_are_not_known_after_a_start_with_a_damaged_list() {
         std::fs::write(&index, if is_damaged { "{ half" } else { r#"{"version":1,"threads":[]}"# }).unwrap();
         crate::chat_wiring::ensure_chat(&ctx);
         assert_eq!(user_of(&ctx, "C:/wt").await.is_err(), is_damaged);
+        // The kept copy says it at every later start, with the service and without it.
+        let later = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+        let folder = ChatDirs::in_data_dir(&later.data_dir).root;
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in std::fs::read_dir(index.parent().unwrap()).unwrap().flatten().filter(|f| f.path().is_file()) {
+            std::fs::copy(file.path(), folder.join(file.file_name())).unwrap();
+        }
+        assert_eq!(user_of(&later, "C:/wt").await.is_err(), is_damaged);
+        let chat = crate::chat_wiring::ensure_chat(&later);
+        assert!(chat.index_damage().is_none());
+        assert_eq!(user_of(&later, "C:/wt").await.is_err(), is_damaged);
     }
+}
+
+/// Agent mode was on once, and is off now: only the log is left.
+#[tokio::test]
+async fn a_thread_list_that_is_gone_is_told_once_without_the_chat_service() {
+    let ctx =
+        test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [], "settings": { "language": "en" } }));
+    let dirs = ChatDirs::in_data_dir(&ctx.data_dir);
+    let log = dirs.log(&unimux_chat::ThreadId("00000000-0000-4000-8000-000000000001".into()));
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    for times_told in [1, 0] {
+        let why = open_threads(&ctx, "en").await.unwrap_err();
+        assert!(why.contains("may be missing") && why.contains(&*dirs.root.to_string_lossy()), "{why}");
+        let told = ctx.take_notices("main", 9);
+        assert_eq!(told.iter().filter(|text| text.contains("list of threads was missing")).count(), times_told, "{told:?}");
+    }
+    // As the text says.
+    for file in std::fs::read_dir(&dirs.root).unwrap().flatten() {
+        if file.file_name().to_string_lossy().starts_with("threads.json.unreadable") {
+            std::fs::remove_file(file.path()).unwrap();
+        }
+    }
+    assert_eq!(open_threads(&ctx, "en").await, Ok(vec![]));
+    assert!(ctx.chat.get().is_none() && ctx.take_notices("main", 9).is_empty());
 }
 
 /// Git holds this lock while it makes a worktree. One that was cut in the middle keeps it, and its missing files are no work.

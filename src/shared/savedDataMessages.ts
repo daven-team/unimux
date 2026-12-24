@@ -64,6 +64,21 @@ export const savedDataMessages = {
     'Une partie de la liste des fils n’a pas pu être lue. Les conversations sont toujours sur le disque et la dernière liste intacte est {file}.',
     'Não foi possível ler parte da lista de tópicos. As conversas continuam no disco e a última lista boa é {file}.',
   ],
+  'Brakowało pliku z listą wątków, więc lista jest pusta. Rozmowy i czekające wiadomości zostały w folderze danych.': [
+    'The file with the list of threads was missing, so the list is empty. The conversations and the waiting messages are still in the data folder.',
+    'Die Datei mit der Liste der Threads fehlte, deshalb ist die Liste leer. Die Gespräche und die wartenden Nachrichten sind noch im Datenordner.',
+    'Faltaba el archivo con la lista de hilos, por eso la lista está vacía. Las conversaciones y los mensajes en espera siguen en la carpeta de datos.',
+    'Le fichier de la liste des fils manquait, la liste est donc vide. Les conversations et les messages en attente sont toujours dans le dossier de données.',
+    'Faltava o ficheiro com a lista de tópicos, por isso a lista está vazia. As conversas e as mensagens em espera continuam na pasta de dados.',
+  ],
+  // Why the worktree of a cell that closes stays.
+  'Na liście wątków może brakować wątku, który pracuje w tym worktree. Gdy przywrócisz listę albo zdecydujesz, że nie potrzebujesz brakujących wątków, usuń z folderu {folder} pliki, których nazwy zaczynają się od threads.json.unreadable, i uruchom unimux ponownie.': [
+    'A thread that works in this worktree may be missing from the list of threads. Once you have put the list back, or decided that you do not need the missing threads, delete the files whose names start with threads.json.unreadable from the folder {folder} and restart unimux.',
+    'In der Liste der Threads fehlt möglicherweise ein Thread, der in diesem Worktree arbeitet. Wenn du die Liste wiederhergestellt hast oder die fehlenden Threads nicht brauchst, lösche im Ordner {folder} die Dateien, deren Namen mit threads.json.unreadable beginnen, und starte unimux neu.',
+    'Puede que en la lista de hilos falte un hilo que trabaja en este worktree. Cuando hayas recuperado la lista o decidas que no necesitas los hilos que faltan, borra de la carpeta {folder} los archivos cuyo nombre empieza por threads.json.unreadable y reinicia unimux.',
+    'Il manque peut-être dans la liste un fil qui travaille dans ce worktree. Une fois la liste remise en place, ou si vous n’avez pas besoin des fils manquants, supprimez du dossier {folder} les fichiers dont le nom commence par threads.json.unreadable et redémarrez unimux.',
+    'Pode faltar na lista de tópicos um tópico que trabalha neste worktree. Quando tiver reposto a lista ou decidir que não precisa dos tópicos em falta, elimine da pasta {folder} os ficheiros cujo nome começa por threads.json.unreadable e reinicie o unimux.',
+  ],
   'Część zapisanych danych była uszkodzona i może jej brakować. Kopia pliku to {file}.': [
     'Some saved data was damaged and may be missing. A copy of the file is {file}.',
     'Ein Teil der gespeicherten Daten war beschädigt und fehlt möglicherweise. Eine Kopie der Datei ist {file}.',

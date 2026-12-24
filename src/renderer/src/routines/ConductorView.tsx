@@ -1,5 +1,5 @@
 /** The conductor channels: their list under the agents, and the head of the lead's chat with the members, who works on what and their answers. */
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import type { AgentTask } from '../../../shared/automation';
 import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
@@ -199,18 +199,36 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
   const canStop = thread !== undefined && (isStarting || (status === 'in_progress' && ['working', 'needsYou'].includes(agentStatus([thread]))));
   const reason = task?.blockedReason ?? task?.cancelReason;
   const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const isStopFocused = useRef(false);
+  // The Stop button goes with the task and would take the focus with it. Its going tells no blur.
+  useEffect(() => {
+    if (canStop || !isStopFocused.current) return;
+    isStopFocused.current = false;
+    if (document.activeElement === document.body) nameButton.current?.focus();
+  }, [canStop]);
   return (
     <li className="conductor-work">
       <div className="conductor-work__head">
         <span className="conductor-member">
           {agent && <AgentAvatar agent={agent} />}
           {thread
-            ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
+            ? <Button ref={nameButton} variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
             : <span className="conductor-work__name">{name}</span>}
         </span>
         <span className="conductor-work__state">
           {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
-          {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopTask(channel.id, request.id, member)} />}
+          {canStop && (
+            <IconButton
+              icon="stop"
+              size="sm"
+              label={tr('Zatrzymaj: {name}', { name })}
+              testId={`conductor-stop-${slug}`}
+              onFocus={() => { isStopFocused.current = true; }}
+              onBlur={() => { isStopFocused.current = false; }}
+              onClick={() => void stopTask(channel.id, request.id, member)}
+            />
+          )}
         </span>
       </div>
       {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}
@@ -221,7 +239,8 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
   );
 }
 
-function RequestCard(props: RequestProps) {
+/** `heir` gets the focus when the card goes with it: a finished request that is not the last one is not shown any more. */
+function RequestCard({ heir, ...props }: RequestProps & { heir: RefObject<HTMLButtonElement | null> }) {
   const { request } = props;
   const { tr } = useI18n();
   const tasks = useStore((st) => st.s.automation.tasks);
@@ -229,10 +248,16 @@ function RequestCard(props: RequestProps) {
   const isUntold = (task: AgentTask) => task.delivery === 'pending' && (task.deliveryError !== undefined || openPrerequisites(task, tasks).length > 0);
   // The oldest one comes first in the state.
   const isNext = (task: AgentTask | undefined) => task !== undefined && tasks.find((t) => t.cellId === task.cellId && t.status === 'queued' && !isUntold(t)) === task;
+  const members = useRef<HTMLUListElement>(null);
+  // A layout effect ends while the card is still in the page and has the focus.
+  useLayoutEffect(() => {
+    const list = members.current;
+    return () => { if (list?.contains(document.activeElement)) heir.current?.focus(); };
+  }, [heir]);
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
       {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
-      <ul className="conductor-request__members">
+      <ul ref={members} className="conductor-request__members">
         {requestMembers(request).map((member) => {
           const task = tasks.find((t) => t.id === request.tasks[member]);
           return <MemberWork key={member} {...props} member={member} task={task} isNext={isNext(task)} />;
@@ -250,6 +275,7 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
   const [isOpen, setOpen] = useState(true);
   /** The request being corrected, with the button that opened the popover. */
   const [correcting, setCorrecting] = useState<{ requestId: string; anchor: HTMLElement } | null>(null);
+  const fold = useRef<HTMLButtonElement>(null);
   const threadOf = (ref: string) => threads.find((t) => t.agentRef === ref);
   const last = requests.at(-1);
   const correctable = last && !last.done ? last : null;
@@ -277,6 +303,7 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
             </Button>
           )}
           <IconButton
+            ref={fold}
             icon={isOpen ? 'chevron-down' : 'chevron-right'}
             size="sm"
             label={tr(isOpen ? 'Zwiń prośby' : 'Rozwiń prośby')}
@@ -287,7 +314,7 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
         </div>
       )}
       {correctable && correcting && <ReroutePopover channel={channel} request={correctable} anchor={correcting.anchor} onClose={() => setCorrecting(null)} />}
-      {isOpen && shown.map((request) => <RequestCard key={request.id} channel={channel} request={request} lead={thread} threadOf={threadOf} />)}
+      {isOpen && shown.map((request) => <RequestCard key={request.id} channel={channel} request={request} lead={thread} threadOf={threadOf} heir={fold} />)}
     </section>
   );
 }

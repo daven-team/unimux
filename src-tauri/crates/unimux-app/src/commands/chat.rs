@@ -590,7 +590,7 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let ctx = weak.upgrade();
         async move {
             let ctx = ctx.ok_or_else(|| call.fail("the app is closing"))?;
-            let threads = open_threads(&ctx).await.map_err(|e| call.fail(e))?;
+            let threads = open_threads(&ctx, &crate::lifecycle::language(&ctx)).await.map_err(|e| call.fail(e))?;
             serde_json::to_value(threads).map_err(|e| call.fail(e.to_string()))
         }
     });

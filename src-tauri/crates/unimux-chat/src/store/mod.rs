@@ -162,6 +162,24 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, known_is_sound:
     removed
 }
 
+/// Whether `id` is one unimux gives a thread, whose files have it as their name.
+pub(crate) fn names_files(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
+/// Whether a thread that `is_known` does not know has a log, a queue or a branch file. What the system leaves there
+/// (`.DS_Store`, `desktop.ini`) is no such file.
+pub(crate) fn has_files_of_unknown(dirs: &ChatDirs, is_known: impl Fn(&str) -> bool) -> bool {
+    let folders = [dirs.threads_dir(), dirs.queues_dir(), dirs.root.join(BRANCHES_DIR)];
+    folders.into_iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let id = name.split('.').next().unwrap_or_default();
+        let is_of_thread = names_files(id) && (name.ends_with(".jsonl") || name.ends_with(".json"));
+        is_of_thread && !is_known(id) && entry.file_type().is_ok_and(|t| t.is_file())
+    })
+}
+
 /// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
 /// `EBUSY`, for example an antivirus scan): five more tries after 10, 20, 40, 80 and 160 ms.
 pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {

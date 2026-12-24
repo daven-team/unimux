@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use unimux_chat::ChatService;
+use unimux_chat::store::IndexDamage;
 use unimux_core::i18n::translate;
 use unimux_core::json_file::{JsonRead, backups_of, newest_backup, read_json_file, write_private_file};
 use unimux_state::StateController;
@@ -35,6 +35,10 @@ pub const THREADS_PARTLY_LOST: &str =
     "Nie udało się odczytać części listy wątków. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
 pub const THREADS_PARTLY_LOST_BUT_BAK: &str =
     "Nie udało się odczytać części listy wątków. Rozmowy zostały na dysku, a ostatnia dobra lista to {file}.";
+pub const THREADS_GONE: &str =
+    "Brakowało pliku z listą wątków, więc lista jest pusta. Rozmowy i czekające wiadomości zostały w folderze danych.";
+/// Why it is not known who works in a worktree.
+pub const THREADS_MAY_LACK: &str = "Na liście wątków może brakować wątku, który pracuje w tym worktree. Gdy przywrócisz listę albo zdecydujesz, że nie potrzebujesz brakujących wątków, usuń z folderu {folder} pliki, których nazwy zaczynają się od threads.json.unreadable, i uruchom unimux ponownie.";
 pub const DATA_PARTLY_LOST: &str = "Część zapisanych danych była uszkodzona i może jej brakować. Kopia pliku to {file}.";
 
 /// The lists of state.json with something stored under their ids.
@@ -223,8 +227,14 @@ fn tell_state(ctx: &AppContext, damage: &StateDamage) {
     tell(ctx, key, &damage.kept);
 }
 
-pub fn tell_threads(ctx: &AppContext, chat: &ChatService) {
-    let Some(damage) = chat.index_damage() else { return };
+/// `damage`: of the index that was loaded now.
+pub fn tell_threads(ctx: &AppContext, damage: Option<&IndexDamage>) {
+    let Some(damage) = damage else { return };
+    if damage.is_gone {
+        ctx.crash.warn("threads.json and its last good version are gone; the files of the threads stay");
+        ctx.saved_data_notice(&translate(&crate::lifecycle::language(ctx), THREADS_GONE, &[]));
+        return;
+    }
     let (key, file) = match (&damage.last_good, damage.partial) {
         (Some(good), false) => (THREADS_LOST_BUT_BAK, good),
         (Some(good), true) => (THREADS_PARTLY_LOST_BUT_BAK, good),
@@ -435,6 +445,19 @@ mod tests {
             assert_eq!(told.contains("last good list"), has_good, "{told}");
             assert_eq!(std::fs::read_to_string(named).unwrap(), holds);
         }
+    }
+
+    /// As after the first session, which leaves no last good list.
+    #[tokio::test]
+    async fn a_thread_list_that_is_gone_is_told_and_costs_no_waiting_message() {
+        let ctx = test_context_with(DevOverrides::default(), state([&[], &[], &[], &[]]));
+        let queue = ctx.data_dir.join("chat").join("queues").join("00000000-0000-4000-8000-000000000001.json");
+        std::fs::create_dir_all(queue.parent().unwrap()).unwrap();
+        std::fs::write(&queue, "{}").unwrap();
+        crate::chat_wiring::ensure_chat(&ctx);
+        let told = ctx.take_notices("main", 9);
+        assert!(told.len() == 1 && told[0].contains("list of threads was missing"), "{told:?}");
+        assert!(queue.exists());
     }
 
     #[test]
