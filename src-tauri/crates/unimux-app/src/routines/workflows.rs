@@ -97,6 +97,11 @@ pub fn runs_dir(ctx: &AppContext) -> PathBuf {
     ctx.data_dir.join("automation").join("runs")
 }
 
+/// Whether a run was ever kept here; no service is made to tell.
+pub fn has_runs(ctx: &AppContext) -> bool {
+    std::fs::read_dir(runs_dir(ctx)).is_ok_and(|mut runs| runs.next().is_some())
+}
+
 pub struct Workflows {
     pub store: Arc<WorkflowStore>,
     pub runner: Arc<WorkflowRunner>,

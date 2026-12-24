@@ -15,6 +15,8 @@
 /* SH-2.1: the rail's "..." menu (the tile menu is the window's context menu). */
 .ui-popover.shell-rail-more { width: 240px; padding: var(--space-2); }
 .shell-rail-more .ui-item-media svg { width: 16px; height: 16px; }
+/* The count of a page stands in its row, not over its icon. */
+.shell-rail-more .ui-badge.rail-badge { position: static; }
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */
 .shell-rail-more .ui-item.is-pinned .ui-item-actions { opacity: 1; }
 

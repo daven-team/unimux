@@ -86,7 +86,7 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   /** 1.3.0: a view page's content in the main area, rendered by RailViewHost while `ui.railView` names the page. */
   view?: ComponentType;
   unavailableReason?: (ctx: PanelContext) => MessageKey | null;
-  /** 1.0.9: a count on the tile (it follows the store itself, so the rail does not re-render for it). */
+  /** 1.0.9: a count on the tile and in the row of the "..." menu (it follows the store itself, so the rail does not re-render for it). */
   badge?: ComponentType;
   /** 1.2.5: icon buttons at the right of the panel title (shown while the pointer is over the panel, like Cursor's Explorer). */
   actions?: ComponentType;
@@ -119,7 +119,7 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
-  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'gallery', label: 'Galeria', icon: TGallery, view: GalleryLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },

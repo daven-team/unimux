@@ -203,7 +203,7 @@ describe('ThreadsBoard', () => {
     const row = q('board-entry-run-r');
     for (const text of ['Release', 'Publish 1.3.0?', 'Workflow · Shop', '7 min']) expect(row.textContent).toContain(text);
     expect(row.querySelectorAll('button')).toHaveLength(0);
-    expect(tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label')).toBe('Waiting for you: 1');
+    expect(tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label')).toBe('Workflows waiting for your approval: 1');
     expect(await axeViolations(q('threads-board'))).toEqual([]);
     await press(row, 'Enter');
     expect(store.getUi().railView).toBe('workflows');

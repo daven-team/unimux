@@ -11,6 +11,7 @@ import { sshModeActive } from '../../../shared/sshView';
 import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
+import { ApprovalsBadge } from '../routines/ApprovalsBadge';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
@@ -127,6 +128,9 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
   const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
+  // A run that waits for an approval shows nowhere else, so its count is on the "..." tile while no tile of its pages is there.
+  const hasApprovals = ({ badge }: SidebarPanel) => badge === ApprovalsBadge;
+  const countOnMore = registered.some(hasApprovals) && !tiles.some((t) => hasApprovals(t.entry));
   const onKeyDown = (e: React.KeyboardEvent) => {
     const tiles = Array.from(rail.current?.querySelectorAll<HTMLButtonElement>('.rail-tile') ?? []);
     const target = railFocusTarget(tiles.length, tiles.indexOf(document.activeElement as HTMLButtonElement), e.key);
@@ -164,11 +168,12 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
                 aria-controls={shown && !isButton ? `sidebar-${panel.id}` : undefined}
                 aria-disabled={reason ? true : undefined}
                 aria-label={label}
+                aria-describedby={Badge && `${panel.id}-count`}
                 tabIndex={panel.id === tabStop ? 0 : -1}
                 title={reason ? tr(reason) : !toggle && shown && (!isView || !collapsed) ? `${label} · ${tr("Kliknij ponownie, aby zwinąć panel")}` : label}
                 onClick={() => { if (toggle) toggle.onActivate(); else if (panelOpenable(panel, ctx)) choose(tile); }}
                 onContextMenu={(e) => onTileMenu(e, panel.id)}
-              ><TileIcon />{Badge && <Badge />}</button>
+              ><TileIcon />{Badge && <span id={`${panel.id}-count`} className="rail-count"><Badge /></span>}</button>
             );
           })}
           <button
@@ -177,13 +182,14 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
             data-testid="rail-more"
             className={`rail-tile ${moreCurrent ? 'on' : ''}`}
             aria-label={tr('Więcej')}
+            aria-describedby={countOnMore ? 'rail-more-count' : undefined}
             title={tr('Więcej')}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
             aria-current={moreCurrent ? 'page' : undefined}
             tabIndex={tabStop === undefined ? 0 : -1}
             onClick={() => setMoreOpen((open) => !open)}
-          ><Icon name="more-horizontal" size={20} /></button>
+          ><Icon name="more-horizontal" size={20} />{countOnMore && <span id="rail-more-count" className="rail-count"><ApprovalsBadge /></span>}</button>
         </div>
         <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
         {usage}

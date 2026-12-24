@@ -53,7 +53,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
         {rows.map(({ page, entry }) => {
           const pinned = resolvePinned(page, mode, pins);
           const label = tr(entry.label);
-          const PageIcon = entry.icon;
+          const { icon: PageIcon, badge: PageBadge } = entry;
           return (
             <Item
               key={page.id}
@@ -62,6 +62,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
               selected={page.id === current}
               media={<PageIcon />}
               title={label}
+              meta={PageBadge && <PageBadge />}
               onClick={() => { close(); openRailPage(page.id); }}
               actions={(
                 <IconButton

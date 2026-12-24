@@ -8,6 +8,7 @@ use unimux_ipc::RouterBuilder;
 use unimux_routines::{Routine, Workflow};
 
 use crate::context::AppContext;
+use crate::routines::workflows::has_runs;
 use crate::routines::{RoutineService, shown, wire};
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
@@ -138,6 +139,10 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let weak = weak.clone();
         async move {
             let id: Option<String> = call.arg_as(0)?;
+            // The rail asks at every start, also of a user who has no workflows.
+            if weak.upgrade().is_some_and(|ctx| ctx.routines.get().is_none() && !has_runs(&ctx)) {
+                return Ok(json!([]));
+            }
             let runs = move |s: &RoutineService| json!(s.workflows.runner.runs(id.as_deref()));
             with_service(&weak, runs).await.map_err(|e| call.fail(e))
         }

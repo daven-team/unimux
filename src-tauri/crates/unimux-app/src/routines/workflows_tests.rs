@@ -88,6 +88,18 @@ async fn ipc(router: &Router, channel: &str, args: Value) -> Value {
     invoke(router, channel, args.as_array().unwrap().clone()).await
 }
 
+/// The rail asks for the runs at every start.
+#[tokio::test]
+async fn asking_for_the_runs_makes_no_service_for_a_user_without_any() {
+    let ctx = super::super::tests::context("agentMode=on");
+    let router = router(&ctx);
+    assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
+    assert!(ctx.routines.get().is_none());
+    std::fs::create_dir_all(runs_dir(&ctx).join("one")).unwrap();
+    assert_eq!(ipc(&router, "workflows:runs", json!([])).await, json!([]));
+    assert!(ctx.routines.get().is_some());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_does_its_steps_of_a_run_in_one_thread() {
     let (lab, factory) = lab("agentMode=on");
