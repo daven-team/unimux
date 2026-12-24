@@ -45,12 +45,19 @@ impl Lab {
             initial_message: Some(input("work")),
             ..Default::default()
         };
-        self.chat.start(request).await.unwrap().id
+        let id = self.chat.start(request).await.unwrap().id;
+        self.turn_taken().await;
+        id
+    }
+
+    /// The last scripted turn has begun: the next message gets the next one.
+    async fn turn_taken(&self) {
+        wait_for("the start of the scripted turn", || self.factory.turns_taken().then_some(())).await;
     }
 
     async fn status(&self, thread: &ThreadId, wanted: ThreadStatus) {
         let there = || (self.chat.thread(thread).unwrap().status == wanted).then_some(());
-        wait_for("the status of the thread", there).await;
+        wait_for(&format!("status {wanted:?} of the thread"), there).await;
     }
 
     fn change(&self, change: impl Fn(&mut Value)) {
@@ -233,6 +240,7 @@ async fn an_archived_thread_that_works_counts_and_ends_with_its_project() {
     assert!(!holds_quit(&lab.ctx));
     lab.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
     lab.chat.send(&rests, input("go"), SendMode::Queue).await.unwrap();
+    lab.turn_taken().await;
     lab.status(&rests, ThreadStatus::Idle).await;
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     lab.chat.send(&works, input("go"), SendMode::Queue).await.unwrap();

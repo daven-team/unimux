@@ -589,6 +589,12 @@ impl ScriptedFactory {
         self.shared.turns.lock().push_back(steps);
     }
 
+    /// Whether every turn of [`Self::push_turn`] has begun. Sessions take them in the order they come, so a test with more
+    /// than one thread waits for it before the next message.
+    pub fn turns_taken(&self) -> bool {
+        self.shared.turns.lock().is_empty()
+    }
+
     /// Ends the turn waiting in `Hold` (or the next one to reach it) with `status`.
     pub fn release_hold(&self, status: TurnStatus) {
         let _ = self.shared.hold_tx.send(status);
