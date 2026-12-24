@@ -3,6 +3,7 @@
  * change answers a new one that shares each untouched `Entry` object, so a row redraws only when its own entries changed.
  */
 import type { Attachment, PersistedEvent, ThreadPage } from '../../../shared/chat';
+import type { ChatMedia } from '../../../shared/chatMedia';
 import type {
   AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
   UsageEventSource,
@@ -70,6 +71,8 @@ export interface ChatRow {
   kind: RowKind;
   entryIds: readonly string[];
   version: number;
+  /** The pictures and files its entries show, in their order: they tell how high the row will be (`rowHeights.ts`). */
+  media?: readonly ChatMedia[];
 }
 
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
@@ -713,6 +716,13 @@ export function pendingApprovalKeys(m: ThreadModel): string[] {
   return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));
 }
 
+/** The pictures and files an entry shows. */
+function mediaOf(entry: Entry): readonly ChatMedia[] {
+  if (entry.kind === 'user') return entry.attachments.flatMap((a) => a.media ?? []);
+  if (entry.kind !== 'item') return [];
+  return entry.item.kind === 'media' ? entry.item.items : ('media' in entry.item && entry.item.media) || [];
+}
+
 /** The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. */
 const rowsCache = new WeakMap<Model['entries'], readonly ChatRow[]>();
 
@@ -726,6 +736,7 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
     const entry = m.entries.get(key);
     if (!entry) continue;
     const version = madeIn.get(entry) ?? 0;
+    const media = mediaOf(entry);
     if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
       if (group === null || group.turnId !== entry.item.turnId) {
         group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };
@@ -733,12 +744,13 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
       }
       group.row.entryIds.push(key);
       group.newest = Math.max(group.newest, version);
+      if (media.length > 0) group.row.media = [...group.row.media ?? [], ...media];
       // The count is part of the version: a group also changes when it only loses an entry.
       group.row.version = group.newest * 1000 + group.row.entryIds.length;
       continue;
     }
     group = null;
-    rows.push({ key, kind: rowKind(entry), entryIds: [key], version });
+    rows.push({ key, kind: rowKind(entry), entryIds: [key], version, ...(media.length > 0 && { media }) });
     if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
       rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
     }

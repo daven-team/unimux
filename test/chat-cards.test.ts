@@ -50,7 +50,7 @@ const change = (more: object = {}) => ({ path: 'C:/p/src/x.ts', kind: 'edit', un
 describe('chat cards', () => {
   it('names the files the agent shows in a row of its own', () => {
     const media = item({ kind: 'media', items: [{ id: 'm1', name: 'logo.png' }, { id: 'm2', name: 'report.docx' }], caption: 'Both are new' });
-    expect(html(row('media', media)).replace(/<[^>]+>/g, '|')).toMatch(/logo\.png\|.*\|report\.docx\|.*\|Both are new\|/);
+    expect(html(row('media', media)).replace(/<[^>]+>/g, '|')).toMatch(/logo\|+\.png.*report\|+\.docx.*Both are new/);
   });
 
   it('keeps the last 12 lines of a command output until expanded', async () => {
