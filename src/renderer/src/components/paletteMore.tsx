@@ -1,11 +1,13 @@
 // The rows of the command palette that the main bundle does not have at hand: the chat threads, the agents a thread can start
 // with and the rows of Settings. CommandPalette loads this file with the first letter typed (in Agent mode when it opens), so
 // opening the palette in CLI mode loads and asks for nothing. The chat itself is loaded only by a row that opens it.
+import { agentLabel } from '../../../shared/agentNames';
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import type { AddedRows } from '../../../shared/fuzzy';
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import { withProviderChoices } from '../../../shared/providers';
 import type { AppState } from '../../../shared/types';
+import { AgentAvatar } from '../agent/AgentAvatar';
 import { builtinAgents, isDirectoryRead, listAgents, nameOfAgent, type AgentSummary } from '../agent/agentDirectory';
 import { focusComposer } from '../agent/focusComposer';
 import { initThreadIndex, listThreads } from '../agent/threadIndex';
@@ -16,7 +18,7 @@ import { orderedSettingsSections, searchableRows } from '../settings/registry';
 import { setAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
 import type { PaletteEntry } from './CommandPalette';
-import { ProviderIcon } from './ProviderIcons';
+
 
 type Translate = (key: MessageKey, params?: MessageParams) => string;
 
@@ -75,13 +77,14 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
     const project = s.projects.find((p) => p.id === thread.projectId);
     if (!project) return [];
     const needsYou = thread.needsYou || thread.status === 'needsYou';
-    const agent = agents.find((a) => a.agentRef === thread.agentRef)?.name ?? nameOfAgent(thread.agentRef);
+    const agent = agents.find((a) => a.agentRef === thread.agentRef);
+    const name = agent ? agentLabel(agent, agents, tr) : nameOfAgent(thread.agentRef);
     const entry: PaletteEntry = {
       id: `thread:${thread.id}`,
       kind: tr(needsYou ? 'Czeka na Ciebie' : 'Wątek'),
       title: thread.title || tr('Nowy wątek'),
-      icon: needsYou ? 'bell' : <ProviderIcon provider={thread.provider} size={14} />,
-      desc: `${agent} · ${project.name}`,
+      icon: needsYou ? 'bell' : <AgentAvatar agent={{ color: '', ...agent, provider: thread.provider }} size="xs" />,
+      desc: `${name} · ${project.name}`,
       run: () => inChat((ui) => ui.openThread(thread.id)),
     };
     if (needsYou) waiting.push(entry);
@@ -93,12 +96,12 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
 /** An empty chat with each agent that can work, in the active project. Nothing starts before the first message. */
 function newThreadEntries(agents: readonly AgentSummary[], projectId: string | null, tr: Translate): PaletteEntry[] {
   if (projectId === null) return [];
-  return agents.filter((a) => a.ready && !a.broken).map(({ agentRef, name, provider }) => ({
-    id: `draft:${agentRef}`,
+  return agents.filter((a) => a.ready && !a.broken).map((agent) => ({
+    id: `draft:${agent.agentRef}`,
     kind: tr('Akcja'),
-    title: tr('Nowy wątek: {agent}', { agent: name }),
-    icon: <ProviderIcon provider={provider} size={14} />,
-    run: () => inChat((ui) => ui.openDraft(agentRef, projectId)),
+    title: tr('Nowy wątek: {agent}', { agent: agentLabel(agent, agents, tr) }),
+    icon: <AgentAvatar agent={agent} size="xs" />,
+    run: () => inChat((ui) => ui.openDraft(agent.agentRef, projectId)),
   }));
 }
 

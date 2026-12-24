@@ -7,6 +7,8 @@ use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::service::model;
 
 use super::AppBridge;
+use crate::catalog_wiring::name_of_agent;
+use crate::context::AppContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerKind {
@@ -130,15 +132,19 @@ pub fn cell_name(state: &Value, cell: &str) -> Option<String> {
 }
 
 /// What the dialogs call a thread: its title, else its agent.
-pub fn thread_name(t: &ChatThread) -> String {
-    if t.title.trim().is_empty() { t.agent_ref.clone() } else { t.title.trim().to_string() }
+pub fn thread_name(ctx: &AppContext, t: &ChatThread) -> String {
+    match t.title.trim() {
+        "" => name_of_agent(ctx, &t.agent_ref),
+        title => title.to_string(),
+    }
 }
 
 async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
     let t = threads(bridge, None).await.into_iter().find(|t| t.id.0 == id)?;
+    let ctx = bridge.ctx().ok()?;
     Some(Caller {
         kind: CallerKind::Thread,
-        name: thread_name(&t),
+        name: thread_name(&ctx, &t),
         id: t.id.0,
         color: None,
         project_id: Some(t.project_id).filter(|p| !p.is_empty()),

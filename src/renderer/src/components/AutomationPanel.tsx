@@ -19,9 +19,9 @@ import type { ChatThread } from '../../../shared/chat';
 import { isCliId } from '../../../shared/cliStatus';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
-import { nameOfAgent, useAgentDirectory } from '../agent/agentDirectory';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { changeAgentRole } from '../agentRoles';
+import { useAgentNames } from '../catalog/useAgentNames';
 import { useI18n } from '../i18n';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits } from '../teamHealth';
 import { terminals } from '../terminals/TerminalManager';
@@ -184,13 +184,12 @@ export function AutomationPanel() {
   }, [hasThreads]);
   const threads = useThreads({ projectId: project?.id ?? '', includeArchived: true });
   const threadOf = useMemo(() => new Map(threads.map((t) => [`thread:${t.id}`, t])), [threads]);
-  // Renders again when the names of the agents are there.
-  useAgentDirectory();
+  const nameOf = useAgentNames(hasThreads ? threads.map((t) => t.agentRef) : []);
   const name = (cellId?: string) => {
     if (!cellId) return tr('Ty');
     if (threadIdOf(cellId) === null) return agentOf.get(cellId)?.name ?? (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));
     const of = threadOf.get(cellId);
-    return of ? nameOfAgent(of.agentRef) : threadsRead === 'no' ? '…' : tr('Agent niedostępny');
+    return of ? nameOf(of.agentRef) : threadsRead === 'no' ? '…' : tr('Agent niedostępny');
   };
   /** The mark of a task's agent: its CLI's icon, also in a closed grid, or the provider's of a thread; none for one that is gone. */
   const markOf = (cellId?: string): Marked | undefined => {

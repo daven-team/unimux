@@ -464,6 +464,11 @@ async fn caller_of_cell_and_thread() {
     assert_eq!(c.agent_ref.as_deref(), Some("builtin:claude"));
     let c = caller_of(&lab.bridge, &actor(SPAWNED)).await.unwrap();
     assert_eq!((c.depth, c.user_started), (1, false));
+    // A question of a thread without a title names its agent as the user reads it, not by its ref.
+    let mut nameless = thread(MINE, "p", 3);
+    nameless["title"] = json!("");
+    let untitled = lab_with(ALL_ON, &[nameless], &[]);
+    assert_eq!(caller_of(&untitled.bridge, &actor(MINE)).await.unwrap().name, "Claude Code");
 
     // What get_context tells the thread about itself.
     let info = unimux_mcp::AppActions::thread_info(&*lab.bridge, SPAWNED).await.unwrap();

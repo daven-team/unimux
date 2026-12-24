@@ -308,8 +308,8 @@ async fn agent_launch(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Res
         move || crate::catalog_wiring::launch_spec(&ctx, &agent_ref, &project)
     };
     let Some(spec) = tauri::async_runtime::spawn_blocking(read).await.ok().flatten() else {
-        let name = agent_ref.rsplit(':').next().unwrap_or(agent_ref);
-        return Err(tr(ctx, "Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.", &[("name", name)]));
+        let name = crate::catalog_wiring::name_of_agent(ctx, agent_ref);
+        return Err(tr(ctx, "Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.", &[("name", &name)]));
     };
     if spec.instructions.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
         return Err(tr(ctx, launch::AGENT_INSTRUCTIONS_TOO_LONG, &[]));
@@ -949,6 +949,12 @@ mod tests {
         assert_eq!(ctx.take_notices("main", 9), [left_out]);
         write("agents/a.md", &agent(&format!("{long}{long}")));
         assert!(agent_launch(&ctx, "c", "unimux:a").await.is_err());
+
+        // The name is the one the user reads everywhere else.
+        write("agents/a.md", "---\nname: a\ndescription: d\nunimux: { provider: nobody, displayName: Shipper }\n---\nWork.\n");
+        crate::catalog_wiring::refresh(&ctx);
+        let refused = agent_launch(&ctx, "c", "unimux:a").await.err().unwrap();
+        assert!(refused.contains("Shipper"), "{refused}");
     }
 
     fn with_skills(instructions: &str) -> CatalogAgent {

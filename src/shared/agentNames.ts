@@ -25,6 +25,8 @@ export interface NamedAgent {
   name: string;
   /** Where the file is; a built-in agent has none. */
   scope?: 'unimux' | 'user' | 'project';
+  /** The name of its project, where agents of several projects stand together. */
+  project?: string;
 }
 
 export const namedAgent = (entry: AgentEntry, settings: ProviderNameSource): NamedAgent => (entry.scope === 'builtin'
@@ -34,10 +36,10 @@ export const namedAgent = (entry: AgentEntry, settings: ProviderNameSource): Nam
 type Tr = (key: MessageKey) => string;
 
 /** The file and the place of an agent when another one of `all` has the same name; a file is the only one of its name in its place. */
-export function agentMark({ agentRef, name, scope }: NamedAgent, all: readonly NamedAgent[], tr: Tr): string | null {
+export function agentMark({ agentRef, name, scope, project }: NamedAgent, all: readonly NamedAgent[], tr: Tr): string | null {
   const key = name.toLowerCase();
   if (!scope || !all.some((other) => other.agentRef !== agentRef && other.name.toLowerCase() === key)) return null;
-  const place = scope === 'unimux' ? 'unimux' : tr(scope === 'user' ? 'Dla mnie' : 'Projekt');
+  const place = scope === 'unimux' ? 'unimux' : scope === 'user' ? tr('Dla mnie') : project ?? tr('Projekt');
   const file = agentName(agentRef);
   return file === name ? place : `${file}, ${place}`;
 }

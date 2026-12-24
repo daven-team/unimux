@@ -11,6 +11,8 @@ use unimux_chat::{AutomationOrigin, ChatThread};
 pub struct Facts {
     /// The name of an agent the user made; the built-in ones have none.
     pub name: Option<String>,
+    /// What its file calls it for the user, who reads that name in the app.
+    pub shown: Option<String>,
     /// The language of the app, in English.
     pub language: Option<&'static str>,
     /// The agent has the tools of unimux.
@@ -48,8 +50,10 @@ pub fn language_of(state: &Value) -> Option<&'static str> {
 pub fn compose(facts: &Facts) -> String {
     let mut lines = vec![match &facts.name {
         Some(name) => {
+            let shown = facts.shown.as_ref().filter(|shown| *shown != name);
+            let shown = shown.map(|shown| format!(" (the user reads \"{shown}\")")).unwrap_or_default();
             format!(
-                "You are \"{name}\", an agent in unimux, an app where the user works with several agents. Your instructions follow below."
+                "You are \"{name}\"{shown}, an agent in unimux, an app where the user works with several agents. Your instructions follow below."
             )
         }
         None => "You work in unimux, an app where the user works with several agents.".to_string(),
@@ -89,7 +93,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { name: Some("reviewer".into()), language: Some("Polish"), has_tools: true, is_run: false }
+        Facts { name: Some("reviewer".into()), shown: None, language: Some("Polish"), has_tools: true, is_run: false }
     }
 
     #[test]
@@ -97,7 +101,10 @@ mod tests {
         let with = compose(&facts());
         assert!(with.contains("You are \"reviewer\"") && with.contains("in Polish."), "{with}");
         assert!(with.contains("the unimux tool chat with {action:\"show\", paths:[...]") && !with.contains("!["), "{with}");
-        let without = compose(&Facts { name: None, language: None, has_tools: false, is_run: true });
+        assert!(with.starts_with("You are \"reviewer\", an agent in unimux"), "{with}");
+        let shown = compose(&Facts { shown: Some("Code reviewer".into()), ..facts() });
+        assert!(shown.starts_with("You are \"reviewer\" (the user reads \"Code reviewer\"), an agent in unimux"), "{shown}");
+        let without = compose(&Facts { name: None, shown: None, language: None, has_tools: false, is_run: true });
         assert!(without.contains("![what it shows](<path>)") && !without.contains("unimux tool"), "{without}");
         assert!(!without.contains("You are \"") && !without.contains("language the user"), "{without}");
         assert!(without.contains("nobody waits") && !without.contains("Ask only"), "{without}");

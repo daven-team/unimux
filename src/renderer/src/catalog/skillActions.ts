@@ -4,12 +4,13 @@ import type { CatalogErrorCode, CatalogProblem } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
-import { nameOfAgent } from '../agent/agentDirectory';
+
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
 import { moveToBin } from './agentActions';
 import { ERRORS, problemText } from './problemText';
+import { readAgentNames } from './useAgentNames';
 
 export const SKILL_ERRORS: Record<CatalogErrorCode, MessageKey> = {
   ...ERRORS,
@@ -61,7 +62,7 @@ export function useSkills(projectId: string | null): { skills: SkillEntry[] | nu
 /** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. */
 export async function removeSkill(skill: SkillEntry, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
   const folder = skill.path.replace(/[\\/][^\\/]*$/, '');
-  const agents = skill.usedBy.map(nameOfAgent);
+  const agents = await readAgentNames(skill.usedBy);
   const isWanted = await confirm({
     title: tr('Usunąć umiejętność {name}?', { name: skill.name }),
     message: [

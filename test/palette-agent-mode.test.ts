@@ -130,6 +130,18 @@ describe('the palette in 1.3.0', () => {
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'unimux:tester', projectId: 'p' } });
   });
 
+  it('shows an agent with its name and face, and tells two of one name apart', async () => {
+    const named = (ref: string, scope: string, icon?: string) => ({ ...entry(ref), agentRef: `${scope === 'project' ? 'project:p' : scope}:${ref}`, scope,
+      projectId: scope === 'project' ? 'p' : null, def: { ...entry(ref).def, unimux: { provider: 'claude', displayName: 'Recenzent', icon } } });
+    catalog.mockResolvedValueOnce([named('tester', 'unimux', 'database'), named('rev-fast', 'project')]);
+    await open();
+    await search('napraw logowanie');
+    expect(row('Napraw logowanie').textContent).toContain('Recenzent (tester, unimux) · Alfa');
+    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('database');
+    await search('nowy wątek');
+    expect(titles().filter((t) => t!.startsWith('Nowy wątek: ')).sort()).toEqual(['Nowy wątek: Claude', 'Nowy wątek: Recenzent (rev-fast, Projekt)', 'Nowy wątek: Recenzent (tester, unimux)']);
+  });
+
   it('opens a row of Settings, and a section of it', async () => {
     await open();
     await search('język');

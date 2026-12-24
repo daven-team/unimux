@@ -15,13 +15,14 @@ const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let Panel: any; let store: any; let react: any;
 const threadListeners: Array<(change: unknown) => void> = [];
+const catalog = vi.fn(async (): Promise<unknown[]> => []);
 const automation = vi.fn(async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
 
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => undefined;
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', on: (channel: string, cb: (change: unknown) => void) => { if (channel === 'chat:threads') threadListeners.push(cb); return () => undefined; }, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), automation,
+    platform: 'win32', on: (channel: string, cb: (change: unknown) => void) => { if (channel === 'chat:threads') threadListeners.push(cb); return () => undefined; }, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), automation, catalog: { list: catalog },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   store = await load('store');
   Panel = (await load('components/AutomationPanel')).AutomationPanel;
@@ -124,8 +125,11 @@ describe('AutomationPanel', () => {
     await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks } })); });
     expect(get('team-stuck'), 'before the threads are read').toBeNull();
     expect(get('team-task-a')!.querySelector('.team-who')!.textContent).toBe('…→…');
+    expect(catalog, 'no thread, no file of an agent').not.toHaveBeenCalled();
+    catalog.mockResolvedValueOnce([{ agentRef: 'unimux:ala', scope: 'unimux', projectId: null, problems: [], def: { unimux: { displayName: 'Ala z biura' } } }]);
     await act(async () => { answer(all); });
-    expect(get('team-task-a')!.querySelector('.team-who')!.textContent).toBe('GitHub Copilot→ala');
+    // Agent mode was not opened: the name its file gives it is read for this list.
+    expect(get('team-task-a')!.querySelector('.team-who')!.textContent).toBe('GitHub Copilot→Ala z biura');
     expect([get('team-stuck'), get('team-stuck-tag')]).toEqual([null, null]);
     for (const status of ['idle', 'stopped', 'error']) {
       await change({ t1: { status } });
@@ -134,7 +138,7 @@ describe('AutomationPanel', () => {
     await change({ t1: { status: 'needsYou', needsYou: true } });
     expect([get('team-stuck'), get('team-task-a')!.dataset.stuck]).toEqual([null, 'waiting']);
     await change({ t1: { status: 'idle', needsYou: false, archived: true } });
-    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('ala');
+    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Ala z biura');
     expect(get('team-stuck-tag')!.title).toBe('Wątek agenta jest w archiwum albo już go nie ma. Przydziel zadanie innemu agentowi albo je anuluj.');
     await change({}, ['t1']);
     expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Agent niedostępny');

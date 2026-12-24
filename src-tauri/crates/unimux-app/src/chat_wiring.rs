@@ -409,12 +409,14 @@ impl ChatDeps for AppChatDeps {
     }
 
     fn app_layer(&self, thread: &ChatThread, mcp: &McpGrant) -> Option<String> {
-        let state = self.ctx.upgrade()?.state.get();
+        let ctx = self.ctx.upgrade()?;
+        let state = ctx.state.get();
         // Pi takes no MCP servers.
         let transport = self.descriptor(&thread.provider)?.agent?.transport;
         let has_tools = transport != AgentTransport::PiRpc && !mcp.url.is_empty() && agent_tools_on(&state);
         Some(app_layer::compose(&Facts {
             name: app_layer::name_of(thread),
+            shown: crate::catalog_wiring::shown_name(&ctx, &thread.agent_ref),
             language: app_layer::language_of(&state),
             has_tools,
             is_run: app_layer::is_run(thread),

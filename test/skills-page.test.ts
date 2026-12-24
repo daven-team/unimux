@@ -50,6 +50,8 @@ beforeAll(async () => {
         read: async (ref: string) => { const entry = skills.find((s) => s.skillRef === ref); return entry ? { ok: true, entry, text: `---\nname: ${entry.name}\ndescription: d\n---\nBody\n` } : { ok: false, code: 'notFound' }; },
         ...api,
       },
+      // Agent mode was not opened, so nothing has read the names of the agents.
+      catalog: { list: async () => [{ agentRef: 'unimux:reviewer', scope: 'unimux', projectId: null, problems: [], def: { unimux: { displayName: 'Recenzent kodu' } } }] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -206,7 +208,7 @@ describe('the skills page', () => {
     await click('skill-editor-cancel');
     await menuOf('user-lint');
     await click('skill-menu-remove');
-    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint goes to the trash with all its files. Agents that use it: reviewer.');
+    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint goes to the trash with all its files. Agents that use it: Recenzent kodu.');
     await click('confirm-cancel');
     expect(api.remove).not.toHaveBeenCalled();
     await menuOf('user-lint');
