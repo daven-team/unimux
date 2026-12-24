@@ -93,6 +93,15 @@ pub fn is_cut_off(bytes: &[u8]) -> bool {
     }
 }
 
+/// Gives a JPEG that does not end with its end marker one, as it may be cut off: of a large one the WebView draws nothing at all
+/// without it, and tells nobody. With it the page draws the part that is there. One that ended before stays as it is seen.
+pub fn end_jpeg(bytes: &mut Vec<u8>) {
+    const END: [u8; 2] = [0xff, 0xd9];
+    if Format::of(bytes) == Some(Format::Jpeg) && !bytes.ends_with(&END) {
+        bytes.extend(END);
+    }
+}
+
 fn at<const N: usize>(bytes: &[u8], from: usize) -> Option<[u8; N]> {
     bytes.get(from..from.checked_add(N)?)?.try_into().ok()
 }
@@ -307,7 +316,7 @@ pub(crate) mod tests {
         out
     }
 
-    fn jpeg_of(width: u16, height: u16, orientation: Option<(u8, bool)>) -> Vec<u8> {
+    pub(crate) fn jpeg_of(width: u16, height: u16, orientation: Option<(u8, bool)>) -> Vec<u8> {
         let mut out = vec![0xff, 0xd8];
         if let Some((orientation, is_little)) = orientation {
             let mut exif = b"Exif\0\0".to_vec();
