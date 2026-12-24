@@ -511,6 +511,37 @@ pub fn enqueue_prompt(queue: Option<&Value>, text: &str, item_id: &str, auto: bo
     settle(next, queue.and_then(|q| q.get("paused")))
 }
 
+/// `enqueueAgentPrompt(queue, text, agent, id)`: the first prompt of a cell whose agent is told its instructions in it, the
+/// first `agent` characters. One that the last start left is renewed, not doubled.
+pub fn enqueue_agent_prompt(queue: Option<&Value>, text: &str, agent: usize, item_id: &str) -> Option<Value> {
+    let items = queue.map(|q| list(q, "items")).unwrap_or(&[]);
+    let own = |item: &Value| item.get("agent").and_then(Value::as_u64).map(|n| n as usize);
+    let text_of = |item: &Value| self::text(item, "text").unwrap_or_default().to_string();
+    let Some((at, told)) = items.iter().enumerate().find_map(|(at, item)| Some((at, own(item)?))) else {
+        // The same text without `agent` is of an earlier 1.3.0 build.
+        let cut = utf16::slice(text, 0, QUEUE_MAX_TEXT);
+        let copy = items.iter().position(|item| !truthy(item.get("auto")) && text_of(item) == cut);
+        let mut next = if copy.is_some() { queue.cloned() } else { enqueue_prompt(queue, text, item_id, false) }?;
+        let at = copy.unwrap_or(items.len());
+        if let Some(item) = next["items"].get_mut(at) {
+            item["agent"] = json!(agent);
+        }
+        return Some(next);
+    };
+    let startup = utf16::slice(text, agent, usize::MAX);
+    let left = utf16::slice(&text_of(&items[at]), told, usize::MAX);
+    let renewed = utf16::slice(text, 0, agent) + if left.is_empty() { &startup } else { &left };
+    let mut next = queue.cloned()?;
+    if told != 0 && utf16::len(&renewed) <= QUEUE_MAX_TEXT {
+        next["items"][at]["text"] = json!(renewed);
+        next["items"][at]["agent"] = json!(agent);
+    }
+    if left.is_empty() || startup.is_empty() || left.ends_with(&startup) {
+        return Some(next);
+    }
+    enqueue_prompt(Some(&next), js::trim(&startup), item_id, false)
+}
+
 /// automation.ts `queueNotice`: adds an inbox notice to a cell's prompt queue; a notice that has not gone out yet is merged
 /// with the new one, so a burst of tasks costs the agent one turn.
 pub fn queue_notice(queue: Option<&Value>, notice: &str, item_id: &str) -> Option<Value> {
@@ -588,6 +619,30 @@ mod tests {
         let q = queue.unwrap();
         assert_eq!(list(&q, "items").len(), 1);
         assert_eq!(q["items"][0]["text"], "unimux: several new tasks and messages: read_inbox");
+    }
+
+    /// The cases of test/prompt-queue.test.ts.
+    #[test]
+    fn the_instructions_of_an_agent_are_renewed_and_not_doubled() {
+        let add = |queue: Option<&Value>, text: &str, agent: usize| enqueue_agent_prompt(queue, text, agent, "c").unwrap();
+        let texts = |q: &Value| list(q, "items").iter().map(|i| text(i, "text").unwrap().to_string()).collect::<Vec<_>>();
+        let queue = json!({ "items": [{ "id": "a", "text": "Old.\n\nGo.", "agent": 4 }, { "id": "b", "text": "mine" }], "paused": "user" });
+        let next = add(Some(&queue), "Newer.", 6);
+        assert_eq!(
+            next,
+            json!({ "items": [{ "id": "a", "text": "Newer.\n\nGo.", "agent": 6 }, { "id": "b", "text": "mine" }], "paused": "user" })
+        );
+        assert_eq!(texts(&add(Some(&next), "Newer.\n\nGo.", 6)), ["Newer.\n\nGo.", "mine"]);
+        assert_eq!(texts(&add(Some(&next), "Newer.\n\nAlso.", 6)), ["Newer.\n\nGo.", "mine", "Also."]);
+        let first = add(None, "Old.", 4);
+        assert_eq!(first, json!({ "items": [{ "id": "c", "text": "Old.", "agent": 4 }] }));
+        assert_eq!(texts(&add(Some(&first), "New.\n\nGo.", 4)), ["New.\n\nGo."]);
+        let edited = json!({ "items": [{ "id": "a", "text": "My own.", "agent": 0 }] });
+        assert_eq!(add(Some(&edited), "New.", 4), edited);
+        // A copy that does not say how much is of the agent.
+        let plain = json!({ "items": [{ "id": "b", "text": "mine" }, { "id": "a", "text": "Old.\n\nGo." }] });
+        let marked = json!({ "items": [{ "id": "b", "text": "mine" }, { "id": "a", "text": "Old.\n\nGo.", "agent": 4 }] });
+        assert_eq!(add(Some(&plain), "Old.\n\nGo.", 4), marked);
     }
 
     #[test]

@@ -151,6 +151,14 @@ describe('the instructions of an agent that wait in the queue', () => {
     expect(text(enqueueAgentPrompt(enqueueAgentPrompt(undefined, 'Old.', 4, 'a'), 'New.\n\nGo.', 4, 'c'))).toEqual(['New.\n\nGo.']);
   });
 
+  it('are not doubled when the copy that waits does not say how much is of the agent', () => {
+    const queue = enqueuePrompt(enqueuePrompt(undefined, 'mine', 'b'), 'Old.\n\nGo.', 'a');
+    const next = enqueueAgentPrompt(queue, 'Old.\n\nGo.', 4, 'c');
+    expect(next).toEqual({ items: [{ id: 'b', text: 'mine' }, { id: 'a', text: 'Old.\n\nGo.', agent: 4 }] });
+    expect(text(enqueueAgentPrompt(next, 'New.', 4, 'c'))).toEqual(['mine', 'New.\n\nGo.']);
+    expect(text(enqueueAgentPrompt(queue, 'Other.', 6, 'c'))).toEqual(['mine', 'Old.\n\nGo.', 'Other.']);
+  });
+
   it('stay as the user edited them', () => {
     const edited = editQueued(enqueueAgentPrompt(undefined, 'Old.\n\nGo.', 4, 'a'), 'a', 'My own.');
     expect(text(enqueueAgentPrompt(edited, 'New.', 4, 'c'))).toEqual(['My own.']);
