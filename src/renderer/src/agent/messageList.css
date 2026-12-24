@@ -1,5 +1,6 @@
 /* The message list of a chat: one scroll container with a centred column of measured rows. */
-.chat-list { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Clipped: above a request in a low window no height may be left for it, and the padding of the scroller would still show its end. */
+.chat-list { position: relative; flex: 1; min-height: 0; overflow: clip; display: flex; flex-direction: column; }
 /* The list keeps the reading position itself: the browser's own anchoring would move it a second time. */
 .chat-list__scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; padding: var(--space-8) var(--space-7) 0; }
 .chat-list__scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }

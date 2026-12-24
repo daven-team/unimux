@@ -516,6 +516,27 @@ fn elicitations_answer_in_the_types_of_the_form() {
 }
 
 #[test]
+fn a_form_says_what_may_stay_empty_and_who_asks() {
+    let fields = json!({ "colour": { "enum": ["red"] }, "tags": { "type": "array", "items": { "enum": ["a", "b"] } } });
+    let form = |required: Value| {
+        let schema = json!({ "type": "object", "properties": fields, "required": required });
+        let params =
+            json!({ "threadId": "t", "serverName": "shop", "mode": "form", "message": "Fill it in", "requestedSchema": schema });
+        mapper().approval_for(ELICITATION, &params).unwrap()
+    };
+    let optional = |req: &ApprovalRequest| -> Vec<(String, bool)> {
+        req.questions.iter().flatten().map(|q| (q.id.clone(), q.optional)).collect()
+    };
+    let req = form(json!(["colour"]));
+    assert_eq!(optional(&req), [("colour".to_string(), false), ("tags".to_string(), true)]);
+    assert_eq!((req.summary.as_str(), &req.details["server"]), ("Fill it in", &json!("shop")));
+    let none = ApprovalDecision { answers: Some(BTreeMap::new()), ..decision("answer") };
+    assert_eq!(decision_result(ELICITATION, &req, &none), json!({ "action": "accept", "content": {} }));
+    // Without a list nothing is required.
+    assert!(optional(&form(Value::Null)).iter().all(|(_, optional)| *optional));
+}
+
+#[test]
 fn turn_input_mentions_files_and_attaches_images() {
     let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None, small: None, copy: None };
     let dir = tempfile::tempdir().unwrap();

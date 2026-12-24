@@ -209,6 +209,7 @@ fn elicitation(params: &Value) -> ApprovalRequest {
     let summary = [text("message"), text("url")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     let schema = &params["requestedSchema"];
     let details = json!({ "server": params["serverName"], "url": params["url"], "requestedSchema": schema });
+    let required = schema["required"].as_array().map(Vec::as_slice).unwrap_or_default();
     let questions: Vec<ApprovalQuestion> = schema["properties"]
         .as_object()
         .into_iter()
@@ -218,7 +219,8 @@ fn elicitation(params: &Value) -> ApprovalRequest {
             let choices = field_choices(field);
             // The server takes only the values it named.
             let (allow_other, multi_select) = (choices.is_none(), choices.is_some() && field["type"] == "array");
-            ApprovalQuestion { choices, allow_other, multi_select, ..ApprovalQuestion::new(id, text) }
+            let optional = !required.iter().any(|name| name == id);
+            ApprovalQuestion { choices, allow_other, multi_select, optional, ..ApprovalQuestion::new(id, text) }
         })
         .collect();
     if questions.is_empty() {

@@ -48,8 +48,8 @@ export function answerOf(q: ApprovalQuestion, draft: AnswerDraft = NO_ANSWER): s
   return q.multiSelect ? given : given[given.length - 1];
 }
 
-/** Whether the user can go on from the question: one without choices may stay empty. */
-export const isDone = (q: ApprovalQuestion, draft?: AnswerDraft): boolean => !hasChoices(q) || answerOf(q, draft) !== null;
+/** Whether the user can go on from the question: one without choices may stay empty, and so may an optional one. */
+export const isDone = (q: ApprovalQuestion, draft?: AnswerDraft): boolean => !hasChoices(q) || q.optional === true || answerOf(q, draft) !== null;
 
 export function answersOf(questions: readonly ApprovalQuestion[], { answers }: QuestionsDraft): Answers {
   return Object.fromEntries(questions.flatMap((q) => {
