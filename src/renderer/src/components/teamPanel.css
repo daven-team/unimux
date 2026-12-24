@@ -192,6 +192,8 @@
   .team-head > .ui-panel-header__actions { display: contents; }
   .team-head > .ui-panel-header__actions > .ui-badge { min-width: 0; }
   .ui-tabs.team-tabs { order: 2; flex: 1 0 100%; }
+  /* A line breaks before anything on it shrinks: from a small basis the filter gives way, not the close button. */
+  .ui-select.team-filter { flex: 1 1 72px; }
 }
 /* The controls of an agent go under its name and its state. */
 @container (max-width: 700px) {
