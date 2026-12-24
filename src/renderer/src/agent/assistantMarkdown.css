@@ -21,3 +21,11 @@
 .markdown-preview.chat-markdown th { background: var(--surface-card); color: var(--text-secondary); }
 .markdown-preview.chat-markdown tr:nth-child(even) { background: transparent; }
 .markdown-preview.chat-markdown hr { margin: var(--space-6) 0; border-top-color: var(--border-subtle); }
+/* A picture of the answer, in the box its size gives before it is loaded (mediaLayout.ts). */
+.chat-markdown .chat-md-picture { display: inline-block; box-sizing: border-box; max-width: 100%; min-width: 48px; min-height: 48px; padding: 0; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); vertical-align: middle; }
+.chat-markdown button.chat-md-picture { cursor: pointer; }
+.chat-markdown button.chat-md-picture:hover { border-color: var(--text-muted); }
+.chat-markdown button.chat-md-picture:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.chat-markdown .chat-md-picture img { display: block; max-width: 100%; height: auto; margin: auto; }
+.chat-markdown :is(.chat-md-picture.is-plain, .chat-md-wait) { display: inline-block; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-secondary); font-family: inherit; font-size: var(--text-sm); text-align: left; }
+.chat-markdown .chat-md-note { color: var(--text-muted); font-size: var(--text-sm); }

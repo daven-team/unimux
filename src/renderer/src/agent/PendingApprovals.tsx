@@ -2,6 +2,7 @@
 import { useEffect, useRef, type JSX } from 'react';
 import { ApprovalCard } from './cards/ApprovalCard';
 import { QuestionCard } from './cards/QuestionCard';
+import { RowThread } from './cards/threadContext';
 import { shouldFocusApproval } from './approvalKeys';
 import { composerField } from './composerField';
 import { useThread } from './threadIndex';
@@ -30,9 +31,11 @@ export function PendingApprovals({ threadId }: { threadId: string }): JSX.Elemen
 
   return (
     <div ref={box} className="chat-pending">
-      {requests.map((request) => (request.kind === 'question'
-        ? <QuestionCard key={request.requestId} request={request} cwd={cwd} />
-        : <ApprovalCard key={request.requestId} request={request} cwd={cwd} />))}
+      <RowThread value={threadId}>
+        {requests.map((request) => (request.kind === 'question'
+          ? <QuestionCard key={request.requestId} request={request} cwd={cwd} />
+          : <ApprovalCard key={request.requestId} request={request} cwd={cwd} />))}
+      </RowThread>
     </div>
   );
 }

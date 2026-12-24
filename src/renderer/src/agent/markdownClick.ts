@@ -1,8 +1,17 @@
-/** Clicks in the Markdown of an assistant message: the copy buttons of its code blocks and its links. */
+/** Clicks in the Markdown of an assistant message: the copy buttons of its code blocks, its links and its pictures. */
 import type { MouseEvent } from 'react';
-import { copyMarkdownCode, externalMarkdownUrl, projectLinkPath } from '../components/MarkdownPreview';
+import type { ChatMedia, RefuseReason } from '../../../shared/chatMedia';
+import type { MessageKey } from '../../../shared/i18n';
+import { copyMarkdownCode, externalMarkdownUrl } from '../components/MarkdownPreview';
 import { openLocalFile } from '../files';
+import { tr } from '../i18n';
+import { toast } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
+import { requestConfirm } from '../ui/ConfirmDialog';
+import { failureOf, failureText } from './chatErrors';
+import { openMedia } from './mediaActions';
+import { isPicture } from './mediaLayout';
+import { openMediaViewer } from './MediaViewer';
 
 /** `relative` under `cwd`, with the slashes of the system. */
 export function pathIn(cwd: string, relative: string): string {
@@ -10,14 +19,38 @@ export function pathIn(cwd: string, relative: string): string {
   return window.mc.platform === 'win32' ? path.replace(/\//g, '\\') : path;
 }
 
-/** The file under `cwd` a relative link points at (a line number after the name is left out); null for one that leaves it. */
-function linkedFile(href: string, cwd: string): string | null {
-  const relative = projectLinkPath(href.replace(/:\d+(?::\d+)?$/, ''), '');
-  return relative && cwd ? pathIn(cwd, relative) : null;
+const REFUSED: Partial<Record<RefuseReason, MessageKey>> = {
+  notFound: 'Nie znaleziono tego pliku.',
+  notAFile: 'To jest folder, nie plik.',
+  network: 'Ten link prowadzi do innego komputera. unimux go nie otworzy.',
+  private: 'To są dane unimux. Nie da się ich użyć w czacie.',
+  unreadable: 'unimux nie może odczytać tego pliku. Może używa go inny program albo nie masz do niego dostępu.',
+};
+
+/** Opens the file a link of an answer names. The service finds it; one outside the project is only shown in its folder, after a question. */
+async function followLocalLink(threadId: string, address: string): Promise<void> {
+  try {
+    const result = await window.mc.chat.resolveLink(threadId, address);
+    if (!result.ok) {
+      toast(tr(failureText(result)), 'error');
+      return;
+    }
+    const { target } = result;
+    if (target.kind === 'inside') await openLocalFile(target.path);
+    else if (target.kind === 'refused') toast(tr(REFUSED[target.reason] ?? 'Ta ścieżka nie prowadzi do pliku.'), 'error');
+    else if (await requestConfirm({ title: tr('Ten plik leży poza projektem'), message: target.path, confirmLabel: tr('Pokaż w menedżerze plików'), cautious: true })) {
+      window.mc.revealPath(target.path);
+    }
+  } catch (e) {
+    toast(tr(failureText(failureOf(e))), 'error');
+  }
 }
 
+/** The message a click is in: its thread, empty outside of one, and its pictures and files. */
+export interface ClickedMessage { threadId: string; media: readonly ChatMedia[] }
+
 /** For `onClick` and `onAuxClick` (the middle button follows links too) of the element around the Markdown. */
-export function handleMarkdownClick(e: MouseEvent, cwd: string): void {
+export function handleMarkdownClick(e: MouseEvent, { threadId, media }: ClickedMessage): void {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as Element;
   const copy = target.closest('.md-code-copy');
@@ -25,16 +58,28 @@ export function handleMarkdownClick(e: MouseEvent, cwd: string): void {
     if (e.button === 0) copyMarkdownCode(copy);
     return;
   }
+  const picture = target.closest<HTMLElement>('button.chat-md-picture');
+  if (picture) {
+    const pictures = media.filter(isPicture);
+    if (e.button === 0) openMediaViewer({ thread: threadId }, pictures, pictures.findIndex((m) => m.id === picture.dataset.mediaId));
+    return;
+  }
   const anchor = target.closest('a');
   if (!anchor) return;
   // The app itself must never navigate.
   e.preventDefault();
-  const href = anchor.getAttribute('href') ?? '';
+  const file = media.find((m) => m.id === anchor.dataset.mediaId);
+  if (file) {
+    void openMedia(threadId, file);
+    return;
+  }
+  const href = anchor.dataset.chatLink ?? anchor.getAttribute('href') ?? '';
   const external = externalMarkdownUrl(href);
   if (external) {
     void confirmTerminalLink(external);
     return;
   }
-  const file = linkedFile(href, cwd);
-  if (file) void openLocalFile(file);
+  // Only a link the agent wrote as a path; a place in the message, a mail address and the like lead to no file.
+  const isPath = anchor.dataset.chatLink !== undefined || !/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(href);
+  if (threadId && href && isPath) void followLocalLink(threadId, href);
 }

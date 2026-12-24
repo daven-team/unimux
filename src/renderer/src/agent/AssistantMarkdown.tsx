@@ -2,13 +2,17 @@
  * The Markdown of an assistant message, block by block: while it streams, only its last block is parsed and drawn again.
  * Code gets its colours once the message was in view and the block is done.
  */
-import { lazy, memo, Suspense, useEffect, useRef, useState, type JSX } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
+import type { ChatMedia } from '../../../shared/chatMedia';
 import { renderMarkdown } from '../components/MarkdownPreview';
 import { useI18n } from '../i18n';
 import { Skeleton } from '../ui/Skeleton';
 import { useCodeHighlight } from '../useCodeHighlight';
 import { handleMarkdownClick } from './markdownClick';
 import { chartSource, createBlockRenderer, createBlockSplitter, type MdBlock } from './markdownBlocks';
+import { chatMarkdown, mediaKey, type AnswerMedia } from './markdownMedia';
+import { readUrl } from './mediaThumb';
+import { useRowThread } from './cards/threadContext';
 import './assistantMarkdown.css';
 
 const ChartBlock = lazy(() => import('../ui/charts/ChartBlock').then((m) => ({ default: m.ChartBlock })));
@@ -18,46 +22,91 @@ type HighlightHtml = NonNullable<ReturnType<typeof useCodeHighlight>>['highlight
 /** Only fenced code names its language. */
 const FENCE = /```|~~~/;
 
-/** The html of the blocks of every thread in this window; another language of the app changes the copy buttons in it. */
-let shared: { copyLabel: string; blocks: ReturnType<typeof createBlockRenderer> } | null = null;
+/** The html of the blocks of every thread in this window; another language of the app changes the texts in it. */
+let shared: { language: string; blocks: ReturnType<typeof createBlockRenderer> } | null = null;
 let highlightHtml: HighlightHtml | undefined;
+/** Of the message whose block is drawn. */
+let answer: AnswerMedia | undefined;
 
-function blockHtml(block: MdBlock, copyLabel: string, highlight: HighlightHtml | undefined): string {
-  if (shared?.copyLabel !== copyLabel) {
+function blockHtml(block: MdBlock, language: string, highlight: HighlightHtml | undefined, media: AnswerMedia): string {
+  if (shared?.language !== language) {
     shared = {
-      copyLabel,
-      blocks: createBlockRenderer((raw, highlighted) => renderMarkdown(raw, { copyLabel, highlight: highlighted ? highlightHtml : undefined })),
+      language,
+      blocks: createBlockRenderer((raw, highlighted) => (
+        renderMarkdown(raw, { copyLabel: answer!.tr('Kopiuj'), highlight: highlighted ? highlightHtml : undefined }, undefined, undefined, chatMarkdown(answer!))
+      )),
     };
   }
   highlightHtml = highlight ?? highlightHtml;
+  answer = media;
   // An open block would be coloured again with every piece of text.
-  return shared.blocks.html(block, !!highlight && !block.open && FENCE.test(block.raw));
+  return shared.blocks.html(block, !!highlight && !block.open && FENCE.test(block.raw), mediaKey(block.raw, media));
+}
+
+/** Brings the small copies of large pictures, and puts the name in place of a picture that is gone. */
+function fillPictures(root: HTMLElement, { threadId, media, tr }: AnswerMedia): () => void {
+  const leave: (() => void)[] = [];
+  const drop = (image: Element) => {
+    const frame = image.closest<HTMLElement>('.chat-md-picture');
+    if (!frame) return;
+    const name = frame.getAttribute('aria-label') ?? (image as HTMLImageElement).alt;
+    const note = document.createElement('span');
+    note.className = 'chat-md-note';
+    note.textContent = `${name}: ${tr('Tego pliku już nie ma.')}`;
+    frame.replaceWith(note);
+  };
+  for (const image of root.querySelectorAll<HTMLImageElement>('img[data-small]')) {
+    const one = media.find((m) => m.id === image.dataset.small);
+    if (!one) continue;
+    const { url, done } = readUrl({ thread: threadId }, one);
+    let isHere = true;
+    url.then((src) => { if (isHere) image.src = src; }, () => { if (isHere) drop(image); });
+    leave.push(() => { isHere = false; done(); });
+  }
+  // The error of an image does not bubble.
+  const onError = (e: Event) => { if (e.target instanceof HTMLImageElement) drop(e.target); };
+  root.addEventListener('error', onError, true);
+  leave.push(() => root.removeEventListener('error', onError, true));
+  return () => leave.forEach((stop) => stop());
+}
+
+function HtmlBlock({ html, answer }: { html: string; answer: AnswerMedia }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => (html.includes('chat-md-picture') ? fillPictures(root.current!, answer) : undefined), [html]);
+  return <div ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 interface BlockProps {
   block: MdBlock;
-  copyLabel: string;
+  language: string;
   highlight: HighlightHtml | undefined;
+  answer: AnswerMedia;
 }
 
 const Block = memo(
-  function Block({ block, copyLabel, highlight }: BlockProps) {
+  function Block({ block, language, highlight, answer }: BlockProps) {
     if (block.chart && !block.open) {
       return <div className="chat-markdown__chart"><Suspense fallback={<Skeleton height={160} radius="lg" />}><ChartBlock source={chartSource(block.raw)} /></Suspense></div>;
     }
-    return <div dangerouslySetInnerHTML={{ __html: blockHtml(block, copyLabel, highlight) }} />;
+    return <HtmlBlock html={blockHtml(block, language, highlight, answer)} answer={answer} />;
   },
-  (a, b) => a.copyLabel === b.copyLabel && a.highlight === b.highlight
-    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.raw === b.block.raw)),
+  (a, b) => a.language === b.language && a.highlight === b.highlight
+    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.raw === b.block.raw))
+    && (a.answer === b.answer || mediaKey(a.block.raw, a.answer) === mediaKey(b.block.raw, b.answer)),
 );
 
-export function AssistantMarkdown({ text, streaming, cwd }: { text: string; streaming: boolean; cwd: string }): JSX.Element {
-  const { tr } = useI18n();
+const NO_MEDIA: readonly ChatMedia[] = [];
+
+/** `media`: the pictures and files the service kept for this message. */
+export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text: string; streaming: boolean; media?: readonly ChatMedia[] }): JSX.Element {
+  const { tr, language } = useI18n();
+  const threadId = useRowThread();
   const [split] = useState(createBlockSplitter);
   const [seen, setSeen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const highlight = useCodeHighlight(seen && FENCE.test(text))?.highlightHtml;
-  const copyLabel = tr('Kopiuj');
+  const answer = useMemo(() => ({ threadId, media, isPending: streaming, tr }), [threadId, media, streaming, language]);
+  const onClick = (e: MouseEvent) => handleMarkdownClick(e, answer);
 
   useEffect(() => {
     if (seen) return;
@@ -69,8 +118,8 @@ export function AssistantMarkdown({ text, streaming, cwd }: { text: string; stre
   }, [seen]);
 
   return (
-    <div ref={root} className="markdown-preview chat-markdown" onClick={(e) => handleMarkdownClick(e, cwd)} onAuxClick={(e) => handleMarkdownClick(e, cwd)}>
-      {split(text, !streaming).map((block, i) => <Block key={i} block={block} copyLabel={copyLabel} highlight={highlight} />)}
+    <div ref={root} className="markdown-preview chat-markdown" onClick={onClick} onAuxClick={onClick}>
+      {split(text, !streaming).map((block, i) => <Block key={i} block={block} language={language} highlight={highlight} answer={answer} />)}
     </div>
   );
 }

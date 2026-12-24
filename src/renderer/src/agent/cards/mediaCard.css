@@ -40,6 +40,7 @@
 .chat-media__file + .chat-media__file { border-top: 1px solid var(--border-subtle); }
 .chat-media__file > :not(.chat-media__about) { flex: none; }
 .chat-media__about { flex: 1; min-width: 0; padding-left: var(--space-2); }
+.chat-markdown + .chat-media__files { margin-top: var(--space-4); }
 /* The menu has it too. */
 @container chat-media-files (max-width: 300px) {
   .chat-media__reveal { display: none; }

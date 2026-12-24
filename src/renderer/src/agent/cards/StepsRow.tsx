@@ -12,7 +12,7 @@ type StepEntry = Extract<Entry, { kind: 'item' }>;
 
 function Step({ entry: { item, streaming }, cwd }: { entry: StepEntry; cwd: string }) {
   switch (item.kind) {
-    case 'reasoning': return <div className="chat-step chat-step--reasoning"><AssistantMarkdown text={item.text} streaming={streaming} cwd={cwd} /></div>;
+    case 'reasoning': return <div className="chat-step chat-step--reasoning"><AssistantMarkdown text={item.text} streaming={streaming} /></div>;
     case 'toolCall': return <ToolCallCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'webSearch': return <WebSearchCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     default: return null;

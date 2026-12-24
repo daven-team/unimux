@@ -16,4 +16,10 @@ export const chatPictureMessages = {
   'Następny obraz': ['Next picture', 'Nächstes Bild', 'Imagen siguiente', 'Image suivante', 'Imagem seguinte'],
   'Pokaż cały obraz': ['Show the whole picture', 'Ganzes Bild anzeigen', 'Mostrar la imagen entera', 'Afficher l\'image entière', 'Mostrar a imagem inteira'],
   '{n} z {total}': ['{n} of {total}', '{n} von {total}', '{n} de {total}', '{n} sur {total}', '{n} de {total}'],
+  // Inside an answer. The first follows the name of a picture.
+  'nie udało się tu pokazać': ['could not be shown here', 'konnte hier nicht angezeigt werden', 'no se pudo mostrar aquí', 'n\'a pas pu être affichée ici', 'não foi possível mostrar aqui'],
+  'Ten plik leży poza projektem': ['This file is outside the project', 'Diese Datei liegt außerhalb des Projekts', 'Este archivo está fuera del proyecto', 'Ce fichier est en dehors du projet', 'Este ficheiro está fora do projeto'],
+  'Nie znaleziono tego pliku.': ['This file was not found.', 'Diese Datei wurde nicht gefunden.', 'No se encontró este archivo.', 'Ce fichier est introuvable.', 'Este ficheiro não foi encontrado.'],
+  'To jest folder, nie plik.': ['This is a folder, not a file.', 'Das ist ein Ordner, keine Datei.', 'Es una carpeta, no un archivo.', 'C\'est un dossier, pas un fichier.', 'Isto é uma pasta, não um ficheiro.'],
+  'Ten link prowadzi do innego komputera. unimux go nie otworzy.': ['This link leads to another computer. unimux will not open it.', 'Dieser Link führt zu einem anderen Computer. unimux öffnet ihn nicht.', 'Este enlace lleva a otro ordenador. unimux no lo abrirá.', 'Ce lien mène à un autre ordinateur. unimux ne l\'ouvrira pas.', 'Esta ligação leva a outro computador. O unimux não a abre.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
