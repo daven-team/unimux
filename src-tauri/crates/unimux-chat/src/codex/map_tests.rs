@@ -659,3 +659,24 @@ fn a_picture_codex_made_comes_from_its_file_or_its_content() {
     let (body, found) = read(json!({ "status": "failed", "result": "" }));
     assert!(is_row(&body, true) && found.is_empty());
 }
+
+#[test]
+fn retries_and_compaction_show_as_an_activity() {
+    let mut m = mapper();
+    let retry = |m: &mut CodexMapper, message: &str| {
+        m.on_notification("error", &json!({ "error": { "message": message }, "willRetry": true }))
+    };
+    let expected = |attempt, max| [ThreadEvent::Activity { activity: Activity::Retry { attempt, max, next_at: None } }];
+    assert_eq!(retry(&mut m, "Reconnecting... 2/5"), expected(2, Some(5)));
+    // Without a count in the text they are counted here, from the last item on.
+    assert_eq!(retry(&mut m, "stream disconnected before completion"), expected(2, None));
+    assert_eq!(retry(&mut m, "see a/b"), expected(3, None));
+    m.on_notification("item/started", &json!({ "item": { "type": "agentMessage", "id": "a", "text": "" } }));
+    assert_eq!(retry(&mut m, "overloaded"), expected(1, None));
+
+    let item = json!({ "item": { "type": "contextCompaction", "id": "c" } });
+    let compacting = m.on_notification("item/started", &item);
+    assert_eq!(compacting, [ThreadEvent::Activity { activity: Activity::Compacting }]);
+    assert_eq!(m.on_notification("item/completed", &item), [ThreadEvent::Activity { activity: Activity::None }]);
+    assert!(m.unknown_counts().is_empty());
+}

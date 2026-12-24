@@ -38,7 +38,11 @@
       "name": "Write story.md",
       "inputSummary": "<WORK>/project/story.md",
       "resultSummary": null,
-      "isError": false
+      "isError": false,
+      "action": {
+        "kind": "edit",
+        "path": "<WORK>/project/story.md"
+      }
     }
   },
   {
@@ -53,7 +57,11 @@
       "name": "Write story.md",
       "inputSummary": "<WORK>/project/story.md",
       "resultSummary": null,
-      "isError": true
+      "isError": true,
+      "action": {
+        "kind": "edit",
+        "path": "<WORK>/project/story.md"
+      }
     }
   }
 ]

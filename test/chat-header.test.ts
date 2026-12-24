@@ -214,6 +214,37 @@ describe('header of a thread', () => {
     expect(clipboardWrite).toHaveBeenCalledWith('provider: claude');
   });
 
+  it('puts a request for a skill or an agent into an empty composer', async () => {
+    const { changeContent } = await import('../src/renderer/src/agent/composerContent');
+    const seed = () => ui.useAgentUi.getState().composerSeed;
+    const isOffered = async (testId: string) => {
+      await click(q('chat-header-menu'));
+      const el = q(testId);
+      const answer = el && (el as HTMLButtonElement).getAttribute('aria-disabled') !== 'true' && !(el as HTMLButtonElement).disabled;
+      await press(document.activeElement!, 'Escape');
+      return answer;
+    };
+    await show();
+    expect(await isOffered('chat-save-skill')).toBe(false);
+    await feed(...turn(1));
+    await pick('chat-header-menu', 'chat-save-skill');
+    expect(seed()).toMatchObject({ key: id, text: expect.stringMatching(/skills tool of the unimux server.*No dates, keys, passwords.*in this project/s) });
+    await pick('chat-header-menu', 'chat-make-agent');
+    expect(seed().text).toMatch(/agents tool of the unimux server.*permission “Ask”/s);
+    ui.useAgentUi.setState({ composerSeed: null });
+    changeContent(id, { text: 'begun' });
+    expect(await isOffered('chat-make-agent')).toBe(false);
+    changeContent(id, { text: '', attachments: [{ kind: 'image', path: 'a', mime: null }] });
+    expect(await isOffered('chat-make-agent')).toBe(false);
+    changeContent(id, { attachments: [] });
+    expect(await isOffered('chat-make-agent')).toBe(true);
+    await show({ archived: true });
+    expect(await isOffered('chat-make-agent')).toBe(false);
+    // Its agents get no unimux tools.
+    await show({ provider: 'pi', agentRef: 'builtin:pi' });
+    expect(await isOffered('chat-make-agent')).toBeNull();
+  });
+
   it('archives the thread and brings it back', async () => {
     await show();
     await pick('chat-header-menu', 'chat-archive');

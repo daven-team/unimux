@@ -119,6 +119,8 @@ pub struct ClaudeMapper {
     /// Set by a `result`: who starts the next turn when the actor did not.
     next_origin: Option<TurnOrigin>,
     limits: Vec<LimitWindow>,
+    /// The thread was told of an activity and not of its end.
+    is_active: bool,
     finds: Finds,
     dropped: DroppedLines,
     unknown: BTreeMap<String, u64>,
@@ -144,6 +146,7 @@ impl ClaudeMapper {
             api_error: None,
             next_origin: None,
             limits: Vec::new(),
+            is_active: false,
             finds: Finds::default(),
             dropped: DroppedLines::default(),
             unknown: BTreeMap::new(),
@@ -206,6 +209,12 @@ impl ClaudeMapper {
             Frame::Assistant(message) => self.on_assistant(message),
             Frame::ToolResults(results) => results.into_iter().filter_map(|r| self.on_tool_result(r)).collect(),
             Frame::TaskEnded { tool_use_id, failed } => self.on_task_ended(tool_use_id, failed),
+            Frame::Activity(activity) => {
+                let is_active = activity != Activity::None;
+                // Every request has a status line; only the end of something is worth an event.
+                let is_news = std::mem::replace(&mut self.is_active, is_active) || is_active;
+                is_news.then_some(ThreadEvent::Activity { activity }).into_iter().collect()
+            }
             Frame::RateLimit(info) => self.on_limit(info),
             Frame::Result(result) => self.on_result(result),
             Frame::Quiet => Vec::new(),
@@ -358,6 +367,7 @@ impl ClaudeMapper {
             input_summary: if input.is_null() { String::new() } else { summary(&input.to_string()) },
             result_summary: None,
             is_error: false,
+            action: None,
             media: Vec::new(),
         };
         match shapes::tool(name, input) {
@@ -367,6 +377,7 @@ impl ClaudeMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                is_error: false,
                 media: Vec::new(),
             },
             Tool::Edit { path, edits } => ItemBody::FileChange { changes: vec![edit_entry(&self.cwd, path, &edits)] },
@@ -541,6 +552,8 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
                 exit_code,
                 output_tail: tail(&output).to_string(),
                 duration_ms: Some(took),
+                // A call that was cut has no word about how it ended.
+                is_error: result.is_error && !result.content.is_empty(),
                 media: Vec::new(),
             }
         }
@@ -551,6 +564,7 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: result_text(),
             is_error: true,
+            action: None,
             media: Vec::new(),
         },
         // The tool knows better than the file did when the call came: it may have been written by then.
@@ -570,6 +584,7 @@ fn finish_call(call: OpenCall, result: &ToolResult) -> ThreadEvent {
             input_summary,
             result_summary: result_text(),
             is_error: result.is_error,
+            action: None,
             media: Vec::new(),
         },
         ItemBody::WebSearch { query, .. } => ItemBody::WebSearch { query, results: shapes::web_links(result.output) },

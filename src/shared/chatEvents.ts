@@ -69,12 +69,19 @@ export interface WebSearchResult {
   url: string;
 }
 
+/** What a call of an ACP agent does, whose `name` is only its title: `read`, `edit`, `delete`, `move`, `search`, `other` and so on. */
+export interface ToolAction {
+  kind: string;
+  /** The one file or folder it is about. */
+  path?: string;
+}
+
 export type ItemBody =
   | { kind: 'agentMessage'; text: string; media?: ChatMedia[] }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; media?: ChatMedia[] }
+  | { kind: 'command'; command: string; cwd: string; exitCode: number | null; outputTail: string; durationMs: number | null; /** The provider calls it failed, also when no exit code says so. */ isError?: boolean; media?: ChatMedia[] }
   | { kind: 'fileChange'; changes: FileChangeEntry[] }
-  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; media?: ChatMedia[] }
+  | { kind: 'toolCall'; server: string | null; name: string; inputSummary: string; resultSummary: string | null; isError: boolean; action?: ToolAction; media?: ChatMedia[] }
   | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'subagent'; name: string; description: string; status: SubagentStatus }
@@ -136,6 +143,12 @@ export interface QueuedMessage {
   unseen?: string[];
 }
 
+/** Work of the provider that no item shows: a failed request that is sent again (`nextAt`: when), or a conversation made shorter. */
+export type Activity =
+  | { kind: 'retry'; attempt: number; max?: number; nextAt?: number }
+  | { kind: 'compacting' }
+  | { kind: 'none' };
+
 export type ThreadEvent =
   | { type: 'sessionReady'; providerSessionId: string; model: string | null; cwd: string; capabilities: AdapterCaps }
   | { type: 'turnStarted'; turnId: string; origin: TurnOrigin }
@@ -158,6 +171,8 @@ export type ThreadEvent =
   | { type: 'queueChanged'; items: QueuedMessage[] }
   /** The message whose session starts first, which the queue does not have; `null` once it is somewhere else. Never in the log. */
   | { type: 'starting'; message: QueuedMessage | null }
+  /** What the provider does between its items. The next item and the end of the turn end it too. Never in the log. */
+  | { type: 'activity'; activity: Activity }
   | { type: 'titleChanged'; title: string; source: TitleSource }
   | { type: 'notice'; level: NoticeLevel; key: string; params: Record<string, string> }
   | { type: 'sessionEnded'; reason: SessionEndReason };
@@ -183,6 +198,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
   turnEnded: { turnId: 's', status: 'o', durationMs: 'n' },
   queueChanged: { items: 'a' },
   starting: { message: 'on' },
+  activity: { activity: 'o' },
   titleChanged: { title: 's', source: 's' },
   notice: { level: 's', key: 's', params: 'o' },
   sessionEnded: { reason: 's' },
@@ -230,6 +246,8 @@ export function isThreadEvent(v: unknown): v is ThreadEvent {
       const r = v.request as Record<string, unknown>;
       return typeof r.requestId === 'string' && typeof r.kind === 'string' && Array.isArray(r.options);
     }
+    case 'activity':
+      return typeof (v.activity as Record<string, unknown>).kind === 'string';
     case 'turnEnded':
       return typeof (v.status as Record<string, unknown>).status === 'string';
     default:

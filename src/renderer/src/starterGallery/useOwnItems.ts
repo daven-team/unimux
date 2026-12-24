@@ -85,8 +85,7 @@ export const agentProviders = (agents: readonly AgentEntry[]): string[] => agent
   .filter(({ scope }) => scope === 'builtin').map(agentName)
   .filter((id) => PROVIDER_REGISTRY.every((p) => p.id !== id || p.agentTransport));
 
-/** Whether the agents of a provider get the unimux tools, with which they can create an agent. */
-export const hasUnimuxTools = (provider: string): boolean => PROVIDER_REGISTRY.every((p) => p.id !== provider || p.mcpInjection !== 'none');
+export { hasUnimuxTools } from '../agent/headerLogic';
 
 /** Those of `providers` for which unimux copies the skills, because they do not read the Claude folder. */
 export const copyProviders = (providers: readonly string[]): string[] => providers.filter((id) => PROVIDER_REGISTRY.some((p) => p.id === id && p.copiesSkills));

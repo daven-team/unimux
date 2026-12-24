@@ -41,7 +41,11 @@
       "name": "Read README.md",
       "inputSummary": "<WORK>/project/README.md",
       "resultSummary": null,
-      "isError": false
+      "isError": false,
+      "action": {
+        "kind": "read",
+        "path": "<WORK>/project/README.md"
+      }
     }
   },
   {
@@ -56,7 +60,11 @@
       "name": "Read README.md",
       "inputSummary": "<WORK>/project/README.md",
       "resultSummary": "# Demo",
-      "isError": false
+      "isError": false,
+      "action": {
+        "kind": "read",
+        "path": "<WORK>/project/README.md"
+      }
     }
   },
   {

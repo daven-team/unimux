@@ -1,11 +1,14 @@
 /** One row of the chat: picks the card for what the row holds. */
-import { memo, type JSX } from 'react';
+import { memo, useRef, type JSX } from 'react';
 import type { ProviderId } from '../../../../shared/providers';
-import { useI18n } from '../../i18n';
+import { tr as say, useI18n } from '../../i18n';
+import { toast } from '../../store';
 import { openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
 import { AgentAvatar } from '../AgentAvatar';
 import { branchThread, useAgent } from '../agentUi';
+import { appendToComposer } from '../composerContent';
+import { composerField } from '../composerField';
 import type { ChatRow, Entry } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -22,6 +25,7 @@ import { SubagentCard } from './SubagentCard';
 import { RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
+import { WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -50,13 +54,14 @@ function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: Cha
 
 function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
+  if (row.work) return <WorkRow {...row.work} entries={entries} />;
   switch (entry?.kind) {
     case 'user': return <UserMessageRow entry={entry} />;
     case 'item':
       return row.kind === 'steps'
-        ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded} cwd={cwd} />
+        ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded ?? row.isUnfolded} cwd={cwd} />
         : <ItemCard row={row} entry={entry} expanded={expanded} cwd={cwd} />;
-    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} />;
+    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} hasWork={row.hasWork} />;
     case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;
     default: return null;
@@ -70,18 +75,61 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
 const isBranchable = (entry: Entry | undefined): boolean =>
   entry?.kind === 'user' || entry?.kind === 'item' && entry.item.kind === 'agentMessage' && entry.item.endedAt !== null;
 
-function RowMenu({ threadId, itemId }: { threadId: string; itemId: string }) {
-  const { tr } = useI18n();
+/** The words of a message as they were written, and when; `null` for what is none, or still being written. */
+function messageOf(entry: Entry | undefined): { text: string; at: number } | null {
+  if (entry?.kind === 'user') return { text: entry.text, at: entry.at };
+  if (entry?.kind !== 'item' || entry.item.kind !== 'agentMessage' || entry.streaming) return null;
+  return { text: entry.item.text, at: entry.item.endedAt ?? entry.item.startedAt };
+}
+
+/** What the user marked in the row the button is in. */
+function markedIn(button: Element): string {
+  const selection = window.getSelection();
+  const row = button.closest('.chat-row');
+  const isInside = selection && row && row.contains(selection.anchorNode) && row.contains(selection.focusNode);
+  return isInside ? selection.toString().trim() : '';
+}
+
+function copyMessage(text: string): void {
+  window.mc.clipboardWrite(text);
+  toast(say('Skopiowano'));
+}
+
+/** Puts the words as a quote at the end of what is written in the composer; the user goes on below them. */
+function quoteMessage(threadId: string, text: string): void {
+  const lines = text.trim().split(/\r?\n/).map((line) => (line ? `> ${line}` : '>'));
+  appendToComposer(threadId, `${lines.join('\n')}\n\n`);
+  composerField()?.focus();
+}
+
+function RowMenu({ threadId, itemId, entry }: { threadId: string; itemId: string; entry: Entry | undefined }) {
+  const { tr, language } = useI18n();
+  /** The press of the button may end the selection before its click. */
+  const marked = useRef('');
+  const message = messageOf(entry);
+  const text = message?.text.trim() ? message.text : '';
+  const canBranch = isBranchable(entry);
+  if (!text && !canBranch) return null;
+  const time = message && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(message.at);
   return (
     <IconButton
       className="chat-row__menu"
       icon="more-horizontal"
-      label={tr('Więcej')}
+      label={time ? tr('Więcej, {time}', { time }) : tr('Więcej')}
       aria-haspopup="menu"
       testId={`chat-row-menu-${itemId}`}
-      onClick={(e) => openMenuAt(e.currentTarget, [
-        { id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch', testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) },
-      ])}
+      onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
+      onClick={(e) => {
+        const part = markedIn(e.currentTarget) || marked.current;
+        marked.current = '';
+        openMenuAt(e.currentTarget, [
+          ...(text ? [
+            { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, testId: `chat-row-copy-${itemId}`, onSelect: () => copyMessage(text) },
+            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || text) },
+          ] : []),
+          ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
+        ]);
+      }}
     />
   );
 }
@@ -100,13 +148,14 @@ function Speaker({ threadId }: { threadId: string }) {
 
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries } = props;
-  const [itemId] = row.entryIds;
+  // The row of a turn has the first of its steps too.
+  const itemId = row.work ? row.key : row.entryIds[0];
   return (
     <RowThread value={threadId}>
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
         {row.isReply && <Speaker threadId={threadId} />}
         <Content {...props} />
-        {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
+        {(row.kind === 'user' || row.kind === 'assistant') && <RowMenu threadId={threadId} itemId={itemId} entry={entries[0]} />}
       </div>
     </RowThread>
   );

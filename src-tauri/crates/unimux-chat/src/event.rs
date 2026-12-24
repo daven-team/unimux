@@ -85,6 +85,10 @@ pub enum ThreadEvent {
     Starting {
         message: Option<QueuedMessage>,
     },
+    /// What the provider does between its items. The next item and the end of the turn end it too. Never in the log.
+    Activity {
+        activity: Activity,
+    },
     TitleChanged {
         title: String,
         source: TitleSource,
@@ -118,6 +122,7 @@ impl ThreadEvent {
             ThreadEvent::TurnEnded { .. } => "turnEnded",
             ThreadEvent::QueueChanged { .. } => "queueChanged",
             ThreadEvent::Starting { .. } => "starting",
+            ThreadEvent::Activity { .. } => "activity",
             ThreadEvent::TitleChanged { .. } => "titleChanged",
             ThreadEvent::Notice { .. } => "notice",
             ThreadEvent::SessionEnded { .. } => "sessionEnded",
@@ -131,8 +136,28 @@ impl ThreadEvent {
 
     /// Whether the log keeps it.
     pub fn is_persisted(&self) -> bool {
-        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. })
+        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. } | ThreadEvent::Activity { .. })
     }
+}
+
+/// Work of the provider that no item shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Activity {
+    /// A request failed and is sent again.
+    Retry {
+        /// Counted from 1.
+        attempt: u32,
+        /// The attempts there are at most.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<u32>,
+        /// When it is sent, in milliseconds since 1970.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_at: Option<i64>,
+    },
+    /// The conversation is made shorter to fit the model.
+    Compacting,
+    None,
 }
 
 /// One item of a turn; the body's fields sit next to the common ones in JSON (`kind` tags the body).
@@ -165,6 +190,9 @@ pub enum ItemBody {
         exit_code: Option<i32>,
         output_tail: String,
         duration_ms: Option<u64>,
+        /// The provider calls it failed, also when no exit code says so (a timeout).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_error: bool,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -178,6 +206,9 @@ pub enum ItemBody {
         input_summary: String,
         result_summary: Option<String>,
         is_error: bool,
+        /// What the call does, when `name` is only its title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<ToolAction>,
         /// The pictures in its result.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         media: Vec<ChatMedia>,
@@ -246,6 +277,17 @@ impl ItemBody {
             _ => &[],
         }
     }
+}
+
+/// What a call of an ACP agent does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolAction {
+    /// As the agent says it: `read`, `edit`, `delete`, `move`, `search`, `other` and so on.
+    pub kind: String,
+    /// The one file or folder it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// A picture or a file of a chat. unimux keeps a copy of it (`media::MediaStore`), which `id` finds in the thread the item is
@@ -648,7 +690,7 @@ mod tests {
         let events: Vec<ThreadEvent> = serde_json::from_value(original.clone()).unwrap();
         assert_eq!(serde_json::to_value(&events).unwrap(), original);
         let types: std::collections::BTreeSet<_> = events.iter().map(ThreadEvent::type_name).collect();
-        assert_eq!(types.len(), 18);
+        assert_eq!(types.len(), 19);
         let kinds: std::collections::BTreeSet<_> = events
             .iter()
             .filter_map(|e| match e {

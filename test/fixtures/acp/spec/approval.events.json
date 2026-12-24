@@ -86,7 +86,8 @@
       "cwd": "",
       "exitCode": null,
       "outputTail": "The user rejected this command.",
-      "durationMs": 0
+      "durationMs": 0,
+      "isError": true
     }
   },
   {

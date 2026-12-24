@@ -2844,6 +2844,7 @@ fn tool_call_local(id: &str, result: Option<&str>) -> ThreadEvent {
         input_summary: String::new(),
         result_summary,
         is_error: false,
+        action: None,
         media: Vec::new(),
     };
     ThreadEvent::ItemCompleted { item }
@@ -2943,4 +2944,31 @@ async fn a_picture_that_was_made_is_an_item_of_its_own() {
     );
     let notice = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == crate::content::NO_PICTURE);
     assert_eq!(h.events(&t).iter().filter(|e| notice(e)).count(), 1);
+}
+
+/// A window that opens the thread in the middle of a retry hears of it too, until an item or the end of the turn follows.
+#[tokio::test(start_paused = true)]
+async fn what_the_provider_does_between_its_items_is_in_the_newest_page_and_never_in_the_log() {
+    async fn last_of_page(h: &Harness, t: &ThreadId) -> ThreadEvent {
+        h.svc.read(t, None).await.unwrap().events.pop().unwrap().event
+    }
+    let activity = ThreadEvent::Activity { activity: crate::event::Activity::Retry { attempt: 1, max: Some(5), next_at: None } };
+    for followed in [false, true] {
+        let h = harness(AdapterCaps::all());
+        let mut steps = vec![ScriptStep::Emit(agent_message_local("m", "hi")), ScriptStep::Emit(activity.clone())];
+        if followed {
+            steps.push(ScriptStep::Emit(agent_message_local("n", "there")));
+        }
+        h.factory.push_turn([steps, vec![ScriptStep::Hold]].concat());
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert!(h.events(&t).contains(&activity), "the window hears of it as it comes");
+        assert_eq!(last_of_page(&h, &t).await == activity, !followed);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert!(matches!(last_of_page(&h, &t).await, ThreadEvent::TurnEnded { .. }));
+        let log = std::fs::read_to_string(crate::store::ChatDirs::in_data_dir(h.dir.path()).log(&t)).unwrap();
+        assert!(!log.contains("\"activity\""), "{log}");
+    }
 }

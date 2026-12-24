@@ -271,7 +271,11 @@ export interface AgentModeSettings {
   openThreads: string[];
   archiveAfterDays: number;
   caps: AgentModeCaps;
+  /** The steps of a finished turn: one row (also without the field) or all of them. An older version leaves it as it is. */
+  turnSteps?: TurnSteps;
 }
+
+export type TurnSteps = 'folded' | 'open';
 
 export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
   maxLiveSessions: 6,
@@ -322,6 +326,9 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
     },
   };
 }
+
+/** Read without the normalizer: the chat asks with every change of the state. */
+export const turnStepsOf = ({ agentMode }: { agentMode?: unknown }): TurnSteps => (isRecord(agentMode) && agentMode.turnSteps === 'open' ? 'open' : 'folded');
 
 /** The agent-mode settings of a state's settings, the defaults while none are saved. */
 export function agentModeSettingsOf(settings: { agentMode?: unknown }): AgentModeSettings {

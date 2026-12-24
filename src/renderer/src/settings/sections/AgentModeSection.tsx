@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n';
 import { SpawnCapsRows } from '../../routines/SpawnCapsRows';
 import { update, useStore } from '../../store';
 import { Button, NumberField, SegmentedControl } from '../../ui';
-import { agentModeSettingsOf, type AgentModeSettings } from '../../../../shared/chat';
+import { agentModeSettingsOf, turnStepsOf, type AgentModeSettings } from '../../../../shared/chat';
 import { updateSettings } from '../../../../shared/state';
 
 export function AgentModeSection() {
@@ -36,6 +36,15 @@ export function AgentModeSection() {
       <SettingRow rowId="idleStopMinutes" title={tr('Zatrzymuj bezczynne sesje po (min)')} htmlFor="settings-agent-mode-idleStopMinutes">{number('idleStopMinutes')}</SettingRow>
       <SettingRow rowId="approvalTimeoutMinutes" title={tr('Czas na odpowiedź na prośbę o zgodę (min)')} htmlFor="settings-agent-mode-approvalTimeoutMinutes">{number('approvalTimeoutMinutes')}</SettingRow>
       <SettingRow rowId="archiveAfterDays" title={tr('Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)')} htmlFor="settings-agent-mode-archiveAfterDays">{number('archiveAfterDays')}</SettingRow>
+      <SettingRow rowId="turnSteps" title={tr('Kroki zakończonej tury')} hint={tr('Gdy agent skończy, jego kroki są jednym wierszem, który otwiera kliknięcie. Odpowiedź oraz obrazy i pliki, które Ci przekazał, zostają na widoku. Zmiany w plikach zobaczysz po otwarciu wiersza.')}>
+        <SegmentedControl
+          wrap
+          ariaLabel={tr('Kroki zakończonej tury')}
+          value={turnStepsOf(settings)}
+          options={[{ value: 'folded', label: tr('Zwinięte') }, { value: 'open', label: tr('Rozwinięte') }]}
+          onChange={(turnSteps) => save('turnSteps', turnSteps)}
+        />
+      </SettingRow>
       <MediaSpaceRow />
       <SettingRow rowId="claudeNotice" title={tr('Pokaż ponownie informację o Claude')} htmlFor="settings-agent-mode-claudeNotice">
         <Button id="settings-agent-mode-claudeNotice" disabled={!settings.agentModeNoticeSeen}

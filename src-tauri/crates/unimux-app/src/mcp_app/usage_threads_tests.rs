@@ -390,6 +390,20 @@ async fn threads_read_answers_messages_and_short_tool_lines() {
 }
 
 #[tokio::test]
+async fn threads_read_leaves_code_and_masks_secrets() {
+    let code = "The primary key: id (uuid).\nconst key = row.id; if (code === \"ENOENT\") return;\ncode: ERR_MODULE_NOT_FOUND";
+    let command =
+        json!({ "command": "DB_PASSWORD=hunter2 npm test", "cwd": "/p", "exitCode": null, "outputTail": "", "durationMs": 5 });
+    let events = vec![user("Use postgres://me:hunter2@db.test/app"), item("command", command), agent(code)];
+    let lab = lab_with(ALL_ON, &lab_threads(), &[(MINE, events)]);
+    let r = run(&lab, "threads", json!({ "action": "read", "threadId": MINE })).await.unwrap();
+    let texts: Vec<_> = r["items"].as_array().unwrap().iter().map(|item| item["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["Use postgres://***@db.test/app", "$ DB_PASSWORD=*** npm test", code]);
+    let r = run(&lab, "threads", json!({ "action": "search", "query": "ERR_MODULE" })).await.unwrap();
+    assert_eq!(r["results"][0]["excerpt"], code);
+}
+
+#[tokio::test]
 async fn threads_read_pages_without_gaps() {
     // More events than a page of the chat holds, and one message longer than a whole answer.
     let mut events: Vec<Value> = (0..260).map(|i| agent(&format!("message {i:03} {}", "\"x\" ".repeat(20)))).collect();

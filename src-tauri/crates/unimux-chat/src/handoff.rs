@@ -369,6 +369,7 @@ mod tests {
                 exit_code: Some(1),
                 output_tail,
                 duration_ms: None,
+                is_error: false,
                 media: Vec::new(),
             },
         )

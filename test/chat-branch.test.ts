@@ -79,12 +79,51 @@ describe('branching', () => {
       row('assistant', item('a3', { kind: 'agentMessage', text: 'hel', endedAt: null })),
       row('command', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
       React.createElement(Host)));
-    expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1']);
+    expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1', 'chat-row-menu-a3']);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-row-menu-a1'));
     expect(q('chat-row-branch-a1').textContent).toContain('Branch from here');
     await click(q('chat-row-branch-a1'));
     expect(branch).toHaveBeenCalledWith('old', 'a1');
+    await click(q('chat-row-menu-a3'));
+    expect(q('chat-row-copy-a3')).not.toBeNull();
+    expect(q('chat-row-branch-a3')).toBeNull();
+  });
+
+  it('stands next to copying and quoting, and the time is on the button', async () => {
+    const clipboardWrite = vi.fn();
+    Object.assign(window.mc, { clipboardWrite });
+    const { contentOf, changeContent } = await import('../src/renderer/src/agent/composerContent');
+    changeContent('old', { text: 'Look:' });
+    await mounted.rerender(React.createElement('div', null,
+      row('user', { kind: 'user', id: 'u1', turnId: 'old:1', text: 'first\n\nsecond', attachments: [], at: new Date(2026, 4, 3, 14, 5).getTime() }),
+      row('user', { kind: 'user', id: 'u2', turnId: 'old:1', text: '', attachments: [{ kind: 'file', path: 'a', mime: null }], at: 1 }),
+      row('assistant', item('a1', { kind: 'agentMessage', text: 'some **bold** words' })),
+      React.createElement(Host)));
+    expect(q('chat-row-menu-u1').title).toMatch(/^More, May 3, 2026, 2:05\sPM$/);
+    await click(q('chat-row-menu-a1'));
+    await click(q('chat-row-copy-a1'));
+    expect(clipboardWrite).toHaveBeenCalledWith('some **bold** words');
+    expect(toastRows().at(-1)).toMatchObject({ text: 'Copied' });
+    await click(q('chat-row-menu-u1'));
+    await click(q('chat-row-quote-u1'));
+    expect(contentOf('old').text).toBe('Look:\n> first\n>\n> second\n\n');
+    // Only the marked words, when they are in this message.
+    changeContent('old', { text: '' });
+    const words = document.querySelector('[data-testid="chat-row-a1"] strong')!;
+    window.getSelection()!.selectAllChildren(words);
+    await click(q('chat-row-menu-a1'));
+    await click(q('chat-row-quote-a1'));
+    expect(contentOf('old').text).toBe('> bold\n\n');
+    changeContent('old', { text: '' });
+    await click(q('chat-row-menu-u1'));
+    await click(q('chat-row-quote-u1'));
+    expect(contentOf('old').text).toBe('> first\n>\n> second\n\n');
+    changeContent('old', { text: '' });
+    // A message without words can only be branched at.
+    await click(q('chat-row-menu-u2'));
+    expect([q('chat-row-copy-u2'), q('chat-row-quote-u2')]).toEqual([null, null]);
+    expect(q('chat-row-branch-u2')).not.toBeNull();
   });
 
   it('is in the menu of the header once something was said', async () => {

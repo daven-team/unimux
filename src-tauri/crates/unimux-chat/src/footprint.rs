@@ -34,9 +34,13 @@ pub(crate) fn body(body: &ItemBody) -> usize {
         ItemBody::AgentMessage { text, .. } | ItemBody::Reasoning { text } => text.capacity(),
         ItemBody::Command { command, cwd, output_tail, .. } => command.capacity() + cwd.capacity() + output_tail.capacity(),
         ItemBody::FileChange { changes } => changes.iter().map(change).sum(),
-        ItemBody::ToolCall { server, name, input_summary, result_summary, .. } => {
+        ItemBody::ToolCall { server, name, input_summary, result_summary, action, .. } => {
             let optional = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
-            optional(server) + name.capacity() + input_summary.capacity() + optional(result_summary)
+            optional(server)
+                + name.capacity()
+                + input_summary.capacity()
+                + optional(result_summary)
+                + action.as_ref().map_or(0, |a| a.kind.capacity() + optional(&a.path))
         }
         // Short texts.
         ItemBody::WebSearch { .. } | ItemBody::Plan { .. } | ItemBody::Subagent { .. } | ItemBody::Question { .. } => {

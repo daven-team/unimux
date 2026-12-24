@@ -45,7 +45,7 @@ use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowP
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
-use crate::redact::redact;
+use crate::redact::{mask, redact};
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
 use crate::store::{
@@ -1895,7 +1895,7 @@ impl ChatService {
                 None => {
                     let (unflushed, standing, running) = (Vec::new(), Vec::new(), Vec::new());
                     let wire_seq = shared.wire.cut();
-                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, wire_seq }
+                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, activity: None, wire_seq }
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
@@ -1915,6 +1915,9 @@ impl ChatService {
             fold_standing(&mut page.events, tail.standing);
             fold_running(&mut page.events, [tail.running, questions].concat(), tail.next_seq);
             fold_starting(&mut page.events, tail.starting, tail.next_seq);
+            // After every item: the next one would end it.
+            let activity = |(at, activity)| PersistedEvent { seq: tail.next_seq, at, event: ThreadEvent::Activity { activity } };
+            page.events.extend(tail.activity.map(activity));
             page.wire_seq = Some(tail.wire_seq);
             let open = count_open(&page.events);
             if open != known {
@@ -2135,7 +2138,7 @@ impl ChatService {
         }
         let _ = writeln!(out, "adapter:");
         out.push_str(&d.adapter);
-        Some(redact(&out, &d.secrets))
+        Some(mask(&redact(&out, &d.secrets)))
     }
 
     /// The bytes held for the session of `thread`, without its provider process: the open item texts, the queue, the open

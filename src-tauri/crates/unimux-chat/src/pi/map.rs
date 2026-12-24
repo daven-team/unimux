@@ -17,8 +17,8 @@ use crate::codex::patch;
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
 use crate::event::{
-    ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, MediaOrigin, ThreadEvent, TurnOrigin, TurnStatus,
-    UsageEventSource,
+    Activity, ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, MediaOrigin, ThreadEvent, TurnOrigin,
+    TurnStatus, UsageEventSource,
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
@@ -37,13 +37,6 @@ const IGNORED_EVENTS: &[&str] = &[
     "entry_appended",
     "session_info_changed",
     "thinking_level_changed",
-    "compaction_start",
-    "compaction_end",
-    "auto_retry_start",
-    "auto_retry_end",
-    "summarization_retry_scheduled",
-    "summarization_retry_attempt_start",
-    "summarization_retry_finished",
 ];
 
 /// How much of a command's output is kept, from its end.
@@ -172,6 +165,8 @@ pub struct PiMapper {
     cwd: PathBuf,
     /// A run goes on: from `agent_start` to `agent_settled`, over its retries.
     running: bool,
+    /// From `compaction_start` to `compaction_end`.
+    compacting: bool,
     /// Assistant messages so far; the ids of the items carry it.
     message: u64,
     /// Whether the message `message` is still being written.
@@ -195,6 +190,7 @@ impl PiMapper {
             clock: unix_ms,
             cwd,
             running: false,
+            compacting: false,
             message: 0,
             in_message: false,
             texts: Vec::new(),
@@ -271,6 +267,15 @@ impl PiMapper {
             "tool_execution_start" => self.tool_started(event),
             "tool_execution_update" => self.tool_output(event),
             "tool_execution_end" => self.tool_ended(event),
+            "auto_retry_start" | "summarization_retry_scheduled" => self.activity(self.retry(event)),
+            // The turn goes on, or the conversation is made shorter once more.
+            "auto_retry_end" | "summarization_retry_attempt_start" | "summarization_retry_finished" => {
+                self.activity(if self.compacting { Activity::Compacting } else { Activity::None })
+            }
+            kind @ ("compaction_start" | "compaction_end") => {
+                self.compacting = kind == "compaction_start";
+                self.activity(if self.compacting { Activity::Compacting } else { Activity::None })
+            }
             other => {
                 if !IGNORED_EVENTS.contains(&other) {
                     self.count(other.to_string());
@@ -282,6 +287,20 @@ impl PiMapper {
 
     fn count(&mut self, name: String) {
         *self.unknown.entry(name).or_default() += 1;
+    }
+
+    fn activity(&self, activity: Activity) -> Vec<ThreadEvent> {
+        vec![ThreadEvent::Activity { activity }]
+    }
+
+    fn retry(&self, event: &Value) -> Activity {
+        let count = |key: &str| event[key].as_u64().and_then(|n| u32::try_from(n).ok());
+        let delay = event["delayMs"].as_i64();
+        Activity::Retry {
+            attempt: count("attempt").unwrap_or(1),
+            max: count("maxAttempts"),
+            next_at: delay.and_then(|delay| (self.clock)().checked_add(delay)),
+        }
     }
 
     fn run_started(&mut self) -> Vec<ThreadEvent> {
@@ -450,6 +469,7 @@ impl PiMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                is_error: false,
                 media: Vec::new(),
             },
             // The diff comes with the result.
@@ -534,6 +554,7 @@ fn tool_call(name: &str, args: &Value) -> ItemBody {
         input_summary,
         result_summary: None,
         is_error: false,
+        action: None,
         media: Vec::new(),
     }
 }
@@ -554,6 +575,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
                 exit_code: ended["exit_code"].as_i64().and_then(|code| i32::try_from(code).ok()),
                 output_tail: if result.is_null() { output_tail } else { tail(output).to_string() },
                 duration_ms: u64::try_from(now - item.started_at).ok(),
+                is_error,
                 media: Vec::new(),
             }
         }
@@ -564,6 +586,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: summary,
             is_error,
+            action: None,
             media: Vec::new(),
         },
         ItemBody::FileChange { changes } => {
@@ -579,7 +602,7 @@ fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bo
             ItemBody::FileChange { changes: changes.collect() }
         }
         ItemBody::ToolCall { server, name, input_summary, .. } => {
-            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error, media: Vec::new() }
+            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error, action: None, media: Vec::new() }
         }
         other => other,
     };
