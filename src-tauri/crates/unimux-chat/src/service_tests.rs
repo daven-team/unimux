@@ -1975,9 +1975,71 @@ impl crate::orchestration::SendInterceptor for ToOthers {
         self.0.lock().push(format!("refused {}", input.text));
     }
 
-    fn hand_out(&self, _: &ChatThread, input: &crate::adapter::UserInput) -> Option<futures::future::BoxFuture<'static, ()>> {
+    fn hand_out(&self, _: &ChatThread, input: &crate::adapter::UserInput) -> Option<crate::orchestration::HandOut> {
         let (told, line) = (self.0.clone(), format!("handed {}", input.text));
-        input.text.starts_with('@').then(|| async move { told.lock().push(line) }.boxed())
+        let hand_out = move || {
+            told.lock().push(line);
+            async {}.boxed()
+        };
+        input.text.starts_with('@').then(|| Box::new(hand_out) as crate::orchestration::HandOut)
+    }
+}
+
+/// Lets every message through; the thread has something to wait for first, which counts what ended.
+struct Prepares(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::orchestration::SendInterceptor for Prepares {
+    fn intercept(
+        &self,
+        _: &ChatThread,
+        _: &crate::adapter::UserInput,
+    ) -> futures::future::BoxFuture<'static, crate::orchestration::SendDecision> {
+        async { crate::orchestration::SendDecision::Continue }.boxed()
+    }
+
+    fn prepare(&self, _: &ChatThread) -> Option<futures::future::BoxFuture<'static, ()>> {
+        let ended = self.0.clone();
+        let work = async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            ended.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        };
+        Some(work.boxed())
+    }
+}
+
+/// What the conductor does before the lead begins is a part of the start: the message is on the screen and on the disk.
+#[tokio::test(start_paused = true)]
+async fn a_message_to_a_channel_shows_while_the_start_is_prepared() {
+    for end in ["done", "stopped", "quit"] {
+        let h = harness(AdapterCaps::all());
+        let ended = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        h.svc.set_interceptor(std::sync::Arc::new(Prepares(ended.clone())));
+        let request =
+            StartThreadRequest { channel_id: Some("c".into()), worktree: false, initial_message: None, ..in_worktree("") };
+        let t = h.svc.start(request).await.unwrap().id;
+        let (svc, of) = (h.svc.clone(), t.clone());
+        let sent = tokio::spawn(async move { svc.send(&of, input("one"), SendMode::Queue).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        assert_eq!((read_starting(&h, &t).await.as_deref(), h.thread(&t).status), (Some("one"), ThreadStatus::Starting));
+        assert_eq!(saved_queue(&h, &t), ["one"], "{end}");
+        match end {
+            "stopped" => h.svc.interrupt(&t).await.unwrap(),
+            "quit" => drop(next_run(h, false).await),
+            _ => {
+                h.settle_for(Duration::from_secs(60)).await;
+                assert_eq!(h.calls(), ["start", "send:queue:one"]);
+                // Its session lives: the next one does not wait.
+                h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
+                h.settle_for(Duration::from_secs(1)).await;
+                assert_eq!(h.calls().last().unwrap(), "send:queue:two");
+                h.settle_for(Duration::from_secs(60)).await;
+                assert_eq!(ended.load(std::sync::atomic::Ordering::Relaxed), 2, "it is done all the same");
+                sent.await.unwrap().unwrap();
+                continue;
+            }
+        }
+        sent.await.unwrap().unwrap();
+        assert_eq!(ended.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 }
 
@@ -2037,6 +2099,115 @@ async fn a_kept_message_for_others_goes_to_them_and_not_to_the_agent_of_the_thre
     }
 }
 
+/// A thread of a member of a channel. Its worktree comes with the first message.
+async fn member(h: &Harness) -> ThreadId {
+    let request = StartThreadRequest {
+        worktree: true,
+        worktree_later: true,
+        automation: Some(crate::orchestration::AutomationOrigin::Conductor { channel_id: "c".into() }),
+        origin: Some(TurnOrigin::Conductor),
+        initial_message: None,
+        ..in_worktree("")
+    };
+    h.svc.start(request).await.unwrap().id
+}
+
+/// The conductor hands out nothing else until it has the answer. A search that ends soon still gives the right one.
+#[tokio::test(start_paused = true)]
+async fn the_conductor_does_not_wait_for_a_long_search() {
+    use crate::orchestration::Withdrawal;
+    for installed in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await.id;
+        h.deps.set_searching(true);
+        let before = tokio::time::Instant::now();
+        h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        assert!(before.elapsed() < Duration::from_secs(1));
+        assert_eq!((h.thread(&t).status, saved_queue(&h, &t)), (ThreadStatus::Starting, vec!["task".to_string()]));
+        if !installed {
+            h.deps.set_binary(None);
+        }
+        h.deps.set_searching(false);
+        h.settle().await;
+        assert_eq!(h.calls().iter().any(|c| c == "send:queue:task"), installed);
+        if !installed {
+            assert_eq!(h.thread(&t).status, ThreadStatus::Error);
+            let gone = h.svc.withdraw(&t, "task".into()).await.unwrap();
+            assert_eq!(gone, Withdrawal::Gone { reason: Some("claude is not installed".into()) });
+            assert!(saved_queue(&h, &t).is_empty());
+        }
+    }
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.deps.set_searching(true);
+    h.deps.set_binary(None);
+    let found = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.deps.set_searching(false);
+    };
+    let (sent, ()) = tokio::join!(h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor), found);
+    assert_eq!(sent.unwrap_err().code, ChatErrorCode::NotInstalled);
+    assert!(saved_queue(&h, &t).is_empty());
+}
+
+/// Whoever gives the task hears it at once, before Git works for nothing. When the places are gone later the thread says why.
+#[tokio::test(start_paused = true)]
+async fn a_member_says_at_once_that_no_session_is_free() {
+    let h = harness_deps(FakeDeps::default().with_settings(|s| s.max_live_sessions = 1), AdapterCaps::all());
+    let (busy, late) = (member(&h).await, member(&h).await);
+    h.deps.delay_creation(Duration::from_secs(60));
+    h.svc.send_as(&late, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+    h.deps.delay_creation(Duration::ZERO);
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send_as(&busy, input("long"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+    h.settle().await;
+    let t = member(&h).await;
+    let made = h.deps.creations.lock().len();
+    let refused = h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap_err();
+    assert_eq!((refused.code, refused.message.as_str()), (ChatErrorCode::CapReached, "1 live sessions are running"));
+    assert!(h.deps.creations.lock().len() == made && saved_queue(&h, &t).is_empty());
+
+    h.settle_for(Duration::from_secs(60)).await;
+    let gone = h.svc.withdraw(&late, "task".into()).await.unwrap();
+    assert_eq!(gone, crate::orchestration::Withdrawal::Gone { reason: Some("1 live sessions are running".into()) });
+    assert_eq!(h.thread(&late).status, ThreadStatus::Idle);
+}
+
+/// Git runs hooks of the project: not in a folder the user does not trust any more.
+#[tokio::test(start_paused = true)]
+async fn no_worktree_is_made_in_a_folder_that_lost_the_trust() {
+    let (h, trust, root, _store) = asking_harness();
+    trust.trust(&root).unwrap();
+    let t = member(&h).await;
+    trust.remove(&root).unwrap();
+    for origin in [TurnOrigin::Conductor, TurnOrigin::User] {
+        let refused = h.svc.send_as(&t, input("task"), SendMode::Queue, origin).await.unwrap_err();
+        assert_eq!(refused.code, ChatErrorCode::FolderUntrusted, "{origin:?}");
+    }
+    assert!(h.deps.creations.lock().is_empty() && h.thread(&t).worktree_due.is_some());
+    trust.trust(&root).unwrap();
+    h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.deps.creations.lock().len(), 1);
+}
+
+/// Git gets there between the begin of the quit and its end.
+#[tokio::test(start_paused = true)]
+async fn a_worktree_that_is_ready_during_the_quit_leaves_the_task_in_the_queue() {
+    let h = harness(AdapterCaps::all());
+    h.deps.delay_creation(Duration::from_secs(60));
+    let t = member(&h).await;
+    h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+    h.svc.shared.shutting_down.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.settle_for(Duration::from_secs(61)).await;
+    assert!(h.thread(&t).worktree.is_some());
+    let h = next_run(h, false).await;
+    h.settle().await;
+    assert!(h.calls().is_empty(), "nothing starts by itself");
+    assert_eq!(saved_queue(&h, &t), ["task"]);
+    assert!(h.svc.unqueue(&t, "task".into()).await.unwrap());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_waiting_message_the_user_gave_a_mention_goes_to_the_member() {
     for now in [false, true] {
@@ -2071,20 +2242,11 @@ async fn a_thread_whose_worktree_comes_later_takes_a_task_at_once() {
         let h = harness(AdapterCaps::all());
         h.deps.delay_creation(Duration::from_secs(60));
         h.deps.fail_creation((end == "failed").then_some("no space left"));
-        let request = StartThreadRequest {
-            worktree: true,
-            worktree_later: true,
-            automation: Some(crate::orchestration::AutomationOrigin::Conductor { channel_id: "c".into() }),
-            origin: Some(TurnOrigin::Conductor),
-            initial_message: None,
-            ..in_worktree("")
-        };
         let before = tokio::time::Instant::now();
-        let t = h.svc.start(request).await.unwrap();
-        assert!(t.worktree_due.is_some() && h.deps.creations.lock().is_empty(), "nothing needs it yet");
-        h.svc.send_as(&t.id, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        let t = member(&h).await;
+        assert!(h.thread(&t).worktree_due.is_some() && h.deps.creations.lock().is_empty(), "nothing needs it yet");
+        h.svc.send_as(&t, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
         assert_eq!(before.elapsed(), Duration::ZERO, "{end}");
-        let t = t.id;
         h.settle_for(Duration::from_secs(1)).await;
         assert_eq!((read_starting(&h, &t).await.as_deref(), h.thread(&t).status), (Some("task"), ThreadStatus::Starting));
         assert_eq!(saved_queue(&h, &t), ["task"], "{end}");
