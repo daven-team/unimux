@@ -658,6 +658,14 @@ impl Shared {
         Err(ChatError { folder, ..ChatError::new(code, self.deps.tr(key, &[])).with_key(key) })
     }
 
+    /// [`Shared::check_folder`] for the folder `thread` goes on in. The worktree of an archived one may be on its way out right
+    /// now, and has the trust of its project: the folder of the project stands for it.
+    pub fn check_folder_of(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        let has_worktree = thread.archived && thread.worktree.is_some();
+        let root = has_worktree.then(|| self.deps.project_root(&thread.project_id)).flatten();
+        self.check_folder(&thread.provider, &thread.project_id, root.as_deref().unwrap_or(Path::new(&thread.cwd)))
+    }
+
     fn untrusted_folder(&self, provider: &ProviderId, project_id: &str, cwd: &Path) -> Option<PathBuf> {
         let transport = self.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
         let root = self.deps.project_root(project_id);
@@ -1613,7 +1621,7 @@ impl ChatService {
             && let Some(mut t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
         {
             // The members the message goes to have nobody to ask.
-            self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
+            self.shared.check_folder_of(&t)?;
             t.archived &= before.is_none();
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
                 return own(input, self.shared.prepared(thread, before)).await?;

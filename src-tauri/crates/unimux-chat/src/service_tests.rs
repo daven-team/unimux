@@ -2327,6 +2327,36 @@ async fn an_edit_of_the_queue_starts_nothing_in_an_archived_thread() {
     assert_eq!(h.calls(), ["start", "send:queue:later"]);
 }
 
+/// The worktree goes with the archiving, and the folder is away before the thread knows it.
+#[tokio::test(start_paused = true)]
+async fn a_message_for_others_waits_while_the_worktree_of_its_archived_thread_goes() {
+    for from_queue in [true, false] {
+        let (h, trust, root, _store) = asking_harness();
+        trust.trust(&root).unwrap();
+        let request = StartThreadRequest { channel_id: Some("c".into()), initial_message: None, ..in_worktree("") };
+        let t = h.svc.start(request).await.unwrap().id;
+        let others = std::sync::Arc::new(ToOthers::default());
+        h.svc.set_interceptor(others.clone());
+        h.deps.delay_removal(Duration::from_secs(5));
+        let (svc, of) = (h.svc.clone(), t.clone());
+        let archiving = tokio::spawn(async move { svc.archive(&of, true).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        assert!(h.thread(&t).archived && !std::path::Path::new(&h.thread(&t).cwd).exists());
+        if from_queue {
+            let later =
+                QueuedMessage { id: "m".into(), text: "@a work".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            h.svc.set_queue(&t, vec![later]).await.unwrap();
+            send_now(&h, &t, "m".into()).await.unwrap();
+        } else {
+            sent_back(&h, &t, "@a work").await.unwrap().unwrap();
+        }
+        archiving.await.unwrap().unwrap();
+        h.settle().await;
+        assert_eq!(*others.0.lock(), [if from_queue { "handed @a work" } else { "handled @a work" }]);
+        assert_eq!((h.thread(&t).archived, shown_messages(&h, &t)), (false, vec!["@a work".to_string()]));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_new_thread_without_its_worktree_leaves_nothing_behind() {
     for message in [true, false] {
