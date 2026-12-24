@@ -38,16 +38,16 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
 export function useCatalogFeed(views: readonly ProviderView[]): void {
   const projectId = useStore((st) => st.s.activeProjectId);
   const permission = useStore((st) => agentModeSettingsOf(st.s.settings).defaultPermission);
-  const [entries, setEntries] = useState<readonly AgentEntry[]>([]);
+  const [read, setRead] = useState<{ projectId: string; entries: readonly AgentEntry[] } | null>(null);
 
   useEffect(() => {
     if (projectId === null) return;
     /** An older answer that comes late is dropped. */
     let lastRead = 0;
     const refresh = () => {
-      const read = ++lastRead;
+      const reading = ++lastRead;
       // The agents last read stay when the app does not answer.
-      window.mc.catalog.list(projectId).then((list) => { if (read === lastRead) setEntries(list); }, () => undefined);
+      window.mc.catalog.list(projectId).then((list) => { if (reading === lastRead) setRead({ projectId, entries: list }); }, () => undefined);
     };
     refresh();
     const off = window.mc.on('catalog:changed', refresh);
@@ -61,8 +61,9 @@ export function useCatalogFeed(views: readonly ProviderView[]): void {
 
   // Until the new project answered, the agents of the one before are not its own.
   const agents = useMemo(
-    () => catalogAgents(entries.filter((entry) => entry.projectId === null || entry.projectId === projectId), views, permission),
-    [entries, views, projectId, permission],
+    () => catalogAgents((read?.entries ?? []).filter((entry) => entry.projectId === null || entry.projectId === projectId), views, permission),
+    [read, views, projectId, permission],
   );
-  useEffect(() => setCatalogAgents(agents), [agents]);
+  const isRead = read?.projectId === projectId;
+  useEffect(() => setCatalogAgents(agents, isRead), [agents, isRead]);
 }

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { agentModeSettingsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
 import { mainSurface } from '../../../shared/mainSurface';
-import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
@@ -13,9 +13,8 @@ import { useRailView } from '../shell/railView';
 import { getShownFileId, useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update, useStore } from '../store';
-import { providerColor } from '../theme/tokens';
 import { isWindowShown, onWindowShown } from '../windowShown';
-import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { BUILTIN, closeThreadTab, findAgent, goneAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { changeContent, contentOf, draftKey, returnToContent, type DraftThread } from './composerContent';
@@ -198,9 +197,7 @@ export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary 
   const known = useAgentDirectory().find((a) => a.agentRef === agentRef);
   const settings = useStore((st) => st.s.settings);
   if (known) return known;
-  const builtin = agentRef.startsWith(BUILTIN);
-  const id = provider ?? agentRef.slice(agentRef.indexOf(':') + 1);
-  return { agentRef, name: providerDisplayName(id, settings), provider: id, color: providerColor(id), builtin, ready: false };
+  return goneAgent(agentRef, provider, settings);
 }
 
 /** Whether the chat is what the main area shows. */

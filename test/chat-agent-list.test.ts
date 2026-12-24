@@ -281,6 +281,34 @@ describe('agent list', () => {
     expect(row.getAttribute('aria-selected')).toBe('false');
   });
 
+  it('keeps the chats of an agent that is gone, and starts nothing with it', async () => {
+    const ref = 'unimux:reviewer';
+    await have(t('Login', { agentRef: ref, status: 'working' }), t('Prices', { agentRef: ref, createdAt: 2 }), t('Pi', { agentRef: 'builtin:pi', provider: 'pi', archived: true }));
+    const { setCatalogAgents: read } = await import(/* @vite-ignore */ `${src}agent/agentDirectory`);
+    // Until the files were read, it may still come.
+    await act(async () => read([], false));
+    expect(q('agent-item-unimux-reviewer')).toBeNull();
+    await act(async () => read([]));
+    const row = q('agent-item-unimux-reviewer');
+    expect(row.textContent).toBe('reviewerThis agent is gone');
+    expect(labels(row)).toEqual([['Working', 'Working']]);
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await click(row);
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });
+    expect(q('thread-item-Prices')).not.toBeNull();
+    expect([q('chat-header').querySelector('.chat-head__agent')!.textContent, q('chat-header').querySelector('.ui-chip')!.textContent]).toEqual(['reviewer', 'Claude Code']);
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+    await typeInto(q('agent-search').querySelector('input')!, 'login');
+    expect(q('thread-item-Login')).not.toBeNull();
+    // What is archived is only searched for.
+    expect(q('agent-item-builtin-pi')).toBeNull();
+    await typeInto(q('agent-search').querySelector('input')!, 'pi');
+    expect([q('agent-item-builtin-pi').textContent, !!q('thread-item-Pi')]).toEqual(['PiProvider turned off', true]);
+    await click(q('agent-item-builtin-pi'));
+    expect(ui.useAgentUi.getState().draft).toBeNull();
+  });
+
   it('offers a new agent', () => expect(q('agent-new').textContent).toBe('+ New agent'));
 
   it('leads to the gallery, with a line about it until there is an agent of the user', async () => {
@@ -309,6 +337,39 @@ describe('thread tabs', () => {
     await click(q('thread-tab-close-a'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
     expect(q('agent-main').textContent).toContain('Pick an agent or start a new thread');
+  });
+
+  it('keep the active one in view when the strip gets narrower, and leave one the user scrolled away', async () => {
+    const seen: { report: (targets: Element[]) => void; targets: Element[] }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      targets: Element[] = [];
+      constructor(cb: (entries: { target: Element }[]) => void) { seen.push({ report: (targets) => cb(targets.map((target) => ({ target }))), targets: this.targets }); }
+      observe(el: Element) { this.targets.push(el); }
+      unobserve() {}
+      disconnect() { this.targets.length = 0; }
+    });
+    try {
+      await have(t('a'), t('b'));
+      await act(async () => { ui.openThread('a'); });
+      await act(async () => { ui.openThread('b'); });
+      const [tab, strip] = [q('thread-tab-b'), q('thread-tab-b').parentElement!];
+      const scroll = vi.fn();
+      tab.scrollIntoView = scroll;
+      expect(seen.filter((o) => o.targets.includes(q('thread-tab-a')))).toEqual([]);
+      const observer = seen.find((o) => o.targets.includes(tab))!;
+      observer.report([strip]);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      const box = (left: number, right: number) => () => ({ left, right }) as DOMRect;
+      strip.getBoundingClientRect = box(0, 500);
+      tab.getBoundingClientRect = box(400, 630);
+      observer.report([tab]);
+      expect(scroll).toHaveBeenCalledTimes(2);
+      tab.getBoundingClientRect = box(700, 930);
+      observer.report([tab]);
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    }
   });
 
   it('follow the project: a thread of another one switches to it, and back to the last tab', async () => {

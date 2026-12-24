@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { foldText } from '../../../shared/noteTools';
-import type { ProviderId, ProviderView } from '../../../shared/providers';
+import { providerDisplayName, type ProviderId, type ProviderNameSource, type ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { providerColor } from '../theme/tokens';
 import type { FaceIcon } from './agentFace';
@@ -29,6 +29,8 @@ export interface AgentSummary {
   permission?: PermissionLevel;
   /** The file cannot be read or has a name no agent can have: nothing starts from it. */
   broken?: boolean;
+  /** It is in no list: its file is gone, or its provider is off. Its threads can still be read. */
+  gone?: boolean;
 }
 
 export const BUILTIN = 'builtin:';
@@ -49,25 +51,27 @@ interface Directory {
   /** `null` until the providers were read. */
   builtin: readonly AgentSummary[] | null;
   catalog: readonly AgentSummary[];
+  /** The files of the active project were read too. */
+  isCatalogRead: boolean;
   /** Every agent: the built-in ones, then the user's by name. */
   all: AgentSummary[];
   newAgent: (() => void) | null;
 }
 
-const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], all: [], newAgent: null }));
+const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], newAgent: null }));
 
-function change(part: Partial<Pick<Directory, 'builtin' | 'catalog'>>): void {
+function change(part: Partial<Pick<Directory, 'builtin' | 'catalog' | 'isCatalogRead'>>): void {
   useDirectory.setState((d) => {
-    const { builtin, catalog } = { ...d, ...part };
-    return { builtin, catalog, all: [...(builtin ?? []), ...[...catalog].sort((a, b) => a.name.localeCompare(b.name))] };
+    const { builtin, catalog, isCatalogRead } = { ...d, ...part };
+    return { builtin, catalog, isCatalogRead, all: [...(builtin ?? []), ...[...catalog].sort((a, b) => a.name.localeCompare(b.name))] };
   });
 }
 
 /** The providers as last read. */
 export const setProviderViews = (views: readonly ProviderView[]): void => change({ builtin: builtinAgents(views) });
 
-/** The agents the user defined. */
-export const setCatalogAgents = (entries: AgentSummary[]): void => change({ catalog: entries });
+/** The agents the user defined; without `isRead` more of them may come. */
+export const setCatalogAgents = (entries: AgentSummary[], isRead = true): void => change({ catalog: entries, isCatalogRead: isRead });
 
 /** What "+ Nowy agent" does; without it the list has no such button. */
 export const setNewAgentHandler = (fn: (() => void) | null): void => useDirectory.setState({ newAgent: fn });
@@ -81,7 +85,23 @@ export const nameOfAgent = (agentRef: string): string =>
 export const listAgents = (): readonly AgentSummary[] => useDirectory.getState().all;
 export const isDirectoryRead = (): boolean => useDirectory.getState().builtin !== null;
 export const useIsDirectoryRead = (): boolean => useDirectory((d) => d.builtin !== null);
+/** Whether an agent that is not in the list is gone, not only on its way. */
+export const useIsListComplete = (): boolean => useDirectory((d) => d.builtin !== null && d.isCatalogRead);
 export const useNewAgentHandler = (): (() => void) | null => useDirectory((d) => d.newAgent);
+
+/** What is known of an agent that is in no list, by its reference and the provider of its thread. */
+export function goneAgent(agentRef: string, provider: ProviderId | undefined, settings: ProviderNameSource): AgentSummary {
+  const builtin = agentRef.startsWith(BUILTIN);
+  const id = provider ?? agentRef.slice(agentRef.indexOf(':') + 1);
+  return { agentRef, name: builtin ? providerDisplayName(id, settings) : agentName(agentRef), provider: id, color: providerColor(id), builtin, ready: false, gone: true };
+}
+
+/** The agents of `threads` that are not among `agents`, by name. */
+export function goneAgents(threads: readonly ChatThread[], agents: readonly AgentSummary[], settings: ProviderNameSource): AgentSummary[] {
+  const known = new Set(agents.map((a) => a.agentRef));
+  const lost = new Map(threads.filter((t) => !known.has(t.agentRef)).map((t) => [t.agentRef, goneAgent(t.agentRef, t.provider, settings)]));
+  return [...lost.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export type AgentStatus = 'needsYou' | 'working' | 'error' | 'idle';
 
