@@ -422,6 +422,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
             value={mode}
             options={modes.map((value) => ({ value, label: tr(value === 'queue' ? 'Kolejka' : 'Pokieruj') }))}
             onChange={setChosen}
+            wrap
             testId="chat-mode-toggle"
           />
         )}
