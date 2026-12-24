@@ -10,7 +10,7 @@
 //! - Nothing here follows a link.
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -179,6 +179,24 @@ impl MediaStore {
             Some((MediaId(id), removed))
         };
         Ok(self.load(&owner, &folder)?.into_iter().filter_map(gone).collect())
+    }
+
+    /// Removes the copies `ids` of a message that left the queue of `thread` unsent, except those that the chat or another
+    /// message of the queue shows. The file of the queue has to be saved by now.
+    pub(crate) fn drop_unsent(&self, thread: &ThreadId, ids: &[MediaId]) -> Result<(), MediaError> {
+        let mut shown = HashSet::new();
+        // A message goes from the queue into the log, and the log becomes the older one: in this order none is missed.
+        add_shas(&self.dirs.queue(thread), &mut shown)?;
+        for file in [self.dirs.log(thread), self.dirs.old_log(thread)] {
+            add_shown_shas(&file, &mut shown)?;
+        }
+        let owner = MediaOwner::from(thread);
+        for id in ids {
+            if self.get(&owner, id).is_some_and(|stored| !shown.contains(&stored.media.sha256)) {
+                self.remove(&owner, id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Clears up what nothing shows any more, and what is above the limit of all chats.
@@ -509,31 +527,53 @@ fn sha_of(file: &str) -> &str {
 
 /// Adds every SHA-256 a file writes. Not by its events: one of a later version, or a line that is damaged, counts too.
 fn add_shas(path: &Path, shas: &mut HashSet<String>) -> io::Result<()> {
-    let mut file = match retry_transient(|| File::open(path)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        file => file?,
-    };
-    const LEN: usize = 64;
-    let (mut buffer, mut run) = (vec![0; 64 * 1024], String::with_capacity(LEN + 1));
+    let Some(mut file) = open_if_there(path)? else { return Ok(()) };
+    let (mut buffer, mut run) = (vec![0; 64 * 1024], String::with_capacity(SHA_LEN + 1));
     loop {
-        let len = match file.read(&mut buffer) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            len => len?,
-        };
-        for byte in &buffer[..len] {
-            if matches!(byte, b'0'..=b'9' | b'a'..=b'f') {
-                if run.len() <= LEN {
-                    run.push(char::from(*byte));
-                }
-            } else {
-                if run.len() == LEN {
-                    shas.insert(run.clone());
-                }
-                run.clear();
-            }
+        match file.read(&mut buffer) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Ok(0) => return Ok(()),
+            len => add_shas_in(&buffer[..len?], &mut run, shas),
         }
-        if len == 0 {
-            return Ok(());
+    }
+}
+
+/// [`add_shas`] of a log without what it says about the queue: a line for every change of it, with all that waited then.
+fn add_shown_shas(log: &Path, shas: &mut HashSet<String>) -> io::Result<()> {
+    const QUEUE: &[u8] = br#""event":{"type":"queueChanged""#;
+    // Behind two numbers.
+    const START: usize = 100;
+    let Some(file) = open_if_there(log)? else { return Ok(()) };
+    for line in BufReader::new(file).split(b'\n') {
+        let line = line?;
+        if !line[..line.len().min(START)].windows(QUEUE.len()).any(|part| part == QUEUE) {
+            add_shas_in(&line, &mut String::new(), shas);
+        }
+    }
+    Ok(())
+}
+
+fn open_if_there(path: &Path) -> io::Result<Option<File>> {
+    match retry_transient(|| File::open(path)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        file => file.map(Some),
+    }
+}
+
+const SHA_LEN: usize = 64;
+
+/// `run`: what the bytes before these ended with.
+fn add_shas_in(bytes: &[u8], run: &mut String, shas: &mut HashSet<String>) {
+    for byte in bytes {
+        if matches!(byte, b'0'..=b'9' | b'a'..=b'f') {
+            if run.len() <= SHA_LEN {
+                run.push(char::from(*byte));
+            }
+        } else {
+            if run.len() == SHA_LEN {
+                shas.insert(run.clone());
+            }
+            run.clear();
         }
     }
 }

@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use futures::FutureExt;
 
-use crate::adapter::{AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, PermissionLevel, SendMode};
+use crate::adapter::{
+    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, PermissionLevel, SendMode,
+};
 use crate::event::{
     ApprovalRequest, ChatItem, ChatMedia, ItemBody, MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus,
 };
@@ -2355,6 +2357,52 @@ async fn a_message_for_others_waits_while_the_worktree_of_its_archived_thread_go
         assert_eq!(*others.0.lock(), [if from_queue { "handed @a work" } else { "handled @a work" }]);
         assert_eq!((h.thread(&t).archived, shown_messages(&h, &t)), (false, vec!["@a work".to_string()]));
     }
+}
+
+/// A picture that was never sent, and that nothing shows any more.
+#[tokio::test(start_paused = true)]
+async fn the_picture_of_a_message_that_leaves_the_queue_goes_with_it() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let [gone, small, stays] = ["gone", "small", "stays"].map(|name| kept(&h, &t, name, name));
+    let with = |id: &str, media: &ChatMedia, small: Option<&ChatMedia>| QueuedMessage {
+        id: id.into(),
+        text: id.into(),
+        created_at: 0,
+        unseen: vec![],
+        attachments: vec![Attachment {
+            kind: AttachmentKind::Image,
+            path: media.name.clone(),
+            mime: None,
+            media: Some(media.clone()),
+            small: small.cloned(),
+            copy: None,
+        }],
+    };
+    let queue = vec![with("a", &gone, Some(&small)), with("b", &stays, None)];
+    h.svc.set_queue(&t, queue.clone()).await.unwrap();
+    // Moved and edited, not removed.
+    let edited = QueuedMessage { text: "edited".into(), ..queue[0].clone() };
+    h.svc.set_queue(&t, vec![queue[1].clone(), edited]).await.unwrap();
+    h.settle().await;
+    let has = |media: &ChatMedia| {
+        let stored = h.svc.media().get(&crate::media::MediaOwner::from(&t), &media.id);
+        stored.is_some_and(|stored| stored.path.is_some())
+    };
+    assert_eq!([&gone, &small, &stays].map(has), [true; 3]);
+    h.svc.set_queue(&t, queue[1..].to_vec()).await.unwrap();
+    for _ in 0..500 {
+        if !has(&gone) && !has(&small) {
+            break;
+        }
+        // On the disk, in a thread of its own.
+        std::thread::sleep(Duration::from_millis(10));
+        tokio::task::yield_now().await;
+    }
+    assert_eq!([&gone, &small, &stays].map(has), [false, false, true]);
 }
 
 #[tokio::test(start_paused = true)]
