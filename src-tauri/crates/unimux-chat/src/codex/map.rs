@@ -390,14 +390,16 @@ impl CodexMapper {
                 if is_done {
                     found.pictures.push(self.viewed(&text("path")));
                 }
-                own_tool("view_image", text("path"), false)
+                own_tool("view_image", text("path"), None, false)
             }
             "imageGeneration" => {
                 let failed = item["failure"].is_object() || item["status"] == "failed";
                 if is_done {
                     found = self.generated(item, failed);
                 }
-                own_tool("image_generation", shorten(&text("revisedPrompt"), INPUT_SUMMARY_CHARS), failed)
+                // Where Codex keeps it: also the way to a picture that did not come here.
+                let saved = item["savedPath"].as_str().filter(|path| !path.is_empty()).map(str::to_string);
+                own_tool("image_generation", shorten(&text("revisedPrompt"), INPUT_SUMMARY_CHARS), saved, failed)
             }
             "webSearch" => ItemBody::WebSearch { query: search_query(item), results: search_results(&item["results"]) },
             "collabAgentToolCall" if item["tool"] == "spawnAgent" => ItemBody::Subagent {
@@ -753,8 +755,8 @@ fn fail_kind(info: &Value, message: &str) -> FailKind {
 }
 
 /// The row of something Codex does without a tool of a server.
-fn own_tool(name: &str, input_summary: String, is_error: bool) -> ItemBody {
-    ItemBody::ToolCall { server: None, name: name.into(), input_summary, result_summary: None, is_error, media: Vec::new() }
+fn own_tool(name: &str, input_summary: String, result_summary: Option<String>, is_error: bool) -> ItemBody {
+    ItemBody::ToolCall { server: None, name: name.into(), input_summary, result_summary, is_error, media: Vec::new() }
 }
 
 fn tool_call(item: &Value, server: Option<&str>, text: String, error: Option<&str>) -> ItemBody {

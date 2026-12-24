@@ -559,6 +559,7 @@ fn a_picture_codex_made_comes_from_its_file_or_its_content() {
 
     let (body, found) = read(json!({ "savedPath": "/home/.codex/a.png", "result": data }));
     assert!(is_row(&body, false));
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: Some(path), .. } if path == "/home/.codex/a.png"), "{body:?}");
     let from = PictureSource::File { path: "/home/.codex/a.png".into(), also: vec!["/home/.codex".into()], or: Some(png()) };
     assert_eq!(found.pictures, [NewPicture { name: "image".into(), origin: MediaOrigin::Generated, from }]);
 

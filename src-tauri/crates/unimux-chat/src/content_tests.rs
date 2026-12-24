@@ -211,15 +211,37 @@ fn a_file_of_the_provider_has_to_lie_in_a_folder_of_the_thread_or_its_home() {
         assert_eq!((kept.len(), kept[0].name.as_str(), kept[0].origin, notes.len()), (1, "a.png", made, 0), "{good}");
     }
     let private = rig.write("other/id_rsa.png", &png());
-    let text = rig.write("home/auth.json", b"{\"key\":\"secret\"}");
     let share = if cfg!(windows) { r"\\host.invalid\share\a.png" } else { "//host.invalid/share/a.png" };
-    for bad in [private.as_str(), "../other/id_rsa.png", &text, share, "gone.png"] {
+    let (outside, gone) = (Note::Outside, Note::NotThere);
+    for (bad, why) in [(private.as_str(), outside), ("../other/id_rsa.png", outside), (share, outside), ("gone.png", gone)] {
         assert_eq!(rig.file(bad, made, None), (Vec::new(), vec![Note::NoFile]), "{bad}");
         // The content in the event is used instead.
         let (kept, notes) = rig.file(bad, made, Some(png()));
         assert_eq!((kept.len(), kept[0].name.as_str(), notes.len()), (1, "image.png", 0), "{bad}");
-        // Of a picture that was only looked at the row tells the path.
-        assert_eq!(rig.file(bad, MediaOrigin::Viewed, None), (Vec::new(), Vec::new()), "{bad}");
+        assert_eq!(rig.file(bad, MediaOrigin::Viewed, None), (Vec::new(), vec![why]), "{bad}");
+    }
+}
+
+/// The user has the file on his disk, so the true reason counts and not that none arrived.
+#[test]
+fn a_file_that_cannot_be_kept_tells_why() {
+    let rig = Rig::new();
+    let text = rig.write("p/auth.json", b"{\"key\":\"secret\"}");
+    let mut large = png();
+    large.resize(usize::try_from(PICTURE_BYTES).unwrap() + 1, 0);
+    let large = rig.write("home/large.png", &large);
+    let origins = [MediaOrigin::Generated, MediaOrigin::Viewed];
+    for origin in origins {
+        assert_eq!(rig.file(&text, origin, None), (Vec::new(), vec![Note::NoPicture(1)]));
+        assert_eq!(rig.file(&large, origin, None), (Vec::new(), vec![Note::TooLarge(1)]));
+    }
+    // A store that cannot be written, as on a full disk.
+    let good = rig.write("p/a.png", &png());
+    let data = rig.dir.path().join("data");
+    std::fs::remove_dir_all(&data).unwrap();
+    std::fs::write(&data, "").unwrap();
+    for origin in origins {
+        assert_eq!(rig.file(&good, origin, None), (Vec::new(), vec![Note::NotKept(1)]));
     }
 }
 
@@ -252,7 +274,7 @@ fn a_dropped_line_counts_for_one_turn() {
 fn the_notes_are_in_the_message_table() {
     let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/shared/chatToolPictureMessages.ts");
     let table = std::fs::read_to_string(table).unwrap();
-    for key in [TOO_LARGE, NO_PICTURE, MORE, NOT_KEPT, NO_FILE, PICTURE_LIMIT, NOT_RECEIVED] {
+    for key in [TOO_LARGE, NO_PICTURE, MORE, NOT_KEPT, NO_FILE, OUTSIDE, NOT_THERE, PICTURE_LIMIT, NOT_RECEIVED] {
         assert!(table.contains(&format!("'{key}':")), "{key}");
     }
 }

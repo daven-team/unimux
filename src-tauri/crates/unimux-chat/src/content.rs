@@ -21,8 +21,8 @@ use crate::event::{ChatMedia, MediaOrigin, ThreadEvent};
 use crate::ids::ItemId;
 use crate::media::header::{Format, MAGIC_BYTES};
 use crate::media::{
-    MediaError, MediaOwner, MediaPlace, MediaStore, NewMedia, OpenedFile, PICTURE_BYTES, PICTURES_PER_RESULT, Resolved, Roots,
-    open_resolved, resolve_local,
+    MediaError, MediaOwner, MediaPlace, MediaStore, NewMedia, OpenedFile, PICTURE_BYTES, PICTURES_PER_RESULT, RefuseReason,
+    Resolved, Roots, open_resolved, resolve_local,
 };
 
 /// Some programs leave the padding out.
@@ -85,8 +85,12 @@ pub enum Note {
     More(usize),
     /// So many could not be written.
     NotKept(usize),
-    /// Codex made one, but neither its file nor its content can be used.
+    /// Codex made one, but gave neither its content nor a file it may be copied from.
     NoFile,
+    /// The agent looked at a file that lies in no folder it may be copied from.
+    Outside,
+    /// The agent looked at a file that is gone.
+    NotThere,
     /// The limit of the account for pictures.
     PictureLimit,
     /// A call without a result, in a turn that lost a line for its length.
@@ -98,6 +102,8 @@ pub const NO_PICTURE: &str = "Obrazy, których nie da się tu pokazać: {count}"
 pub const MORE: &str = "Kolejne obrazy z tego wyniku, których tu nie ma: {count}";
 pub const NOT_KEPT: &str = "Obrazy, których nie udało się zapisać: {count}";
 pub const NO_FILE: &str = "Codex zrobił obraz, ale unimux nie dostał pliku.";
+pub const OUTSIDE: &str = "Obraz leży poza projektem, więc nie ma tu jego kopii.";
+pub const NOT_THERE: &str = "Pliku obrazu już nie ma, więc nie ma tu jego kopii.";
 pub const PICTURE_LIMIT: &str = "Codex wykorzystał limit tworzenia obrazów na tym koncie.";
 pub const NOT_RECEIVED: &str = "Wynik nie dotarł. Możliwe, że był za duży.";
 
@@ -110,8 +116,23 @@ impl Note {
             Note::More(count) => (MORE, Some(count)),
             Note::NotKept(count) => (NOT_KEPT, Some(count)),
             Note::NoFile => (NO_FILE, None),
+            Note::Outside => (OUTSIDE, None),
+            Note::NotThere => (NOT_THERE, None),
             Note::PictureLimit => (PICTURE_LIMIT, None),
             Note::NotReceived => (NOT_RECEIVED, None),
+        }
+    }
+}
+
+/// What a picture that was not kept is told as.
+impl From<MediaError> for Note {
+    fn from(e: MediaError) -> Note {
+        match e {
+            MediaError::PictureTooLarge => Note::TooLarge(1),
+            MediaError::NotAPicture => Note::NoPicture(1),
+            MediaError::Gone | MediaError::Refused(RefuseReason::NotFound) => Note::NotThere,
+            MediaError::Refused(RefuseReason::Network | RefuseReason::Private) => Note::Outside,
+            _ => Note::NotKept(1),
         }
     }
 }
@@ -172,16 +193,12 @@ impl Found {
         let mut left = Found { pictures: Vec::new(), notes: self.notes };
         let mut kept = Vec::new();
         for picture in self.pictures {
-            let is_file = matches!(picture.from, PictureSource::File { .. });
             let origin = picture.origin;
             match to.keep(picture) {
                 Ok(media) => kept.push(media),
-                Err(_) if is_file && origin == MediaOrigin::Generated => left.note(Note::NoFile),
-                // The row has the path, and the agent may look at anything.
-                Err(_) if is_file => {}
-                Err(MediaError::PictureTooLarge) => left.note(Note::TooLarge(1)),
-                Err(MediaError::NotAPicture) => left.note(Note::NoPicture(1)),
-                Err(_) => left.note(Note::NotKept(1)),
+                // The row has the path Codex named.
+                Err(Note::Outside | Note::NotThere) if origin == MediaOrigin::Generated => left.note(Note::NoFile),
+                Err(note) => left.note(note),
             }
         }
         (kept, left.notes)
@@ -197,18 +214,18 @@ pub(crate) struct Keeper<'a> {
 }
 
 impl Keeper<'_> {
-    fn keep(&self, picture: NewPicture) -> Result<ChatMedia, MediaError> {
+    fn keep(&self, picture: NewPicture) -> Result<ChatMedia, Note> {
         let NewPicture { name, origin, from } = picture;
         let add_bytes = |bytes: &[u8]| {
             let extension = Format::of(bytes).map_or("png", Format::extension);
-            self.store.add_bytes(&self.owner, bytes, NewMedia::picture(format!("{name}.{extension}"), origin))
+            self.store.add_bytes(&self.owner, bytes, NewMedia::picture(format!("{name}.{extension}"), origin)).map_err(Note::from)
         };
         match from {
             PictureSource::Bytes(bytes) => add_bytes(&bytes),
             PictureSource::File { path, also, or } => {
                 let file = self.open(&path, also).and_then(|file| {
                     let name = file.path().file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    self.store.add_file(&self.owner, file, NewMedia::picture(name, origin))
+                    self.store.add_file(&self.owner, file, NewMedia::picture(name, origin)).map_err(Note::from)
                 });
                 match (file, or) {
                     (Err(_), Some(bytes)) => add_bytes(&bytes),
@@ -219,15 +236,20 @@ impl Keeper<'_> {
     }
 
     /// The file `path`, when it lies in a folder of the thread or in one of `also`.
-    fn open(&self, path: &str, also: Vec<PathBuf>) -> Result<OpenedFile, MediaError> {
+    fn open(&self, path: &str, also: Vec<PathBuf>) -> Result<OpenedFile, Note> {
         let base = self.place.as_ref().map_or(Path::new(""), |place| &place.base);
-        let inside = |roots: &Roots| match resolve_local(path, base, roots) {
-            Resolved::Inside(real) => Some(real),
-            _ => None,
+        let find = |roots: &Roots| match resolve_local(path, base, roots) {
+            Resolved::Inside(real) => Ok(real),
+            Resolved::Outside(_) => Err(Note::Outside),
+            Resolved::Refused(reason) => Err(MediaError::from(reason).into()),
         };
-        let real = self.place.as_ref().and_then(|place| inside(&place.roots));
-        let real = real.or_else(|| inside(&Roots::new(also).never(self.data_dir))).ok_or(MediaError::Gone)?;
-        Ok(open_resolved(&real)?)
+        let of_thread = self.place.as_ref().map_or(Err(Note::Outside), |place| find(&place.roots));
+        let real = of_thread.or_else(|why| {
+            let also = find(&Roots::new(also).never(self.data_dir));
+            // A share is only asked for a file when the project lies on it.
+            also.map_err(|other| if why == Note::NotThere { why } else { other })
+        })?;
+        open_resolved(&real).map_err(|reason| MediaError::from(reason).into())
     }
 }
 
