@@ -99,6 +99,8 @@ export async function checkCosts(page, { home }) {
   }
 
   await setProviders({ ...providers, opencode: { ...providers?.opencode, enabled: true } });
+  // A chat narrower than 560 px has no cost in its head, and the first window with the Library open is that narrow.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await click('mode-switch-agent');
 
   const live = await start('opencode');
@@ -118,4 +120,5 @@ export async function checkCosts(page, { home }) {
   await checkShown(claude, 'claude', claudeTurns, claudeCost);
 
   await setProviders(providers);
+  await page.send('Emulation.clearDeviceMetricsOverride');
 }
