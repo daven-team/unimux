@@ -79,14 +79,14 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
+let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
-const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn();
+const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn(); const archive = vi.fn();
 const media = { add: vi.fn(), addPath: vi.fn(), remove: vi.fn(), read: vi.fn(), saveToProject: vi.fn() };
 const skills = vi.fn();
 /** A picture as the message has it. */
@@ -102,7 +102,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { media, send, setQueue, sendQueued, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { media, send, setQueue, sendQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
       git: { branches },
       skills: { list: skills },
@@ -118,6 +118,7 @@ beforeAll(async () => {
   ({ Composer } = await load('agent/Composer'));
   ({ ConfirmHost } = await load('ui/ConfirmDialog'));
   ({ MediaViewerHost } = await load('agent/MediaViewer'));
+  ({ archiveThread } = await load('agent/agentUi'));
   store = await load('store');
   chatTarget = await load('library/chatTarget');
   threadIndex = await load('agent/threadIndex');
@@ -151,7 +152,7 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
-  for (const f of [send, setQueue, sendQueued, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
+  for (const f of [send, setQueue, sendQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
   media.add.mockReset().mockImplementation(async (_owner, _bytes, name) => kept(name));
@@ -424,6 +425,72 @@ describe('a pasted picture', () => {
     await act(async () => answer(kept('a.png')));
     expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'queue']]);
     expect([field().value, field().readOnly, q('chat-attach-0')]).toEqual(['', false, null]);
+  });
+
+  it('goes with its message when the user is in another thread by then', async () => {
+    const answers: Array<(_: unknown) => void> = [];
+    media.add.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const first = threadId;
+    await write('see');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await show(`c${++threads}`);
+    await mounted.rerender(element({ threadId }));
+    await write('here');
+    await act(async () => answers.shift()!(kept('a.png')));
+    expect(send.mock.calls).toEqual([[first, input('see', [picture('a.png')]), 'queue']]);
+    expect(field().value).toBe('here');
+    // Back again before the picture is there: it is still on its way, and goes once.
+    await mounted.rerender(element({ threadId: first }));
+    expect(field().value).toBe('');
+    await write('more');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    await mounted.rerender(element({ threadId: first }));
+    expect([field().value, field().readOnly]).toEqual(['more', true]);
+    await act(async () => answers.shift()!(kept('b.png')));
+    expect(send.mock.calls.slice(1)).toEqual([[first, input('more', [picture('b.png')]), 'queue']]);
+    expect([field().value, field().readOnly]).toEqual(['', false]);
+    // One that failed holds the message back there too.
+    await write('last');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    await act(async () => answers.shift()!({ ok: false, code: 'refused', key: 'Ten obraz jest większy niż 20 MB.' }));
+    await mounted.rerender(element({ threadId: first }));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect([field().value, field().readOnly]).toEqual(['last', false]);
+  });
+
+  it('stays in the composer with its message when the thread is archived before it is there', async () => {
+    let answer = (_: unknown) => {};
+    media.add.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await write('see');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    expect(field().readOnly).toBe(true);
+    await act(() => archiveThread(threadId, true));
+    expect(archive.mock.calls).toEqual([[threadId, true]]);
+    await mounted.rerender(element({}));
+    await act(async () => answer(kept('a.png')));
+    expect(send).not.toHaveBeenCalled();
+    await mounted.rerender(element({ threadId }));
+    expect([field().value, field().readOnly, q('chat-attach-0') !== null]).toEqual(['see', false, true]);
+  });
+
+  it('stands where it was pasted or dropped, whichever is ready first', async () => {
+    const answers: Array<(_: unknown) => void> = [];
+    const late = () => new Promise((resolve) => { answers.push(resolve); });
+    media.add.mockImplementation(late);
+    media.addPath.mockImplementation(late);
+    await paste([shot(), shot()]);
+    await drop([file('c.png'), file('d.png')]);
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    for (const [i, name] of [[2, 'c'], [0, 'a'], [3, 'd'], [1, 'b']] as const) await act(async () => answers[i](kept(`${name}.png`)));
+    await write('in this order');
+    await press(field(), 'Enter');
+    expect(send.mock.calls[0][1].attachments.map((a: any) => a.media.name)).toEqual(['a.png', 'b.png', 'c.png', 'd.png']);
   });
 
   it('is waited for while the path of a dropped file is asked for; a file without one holds the message back', async () => {
@@ -744,5 +811,20 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     expect(q('chat-failure').textContent).toContain('50 open threads');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('starts it also when the user is in another thread before the picture is there', async () => {
+    let answer = (_: unknown) => {};
+    media.addPath.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await mounted.rerender(element({ draft }));
+    await write('look');
+    await drop([file('ok.png')]);
+    await press(field(), 'Enter');
+    await mounted.rerender(element({ threadId }));
+    expect(onFirstSend).not.toHaveBeenCalled();
+    await act(async () => answer(kept('ok.png')));
+    expect(onFirstSend.mock.calls).toEqual([[input('look', [picture('C:\\p\\ok.png')]), expect.any(Function)]]);
+    await mounted.rerender(element({ draft }));
+    expect([field().value, q('chat-attach-0')]).toEqual(['', null]);
   });
 });

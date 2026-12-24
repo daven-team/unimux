@@ -919,7 +919,7 @@ impl Actor {
                 let _ = reply.send(());
             }
             Cmd::SetQueue { items, reply } => {
-                self.set_queue(items);
+                self.change_queue(items);
                 let _ = reply.send(Ok(()));
             }
             Cmd::SendQueued { id, before, reply } => {
@@ -1115,7 +1115,7 @@ impl Actor {
                 let _ = reply.send(());
             }
             Cmd::SetQueue { items, reply } => {
-                self.set_queue(items);
+                self.change_queue(items);
                 let _ = reply.send(Ok(()));
             }
             Cmd::SendQueued { id, before, reply } => {
@@ -2254,7 +2254,7 @@ impl Actor {
         self.stop_session().await;
         self.shared.release_session(&self.thread);
         if !self.queue.is_empty() {
-            self.set_queue(Vec::new());
+            self.change_queue(Vec::new());
         }
         self.end_turn(TurnStatus::Interrupted);
         if had_session {
@@ -2510,6 +2510,22 @@ impl Actor {
             self.queued_origins.insert(id.clone(), origin);
         }
         QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now(), unseen: Vec::new() }
+    }
+
+    /// The user changed the queue, or the thread was closed. The pictures of what it lost go too, where nothing else shows them.
+    fn change_queue(&mut self, items: Vec<QueuedMessage>) {
+        let pictures = |queue: &VecDeque<QueuedMessage>| -> HashSet<MediaId> {
+            let copies = |a: &Attachment| a.media.iter().chain(&a.small).map(|media| media.id.clone()).collect::<Vec<_>>();
+            queue.iter().flat_map(|m| &m.attachments).flat_map(copies).collect()
+        };
+        let before = pictures(&self.queue);
+        self.set_queue(items);
+        let gone: Vec<MediaId> = before.difference(&pictures(&self.queue)).cloned().collect();
+        if !gone.is_empty() {
+            let (store, thread) = (self.shared.media.clone(), self.thread.clone());
+            // What cannot go takes some room and nothing else.
+            tokio::task::spawn_blocking(move || store.drop_unsent(&thread, &gone));
+        }
     }
 
     /// Replaces the queue, without what went out meanwhile.

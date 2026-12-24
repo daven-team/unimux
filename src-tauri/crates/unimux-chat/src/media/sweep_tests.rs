@@ -105,6 +105,31 @@ impl Rig {
     }
 }
 
+/// A message that the user takes out of the queue.
+#[test]
+fn what_only_the_queue_showed_goes_with_its_message() {
+    let rig = rig();
+    let t = rig.thread();
+    let [gone, shown, waits] = [(); 3].map(|()| rig.add(&t, 100, MediaOrigin::User));
+    // The same screenshot, in two messages.
+    let same = content(100);
+    let [one, other] =
+        [(); 2].map(|()| rig.store.add_bytes(&(&t).into(), &same, NewMedia::new("a.txt", MediaOrigin::User)).unwrap());
+    // The log has every change of the queue too.
+    rig.queue(&t, &gone);
+    let items = SavedQueue::load(&rig.dirs, &t).unwrap().items.into_iter().map(|m| m.message).collect();
+    let mut log = EventLog::open(&rig.dirs, &t);
+    log.append(1, &ThreadEvent::QueueChanged { items });
+    log.flush().unwrap();
+    rig.log(&t, &[&shown, &other]);
+    rig.queue(&t, &waits);
+    let ids = [&gone, &shown, &waits, &one].map(|m| m.id.clone());
+    let path = rig.path(&t, &gone).unwrap();
+    rig.store.drop_unsent(&t, &ids).unwrap();
+    assert!(!path.exists());
+    assert_eq!([&shown, &waits, &other].map(|m| rig.state(&t, m)), [THERE; 3]);
+}
+
 const THERE: (bool, Option<Removal>) = (true, None);
 const FOR_SPACE: (bool, Option<Removal>) = (false, Some(Removal::Space));
 const BY_USER: (bool, Option<Removal>) = (false, Some(Removal::User));

@@ -25,6 +25,8 @@ export interface ComposerContent extends ComposerMessage {
   adding?: number;
   /** How many drops, pastes and chosen files are not through yet, a file whose path is still asked for among them. */
   reading?: number;
+  /** The user sent the message while something was still being added to it. It goes as it is then, so nobody writes on. */
+  due?: boolean;
   /** The message that is on its way to a thread. It counts as written while the user is asked about the folder. */
   sending?: ComposerMessage;
   /** The first message of a draft is on its way: a second one would start a second thread. */
@@ -101,6 +103,20 @@ export async function whileReading<T>(key: string, work: () => Promise<T>): Prom
   } finally {
     count(-1);
   }
+}
+
+/** Calls `send` when everything is there that is still being added to the message, also when the user is in another thread by
+ *  then. Not when `due` is taken back before, or the composer is forgotten. */
+export function sendWhenAdded(key: string, send: () => void): void {
+  changeContent(key, { due: true });
+  const stop = useContents.subscribe((all) => {
+    const now = all[key];
+    if (now?.due && isAdding(now)) return;
+    stop();
+    if (!now?.due) return;
+    changeContent(key, { due: false });
+    send();
+  });
 }
 
 /** Puts a message that did not go out, or a text that lost its place, above what was written meanwhile. */

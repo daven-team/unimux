@@ -80,12 +80,24 @@ export function dropPictures(attachments: readonly Attachment[]): void {
   }
 }
 
+/** When each picture was given to its composer. One of an earlier message or run has no turn and stands before the others. */
+const turns = new WeakMap<Attachment, number>();
+let lastTurn = 0;
+
+/** `attachments` with `added` in the order the user gave them: a small picture is ready before a large one. */
+function inOrder(attachments: readonly Attachment[], added: Attachment, turn: number): Attachment[] {
+  turns.set(added, turn);
+  const isLater = (a: Attachment): boolean => (turns.get(a) ?? 0) > turn;
+  return [...attachments.filter((a) => !isLater(a)), added, ...attachments.filter(isLater)];
+}
+
 /** Adds a picture to the message of a composer. A rejection says why it cannot go to an agent as a picture. */
 async function addPicture(key: string, path: string | null, keep: (owner: MediaOwner) => Promise<{ media: ChatMedia; source?: Blob }>): Promise<void> {
   const { attachments, adding = 0 } = contentOf(key);
   if (attachments.length + adding >= MAX_PICTURES) {
     throw new Error(tr('W jednej wiadomości może być najwyżej tyle obrazów: {count}.', { count: MAX_PICTURES }));
   }
+  const turn = ++lastTurn;
   // Before anything is waited for: a message that is sent now goes with the picture.
   changeContent(key, { adding: adding + 1 });
   const draft = crypto.randomUUID();
@@ -103,7 +115,7 @@ async function addPicture(key: string, path: string | null, keep: (owner: MediaO
       // As it is, one with too many pixels is still taken.
       else if (media.size > AGENT_BYTES) refuse(UNUSABLE);
     }
-    changeContent(key, { attachments: [...contentOf(key).attachments, added] });
+    changeContent(key, { attachments: inOrder(contentOf(key).attachments, added, turn) });
   } catch (e) {
     if (added) dropPictures([added]);
     throw e;
