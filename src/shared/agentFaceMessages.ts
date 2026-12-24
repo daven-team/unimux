@@ -25,6 +25,8 @@ export const agentFaceMessages = {
   'Wykres': ['Chart', 'Diagramm', 'Gráfico', 'Graphique', 'Gráfico'],
   'Paleta': ['Palette', 'Palette', 'Paleta', 'Palette', 'Paleta'],
 
+  'Kolor dobrany automatycznie': ['Color chosen automatically', 'Automatisch gewählte Farbe', 'Color elegido automáticamente', 'Couleur choisie automatiquement', 'Cor escolhida automaticamente'],
+
   // The agents of the gallery: the job, then the first tasks of each.
   'Znajduje prawdziwe problemy w zmianach': ['Finds real problems in changes', 'Findet echte Probleme in Änderungen', 'Encuentra problemas reales en los cambios', 'Trouve les vrais problèmes dans les changements', 'Encontra problemas reais nas alterações'],
   'Sprawdź moje zmiany, zanim zrobię commit.': ['Check my changes before I commit.', 'Prüfe meine Änderungen, bevor ich committe.', 'Revisa mis cambios antes de que haga el commit.', 'Vérifie mes changements avant que je fasse le commit.', 'Verifica as minhas alterações antes de eu fazer o commit.'],

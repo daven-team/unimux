@@ -154,7 +154,15 @@ function FaceField({ form, claudeColor, onChange }: { form: AgentForm; claudeCol
               onClick={() => onChange({ color: c })}
             />
           ))}
-          <button type="button" className={cx('catalog-swatch', 'catalog-swatch--none', !own && 'is-on')} aria-label={tr('Bez koloru')} title={tr('Bez koloru')} aria-pressed={!own} onClick={() => onChange({ color: '' })} />
+          <button
+            type="button"
+            className={cx('catalog-swatch', 'catalog-swatch--auto', !own && 'is-on')}
+            style={{ '--catalog-swatch': faceColor(null, claudeColor, form.name) } as CSSProperties}
+            aria-label={tr('Kolor dobrany automatycznie')}
+            title={tr('Kolor dobrany automatycznie')}
+            aria-pressed={!own}
+            onClick={() => onChange({ color: '' })}
+          />
         </span>
       </div>
     </>
@@ -201,7 +209,7 @@ function AgentDetails({ entry, projectId, defaults, hold, onClose }: ViewProps) 
     <Dialog
       open
       onClose={onClose}
-      title={isBuiltin ? providerDisplayName(provider, settings) : agentName(entry)}
+      title={isBuiltin ? providerDisplayName(provider, settings) : shownName(entry)}
       testId="agent-editor"
       initialFocus="dialog"
       footer={(
@@ -372,7 +380,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       size="xl"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={isNew ? tr('Nowy agent') : agentName(source!)}
+      title={isNew ? tr('Nowy agent') : shownName(source!)}
       testId="agent-editor"
       className="catalog-editor"
       initialFocus={isNew ? nameField : descriptionField}

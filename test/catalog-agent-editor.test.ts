@@ -173,6 +173,16 @@ describe('agents with files in the list', () => {
     expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
   });
 
+  it('asks about an agent by the name the list shows, with its file below', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ displayName: 'My reviewer' }) })];
+    await changed();
+    await menu('agent-item-unimux-reviewer');
+    await click(q('agent-menu-remove'));
+    expect(q('dialog-confirm').textContent).toContain('My reviewer');
+    expect(q('dialog-confirm').textContent).toContain('C:\\unimux\\reviewer.md');
+    await click(q('confirm-cancel'));
+  });
+
   it('deletes for good only when the trash did not take the file and the user agrees again', async () => {
     remove.mockResolvedValue({ ok: false, code: 'noBin' });
     const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await click(q('confirm-ok')); };
@@ -224,6 +234,10 @@ describe('agent editor', () => {
     expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['shield', 'true']);
     await click(q('agent-editor-face-auto'));
     expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['eye', 'false']);
+    // Without a colour of its own it has the one the app gives it.
+    const auto = document.querySelector<HTMLElement>('.catalog-swatch--auto')!;
+    expect([auto.getAttribute('aria-label'), auto.title, auto.getAttribute('aria-pressed')]).toEqual(['Color chosen automatically', 'Color chosen automatically', 'true']);
+    expect(auto.style.getPropertyValue('--catalog-swatch')).toMatch(/^#[0-9a-f]{6}$/i);
     await click(q('agent-editor-icon-tag'));
     await typeInto(field('agent-editor-display-name'), 'My reviewer');
     await typeInto(field('agent-editor-job'), 'Reads diffs');

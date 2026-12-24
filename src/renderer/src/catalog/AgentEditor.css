@@ -34,7 +34,7 @@
 .catalog-swatch:hover { border-color: var(--text-secondary); }
 .catalog-swatch:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .catalog-swatch.is-on { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
-.catalog-swatch--none { background: linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%); }
+.catalog-swatch--auto { background: linear-gradient(135deg, var(--catalog-swatch) 50%, transparent 50%); }
 
 @media (max-width: 760px) {
   .catalog-editor__columns { grid-template-columns: minmax(0, 1fr); height: auto; }
