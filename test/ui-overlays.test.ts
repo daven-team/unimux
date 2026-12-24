@@ -64,6 +64,22 @@ describe('useConfirm', () => {
     (document.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
     await expect(no).resolves.toBe(false);
   });
+  it.each([false, true])('a held Enter presses no button of it (cautious: %s)', async (cautious) => {
+    const onConfirm = vi.fn(); const onCancel = vi.fn();
+    const m = await mount(h(ui.ConfirmDialog, { open: true, title: 'T', message: 'M', confirmLabel: 'OK', cautious, onConfirm, onCancel }));
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.dataset.testid).toBe(cautious ? 'confirm-cancel' : 'confirm-ok');
+    // The browser clicks a focused button on keydown, unless it is prevented.
+    const held = async (repeat: boolean) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat });
+      await act(async () => { focused.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect([await held(true), await held(false)]).toEqual([true, false]);
+    await press(document.querySelector('[data-testid="dialog-confirm"]')!, 'Enter', { repeat: true });
+    expect([onConfirm.mock.calls.length, onCancel.mock.calls.length]).toEqual([0, 0]);
+    await m.unmount();
+  });
 });
 
 describe('placePopover', () => {

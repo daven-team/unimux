@@ -34,7 +34,7 @@ function keepsEnter(target: EventTarget | null): boolean {
 
 /**
  * A small yes/no dialog: the message, Cancel and the confirm button (focused, so Enter confirms; Enter anywhere else in the
- * dialog confirms too, unless it is `cautious`). Test ids: the dialog `dialog-confirm`, the buttons `confirm-ok` and `confirm-cancel`.
+ * dialog confirms too, unless it is `cautious`; a held Enter does nothing). Test ids: the dialog `dialog-confirm`, the buttons `confirm-ok` and `confirm-cancel`.
  */
 export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, tone = 'default', cautious = false, busy = false, onConfirm, onCancel, inline, testId = 'dialog-confirm', className }: ConfirmDialogProps) {
   const tr = useUiText();
@@ -42,6 +42,8 @@ export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel,
   const confirmButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Still held from what opened the dialog: it answers nothing, and closes nothing that would open the dialog again.
+    if (e.key === 'Enter' && e.repeat) return e.preventDefault();
     if (cautious || e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || keepsEnter(e.target)) return;
     e.preventDefault();
     if (!busy) onConfirm();

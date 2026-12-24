@@ -348,6 +348,7 @@ describe('agent editor', () => {
   it('asks before full access, and gives an agent of the project no more than the default', async () => {
     await open({ agentRef: 'unimux:reviewer' });
     await click(q('agent-editor-permission-full'));
+    expect(document.activeElement).toBe(q('confirm-cancel'));
     await click(q('confirm-cancel'));
     expect(q('agent-editor-permission-full').getAttribute('aria-checked')).toBe('false');
     await click(q('agent-editor-permission-full'));

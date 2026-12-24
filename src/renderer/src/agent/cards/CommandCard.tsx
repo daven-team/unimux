@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -8,6 +8,7 @@ import { formatDuration, OUTPUT_PREVIEW_LINES, plainOutput, tailLines } from '..
 import { itemKey, useExpanded, type CardProps } from './entries';
 import { shownPath } from './paths';
 import { StepPictures } from './StepPictures';
+import { RefusedSteps } from './threadContext';
 
 export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardProps<'command'>) {
   const { tr } = useI18n();
@@ -15,6 +16,7 @@ export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardP
   const { command, exitCode, durationMs, outputTail, isError, media = [] } = item;
   const output = useMemo(() => plainOutput(outputTail), [outputTail]);
   const { text, cut } = tailLines(output, OUTPUT_PREVIEW_LINES);
+  const isRefused = useContext(RefusedSteps).has(item);
   const folder = shownPath(item.cwd, cwd);
   return (
     <Card padding="none" className="chat-card">
@@ -26,7 +28,7 @@ export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardP
         </div>
         {streaming && <Spinner size={14} label={tr('pracuje')} />}
         {exitCode !== null && <Badge tone={exitCode === 0 ? 'ok' : 'danger'}>{tr('Kod wyjścia {code}', { code: exitCode })}</Badge>}
-        {isError && exitCode === null && <Badge tone="danger">{tr('błąd')}</Badge>}
+        {isError && exitCode === null && !isRefused && <Badge tone="danger">{tr('błąd')}</Badge>}
         {durationMs !== null && <span className="chat-card__note">{formatDuration(durationMs)}</span>}
       </div>
       {output && <pre className="chat-output" tabIndex={0}>{open ? output : text}</pre>}

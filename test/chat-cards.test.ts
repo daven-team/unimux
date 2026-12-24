@@ -120,6 +120,61 @@ describe('chat cards', () => {
     expect(drawn).toBe(0);
   });
 
+  it('shows no error on a step the user refused, only on those that failed', async () => {
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'no', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+    await chatWire().setVisible('no');
+    const step = (id: string, body: object) => ({ type: 'itemCompleted', item: { id, turnId: 'no:1', startedAt: 1, endedAt: 2, isError: true, ...body } });
+    const ran = (id: string, line: string) => step(id, command({ command: line, exitCode: null }));
+    const tool = (id: string) => step(id, { kind: 'toolCall', server: null, name: id, inputSummary: '', resultSummary: null });
+    const denied = (requestId: string, kind: string, details: object) => [
+      { type: 'approval', request: { requestId, kind, summary: '', details, options: [] } },
+      { type: 'approvalDone', requestId, decision: { optionId: 'deny', kind: 'deny', by: 'user' } },
+    ];
+    chatWire().push({ seq: 1, threads: [{ threadId: 'no', events: [
+      { type: 'userMessage', itemId: 'no:1:0', text: 'hi', attachments: [] },
+      ran('failed', 'make'), ran('refused', 'rm -rf build'), ...denied('q1', 'command', { command: 'rm -rf build' }),
+      tool('Read'), tool('Edit'), ...denied('q2', 'tool', { tool: 'Edit', input: {} }),
+      step('brokenAgent', { kind: 'subagent', name: 'Rev', description: '', status: 'failed' }), step('refusedAgent', { kind: 'subagent', name: 'Rev', description: '', status: 'failed', startedAt: 3, endedAt: 4 }),
+      ...denied('q3', 'tool', { tool: 'Agent', input: {} }),
+      { type: 'turnEnded', turnId: 'no:1', status: { status: 'completed' }, durationMs: 1 },
+      // The same command in the next turn, which nobody asked about.
+      { type: 'userMessage', itemId: 'no:2:0', text: 'again', attachments: [] },
+      ran('later', 'rm -rf build'),
+    ] }] } as never);
+    const rows = () => rowsOf(chatWire().store('no').get());
+    await vi.waitFor(() => expect(rows().at(-1)?.key).toBe('later'));
+    mounted = await mount(React.createElement('div', null, ...rows().map((one) => React.createElement(cards.ChatRowView, { key: one.key, threadId: 'no', row: one, expanded: true }))));
+    const hasError = (id: string) => !!q(`chat-row-${id}`).querySelector('.ui-chip--danger');
+    expect(['failed', 'refused', 'later', 'brokenAgent', 'refusedAgent'].map(hasError)).toEqual([true, false, true, true, false]);
+    const steps = [...q('chat-row-Read').querySelectorAll('.chat-step')];
+    expect(steps.map((el) => [el.querySelector('.chat-step__name')!.textContent, el.classList.contains('chat-step--danger'), !!el.querySelector('.ui-badge')])).toEqual([['Read', true, true], ['Edit', false, false]]);
+  });
+
+  it('never takes a step that failed for the one the user refused', async () => {
+    const { refusedSteps } = await import(/* @vite-ignore */ `${src}agent/cards/WorkRow`);
+    const call = (id: string, name: string, inputSummary = '{}', more: object = {}) => item({ kind: 'toolCall', server: null, name, inputSummary, resultSummary: null, isError: true, ...more }, id);
+    const edit = (id: string, more: object = {}) => call(id, 'Edit', 'a.ts', more);
+    const answered = (kind: string, details: unknown, outcome: string, summary = '') => ({ kind: 'approval', request: { requestId: 'q', kind, summary, details, options: [] }, outcome: { optionId: 'x', kind: outcome, by: 'user' } });
+    const file = (outcome = 'deny') => answered('fileChange', { changes: [change({ path: 'a.ts' })] }, outcome, 'a.ts');
+    const tool = (name: string, outcome = 'deny') => answered('tool', { tool: name, input: {} }, outcome);
+    const sure = (...entries: unknown[]) => [...refusedSteps(entries, true)].map((one: any) => one.id);
+    const read = call('read', 'Read');
+    // Calls of one message: all of them are there before the first request.
+    expect(sure(edit('edit'), read, file())).toEqual(['edit']);
+    expect(sure(call('db', 'query', '{}', { server: 'db' }), read, tool('mcp__db__query'))).toEqual(['db']);
+    expect(sure(call('plan', 'ExitPlanMode'), read, answered('plan', '1. x', 'deny', '1. x'))).toEqual(['plan']);
+    // An ACP agent has only the title of the call, a server that asks through Codex only its own name.
+    expect(sure(call('acp', 'Edit a.ts'), read, answered('fileChange', { changes: [], paths: [] }, 'deny', 'Edit a.ts'))).toEqual(['acp']);
+    expect(sure(call('form', 'query', '{}', { server: 'db' }), read, answered('tool', { server: 'db' }, 'deny', 'Sign in'))).toEqual(['form']);
+    // The refused edit has not ended yet.
+    expect(sure(item({ kind: 'fileChange', changes: [change({ path: 'a.ts' })] }), read, file())).toEqual([]);
+    expect(sure(call('one', 'One'), read, tool('Gone'))).toEqual([]);
+    // Two that look the same: one was allowed and failed, or both were refused, or the first had ended before the other began.
+    expect(sure(edit('e1'), edit('e2'), file('allowOnce'), file())).toEqual([]);
+    expect(sure(edit('e1'), edit('e2'), file(), file())).toEqual(['e1', 'e2']);
+    expect(sure(edit('e1'), edit('e2', { startedAt: 3, endedAt: 4 }), file())).toEqual(['e2']);
+  });
+
   it('formats durations and tokens without empty fields', () => {
     expect(text.formatDuration(850)).toBe('850 ms');
     expect(text.formatDuration(12_300)).toBe('12 s');
