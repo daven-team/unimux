@@ -43,8 +43,8 @@ export function GeneralSection() {
         </div>
       </SettingRow>
       <SettingRow rowId="strip-scope" title={tr('Karty na górnym pasku')} htmlFor="settings-strip-scope" hint={tr(settings.stripScope === 'project'
-        ? 'Pasek pokazuje tylko gridy i pliki aktywnego projektu (oraz karty spoza projektów). Wybór innego projektu po lewej pokazuje jego karty.'
-        : 'Pasek pokazuje otwarte gridy i pliki wszystkich projektów naraz.')}>
+        ? 'Pasek pokazuje tylko siatki i pliki aktywnego projektu (oraz karty spoza projektów). Wybór innego projektu po lewej pokazuje jego karty.'
+        : 'Pasek pokazuje otwarte siatki i pliki wszystkich projektów naraz.')}>
         <Select id="settings-strip-scope" value={settings.stripScope}
           onChange={(e) => setSetting({ stripScope: normalizeStripScope(e.target.value) })}>
           <option value="all">{tr('Wszystkich projektów')}</option>
@@ -57,7 +57,7 @@ export function GeneralSection() {
       <SettingRow rowId="panel-monitor" title={tr('Panel „Monitor”')} htmlFor="settings-panel-monitor" hint={tr('Co obciąża komputer: procesor i pamięć agentów, terminali i aplikacji. Dodaje kafelek na lewym pasku.')}>
         <Switch id="settings-panel-monitor" label={tr('Panel „Monitor”')} checked={resolvePinned(railPage('monitor'), 'cli', settings.railPins)} onChange={(on) => setRailPinned('cli', 'monitor', on)} />
       </SettingRow>
-      <SettingRow rowId="panel-waiting" title={tr('Panel „Czeka na Ciebie”')} htmlFor="settings-panel-waiting" hint={tr('Lista komórek, które czekają na Ciebie, ze wszystkich gridów i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.')}>
+      <SettingRow rowId="panel-waiting" title={tr('Panel „Czeka na Ciebie”')} htmlFor="settings-panel-waiting" hint={tr('Lista komórek, które czekają na Ciebie, ze wszystkich siatek i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.')}>
         <Switch id="settings-panel-waiting" label={tr('Panel „Czeka na Ciebie”')} checked={resolvePinned(railPage('waiting'), 'cli', settings.railPins)} onChange={(on) => setRailPinned('cli', 'waiting', on)} />
       </SettingRow>
     </SettingsGroup>

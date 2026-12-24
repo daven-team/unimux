@@ -623,7 +623,7 @@ function worktreeStays(wt: Worktree): boolean {
 }
 
 function tellWorktreeUser(user: 'cell' | 'thread'): void {
-  toast(user === 'cell' ? tr('Worktree zostaje: używa go inna komórka lub zamknięty grid.') : tr('Worktree zostaje: pracuje w nim otwarty wątek.'));
+  toast(user === 'cell' ? tr('Worktree zostaje: używa go inna komórka lub zamknięta siatka.') : tr('Worktree zostaje: pracuje w nim otwarty wątek.'));
 }
 
 /**
@@ -919,7 +919,7 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
       if (created.cellIds[0]) focusCell(created.cellIds[0]);
       update((s) => updateSettings(s, { lastProfileId: cells[0]?.profileId ?? s.settings.lastProfileId }));
       return created.cellIds;
-    } catch (error) { toast(tr('Nie udało się utworzyć gridu: {error}', { error: String(error) }), 'error'); }
+    } catch (error) { toast(tr('Nie udało się utworzyć siatki: {error}', { error: String(error) }), 'error'); }
     return [];
   }
   const tabName = name ?? undefined;
@@ -1065,7 +1065,7 @@ const sameFolder = (a: string | undefined, b: string | undefined): boolean =>
  */
 export function sendSnippet(snippet: Snippet, target: 'focused' | 'all' | { cellId: string }, entered?: Record<string, string>): void {
   const tab = activeTab(activeProject(getS()));
-  if (!tab) return toast(tr("Najpierw otwórz grid w projekcie"), 'error');
+  if (!tab) return toast(tr("Najpierw otwórz siatkę w projekcie"), 'error');
   let ids: string[];
   if (target === 'all') ids = tab.cells.map((c) => c.id);
   else if (target === 'focused') {

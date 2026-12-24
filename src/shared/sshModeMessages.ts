@@ -8,7 +8,7 @@ export const sshModeMessages = {
   'Nie masz jeszcze hostów': ['No hosts yet', 'Noch keine Hosts', 'Todavía no hay hosts', 'Aucun hôte pour l’instant', 'Ainda não há anfitriões'],
   'Zapisz adres, użytkownika i sposób logowania, a potem łącz się jednym kliknięciem w dowolnej siatce.': [
     'Save the address, user and sign-in method, then connect with one click in any grid.',
-    'Speichere Adresse, Benutzer und Anmeldeart und verbinde dich dann mit einem Klick in jedem Grid.',
+    'Speichere Adresse, Benutzer und Anmeldeart und verbinde dich dann mit einem Klick in jedem Raster.',
     'Guarda la dirección, el usuario y el método de inicio de sesión y conéctate con un clic en cualquier cuadrícula.',
     'Enregistrez l’adresse, l’utilisateur et la méthode de connexion, puis connectez-vous en un clic dans n’importe quelle grille.',
     'Guarde o endereço, o utilizador e o método de início de sessão e ligue-se com um clique em qualquer grelha.',

@@ -132,14 +132,14 @@ export function GridDialog({ projectId }: { projectId: string }) {
     <Dialog
       open
       onClose={closeModal}
-      title={`${tr('Nowy grid')} · ${project.name}`}
+      title={`${tr('Nowa siatka')} · ${project.name}`}
       size="xl"
       testId="dialog-grid"
       className="grid-dialog"
       footer={<>
         <Button testId="dialog-grid-save-template" className="grid-dialog-foot-left" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</Button>
         <Button testId="dialog-grid-cancel" onClick={closeModal}>{tr("Anuluj")}</Button>
-        <Button testId="dialog-grid-create" variant="primary" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz grid ({count})', { count: n })}</Button>
+        <Button testId="dialog-grid-create" variant="primary" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz siatkę ({count})', { count: n })}</Button>
       </>}
     >
       <div className="grid-dialog-ready">
@@ -293,7 +293,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
             </span>
           ))}>
             {tr('Brak w systemie: {names}. Komórki ({count}) pokażą ekran instalacji zamiast terminala.', { names: [...new Set(lackingPrograms.map((p) => p.name))].join(', '), count: lackingCells })}
-            {armed && <> <b>{tr('Zainstaluj albo kliknij ponownie, aby mimo to utworzyć grid.')}</b></>}
+            {armed && <> <b>{tr('Zainstaluj albo kliknij ponownie, aby mimo to utworzyć siatkę.')}</b></>}
           </Callout>
         </div>
       )}

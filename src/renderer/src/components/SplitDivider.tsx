@@ -33,7 +33,7 @@ export function SplitDivider() {
     setSplitRatio(cancel ? current.start : useSplitStore.getState().ratio, width());
     release();
   };
-  const label = tr('Szerokość gridu i pliku obok');
+  const label = tr('Szerokość siatki i pliku obok');
   const percent = Math.round(ratio * 100);
   return (
     <div
@@ -45,7 +45,7 @@ export function SplitDivider() {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
-      aria-valuetext={tr('{percent}% dla gridu', { percent })}
+      aria-valuetext={tr('{percent}% dla siatki', { percent })}
       tabIndex={0}
       title={tr('{label} · przeciągnij lub użyj strzałek · podwójny klik: domyślna szerokość', { label })}
       onPointerDown={(e) => {

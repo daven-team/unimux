@@ -420,6 +420,6 @@ mod tests {
             tr("Kilku agentów nazywa się „{name}”. Którego wybrać?", &[("name", "X".into())]),
             "Mehrere Agenten heißen „X“. Welcher ist gemeint?"
         );
-        assert_eq!(tr("Zamknij grid i anuluj zadania", &[]), "Raster schließen und Aufgaben abbrechen");
+        assert_eq!(tr("Zamknij siatkę i anuluj zadania", &[]), "Raster schließen und Aufgaben abbrechen");
     }
 }

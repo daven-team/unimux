@@ -172,7 +172,7 @@ describe('Settings sections on the primitives', () => {
     const box = await show('settings/sections/ShortcutsSection', 'ShortcutsSection', 'shortcuts');
     const mode = () => box.querySelector<HTMLElement>('[data-shortcut="mode.toggle"]')!;
     const restore = () => mode().querySelector<HTMLButtonElement>('[aria-label^="Domyślny"]')!;
-    expect(mode().textContent).toContain(`${taken} Nowy grid lub szablon`);
+    expect(mode().textContent).toContain(`${taken} Nowa siatka lub szablon`);
     expect([...mode().querySelectorAll('.shortcut-note kbd')].map((k) => k.textContent)).toEqual(['Ctrl', 'Shift', 'A']);
     expect(restore().disabled).toBe(true);
     expect(await axeViolations(mode())).toEqual([]);
@@ -182,7 +182,7 @@ describe('Settings sections on the primitives', () => {
     // A key of its own does not help: the restore would drop F7 and give nothing back.
     await set({ shortcuts: { 'grid.new': key, 'mode.toggle': 'F7' } });
     expect([...mode().querySelectorAll('.shortcut-keys kbd')].map((k) => k.textContent)).toEqual(['F7']);
-    expect(mode().textContent).toContain(`${taken} Nowy grid lub szablon`);
+    expect(mode().textContent).toContain(`${taken} Nowa siatka lub szablon`);
     expect(restore().disabled).toBe(true);
     await set({ shortcuts: { 'mode.toggle': 'F7' } });
     expect(mode().textContent).not.toContain(taken);

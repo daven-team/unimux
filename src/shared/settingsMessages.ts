@@ -49,19 +49,19 @@ export const settingsMessages = {
   'Wszystkich projektów': ['Of all projects', 'Aller Projekte', 'De todos los proyectos', 'De tous les projets', 'De todos os projetos'],
   'Tylko aktywnego projektu': ['Only of the active project', 'Nur des aktiven Projekts', 'Solo del proyecto activo', 'Seulement du projet actif', 'Só do projeto ativo'],
   'Tylko karty aktywnego projektu': ['Only tabs of the active project', 'Nur Tabs des aktiven Projekts', 'Solo pestañas del proyecto activo', 'Seulement les onglets du projet actif', 'Só separadores do projeto ativo'],
-  'Pasek pokazuje otwarte gridy i pliki wszystkich projektów naraz.': [
+  'Pasek pokazuje otwarte siatki i pliki wszystkich projektów naraz.': [
     'The strip shows the open grids and files of all projects at once.',
-    'Die Leiste zeigt die offenen Grids und Dateien aller Projekte gleichzeitig.',
-    'La barra muestra a la vez los grids y archivos abiertos de todos los proyectos.',
+    'Die Leiste zeigt die offenen Raster und Dateien aller Projekte gleichzeitig.',
+    'La barra muestra a la vez las cuadrículas y los archivos abiertos de todos los proyectos.',
     'La barre affiche en même temps les grilles et fichiers ouverts de tous les projets.',
-    'A barra mostra ao mesmo tempo os grids e ficheiros abertos de todos os projetos.',
+    'A barra mostra ao mesmo tempo as grelhas e os ficheiros abertos de todos os projetos.',
   ],
-  'Pasek pokazuje tylko gridy i pliki aktywnego projektu (oraz karty spoza projektów). Wybór innego projektu po lewej pokazuje jego karty.': [
+  'Pasek pokazuje tylko siatki i pliki aktywnego projektu (oraz karty spoza projektów). Wybór innego projektu po lewej pokazuje jego karty.': [
     'The strip shows only the grids and files of the active project (and tabs outside the projects). Picking another project on the left shows its tabs.',
-    'Die Leiste zeigt nur die Grids und Dateien des aktiven Projekts (und Tabs außerhalb der Projekte). Ein anderes Projekt links zeigt dessen Tabs.',
-    'La barra muestra solo los grids y archivos del proyecto activo (y las pestañas fuera de los proyectos). Elegir otro proyecto a la izquierda muestra sus pestañas.',
+    'Die Leiste zeigt nur die Raster und Dateien des aktiven Projekts (und Tabs außerhalb der Projekte). Ein anderes Projekt links zeigt dessen Tabs.',
+    'La barra muestra solo las cuadrículas y los archivos del proyecto activo (y las pestañas fuera de los proyectos). Elegir otro proyecto a la izquierda muestra sus pestañas.',
     'La barre n’affiche que les grilles et fichiers du projet actif (et les onglets hors projets). Choisir un autre projet à gauche affiche ses onglets.',
-    'A barra mostra só os grids e ficheiros do projeto ativo (e os separadores fora dos projetos). Escolher outro projeto à esquerda mostra os seus separadores.',
+    'A barra mostra só as grelhas e os ficheiros do projeto ativo (e os separadores fora dos projetos). Escolher outro projeto à esquerda mostra os seus separadores.',
   ],
   'Panele po lewej': ['Panels on the left', 'Bereiche links', 'Paneles a la izquierda', 'Panneaux à gauche', 'Painéis à esquerda'],
   'Panel „Monitor”': ['The “Monitor” panel', 'Bereich „Monitor“', 'Panel «Monitor»', 'Panneau « Moniteur »', 'Painel “Monitor”'],
@@ -73,11 +73,11 @@ export const settingsMessages = {
     'O que carrega o computador: processador e memória dos agentes, terminais e da aplicação. Adiciona um ícone à barra da esquerda.',
   ],
   'Panel „Czeka na Ciebie”': ['The “Waiting for you” panel', 'Bereich „Wartet auf dich“', 'Panel «Esperándote»', 'Panneau « Vous attend »', 'Painel “À sua espera”'],
-  'Lista komórek, które czekają na Ciebie, ze wszystkich gridów i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.': [
+  'Lista komórek, które czekają na Ciebie, ze wszystkich siatek i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.': [
     'A list of the cells waiting for you, from every grid and window, with a count on its tile. The shortcuts to the next and previous waiting cell work without it too.',
-    'Eine Liste der Zellen, die auf dich warten, aus allen Grids und Fenstern, mit einer Zahl auf der Kachel. Die Tastenkürzel zur nächsten und vorigen wartenden Zelle funktionieren auch ohne ihn.',
-    'Una lista de las celdas que te esperan, de todos los grids y ventanas, con un contador en su icono. Los atajos a la celda siguiente y anterior que espera funcionan también sin él.',
+    'Eine Liste der Zellen, die auf dich warten, aus allen Rastern und Fenstern, mit einer Zahl auf der Kachel. Die Tastenkürzel zur nächsten und vorigen wartenden Zelle funktionieren auch ohne ihn.',
+    'Una lista de las celdas que te esperan, de todas las cuadrículas y ventanas, con un contador en su icono. Los atajos a la celda siguiente y anterior que espera funcionan también sin él.',
     'Une liste des cellules qui vous attendent, de toutes les grilles et fenêtres, avec un compteur sur sa tuile. Les raccourcis vers la cellule suivante et précédente qui attend fonctionnent aussi sans lui.',
-    'Uma lista das células à sua espera, de todos os grids e janelas, com um contador no ícone. Os atalhos para a célula seguinte e anterior à espera funcionam também sem ele.',
+    'Uma lista das células à sua espera, de todas as grelhas e janelas, com um contador no ícone. Os atalhos para a célula seguinte e anterior à espera funcionam também sem ele.',
   ],
 } as const;

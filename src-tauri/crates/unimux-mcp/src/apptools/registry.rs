@@ -123,9 +123,9 @@ pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mim
 pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
-pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w gridzie {target}";
+pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w siatce {target}";
 /// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
-pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć grid {target} i zatrzymać to, co w nim działa (agenci, terminale, SSH)";
+pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć siatkę {target} i zatrzymać to, co w niej działa (agenci, terminale, SSH)";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
 /// `snippets save` by a cell without the coordinator role over an existing snippet of its project, or
 /// `library update` of a prompt's text by one (the app's guard asks).

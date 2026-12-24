@@ -254,7 +254,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
         onChange={(id) => setView(id as typeof view)}
         tabs={[
           { id: 'sessions', label: `${tr("Czaty Claude / Codex")}${sessions ? ` (${sessions.length})` : ''}` },
-          { id: 'archive', label: tr('Zamknięte gridy ({count})', { count: project.archive.length }) },
+          { id: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
         ]}
       />
       <Input autoFocus aria-label={tr("Szukaj…")} placeholder={tr("Szukaj…")} value={q} onChange={setQ} />

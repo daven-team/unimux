@@ -47,11 +47,11 @@ it('goes to the new copy after Duplicate', async () => {
 
 it('goes into the editor of a file opened beside the grid', async () => {
   const focus = vi.fn();
-  await choose('a.ts', 'Otwórz obok gridu');
+  await choose('a.ts', 'Otwórz obok siatki');
   // Still loading: the editor takes the keyboard when it appears (CodeEditor).
   expect(files.treeOpen.keyboard).toBe(true);
   const unregister = files.registerEditorFocus(documentId('p', 'a.ts'), focus);
-  await choose('a.ts', 'Otwórz obok gridu');
+  await choose('a.ts', 'Otwórz obok siatki');
   expect(focus).toHaveBeenCalledTimes(1);
   unregister();
 });

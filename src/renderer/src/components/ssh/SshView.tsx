@@ -262,7 +262,7 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
       { id: 'connect-cell', label: tr('Połącz w aktywnej siatce'), onSelect: () => onConnect(h.id, 'cell') },
-      { id: 'connect-tab', label: tr('Otwórz w nowym gridzie'), onSelect: () => onConnect(h.id, 'tab') },
+      { id: 'connect-tab', label: tr('Otwórz w nowej siatce'), onSelect: () => onConnect(h.id, 'tab') },
       { id: 'sftp', label: tr('Otwórz SFTP'), onSelect: () => openSftp({ hostId: h.id }) },
       { separator: true },
       { id: 'edit', label: tr('Edytuj'), onSelect: () => editHost(h.id) },
@@ -454,7 +454,7 @@ function DetailPane({ detail, onConnect }: { detail: SshDetail; onConnect: (host
         {hostId && (
           <div data-testid="ssh-detail-actions" className="ssh-detail-actions">
             <Button variant="primary" onClick={() => onConnect(hostId, 'cell')}>{tr('Połącz')}</Button>
-            <Button onClick={() => onConnect(hostId, 'tab')}>{tr('Otwórz w nowym gridzie')}</Button>
+            <Button onClick={() => onConnect(hostId, 'tab')}>{tr('Otwórz w nowej siatce')}</Button>
             <Button onClick={() => openSftp({ hostId })}>{tr('Otwórz SFTP')}</Button>
           </div>
         )}

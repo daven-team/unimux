@@ -366,7 +366,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       onClick={(e) => { e.stopPropagation(); onClose(); }} />
   );
 
-  return <div data-testid="workspace-tabs" className={cx('workspace-tabs', fileDrop && 'is-file-drop')} aria-label={tr('Gridy i pliki')}
+  return <div data-testid="workspace-tabs" className={cx('workspace-tabs', fileDrop && 'is-file-drop')} aria-label={tr('Siatki i pliki')}
     onDragOver={(e) => { if (!drag && isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!fileDrop) setFileDrop(true); } }}
     onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileDrop(false); }}
     onDrop={(e) => {
@@ -418,9 +418,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                     // The strip shows the project's colour (not the grid's own), so this is what the swatches change.
                     { header: tr('Kolor projektu') },
                     { colors: PROJECT_COLORS, onPick: (color) => update((st) => updateProject(st, project.id, { color })) },
-                    { id: 'new-grid', label: tr("Nowy grid") + '…', icon: 'grid', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
+                    { id: 'new-grid', label: tr("Nowa siatka") + '…', icon: 'grid', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
                     { id: 'save-template', label: tr('Zapisz jako szablon…'), icon: 'grid', onSelect: () => void saveGridAsTemplate(project.id, t.id) },
-                    ...(agentTargets(getS()).some((a) => a.tabId === t.id) ? [{ id: 'agents-prompt', label: tr('Wyślij prompt do agentów tego gridu…'), shortcut: shortcutText('agents.prompt') || undefined, onSelect: () => openAgentPrompt(t.id) }] : []),
+                    ...(agentTargets(getS()).some((a) => a.tabId === t.id) ? [{ id: 'agents-prompt', label: tr('Wyślij prompt do agentów tej siatki…'), shortcut: shortcutText('agents.prompt') || undefined, onSelect: () => openAgentPrompt(t.id) }] : []),
                     ...(t.cells.some((c) => c.ssh) ? [{ id: 'broadcast', label: tr('Wysyłanie masowe'), onSelect: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: t.id } }) }] : []),
                     ...(reconnectAllTargetsOf(project.id, t.id).length ? [{ id: 'reconnect-ssh', label: tr('Połącz ponownie wszystkie SSH'), icon: 'refresh' as const, onSelect: () => reconnectAllSsh(project.id, t.id) }] : []),
                     // Every agent of the grid at once: interrupt, restart and resume, mute or unmute (gridActions.ts).
@@ -564,7 +564,7 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
     {(edges.canLeft || edges.canRight) && <IconButton icon="chevron-right" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canRight} label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)} />}
     {project && <>
       <IconButton icon="chevron-down" size="sm" testId="workspace-tabs-all" className="workspace-tabs-all no-drag" label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)} />
-      <IconButton icon="grid" size="sm" testId="workspace-tabs-new-grid" className="workspace-tabs-new-grid no-drag" label={titleWithShortcut(tr("Nowy grid"), 'grid.new')} onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })} />
+      <IconButton icon="grid" size="sm" testId="workspace-tabs-new-grid" className="workspace-tabs-new-grid no-drag" label={titleWithShortcut(tr("Nowa siatka"), 'grid.new')} onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })} />
       <Button variant="primary" size="sm" icon="plus" iconRight="chevron-down" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" title={titleWithShortcut(tr("Dodaj agenta do siatki"), 'agent.add')} aria-haspopup="menu" onClick={(e) => agentMenu(e.currentTarget)}>
         {tr("Dodaj")}
       </Button>

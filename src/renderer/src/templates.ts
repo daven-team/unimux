@@ -48,7 +48,7 @@ export async function saveGridAsTemplate(projectId: string, tabId: string): Prom
   const same = latest.presets.find((p) => !p.projectId && sameName(p.name, name));
   let id: string = uid();
   if (same) {
-    const choice = await askChoice(tr('Szablon „{name}” już istnieje', { name }), tr('Zastąpić go układem i komórkami tego gridu?'), [
+    const choice = await askChoice(tr('Szablon „{name}” już istnieje', { name }), tr('Zastąpić go układem i komórkami tej siatki?'), [
       { label: tr('Zapisz jako nowy'), value: 'new' },
       { label: tr('Zastąp'), value: 'replace', primary: true },
     ]);
@@ -87,7 +87,7 @@ export async function renameTemplate(templateId: string): Promise<void> {
 export async function deleteTemplate(templateId: string): Promise<void> {
   const template = getS().presets.find((p) => p.id === templateId);
   if (!template) return;
-  const ok = await askChoice(tr('Usunąć szablon „{name}”?', { name: template.name }), tr('Gridy utworzone z tego szablonu zostają.'), [
+  const ok = await askChoice(tr('Usunąć szablon „{name}”?', { name: template.name }), tr('Siatki utworzone z tego szablonu zostają.'), [
     { label: tr('Anuluj'), value: '' },
     { label: tr('Usuń'), value: 'delete', danger: true },
   ]);
@@ -101,7 +101,7 @@ export function templateMenuItems(template: Preset, projectId: string): MenuItem
   return [
     { header: template.name },
     { id: 'rename', label: tr('Zmień nazwę'), onSelect: () => void renameTemplate(template.id) },
-    { id: 'update', label: tab ? tr('Zaktualizuj z gridu „{name}”', { name: tab.name }) : tr('Zaktualizuj z bieżącego gridu'), disabled: !tab, onSelect: () => { if (tab) updateTemplateFromGrid(template.id, projectId, tab.id); } },
+    { id: 'update', label: tab ? tr('Zaktualizuj z siatki „{name}”', { name: tab.name }) : tr('Zaktualizuj z bieżącej siatki'), disabled: !tab, onSelect: () => { if (tab) updateTemplateFromGrid(template.id, projectId, tab.id); } },
     { separator: true },
     { id: 'remove', label: tr('Usuń szablon'), danger: true, onSelect: () => void deleteTemplate(template.id) },
   ];
@@ -113,7 +113,7 @@ export function newGridFromTemplateItems(projectId: string): MenuItem[] {
   if (!list.length) return [];
   return [
     { separator: true },
-    { header: tr('Nowy grid z szablonu') },
+    { header: tr('Nowa siatka z szablonu') },
     ...list.slice(0, 12).map((t) => ({ id: `template-${t.id}`, label: t.name, onSelect: () => void openTemplate(projectId, t.id) })),
   ];
 }

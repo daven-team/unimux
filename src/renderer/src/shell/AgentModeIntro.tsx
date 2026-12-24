@@ -35,7 +35,7 @@ export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
           </>
         )}
       >
-        {tr('Rozmawiaj z agentami w czacie, bez terminala. Gridy działają dalej w trybie CLI.')}
+        {tr('Rozmawiaj z agentami w czacie, bez terminala. Siatki działają dalej w trybie CLI.')}
       </Callout>
     </Popover>
   );

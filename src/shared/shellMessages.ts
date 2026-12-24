@@ -8,12 +8,12 @@ export const shellMessages = {
   'Przełącz na tryb Agent': ['Switch to Agent mode', 'Zum Agentenmodus wechseln', 'Cambiar al modo Agente', 'Passer en mode Agent', 'Mudar para o modo Agente'],
   'Przełącz na tryb CLI': ['Switch to CLI mode', 'Zum CLI-Modus wechseln', 'Cambiar al modo CLI', 'Passer en mode CLI', 'Mudar para o modo CLI'],
   'Nowość: tryb Agent': ['New: Agent mode', 'Neu: Agentenmodus', 'Novedad: modo Agente', 'Nouveau : mode Agent', 'Novidade: modo Agente'],
-  'Rozmawiaj z agentami w czacie, bez terminala. Gridy działają dalej w trybie CLI.': [
+  'Rozmawiaj z agentami w czacie, bez terminala. Siatki działają dalej w trybie CLI.': [
     'Talk to your agents in a chat, without a terminal. Your grids keep running in CLI mode.',
-    'Sprich mit deinen Agenten in einem Chat, ohne Terminal. Deine Grids laufen im CLI-Modus weiter.',
-    'Habla con tus agentes en un chat, sin terminal. Tus grids siguen funcionando en el modo CLI.',
+    'Sprich mit deinen Agenten in einem Chat, ohne Terminal. Deine Raster laufen im CLI-Modus weiter.',
+    'Habla con tus agentes en un chat, sin terminal. Tus cuadrículas siguen funcionando en el modo CLI.',
     'Discutez avec vos agents dans un chat, sans terminal. Vos grilles continuent de tourner en mode CLI.',
-    'Converse com seus agentes em um chat, sem terminal. Seus grids continuam rodando no modo CLI.',
+    'Converse com seus agentes em um chat, sem terminal. Suas grelhas continuam rodando no modo CLI.',
   ],
   'Wypróbuj': ['Try it', 'Ausprobieren', 'Probar', 'Essayer', 'Experimentar'],
   'Nie teraz': ['Not now', 'Nicht jetzt', 'Ahora no', 'Pas maintenant', 'Agora não'],

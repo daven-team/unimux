@@ -91,7 +91,7 @@ export function FileDropZone() {
         if (drop) void openFileDrop(drop, true);
       }}
     >
-      <span data-testid="file-drop-zone-label" className="file-drop-zone-label">{tr('Upuść tutaj, by otworzyć obok gridu')}</span>
+      <span data-testid="file-drop-zone-label" className="file-drop-zone-label">{tr('Upuść tutaj, by otworzyć obok siatki')}</span>
     </div>}
   </>;
 }

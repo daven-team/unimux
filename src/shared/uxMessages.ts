@@ -1,8 +1,8 @@
 export const uxMessages = {
   "Nowe zadanie": ["New task", "Neue Aufgabe", "Nueva tarea", "Nouvelle tâche", "Nova tarefa"],
-  "Gridy i pliki": [
+  "Siatki i pliki": [
     "Grids and files",
-    "Grids und Dateien",
+    "Raster und Dateien",
     "Cuadrículas y archivos",
     "Grilles et fichiers",
     "Grelhas e ficheiros"

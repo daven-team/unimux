@@ -1,4 +1,4 @@
-// The split view (1.0.4, "Otwórz obok gridu"): the grid of the project on screen stays on the left and a file, diff, database
+// The split view (1.0.4, "Otwórz obok siatki"): the grid of the project on screen stays on the left and a file, diff, database
 // or Redis tab shows on the right, with a draggable divider between them. Pure rules of what each side shows.
 
 /** What the rules need of an open tab: tabs with projectId '' (files outside the projects, DB and Redis tabs) show in every project. */

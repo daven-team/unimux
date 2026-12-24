@@ -118,7 +118,7 @@ export function FileEditor() {
     es: ['Vista previa', 'Editar código'], fr: ['Aperçu', 'Modifier la source'], pt: ['Pré-visualização', 'Editar fonte'],
   }[language];
   const path = project ? fullProjectPath(project.path, doc.relativePath, window.mc.platform) : doc.relativePath;
-  const splitLabel = splitOn ? tr('Zamknij widok obok') : tr('Otwórz obok gridu');
+  const splitLabel = splitOn ? tr('Zamknij widok obok') : tr('Otwórz obok siatki');
   // While the split is on, a menu next to the button (and a right click on it) closes it or swaps the sides.
   const splitMenu = (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openMenuAt(e.currentTarget, splitMenuItems(doc.id)); };
   const splitButton = <>

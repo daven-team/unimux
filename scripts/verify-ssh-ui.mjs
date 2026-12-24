@@ -269,7 +269,7 @@ const PARTS = {
         await app.click('[data-testid^="ssh-tile-"]', 'web-1');
         await app.until(`!!document.querySelector('[data-testid^="ssh-tile-"][data-state="picked"]') && !document.querySelector('[data-testid="ssh-detail"]')`, 'a click picked the card without opening the pane');
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1' && [...document.querySelectorAll('[data-testid="ssh-detail-actions"] button')].map((b) => b.textContent).join('|') === 'Połącz|Otwórz w nowym gridzie|Otwórz SFTP'`, 'host details');
+        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1' && [...document.querySelectorAll('[data-testid="ssh-detail-actions"] button')].map((b) => b.textContent).join('|') === 'Połącz|Otwórz w nowej siatce|Otwórz SFTP'`, 'host details');
         await app.screenshot('ssh-view-details.png');
         // Ctrl+click selects; the bar counts the selection and clears it.
         await app.evaluate(`(() => { for (const tile of [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].filter((t) => /web-1|pi/.test(t.textContent))) tile.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); return true; })()`);
@@ -632,7 +632,7 @@ const PARTS = {
           await app.until(`${buffers}[${i}].split('\\n').some((l) => l.trim() === 'ok${i}')`, `cell ${i + 1} echoes its command`);
         }
         await app.screenshot('ssh-grid-preset-echo.png');
-        await app.click('button[title^="Nowy grid"]');
+        await app.click('button[title^="Nowa siatka"]');
         await app.until(`!!document.querySelector('[data-testid="dialog-grid"]')`, 'grid dialog');
         await app.click('[data-testid="dialog-grid-cell-source"]');
         await app.screenshot('ssh-grid-dialog.png');

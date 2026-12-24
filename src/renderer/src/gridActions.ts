@@ -53,7 +53,7 @@ export function interruptGridAgents(projectId: string, tabId: string): void {
     term.input('\x1b', true);
     sent++;
   }
-  toast(sent ? tr('Przerwano agentów: {count}', { count: sent }) : tr('Żaden agent w tym gridzie nie pracuje.'));
+  toast(sent ? tr('Przerwano agentów: {count}', { count: sent }) : tr('Żaden agent w tej siatce nie pracuje.'));
 }
 
 /** Restarts every agent of the grid this window runs, resuming its conversation (a new one without any); asks first while some work. */
