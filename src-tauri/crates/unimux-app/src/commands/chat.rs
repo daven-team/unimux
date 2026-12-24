@@ -229,7 +229,7 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
 
 /// The chat service, made now when nothing made it yet (off the async workers: it reads the thread index). An error while
 /// the `agentMode` switch is off.
-async fn chat_of(ctx: &Weak<AppContext>) -> Result<Arc<ChatService>, ChatError> {
+pub(super) async fn chat_of(ctx: &Weak<AppContext>) -> Result<Arc<ChatService>, ChatError> {
     let failed = |message: &str| ChatError::new(ChatErrorCode::Failed, message);
     let ctx = ctx.upgrade().ok_or_else(|| failed("the app is closing"))?;
     if !ctx.features.on(FeatureId::AgentMode) {
@@ -242,7 +242,7 @@ async fn chat_of(ctx: &Weak<AppContext>) -> Result<Arc<ChatService>, ChatError> 
 }
 
 /// A `ChatResult`: `{ ok: true, ...value }` (`value` is an object) or `{ ok: false, code, message }`.
-fn chat_result(result: Result<Value, ChatError>) -> Value {
+pub(super) fn chat_result(result: Result<Value, ChatError>) -> Value {
     match result {
         Ok(mut value) => {
             value["ok"] = json!(true);

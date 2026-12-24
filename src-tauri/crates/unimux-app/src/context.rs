@@ -163,6 +163,8 @@ pub struct AppContext {
     pub folder_trust: OnceLock<Arc<unimux_chat::FolderTrust>>,
     /// 1.3.0 (plan 05): the owner of the `chat` port; keeps the windows' sinks until the chat service exists.
     pub chat_port: Arc<crate::commands::chat::ChatPort>,
+    /// 1.3.0: the files the user dropped or chose, which the page may put into a chat (`commands::chat_media`).
+    pub given_paths: Arc<crate::commands::chat_media::GivenPaths>,
     /// 1.3.0 (plan 05): which terminal cell or chat thread holds which provider session.
     pub ownership: Arc<crate::cells::ownership::SessionOwnership>,
     /// 1.3.0 (plan 11): the Dashboard, made on first use (`DashboardService::get_or_start`).
@@ -313,6 +315,7 @@ impl AppContext {
             providers: OnceLock::new(),
             chat: OnceLock::new(),
             chat_port: Arc::default(),
+            given_paths: Arc::default(),
             ownership: Arc::default(),
             dashboard: OnceLock::new(),
             catalog: OnceLock::new(),

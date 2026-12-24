@@ -64,6 +64,7 @@ import { shellMessages } from './shellMessages';
 import { designMessages } from './designMessages';
 import { providerMessages } from './providerMessages';
 import { agentModeChatMessages } from './agentModeChatMessages';
+import { chatMediaMessages } from './chatMediaMessages';
 import { agentDefMessages } from './agentDefMessages';
 import { skillsMessages } from './skillsMessages';
 import { mcpServersMessages } from './mcpServersMessages';
@@ -137,6 +138,7 @@ export const messages = {
   ...designMessages,
   ...providerMessages,
   ...agentModeChatMessages,
+  ...chatMediaMessages,
   ...agentDefMessages,
   ...skillsMessages,
   ...mcpServersMessages,

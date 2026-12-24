@@ -71,6 +71,7 @@ mod windows_paths {
 
     pub fn install(window: &WebviewWindow, ctx: Arc<AppContext>) {
         let label = window.label().to_string();
+        let paths_ctx = ctx.clone();
         let result = window.with_webview(move |webview| {
             // SAFETY: COM calls on the live controller, on the UI thread Tauri runs this closure on; the handler runs on the
             // same thread.
@@ -78,7 +79,7 @@ mod windows_paths {
                 let Ok(core) = webview.controller().CoreWebView2() else { return };
                 let handler = WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
                     let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
-                    if let Some(answer) = answer(&args) {
+                    if let Some(answer) = answer(&args, &paths_ctx) {
                         let text = HSTRING::from(answer);
                         let _ = sender.PostWebMessageAsJson(PCWSTR(text.as_ptr()));
                     }
@@ -96,7 +97,7 @@ mod windows_paths {
     }
 
     /// The answer to a path request of an app page, or None (another message, another origin).
-    unsafe fn answer(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Option<String> {
+    unsafe fn answer(args: &ICoreWebView2WebMessageReceivedEventArgs, ctx: &AppContext) -> Option<String> {
         // SAFETY: the event's own arguments, read during the event.
         unsafe {
             let mut source = PWSTR::null();
@@ -126,6 +127,7 @@ mod windows_paths {
                     paths.push(path);
                 }
             }
+            ctx.given_paths.give(&paths);
             Some(super::answer_json(&id, &paths))
         }
     }
@@ -230,19 +232,22 @@ mod mac_paths {
 
 /// macOS: the paths of the last OS drop (the page matches them to its Files by name). Empty elsewhere.
 #[tauri::command]
-pub async fn mc_dropped_paths(webview: tauri::Webview) -> Vec<String> {
+pub async fn mc_dropped_paths(webview: tauri::Webview, ctx: tauri::State<'_, Arc<AppContext>>) -> Result<Vec<String>, ()> {
     let url = webview.url().map(|u| u.to_string()).unwrap_or_default();
     let origin = unimux_ipc::guard::origin_of(&url);
     if !crate::context::app_origins().iter().any(|o| o.eq_ignore_ascii_case(origin)) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     #[cfg(target_os = "macos")]
     {
-        last_drop::recent()
+        let paths = last_drop::recent();
+        ctx.given_paths.give(&paths);
+        Ok(paths)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Vec::new()
+        let _ = ctx;
+        Ok(Vec::new())
     }
 }
 

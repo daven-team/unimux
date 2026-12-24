@@ -518,7 +518,9 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let Some(ctx) = s.ctx() else { return Ok(Value::Null) };
             let title = translate(&language(&ctx.state.get()), "Otwórz plik", &[]);
             let request = PickRequest { folder: false, title, filter: None, more_filters: Vec::new(), directory: None };
-            Ok(s.desktop.pick(s.dialog_parent(&call.caller.label), request).await.map(Value::String).unwrap_or(Value::Null))
+            let picked = s.desktop.pick(s.dialog_parent(&call.caller.label), request).await;
+            ctx.given_paths.give(picked.as_slice());
+            Ok(picked.map(Value::String).unwrap_or(Value::Null))
         }
     });
 
