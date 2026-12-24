@@ -151,6 +151,8 @@ describe('the channels of a project', () => {
   it('says that members with worktrees do not see the files of each other', async () => {
     const probes = await import(/* @vite-ignore */ `${src}git/gitProbe`);
     const probe = async (answer: string) => { (mc.git as any).probe = async () => answer; await act(async () => { await probes.refreshGitProbe('p'); }); };
+    const folder = (more: object = {}) => mc.git.worktrees.mockResolvedValue({ ok: true, data: [{ path: 'C:/p', head: 'c3a1f00', isProject: true, ...more }] });
+    folder();
     await probe('repo');
     await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
     expect(q('channel-worktrees').textContent).toContain('nie widzi plików zmienionych przez pozostałych');
@@ -162,6 +164,15 @@ describe('the channels of a project', () => {
     await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: false } })));
     expect(q('channel-worktrees')).toBeNull();
     await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: undefined } })));
+    expect(q('channel-worktrees')).not.toBeNull();
+    // The project is a folder inside its repository, the repository has no commit, or Git did not answer.
+    for (const answer of [() => folder({ path: 'C:/', isProject: false }), () => folder({ head: '0000000' }), () => mc.git.worktrees.mockResolvedValue({ ok: false, code: 'failed', error: 'x' }), () => mc.git.worktrees.mockRejectedValue(new Error('x'))]) {
+      await mounted!.unmount();
+      answer();
+      await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
+      expect(q('dialog-channel')).not.toBeNull();
+      expect(q('channel-worktrees')).toBeNull();
+    }
   });
 
   it('keeps the dialog open and says why a channel was not saved', async () => {

@@ -1,5 +1,5 @@
 /** Makes a conductor channel or changes one: its name, the lead, the members and how much they do at once. */
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { agentRefSlug } from '../../../shared/catalog';
 import { agentName, CHANNEL_LIMITS, memberWorktreesOn, type ConductorChannel } from '../../../shared/conductor';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -33,6 +33,25 @@ function useChoices(channel: ConductorChannel | undefined): { choices: Choice[];
   return { choices, leads: choices.filter(([ref]) => !noLeads.includes(ref)) };
 }
 
+/** Whether a member gets a git worktree of its own: the rule of `helper_worktree` (orchestration/worktrees.rs). False while it is not known. */
+function useMemberWorktrees(projectId: string): boolean {
+  const isWanted = useGitProbe(projectId) === 'repo';
+  const isOn = useStore((st) => memberWorktreesOn(st.s.settings));
+  const [canHave, setCanHave] = useState(false);
+  useEffect(() => {
+    setCanHave(false);
+    if (!isWanted || !isOn) return;
+    let isCurrent = true;
+    // In a project that is a folder inside its repository, or without a commit to start from (its hash is all zeros), they share the folder.
+    window.mc.git.worktrees(projectId).then(
+      (answer) => { if (isCurrent) setCanHave(answer.ok && answer.data.some((w) => w.isProject && /[^0]/.test(w.head))); },
+      () => undefined,
+    );
+    return () => { isCurrent = false; };
+  }, [projectId, isWanted, isOn]);
+  return canHave;
+}
+
 export interface ChannelDialogProps {
   projectId: string;
   /** The channel to change; without it a new one is made. */
@@ -43,8 +62,7 @@ export interface ChannelDialogProps {
 export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProps): JSX.Element {
   const { tr } = useI18n();
   const { choices, leads } = useChoices(channel);
-  const isRepo = useGitProbe(projectId) === 'repo';
-  const hasWorktrees = useStore((st) => memberWorktreesOn(st.s.settings)) && isRepo;
+  const hasWorktrees = useMemberWorktrees(projectId);
   const [name, setName] = useState(channel?.name ?? '');
   const [chosenLead, setLead] = useState(channel?.leadAgentRef);
   const [picked, setPicked] = useState<readonly string[]>(channel?.memberAgentRefs ?? []);
