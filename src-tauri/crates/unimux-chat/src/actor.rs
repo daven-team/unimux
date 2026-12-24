@@ -1826,8 +1826,9 @@ impl Actor {
         let may_go = |m: &QueuedMessage| !self.parked.contains_key(&m.id) && self.unseen_of(m).is_empty();
         let stands = !self.queue.is_empty() && !(self.pump && self.queue.iter().any(may_go));
         let now = stands.then_some(Standstill::Queue);
-        if now != before {
-            self.update_thread(|t| t.standstill = now);
+        // A mark about the queue, not a use of the thread: it keeps its place in the lists and its turn to be archived.
+        if now != before && self.shared.index.update(&self.thread, |t| t.standstill = now).is_some() {
+            self.shared.index.schedule_save();
         }
     }
 
