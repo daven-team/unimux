@@ -4,8 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use unimux_chat::store::{ChatDirs, read_saved};
+use unimux_chat::store::{ChatDirs, ThreadIndex, read_saved};
 use unimux_chat::{ChatThread, ThreadFilter, WorktreeRef, WorktreeRemoval};
+use unimux_core::i18n::translate;
 use unimux_git::paths::is_inside_path;
 use unimux_git::{Worktree, WorktreeRemoveResult};
 
@@ -101,7 +102,8 @@ pub async fn user_of(ctx: &Arc<AppContext>, path: &str) -> Result<Option<FolderU
         return Ok(Some(cell));
     }
     let folder = path.to_string();
-    let threads = open_threads(ctx).await?;
+    // Only an agent reads why.
+    let threads = open_threads(ctx, "en").await?;
     let works = move |t: &ChatThread| {
         let folders = [Some(t.cwd.as_str()), t.worktree.as_ref().map(|w| w.path.as_str())];
         folders.into_iter().flatten().any(|dir| !dir.is_empty() && is_inside_path(&folder, dir))
@@ -112,19 +114,27 @@ pub async fn user_of(ctx: &Arc<AppContext>, path: &str) -> Result<Option<FolderU
 }
 
 /// The threads that are not archived. Without a chat service (Agent mode is off, or nothing needed it yet) they are read from
-/// the file, which starts nothing.
-pub async fn open_threads(ctx: &Arc<AppContext>) -> Result<Vec<ChatThread>, String> {
-    if let Some(chat) = chat_if_running(ctx) {
-        // As without the service.
-        if chat.index_damage().is_some() {
-            return Err("threads.json was damaged, so threads may be missing".into());
-        }
-        return Ok(chat.list(&ThreadFilter::default()));
-    }
+/// the file, which starts nothing. Fails while threads may be missing from the list, and says what to do in `language`.
+pub async fn open_threads(ctx: &Arc<AppContext>, language: &str) -> Result<Vec<ChatThread>, String> {
     let dirs = ChatDirs::in_data_dir(&ctx.data_dir);
-    let saved = tokio::task::spawn_blocking(move || read_saved(&dirs)).await.map_err(|e| e.to_string())?;
-    let saved = saved.map_err(|e| format!("threads.json: {e}"))?;
-    Ok(saved.into_iter().filter(|t| !t.archived).collect())
+    let folder = dirs.root.to_string_lossy().into_owned();
+    let known = match chat_if_running(ctx) {
+        Some(chat) => chat.index_is_sound().then(|| chat.list(&ThreadFilter::default())),
+        None => {
+            let ctx = ctx.clone();
+            let saved = tokio::task::spawn_blocking(move || {
+                let saved = read_saved(&dirs);
+                if matches!(saved, Ok(None)) && matches!(dirs.threads_json().try_exists(), Ok(false)) {
+                    // Notes the loss, as the start of the service does, so that the user is told once.
+                    crate::saved_data::tell_threads(&ctx, ThreadIndex::load(&dirs).damage());
+                }
+                saved
+            });
+            saved.await.map_err(|e| e.to_string())?.map_err(|e| format!("threads.json: {e}"))?
+        }
+    };
+    let known = known.ok_or_else(|| translate(language, crate::saved_data::THREADS_MAY_LACK, &[("folder", &folder)]))?;
+    Ok(known.into_iter().filter(|t| !t.archived).collect())
 }
 
 /// The terminal cell, also of a closed grid, that has its folder in `path`: a conversation moved from the chat to a cell.
