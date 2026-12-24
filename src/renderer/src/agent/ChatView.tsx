@@ -15,10 +15,22 @@ import { focusComposer } from './focusComposer';
 import { MessageList } from './MessageList';
 import { PendingApprovals } from './PendingApprovals';
 import { ReadFailureNote } from './ReadFailureNote';
-import type { ChatRow } from './threadModel';
+import { isStarting } from './threadIndex';
+import { isBlank, type ChatRow } from './threadModel';
+import { useThreadValue } from './threadStore';
 
-function ThreadMessages({ threadId }: { threadId: string }) {
+function ThreadMessages({ thread }: { thread: ChatThread }) {
+  const threadId = thread.id;
   const renderRow = useCallback((row: ChatRow) => <ChatRowView threadId={threadId} row={row} />, [threadId]);
+  const isEmpty = useThreadValue(threadId, isBlank);
+  if (isEmpty && !thread.archived && !isStarting(thread)) {
+    return (
+      <>
+        <ReadFailureNote threadId={threadId} />
+        <div className="chat-view__blank"><ChatWelcome key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} /></div>
+      </>
+    );
+  }
   return (
     <>
       <ReadFailureNote threadId={threadId} />
@@ -42,7 +54,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {thread?.archived && thread.worktree && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
       {thread && <AgentModeNotice thread={thread} />}
-      {threadId === null ? <div className="chat-view__blank">{draft && <ChatWelcome key={shown} draft={draft} />}</div> : <ThreadMessages threadId={threadId} />}
+      {thread ? <ThreadMessages thread={thread} /> : <div className="chat-view__blank">{draft && <ChatWelcome key={shown} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
     </section>
   );

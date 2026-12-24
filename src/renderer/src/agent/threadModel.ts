@@ -35,6 +35,8 @@ export type Entry =
 
 export interface ThreadModel {
   threadId: string;
+  /** The newest page was read: without entries the thread really has none. */
+  loaded: boolean;
   /** The keys of the shown entries, oldest first. */
   order: readonly string[];
   /** Every entry of `order`, and any unanswered approval outside the held part (it must still reach the user). */
@@ -417,11 +419,15 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
+    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
 }
+
+/** Nothing was ever said in the thread and nothing is on its way: the lead of a new channel has such a one. */
+export const isBlank = (m: ThreadModel): boolean =>
+  m.loaded && m.order.length === 0 && m.entries.size === 0 && m.queue.length === 0 && !m.starting && !m.working && !m.hasOlder && !m.hasNewer && !m.stale;
 
 /** The model after a read of the newest page that failed: what it holds stays. */
 export function withReadFailure(m: ThreadModel, { code, message }: ChatFailure): ThreadModel {
@@ -495,6 +501,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
   }
   return {
     ...m,
+    loaded: true,
     order,
     entries,
     queue: draft.queue,

@@ -163,6 +163,50 @@ describe('agent list', () => {
     expect(q('chat-welcome').textContent).toBe('ClaudeFor any task in the project');
   });
 
+  it('replaces only an example it put there, never the end of a sentence of the user', async () => {
+    const { withStarter } = await import(/* @vite-ignore */ `${src}agent/ChatWelcome`);
+    const starters = ['Run tests', 'Fix it.\n\nRun tests', 'Check'];
+    expect(withStarter('Before you commit, Run tests', 'Check', starters)).toBe('Before you commit, Run tests\n\nCheck');
+    expect(withStarter('Run tests ', 'Check', starters)).toBe('Check');
+    expect(withStarter('Be quick.\n\nRun tests', 'Check', starters)).toBe('Be quick.\n\nCheck');
+    // The longest one that fits is the one that was put there.
+    expect(withStarter('Be quick.\n\nFix it.\n\nRun tests', 'Check', starters)).toBe('Be quick.\n\nCheck');
+  });
+
+  it('greets in a thread in which nothing was said yet, once its messages were read', async () => {
+    await act(async () => setCatalogAgents([agent('Lead', { job: 'Splits the work', starters: ['Plan the release'] })]));
+    let answer!: (page: object) => void;
+    read.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await have(t('empty', { agentRef: 'project:p:lead', channelId: 'c' }));
+    await act(async () => { ui.openThread('empty'); });
+    expect(q('chat-welcome')).toBeNull();
+    await act(async () => answer({ ok: true, page: { threadId: 'empty', events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
+    expect(q('chat-welcome').textContent).toContain('LeadSplits the work');
+    expect(await axeViolations(q('agent-main'))).toEqual([]);
+    await click(q('chat-starter-0'));
+    expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('Plan the release');
+    const { chatWire } = await import(/* @vite-ignore */ `${src}agent/wire`);
+    chatWire().push({ seq: 1, threads: [{ threadId: 'empty', events: [{ type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] }] }] });
+    await vi.waitFor(async () => { await act(async () => undefined); expect(q('chat-welcome')).toBeNull(); });
+    // An archived one takes no message.
+    await have(t('old', { agentRef: 'project:p:lead', archived: true }));
+    await act(async () => { ui.openThread('old'); });
+    expect(q('chat-welcome')).toBeNull();
+  });
+
+  it('tells agents of one name apart by their files, also from a built-in one', async () => {
+    await act(async () => setCatalogAgents([
+      agent('Reviewer', { agentRef: 'unimux:rev-fast', scope: 'unimux' }), agent('Reviewer', { agentRef: 'unimux:rev-slow', scope: 'unimux' }),
+      agent('claude', { agentRef: 'user:mine', scope: 'user' }), agent('Tester', { agentRef: 'user:tester', scope: 'user' }),
+    ]));
+    const marks = (slug: string) => labels(q(`agent-item-${slug}`)).map(([label]) => label);
+    expect(['unimux-rev-fast', 'unimux-rev-slow', 'user-mine', 'user-tester', 'builtin-claude'].map(marks)).toEqual([
+      ['rev-fast, Saved in unimux'], ['rev-slow, Saved in unimux'], ['mine, Saved for me, read by Claude Code'], [], [],
+    ]);
+    expect(q('agent-item-unimux-rev-fast').textContent).toContain('rev-fast, unimux');
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
   it.each([
     ['a provider that is not ready', 'notReady', '--text-muted'],
     ['an agent file that cannot be used', 'broken', '--status-danger'],
