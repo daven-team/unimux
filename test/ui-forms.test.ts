@@ -133,3 +133,8 @@ describe('form control details', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 });
+
+it('a hint longer than the field ends with an ellipsis, also in the bare input of a box', () => {
+  const css = readFileSync('src/renderer/src/ui/Input.css', 'utf8');
+  expect(/\n\.ui-input__native \{([^}]*)\}/.exec(css)![1]).toContain('text-overflow: ellipsis');
+});
