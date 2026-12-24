@@ -29,6 +29,27 @@ describe('menus', () => {
     await press(document.activeElement!, 'Enter');
     expect([c.mock.calls.length, onClose.mock.calls.length, a.mock.calls.length]).toEqual([1, 1, 0]);
   });
+  it('a dialog that a chosen item opens gives the focus back to what had it before the menu', async () => {
+    const { useState } = await import('react');
+    const Page = () => {
+      const [isOpen, setIsOpen] = useState(false);
+      return h('div', null,
+        h('button', { onContextMenu: () => ui.openMenu(5, 5, [{ id: 'edit', label: 'Edit', onSelect: () => setIsOpen(true) }]) }, 'row'),
+        h(ui.ContextMenuHost),
+        h(ui.Dialog, { open: isOpen, onClose: () => setIsOpen(false), title: 'Editor' }, h('input')));
+    };
+    const { container } = await mount(h(Page));
+    const row = container.querySelector('button')!;
+    row.focus();
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+    expect(document.activeElement!.textContent).toBe('Edit');
+    await press(document.activeElement!, 'Enter');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await press(dialog, 'Escape');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
   it('Esc closes only the top layer', async () => {
     const closeDialog = vi.fn(); const closeMenu = vi.fn(); const outer = vi.fn();
     document.addEventListener('keydown', outer);

@@ -1,6 +1,6 @@
 // The app's context menus: one menu at a time per window, opened from anywhere with `openMenu` (at a point) or `openMenuAt`
 // (under an element) and drawn by the one `<ContextMenuHost />` of the window as a floating `Menu`. A press outside
-// the menu, leaving the window, choosing an item or Esc closes it; Esc gives the focus back to what had it before. A menu
+// the menu, leaving the window, choosing an item or Esc closes it; the last two give the focus back to what had it before. A menu
 // opened while a modal dialog is open renders into the dialog panel, so it paints above it and stays inside the aria-modal
 // element. A menu opened from inside a Popover or HoverCard (--z-popover) is raised to their layer, so it does not paint
 // under them.
@@ -83,8 +83,11 @@ export function ContextMenuHost() {
 function OpenContextMenu({ menu }: { menu: OpenMenu }) {
   useOutsideClose();
   const onClose = (reason: MenuCloseReason) => {
+    const giveBack = () => { if (menu.returnFocus?.isConnected) menu.returnFocus.focus({ preventScroll: true }); };
+    // Before the action of the item runs: a dialog it opens finds there where the focus goes when it closes.
+    if (reason === 'select') giveBack();
     closeMenu();
-    if (reason === 'escape') requestAnimationFrame(() => { if (menu.returnFocus?.isConnected) menu.returnFocus.focus({ preventScroll: true }); });
+    if (reason === 'escape') requestAnimationFrame(giveBack);
   };
   return (
     <Menu
