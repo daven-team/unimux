@@ -15,6 +15,8 @@ describe('chat alerts', () => {
   it('maps approvals, questions, finished and failed turns to the alert events', () => {
     expect(chatAlertOf(approval('command'))).toEqual({ event: 'attention', turnId: null });
     expect(chatAlertOf(approval('question'))?.event).toBe('attention');
+    const asked = (state: string) => ({ type: 'itemStarted', item: { id: 'i', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state } }) as never;
+    expect([chatAlertOf(asked('open'))?.event, chatAlertOf(asked('answered'))]).toEqual(['attention', null]);
     expect(chatAlertOf(ended('t:1', { status: 'completed' }))).toEqual({ event: 'done', turnId: 't:1', tookMs: 4000 });
     expect(chatAlertOf(ended('t:2', { status: 'failed', kind: 'limit', message: 'x' }))).toEqual({ event: 'error', turnId: 't:2', errorCode: 'rate_limit' });
     expect(chatAlertOf(ended('t:3', { status: 'interrupted' }))).toBeNull();
@@ -114,6 +116,14 @@ describe('the alerts of the chat stream', () => {
       },
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
+  });
+  it('tells of a question the agent leaves open, but not again of one whose request ran out', () => {
+    const question = { type: 'itemStarted', item: { id: 'q', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } } as never;
+    stream('a', question);
+    expect(raised.mock.calls.map(([item]) => item.event)).toEqual(['attention']);
+    raised.mockClear();
+    stream('a', { type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'timeout' } } as never, question);
+    expect(raised).not.toHaveBeenCalled();
   });
   it('is silent only while the thread itself is in front of the user', () => {
     const notified = () => raised.mock.calls.splice(0).length > 0;

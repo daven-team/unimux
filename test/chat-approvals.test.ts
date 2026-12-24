@@ -58,13 +58,14 @@ let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const respond = vi.fn();
+const answerQuestion = vi.fn();
 let changeThreads: (change: unknown) => void = () => undefined;
 
 beforeAll(async () => {
   Object.assign(window, { mc: {
     platform: 'win32',
     on: (channel: string, cb: (change: unknown) => void) => { if (channel === 'chat:threads') changeThreads = cb; return () => undefined; },
-    chat: { respond, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+    chat: { respond, answerQuestion, visible: vi.fn(), read: vi.fn(), list: async () => [] },
   } });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
@@ -78,6 +79,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   respond.mockReset().mockResolvedValue({ ok: true });
+  answerQuestion.mockReset().mockResolvedValue({ ok: true });
   threadId = `t${++threads}`;
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
   await chatWire().setVisible(threadId);
@@ -354,16 +356,25 @@ describe('pending approval cards', () => {
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'no' }]]);
   });
 
-  it('sends the answers of a question once every choice is made', async () => {
+  it('asks one question at a time and sends the answers after the last one', async () => {
     const options = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }, { id: 'cancel', label: 'Anuluj', kind: 'cancel' as const }];
     await ask({ kind: 'question', summary: 'Which?', details: null, options, questions: [{ id: 'db', text: 'Which database?', choices: ['sqlite', 'postgres'] }, { id: 'why', text: 'Anything else?' }] });
     expect(await axeViolations(mounted!.container)).toEqual([]);
-    const submit = q('question-submit-r1') as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
+    expect(card().textContent).toContain('Question 1 of 2');
+    expect(card().textContent).not.toContain('Anything else?');
+    const next = q('question-next-r1') as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
     await press(card(), 'Enter');
     await click(q('question-choice-db-1'));
-    expect(submit.disabled).toBe(false);
-    await click(submit);
+    expect(next.disabled).toBe(false);
+    await press(q('question-choice-db-1'), 'Enter');
+    expect(document.activeElement).toBe(q('question-own-why'));
+    await click(q('question-back-r1'));
+    expect((q('question-choice-db-1') as HTMLInputElement).checked).toBe(true);
+    await click(q('question-next-r1'));
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    expect(respond).not.toHaveBeenCalled();
+    await press(q('question-own-why'), 'Enter');
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres' } }]]);
     card().focus();
     await press(card(), 'Escape');
@@ -400,6 +411,115 @@ describe('pending approval cards', () => {
     expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual([
       'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (interrupted)curl',
     ]);
+  });
+
+  const answering = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
+  const which = { id: 'db', text: 'Which database?', choices: ['sqlite', 'postgres'] };
+  const askQuestion = (question: object, requestId = 'r1') => ask({ requestId, kind: 'question', summary: 'x', details: null, options: answering, questions: [question as never] });
+  const isChecked = (testId: string) => (q(testId) as HTMLInputElement).checked;
+
+  it('takes digits only with the focus in the card, and never from a text field', async () => {
+    composer.value = 'half typed';
+    composer.focus();
+    await askQuestion(which);
+    await press(composer, '2');
+    expect(isChecked('question-choice-db-1')).toBe(false);
+    card().focus();
+    await press(card(), '2');
+    expect(isChecked('question-choice-db-1')).toBe(true);
+    await press(card(), '7');
+    expect(isChecked('question-choice-db-1')).toBe(true);
+    // The digit behind the choices is the own answer.
+    card().focus();
+    await press(card(), '3');
+    expect(document.activeElement).toBe(q('question-own-db'));
+    await press(q('question-own-db'), '1');
+    expect([isChecked('question-other-db'), isChecked('question-choice-db-0')]).toEqual([true, false]);
+  });
+
+  it('sends several choices as a list, with an own answer among them', async () => {
+    await askQuestion({ ...which, choices: ['a, b', 'c', 'd'], multiSelect: true });
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    card().focus();
+    await press(card(), '2');
+    await press(card(), '1');
+    await press(card(), '3');
+    await press(card(), '3');
+    await typeInto(q('question-own-db') as HTMLInputElement, ' and mine ');
+    await click(q('question-submit-r1'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: ['a, b', 'c', 'and mine'] } }]]);
+  });
+
+  it('takes an own answer instead of a choice, but none where the agent allows only its choices', async () => {
+    await askQuestion(which);
+    await click(q('question-choice-db-0'));
+    await typeInto(q('question-own-db') as HTMLInputElement, 'mysql');
+    expect(isChecked('question-choice-db-0')).toBe(false);
+    await press(q('question-own-db'), 'Enter');
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'mysql' } }]]);
+    await askQuestion({ ...which, id: 'on', allowOther: false }, 'r2');
+    expect(q('question-choice-on-0')).not.toBeNull();
+    expect([q('question-other-on'), q('question-own-on')]).toEqual([null, null]);
+  });
+
+  it('keeps what was typed when the card goes away, but never a secret', async () => {
+    await askQuestion(which);
+    await typeInto(q('question-own-db') as HTMLInputElement, 'my own');
+    await askQuestion({ id: 'key', text: 'Which key?', secret: true }, 'r2');
+    expect((q('question-own-key') as HTMLInputElement).type).toBe('password');
+    await typeInto(q('question-own-key') as HTMLInputElement, 'hunter2');
+    await mounted!.unmount();
+    mounted = await mount(React.createElement(PendingApprovals, { threadId }));
+    expect((q('question-own-db') as HTMLInputElement).value).toBe('my own');
+    expect((q('question-own-key') as HTMLInputElement).value).toBe('');
+  });
+
+  const open = (id: string, state: 'open' | 'answered' | 'closed' = 'open') => ({
+    item: { id, turnId: 't', startedAt: 1, endedAt: state === 'open' ? null : 2, kind: 'question' as const, state, questions: [which] },
+  });
+  const drawRows = () => mounted!.rerender(React.createElement('div', null,
+    rowsOf(chatWire().store(threadId).get()).map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
+
+  it('leaves a question open after its time, with what was typed, and sends the late answer', async () => {
+    await askQuestion(which);
+    await typeInto(q('question-own-db') as HTMLInputElement, 'late');
+    await done('r1', 'deny', 'timeout');
+    await push({ type: 'itemStarted', ...open('q1') });
+    expect(card()).toBeNull();
+    expect(card('q1').textContent).toContain('It gets your answer as your next message.');
+    expect((q('question-own-db') as HTMLInputElement).value).toBe('late');
+    expect(chatWire().store(threadId).get().working).toBe(false);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await push({ type: 'sessionEnded', reason: 'idle' } as never);
+    await click(q('question-submit-q1'));
+    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', { db: 'late' }]]);
+    expect(respond).not.toHaveBeenCalled();
+    await push({ type: 'itemCompleted', ...open('q1', 'answered') });
+    expect(card('q1')).toBeNull();
+    await drawRows();
+    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['No answer (timed out)x', 'AnsweredWhich database?']);
+  });
+
+  it('closes an open question without an answer', async () => {
+    await push({ type: 'itemStarted', ...open('q1') });
+    await click(q('question-dismiss-q1'));
+    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', null]]);
+    await push({ type: 'itemCompleted', ...open('q1', 'closed') });
+    await drawRows();
+    expect(mounted!.container.querySelector('.chat-outcome')!.textContent).toBe('No answerWhich database?');
+  });
+
+  it('says that a secret has to be asked for again', async () => {
+    await askQuestion({ id: 'key', text: 'Which key?', secret: true });
+    await done('r1', 'deny', 'timeout');
+    await drawRows();
+    expect(mounted!.container.querySelector('.chat-outcome')!.textContent).toBe('No answer (timed out)xTell the agent to ask again if it still needs this.');
+  });
+
+  it('names the agent that asks', async () => {
+    await threadOf('codex');
+    await askQuestion(which);
+    expect(card().getAttribute('aria-label')).toMatch(/^Question from .*Codex/);
   });
 
   it('drops a request nobody can answer after its session ended', async () => {

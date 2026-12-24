@@ -85,6 +85,7 @@ export function createMcApi(t: McTransport): McApi {
       sendQueued: (threadId, messageId) => t.invoke('chat:sendQueued', threadId, messageId),
       interrupt: (threadId) => t.invoke('chat:interrupt', threadId),
       respond: (requestId, decision) => t.invoke('chat:respond', requestId, decision),
+      answerQuestion: (threadId, itemId, answers) => t.invoke('chat:question:answer', threadId, itemId, answers),
       close: (threadId) => t.invoke('chat:close', threadId),
       setModel: (threadId, model) => t.invoke('chat:setModel', threadId, model),
       setPermission: (threadId, level) => t.invoke('chat:setPermission', threadId, level),

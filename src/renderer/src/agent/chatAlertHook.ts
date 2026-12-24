@@ -57,7 +57,10 @@ export function installChatAlerts(): Promise<void> {
 async function install(): Promise<void> {
   // Before the port starts: it hands over everything that waited in it.
   chatWire().onEvents((threadId, events) => {
+    // A question that stays open after its request ended alerted with the request.
+    const isAskedAgain = events.some((event) => event.type === 'approvalDone');
     for (const event of events) {
+      if (isAskedAgain && event.type === 'itemStarted') continue;
       const alert = chatAlertOf(event);
       if (alert) void alertFor(threadId, alert);
     }

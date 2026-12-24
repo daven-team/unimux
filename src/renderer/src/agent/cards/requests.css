@@ -23,9 +23,18 @@
 
 .chat-question__form { display: flex; flex-direction: column; gap: var(--space-5); }
 .chat-question { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.chat-question__step { color: var(--text-secondary); font-size: var(--text-xs); }
+.chat-question__header { display: block; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.chat-question__note { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
 .chat-question__text { margin-bottom: var(--space-3); padding: 0; color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-question__form .ui-field__label { color: var(--text-primary); font-weight: var(--weight-regular); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-question__choice { display: flex; align-items: flex-start; gap: var(--space-4); color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
 .chat-question__choice input { flex: none; margin: var(--space-1) 0 0; accent-color: var(--accent); }
 .chat-question__words { display: flex; flex-direction: column; min-width: 0; }
-.chat-question__about { color: var(--text-secondary); }
+.chat-question__about { display: block; color: var(--text-secondary); }
+/* In line with the words of the choice above it. */
+.chat-question .chat-question__own { margin-left: var(--space-6); width: auto; }
+.chat-question .ui-field .chat-question__own { margin-left: 0; width: 100%; }
+.chat-question__digit { margin-left: auto; opacity: .75; }
+/* The digits work while the card has the focus. */
+.chat-request:not(:focus-within) .chat-question__digit { opacity: .45; }

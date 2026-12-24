@@ -24,6 +24,8 @@ export const FAIL_CODES: Record<FailKind, string> = {
 /** The alert of an event; `null` for one that needs nobody, like a turn the user stopped. */
 export function chatAlertOf(e: ThreadEvent): ChatAlert | null {
   if (e.type === 'approval') return { event: 'attention', turnId: null };
+  // The agent ends its turn after asking; the question itself is what the user should hear of.
+  if (e.type === 'itemStarted' && e.item.kind === 'question' && e.item.state === 'open') return { event: 'attention', turnId: null };
   if (e.type !== 'turnEnded') return null;
   const { turnId, status, durationMs } = e;
   switch (status.status) {

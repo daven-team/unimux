@@ -1,8 +1,8 @@
 /** The frame of a request that waits for the user: its title, its keys and the way its answer goes out. */
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { ApprovalDecision } from '../../../../shared/chat';
+import type { ApprovalDecision, ChatResult } from '../../../../shared/chat';
 import type { ApprovalOption, ApprovalRequest } from '../../../../shared/chatEvents';
-import type { MessageKey } from '../../../../shared/i18n';
+import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { visibleText } from '../../dashboard/scriptText';
 import { errorText, tr as say, useI18n } from '../../i18n';
 import { toast } from '../../store';
@@ -18,42 +18,53 @@ export interface RequestProps {
   cwd: string;
 }
 
-/** Sends the answer to a request; the request stays until the service says it is settled. */
-export function useRespond(requestId: string): { sending: boolean; respond: (decision: ApprovalDecision) => Promise<void> } {
+/** Sends an answer to the service, true when it went out; its card stays until the service says it is settled. */
+export function useSendAnswer(): { sending: boolean; send: (call: () => Promise<ChatResult<object>>) => Promise<boolean> } {
   const [sending, setSending] = useState(false);
-  async function respond(decision: ApprovalDecision): Promise<void> {
-    if (sending) return;
+  async function send(call: () => Promise<ChatResult<object>>): Promise<boolean> {
+    if (sending) return false;
     const card = document.activeElement?.closest<HTMLElement>('.chat-request');
     // Its buttons are about to be disabled and would lose the focus.
     card?.focus();
     setSending(true);
-    const error = await chatError(() => window.mc.chat.respond(requestId, decision));
+    const error = await chatError(call);
     setSending(false);
     if (error !== null) {
       toast(say('Nie udało się przekazać odpowiedzi agentowi: {error}', { error: errorText(error) }), 'error');
-      return;
+      return false;
     }
     // Back to writing, unless the next request or the user took the focus meanwhile.
     const active = document.activeElement;
     if (card && (active === card || active === document.body)) composerField()?.focus();
+    return true;
   }
-  return { sending, respond };
+  return { sending, send };
+}
+
+/** Sends the answer to a request. */
+export function useRespond(requestId: string): { sending: boolean; respond: (decision: ApprovalDecision) => Promise<boolean> } {
+  const { sending, send } = useSendAnswer();
+  return { sending, respond: (decision) => send(() => window.mc.chat.respond(requestId, decision)) };
 }
 
 /** The class of the field for the reason of a denial. */
 export const REASON_FIELD = 'chat-request__reason';
 
-const isTextField = (el: Element): boolean => el.matches('textarea, input:not([type="radio"])');
+const TEXT_INPUT = 'input:not([type="radio"], [type="checkbox"])';
+export const isTextField = (el: Element): boolean => el.matches(`textarea, ${TEXT_INPUT}`);
 
 interface RequestCardProps {
-  request: ApprovalRequest;
+  request: Pick<ApprovalRequest, 'requestId' | 'options'>;
   title: MessageKey;
+  titleParams?: MessageParams;
   /** Answers with an option picked by its key. */
   onPick: (optionId: string) => void;
+  /** The keys of the card itself, before the common ones; true when it took the key. */
+  onKey?: (e: KeyboardEvent, card: HTMLElement) => boolean;
   children: ReactNode;
 }
 
-export function RequestCard({ request: { requestId, options }, title, onPick, children }: RequestCardProps) {
+export function RequestCard({ request: { requestId, options }, title, titleParams, onPick, onKey, children }: RequestCardProps) {
   const { tr } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -61,6 +72,11 @@ export function RequestCard({ request: { requestId, options }, title, onPick, ch
     const card = ref.current!;
     const target = e.target as Element;
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey && e.key.length > 1) return;
+    if (!e.nativeEvent.isComposing && onKey?.(e, card)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (isTextField(target)) {
       // The first Escape only leaves the field: what was typed is not thrown away by accident.
       if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
@@ -79,13 +95,13 @@ export function RequestCard({ request: { requestId, options }, title, onPick, ch
     } else if (target === card && e.key.length === 1 && e.key !== ' ') {
       // The user writes and did not notice the card took the focus: the text goes where text belongs, and Enter after it too.
       // A message for the composer is no reason of a denial.
-      (card.querySelector<HTMLElement>(`textarea:not(.${REASON_FIELD}), input:not([type="radio"])`) ?? composerField())?.focus();
+      (card.querySelector<HTMLElement>(`textarea:not(.${REASON_FIELD}), ${TEXT_INPUT}`) ?? composerField())?.focus();
     }
   }
 
   return (
-    <div ref={ref} className="chat-request" role="group" aria-label={tr(title)} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown}>
-      <div className="chat-request__title" role="alert">{tr(title)}</div>
+    <div ref={ref} className="chat-request" role="group" aria-label={tr(title, titleParams)} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown}>
+      <div className="chat-request__title" role="alert">{tr(title, titleParams)}</div>
       {children}
     </div>
   );

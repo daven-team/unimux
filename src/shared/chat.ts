@@ -3,7 +3,7 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
-import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { Answers, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
@@ -34,7 +34,7 @@ export interface UserInput {
 export interface ApprovalDecision {
   optionId: string;
   note?: string;
-  answers?: Record<string, string>;
+  answers?: Answers;
   updatedInput?: unknown;
 }
 
@@ -82,6 +82,8 @@ export interface ChatThread {
   automation?: AutomationOrigin;
   unread: number;
   needsYou: boolean;
+  /** The questions the user has not answered and that no session waits for (the `question` items). */
+  openQuestions?: number;
   /** The turns with a known price added up. */
   costUsd?: number | null;
   /** Some turns had no price, so `costUsd` is less than the thread cost. */
@@ -190,6 +192,11 @@ export interface ChatApi {
   sendQueued(threadId: string, messageId: string): Promise<ChatResult<{}>>;
   interrupt(threadId: string): Promise<ChatResult<{}>>;
   respond(requestId: string, decision: ApprovalDecision): Promise<ChatResult<{}>>;
+  /**
+   * Answers an open `question` item: question and answer go to the agent as a message of the user. `null` closes it without
+   * an answer. `refused` when it is not open any more.
+   */
+  answerQuestion(threadId: string, itemId: string, answers: Answers | null): Promise<ChatResult<{}>>;
   /** Stops the session of a thread; the next message resumes it. */
   close(threadId: string): Promise<ChatResult<{}>>;
   setModel(threadId: string, model: string | null): Promise<ChatResult<{}>>;

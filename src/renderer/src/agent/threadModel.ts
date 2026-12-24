@@ -40,7 +40,7 @@ export interface ThreadModel {
   loaded: boolean;
   /** The keys of the shown entries, oldest first. */
   order: readonly string[];
-  /** Every entry of `order`, and any unanswered approval outside the held part (it must still reach the user). */
+  /** Every entry of `order`, and any unanswered approval or question outside the held part (it must still reach the user). */
   entries: ReadonlyMap<string, Entry>;
   queue: readonly QueuedMessage[];
   /** The message whose session starts first: in no queue, and no entry before its turn begins. */
@@ -126,7 +126,8 @@ const approvalKey = (requestId: string): string => `approval:${requestId}`;
 const turnKey = (turnId: string): string => `turn:${turnId}`;
 const isNotice = (key: string): boolean => key.startsWith('notice:');
 const isFinished = (e: Entry | undefined): boolean => e?.kind === 'item' && e.item.endedAt !== null;
-const isPending = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome === null;
+const isOpenQuestion = (e: Entry | undefined): boolean => e?.kind === 'item' && e.item.kind === 'question' && e.item.state === 'open';
+const isPending = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome === null || isOpenQuestion(e);
 
 /** The turn in an item id the service made (`<threadId>:<seq>:<n>`); `null` for a provider's own id. */
 function turnOfItemId(threadId: string, itemId: string): string | null {
@@ -290,7 +291,7 @@ class Draft {
         this.foldDelta(e, visible);
         return;
       case 'itemStarted':
-        this.put(e.item.id, { kind: 'item', item: joinedItem(this.entries.get(e.item.id), e.item), streaming: !this.entries.has(turnKey(e.item.turnId)) });
+        this.put(e.item.id, { kind: 'item', item: joinedItem(this.entries.get(e.item.id), e.item), streaming: e.item.kind !== 'question' && !this.entries.has(turnKey(e.item.turnId)) });
         break;
       case 'itemCompleted':
         this.foldEnd(e.item);
@@ -361,6 +362,8 @@ class Draft {
     if (!before) this.byEnd.add(key);
     const entry: Entry = { kind: 'item', item, streaming: false };
     this.put(key, entry);
+    // An open question outside the held part was there only for the user to answer.
+    if (isOpenQuestion(before) && !this.order.includes(key)) this.entries.delete(key);
     if (before?.kind !== 'item' || isFinished(before) || !isFinished(entry)) return;
     // A page that starts after this item can be cut at, and the next older page then brings only the start of the item.
     // Without such a page a trim reads from the newest page again, so the end needs no keeping.
@@ -496,6 +499,8 @@ function newestDraft(m: Model, { events }: ThreadPage): Draft {
     draft.openTurn = m.memory.openTurn;
     for (const { event } of events) {
       if (event.type !== 'itemStarted' && event.type !== 'itemCompleted') continue;
+      // A question opens and closes also while no turn runs.
+      if (event.item.kind === 'question') continue;
       draft.working = true;
       draft.openTurn = event.item.turnId;
     }
@@ -587,7 +592,8 @@ function addOlder(m: Model, page: ThreadPage): Model {
   const entries = new Map(m.entries);
   for (const key of added) {
     if (entries.has(key)) continue;
-    const entry = settled(memory.spanning.get(key) ?? draft.entries.get(key)!, usage, outcomes, version);
+    const known = settled(memory.spanning.get(key) ?? draft.entries.get(key)!, usage, outcomes, version);
+    const entry = noLongerOpen(known, version);
     const runs = entry.kind === 'item' && entry.streaming && m.working && entry.item.turnId === memory.openTurn;
     entries.set(key, entry.kind === 'item' && entry.streaming && !runs ? made({ ...entry, streaming: false }, version) : entry);
   }
@@ -652,6 +658,10 @@ function addNewest(m: Model, page: ThreadPage): Model {
     if (isPending(entry) && entry.kind === 'approval' && outcomes.has(entry.request.requestId)) {
       if (held.has(key)) entries.set(key, settled(entry, memory.usage, outcomes, version));
       else entries.delete(key);
+    } else if (isOpenQuestion(entry)) {
+      const newer = draft.entries.get(key) ?? noLongerOpen(entry, version);
+      if (held.has(key) || isPending(newer)) entries.set(key, newer);
+      else entries.delete(key);
     } else if (entry.kind === 'item' && entry.streaming) {
       const runs = draft.working && draft.openTurn === entry.item.turnId;
       const newer = draft.entries.get(key);
@@ -675,6 +685,12 @@ function addNewest(m: Model, page: ThreadPage): Model {
   }, MAX_BROWSE_ITEMS);
 }
 
+/** The newest page has every open question of the thread, so one that only an older page calls open was settled since. */
+function noLongerOpen(entry: Entry, version: number): Entry {
+  if (entry.kind !== 'item' || entry.item.kind !== 'question' || entry.item.state !== 'open') return entry;
+  return made({ ...entry, item: { ...entry.item, state: 'closed' as const } }, version);
+}
+
 /** An entry of a page with what the rest of the thread knows about it: the usage of its turn, the answer it got. */
 function settled(entry: Entry, usage: Memory['usage'], outcomes: Memory['outcomes'], version: number): Entry {
   if (entry.kind === 'turnEnd') return made({ ...entry, usage: usage.get(entry.turnId) ?? entry.usage }, version);
@@ -682,7 +698,7 @@ function settled(entry: Entry, usage: Memory['usage'], outcomes: Memory['outcome
   return entry;
 }
 
-/** The entries without `dropped`, except approvals that still wait for an answer. */
+/** The entries without `dropped`, except approvals and questions that still wait for an answer. */
 function without(entries: Model['entries'], dropped: readonly string[]): Map<string, Entry> {
   const kept = new Map(entries);
   for (const key of dropped) if (!isPending(kept.get(key))) kept.delete(key);
@@ -727,10 +743,10 @@ function dropNewest(m: Model): Model {
 
 const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
   agentMessage: 'assistant', reasoning: 'steps', toolCall: 'steps', webSearch: 'steps', command: 'command',
-  fileChange: 'fileChange', plan: 'plan', subagent: 'subagent', media: 'media',
+  fileChange: 'fileChange', plan: 'plan', subagent: 'subagent', media: 'media', question: 'question',
 };
 
-/** The keys of the approvals that wait for an answer, also of those outside the held part. */
+/** The keys of the approvals and open questions that wait for an answer, also of those outside the held part. */
 export function pendingApprovalKeys(m: ThreadModel): string[] {
   return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));
 }
