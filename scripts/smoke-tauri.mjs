@@ -58,6 +58,7 @@ async function fixtureState() {
   ];
   s.activeProjectId = 'proj-unimux';
   s.settings.language = 'pl';
+  s.settings.agentModeIntroDismissed = true;
   s.notes = [{ id: 'note-1', title: 'Plan', text: '- [ ] migracja Tauri\n- [x] fala 0', updatedAt: 1762430400000 }];
   s.snippets = [{ id: 'snip-1', name: 'status', text: 'git status' }];
   // A key 1.2.0 does not know (a newer version wrote it): it must survive load and save untouched.

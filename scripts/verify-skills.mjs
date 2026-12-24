@@ -43,7 +43,7 @@ writeFileSync(join(dataDir, 'state.json'), js({
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
   snippets: [], presets: [],
   settings: {
-    language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent',
+    language: 'en', agentModeIntroDismissed: true, fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent',
     providers: { claude: { enabled: true }, codex: { enabled: true } },
   },
 }));

@@ -44,7 +44,7 @@ function seedState(dir, projectDir, { notes, snippets }) {
     notes,
     snippets,
     presets: [],
-    settings: { language: 'pl', fontSize: 12, ...(process.platform === 'win32' ? { shell: 'cmd' } : {}), lastProfileId: 'shell', backgroundLoad: 'off' },
+    settings: { language: 'pl', agentModeIntroDismissed: true, fontSize: 12, ...(process.platform === 'win32' ? { shell: 'cmd' } : {}), lastProfileId: 'shell', backgroundLoad: 'off' },
     sidebarCollapsed: true,
     snippetsOpen: true,
     notesOpen: true,

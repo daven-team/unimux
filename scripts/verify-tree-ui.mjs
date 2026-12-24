@@ -62,7 +62,7 @@ console.log(`generated ${files} files in ${folders} folders (${Date.now() - t0} 
 // An empty repository: every top folder is untracked, so the rows carry git letters.
 try { execFileSync('git', ['init', '-q'], { cwd: projectPath, stdio: 'ignore' }); } catch { console.log('git not available: no git decorations check'); }
 const projectId = randomUUID();
-writeState(root, { version: 1, settings: { language: 'pl' }, activeProjectId: projectId,
+writeState(root, { version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, activeProjectId: projectId,
   projects: [{ id: projectId, name: 'big-tree', path: projectPath, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }] });
 
 let app;

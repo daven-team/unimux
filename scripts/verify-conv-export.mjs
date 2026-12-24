@@ -71,7 +71,7 @@ const tabs = [
   grid('Delta', [{ id: randomUUID(), profileId: 'sh' }]),
 ];
 writeState(root, {
-  version: 1, settings: { language: 'pl' }, activeProjectId: projectId,
+  version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, activeProjectId: projectId,
   profiles: [
     { id: 'sh', name: 'Shell', cli: 'shell', args: '', color: '#8b5cf6' },
     { id: 'claude', name: 'Claude Code', cli: 'claude', args: '', color: '#d97757' },

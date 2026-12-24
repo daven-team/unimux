@@ -31,7 +31,7 @@ const sized = {
   rowSizes: [2, 1], rowColSizes: [[3, 1], null],
 };
 writeState(root, {
-  version: 1, settings: { language: 'pl', backgroundLoad: 'visible', shell: 'cmd' }, activeProjectId: P.alpha,
+  version: 1, settings: { language: 'pl', agentModeIntroDismissed: true, backgroundLoad: 'visible', shell: 'cmd' }, activeProjectId: P.alpha,
   profiles: [
     { id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' },
     { id: 'codex', name: 'Codex', cli: 'codex', args: '', color: '#10a37f' },

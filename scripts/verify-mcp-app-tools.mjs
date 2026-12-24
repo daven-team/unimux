@@ -41,7 +41,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     cells: [{ id: LEAD, name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: PLAIN, name: 'Plain', profileId: 'claude' }],
   }] }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
-  snippets: [], presets: [], notes: [], settings: { language: 'en', fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude' },
+  snippets: [], presets: [], notes: [], settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude' },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));
 const home = scratchHome(root);

@@ -66,7 +66,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
   automation: { paused: false, tasks, messages: [], events: [] },
-  snippets: [], presets: [], settings: { language: process.env.TEAM_LANG ?? 'pl', fontSize: 13, notifications: false, shell: 'pwsh', lastProfileId: 'claude' },
+  snippets: [], presets: [], settings: { language: process.env.TEAM_LANG ?? 'pl', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: 'pwsh', lastProfileId: 'claude' },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));
 

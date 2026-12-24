@@ -57,7 +57,7 @@ writeFileSync(join(project, 'Zebra.md'), '# Z\n');
 writeFileSync(join(project, 'żaba.md'), '# ż\n');
 copyFileSync(join(root, 'test', 'golden', 'parquet', 'many.parquet'), join(project, 'dane.parquet'));
 const projectId = 'proj-g5';
-writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl' }, activeProjectId: projectId,
+writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, activeProjectId: projectId,
   projects: [{ id: projectId, name: 'g5', path: project, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }] }));
 
 const markersBefore = realProfileMarkers();

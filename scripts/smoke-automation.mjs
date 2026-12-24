@@ -35,7 +35,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     cells: [{ id: 'smoke-coordinator', name: 'Coordinator', profileId: 'claude', role: 'coordinator' }, { id: 'smoke-worker', name: 'Worker', profileId: 'claude', role: 'worker' }],
   }] }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'codex', name: 'Codex', cli: 'codex', args: '', color: '#10a37f' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
-  snippets: [], presets: [], settings: { language: 'pl', fontSize: 13, notifications: false, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'claude' },
+  snippets: [], presets: [], settings: { language: 'pl', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'claude' },
   sidebarCollapsed: false, snippetsOpen: true, sidebarWidth: 228, snippetsWidth: 210,
 }));
 

@@ -62,6 +62,23 @@ describe('app languages', () => {
     expect((Object.keys(messages) as MessageKey[]).filter((key) => /\bgrid/i.test(translate('de', key).replace(/\{grid\}/g, '')))).toEqual([]);
   });
 
+  it('has no Polish word in an English text', () => {
+    // The words that English and Polish write the same way. A new one that is right in English is added here.
+    const shared = new Set(('administrator agent folder grid host interpreter limit link list marimba minutes port profile prompt public reset restart '
+      + 'robot same schema shell sort start status sticky symbolic system worktree').split(' '));
+    const polish: string[] = [];
+    for (const [key, row] of Object.entries(messages) as [string, readonly string[]][]) {
+      const [en, ...others] = row;
+      const words = (text: string) => new Set(text.replace(/\{\w+\}/g, '').toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+      const inKey = words(key);
+      const elsewhere = others.join(' ').toLowerCase();
+      // A word that another language has too is an international one (terminal, model, commit).
+      const kept = [...words(en)].filter((word) => /[ąćęłńśźż]/.test(word) || (inKey.has(word) && !elsewhere.includes(word) && !shared.has(word)));
+      if (kept.length) polish.push(`${kept.join(', ')}: ${key}`);
+    }
+    expect(polish).toEqual([]);
+  });
+
   it('translates UI messages and interpolates user content without changing it', () => {
     expect(translate('en', 'Ustawienia')).toBe('Settings');
     expect(translate('de', 'Wybierz język')).toBe('Sprache wählen');

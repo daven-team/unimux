@@ -68,6 +68,7 @@ let state = addProject(defaultState('win32'), { name: 'monitor', path: scratch }
 state = addTab(state, state.projects[0].id, { layout: layoutForCount(2), cells: [{ profileId: 'shell' }, { profileId: 'shell' }] });
 state.settings.language = 'pl';
 state.settings.shell = 'cmd';
+state.settings.agentModeIntroDismissed = true;
 state.settings.sidePanels = { monitor: true };
 const [cellA, cellB] = state.projects[0].tabs[0].cells;
 writeFileSync(join(dataDir, 'state.json'), JSON.stringify(state));

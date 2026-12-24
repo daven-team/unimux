@@ -395,7 +395,7 @@ function DbSqlView({ id }: { id: string }) {
     useDbTabs.setState((s) => ({ ...s, [id]: { ...(s[id] as SqlTabState), shown: result ? result.index : 'messages' } }));
     if (result?.error) showError(result);
   };
-  const rowsCountLabel = (r: SqlResult) => (r.columns ? tr('{count} wierszy', { count: r.rows.length }) + (r.hasMore ? '+' : '') : r.error ? tr('błąd') : r.command ?? '');
+  const rowsCountLabel = (r: SqlResult) => (r.columns ? tr('wiersze: {count}', { count: r.rows.length }) + (r.hasMore ? '+' : '') : r.error ? tr('błąd') : r.command ?? '');
 
   return (
     <section data-testid={`db-tab-${id}`} data-kind="sql" className="db-tab db-sql-tab" aria-label={doc.name}>
@@ -487,7 +487,7 @@ function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name:
         {viewer && <ValueViewer target={viewer} onClose={() => setViewer(null)} />}
       </div>
       <div data-testid="db-result-foot" className="db-result-foot">
-        <span className="db-meta" data-testid="db-field-result-rows" data-field="result-rows">{tr('{count} wierszy', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>
+        <span className="db-meta" data-testid="db-field-result-rows" data-field="result-rows">{tr('wiersze: {count}', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>
         {result.capped && <span className="db-note" data-testid="db-field-capped" data-field="capped">{tr('Wczytano {count} wierszy - więcej nie mieści się w tym widoku', { count: result.rows.length })}</span>}
         {result.hasMore && !result.closed && !result.capped && <Button size="sm" data-action="load-more" disabled={result.loadingMore} onClick={() => void loadMore(id, result.index)}>{result.loadingMore ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</Button>}
         {result.truncated && <span className="db-note">{tr('Wynik obcięty do {count} wierszy (instrukcja nie jest zwykłym odczytem)', { count: result.rows.length })}</span>}

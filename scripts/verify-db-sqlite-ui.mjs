@@ -168,9 +168,9 @@ try {
   await app.screenshot('106-sqlite-error.png');
   await typeCm('WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 5000) SELECT n FROM s');
   await key('Enter', CTRL);
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-field=result-rows]')?.textContent ?? '').startsWith('1000')`, 'capped at 1000', 30000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-field=result-rows]')?.textContent ?? '').startsWith('wiersze: 1000')`, 'capped at 1000', 30000);
   await app.click('[data-testid^="db-tab-"]:not([hidden]) [data-action=load-more]');
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-field=result-rows]')?.textContent ?? '').startsWith('2000')`, 'load more', 30000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-field=result-rows]')?.textContent ?? '').startsWith('wiersze: 2000')`, 'load more', 30000);
   check(true, 'results stop at 1000 rows and load the next 1000');
   await typeCm('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 500000000) SELECT count(*) FROM c');
   await key('Enter', CTRL);

@@ -58,7 +58,7 @@ writeFileSync(join(dataDir, 'state.json'), js({
   projects: [{ id: 'p', name: 'Limit rings', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
   snippets: [], presets: [],
-  settings: { language: 'en', fontSize: 13, shell: isMac ? 'zsh' : 'powershell', lastProfileId: 'shell', backgroundLoad: 'off', showAiUsage: true },
+  settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 13, shell: isMac ? 'zsh' : 'powershell', lastProfileId: 'shell', backgroundLoad: 'off', showAiUsage: true },
 }));
 
 let child = null;

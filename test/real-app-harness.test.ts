@@ -128,3 +128,27 @@ describe('migrated scripts', () => {
     expect(release).toContain('delete gateEnv.MC_APP_BINARY');
   });
 });
+
+describe('what the checks look at', () => {
+  const scripts = readdirSync(join(root, 'scripts')).filter((f) => f.endsWith('.mjs'));
+
+  it('no card about Agent mode lies over the pictures of a check that writes its own settings', () => {
+    // sshState and the demo workspace close the card themselves.
+    const covered = scripts.filter((f) => /^(verify|smoke)-/.test(f)).filter((f) => {
+      const text = read(f);
+      const pictures = /captureScreenshot|creenshot\(/.test(text);
+      const ownSettings = /settings: \{\s*language: |\.settings\.language = /.test(text);
+      return pictures && ownSettings && !text.includes('agentModeIntroDismissed');
+    });
+    expect(covered).toEqual([]);
+  });
+
+  it('verify-ssh-bar counts a run of the bar once, also when it asks twice before the first run', () => {
+    const calls = /const CALLS = `(.+)`;/.exec(read('verify-ssh-bar.mjs'))![1];
+    const terminals: { sshStats: () => string; __barCalls?: number } = { sshStats: () => 'stats' };
+    const count = () => new Function('window', `return ${calls}`)({ __mc: { terminals } }) as number;
+    expect([count(), count()]).toEqual([0, 0]);
+    expect(terminals.sshStats()).toBe('stats');
+    expect(count()).toBe(1);
+  });
+});
