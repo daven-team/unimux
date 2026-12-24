@@ -308,6 +308,15 @@ export async function openThread(app, id, agent = 'builtin-claude') {
   await sleep(700);
 }
 
+/** Opens or folds the steps of every finished turn of the shown thread; each of them is one row until then. */
+export async function showSteps(app, isOpen = true) {
+  const toggles = `${tid('chat-work-toggle')}[aria-expanded="${!isOpen}"]`;
+  await app.evaluate(`(document.querySelectorAll(${js(toggles)}).forEach((el) => el.click()), true)`);
+  await app.until(`!${has(toggles)}`, isOpen ? 'the open steps' : 'the folded steps');
+  await sleep(200);
+}
+const foldSteps = (app) => showSteps(app, false);
+
 export const scrollTo = (app, top) => app.evaluate(`(${q(tid('chat-list'))}.scrollTop = ${top}, true)`);
 const closeMenu = (app) => app.key('Escape');
 
@@ -420,14 +429,15 @@ export const AGENT_SCREENS = [
   screen('chat-diff', async (app) => {
     await startLive(app);
     await openThread(app, CART);
+    await showSteps(app);
     const card = `${tid('chat-diff-toggle-0')}`;
     await app.evaluate(`(() => { const el = ${q(card)}; if (el.getAttribute('aria-expanded') !== 'true') el.click(); el.scrollIntoView({ block: 'center' }); return true; })()`);
     await app.until(has(tid('git-diff-line')), 'the diff');
     await sleep(500);
-  }),
+  }, foldSteps),
   screen('question', async (app) => { await startLive(app); await openThread(app, live.question); }),
   screen('streaming', async (app) => { await startLive(app); await openThread(app, live.report); }),
-  screen('cards', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); await scrollTo(app, 0); await sleep(400); }),
+  screen('cards', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); await showSteps(app); await scrollTo(app, 0); await sleep(400); }, foldSteps),
   screen('failed', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); }),
   screen('menu-permission', async (app) => { await openThread(app, CART); await app.click(tid('chat-permission')); await sleep(200); }, closeMenu),
   screen('menu-model', async (app) => {
