@@ -97,6 +97,7 @@ pub fn check_answer(decls: &[OutputDecl], values: &Map<String, Value>) -> Result
     if problems.is_empty() { Ok(answer) } else { Err(problems) }
 }
 
+/// The app shows these words and those of `check_answer` in the language of the user (`answerProblems` in `runText.ts`).
 fn expected(kind: &OutputKind) -> String {
     match kind {
         OutputKind::Text => "a text".into(),

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The Workflows page, the editor of a workflow and the view of a run (1.3.0, plan 10).
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEntry } from '../src/shared/catalog';
@@ -392,6 +393,22 @@ describe('Workflows page', () => {
     expect($('workflow-approve-x-q')).toBeNull();
     expect(step('q')!.textContent).toContain('not today');
     expect(step('n')!.dataset.status).toBe('skipped');
+  });
+
+  it('says in the language of the user why the answers of a step were not taken', async () => {
+    const { answerProblems, EXPECTED } = await import(/* @vite-ignore */ `${base}routines/runText`);
+    const note = 'problems: missing, must be a whole number\nrisk: must be one of: low, high\nsomething else';
+    const failed = runOf({
+      steps: [{ kind: 'prompt', id: 'p', title: 'Look', target: { kind: 'agent', agentRef: 'builtin:claude' }, template: 'x', outputs: 'problems: int' }],
+      status: 'failed', endedAt: 2, error: 'Agent nie podał odpowiedzi w oczekiwanym formacie.', log: [{ stepId: 'p', status: 'failed', startedAt: 1, endedAt: 2, notified: false, note }],
+    });
+    await show([workflow()], [failed]);
+    expect($('workflow-run-step-x-p')!.textContent).toContain('problems: no answer (expected: a whole number)\nrisk: wrong answer (expected: one of: low, high)\nsomething else');
+    const pl = (key: string, params: Record<string, string> = {}) => key.replace(/\{(\w+)\}/g, (_all, name) => params[name]);
+    expect(answerProblems(note, pl)).toBe('problems: brak odpowiedzi (oczekiwano: liczba całkowita)\nrisk: zła odpowiedź (oczekiwano: jedno z: low, high)\nsomething else');
+    // The words of the runner.
+    const source = readFileSync('src-tauri/crates/unimux-routines/src/outputs.rs', 'utf8');
+    for (const words of [...Object.keys(EXPECTED).map((text) => `"${text}"`), '"one of: {}"', '"{name}: must be {}"', '"{name}: missing, must be {}"']) expect(source).toContain(words);
   });
 
   it('opens on the question of a wanted run, also in another project', async () => {

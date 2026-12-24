@@ -8,11 +8,13 @@ import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from 
 import { showCellAnywhere } from '../waiting';
 import { useBroughtUp } from './openRuns';
 import { showRunThread } from './routineActions';
-import { cellWaitText, isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
+import { answerProblems, cellWaitText, isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
 import { STEP_KINDS } from './workflowForm';
 
 const CELL = 'cell:';
+/** The error of a run whose agent did not answer as the step asked (`BAD_ANSWER` in `unimux-routines/src/runner.rs`). */
+const BAD_ANSWER = 'Agent nie podał odpowiedzi w oczekiwanym formacie.';
 
 export function RunBadge({ run, testId }: { run: WorkflowRunState; testId?: string }) {
   const { tr } = useI18n();
@@ -110,7 +112,7 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
       {record?.folder && <div className="workflow-run-step__text" data-testid={`workflow-run-folder-${run.runId}-${step.id}`}>{tr('Skrypt działał w folderze {path}.', { path: record.folder })}</div>}
       {!run.readOnly && <CellNote run={run} step={step} />}
       {/* A message key, what the user wrote, or what the system said. */}
-      {record?.note && <div className="workflow-run-step__text">{errorText(record.note)}</div>}
+      {record?.note && <div className="workflow-run-step__text">{run.error === BAD_ANSWER && status === 'failed' ? answerProblems(record.note, tr) : errorText(record.note)}</div>}
       {waits && <Approval run={run} step={step} text={output || (step.kind === 'approval' ? step.text : '')} />}
     </li>
   );
