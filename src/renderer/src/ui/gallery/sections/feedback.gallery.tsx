@@ -41,6 +41,7 @@ function LiveToasts() {
     <div style={row}>
       {TOAST_TONES.map((tone) => <Button key={tone} onClick={() => toast({ tone, text: `A ${tone} toast` })}>Toast {tone}</Button>)}
       <Button onClick={() => toast({ tone: 'neutral', text: 'Note removed', action: { label: 'Undo', onClick: () => setUndone((n) => n + 1) } })}>Toast with action</Button>
+      <Button onClick={() => toast({ tone: 'warning', text: 'A sticky toast stays until it is closed, also after its action.', sticky: true, action: { label: 'Open folder', onClick: () => setUndone((n) => n + 1) } })}>Sticky toast</Button>
       <Button onClick={burst}>Burst</Button>
       {undone > 0 ? <span style={caption}>Undone {undone} times</span> : null}
     </div>

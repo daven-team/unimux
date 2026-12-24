@@ -37,6 +37,24 @@ describe('toasts', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(toasts().at(-1)!.textContent).toContain('×2');
   });
+  it('a sticky toast stays after its action until it is closed', async () => {
+    vi.useFakeTimers();
+    const { container } = await mount(h(ui.ToastHost));
+    const onClick = vi.fn();
+    ui.toast({ tone: 'warning', text: 'Uszkodzony plik', sticky: true, action: { label: 'Otwórz', onClick } });
+    for (const t of ['a', 'b', 'c']) ui.toast({ tone: 'neutral', text: t });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(toasts().length).toBe(1);
+    const [action, close] = [...toasts()[0].querySelectorAll('button')] as HTMLButtonElement[];
+    action.click();
+    expect(onClick).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts().length).toBe(1);
+    expect(close.getAttribute('aria-label')).toBe('Zamknij');
+    close.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(container.textContent).toBe('');
+  });
   it('on macOS translates only Mod and Alt, so a real Ctrl from shortcutText() stays Ctrl', () => {
     expect(ui.kbdParts('Ctrl+K', 'darwin')).toEqual(['Ctrl', 'K']);
     expect(ui.kbdParts('Mod+K', 'darwin')).toEqual(['Cmd', 'K']);
