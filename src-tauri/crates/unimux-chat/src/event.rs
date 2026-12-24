@@ -501,6 +501,9 @@ pub struct ApprovalQuestion {
     /// Whether the user can answer beside the choices.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub allow_other: bool,
+    /// Whether it may stay without an answer although it has choices.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
     /// The answer is a password or a key: nothing shows or keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
@@ -553,6 +556,7 @@ impl ApprovalQuestion {
             header: None,
             multi_select: false,
             allow_other: true,
+            optional: false,
             secret: false,
         }
     }

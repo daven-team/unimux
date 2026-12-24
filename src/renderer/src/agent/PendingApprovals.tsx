@@ -2,6 +2,7 @@
 import { useEffect, useRef, type JSX } from 'react';
 import { ApprovalCard } from './cards/ApprovalCard';
 import { OpenQuestionCard, QuestionCard } from './cards/QuestionCard';
+import { focusNewCard } from './cards/RequestCard';
 import { RowThread } from './cards/threadContext';
 import { shouldFocusApproval } from './approvalKeys';
 import { composerField } from './composerField';
@@ -37,7 +38,7 @@ export function PendingApprovals({ threadId }: { threadId: string }): JSX.Elemen
     const card = cardAt(waiting);
     if (!card || isFocusElsewhere()) return;
     // Agent mode stays mounted while it is hidden.
-    if (shouldFocusApproval({ visible: card.clientHeight > 0, composerText: composerField()?.value ?? '' })) card.focus();
+    if (shouldFocusApproval({ visible: card.clientHeight > 0, composerText: composerField()?.value ?? '' })) focusNewCard(card);
   }, [first]);
 
   // The open question that a request turned into keeps the focus of its card.

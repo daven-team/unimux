@@ -112,6 +112,8 @@ export interface ApprovalQuestion {
   multiSelect?: boolean;
   /** Whether the user can answer beside the choices (absent: yes). */
   allowOther?: boolean;
+  /** Whether it may stay without an answer although it has choices (absent: no). */
+  optional?: boolean;
   /** The answer is a password or a key: nothing shows or keeps it. */
   secret?: boolean;
 }

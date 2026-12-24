@@ -57,6 +57,8 @@ let index: any;
 let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
+/** The clock runs ahead of the real one by this: nobody answers in the moment a card comes up. */
+let ahead = 0;
 const respond = vi.fn();
 const answerQuestion = vi.fn();
 let changeThreads: (change: unknown) => void = () => undefined;
@@ -70,6 +72,9 @@ beforeAll(async () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
   React = await import('react');
   ({ PendingApprovals } = await import(/* @vite-ignore */ `${src}agent/PendingApprovals`));
   ({ ChatRowView } = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`));
@@ -99,13 +104,16 @@ const push = (...events: ThreadEvent[]) => act(async () => {
   chatWire().push({ seq: ++seq, threads: [{ threadId, events }] });
   for (const f of frames.splice(0)) f();
 });
-const ask = (more: Partial<ApprovalRequest> = {}): Promise<void> =>
+const askNow = (more: Partial<ApprovalRequest> = {}): Promise<void> =>
   push({ type: 'approval', request: { requestId: 'r1', kind: 'command', summary: 'npm test', details: { command: 'npm test', cwd: 'C:\\p' }, options: opts, ...more } });
+const ask = async (more: Partial<ApprovalRequest> = {}): Promise<void> => { await askNow(more); ahead += 1000; };
 const done = (requestId: string, kind: 'allowOnce' | 'deny' | 'answer', by: 'user' | 'timeout' | 'closed' = 'user') =>
   push({ type: 'approvalDone', requestId, decision: { optionId: kind, kind, by } });
 const q = (testId: string) => mounted!.container.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const card = (id = 'r1') => q(`approval-card-${id}`);
-const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const click = (el: Element) => { ahead += 1000; return act(async () => { (el as HTMLElement).click(); }); };
+/** The second click of two hits whatever stands there by then. */
+const clickAtOnce = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
 describe('pending approval cards', () => {
   it('shows a command and answers with the clicked option', async () => {
@@ -381,6 +389,7 @@ describe('pending approval cards', () => {
     await click(q('question-next-r1'));
     expect(await axeViolations(mounted!.container)).toEqual([]);
     expect(respond).not.toHaveBeenCalled();
+    ahead += 1000;
     await press(q('question-own-why'), 'Enter');
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres' } }]]);
     card().focus();
@@ -496,6 +505,95 @@ describe('pending approval cards', () => {
     mounted = await mount(React.createElement(PendingApprovals, { threadId }));
     expect((q('question-own-db') as HTMLInputElement).value).toBe('my own');
     expect((q('question-own-key') as HTMLInputElement).value).toBe('');
+  });
+
+  const two = [which, { id: 'why', text: 'Anything else?' }];
+  const askTwo = () => ask({ kind: 'question', summary: 'x', details: null, options: answering, questions: two });
+
+  it('takes no Enter that was meant for the answer before', async () => {
+    composer.focus();
+    await askQuestion(which);
+    await press(card(), '2');
+    respond.mockImplementationOnce(async () => { await done('r1', 'answer'); return { ok: true }; });
+    await press(card(), 'Enter');
+    await askNow({ requestId: 'r2', summary: 'rm -rf build' });
+    expect(document.activeElement).toBe(card('r2'));
+    await press(card('r2'), 'Enter');
+    expect(respond).toHaveBeenCalledTimes(1);
+    ahead += 1000;
+    await press(card('r2'), 'Enter');
+    expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'once' });
+  });
+
+  it('goes one question further with a double click on "Next", and neither sends nor goes back', async () => {
+    await askTwo();
+    await click(q('question-choice-db-1'));
+    await click(q('question-next-r1'));
+    await clickAtOnce(q('question-back-r1'));
+    await clickAtOnce(q('question-submit-r1'));
+    await press(q('question-own-why'), 'Enter');
+    expect(q('question-own-why')).not.toBeNull();
+    expect(respond).not.toHaveBeenCalled();
+    // An answer in between says that the next Enter is meant.
+    await typeInto(q('question-own-why') as HTMLInputElement, 'no');
+    await press(q('question-own-why'), 'Enter');
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres', why: 'no' } }]]);
+  });
+
+  it('leaves nothing for the browser to do with a held Enter', async () => {
+    await askTwo();
+    await press(card(), '1');
+    await press(card(), 'Enter');
+    ahead += 1000;
+    const held = (el: Element) => {
+      const e = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    // It would send the form from the field, and click the button.
+    expect([held(q('question-own-why')), held(q('question-submit-r1'))]).toEqual([true, true]);
+    await threadOf('claude');
+    await ask({ requestId: 'r2' });
+    expect(held(q('approval-reason-r2'))).toBe(false);
+  });
+
+  it('starts the next question with its text in view, and scrolls to a choice picked by its digit', async () => {
+    await ask({ kind: 'question', summary: 'x', details: null, options: answering, questions: [which, { ...which, id: 'b', text: 'And here?' }] });
+    const box = mounted!.container.querySelector('.chat-pending')!;
+    const tops = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { top: this === box ? 100 : this.matches('.chat-question__step') ? 40 : 0 } as DOMRect;
+    });
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    box.scrollTop = 260;
+    await press(card(), '1');
+    await press(card(), 'Enter');
+    expect([box.scrollTop, focus.mock.lastCall]).toEqual([200, [{ preventScroll: true }]]);
+    tops.mockRestore();
+    focus.mockRestore();
+    const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView).mockClear();
+    await press(card(), '2');
+    expect(scroll.mock.contexts).toEqual([q('question-choice-b-1').closest('label')]);
+  });
+
+  it('says which MCP server asks and what for, and lets an optional choice be left out', async () => {
+    const tags = { ...which, id: 'tags', text: 'Tags', multiSelect: true, allowOther: false, optional: true };
+    const form = (requestId: string, questions: object[]) =>
+      ask({ requestId, kind: 'question', summary: 'The shop needs some details.', details: { server: 'shop' }, options: answering, questions: questions as never });
+    await form('r1', [{ ...which, allowOther: false }, tags]);
+    expect(card().querySelector('.chat-request__title')!.textContent).toBe('Question from the MCP server shop');
+    expect(card().textContent).toContain('The shop needs some details.');
+    expect(card().textContent).not.toContain('You can skip this one.');
+    expect((q('question-next-r1') as HTMLButtonElement).disabled).toBe(true);
+    await click(q('question-choice-db-0'));
+    await click(q('question-next-r1'));
+    expect(card().textContent).toContain('You can skip this one.');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click(q('question-submit-r1'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'sqlite' } }]]);
+    await done('r1', 'answer');
+    await form('r2', [tags]);
+    await click(q('question-submit-r2'));
+    expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'answer', answers: {} });
   });
 
   const open = (id: string, state: 'open' | 'answered' | 'closed' = 'open') => ({

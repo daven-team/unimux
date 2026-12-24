@@ -60,6 +60,19 @@ export const REASON_FIELD = 'chat-request__reason';
 const TEXT_INPUT = 'input:not([type="radio"], [type="checkbox"])';
 export const isTextField = (el: Element): boolean => el.matches(`textarea, ${TEXT_INPUT}`);
 
+/** Two clicks or two presses of Enter within this time are one action: the second one is not about what came up between them. */
+export const TWICE_MS = 500;
+
+const cameUp = new WeakMap<Element, number>();
+
+/** Gives the focus to a card the user did not go to. An Enter right then was meant for what had the focus before. */
+export function focusNewCard(card: HTMLElement): void {
+  cameUp.set(card, performance.now());
+  card.focus();
+}
+
+const isJustUp = (card: Element): boolean => performance.now() - (cameUp.get(card) ?? -Infinity) < TWICE_MS;
+
 interface RequestCardProps {
   request: Pick<ApprovalRequest, 'requestId' | 'options'>;
   title: MessageKey;
@@ -78,6 +91,12 @@ export function RequestCard({ request: { requestId, options }, title, titleParam
   function onKeyDown(e: KeyboardEvent): void {
     const card = ref.current!;
     const target = e.target as Element;
+    // A held Enter would go on by itself: it sends the form and clicks the button that has the focus. In a reason it is a new line.
+    if (e.key === 'Enter' && (e.repeat && !target.matches('textarea') || isJustUp(card))) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey && e.key.length > 1) return;
     if (!e.nativeEvent.isComposing && onKey?.(e, card)) {
       e.preventDefault();

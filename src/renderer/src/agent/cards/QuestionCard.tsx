@@ -1,6 +1,7 @@
 /** Questions of an agent, one at a time: choices by click or digit, and a field for an answer of one's own. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
+import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import type { ProviderId } from '../../../../shared/providers';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
@@ -18,7 +19,7 @@ import {
 } from '../questionDraft';
 import { useThread } from '../threadIndex';
 import type { OpenQuestion } from '../threadStore';
-import { isTextField, OptionButton, RequestCard, useRespond, useSendAnswer, type RequestProps } from './RequestCard';
+import { isTextField, OptionButton, RequestCard, TWICE_MS, useRespond, useSendAnswer, type RequestProps } from './RequestCard';
 import { useRowThread } from './threadContext';
 
 interface QuestionProps {
@@ -43,16 +44,17 @@ interface ChoiceProps {
 function Question({ question, draft, onDraft }: QuestionProps) {
   const { tr } = useI18n();
   const name = useId();
-  const { id, text, header, choices = [], choiceDescriptions = {}, multiSelect = false } = question;
+  const { id, text, header, choices = [], choiceDescriptions = {}, multiSelect = false, optional = false } = question;
   const own = {
     className: OWN_FIELD, value: draft.own, type: question.secret ? 'password' as const : 'text' as const, autoComplete: 'off', testId: `question-own-${id}`,
   };
   const title = visibleText(text);
   if (!hasChoices(question)) {
+    const skip = optional ? tr('Możesz to pominąć.') : undefined;
     return (
       <div className="chat-question">
         {header && <div className="chat-question__header">{visibleText(header)}</div>}
-        <Field label={title} hint={question.secret ? tr('Odpowiedź trafi tylko do agenta. Nie zapisze się w rozmowie.') : undefined}>
+        <Field label={title} hint={question.secret ? tr('Odpowiedź trafi tylko do agenta. Nie zapisze się w rozmowie.') : skip}>
           <Input {...own} onChange={(words) => onDraft({ ...draft, own: words })} />
         </Field>
       </div>
@@ -79,6 +81,7 @@ function Question({ question, draft, onDraft }: QuestionProps) {
         {header && <span className="chat-question__header">{visibleText(header)}</span>}
         {title}
         {multiSelect && <span className="chat-question__about">{tr('Możesz zaznaczyć kilka.')}</span>}
+        {optional && <span className="chat-question__about">{tr('Możesz to pominąć.')}</span>}
       </legend>
       {choices.map((label, i) => choice(i, {
         isPicked: draft.picked.includes(label), onPick: () => onDraft(picking(question, draft, label)), testId: `question-choice-${id}-${i}`,
@@ -99,8 +102,10 @@ interface CardProps {
   id: string;
   options: readonly ApprovalOption[];
   questions: readonly ApprovalQuestion[];
-  /** Shown when there is no question at all. */
+  /** Shown when there is no question at all, and above those of an MCP server. */
   summary: string;
+  /** The MCP server whose form the agent passes on. */
+  server?: string;
   sending: boolean;
   /** True when the answers went out. */
   onAnswer: (answers: Answers) => Promise<boolean>;
@@ -113,7 +118,7 @@ interface CardProps {
   children: ReactNode;
 }
 
-function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onPick, lostFocus, note, children }: CardProps) {
+function QuestionsCard({ id, options, questions, summary, server, sending, onAnswer, onPick, lostFocus, note, children }: CardProps) {
   const { tr } = useI18n();
   const threadId = useRowThread();
   const thread = useThread(threadId);
@@ -122,22 +127,27 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
   const [draft, setDraft] = useState(() => draftFor(key));
   const form = useRef<HTMLFormElement>(null);
   const shownStep = useRef(draft.step);
+  /** When the user went on to this question, until they answer it. */
+  const wentOn = useRef(-Infinity);
   const step = Math.min(draft.step, Math.max(questions.length - 1, 0));
   const question: ApprovalQuestion | undefined = questions[step];
   const isLast = step >= questions.length - 1;
   const answers = answersOf(questions, draft);
   const isReady = isLast
-    ? questions.every((q) => isDone(q, draft.answers[q.id])) && (Object.keys(answers).length > 0 || questions.length === 0)
+    ? questions.every((q) => isDone(q, draft.answers[q.id])) && (Object.keys(answers).length > 0 || questions.every((q) => q.optional))
     : isDone(question, draft.answers[question.id]);
 
-  // The control that had the focus is gone with the question before.
+  // The control that had the focus is gone with the question before. The new one starts with its text, not with that control.
   useEffect(() => {
     if (shownStep.current === step) return;
     shownStep.current = step;
     const answer = question && draft.answers[question.id];
     const isOwn = answer?.isOwn === true && answer.picked.length === 0;
     const at = form.current?.querySelector<HTMLElement>(isOwn ? `.${OWN_FIELD}` : PICKED) ?? form.current?.querySelector<HTMLElement>(CHOICE);
-    at?.focus();
+    at?.focus({ preventScroll: true });
+    // Not scrollIntoView: it moves every box around.
+    const [box, start] = [form.current?.closest('.chat-pending'), form.current?.querySelector('.chat-question__step')];
+    if (box && start) box.scrollTop += start.getBoundingClientRect().top - box.getBoundingClientRect().top;
   }, [step]);
 
   // An effect of the layout ends while the card is still in the document.
@@ -150,12 +160,25 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
     setDraft(next);
     keepDraft(key, questions, next);
   }
-  const answerWith = (q: ApprovalQuestion, answer: AnswerDraft) => change({ step, answers: { ...draft.answers, [q.id]: answer } });
+  function answerWith(q: ApprovalQuestion, answer: AnswerDraft): void {
+    wentOn.current = -Infinity;
+    change({ step, answers: { ...draft.answers, [q.id]: answer } });
+  }
+  /** Whether a click or an Enter still belongs to the "Next" before: "Back" and "Send" stand in its place now. */
+  const isSecondOfTwo = () => performance.now() - wentOn.current < TWICE_MS;
 
   async function goOn(): Promise<void> {
-    if (!isReady || sending) return;
-    if (!isLast) change({ ...draft, step: step + 1 });
-    else if (await onAnswer(answers)) dropDraft(key);
+    if (!isReady || sending || isSecondOfTwo()) return;
+    if (!isLast) {
+      wentOn.current = performance.now();
+      change({ ...draft, step: step + 1 });
+    } else if (await onAnswer(answers)) {
+      dropDraft(key);
+    }
+  }
+
+  function goBack(): void {
+    if (!isSecondOfTwo()) change({ ...draft, step: step - 1 });
   }
 
   function onKey(e: KeyboardEvent, card: HTMLElement): boolean {
@@ -174,6 +197,7 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
       card.querySelector<HTMLElement>(`.${OWN_FIELD}`)?.focus();
     } else {
       answerWith(question, picking(question, answer, pick.choice));
+      card.querySelectorAll('.chat-question__choice')[Number(e.key) - 1]?.scrollIntoView({ block: 'nearest' });
     }
     return true;
   }
@@ -183,20 +207,25 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
     void goOn();
   }
 
+  function titleOf(): { title: MessageKey; titleParams?: MessageParams } {
+    if (server) return { title: 'Pytanie od serwera MCP {server}', titleParams: { server: visibleText(server) } };
+    return thread ? { title: 'Pytanie od agenta {agent}', titleParams: { agent: visibleText(agent.name) } } : { title: 'Pytanie agenta' };
+  }
+
   return (
     <RequestCard
       request={{ requestId: id, options: [...options] }} onPick={onPick} onKey={onKey}
-      title={thread ? 'Pytanie od agenta {agent}' : 'Pytanie agenta'} titleParams={thread && { agent: visibleText(agent.name) }}
+      {...titleOf()}
     >
       <form ref={form} className="chat-question__form" onSubmit={submit}>
+        {server && question && summary && <div className="chat-request__text">{visibleText(summary)}</div>}
         {questions.length > 1 && <div className="chat-question__step" role="status">{tr('Pytanie {n} z {count}', { n: step + 1, count: questions.length })}</div>}
         {question
           ? <Question key={question.id} question={question} draft={draft.answers[question.id] ?? NO_ANSWER} onDraft={(answer) => answerWith(question, answer)} />
           : <div className="chat-request__text">{visibleText(summary)}</div>}
         {note && <div className="chat-question__note">{note}</div>}
         <div className="chat-request__options">
-          {step > 0 && <Button disabled={sending} testId={`question-back-${id}`} onClick={() => change({ ...draft, step: step - 1 })}>{tr('Wstecz')}</Button>}
-          {/* A new button for the last step: a double click on "Next" must not send. */}
+          {step > 0 && <Button disabled={sending} testId={`question-back-${id}`} onClick={goBack}>{tr('Wstecz')}</Button>}
           <Button key={isLast ? 'send' : 'next'} type="submit" variant="primary" disabled={!isReady || sending} testId={isLast ? `question-submit-${id}` : `question-next-${id}`}>
             {tr(isLast ? 'Wyślij odpowiedź' : 'Dalej')}
           </Button>
@@ -205,6 +234,12 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
       </form>
     </RequestCard>
   );
+}
+
+/** The MCP server that asks through the agent (Codex passes such forms on). */
+function serverOf(details: unknown): string | undefined {
+  const server = typeof details === 'object' && details !== null && 'server' in details ? details.server : undefined;
+  return typeof server === 'string' && server !== '' ? server : undefined;
 }
 
 /** Questions the agent waits to have answered. */
@@ -216,7 +251,7 @@ export function QuestionCard({ request, lostFocus }: RequestProps & Pick<CardPro
   const pick = (optionId: string) => void respond({ optionId }).then((isOut) => { if (isOut) dropDraft(draftKey(threadId, questions)); });
   return (
     <QuestionsCard
-      id={request.requestId} options={request.options} questions={questions} summary={request.summary} sending={sending} onPick={pick} lostFocus={lostFocus}
+      id={request.requestId} options={request.options} questions={questions} summary={request.summary} server={serverOf(request.details)} sending={sending} onPick={pick} lostFocus={lostFocus}
       onAnswer={(answers) => respond(questionDecision(request, answers))}
     >
       {request.options.filter((o) => o.kind !== 'answer').map((o) => <OptionButton key={o.id} option={o} options={request.options} disabled={sending} onPick={pick} />)}
