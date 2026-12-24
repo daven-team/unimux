@@ -4,6 +4,7 @@ import { ApprovalCard } from './cards/ApprovalCard';
 import { QuestionCard } from './cards/QuestionCard';
 import { shouldFocusApproval } from './approvalKeys';
 import { composerField } from './composerField';
+import { agentTransportOf } from './composerLogic';
 import { useThread } from './threadIndex';
 import { usePendingApprovals } from './threadStore';
 import './cards/cards.css';
@@ -17,7 +18,9 @@ function isFocusElsewhere(): boolean {
 
 export function PendingApprovals({ threadId }: { threadId: string }): JSX.Element {
   const requests = usePendingApprovals(threadId);
-  const cwd = useThread(threadId)?.cwd ?? '';
+  const thread = useThread(threadId);
+  const cwd = thread?.cwd ?? '';
+  const takesReason = thread !== undefined && agentTransportOf(thread.provider) === 'claude-stream-json';
   const box = useRef<HTMLDivElement>(null);
   const first = requests[0]?.requestId;
 
@@ -32,7 +35,7 @@ export function PendingApprovals({ threadId }: { threadId: string }): JSX.Elemen
     <div ref={box} className="chat-pending">
       {requests.map((request) => (request.kind === 'question'
         ? <QuestionCard key={request.requestId} request={request} cwd={cwd} />
-        : <ApprovalCard key={request.requestId} request={request} cwd={cwd} />))}
+        : <ApprovalCard key={request.requestId} request={request} cwd={cwd} takesReason={takesReason} />))}
     </div>
   );
 }

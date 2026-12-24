@@ -30,7 +30,7 @@ use tokio::time::Instant;
 use unimux_agents::launch::{beside_codex_instructions, user_mcp};
 use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
-use unimux_providers::AgentTransport;
+use unimux_providers::{AgentTransport, ProviderId};
 
 use crate::acp::flavor::flavor_for;
 use crate::adapter::{
@@ -44,6 +44,7 @@ use crate::event::{
     ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage,
     SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
+use crate::expired;
 use crate::factory::AdapterContext;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
@@ -51,9 +52,11 @@ use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
-use crate::service::{DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread};
+use crate::service::{
+    ChatDeps, DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread,
+};
 use crate::store::queue::{SavedQueue, WaitingMessage};
-use crate::store::{EventLog, FLUSH_EVERY, last_turn_seq};
+use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
@@ -561,6 +564,10 @@ struct Actor {
     branch: Option<PendingBranch>,
     /// Open approval requests (broker ids).
     approvals: HashSet<RequestId>,
+    /// The open requests whose refusal carries no reason to the agent, with their summaries.
+    untold: HashMap<RequestId, String>,
+    /// Those of them that ran out since the last message: the next one tells the agent.
+    expired: Vec<String>,
     /// The tool each open request of the `approval` MCP tool is about.
     tool_requests: HashMap<RequestId, String>,
     /// The tools the user allowed for the live session.
@@ -601,6 +608,14 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let queued_origins = saved.iter().filter_map(|m| Some((m.message.id.clone(), m.origin?))).collect();
     let queue: VecDeque<QueuedMessage> = saved.into_iter().map(|m| m.message).collect();
     let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
+    let provider = shared.index.get(&thread).map(|t| t.provider);
+    let expired = match provider.and_then(|provider| client_of(shared.deps.as_ref(), &provider)) {
+        Some(McpClientKind::Claude) | None => Vec::new(),
+        Some(client) => {
+            let requests = expired_requests(&shared.dirs, &thread).into_iter().filter(|r| !expired::is_told(client, r));
+            requests.map(|r| r.summary).collect()
+        }
+    };
     let open = Arc::new(Mutex::new(OpenStreams::default()));
     let claims = shared.deps.session_ownership();
     let actor = Actor {
@@ -643,6 +658,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         sent_ids: VecDeque::new(),
         branch,
         approvals: HashSet::new(),
+        untold: HashMap::new(),
+        expired,
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
         deferred: VecDeque::new(),
@@ -666,6 +683,10 @@ fn fail_kind(code: ChatErrorCode) -> FailKind {
         ChatErrorCode::VersionBlocked | ChatErrorCode::VersionTooOld => FailKind::Version,
         _ => FailKind::Provider,
     }
+}
+
+fn client_of(deps: &dyn ChatDeps, provider: &ProviderId) -> Option<McpClientKind> {
+    deps.descriptor(provider).and_then(|d| d.agent.map(|agent| client_kind(agent.transport)))
 }
 
 fn client_kind(transport: AgentTransport) -> McpClientKind {
@@ -2165,6 +2186,8 @@ impl Actor {
         self.hide_held();
         self.save_queue();
         self.name_after(&input.text);
+        let told = expired::with_word(&self.expired, &input.text);
+        let input = UserInput { text: told, ..input };
         let input = match &self.branch {
             Some(branch) if branch.fork_session.is_none() => {
                 UserInput { text: with_packet(&branch.packet, &input.text), ..input }
@@ -2175,6 +2198,9 @@ impl Actor {
             Some(adapter) => adapter.send(input, SendMode::Queue).await,
             None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
         };
+        if result.is_ok() {
+            self.expired.clear();
+        }
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
@@ -2595,7 +2621,12 @@ impl Actor {
 
     fn open_approval(&mut self, request: ApprovalRequest) {
         let adapter_id = request.request_id.clone();
-        let (_, decided) = self.ask_user(request);
+        let client = self.shared.index.get(&self.thread).and_then(|t| client_of(self.shared.deps.as_ref(), &t.provider));
+        let untold = client.is_some_and(|client| !expired::is_told(client, &request)).then(|| request.summary.clone());
+        let (id, decided) = self.ask_user(request);
+        if let Some(summary) = untold {
+            self.untold.insert(id, summary);
+        }
         let (tx, generation) = (self.tx.clone(), self.generation);
         tokio::spawn(async move {
             if let Ok(decision) = decided.await {
@@ -2639,6 +2670,7 @@ impl Actor {
             self.allowed_tools.allow(&tool);
         }
         let expired = outcome.by == ApprovedBy::Timeout;
+        self.expired.extend(self.untold.remove(&id).filter(|_| expired));
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
         if expired {
             self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);

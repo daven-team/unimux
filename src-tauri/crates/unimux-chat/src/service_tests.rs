@@ -531,6 +531,44 @@ async fn respond_routes_to_the_adapter_and_read_returns_persisted_items() {
     assert!(page.events.iter().any(|e| e.event.type_name() == "approvalDone"));
 }
 
+/// A thread of `provider` whose command waits for the user until the time is over, and that is idle since.
+async fn expired_thread(h: &Harness, provider: &str) -> ThreadId {
+    h.factory.push_turn(vec![ScriptStep::Approval(command_request()), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid(provider)), ..Default::default() };
+    let t = h.svc.start(request).await.unwrap().id;
+    h.svc.send(&t, input("wait"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.settle_for(Duration::from_secs(60 * 60)).await;
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_message_says_that_nobody_answered_where_the_refusal_could_not() {
+    for (provider, is_told_late) in [("codex", true), ("gemini", true), ("claude", false)] {
+        // The session may have stopped while the user was away, and unimux too.
+        for stops in [false, true] {
+            let h = harness(AdapterCaps::all());
+            let t = expired_thread(&h, provider).await;
+            if stops {
+                h.svc.close(&t).await.unwrap();
+                h.settle().await;
+            }
+            for text in ["go on", "and more"] {
+                h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+                h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+                h.settle().await;
+            }
+            let sent: Vec<String> = h.calls().into_iter().filter(|c| c.starts_with("send:queue:")).collect();
+            let [_, first, second] = &sent[..] else { panic!("{sent:?}") };
+            assert_eq!(first.contains("nobody answered in time"), is_told_late, "{provider} {stops}: {first}");
+            assert!(first.ends_with("go on"), "{first}");
+            assert_eq!(second, "send:queue:and more");
+            // The user reads what the user wrote.
+            assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "go on")));
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn unknown_threads_and_sessions_held_by_a_cell_are_refused() {
     use crate::caps::SessionOwner;

@@ -417,6 +417,11 @@ fn questions_are_answered_by_their_ids() {
     let out = json!({ "answers": { "db": { "answers": ["pg"] }, "why": { "answers": ["a, b"] } } });
     assert_eq!(decision_result(USER_INPUT, &req, &given), out);
     assert_eq!(decision_result(USER_INPUT, &req, &decision("cancel")), json!({ "answers": {} }));
+    // Nobody answered: every question says so, else the agent reads an empty answer as the user's.
+    let late = ApprovalDecision { note: Some("nobody answered".into()), ..decision("cancel") };
+    let answers = decision_result(USER_INPUT, &req, &late)["answers"].as_object().unwrap().clone();
+    assert_eq!(answers.len(), req.questions.as_ref().unwrap().len());
+    assert!(answers.values().all(|a| *a == json!({ "answers": ["nobody answered"] })), "{answers:?}");
 }
 
 #[test]

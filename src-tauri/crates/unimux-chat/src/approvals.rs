@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 
 use crate::adapter::ApprovalDecision;
 use crate::event::{ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
+use crate::expired;
 use crate::ids::{RequestId, ThreadId};
 
 /// Called once per settled request, outside the broker's lock.
@@ -121,7 +122,8 @@ impl ApprovalBroker {
         self.inner.lock().open.remove(id)
     }
 
-    /// Settles a request with its first `deny` option, else its first `cancel` option (else a bare `deny`).
+    /// Settles a request with its first `deny` option, else its first `cancel` option (else a bare `deny`). One that ran out
+    /// has its own note: the agent must not take it for the user's word.
     fn settle_automatically(&self, id: &RequestId, by: ApprovedBy, note: Option<&str>) {
         let Some(pending) = self.take(id) else {
             return;
@@ -133,6 +135,7 @@ impl ApprovalBroker {
             .or_else(|| options.iter().find(|o| o.kind == OptionKind::Cancel))
             .map(|o| (o.id.clone(), o.kind))
             .unwrap_or_else(|| ("deny".to_string(), OptionKind::Deny));
+        let note = note.or_else(|| (by == ApprovedBy::Timeout).then(|| expired::note_for(pending.request.kind)));
         let decision = ApprovalDecision { option_id: option_id.clone(), note: note.map(str::to_string), ..Default::default() };
         let outcome = ApprovalOutcome { option_id, kind, by };
         self.finish(id, pending, decision, outcome);
@@ -241,6 +244,23 @@ mod tests {
         tokio::time::advance(Duration::from_secs(1801)).await;
         assert_eq!(rx.await.unwrap().option_id, "deny");
         assert_eq!(done.lock()[0].2.by, ApprovedBy::Timeout);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_request_that_ran_out_says_that_nobody_answered() {
+        let (b, _) = broker();
+        let t = ThreadId::new();
+        let question =
+            ApprovalRequest { kind: ApprovalKind::Question, ..request_with(vec![option("cancel", OptionKind::Cancel)]) };
+        let (_, command) = b.open(&t, request(), Duration::from_secs(60));
+        let (_, question) = b.open(&t, question, Duration::from_secs(60));
+        let (by_user, denied) = b.open(&t, request(), Duration::from_secs(60));
+        b.answer(&by_user, decision("deny"));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (command, question) = (command.await.unwrap().note.unwrap(), question.await.unwrap().note.unwrap());
+        assert!(command.contains("Nobody answered") && command.contains("not a decision of the user"), "{command}");
+        assert!(question.contains("Nobody answered") && question.contains("easy to undo"), "{question}");
+        assert_eq!(denied.await.unwrap().note, None);
     }
 
     #[tokio::test(start_paused = true)]
