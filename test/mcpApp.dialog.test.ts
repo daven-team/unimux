@@ -68,10 +68,34 @@ describe('McpAppDialog', () => {
     queue.receiveDialog('secret', { id: 'c', cell: 'gone', cellName: 'Dev', target: 'web', prompt: { id: 'q', kind: 'password', user: 'root', endpoint: 'web:22', canSave: true, retry: false } });
     queue.receiveDialog('secret', { id: 'c', done: true, expired: true });
     expect(queue.dialogQueue()).toEqual([]);
-    expect(toasts.toastRows().map(({ text, sticky }: any) => [text, sticky])).toEqual([
-      ['The agent Dev got no answer in time, so it did not do this: delete the note Plan', true],
-      ['The question of the agent Dev about access to web ran out without an answer.', true],
-    ]);
+    const shown = () => toasts.toastRows().map(({ text, sticky }: any) => [text, sticky]);
+    // One note for all of them, so the other toasts keep their room.
+    expect(shown()).toEqual([['The question of the agent Dev about access to web ran out without an answer.\nEarlier questions without an answer: 1', true]]);
+    ask('d');
+    queue.receiveDialog('confirm', { id: 'd', done: true, expired: true });
+    expect(shown()).toEqual([['The agent Dev got no answer in time, so it did not do this: delete the note Plan\nEarlier questions without an answer: 2', true]]);
+    for (const text of ['One', 'Two', 'Not saved']) toasts.toast({ tone: 'danger', text });
+    expect(toasts.toastRows()).toHaveLength(3);
+    expect(toasts.toastRows().at(-1).text).toBe('Not saved');
+    // Once it was read and closed, the next one starts anew.
+    toasts.clearToasts();
+    ask('e');
+    queue.receiveDialog('confirm', { id: 'e', done: true, expired: true });
+    expect(shown()).toEqual([['The agent Dev got no answer in time, so it did not do this: delete the note Plan', true]]);
+    toasts.clearToasts();
+  });
+
+  it('tells of a long command that expired in a few lines', async () => {
+    const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');
+    queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}', target: 'shop', params: { project: 'Shop', launch: 'x', reasons: command } });
+    queue.receiveDialog('confirm', { id: 'q', done: true, expired: true });
+    const [{ text }] = toasts.toastRows();
+    expect(text).toContain('shop');
+    expect(text).toContain('ALTER TABLE t0 ADD COLUMN c int; ALTER TABLE t1');
+    expect(text.endsWith('…')).toBe(true);
+    expect(text).not.toContain('\n');
+    expect(text.length).toBeLessThan(300);
     toasts.clearToasts();
   });
 

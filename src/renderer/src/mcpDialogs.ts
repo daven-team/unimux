@@ -11,7 +11,7 @@ import type { AppState } from '../../shared/types';
 import { visibleText } from './dashboard/scriptText';
 import { tr } from './i18n';
 import { getS, getUi } from './store';
-import { toast } from './ui/Toast';
+import { dismissToast, toast, toastRows } from './ui/Toast';
 
 export type McpDialog =
   | (Exclude<McpConfirmRequest, { done: true }> & { kind: 'confirm' })
@@ -37,17 +37,36 @@ export function askerLabel(s: AppState, sessionTitles: Readonly<Record<string, s
 }
 
 /** What the agent of a confirmation wants to do. */
-export function actionText({ actionKey, params, target }: Extract<McpDialog, { kind: 'confirm' }>, t: typeof tr): string {
-  return t(actionKey, Object.fromEntries(Object.entries({ ...params, target }).map(([key, value]) => [key, visibleText(value)])));
+export function actionText({ actionKey, params, target }: Extract<McpDialog, { kind: 'confirm' }>, t: typeof tr, shown: (value: string) => string = visibleText): string {
+  return t(actionKey, Object.fromEntries(Object.entries({ ...params, target }).map(([key, value]) => [key, shown(value)])));
 }
 
-/** Tells what nobody answered; it stays until the user closes it. */
+/** Characters of one value (a command, a target) in the note about an expired question. */
+const BRIEF_CHARS = 120;
+
+/** The start of a value in one line: a whole command would fill the window. */
+function brief(value: string): string {
+  const chars = [...visibleText(value).replace(/\s+/g, ' ').trim()];
+  return chars.length > BRIEF_CHARS ? `${chars.slice(0, BRIEF_CHARS).join('').trimEnd()}…` : chars.join('');
+}
+
+/** The note about the questions that expired, and how many it tells of. */
+let expiredNote: { id: number; count: number } | null = null;
+
+/**
+ * Tells what nobody answered; it stays until the user closes it. One note for all of them, about the last one: several that
+ * stay would leave no room for the other toasts.
+ */
 function tellExpired(dialog: McpDialog): void {
-  const name = visibleText(askerLabel(getS(), getUi().sessionTitles, dialog, tr));
-  const text = dialog.kind === 'confirm'
-    ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: actionText(dialog, tr) })
-    : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: visibleText(dialog.target) });
-  toast({ tone: 'warning', text, sticky: true });
+  const name = brief(askerLabel(getS(), getUi().sessionTitles, dialog, tr));
+  const last = dialog.kind === 'confirm'
+    ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: actionText(dialog, tr, brief) })
+    : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: brief(dialog.target) });
+  const old = expiredNote && toastRows().some((row) => row.id === expiredNote?.id) ? expiredNote : null;
+  if (old) dismissToast(old.id);
+  const earlier = old?.count ?? 0;
+  const text = earlier > 0 ? `${last}\n${tr('Wcześniejsze pytania bez odpowiedzi: {count}', { count: earlier })}` : last;
+  expiredNote = { id: toast({ tone: 'warning', text, sticky: true }), count: earlier + 1 };
 }
 
 /** A request of the core: a new dialog at the end, a repeated one in its place, a withdrawn one out. */
