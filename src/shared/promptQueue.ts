@@ -129,6 +129,8 @@ export interface QueueSignal {
   reason?: StatusReason;
   failure?: string;
   detail?: StatusDetail;
+  /** 1.3.0: the CLI ended and its shell is there, whatever ran in it since (StatusTracker.cliGone). */
+  ended?: boolean;
   /** Precise signals (Claude hooks, the Codex notify hook) drive the cell: its "waiting / done" is a real turn end. */
   hooked: boolean;
   /** 1.3.0: the window took the terminal over and does not know yet what its CLI does. */
@@ -173,7 +175,7 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   if (!signal.agent || !signal.started || signal.unknown) return { kind: 'wait', why: 'start' };
   if (signal.sent) return signal.status === 'exited' ? { kind: 'pause', reason: 'exited' } : { kind: 'wait', why: 'sent' };
   const { status, reason, detail } = signal;
-  if (status === 'exited' || detail?.kind === 'cli-exited') return { kind: 'pause', reason: 'exited' };
+  if (status === 'exited' || signal.ended || detail?.kind === 'cli-exited') return { kind: 'pause', reason: 'exited' };
   if (status === 'working') return { kind: 'wait', why: 'working' };
   // A prompt of unimux may also reach an agent that sits at its first prompt (an AI team agent started without a task, a session
   // that a restart resumed). No signal says that it does, only its screen: without a prompt line there, a question may be open.

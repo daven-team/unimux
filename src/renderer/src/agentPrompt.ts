@@ -25,6 +25,7 @@ export function stateHere(cellId: string, text: string): TargetState {
     reason: status === 'waiting' && failure !== undefined ? 'error' : undefined,
     failure,
     detail: ui.statusDetails[cellId],
+    ended: terminals.cliEnded(cellId),
     unknown: terminals.isUnknown(cellId) || terminals.isStale(cellId),
     asks: terminals.asks(cellId),
     typed: typedSinceSettled(cellId),

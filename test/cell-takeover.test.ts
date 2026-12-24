@@ -247,6 +247,45 @@ it('forgets a status that was over before the terminal was taken over', async ()
   expect([page.deliverPrompt('cl', 'x'), pasted]).toEqual([false, []]);
 });
 
+it('types nothing into the shell of an ended agent after the user ran commands there', async () => {
+  const states = () => page.runAgentPrompt({ mode: 'send', queueBusy: false, items: ['cl', 'cx'].map((cellId) => ({ cellId, text: 'x' })) });
+  const exited = { state: 'exited', result: 'skipped' };
+  const write = async (text: string) => { for (const id of ['cl', 'cx']) page.terminals.entries.get(id).term.write(text); await run(50); };
+  signals = { cl: { ended: true }, cx: { ended: true } };
+  await boot({ cl: { items: [] }, cx: { cli: 'codex', items: [] } });
+  page.initPromptQueue();
+  await write('\x1b]133;C\x07');
+  expect(page.getUi().statusDetails.cl).toEqual({ kind: 'command' });
+  // The shell would run what is typed meanwhile as its next command.
+  expect([page.deliverPrompt('cl', 'x'), states()]).toEqual([false, { cl: exited, cx: exited }]);
+  await write('out\r\n\x1b]133;D;0\x07\x1b]133;A\x07PS C:\\p> ');
+  expect([page.getUi().statuses.cl, page.getUi().statusDetails.cl]).toEqual(['idle', undefined]);
+  expect([page.deliverPrompt('cl', 'x'), states()]).toEqual([false, { cl: exited, cx: exited }]);
+  page.addToQueue('cl', 'x');
+  await run(50);
+  expect(queueOf('cl').paused).toBe('exited');
+  page.sendQueuedNow('cl');
+  expect([page.toastRows().at(-1)?.text, pasted]).toEqual(['The cell is not running', []]);
+});
+
+it('sends "send now" to a CLI that the user started by hand after the first one ended, and nothing by itself', async () => {
+  signals = { cl: { ended: true } };
+  await boot({ cl: { items: [MINE] } });
+  page.initPromptQueue();
+  const write = async (text: string) => { page.terminals.entries.get('cl').term.write(text); await run(50); };
+  await write('\x1b]133;C\x07');
+  page.sendQueuedNow('cl');
+  expect(pasted).toEqual([]); // some other command: it does not take a paste
+  await write('\x1b[?2004h\x1b[2J\x1b[H$ rm x\r\n❯ 1. Yes\r\n  2. No\r\n Enter to confirm');
+  page.sendQueuedNow('cl');
+  expect(pasted).toEqual([]);
+  await write('\x1b[2J\x1b[H❯ ');
+  await run(10_000);
+  expect([pasted, page.runAgentPrompt({ mode: 'probe', queueBusy: false, items: [{ cellId: 'cl', text: 'x' }] }).cl.state]).toEqual([[], 'exited']);
+  page.sendQueuedNow('cl');
+  expect(pasted).toEqual([['cl', MINE.text]]);
+});
+
 it('keeps a cell ended whose process went before its terminal was taken over', async () => {
   signals = { cl: { up: true, hooked: true, status: 'working' } };
   await boot({ cl: { items: [WAIT] } }, ['cl']);

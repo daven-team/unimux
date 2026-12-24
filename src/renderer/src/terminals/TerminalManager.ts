@@ -547,6 +547,19 @@ class TerminalManager {
     if (missed.length) e.tracker.doubt();
   }
 
+  /** 1.3.0: the CLI of the agent cell ended: its plain shell is back, also after commands that the user ran there since. */
+  cliEnded(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.cliGone ?? false;
+  }
+
+  /**
+   * 1.3.0: in the shell of a CLI that ended runs a program that takes a prompt as one paste, as a CLI does that the user started
+   * there by hand. Any other command leaves what is typed to the shell, which runs it next.
+   */
+  takesPromptByHand(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.runsCommand === true && this.bracketedPaste(cellId);
+  }
+
   /**
    * 1.3.0: an earlier page said that the CLI does not work, and its prompt line does not show (yet): the history is still being
    * drawn, or a question came that nobody heard. Other providers have no prompt line that unimux knows.
@@ -554,7 +567,7 @@ class TerminalManager {
   isStale(cellId: string): boolean {
     const e = this.entries.get(cellId);
     if (!e || !e.agent || e.approximate || e.remote) return false;
-    return e.tracker.isTaken && e.tracker.status !== 'working' && e.tracker.detail?.kind !== 'cli-exited' && !this.promptLine(cellId);
+    return e.tracker.isTaken && e.tracker.status !== 'working' && !e.tracker.cliGone && !this.promptLine(cellId);
   }
 
   /** 1.3.0: the CLI itself said that it waits (StatusTracker.isSure); else the screen has to show its prompt line. */
@@ -565,7 +578,7 @@ class TerminalManager {
   /** 1.3.0: the screen of a running Claude Code or Codex shows a dialog that takes the keys, whatever its status says. */
   asks(cellId: string): boolean {
     const e = this.entries.get(cellId);
-    if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0 || e.tracker.detail?.kind === 'cli-exited') return false;
+    if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0 || (e.tracker.cliGone && !e.tracker.runsCommand)) return false;
     return asksOnScreen(e.codex, this.promptScreen(e));
   }
 
@@ -590,7 +603,7 @@ class TerminalManager {
   promptLine(cellId: string): PromptLine {
     const e = this.entries.get(cellId);
     if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0) return null;
-    if (e.tracker.detail?.kind === 'cli-exited' || !(e.codex || e.tracker.isUp)) return null;
+    if (e.tracker.cliGone || !(e.codex || e.tracker.isUp)) return null;
     // No hook tells that Codex works, but then it draws all the time.
     if (e.codex && performance.now() - (e.outputAt ?? -Infinity) < GAP_MS) return null;
     return promptLine(e.codex, this.promptScreen(e));

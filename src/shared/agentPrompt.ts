@@ -59,6 +59,8 @@ export interface TargetSignal {
   reason?: StatusReason;
   failure?: string;
   detail?: StatusDetail;
+  /** 1.3.0: the CLI ended and its shell is there, whatever ran in it since (StatusTracker.cliGone). */
+  ended?: boolean;
   /** 1.3.0: the window took the terminal over and does not know yet what its CLI does. */
   unknown?: boolean;
   /** 1.3.0: a dialog of the CLI is on the screen: the Enter of a prompt would answer it. */
@@ -76,7 +78,7 @@ export interface TargetSignal {
 export function targetState(sig: TargetSignal): TargetState {
   const { status, detail } = sig;
   if (!sig.started) return 'notStarted';
-  if (status === 'exited' || detail?.kind === 'cli-exited') return 'exited';
+  if (status === 'exited' || sig.ended || detail?.kind === 'cli-exited') return 'exited';
   if (status === 'working' || sig.sent) return 'working';
   if (status === 'waiting') {
     if (sig.failure === 'usage-limit') return 'limit';

@@ -348,6 +348,16 @@ export class StatusTracker {
     return !this.agentCell || this.agentGone;
   }
 
+  /** The agent CLI of this process ended, whatever its shell did since (the detail names only what came last). */
+  get cliGone(): boolean {
+    return this.agentCell && this.agentGone;
+  }
+
+  /** A command runs in the shell; after the end of the CLI that may be one that the user started by hand. */
+  get runsCommand(): boolean {
+    return this.shellMode && this.commandRunning;
+  }
+
   /** Precise signals drive this cell: Claude hooks, or Codex whose notify hook has reported. */
   get isHooked(): boolean {
     return this.hooked || this.codexNotified;

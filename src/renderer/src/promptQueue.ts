@@ -74,15 +74,16 @@ function steadyLine(cellId: string): PromptLine {
 /**
  * 1.3.0: why nothing may be typed into the cell now, whoever sends it: its CLI is gone (its shell would run the prompt as a
  * command), the CLI asks the user something (the Enter would answer that), or this window does not know yet what the CLI does.
+ * `byHand`: the user sends it into this very cell, so a CLI that they started again in the shell themselves gets it too.
  */
-function whyBlocked(cellId: string): 'ended' | 'asks' | 'unknown' | null {
-  if (terminals.status(cellId) === 'exited' || terminals.detail(cellId)?.kind === 'cli-exited') return 'ended';
+function whyBlocked(cellId: string, byHand = false): 'ended' | 'asks' | 'unknown' | null {
+  if (terminals.status(cellId) === 'exited' || (terminals.cliEnded(cellId) && !(byHand && terminals.takesPromptByHand(cellId)))) return 'ended';
   if (terminals.asks(cellId) || asksUser(cellId)) return 'asks';
   return terminals.isUnknown(cellId) || terminals.isStale(cellId) ? 'unknown' : null;
 }
 
 /** Every prompt passes here (deliverPrompt). */
-export const typingBlocked = (cellId: string): boolean => whyBlocked(cellId) !== null;
+export const typingBlocked = (cellId: string, byHand = false): boolean => whyBlocked(cellId, byHand) !== null;
 
 /** The status of the cell says that its CLI asks something. */
 function asksUser(cellId: string): boolean {
@@ -108,6 +109,7 @@ export function verdictFor(cellId: string): QueueVerdict {
     reason: status === 'waiting' ? (failure !== undefined ? 'error' : undefined) : undefined,
     failure,
     detail: ui.statusDetails[cellId],
+    ended: terminals.cliEnded(cellId),
     hooked: terminals.hooked(cellId),
     given: terminals.givenTurn(cellId),
     unknown: terminals.isUnknown(cellId),
@@ -159,10 +161,10 @@ function evaluate(cellId: string): void {
 }
 
 /** Sends one prompt of the queue (the first, or `itemId`) into the cell and takes it off the queue. */
-function send(cellId: string, itemId?: string): boolean {
+function send(cellId: string, itemId?: string, byHand = false): boolean {
   const cell = findCell(getS(), cellId)?.cell;
   const item = itemId ? cell?.promptQueue?.items.find((i) => i.id === itemId) : cell?.promptQueue?.items[0];
-  if (!cell || !item || typingBlocked(cellId)) return false;
+  if (!cell || !item || typingBlocked(cellId, byHand)) return false;
   // Without bracketed paste every line break would submit a line of its own: such a prompt is not sent.
   if (/[\r\n]/.test(item.text) && !terminals.bracketedPaste(cellId)) {
     editQueue(cellId, (q) => pauseQueue(q, 'paste'));
@@ -172,7 +174,7 @@ function send(cellId: string, itemId?: string): boolean {
   lineSince.delete(cellId);
   window.mc.reportPromptSent(cellId, item.id);
   editQueue(cellId, (q) => removeQueued(q, item.id));
-  deliverPrompt(cellId, item.text);
+  deliverPrompt(cellId, item.text, true, byHand);
   return true;
 }
 
@@ -180,10 +182,10 @@ function send(cellId: string, itemId?: string): boolean {
  * Pastes a prompt into an agent cell and presses Enter, the way the queue does (also for "send one prompt to several agents",
  * renderer/agentPrompt.ts): a prompt sent at the end of a turn waits for its turn to start (else the queue pauses), and the paste
  * and its Enter do not count as the user typing. Without `submit` the caller presses Enter itself (terminals.submit) within a
- * second (renderer/loginResume.ts). False: nothing was typed (typingBlocked).
+ * second (renderer/loginResume.ts). `byHand`: see whyBlocked. False: nothing was typed (typingBlocked).
  */
-export function deliverPrompt(cellId: string, text: string, submit = true): boolean {
-  if (typingBlocked(cellId)) return false;
+export function deliverPrompt(cellId: string, text: string, submit = true, byHand = false): boolean {
+  if (typingBlocked(cellId, byHand)) return false;
   // Sent while the agent works ("send now"): it lands in the agent's own input queue, the running turn is not "its" turn.
   if (getUi().statuses[cellId] !== 'working') {
     setRuntime((r) => ({ sent: { ...r.sent, [cellId]: true } }));
@@ -235,11 +237,11 @@ export const goOnAfterStart = (cellId: string): void =>
   editQueue(cellId, (q) => (q?.paused === 'exited' && q.items.every((item) => item.keep) ? resumeQueue(q) : q));
 /** "Send now": the user's explicit choice, also while the agent works (it takes it into its own input queue), but no answer to it. */
 export function sendQueuedNow(cellId: string, itemId?: string): void {
-  const why = terminals.has(cellId) && isStarted(cellId) ? whyBlocked(cellId) : 'ended';
+  const why = terminals.has(cellId) && isStarted(cellId) ? whyBlocked(cellId, true) : 'ended';
   if (why === 'ended') return void toast(tr('Komórka nie jest uruchomiona'), 'error');
   if (why === 'asks') return void toast(tr('Agent czeka na Twoją odpowiedź w terminalu. Prompt został w kolejce, wyślij go po odpowiedzi.'), 'error');
   if (why) return void toast(tr('unimux jeszcze nie wie, co robi agent. Prompt został w kolejce, spróbuj ponownie za chwilę.'), 'error');
-  if (!send(cellId, itemId)) toast(tr('Terminal nie przyjmuje wklejania wielu linii naraz, więc prompt nie został wysłany.'), 'error');
+  if (!send(cellId, itemId, true)) toast(tr('Terminal nie przyjmuje wklejania wielu linii naraz, więc prompt nie został wysłany.'), 'error');
 }
 
 /** Opens the queue panel of a cell (the focused one by default) with the add field focused. */
