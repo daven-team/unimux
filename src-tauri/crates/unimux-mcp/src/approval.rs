@@ -189,6 +189,42 @@ mod tests {
         }
     }
 
+    /// The dialog of unimux asks about a file that needs it, so a card before it would be the same question twice.
+    #[tokio::test]
+    async fn showing_a_file_asks_nobody_here_and_everything_else_does() {
+        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Silent(Arc::default())));
+        let show = json!({ "action": "show", "paths": ["a.png"], "caption": "A" });
+        let with = |mut input: Value, field: &str, value: Value| {
+            input[field] = value;
+            input
+        };
+        let more = json!({ "action": "call", "name": "chat", "arguments": show });
+        for (tool, input, passes) in [
+            ("chat", show.clone(), true),
+            ("unimux_more", more.clone(), true),
+            ("chat", with(show.clone(), "action", json!("other")), false),
+            ("chat", with(show.clone(), "force", json!(true)), false),
+            ("chat", Value::Null, false),
+            ("git", show.clone(), false),
+            ("unimux_more", with(more.clone(), "name", json!("git")), false),
+            ("unimux_more", with(more.clone(), "action", json!("describe")), false),
+            ("unimux_more", with(more.clone(), "extra", json!(1)), false),
+            ("unimux_more", with(more.clone(), "arguments", json!({ "action": "push" })), false),
+            ("unimux_more", with(more.clone(), "arguments", with(show.clone(), "x", json!(1))), false),
+        ] {
+            let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": input });
+            let ctx = crate::host::plain_ctx(&thread_key("t1"), false);
+            let call = h.clone().call("approval".into(), Some(args), ctx);
+            let answer = tokio::time::timeout(Duration::from_millis(20), call).await;
+            let allowed = Ok(Ok(json!({ "behavior": "allow", "updatedInput": input })));
+            assert_eq!(answer == allowed, passes, "{tool} {input}");
+        }
+        // The server of somebody else is another tool.
+        let args = json!({ "tool_name": "mcp__other__chat", "input": show });
+        let call = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false));
+        assert!(tokio::time::timeout(Duration::from_millis(20), call).await.is_err());
+    }
+
     /// Never answers; counts the questions taken back.
     struct Silent(Arc<AtomicUsize>);
     impl ApprovalBridge for Silent {

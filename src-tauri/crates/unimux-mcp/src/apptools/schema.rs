@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::dashboard_help::CARDS_HELP;
-use super::registry::{APP_ACTIONS, GROUPS, GroupDef, field_doc};
+use super::registry::{APP_ACTIONS, CHAT_GROUP, GROUPS, GroupDef, field_doc};
 use super::wait_help::WAITS_HELP;
 use super::workflow_help::STEPS_HELP;
 use super::{ActionDef, FieldKind};
@@ -25,6 +25,8 @@ pub const TEXT_MAX: f64 = 200_000.0;
 
 /// Longest document field (a dashboard page; the dashboard counts its bytes).
 pub const DOC_MAX: f64 = 524_288.0;
+
+const CHAT_HELP: &str = "PNG, JPG, GIF and WebP are drawn in the chat (up to 20 MB), every other file is a card the user opens or saves (up to 100 MB); make an SVG a PNG to have it drawn. unimux keeps its own copy, so you may delete the file. All files or none: an error names the path and the reason. A file from outside your folder, worktree and project, or one that may hold passwords, asks the user once. Your client may ask on its own as well.";
 
 fn zod_of(kind: FieldKind) -> Schema {
     match kind {
@@ -154,6 +156,9 @@ pub fn help(group: &str) -> Option<String> {
     }
     if group == "waits" {
         lines.push(WAITS_HELP.to_string());
+    }
+    if group == CHAT_GROUP {
+        lines.push(CHAT_HELP.to_string());
     }
     lines.push(format!("A denied confirmation returns {{\"denied\":true}}: tell the user, do not retry. Example: {}", g.example));
     Some(lines.join("\n"))

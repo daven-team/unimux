@@ -161,6 +161,29 @@ fn the_token_of_a_thread_names_the_run_it_belongs_to() {
 }
 
 #[test]
+fn the_app_layer_follows_the_settings_and_the_provider() {
+    let layer = |provider: &str, settings: Value, url: &str| {
+        let ctx = test_context(json!({ "version": 1, "projects": [], "profiles": [], "settings": settings }));
+        let thread = json!({ "id": "t", "agentRef": "unimux:reviewer", "projectId": "p", "cwd": "/p", "title": "T",
+            "titleSource": "user", "provider": provider, "model": null, "permission": "ask", "status": "idle", "createdAt": 1,
+            "updatedAt": 1 });
+        let mcp = McpGrant { url: url.into(), token: "t".into(), servers: Vec::new() };
+        AppChatDeps::new(&ctx).app_layer(&serde_json::from_value(thread).unwrap(), &mcp).unwrap()
+    };
+    let url = "http://127.0.0.1:1/mcp";
+    let is_told_of_the_tool = |text: &str| text.contains("the unimux tool chat");
+    let text = layer("claude", json!({ "language": "pl" }), url);
+    assert!(is_told_of_the_tool(&text) && text.contains("\"reviewer\"") && text.contains("Polish"), "{text}");
+    assert!(is_told_of_the_tool(&layer("codex", json!({}), url)) && is_told_of_the_tool(&layer("gemini", json!({}), url)));
+    // Without the tool the answer itself shows the picture.
+    for text in
+        [layer("pi", json!({}), url), layer("claude", json!({ "agentTools": false }), url), layer("claude", json!({}), "")]
+    {
+        assert!(!is_told_of_the_tool(&text) && text.contains("![what it shows]"), "{text}");
+    }
+}
+
+#[test]
 fn a_blocked_opencode_version_blocks_the_endpoints_that_run_it() {
     let state = json!({ "settings": { "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1",
         "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }] } });

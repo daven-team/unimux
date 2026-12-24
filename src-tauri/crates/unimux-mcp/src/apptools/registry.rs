@@ -102,7 +102,15 @@ pub static GROUPS: &[GroupDef] = &[
         intro: "Waits: a command from outside (a CI job, a deploy script, a long build) wakes you and may pass data. create answers the command.",
         example: "{\"action\":\"create\",\"name\":\"deploy\",\"timeoutMinutes\":60}",
     },
+    GroupDef {
+        name: CHAT_GROUP,
+        intro: "Show the user a picture or hand over a file, right in this Agent mode chat.",
+        example: "{\"action\":\"show\",\"paths\":[\"out/report.pdf\"],\"caption\":\"The report for May\"}",
+    },
 ];
+
+/// The group for the chat an Agent mode thread is. A terminal cell has none.
+pub const CHAT_GROUP: &str = "chat";
 
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
 /// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
@@ -780,6 +788,9 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     once("waits", "create", C, &[req("name", Name), req("timeoutMinutes", Int)]),
     read("waits", "list", C, &[]),
     write("waits", "close", C, &[req("waitId", Id)]),
+    // ── chat (the core: ChatService): the caller's own thread; its handler asks about a file from elsewhere
+    // (mcp_app/chat.rs), and automation_tools.rs keeps Claude from asking a second time ──
+    once(CHAT_GROUP, "show", C, &[req("paths", Strings), opt("caption", Short)]),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -833,6 +844,8 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("waits", "name") => "what you wait for, up to 80 characters",
         ("waits", "timeoutMinutes") => "1-10080: then you are told that nothing came",
         ("waits", "waitId") => "from create or list",
+        (CHAT_GROUP, "paths") => "1-10 files, absolute or relative to your folder",
+        (CHAT_GROUP, "caption") => "one line below them",
         _ => return name_doc(name),
     })
 }

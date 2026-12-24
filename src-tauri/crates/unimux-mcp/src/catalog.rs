@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::apptools::dashboard_help::{CHARTS_HELP, DASHBOARD_SCRIPTS_HELP};
 use crate::apptools::more::more_tool;
+use crate::apptools::registry::CHAT_GROUP;
 use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
 
 /// The MCP role of a cell. `Member` (1.2.8) is never stored in the state: it is an agent cell without a team role while
@@ -730,20 +731,27 @@ impl CatalogVariant {
 
     /// The app groups the variant lists, in list order.
     pub fn groups(self) -> Vec<&'static str> {
-        match self.client {
+        let mut groups = match self.client {
             McpClientKind::Claude => GROUPS
                 .iter()
                 .map(|g| g.name)
-                .filter(|n| !ALIAS_GROUPS.contains(n) && !CLAUDE_DEFERRED_GROUPS.contains(n))
+                .filter(|n| !ALIAS_GROUPS.contains(n) && !CLAUDE_DEFERRED_GROUPS.contains(n) && *n != CHAT_GROUP)
                 .collect(),
             McpClientKind::Codex | McpClientKind::Acp => DIRECT_GROUPS_CODEX.to_vec(),
+        };
+        if self.role == RoleKind::AgentSession {
+            groups.push(CHAT_GROUP);
         }
+        groups
     }
 
     /// The groups behind `unimux_more`, in registry order: every one the variant does not list, without the 1.2.8 aliases.
+    /// A member is always a terminal cell and has no chat; a thread of a channel has one of the team's roles.
     pub fn deferred(self) -> Vec<&'static str> {
         let listed = self.groups();
-        GROUPS.iter().map(|g| g.name).filter(|n| !ALIAS_GROUPS.contains(n) && !listed.contains(n)).collect()
+        let has_no_chat = self.role == RoleKind::Member;
+        let is_hidden = |n: &&str| !ALIAS_GROUPS.contains(n) && !listed.contains(n) && !(has_no_chat && *n == CHAT_GROUP);
+        GROUPS.iter().map(|g| g.name).filter(is_hidden).collect()
     }
 }
 
@@ -806,6 +814,12 @@ fn build_variant(variant: CatalogVariant) -> Vec<Value> {
     if !variant.deferred().is_empty() {
         list.push(more_tool());
     }
+    if variant.client == McpClientKind::Claude
+        && let Some(chat) = list.iter_mut().find(|t| t["name"] == CHAT_GROUP)
+    {
+        // Claude Code hides the tools of MCP servers behind a search of its own: this one must be known without it.
+        chat["_meta"] = json!({ "anthropic/alwaysLoad": true });
+    }
     if variant.role == RoleKind::AgentSession {
         // They work on terminal cells: a thread that knows them anyway is told to use `agents`.
         list.retain(|t| !APP_GRID_TOOLS.iter().any(|name| t["name"] == *name));
@@ -839,7 +853,7 @@ pub fn tools_for(variant: CatalogVariant, app_tools: bool) -> &'static [Value] {
 }
 
 /// What an Agent mode session is told: like [`MEMBER_NOTE`], for a chat the user reads in unimux.
-pub const AGENT_SESSION_NOTE: &str = "The user reads this chat in unimux's Agent mode; you have no terminal cell and no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, SSH, databases, git, files, library, agents, skills, MCP servers). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
+pub const AGENT_SESSION_NOTE: &str = "The user reads this chat in unimux's Agent mode; you have no terminal cell and no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, SSH, databases, git, files, library, agents, skills, MCP servers). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. To show the user a picture or hand over a file call chat {action:\"show\", paths}.";
 
 /// What the clients with a short list are told about the rest.
 pub const MORE_NOTE: &str = "More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them.";
@@ -851,6 +865,9 @@ fn claude_more_note(deferred: &[&str]) -> String {
         deferred.join(", ")
     )
 }
+
+/// How a thread with a role in a team, whose list has no room for the group, shows a file.
+const TEAM_CHAT_NOTE: &str = "To show the user a picture or hand over a file call unimux_more {action:\"call\", name:\"chat\", arguments:{action:\"show\", paths}}.";
 
 /// The instructions that go with [`tools_for`].
 pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Delegation, app_tools: bool) -> String {
@@ -864,6 +881,9 @@ pub fn variant_instructions(variant: CatalogVariant, who: &Who, delegation: &Del
             format!("Unimux: you are Agent mode thread {thread}. {AGENT_SESSION_NOTE} help {{topic}} explains the tools.")
         }
     };
+    let is_thread = who.cell.starts_with(THREAD_ACTOR_PREFIX);
+    let text =
+        if app_tools && is_thread && variant.role != RoleKind::AgentSession { format!("{text} {TEAM_CHAT_NOTE}") } else { text };
     match variant.client {
         _ if !app_tools || variant.deferred().is_empty() => text,
         McpClientKind::Codex | McpClientKind::Acp => format!("{text} {MORE_NOTE}"),

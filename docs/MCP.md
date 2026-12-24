@@ -47,6 +47,7 @@ Nowe w 1.3.0:
 | `waits` | `create` (`name`, `timeoutMinutes`), `list`, `close` (zob. [Oczekiwania](#oczekiwania)) | `create`, tylko gdy oczekiwanie uruchamia przepływ pracy, w którym agent ma pełny dostęp |
 | `routines` | Harmonogram projektu agenta: `list`, `create`, `update`, `delete`, `runNow` (zob. [Harmonogram i przepływy pracy](#harmonogram-i-przepływy-pracy)) | `create`, `update` i `delete`, zawsze; `runNow`, gdy wystartowałby agent z pełnym dostępem |
 | `workflows` | Przepływy pracy projektu agenta: `list`, `status`, `run`, `create` | `create`, zawsze, z pokazanym każdym krokiem; `run`, zawsze, gdy agent któregoś kroku ma pełny dostęp, z wartościami, które dostanie |
+| `chat` | `show` (`paths`, od 1 do 10 plików, `caption`): agent pokazuje obraz albo oddaje plik w swoim czacie (zob. [Obrazy i pliki od agenta](#obrazy-i-pliki-od-agenta)). Tylko w trybie Agent | Gdy plik leży poza projektem albo może zawierać hasła lub klucze |
 
 **Nie każde narzędzie jest na liście.** Definicje narzędzi kosztują tokeny w każdej rozmowie, więc każdy klient dostaje własną listę, a resztę znajduje przez `unimux_more`: `search` (`query`) szuka narzędzi, `describe` (`name`) pokazuje akcje i pola jednego z nich, a `call` (`name`, `arguments`) uruchamia je z tymi samymi pytaniami, limitami i wpisami w Aktywności co wywołanie bezpośrednie.
 
@@ -54,6 +55,8 @@ Nowe w 1.3.0:
 | --- | --- | --- |
 | Claude Code | `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library` | `threads`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines`, `workflows`, `waits` |
 | Codex i pozostali agenci (ACP) | `projects`, `grids`, `library`, `usage` | cała reszta |
+
+Wątek trybu Agent ma na liście także `chat`; wątek kanału Dyrygenta woła je przez `unimux_more`.
 
 `get_context`, `help` i narzędzia zespołu danej roli są zawsze na liście.
 
@@ -65,6 +68,16 @@ Nowe w 1.3.0:
 
 **Czego nie ma.** Konta Claude (dodawanie, usuwanie, przełączanie, logowanie) są celowo niedostępne. Ustawienia aplikacji, aktualizacje, alerty, monitor i wyszukiwanie w historii rozmów CLI też nie (`threads` szuka tylko w trybie Agent). Pliki projektu agent edytuje własnymi narzędziami; przez MCP tylko je otwiera.
 
+### Obrazy i pliki od agenta
+
+Poproś agenta w trybie Agent o zrzut ekranu, wykres albo raport, a zobaczysz go w czacie. Agent woła `chat` `show`; unimux robi własną kopię pliku, więc oryginał można potem usunąć. PNG, JPG, GIF i WebP (do 20 MB) widać od razu, każdy inny plik (do 100 MB) to karta. Wywołanie pokazuje wszystkie pliki albo żaden, a ten sam plik w jednej turze pojawia się raz.
+
+- **Bez pytania:** pliki z folderu wątku, jego worktree i projektu, oraz obrazy z folderu tymczasowego systemu i obrazy, które wygenerował Codex. Gdy projektem jest cały folder domowy albo dysk, bez pytania przechodzą tylko obrazy.
+- **unimux pyta, za każdym razem i z pełną ścieżką:** pliki z innych miejsc oraz takie, które mogą zawierać hasła lub klucze (`.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, foldery `.ssh`, `.aws`, `.claude`, `.codex` i podobne), także w projekcie. Plik zmieniony w czasie pytania nie jest pokazywany. W harmonogramie i przepływie pracy nikt nie odpowie, więc taki plik jest odrzucany.
+- **Nigdy:** dane samego unimux i pliki z innego komputera.
+
+Agent bez narzędzi unimux (Pi albo wyłączony przełącznik) dostaje wskazówkę, żeby wstawić obraz albo link do pliku w swojej odpowiedzi.
+
 ### Tryb Agent
 
 Wątek trybu Agent to agent jak komórka, z takimi różnicami:
@@ -72,6 +85,7 @@ Wątek trybu Agent to agent jak komórka, z takimi różnicami:
 - **Własny token.** Ma go każdy wątek; ponowny start jego sesji tworzy nowy token i unieważnia poprzedni. Archiwizacja wątku odbiera token i usuwa jego pliki.
 - **Narzędzia.** Wątek dostaje narzędzia unimux bez `create_grid`, `update_grid` i `close_grid`, które dotyczą komórek z terminalem: innych agentów uruchamia przez `agents`. Nie ma narzędzi zespołu, z wyjątkiem kanału Dyrygenta, w którym wątek pracuje jako koordynator albo wykonawca.
 - **Pytania o zgodę.** Wątek Claude ma jeszcze jedno narzędzie, `approval`: wywołuje je sam Claude Code, gdy narzędzie wymaga zgody, a odpowiada karta w czacie (zezwól albo odmów). Komórki z terminalem i inni dostawcy nigdy go nie widzą; Codex i agenci ACP pytają przez własny protokół.
+- **Co agent wie o czacie.** Przed instrukcjami agenta unimux dopisuje kilka zdań: kim jest, w jakim języku pisać i jak pokazać obraz, plik albo wykres. W Codexie Twoje własne `developer_instructions` zostają przed nimi.
 - **Jak dociera token.** Claude czyta go z prywatnego pliku `--mcp-config` wątku (`chat/mcp/<wątek>.json`), Codex dostaje go potokiem do swojego app servera, a agent ACP w protokole. Agent ACP, który przyjmuje tylko serwery MCP typu stdio, uruchamia zamiast tego `unimux --mcp-stdio-bridge <plik>`, który przekazuje wiadomości do działającej aplikacji; token jest w tym pliku (`chat/bridge/<wątek>.token`). Oba pliki mają uprawnienia 0600 na macOS i Linuksie, a na Windows leżą w profilu użytkownika. Token nigdy nie trafia do wiersza poleceń.
 
 Dostawcy inni niż Claude Code i Codex dostają narzędzia unimux tylko w trybie Agent, nie w komórkach z terminalem. Pi w ogóle nie przyjmuje serwerów MCP.
@@ -182,7 +196,7 @@ Przykład polecenia: „Dodaj Backend i Reviewer do tego gridu, nadaj im różne
 | Narzędzia | Zastosowanie | Kto |
 | --- | --- | --- |
 | `get_context`, `help` | Tożsamość komórki i liczniki skrzynki; dłuższe wyjaśnienia na żądanie (także temat każdej grupy narzędzi unimux) | każdy agent z MCP |
-| `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library`, `threads`, `agents`, `skills`, `mcpServers`, `dashboard`, `waits`, `routines`, `workflows` | Narzędzia unimux (zob. [Narzędzia unimux dla agentów](#narzędzia-unimux-dla-agentów)) | każdy agent, gdy przełącznik jest włączony |
+| `projects`, `grids`, `ssh`, `databases`, `git`, `files`, `usage`, `library`, `threads`, `agents`, `skills`, `mcpServers`, `dashboard`, `waits`, `routines`, `workflows`, `chat` | Narzędzia unimux (zob. [Narzędzia unimux dla agentów](#narzędzia-unimux-dla-agentów)) | każdy agent, gdy przełącznik jest włączony |
 | `unimux_more` | `search`, `describe` i `call` dla narzędzi unimux, których nie ma na liście klienta | każdy agent, gdy przełącznik jest włączony |
 | `notes`, `snippets` | Nazwy z 1.2.8 dla `library`: wywoływalne, bez wypisywania. `snippets` pokazuje też presety zespołów (`list`) i przydziela śledzone zadanie (`apply`, tylko koordynator); przy wyłączonym przełączniku koordynator nadal ma je na liście | każdy agent, gdy przełącznik jest włączony |
 | `approval` | Pytania o zgodę wątku Claude; wywołuje je sam Claude Code | wątki Claude w trybie Agent |
@@ -238,7 +252,7 @@ Użytkownik, który ufa zespołowi, może zatwierdzić narzędzia z góry w Code
 
 Połączenie można sprawdzić bez modelu: `npm run test:mcp` (`scripts/verify-mcp-cli.mjs`, po `npm run build:check`) uruchamia serwer MCP buildu testowego na danych tymczasowych, podłącza do niego zainstalowane CLI `claude` i `codex` z tymczasowym `CLAUDE_CONFIG_DIR` / `CODEX_HOME` i konfiguracją, którą unimux zapisuje dla komórki, i uruchamia je z lokalną atrapą API modelu. Niezainstalowane CLI jest pomijane.
 
-Claude Code 2.1.x odkłada narzędzia MCP za swoim ToolSearch: model widzi najpierw tylko nazwy narzędzi (`mcp__unimux__read_inbox`, ...) i instrukcje serwera, a schematy wczytuje, gdy ich potrzebuje.
+Claude Code 2.1.x odkłada narzędzia MCP za swoim ToolSearch: model widzi najpierw tylko nazwy narzędzi (`mcp__unimux__read_inbox`, ...) i instrukcje serwera, a schematy wczytuje, gdy ich potrzebuje. Narzędzie `chat` jest z tego wyłączone (`anthropic/alwaysLoad`).
 
 **Pytania do użytkownika (elicitations).** Klient, który deklaruje obsługę elicitation (Claude Code tak), dostaje sesję MCP; wywołanie narzędzia może wtedy zapytać użytkownika w oknie samego agenta zamiast zakończyć się błędem:
 

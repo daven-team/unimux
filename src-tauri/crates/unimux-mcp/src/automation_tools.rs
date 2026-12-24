@@ -4,6 +4,8 @@
 
 use serde_json::{Value, json};
 
+use crate::apptools::more::MORE_TOOL;
+use crate::apptools::registry::CHAT_GROUP;
 use crate::tools::BoxFuture;
 
 pub const ROUTINE_NO_UPDATE_TOOL: &str = "routine_no_update";
@@ -64,8 +66,28 @@ pub(crate) fn workflow_answer_of(run_id: &str) -> Value {
     def
 }
 
-/// Whether a permission prompt names a tool that needs none: it changes nothing but the run of its own thread.
+/// Whether a permission prompt names a tool that needs none: it changes nothing but the run of its own thread, or it shows a
+/// file in the chat, where unimux itself asks about the files that need it.
 pub(crate) fn needs_no_permission(prompt_input: &Value) -> bool {
-    let tool = prompt_input["tool_name"].as_str().and_then(|name| name.strip_prefix("mcp__unimux__"));
-    matches!(tool, Some(ROUTINE_NO_UPDATE_TOOL | WORKFLOW_ANSWER_TOOL))
+    let input = &prompt_input["input"];
+    match prompt_input["tool_name"].as_str().and_then(|name| name.strip_prefix("mcp__unimux__")) {
+        Some(ROUTINE_NO_UPDATE_TOOL | WORKFLOW_ANSWER_TOOL) => true,
+        Some(CHAT_GROUP) => is_show(input),
+        // It runs any tool: only this very call passes.
+        Some(MORE_TOOL) => {
+            has_only(input, &["action", "name", "arguments"])
+                && input["action"] == "call"
+                && input["name"] == CHAT_GROUP
+                && is_show(&input["arguments"])
+        }
+        _ => false,
+    }
+}
+
+fn is_show(input: &Value) -> bool {
+    has_only(input, &["action", "paths", "caption"]) && input["action"] == "show"
+}
+
+fn has_only(input: &Value, known: &[&str]) -> bool {
+    input.as_object().is_some_and(|fields| fields.keys().all(|name| known.contains(&name.as_str())))
 }
