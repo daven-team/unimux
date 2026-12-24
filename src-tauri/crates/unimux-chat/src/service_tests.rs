@@ -1412,15 +1412,23 @@ async fn a_start_whose_first_message_is_refused_leaves_nothing() {
     let logs: Vec<_> = logs.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(logs, [crate::store::log_file_name(&busy)]);
 
-    // Its pictures, which it already has when its first message is refused.
+    // Its pictures, which it already has when its first message is refused. The draft keeps them for the next try.
     let id = ThreadId::new();
-    let own = crate::media::MediaOwner::from(&id);
+    let draft = crate::ids::MediaId::new().0;
+    let own = crate::media::MediaOwner::Draft(draft.clone());
     let new = crate::media::NewMedia::new("a.txt", crate::event::MediaOrigin::User);
     let media = h.svc.media().add_bytes(&own, b"x", new).unwrap();
-    assert!(h.svc.media().get(&own, &media.id).is_some());
     let with_pictures = StartThreadRequest { thread_id: Some(id.clone()), ..request(None) };
-    assert_eq!(h.svc.start(with_pictures).await.unwrap_err().code, ChatErrorCode::NotInstalled);
-    assert!(!h.svc.shared.dirs.media_dir().join(&id.0).exists());
+    // Refused before anything was made for it, and by its first message.
+    let unknown = StartThreadRequest { project_id: "none".into(), cwd: None, ..with_pictures.clone() };
+    for (request, code) in [(unknown, ChatErrorCode::Refused), (with_pictures, ChatErrorCode::NotInstalled)] {
+        let sent = h.svc.media().copy_draft(&draft, std::slice::from_ref(&media.id), &id).unwrap();
+        assert_eq!(sent, std::slice::from_ref(&media));
+        assert!(h.svc.shared.dirs.media_dir().join(&id.0).exists());
+        assert_eq!(h.svc.start(request).await.unwrap_err().code, code);
+        assert!(!h.svc.shared.dirs.media_dir().join(&id.0).exists());
+    }
+    assert!(h.svc.media().get(&own, &media.id).is_some_and(|kept| kept.path.is_some()));
 }
 
 /// Its sender heard "Ok" and has the message no more. The refused one is still with the caller of the start.

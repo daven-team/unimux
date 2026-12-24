@@ -1,6 +1,6 @@
 //! The copies of the pictures and files of the chats: `<data>/chat/media/<threadId>/<sha256>.<ext>` with an `index.json` that
 //! leads from an id to its file. The same content is there once per thread, however many ids lead to it. Pictures of a message
-//! that is not sent yet lie in `media/drafts/<draftId>`.
+//! that is not sent yet lie in `media/drafts/<draftId>`. A file is written to `media/tmp` before it gets its place.
 //!
 //! The index is only a short cut: an id it lost is found again in the log of the thread, as every event holds its `ChatMedia`.
 //! Everything here waits for the disk.
@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -29,6 +29,7 @@ use crate::store::{ChatDirs, read_page, retry_transient};
 
 const INDEX: &str = "index.json";
 const DRAFTS: &str = "drafts";
+const TEMP: &str = "tmp";
 /// How long a copy that another program opened stays.
 const OPENED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -85,7 +86,8 @@ pub struct StoredMedia {
 pub struct OpenTarget {
     /// In the form a program and the user read.
     pub path: String,
-    /// The original is gone or changed, so this is a copy of what the chat shows.
+    /// The original is gone or changed, so this is a copy of what the chat shows. `false` for what never was a file of the
+    /// user (no [`ChatMedia::source_path`], like a pasted picture): it lost no original, so there is nothing to tell.
     pub is_copy: bool,
 }
 
@@ -109,6 +111,8 @@ pub struct MediaStore {
     locks: Mutex<HashMap<MediaOwner, Arc<Mutex<()>>>>,
     /// The threads whose log was searched for lost entries in this run.
     searched: Mutex<HashSet<MediaOwner>>,
+    /// Whether `media/tmp` was emptied in this run.
+    is_temp_empty: Once,
 }
 
 /// A file that was read in, not under its name yet.
@@ -127,7 +131,7 @@ struct Temp {
 
 impl Temp {
     fn create(folder: &Path) -> io::Result<Temp> {
-        let path = folder.join(format!("{}.tmp", MediaId::new()));
+        let path = folder.join(MediaId::new().0);
         Ok(Temp { file: Some(create_private(&path)?), path })
     }
 
@@ -150,7 +154,7 @@ impl Drop for Temp {
 
 impl MediaStore {
     pub fn new(dirs: &ChatDirs) -> MediaStore {
-        MediaStore { dirs: dirs.clone(), locks: Mutex::default(), searched: Mutex::default() }
+        MediaStore { dirs: dirs.clone(), locks: Mutex::default(), searched: Mutex::default(), is_temp_empty: Once::new() }
     }
 
     /// Keeps a copy of `file`. What was larger or changed while it was read is refused, not cut.
@@ -178,7 +182,12 @@ impl MediaStore {
         let lock = self.lock(owner);
         let _held = lock.lock();
         let mut index = self.load(owner, &folder).ok()?;
-        if !index.contains_key(&id.0) && !self.find_lost(owner, &folder, &mut index) {
+        self.look_up(owner, &folder, &mut index, id)
+    }
+
+    /// [`Self::get`] for one who has the lock of the owner and its index.
+    fn look_up(&self, owner: &MediaOwner, folder: &Path, index: &mut Index, id: &MediaId) -> Option<StoredMedia> {
+        if !index.contains_key(&id.0) && !self.find_lost(owner, folder, index) {
             return None;
         }
         let entry = entry_of(index.get(&id.0)?)?;
@@ -198,7 +207,8 @@ impl MediaStore {
     }
 
     /// The file to open or to show in its folder: the original while it still is what the chat shows, else a copy under its
-    /// proper name. `place` is the one of the thread.
+    /// proper name. The copy can only be read, so that a program asks where to save what the user changes in it: it goes after a
+    /// week. `place` is the one of the thread.
     pub fn open_target(&self, owner: &MediaOwner, id: &MediaId, place: &MediaPlace) -> Result<OpenTarget, MediaError> {
         let stored = self.get(owner, id).ok_or(MediaError::Gone)?;
         if let Some(path) = original_of(&stored.media, place) {
@@ -208,12 +218,18 @@ impl MediaStore {
         let folder = self.dirs.media_open_dir().join(MediaId::new().0);
         ensure_private_dir(&folder)?;
         let path = folder.join(safe_file_name(&stored.media.name));
-        copy_out(&stored, create_private(&path)?, &path)?;
-        Ok(OpenTarget { path: shown_path(&path), is_copy: true })
+        copy_out(&stored, create_private(&path)?, &path, mark::write)?;
+        set_read_only(&path, true)?;
+        Ok(OpenTarget { path: shown_path(&path), is_copy: stored.media.source_path.is_some() })
     }
 
-    /// Writes the copy to `to`, a path the user chose. A file from the internet stays marked as one.
+    /// Writes the copy to `to`, a path the user chose. A file from the internet stays marked as one, on every disk that can
+    /// hold a mark: a USB stick mostly cannot, and gets the file without it, as from every other program.
     pub fn save_as(&self, owner: &MediaOwner, id: &MediaId, to: &Path) -> Result<(), MediaError> {
+        self.save_with(owner, id, to, mark::write)
+    }
+
+    fn save_with(&self, owner: &MediaOwner, id: &MediaId, to: &Path, write_mark: MarkWriter) -> Result<(), MediaError> {
         let stored = self.get(owner, id).ok_or(MediaError::Gone)?;
         if stored.path.is_none() {
             return Err(MediaError::Gone);
@@ -222,7 +238,10 @@ impl MediaStore {
         let mut name = to.file_name().ok_or(RefuseReason::BadPath)?.to_owned();
         name.push(format!(".{}.tmp", MediaId::new()));
         let temp = to.with_file_name(name);
-        copy_out(&stored, File::create_new(&temp)?, &temp)?;
+        copy_out(&stored, File::create_new(&temp)?, &temp, |path, mark| match write_mark(path, mark) {
+            Err(e) if !mark::can_hold(path, &e) => Ok(()),
+            done => done,
+        })?;
         retry_transient(|| std::fs::rename(&temp, to)).map_err(|e| {
             let _ = std::fs::remove_file(&temp);
             e.into()
@@ -245,34 +264,41 @@ impl MediaStore {
         Ok(true)
     }
 
-    /// Gives a sent message what its draft had: the same ids, in the thread from now on. What the draft does not have is left
-    /// out.
-    pub fn move_draft(&self, draft: &str, ids: &[MediaId], thread: &ThreadId) -> Result<Vec<ChatMedia>, MediaError> {
+    /// Gives a message that is about to be sent what its draft has: the same ids, now in the thread too. All of them, or an
+    /// error and none.
+    ///
+    /// The draft keeps everything, as the message may still be refused and a pasted picture has no other original. Only when
+    /// the message was accepted it goes, with [`Self::remove_all`]. Until then this can be called again. An id that the draft
+    /// has no more is taken as the thread has it; one that neither has is [`MediaError::Gone`].
+    pub fn copy_draft(&self, draft: &str, ids: &[MediaId], thread: &ThreadId) -> Result<Vec<ChatMedia>, MediaError> {
         let (from, to) = (MediaOwner::Draft(draft.to_string()), MediaOwner::from(thread));
-        let folder = self.folder(&to)?;
-        ensure_private_dir(&self.dirs.media_dir())?;
-        ensure_private_dir(&folder)?;
-        let mut moved = Vec::new();
+        let (_, folder) = (self.folder(&from)?, self.make_folder(&to)?);
+        let lock = self.lock(&to);
+        let _held = lock.lock();
+        let mut index = self.load(&to, &folder)?;
+        let (mut copied, mut ready) = (Vec::new(), Vec::new());
         for id in ids {
-            let Some(StoredMedia { media, path: Some(path), mark }) = self.get(&from, id) else { continue };
+            let Some(StoredMedia { media, path: Some(path), mark }) = self.get(&from, id) else {
+                let known = self.look_up(&to, &folder, &mut index, id).filter(|known| known.path.is_some());
+                copied.push(known.ok_or(MediaError::Gone)?.media);
+                continue;
+            };
             let file = path.file_name().and_then(|name| name.to_str()).ok_or(MediaError::Gone)?.to_string();
-            {
-                let lock = self.lock(&to);
-                let _held = lock.lock();
-                if !is_file_of(&folder.join(&file), media.size) {
-                    let mut temp = Temp::create(&folder)?;
-                    io::copy(&mut open_no_wait(&path)?, temp.file.as_mut().ok_or(MediaError::Gone)?)?;
-                    temp.move_to(&folder.join(&file))?;
+            if !is_file_of(&folder.join(&file), media.size) {
+                let mut temp = self.new_temp()?;
+                if io::copy(&mut open_no_wait(&path)?, temp.file.as_mut().ok_or(MediaError::Gone)?)? != media.size {
+                    return Err(MediaError::Gone);
                 }
-                let mut index = self.load(&to, &folder)?;
-                index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark }));
-                save(&folder, &index)?;
+                ready.push((temp, folder.join(&file)));
             }
-            // The thread has it now: a draft that keeps its copy is only swept later.
-            let _ = self.remove(&from, id);
-            moved.push(media);
+            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark }));
+            copied.push(media);
         }
-        Ok(moved)
+        for (temp, place) in ready {
+            temp.move_to(&place)?;
+        }
+        save(&folder, &index)?;
+        Ok(copied)
     }
 
     /// Takes everything of `owner` out.
@@ -292,20 +318,38 @@ impl MediaStore {
         }
     }
 
+    /// The folder of an owner, made when it is not there.
+    fn make_folder(&self, owner: &MediaOwner) -> Result<PathBuf, MediaError> {
+        let folder = self.folder(owner)?;
+        ensure_private_dir(&self.dirs.media_dir())?;
+        ensure_private_dir(&folder)?;
+        if is_folder(&folder) { Ok(folder) } else { Err(MediaError::UnknownOwner) }
+    }
+
+    /// A file to write to before it has its place. The first one of a run removes what a run that was killed left behind.
+    fn new_temp(&self) -> io::Result<Temp> {
+        let folder = self.dirs.media_dir().join(TEMP);
+        ensure_private_dir(&folder)?;
+        if !is_folder(&folder) {
+            return Err(io::Error::other("not a folder of the store"));
+        }
+        self.is_temp_empty.call_once(|| {
+            for left in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let _ = std::fs::remove_file(left.path());
+            }
+        });
+        Temp::create(&folder)
+    }
+
     fn lock(&self, owner: &MediaOwner) -> Arc<Mutex<()>> {
         let mut locks = self.locks.lock();
         locks.retain(|_, lock| Arc::strong_count(lock) > 1);
         locks.entry(owner.clone()).or_default().clone()
     }
 
-    /// Reads `from` into a new file of the owner.
+    /// Reads `from` into a new file for the owner.
     fn take_in(&self, owner: &MediaOwner, from: &mut impl Read, new: &NewMedia) -> Result<Taken, MediaError> {
-        let folder = self.folder(owner)?;
-        ensure_private_dir(&self.dirs.media_dir())?;
-        ensure_private_dir(&folder)?;
-        if !std::fs::symlink_metadata(&folder)?.is_dir() {
-            return Err(MediaError::UnknownOwner);
-        }
+        self.make_folder(owner)?;
         let mut start = Vec::new();
         from.by_ref().take(header::MAGIC_BYTES as u64).read_to_end(&mut start)?;
         if Format::of(&start).is_some() {
@@ -319,7 +363,7 @@ impl MediaStore {
         if picture.is_none() && new.only_pictures {
             return Err(MediaError::NotAPicture);
         }
-        let mut temp = Temp::create(&folder)?;
+        let mut temp = self.new_temp()?;
         let mut hash = Sha256::new();
         let mut size = start.len() as u64;
         temp.write(&start)?;
@@ -430,13 +474,14 @@ impl MediaStore {
         is_found
     }
 
-    /// Removes the copies that other programs opened long ago.
+    /// Removes the copies that other programs opened long ago. A folder with a file that can be written holds work of the user,
+    /// who saved it over the copy or beside it: it stays.
     fn sweep_opened(&self) {
         let Ok(entries) = std::fs::read_dir(self.dirs.media_open_dir()) else { return };
         for entry in entries.flatten().filter(|e| e.file_name().to_str().is_some_and(is_uuid)) {
             let made = entry.path().symlink_metadata().and_then(|about| about.modified()).ok();
-            if made.and_then(|made| made.elapsed().ok()).is_some_and(|age| age > OPENED_FOR) {
-                let _ = remove_flat(&entry.path());
+            if made.and_then(|made| made.elapsed().ok()).is_some_and(|age| age > OPENED_FOR) && is_folder(&entry.path()) {
+                let _ = remove_opened(&entry.path());
             }
         }
     }
@@ -483,8 +528,16 @@ fn original_of(media: &ChatMedia, place: &MediaPlace) -> Option<String> {
     (hex(&hash.finalize()) == media.sha256 && file.is_unchanged()).then(|| shown_path(&real))
 }
 
+/// Marks a file, like [`mark::write`].
+type MarkWriter = fn(&Path, Option<&str>) -> io::Result<()>;
+
 /// Writes the copy of `stored` to the new file `to` at `path`, with its mark. A file that is not whole is removed.
-fn copy_out(stored: &StoredMedia, mut to: File, path: &Path) -> Result<(), MediaError> {
+fn copy_out(
+    stored: &StoredMedia,
+    mut to: File,
+    path: &Path,
+    write_mark: impl FnOnce(&Path, Option<&str>) -> io::Result<()>,
+) -> Result<(), MediaError> {
     let copy = || -> Result<(), MediaError> {
         let from = open_no_wait(stored.path.as_ref().ok_or(MediaError::Gone)?)?;
         if io::copy(&mut from.take(FILE_BYTES), &mut to)? != stored.media.size {
@@ -492,7 +545,7 @@ fn copy_out(stored: &StoredMedia, mut to: File, path: &Path) -> Result<(), Media
         }
         drop(to);
         if stored.media.from_internet {
-            mark::write(path, stored.mark.as_deref())?;
+            write_mark(path, stored.mark.as_deref())?;
         }
         Ok(())
     };
@@ -545,6 +598,11 @@ fn is_file_of(path: &Path, size: u64) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|about| about.is_file() && about.len() == size)
 }
 
+/// Whether `path` is a folder, not a link to one.
+fn is_folder(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
+}
+
 fn size_of(folder: &Path) -> u64 {
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
     files.filter(|e| e.file_name().to_str().is_some_and(is_store_name)).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
@@ -569,6 +627,33 @@ fn remove_flat(folder: &Path) -> io::Result<()> {
         retry_transient(|| remove_if_there(&entry.path()))?;
     }
     retry_transient(|| std::fs::remove_dir(folder))
+}
+
+/// Removes the folder of an opened copy, unless something in it can be written.
+fn remove_opened(folder: &Path) -> io::Result<()> {
+    let files: Vec<_> = std::fs::read_dir(folder)?.collect::<Result<_, _>>()?;
+    for file in &files {
+        if !file.metadata()?.permissions().readonly() {
+            return Ok(());
+        }
+    }
+    for file in files {
+        // Windows removes no file that can only be read.
+        #[cfg(windows)]
+        set_read_only(&file.path(), false)?;
+        std::fs::remove_file(file.path()).inspect_err(|_| {
+            // A program still has it open: the next sweep must not take it for the user's work.
+            let _ = set_read_only(&file.path(), true);
+        })?;
+    }
+    std::fs::remove_dir(folder)
+}
+
+/// Clears it on Windows only, where it is one flag.
+fn set_read_only(path: &Path, is_read_only: bool) -> io::Result<()> {
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    permissions.set_readonly(is_read_only);
+    std::fs::set_permissions(path, permissions)
 }
 
 fn create_private(path: &Path) -> io::Result<File> {

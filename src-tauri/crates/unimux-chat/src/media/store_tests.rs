@@ -306,16 +306,126 @@ fn only_the_user_reads_the_copies() {
     assert_eq!((mode(&rig.folder()), mode(&stored.path.unwrap()), mode(&rig.folder().join(INDEX))), (0o700, 0o600, 0o600));
 }
 
+/// A refused message can be sent again: nothing leaves the draft before it is removed.
 #[test]
-fn a_sent_message_takes_the_pictures_of_its_draft_along() {
+fn a_draft_is_copied_into_the_thread_and_stays_whole() {
     let rig = rig();
     let id = MediaId::new().0;
     let draft = MediaOwner::Draft(id.clone());
     let add = |bytes: &[u8]| rig.store.add_bytes(&draft, bytes, NewMedia::picture("p.png", MediaOrigin::User)).unwrap();
-    let (sent, left) = (add(&png_of(3, 2, 8, &[])), add(&png_of(4, 2, 8, &[])));
-    let moved = rig.store.move_draft(&id, &[sent.id.clone(), MediaId::new()], &rig.thread).unwrap();
-    assert_eq!(moved, std::slice::from_ref(&sent));
-    assert!(rig.store.read_picture(&rig.owner, &sent.id).is_some());
-    assert_eq!(rig.store.get(&draft, &sent.id), None);
-    assert!(rig.store.read_picture(&draft, &left.id).is_some());
+    let (one, two, unsent) = (add(&png_of(3, 2, 8, &[])), add(&png_of(4, 2, 8, &[])), add(&png_of(5, 2, 8, &[])));
+    let ids = [one.id.clone(), two.id.clone()];
+    let sent = [one.clone(), two.clone()];
+    let copy = |ids: &[MediaId]| rig.store.copy_draft(&id, ids, &rig.thread);
+
+    // An id that nobody has: no message without one of its pictures, and none that is there half.
+    assert!(matches!(copy(&[one.id.clone(), MediaId::new()]), Err(MediaError::Gone)));
+    assert_eq!(rig.store.get(&rig.owner, &one.id), None);
+    // The second one cannot be copied.
+    let copy_of_two = rig.store.get(&draft, &two.id).unwrap().path.unwrap();
+    std::fs::remove_file(&copy_of_two).unwrap();
+    assert!(matches!(copy(&ids), Err(MediaError::Gone)));
+    assert_eq!(rig.names(), Vec::<String>::new());
+    std::fs::write(&copy_of_two, png_of(4, 2, 8, &[])).unwrap();
+
+    // Refused and sent again, with and without its copies in the thread.
+    for _ in 0..2 {
+        assert_eq!(copy(&ids).unwrap(), sent);
+        assert_eq!(copy(&ids).unwrap(), sent);
+        rig.store.remove_all(&rig.owner).unwrap();
+        for media in [&one, &two, &unsent] {
+            assert!(rig.store.read_picture(&draft, &media.id).is_some());
+        }
+    }
+    assert_eq!(copy(&ids).unwrap(), sent);
+    rig.store.remove_all(&draft).unwrap();
+    assert_eq!(copy(&ids).unwrap(), sent, "the thread has them");
+    assert!(matches!(copy(&[unsent.id]), Err(MediaError::Gone)));
+    for media in &sent {
+        assert_eq!(&rig.store.read_picture(&rig.owner, &media.id).unwrap().0, media);
+    }
+}
+
+#[test]
+fn a_disk_without_marks_gets_the_file_all_the_same() {
+    let rig = rig();
+    let mut media = rig.add_bytes(b"document");
+    // As if it had come from the internet.
+    media.from_internet = true;
+    let mut index = rig.store.load(&rig.owner, &rig.folder()).unwrap();
+    index[&media.id.0]["media"] = json!(media);
+    save(&rig.folder(), &index).unwrap();
+    let saved = rig.dir.path().join("saved.docx");
+    std::fs::write(&saved, "before").unwrap();
+    let save = |write_mark: MarkWriter| rig.store.save_with(&rig.owner, &media.id, &saved, write_mark);
+
+    // Any other error keeps the rule: no copy without its mark.
+    assert!(matches!(save(|_, _| Err(io::ErrorKind::PermissionDenied.into())), Err(MediaError::Io(_))));
+    assert_eq!(std::fs::read(&saved).unwrap(), b"before");
+    #[cfg(windows)]
+    save(|_, _| Err(io::Error::from_raw_os_error(123))).unwrap();
+    #[cfg(unix)]
+    save(|_, _| Err(io::Error::from_raw_os_error(libc::ENOTSUP))).unwrap();
+    assert_eq!(std::fs::read(&saved).unwrap(), b"document");
+    let mut left: Vec<_> = std::fs::read_dir(rig.dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["data", "project", "saved.docx"]);
+}
+
+/// Makes the folder of an opened copy as old as one that is swept.
+fn age(copy: &str) {
+    let folder = Path::new(copy).parent().unwrap();
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS for a folder.
+        options.access_mode(0x100).custom_flags(0x0200_0000);
+    }
+    #[cfg(unix)]
+    options.read(true);
+    let old = std::time::SystemTime::now() - OPENED_FOR - Duration::from_secs(60);
+    options.open(folder).unwrap().set_modified(old).unwrap();
+}
+
+#[test]
+fn an_opened_copy_is_swept_but_never_the_work_of_the_user() {
+    let rig = rig();
+    let path = rig.write("offer.docx", b"document");
+    let media = rig.add("offer.docx").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let open = || rig.store.open_target(&rig.owner, &media.id, &rig.place).unwrap().path;
+    let (seen, beside, over) = (open(), open(), open());
+    assert!(std::fs::OpenOptions::new().write(true).open(&seen).is_err(), "a program asks where to save");
+    std::fs::write(Path::new(&beside).with_file_name("offer 2.docx"), "work").unwrap();
+    set_read_only(Path::new(&over), false).unwrap();
+    std::fs::write(&over, "work").unwrap();
+    [&seen, &beside, &over].into_iter().for_each(|copy| age(copy));
+    let fresh = open();
+    let is_there = |copy: &str| Path::new(copy).exists();
+    assert_eq!([&seen, &beside, &over, &fresh].map(|copy| is_there(copy)), [false, true, true, true]);
+    assert!(!Path::new(&seen).parent().unwrap().exists());
+}
+
+/// Only a file that lost its original has something to tell the user.
+#[test]
+fn what_never_was_a_file_opens_without_a_word_about_its_original() {
+    let rig = rig();
+    let pasted = rig.add_bytes(&png_of(3, 2, 8, &[]));
+    let target = rig.store.open_target(&rig.owner, &pasted.id, &rig.place).unwrap();
+    assert!(!target.is_copy && std::fs::read(&target.path).unwrap() == png_of(3, 2, 8, &[]), "{target:?}");
+}
+
+#[test]
+fn what_a_killed_run_left_half_written_goes() {
+    let rig = rig();
+    let temp = rig.store.dirs.media_dir().join(TEMP);
+    std::fs::create_dir_all(&temp).unwrap();
+    std::fs::write(temp.join(MediaId::new().0), "half of a file").unwrap();
+    rig.add_bytes(b"x");
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+    // Those of this run are left alone.
+    let mine = rig.store.new_temp().unwrap();
+    rig.add_bytes(b"y");
+    assert!(mine.path.exists());
 }

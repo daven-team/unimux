@@ -21,6 +21,33 @@ pub(super) fn write(path: &Path, mark: Option<&str>) -> io::Result<()> {
     write_raw(path, mark.unwrap_or(PLAIN_MARK))
 }
 
+/// Whether the disk of `path` can hold a mark, after writing one failed with `error`. FAT and exFAT, as on most USB sticks, and
+/// some network shares have no place for it.
+#[cfg(windows)]
+pub(super) fn can_hold(path: &Path, error: &io::Error) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{ERROR_INVALID_NAME, ERROR_NOT_SUPPORTED, HANDLE};
+    use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+    // Of winnt.h.
+    const FILE_NAMED_STREAMS: u32 = 0x0004_0000;
+    // The file itself is there already, so it is the name of the stream that is refused.
+    let is_refused = |code: u32| error.raw_os_error().is_some_and(|e| e.cast_unsigned() == code);
+    if is_refused(ERROR_INVALID_NAME.0) || is_refused(ERROR_NOT_SUPPORTED.0) {
+        return false;
+    }
+    let mut flags = 0;
+    let asked = std::fs::File::open(path).is_ok_and(|file| {
+        // SAFETY: the handle is open for the time of the call, and the flags are written to a number of this function.
+        unsafe { GetVolumeInformationByHandleW(HANDLE(file.as_raw_handle()), None, None, None, Some(&mut flags), None) }.is_ok()
+    });
+    !asked || flags & FILE_NAMED_STREAMS != 0
+}
+
+#[cfg(unix)]
+pub(super) fn can_hold(_path: &Path, error: &io::Error) -> bool {
+    !error.raw_os_error().is_some_and(|code| code == libc::ENOTSUP || code == libc::EOPNOTSUPP)
+}
+
 /// Whether a `Zone.Identifier` names the zone of the internet (3) or the one of untrusted sites (4).
 fn is_from_internet(mark: &str) -> bool {
     let zone = |line: &str| {
@@ -117,5 +144,7 @@ mod tests {
         write(&file, None).unwrap();
         assert_eq!(read(&file).as_deref(), Some(PLAIN_MARK));
         assert_eq!(std::fs::read(&file).unwrap(), b"x");
+        // This disk can, whatever went wrong.
+        assert!(can_hold(&file, &io::ErrorKind::PermissionDenied.into()));
     }
 }

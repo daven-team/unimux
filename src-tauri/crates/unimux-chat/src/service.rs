@@ -1068,8 +1068,21 @@ impl ChatService {
     }
 
     /// Creates a thread (status `idle`, no process) unless the agent has too many open. With `initial_message` the first turn
-    /// starts at once; when that is refused nothing of the thread stays, unless it took another message meanwhile.
+    /// starts at once; when that is refused nothing of the thread stays, unless it took another message meanwhile. That goes
+    /// for the pictures too that were copied for its first message (`media`), however early it was refused.
     pub async fn start(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
+        let id = req.thread_id.clone();
+        let started = self.start_thread(req).await;
+        if started.is_err()
+            && let Some(id) = id.filter(|id| self.is_free_id(id))
+        {
+            let media = self.media();
+            let _ = tokio::task::spawn_blocking(move || media.remove_all(&MediaOwner::from(&id))).await;
+        }
+        started
+    }
+
+    async fn start_thread(&self, req: StartThreadRequest) -> Result<ChatThread, ChatError> {
         let deps = &self.shared.deps;
         let refused = |m: &str| ChatError::new(ChatErrorCode::Refused, m);
         let agent_ref = req

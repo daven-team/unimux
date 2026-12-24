@@ -17,9 +17,23 @@
 //! }
 //! ```
 //!
-//! Pictures of a message that is not sent yet belong to a draft; sending moves them with [`MediaStore::move_draft`]. Bytes that
-//! came in a result go in with [`MediaStore::add_bytes`]. Everything here waits for the disk: call it in
+//! Bytes that came in a result go in with [`MediaStore::add_bytes`]. Everything here waits for the disk: call it in
 //! `spawn_blocking`. While a question to the user waits, keep the [`OpenedFile`] and ask [`OpenedFile::is_unchanged`] after it.
+//!
+//! # Sending a draft
+//!
+//! Pictures of a message that is not sent yet belong to a draft. Sending has two steps, as a message can be refused and a
+//! pasted picture has no other original:
+//!
+//! ```text
+//! let sent = chat.media().copy_draft(&draft, &ids, &thread)?;   // before the start or the send; the draft stays whole
+//! chat.start(..) or chat.send(..)                               // with `sent` in Attachment.media
+//! chat.media().remove_all(&MediaOwner::Draft(draft))?;          // only when that was Ok
+//! ```
+//!
+//! After a refusal the user tries again with the same draft and the same ids, as often as it takes. A refused start removes the
+//! copies of its thread by itself; after a refused send into a thread that goes on, [`MediaStore::remove`] takes each of `sent`
+//! out of it.
 //!
 //! # Rules
 //!
