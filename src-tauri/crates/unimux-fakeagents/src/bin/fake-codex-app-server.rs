@@ -8,6 +8,7 @@
 //! - `{"itemDone":{...}}` completes it with these fields (`status` is `completed` by default),
 //! - `{"request":{"method","params"?}}` asks the client about the open item,
 //! - `{"rateLimits":{"primary","secondary"}}` reports new limits,
+//! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends,
 //! - `{"end":{"usage"?,"error"?,"status"?}}` ends the turn: `failed` with an `error`, else `completed` or the given status.
 //!
 //! ASSUMED, no recording yet: the order of the messages around a turn, that a refused start of a second turn is an error, that
@@ -335,6 +336,7 @@ impl Server {
             flags: self.argv.iter().cloned().chain([thread.opened_by.to_string()]).collect(),
             thread: shared.clone(),
             done: false,
+            is_deaf: false,
         };
         drop(thread);
         self.wire.answer(id, Ok(json!({ "turn": turn.turn("inProgress", &Value::Null, None) })));
@@ -379,6 +381,8 @@ struct Turn {
     flags: Vec<String>,
     /// The turn has ended; what the script or the client still does counts for nothing.
     done: bool,
+    /// An interrupt is answered, and the turn never ends (`ignoreStop`).
+    is_deaf: bool,
 }
 
 impl Turn {
@@ -444,7 +448,7 @@ impl Turn {
     }
 
     fn interrupted(&mut self) {
-        if self.done {
+        if self.done || self.is_deaf {
             return;
         }
         if self.open.as_ref().is_some_and(|open| open.item.get("status").is_some()) {
@@ -525,6 +529,7 @@ impl Driver for Turn {
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
         match step {
             "itemStart" => self.start_item(value),
+            "ignoreStop" => self.is_deaf = true,
             "itemDelta" => self.append(value.as_str().ok_or("an itemDelta needs a text")?)?,
             "itemDone" => {
                 if !self.complete_item(value) {

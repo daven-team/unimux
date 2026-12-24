@@ -9,6 +9,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use unimux_providers::flavor::{CODEX_GATEWAY, codex_gateway_config};
 use unimux_providers::{ProviderDescriptor, ProviderId};
@@ -33,6 +34,8 @@ use crate::thread::ModelInfo;
 const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
 /// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
+/// How long a turn may take to end after Codex took the stop. One that does not end keeps its thread working for good.
+const END_WAIT: Duration = Duration::from_secs(5);
 
 /// The models a Codex thread can pick, from a process that runs now, at best one with the env of the hash `env`; empty
 /// without one. The flag tells whether it has that env.
@@ -102,12 +105,14 @@ pub(super) struct Session {
     thread: ThreadId,
     sink: Arc<dyn EventSink>,
     state: Mutex<State>,
+    /// A turn ended, or the process did.
+    turn_over: Notify,
 }
 
 impl Session {
     pub(super) fn new(thread: ThreadId, sink: Arc<dyn EventSink>, mapper: CodexMapper) -> Session {
         let state = State { mapper, busy: false, started: None, ended: None, pending: HashMap::new() };
-        Session { thread, sink, state: Mutex::new(state) }
+        Session { thread, sink, state: Mutex::new(state), turn_over: Notify::new() }
     }
 
     pub(super) fn notification(&self, method: &str, params: &Value) {
@@ -131,6 +136,9 @@ impl Session {
             let found = state.mapper.take_found(&event);
             self.sink.emit_with(&self.thread, event, found);
         }
+        if method == "turn/completed" {
+            self.turn_over.notify_waiters();
+        }
     }
 
     /// Asks the user; `false` when `method` is no question.
@@ -144,8 +152,25 @@ impl Session {
     }
 
     pub(super) fn process_ended(&self) {
-        let reason = if self.state.lock().busy { SessionEndReason::Crashed } else { SessionEndReason::Exit };
+        let mut state = self.state.lock();
+        let reason = if state.busy { SessionEndReason::Crashed } else { SessionEndReason::Exit };
+        state.ended = state.started.clone();
         self.sink.emit(&self.thread, ThreadEvent::SessionEnded { reason });
+        self.turn_over.notify_waiters();
+    }
+
+    /// Waits until `turn` no longer runs.
+    async fn until_over(&self, turn: &str) {
+        loop {
+            let over = self.turn_over.notified();
+            tokio::pin!(over);
+            // Before the look: an end right after it is not missed.
+            over.as_mut().enable();
+            if self.active_turn().as_deref() != Some(turn) {
+                return;
+            }
+            over.await;
+        }
     }
 
     /// The bytes of the requests and items that are not finished.
@@ -294,13 +319,16 @@ impl CodexAdapter {
         Ok(())
     }
 
-    /// Ends the running turn; nothing to do when it has just ended by itself.
+    /// Ends the running turn and waits for its end; nothing to do when it has just ended by itself. An error closes the session
+    /// of this thread alone: the process goes on for the others.
     async fn interrupt_turn(&self) -> Result<(), ChatError> {
         let live = self.live()?;
         let Some(turn) = live.session.active_turn() else { return Ok(()) };
         match live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await {
             Err(e) if live.session.active_turn().as_ref() == Some(&turn) => Err(chat_error(e)),
-            _ => Ok(()),
+            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn))
+                .await
+                .map_err(|_| ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn")),
         }
     }
 
