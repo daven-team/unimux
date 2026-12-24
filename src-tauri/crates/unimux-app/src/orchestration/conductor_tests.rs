@@ -807,6 +807,20 @@ async fn digest_goes_to_the_lead_once() {
 }
 
 #[tokio::test]
+async fn the_digest_names_the_branch_of_a_member_with_a_worktree() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@all review").await;
+    t.ports.threads.change("unimux:a", |thread| {
+        thread.worktree = Some(unimux_chat::WorktreeRef { path: "D:/p-wt-chat-1".into(), branch: "mc/chat-1".into() });
+    });
+    t.member_completes("unimux:a", "A says ok").await;
+    t.member_completes("unimux:b", "B says ok").await;
+    let digest = t.ports.lead_turns().remove(0);
+    let headings: Vec<_> = digest.lines().filter(|line| line.starts_with("### ")).collect();
+    assert_eq!(headings, ["### a (branch mc/chat-1)", "### b"]);
+}
+
+#[tokio::test]
 async fn the_lead_hears_from_a_single_member_it_asked() {
     let t = Harness::channel(&["unimux:a"], 2).await;
     t.user_sends("plan the work").await;

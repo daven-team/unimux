@@ -54,6 +54,9 @@ function ThreadDetails({ thread }: { thread: ChatThread }) {
       more={[
         [tr('Tokeny'), thread.tokens && formatTokens(thread.tokens, language)],
         [tr('Koszt'), threadCostText(thread, language)],
+        // Only an agent with a worktree of its own works somewhere else than in the project folder.
+        [tr('Gałąź'), thread.worktree?.branch],
+        [tr('Folder'), thread.worktree?.path],
       ]}
     />
   );

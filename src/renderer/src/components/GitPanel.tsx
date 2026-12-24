@@ -2,7 +2,7 @@
 // everyday actions (fetch, pull --ff-only, push with confirmation, stage, commit, switch branch). Nothing destructive lives here.
 // A repository whose own configuration can start programs stays read-only (history only) until the user trusts it.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { activeProject, findCell } from '../../../shared/state';
+import { activeProject } from '../../../shared/state';
 import {
   projectRelativePath, type GitBranch, type GitFileChange, type GitOpResult, type GitResult, type GitStatus, type GitTrustInfo, type GitWorktree,
 } from '../../../shared/git';
@@ -12,6 +12,7 @@ import { openDiffTab, openFile } from '../files';
 import { openBesideGrid } from '../splitView';
 import { locateInFiles } from '../explorer';
 import { useGitProbe } from '../git/gitProbe';
+import { useWorktreeInView } from '../git/worktreeInView';
 import { newRequestId, type ChangesSort, type ChangesView } from '../../../shared/gitUi';
 import { useGitRepo } from '../git/useGitRepo';
 import { Badge, Button, Callout, Icon, IconButton, openMenu, openMenuAt, RefreshIcon, useHoldBusy } from '../ui';
@@ -80,11 +81,11 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const [trustError, setTrustError] = useState<string | null>(null);
   const [folded, setFolded] = useState(false);
   const [readOnlyHead, setReadOnlyHead] = useState<{ name: string | null; hash: string } | null>(null);
-  const cellWorktree = useStore((st) => { const id = st.ui.focusedCellId; return id ? findCell(st.s, id)?.cell.worktree?.path : undefined; });
+  const inView = useWorktreeInView();
 
-  // The worktree to show: the one of the focused cell, else the project folder itself.
+  // The worktree to show: the one of the focused cell or of the chat on screen, else the project folder itself.
   // Folders are matched in main by canonical path (short names, links and letter case do not matter), the answer comes as flags.
-  const known = worktrees.find((w) => w.preferred && w.allowed);
+  const known = inView ? worktrees.find((w) => w.preferred && w.allowed) : undefined;
   const worktree = known && !known.isProject ? known.path : undefined;
   const opts = worktree ? { worktree } : {};
 
@@ -113,9 +114,9 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   useEffect(() => {
     let cancelled = false;
-    window.mc.git.worktrees(projectId, cellWorktree ? { prefer: cellWorktree } : {}).then((r) => { if (!cancelled && r.ok) setWorktrees(r.data); }).catch(() => undefined);
+    window.mc.git.worktrees(projectId, inView ? { prefer: inView } : {}).then((r) => { if (!cancelled && r.ok) setWorktrees(r.data); }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [projectId, cellWorktree, status?.branch, status?.head, trust?.state]);
+  }, [projectId, inView, status?.branch, status?.head, trust?.state]);
 
   // Read-only mode has no status: the branch comes from the branch list (which starts nothing).
   useEffect(() => {

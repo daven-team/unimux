@@ -148,6 +148,22 @@ describe('the channels of a project', () => {
     expect(await leads()).toEqual(['Small', 'Zeta']);
   });
 
+  it('says that members with worktrees do not see the files of each other', async () => {
+    const probes = await import(/* @vite-ignore */ `${src}git/gitProbe`);
+    const probe = async (answer: string) => { (mc.git as any).probe = async () => answer; await act(async () => { await probes.refreshGitProbe('p'); }); };
+    await probe('repo');
+    await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
+    expect(q('channel-worktrees').textContent).toContain('nie widzi plików zmienionych przez pozostałych');
+    // They all work in the project folder: without Git, and with the worktrees of helpers turned off.
+    await probe('no-repo');
+    expect(q('channel-worktrees')).toBeNull();
+    await probe('repo');
+    expect(q('channel-worktrees')).not.toBeNull();
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: false } })));
+    expect(q('channel-worktrees')).toBeNull();
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: undefined } })));
+  });
+
   it('keeps the dialog open and says why a channel was not saved', async () => {
     chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
     const onClose = vi.fn();

@@ -1,11 +1,13 @@
 /** Makes a conductor channel or changes one: its name, the lead, the members and how much they do at once. */
 import { useState, type JSX } from 'react';
 import { agentRefSlug } from '../../../shared/catalog';
-import { agentName, CHANNEL_LIMITS, type ConductorChannel } from '../../../shared/conductor';
+import { agentName, CHANNEL_LIMITS, memberWorktreesOn, type ConductorChannel } from '../../../shared/conductor';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { useAgentDirectory } from '../agent/agentDirectory';
 import { KEPT_IN } from '../catalog/agentActions';
+import { useGitProbe } from '../git/gitProbe';
 import { useI18n } from '../i18n';
+import { useStore } from '../store';
 import { Button, Callout, Checkbox, Dialog, Field, Input, NumberField, Select } from '../ui';
 import { saveChannel } from './conductorStore';
 import './routines.css';
@@ -41,6 +43,8 @@ export interface ChannelDialogProps {
 export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProps): JSX.Element {
   const { tr } = useI18n();
   const { choices, leads } = useChoices(channel);
+  const isRepo = useGitProbe(projectId) === 'repo';
+  const hasWorktrees = useStore((st) => memberWorktreesOn(st.s.settings)) && isRepo;
   const [name, setName] = useState(channel?.name ?? '');
   const [chosenLead, setLead] = useState(channel?.leadAgentRef);
   const [picked, setPicked] = useState<readonly string[]>(channel?.memberAgentRefs ?? []);
@@ -112,6 +116,7 @@ export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProp
             );
           })}
           {members.length === 0 && <p className="channel-form__about">{tr('Wybierz co najmniej jednego członka.')}</p>}
+          {hasWorktrees && <p className="channel-form__about" data-testid="channel-worktrees">{tr('Każdy członek pracuje we własnym git worktree, więc nie widzi plików zmienionych przez pozostałych.')}</p>}
         </fieldset>
         <Field inline label={tr('Najwięcej naraz')}>
           <NumberField testId="channel-max-parallel" className="channel-form__number" value={maxParallel} min={MIN_PARALLEL} max={MAX_PARALLEL} onChange={setMaxParallel} />

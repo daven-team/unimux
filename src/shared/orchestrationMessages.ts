@@ -321,6 +321,13 @@ export const orchestrationMessages = {
   ],
   'Prowadzący': ['Lead', 'Leitung', 'Principal', 'Responsable', 'Líder'],
   'Członkowie': ['Members', 'Mitglieder', 'Miembros', 'Membres', 'Membros'],
+  'Każdy członek pracuje we własnym git worktree, więc nie widzi plików zmienionych przez pozostałych.': [
+    'Every member works in a git worktree of its own, so it does not see the files the others changed.',
+    'Jedes Mitglied arbeitet in einem eigenen Git-Worktree und sieht daher nicht, welche Dateien die anderen geändert haben.',
+    'Cada miembro trabaja en su propio worktree de Git, así que no ve los archivos que han cambiado los demás.',
+    'Chaque membre travaille dans son propre worktree Git ; il ne voit donc pas les fichiers modifiés par les autres.',
+    'Cada membro trabalha no seu próprio worktree do Git, por isso não vê os ficheiros alterados pelos outros.',
+  ],
   'Wybierz co najmniej jednego członka.': ['Choose at least one member.', 'Wähle mindestens ein Mitglied.', 'Elige al menos un miembro.', 'Choisissez au moins un membre.', 'Escolha pelo menos um membro.'],
   'Najwięcej naraz': ['Most at once', 'Höchstens gleichzeitig', 'Máximo a la vez', 'Maximum en même temps', 'Máximo ao mesmo tempo'],
   'Najwięcej przydziałów na prośbę': ['Most assignments per request', 'Höchstzahl an Zuweisungen pro Anfrage', 'Máximo de asignaciones por solicitud', 'Maximum d’attributions par demande', 'Máximo de atribuições por pedido'],

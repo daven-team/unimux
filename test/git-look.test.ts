@@ -17,14 +17,16 @@ const ok = (data: unknown) => ({ ok: true, data });
 const change = (path: string, extra: object = {}) => ({ path, x: ' ', y: 'M', staged: false, unstaged: true, untracked: false, conflict: false, ...extra });
 const commit = (hash: string, parents: string[], refs: object[] = []) => ({ hash, short: hash.slice(0, 7), parents, author: 'Ada', at: 1700000000, subject: `Change ${hash}`, refs });
 const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
+let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
   const gitApi: Record<string, unknown> = {
     probe: async () => 'repo',
     trust: async () => ok(trust),
-    status: async () => ok(status),
-    worktrees: async () => ok([]),
+    status: async (_project: string, req: { worktree?: string }) => { statusOf = req.worktree; return ok(status); },
+    // As the app answers: the folder that was asked for is marked.
+    worktrees: async (_project: string, { prefer }: { prefer?: string }) => ok(worktrees.map((w) => ({ ...w, preferred: w.path === prefer }))),
     branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }]),
     log: async () => ok({ commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false }),
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
@@ -45,6 +47,7 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await import(/* @vite-ignore */ `${base}store`);
   git = await import(/* @vite-ignore */ `${base}git/gitProbe`);
+  inView = await import(/* @vite-ignore */ `${base}git/worktreeInView`);
   ({ GitPanel } = await import(/* @vite-ignore */ `${base}components/GitPanel`));
   ({ GitCloneDialog } = await import(/* @vite-ignore */ `${base}components/GitClone`));
   ({ default: GitDiffView } = await import(/* @vite-ignore */ `${base}components/GitDiffView`));
@@ -53,6 +56,8 @@ beforeAll(async () => {
 
 beforeEach(() => act(async () => {
   calls.length = 0;
+  worktrees = [];
+  statusOf = undefined;
   localStorage.clear();
   trust = { state: 'safe', keys: [] };
   status = {
@@ -87,6 +92,29 @@ const openFromMenu = async (item: string) => {
 };
 
 describe('the Git panel', () => {
+  it('shows the worktree of the focused cell in CLI mode and the one of the chat in Agent mode', async () => {
+    const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+    const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+    worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree('C:/alpha-wt-cell'), worktree('C:/alpha-wt-chat')];
+    await act(async () => {
+      const cell = { id: 'c1', profileId: 'claude', worktree: { path: 'C:/alpha-wt-cell', branch: 'mc/cell' } };
+      store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [{ ...st.s.projects[0], tabs: [{ id: 't', name: 'Grid', cells: [cell] }] }] } }));
+      store.setUi({ focusedCellId: 'c1' });
+      inView.setChatWorktree('C:/alpha-wt-chat');
+    });
+    await setMode('cli');
+    await openPanel();
+    await until(() => statusOf === 'C:/alpha-wt-cell');
+    await setMode('agent');
+    await until(() => statusOf === 'C:/alpha-wt-chat');
+    // A chat that works in the project folder: not the worktree of a cell that nobody sees.
+    await act(async () => { inView.setChatWorktree(undefined); });
+    await until(() => statusOf === undefined);
+    await setMode('cli');
+    await until(() => statusOf === 'C:/alpha-wt-cell');
+    await act(async () => { store.setUi({ focusedCellId: null }); });
+  });
+
   it('commits the staged file with the typed message', async () => {
     await openPanel();
     await until(() => tid('git-message') && tid('git-commit-c3'));

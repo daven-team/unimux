@@ -235,6 +235,14 @@ struct Route {
     members: Vec<String>,
 }
 
+/// The name of a member as the lead reads it over its result: with the branch when its work is not in the project folder.
+fn with_branch(name: String, thread: Option<ChatThread>) -> String {
+    match thread.and_then(|t| t.worktree) {
+        Some(worktree) => format!("{name} (branch {})", worktree.branch),
+        None => name,
+    }
+}
+
 /// What a lead thread works on.
 struct Lead {
     /// The last message of the user it got.
@@ -1178,7 +1186,8 @@ impl Conductor {
         request.prompt.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
             let task = team.task(id)?;
-            let name = self.name_of(member, task);
+            let thread = as_thread(&task.cell).and_then(|id| self.ports.thread(&ThreadId(id.to_string())));
+            let name = with_branch(self.name_of(member, task), thread);
             let outcome = task.outcome.clone().unwrap_or_default();
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });
