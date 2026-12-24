@@ -315,6 +315,25 @@ describe('the header of a channel', () => {
     expect(stop()).toEqual([]);
   });
 
+  it('leaves the focus on the member when the Stop button goes', async () => {
+    chat.channels.requests.mockResolvedValue([request()]);
+    const cellId = 'thread:rev';
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'working' }));
+    const isWorking = async (status: string) => tasks({ id: 't1', cellId, status });
+    await isWorking('in_progress');
+    await show(view.ConductorHeader, { thread: LEAD });
+    q('conductor-stop-unimux-reviewer').focus();
+    await isWorking('cancelled');
+    expect(q('conductor-stop-unimux-reviewer')).toBeNull();
+    expect(document.activeElement).toBe(q('conductor-member-unimux-reviewer'));
+    // Whoever is somewhere else by then stays there.
+    await isWorking('in_progress');
+    q('conductor-stop-unimux-reviewer').focus();
+    q('conductor-fold').focus();
+    await isWorking('cancelled');
+    expect(document.activeElement).toBe(q('conductor-fold'));
+  });
+
   it('shows the start on the task the member starts for, not on one it was not told about', async () => {
     const one = (id: string, task: string) => request({ id, routedTo: ['unimux:reviewer'], queued: [], tasks: { 'unimux:reviewer': task } });
     chat.channels.requests.mockResolvedValue([one('a', 't1'), one('b', 't2')]);

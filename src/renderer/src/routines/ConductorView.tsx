@@ -199,18 +199,36 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
   const canStop = thread !== undefined && (isStarting || (status === 'in_progress' && ['working', 'needsYou'].includes(agentStatus([thread]))));
   const reason = task?.blockedReason ?? task?.cancelReason;
   const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const isStopFocused = useRef(false);
+  // The Stop button goes with the task and would take the focus with it. Its going tells no blur.
+  useEffect(() => {
+    if (canStop || !isStopFocused.current) return;
+    isStopFocused.current = false;
+    if (document.activeElement === document.body) nameButton.current?.focus();
+  }, [canStop]);
   return (
     <li className="conductor-work">
       <div className="conductor-work__head">
         <span className="conductor-member">
           {agent && <AgentAvatar agent={agent} />}
           {thread
-            ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
+            ? <Button ref={nameButton} variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
             : <span className="conductor-work__name">{name}</span>}
         </span>
         <span className="conductor-work__state">
           {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
-          {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopTask(channel.id, request.id, member)} />}
+          {canStop && (
+            <IconButton
+              icon="stop"
+              size="sm"
+              label={tr('Zatrzymaj: {name}', { name })}
+              testId={`conductor-stop-${slug}`}
+              onFocus={() => { isStopFocused.current = true; }}
+              onBlur={() => { isStopFocused.current = false; }}
+              onClick={() => void stopTask(channel.id, request.id, member)}
+            />
+          )}
         </span>
       </div>
       {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}
