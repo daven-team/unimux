@@ -39,10 +39,14 @@ const platform = () => window.mc.platform;
 let focusSelectedRow: (() => boolean) | null = null;
 export function registerTreeFocus(fn: (() => boolean) | null): void { focusSelectedRow = fn; }
 
-/** After a dialog closed focus is lost: bring it back to the tree (only when nothing else took it) so shortcuts keep working. */
+/**
+ * After a dialog closed focus is lost: bring it back to the tree so shortcuts keep working. Only when nothing else took it; a row
+ * that is no longer the selected one (a context menu gives the focus back to its row, then the copy is selected) is no such thing.
+ */
 function refocusTree(): void {
   window.setTimeout(() => {
-    if (document.activeElement && document.activeElement !== document.body) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches('.explorer-tree .tree-rows .file-entry:not(.selected)')) return;
     if (focusSelectedRow?.()) return;
     document.querySelector<HTMLElement>('.explorer-tree .tree-rows .file-entry.selected')?.focus({ preventScroll: true });
   }, 120);
