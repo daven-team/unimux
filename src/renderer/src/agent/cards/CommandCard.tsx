@@ -7,11 +7,12 @@ import { Spinner } from '../../ui/Spinner';
 import { formatDuration, OUTPUT_PREVIEW_LINES, plainOutput, tailLines } from '../chatText';
 import { itemKey, useExpanded, type CardProps } from './entries';
 import { shownPath } from './paths';
+import { StepPictures } from './StepPictures';
 
 export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardProps<'command'>) {
   const { tr } = useI18n();
   const [open, toggle] = useExpanded(itemKey(item), expanded);
-  const { command, exitCode, durationMs, outputTail } = item;
+  const { command, exitCode, durationMs, outputTail, media = [] } = item;
   const output = useMemo(() => plainOutput(outputTail), [outputTail]);
   const { text, cut } = tailLines(output, OUTPUT_PREVIEW_LINES);
   const folder = shownPath(item.cwd, cwd);
@@ -33,6 +34,7 @@ export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardP
           {tr(open ? 'Pokaż mniej' : 'Pokaż więcej')}
         </Button>
       )}
+      <StepPictures items={media} />
     </Card>
   );
 }

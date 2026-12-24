@@ -4,6 +4,7 @@
 //! Turn ids are left empty and the plan gets a `local:` item id; the thread actor fills them in.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -13,9 +14,10 @@ use unimux_providers::ProviderId;
 use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER_INPUT};
 use super::patch;
 use crate::adapter::{AttachmentKind, PermissionLevel, UserInput};
+use crate::content::{self, Finds, Found, NewPicture, Note, PictureSource};
 use crate::event::{
-    ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, PlanStep, PlanStepStatus, SubagentStatus,
-    ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
+    ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
+    SubagentStatus, ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
@@ -130,6 +132,9 @@ impl Tokens {
 /// Maps the notifications of one Codex thread. Its state is that of the loaded thread: one mapper per thread and process.
 pub struct CodexMapper {
     clock: fn() -> i64,
+    /// The CODEX_HOME of the session: Codex saves the pictures it makes there.
+    home: Option<PathBuf>,
+    finds: Finds,
     model: String,
     /// The provider's id of the running turn.
     turn: Option<String>,
@@ -159,6 +164,8 @@ impl CodexMapper {
     pub fn new() -> CodexMapper {
         CodexMapper {
             clock: unix_ms,
+            home: None,
+            finds: Finds::default(),
             model: String::new(),
             turn: None,
             open: Vec::new(),
@@ -176,6 +183,11 @@ impl CodexMapper {
     /// baseline of the next one, not usage of its own.
     pub fn resumed() -> CodexMapper {
         CodexMapper { usage_is_history: true, ..CodexMapper::new() }
+    }
+
+    /// For a session whose CODEX_HOME is `home`.
+    pub fn in_home(self, home: PathBuf) -> CodexMapper {
+        CodexMapper { home: Some(home), ..self }
     }
 
     #[cfg(test)]
@@ -205,6 +217,12 @@ impl CodexMapper {
         full + self.open.iter().map(|o| &o.item).chain(self.agents.values()).map(footprint::item).sum::<usize>()
     }
 
+    /// The pictures that go with `event`, one of those the last notification gave.
+    pub(super) fn take_found(&mut self, event: &ThreadEvent) -> Found {
+        self.finds.take(event)
+    }
+
+    /// The events of one message of the server. Their pictures wait in [`Self::take_found`].
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<ThreadEvent> {
         match method {
             "turn/started" => self.turn_started(&params["turn"]),
@@ -299,7 +317,7 @@ impl CodexMapper {
 
     fn item_started(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
         let at = at.as_i64().unwrap_or_else(self.clock);
-        let Some((id, body)) = self.read_item(item) else { return self.agent_events(item, at) };
+        let Some((id, body, _)) = self.read_item(item, false) else { return self.agent_events(item, at) };
         let full = match &body {
             ItemBody::FileChange { changes } => when_cut(&item["changes"], changes),
             _ => None,
@@ -312,7 +330,7 @@ impl CodexMapper {
 
     fn item_completed(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
         let at = at.as_i64().unwrap_or_else(self.clock);
-        let Some((id, mut body)) = self.read_item(item) else { return self.agent_events(item, at) };
+        let Some((id, mut body, found)) = self.read_item(item, true) else { return self.agent_events(item, at) };
         let open = self.open.iter().position(|o| o.item.id == id).map(|i| self.open.remove(i).item);
         let started_at = open.as_ref().map_or(at, |o| o.started_at);
         if let Some(open) = open {
@@ -322,6 +340,7 @@ impl CodexMapper {
             // The item has no field for a patch that was not applied: it changed no file.
             changes.clear();
         }
+        self.finds.add(&id, found);
         let row = ChatItem { id, turn_id: no_turn(), started_at, ended_at: Some(at), body };
         if let ItemBody::Subagent { .. } = row.body {
             return self.agent_spawned(row, item, at);
@@ -329,8 +348,10 @@ impl CodexMapper {
         vec![ThreadEvent::ItemCompleted { item: row }]
     }
 
-    /// The id and the body of an item; `None` for an item without a row of its own (an unknown type is counted).
-    fn read_item(&mut self, item: &Value) -> Option<(ItemId, ItemBody)> {
+    /// The id and the body of an item and the pictures in it, which only one that `is_done` has; `None` for an item without a row
+    /// of its own (an unknown type is counted).
+    fn read_item(&mut self, item: &Value, is_done: bool) -> Option<(ItemId, ItemBody, Found)> {
+        let mut found = Found::default();
         let text = |key: &str| item[key].as_str().unwrap_or("").to_string();
         let body = match item["type"].as_str().unwrap_or("") {
             // The `plan` item is the text of a proposed plan; the steps of a running one come with `turn/plan/updated`.
@@ -356,10 +377,30 @@ impl CodexMapper {
                 }
             }
             "fileChange" => ItemBody::FileChange { changes: patch::entries(&item["changes"]) },
-            "mcpToolCall" => {
-                tool_call(item, item["server"].as_str(), &item["result"]["content"], item["error"]["message"].as_str())
+            kind @ ("mcpToolCall" | "dynamicToolCall") => {
+                let (server, content, error) = match kind {
+                    "mcpToolCall" => (&item["server"], &item["result"]["content"], item["error"]["message"].as_str()),
+                    _ => (&item["namespace"], &item["contentItems"], None),
+                };
+                let content = content::read(content);
+                found = content.found.called(item["tool"].as_str().unwrap_or(""), MediaOrigin::ToolResult);
+                tool_call(item, server.as_str(), content.text, error)
             }
-            "dynamicToolCall" => tool_call(item, item["namespace"].as_str(), &item["contentItems"], None),
+            "imageView" => {
+                if is_done {
+                    found.pictures.push(self.viewed(&text("path")));
+                }
+                own_tool("view_image", text("path"), None, false)
+            }
+            "imageGeneration" => {
+                let failed = item["failure"].is_object() || item["status"] == "failed";
+                if is_done {
+                    found = self.generated(item, failed);
+                }
+                // Where Codex keeps it: also the way to a picture that did not come here.
+                let saved = item["savedPath"].as_str().filter(|path| !path.is_empty()).map(str::to_string);
+                own_tool("image_generation", shorten(&text("revisedPrompt"), INPUT_SUMMARY_CHARS), saved, failed)
+            }
             "webSearch" => ItemBody::WebSearch { query: search_query(item), results: search_results(&item["results"]) },
             "collabAgentToolCall" if item["tool"] == "spawnAgent" => ItemBody::Subagent {
                 name: item["model"].as_str().unwrap_or("agent").to_string(),
@@ -378,12 +419,39 @@ impl CodexMapper {
             }
         };
         match item["id"].as_str() {
-            Some(id) => Some((ItemId(id.to_string()), body)),
+            Some(id) => Some((ItemId(id.to_string()), body, found)),
             None => {
                 self.count_unknown("item:no-id".into());
                 None
             }
         }
+    }
+
+    /// A picture the agent looked at. Codex names only its path; the pictures of programs mostly lie in the temp folder.
+    fn viewed(&self, path: &str) -> NewPicture {
+        let mut also = vec![std::env::temp_dir()];
+        if cfg!(target_os = "macos") {
+            also.push("/tmp".into());
+        }
+        also.extend(self.home.clone());
+        let from = PictureSource::File { path: path.to_string(), also, or: None };
+        NewPicture { name: String::new(), origin: MediaOrigin::Viewed, from }
+    }
+
+    /// The picture of a finished `imageGeneration`: the file Codex saved, else the content in the item.
+    fn generated(&self, item: &Value, failed: bool) -> Found {
+        if failed {
+            let is_limit = item["failure"]["type"] == "usageLimitExceeded";
+            return if is_limit { Note::PictureLimit.into() } else { Found::default() };
+        }
+        let content = item["result"].as_str().filter(|data| !data.is_empty()).and_then(content::picture_bytes);
+        let from = match (item["savedPath"].as_str(), content) {
+            (Some(path), or) => PictureSource::File { path: path.to_string(), also: self.home.iter().cloned().collect(), or },
+            (None, Some(bytes)) => PictureSource::Bytes(bytes),
+            (None, None) => return Note::NoFile.into(),
+        };
+        let picture = NewPicture { name: "image".into(), origin: MediaOrigin::Generated, from };
+        Found { pictures: vec![picture], notes: Vec::new() }
     }
 
     fn text_delta(&mut self, params: &Value) -> Vec<ThreadEvent> {
@@ -686,10 +754,14 @@ fn fail_kind(info: &Value, message: &str) -> FailKind {
     }
 }
 
-fn tool_call(item: &Value, server: Option<&str>, content: &Value, error: Option<&str>) -> ItemBody {
+/// The row of something Codex does without a tool of a server.
+fn own_tool(name: &str, input_summary: String, result_summary: Option<String>, is_error: bool) -> ItemBody {
+    ItemBody::ToolCall { server: None, name: name.into(), input_summary, result_summary, is_error, media: Vec::new() }
+}
+
+fn tool_call(item: &Value, server: Option<&str>, text: String, error: Option<&str>) -> ItemBody {
     let input = if item["arguments"].is_null() { String::new() } else { item["arguments"].to_string() };
-    let texts: Vec<&str> = content.as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
-    let result = error.map(str::to_string).or_else(|| (!texts.is_empty()).then(|| texts.join("\n")));
+    let result = error.map(str::to_string).or_else(|| Some(text).filter(|text| !text.is_empty()));
     ItemBody::ToolCall {
         server: server.map(str::to_string),
         name: item["tool"].as_str().unwrap_or("").to_string(),

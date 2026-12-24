@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::adapter::{ApprovalDecision, Attachment};
+use crate::content::tests::{encoded, png, seen};
 use crate::event::{ApprovalKind, OptionKind};
 use crate::notices;
 
@@ -500,4 +501,89 @@ fn codex_fixtures_match_expected_events() {
             assert_eq!(events, read_json(&golden), "{}", file.display());
         }
     }
+}
+
+/// Feeds a finished `item` and answers its row, its pictures and its notes.
+fn with_pictures(m: &mut CodexMapper, item: Value) -> (ItemBody, Found) {
+    let events = m.on_notification("item/completed", &completed(item));
+    let found = m.take_found(&events[0]);
+    (only_item(events).body, found)
+}
+
+#[test]
+fn the_pictures_of_a_result_come_with_its_row() {
+    let data = encoded(&png());
+    let content = json!([{ "type": "text", "text": "done" }, { "type": "image", "data": data, "mimeType": "image/png" }]);
+    let call = json!({ "type": "mcpToolCall", "id": "m", "server": "web", "tool": "shot", "status": "completed",
+        "arguments": {}, "result": { "content": content }, "error": null });
+    let mut m = mapper();
+    // A row that has only begun has none.
+    let events = m.on_notification("item/started", &started(call.clone()));
+    assert!(m.take_found(&events[0]).is_empty());
+    let (body, found) = with_pictures(&mut m, call);
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: Some(text), .. } if text == "done"), "{body:?}");
+    assert_eq!(seen(&found), (vec![("shot", MediaOrigin::ToolResult)], &[][..]));
+
+    let items = json!([{ "type": "inputText", "text": "done" }, { "type": "inputImage", "imageUrl": format!("data:image/png;base64,{data}") }]);
+    let call = json!({ "type": "dynamicToolCall", "id": "d", "tool": "draw", "status": "completed", "arguments": {}, "contentItems": items });
+    let (body, found) = with_pictures(&mut m, call);
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: Some(text), .. } if text == "done"), "{body:?}");
+    assert_eq!(seen(&found), (vec![("draw", MediaOrigin::ToolResult)], &[][..]));
+}
+
+#[test]
+fn a_picture_codex_looked_at_is_a_row_with_its_path() {
+    let mut m = mapper().in_home("/home/.codex".into());
+    let (body, found) = with_pictures(&mut m, json!({ "type": "imageView", "id": "v", "path": "/p/a.png" }));
+    assert!(
+        matches!(&body, ItemBody::ToolCall { name, input_summary, is_error: false, .. } if name == "view_image" && input_summary == "/p/a.png")
+    );
+    let [NewPicture { origin: MediaOrigin::Viewed, from: PictureSource::File { path, also, or: None }, .. }] =
+        &found.pictures[..]
+    else {
+        panic!("{found:?}")
+    };
+    assert_eq!(path, "/p/a.png");
+    assert!(also.contains(&std::env::temp_dir()) && also.contains(&"/home/.codex".into()));
+    assert_eq!(m.unknown_counts(), &BTreeMap::new());
+}
+
+#[test]
+fn a_picture_codex_made_comes_from_its_file_or_its_content() {
+    let item = |more: Value| {
+        let mut item = json!({ "type": "imageGeneration", "id": "g", "status": "completed", "revisedPrompt": "a cat" });
+        item.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        item
+    };
+    let read = |more: Value| with_pictures(&mut mapper().in_home("/home/.codex".into()), item(more));
+    let is_row = |body: &ItemBody, failed: bool| {
+        matches!(body, ItemBody::ToolCall { name, input_summary, is_error, .. }
+            if name == "image_generation" && input_summary == "a cat" && *is_error == failed)
+    };
+    let data = encoded(&png());
+
+    let (body, found) = read(json!({ "savedPath": "/home/.codex/a.png", "result": data }));
+    assert!(is_row(&body, false));
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: Some(path), .. } if path == "/home/.codex/a.png"), "{body:?}");
+    let from = PictureSource::File { path: "/home/.codex/a.png".into(), also: vec!["/home/.codex".into()], or: Some(png()) };
+    assert_eq!(found.pictures, [NewPicture { name: "image".into(), origin: MediaOrigin::Generated, from }]);
+
+    let (_, found) = read(json!({ "result": data }));
+    assert_eq!(
+        (seen(&found).0, &found.pictures[0].from),
+        (vec![("image", MediaOrigin::Generated)], &PictureSource::Bytes(png()))
+    );
+
+    for nothing in [json!({ "fileId": "file_1" }), json!({ "result": "" }), json!({ "result": "%%%" })] {
+        let (body, found) = read(nothing);
+        assert!(is_row(&body, false));
+        assert_eq!(found, Note::NoFile.into());
+    }
+
+    let limit = json!({ "type": "usageLimitExceeded", "limitId": "image_generation", "resetsAt": null });
+    let (body, found) = read(json!({ "status": "failed", "result": "", "failure": limit }));
+    assert!(is_row(&body, true));
+    assert_eq!(found, Note::PictureLimit.into());
+    let (body, found) = read(json!({ "status": "failed", "result": "" }));
+    assert!(is_row(&body, true) && found.is_empty());
 }

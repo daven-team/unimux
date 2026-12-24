@@ -1,4 +1,5 @@
 /** The heights of the message list's rows: measured when a row is drawn, estimated by its kind before that. */
+import { filesHeight, isPicture, MEDIA_GAP, mediaHeight, pictureHeight, STEP_TILES_SHOWN, tilesHeight } from './mediaLayout';
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
@@ -6,8 +7,26 @@ const ESTIMATES: Partial<Record<RowKind, number>> = {
 };
 const OTHER_ESTIMATE = 48;
 
-export function estimateRowHeight(kind: RowKind): number {
-  return ESTIMATES[kind] ?? OTHER_ESTIMATE;
+/** The space under a row and inside a bubble (`messageList.css`, `cards.css`). */
+const ROW_GAP = 12;
+const BUBBLE_SIDES = 24;
+
+/** The pictures of a row are as high as their sizes say, long before they are loaded. `width`: that of the list. */
+export function estimateRowHeight({ kind, media = [] }: Pick<ChatRow, 'kind' | 'media'>, width: number): number {
+  if (kind === 'media' && media.length > 0) return mediaHeight(media, width) + ROW_GAP;
+  const plain = ESTIMATES[kind] ?? OTHER_ESTIMATE;
+  if (media.length === 0) return plain;
+  if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * 0.72 - BUBBLE_SIDES);
+  if (kind === 'assistant') {
+    const pictures = media.filter(isPicture);
+    return plain + filesHeight(media.length - pictures.length) + pictures.reduce((sum, m) => sum + pictureHeight(m, width) + MEDIA_GAP, 0);
+  }
+  // The steps, which are folded, and a command.
+  const pictures = Math.min(media.filter(isPicture).length, STEP_TILES_SHOWN);
+  const parts = [tilesHeight(pictures, 'sm', width), filesHeight(media.filter((m) => !isPicture(m)).length)];
+  // In the card of a command there is a space below them too.
+  const below = kind === 'command' ? MEDIA_GAP : 0;
+  return plain + below + parts.reduce((sum, height) => sum + (height > 0 ? height + MEDIA_GAP : 0), 0);
 }
 
 /** Smaller differences come from rounding and are no change. */
@@ -18,12 +37,12 @@ export class RowHeightCache {
   private readonly heights = new Map<string, { version: number; px: number }>();
   private width = 0;
 
-  constructor(private readonly estimate: (kind: RowKind) => number) {}
+  constructor(private readonly estimate: (row: ChatRow, width: number) => number) {}
 
   /** The measured height of this version of the row, else the estimate. */
   height(row: ChatRow): number {
     const known = this.heights.get(row.key);
-    return known?.version === row.version ? known.px : this.estimate(row.kind);
+    return known?.version === row.version ? known.px : this.estimate(row, this.width);
   }
 
   /**
@@ -31,7 +50,7 @@ export class RowHeightCache {
    * a long message would shrink and grow back on every frame it streams, and rows far above it would be drawn for nothing.
    */
   expected(row: ChatRow): number {
-    return this.heights.get(row.key)?.px ?? this.estimate(row.kind);
+    return this.heights.get(row.key)?.px ?? this.estimate(row, this.width);
   }
 
   /** Stores a height; true when it is not the expected one, so the list has to be laid out again. */

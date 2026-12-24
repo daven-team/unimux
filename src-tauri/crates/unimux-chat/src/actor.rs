@@ -40,8 +40,9 @@ use crate::adapter::{
 use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
+use crate::content::{Found, Keeper, Note};
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, NoticeLevel, OptionKind,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, MediaOrigin, NoticeLevel, OptionKind,
     QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::expired;
@@ -49,6 +50,7 @@ use crate::factory::AdapterContext;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::media::MediaOwner;
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -68,6 +70,9 @@ const SENT_IDS: usize = 32;
 /// How long the conductor waits for the search for a program before it has its answer: an ordinary search ends in this time,
 /// and then the gates have passed too.
 const ANSWER_WITHIN: Duration = Duration::from_millis(500);
+/// How long the pictures of one event may take to be written. After it the event shows without them: a disk that hangs does not
+/// hold the thread.
+const KEEP_WITHIN: Duration = Duration::from_secs(10);
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -91,6 +96,8 @@ pub(crate) enum Cmd {
     Event {
         generation: u64,
         event: ThreadEvent,
+        /// The pictures that go with it and are not kept yet.
+        found: Found,
     },
     Send {
         input: UserInput,
@@ -442,8 +449,12 @@ struct ActorSink {
 }
 
 impl EventSink for ActorSink {
-    fn emit(&self, _thread: &ThreadId, event: ThreadEvent) {
-        let _ = self.tx.send(Cmd::Event { generation: self.generation, event });
+    fn emit(&self, thread: &ThreadId, event: ThreadEvent) {
+        self.emit_with(thread, event, Found::default());
+    }
+
+    fn emit_with(&self, _thread: &ThreadId, event: ThreadEvent, found: Found) {
+        let _ = self.tx.send(Cmd::Event { generation: self.generation, event, found });
     }
 }
 
@@ -545,6 +556,8 @@ struct Actor {
     dying: bool,
     turn: Option<OpenTurn>,
     last_turn: Option<TurnId>,
+    /// The pictures of the finished steps of this turn and the notes about those that are missing, by item.
+    shown_pictures: HashMap<ItemId, (Vec<ChatMedia>, Vec<Note>)>,
     turn_seq: u32,
     /// The last turn that reported usage and its number of `usage` events.
     usage_count: Option<(TurnId, u32)>,
@@ -654,6 +667,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         dying: false,
         turn: None,
         last_turn: None,
+        shown_pictures: HashMap::new(),
         turn_seq,
         usage_count: None,
         // The queue of an earlier run waits for the user, and nothing goes out of an archived thread by itself.
@@ -834,9 +848,14 @@ impl Actor {
 
     async fn handle(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Event { generation, event } => {
+            Cmd::Event { generation, event, found } => {
                 if generation == self.generation {
-                    self.on_adapter_event(event);
+                    if found.is_empty() {
+                        self.on_adapter_event(event);
+                    } else {
+                        let (media, notes) = self.keep_pictures(found).await;
+                        self.on_event_with(event, media, &notes);
+                    }
                     // A message the adapter held went out.
                     if !self.flush_failed && self.adapter.as_ref().is_some_and(|a| self.kept.len() > a.unsent()) {
                         self.flush();
@@ -1018,10 +1037,16 @@ impl Actor {
     /// start ([`Actor::stop_waits`]) and is handled after that.
     fn handle_while_starting(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Event { generation, event } => {
+            Cmd::Event { generation, event, mut found } => {
                 if generation == self.generation {
                     if matches!(event, ThreadEvent::SessionEnded { .. }) {
                         self.died_while_starting = true;
+                    } else if !found.is_empty() {
+                        // No turn runs yet: a picture here is rare, and nothing waits for a disk while a session starts.
+                        if !found.pictures.is_empty() {
+                            found.note(Note::NotKept(found.pictures.len()));
+                        }
+                        self.on_event_with(event, Vec::new(), &found.notes);
                     } else {
                         self.on_adapter_event(event);
                     }
@@ -2315,6 +2340,7 @@ impl Actor {
 
     fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
         self.end_late_texts();
+        self.shown_pictures.clear();
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
         self.turn = Some(OpenTurn {
@@ -2586,6 +2612,106 @@ impl Actor {
         self.emit(ThreadEvent::Notice { level, key, params });
     }
 
+    /// Writes the pictures of an event before the event is shown: so the events stay in their order, and none names a picture
+    /// that is not there.
+    async fn keep_pictures(&mut self, found: Found) -> (Vec<ChatMedia>, Vec<Note>) {
+        let count = found.pictures.len();
+        if count == 0 {
+            return (Vec::new(), found.notes);
+        }
+        let (shared, thread) = (self.shared.clone(), self.thread.clone());
+        let (done, kept) = oneshot::channel();
+        tokio::task::spawn_blocking(move || {
+            let place = shared.index.get(&thread).map(|thread| shared.media_place(&thread));
+            let to = Keeper { store: &shared.media, owner: MediaOwner::from(&thread), place, data_dir: &shared.data_dir };
+            if let Err((late, _)) = done.send(found.keep(&to)) {
+                // Nobody waits any more, and no event names them.
+                for media in late {
+                    let _ = shared.media.remove(&to.owner, &media.id);
+                }
+            }
+        });
+        match tokio::time::timeout(KEEP_WITHIN, kept).await {
+            Ok(Ok(kept)) => kept,
+            _ => (Vec::new(), vec![Note::NotKept(count)]),
+        }
+    }
+
+    /// Shows an event with its pictures: in the result of a command or a tool call, else as an item of their own after it.
+    fn on_event_with(&mut self, mut event: ThreadEvent, media: Vec<ChatMedia>, notes: &[Note]) {
+        let ThreadEvent::ItemCompleted { item } = &mut event else { return self.on_adapter_event(event) };
+        // What Codex made is an answer, not the output of a step.
+        let is_made = media.iter().any(|m| m.origin == MediaOrigin::Generated);
+        let mut own = item.clone();
+        let (left, has_notes) = match &mut item.body {
+            ItemBody::ToolCall { .. } if is_made => (media, true),
+            ItemBody::Command { media: shown, .. } | ItemBody::ToolCall { media: shown, .. } => {
+                *shown = media;
+                (Vec::new(), true)
+            }
+            _ => (media, false),
+        };
+        if !matches!(own.body, ItemBody::Media { .. }) {
+            // Ids of the provider are no `local:` ones, but the new item gets one of the thread.
+            own.id = ItemId(format!("local:{}:media", own.id.0));
+            own.started_at = own.ended_at.unwrap_or(own.started_at);
+            self.show_item(event, if has_notes { notes } else { &[] });
+        }
+        for note in notes.iter().filter(|_| !has_notes) {
+            let (key, count) = note.message();
+            let params: Vec<_> = count.iter().map(|count| ("count", count.to_string())).collect();
+            self.notice_with(NoticeLevel::Info, key, &params);
+        }
+        if !left.is_empty() {
+            own.body = ItemBody::Media { items: left, caption: None };
+            self.on_adapter_event(ThreadEvent::ItemCompleted { item: own });
+        }
+    }
+
+    /// Writes `notes` below the text of a result, in the language the user has now.
+    fn add_notes(&self, text: &mut String, notes: &[Note]) {
+        for note in notes {
+            let (key, count) = note.message();
+            let count = count.map(|count| count.to_string());
+            let params: Vec<_> = count.iter().map(|count| ("count", count.as_str())).collect();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&self.shared.deps.tr(key, &params));
+        }
+    }
+
+    /// Writes the notes about the pictures of a step into its result. An agent may tell more about a call that ended: its item
+    /// comes again, while its pictures and notes only came with the first end, so they stay with it.
+    fn keep_shown_pictures(&mut self, event: &mut ThreadEvent, notes: &[Note]) {
+        let ThreadEvent::ItemCompleted { item } = event else { return };
+        let (ItemBody::Command { media, .. } | ItemBody::ToolCall { media, .. }) = &mut item.body else { return };
+        let mut notes = notes.to_vec();
+        if !media.is_empty() || !notes.is_empty() {
+            self.shown_pictures.insert(item.id.clone(), (media.clone(), notes.clone()));
+        } else if let Some(shown) = self.shown_pictures.get(&item.id) {
+            (*media, notes) = shown.clone();
+        }
+        if notes.is_empty() {
+            return;
+        }
+        match &mut item.body {
+            ItemBody::Command { output_tail, .. } => self.add_notes(output_tail, &notes),
+            ItemBody::ToolCall { result_summary, .. } => self.add_notes(result_summary.get_or_insert_default(), &notes),
+            _ => {}
+        }
+    }
+
+    /// Shows an event of the provider that changes nothing in the thread but its rows.
+    fn show_item(&mut self, mut event: ThreadEvent, notes: &[Note]) {
+        if matches!(event, ThreadEvent::ItemCompleted { .. }) {
+            self.branch_taken();
+        }
+        self.stamp(&mut event);
+        self.keep_shown_pictures(&mut event, notes);
+        self.emit(event);
+    }
+
     fn on_adapter_event(&mut self, event: ThreadEvent) {
         match event {
             ThreadEvent::SessionReady { provider_session_id, model, cwd, capabilities } => {
@@ -2649,13 +2775,7 @@ impl Actor {
                     self.emit(ThreadEvent::TitleChanged { title, source });
                 }
             }
-            mut other => {
-                if matches!(other, ThreadEvent::ItemCompleted { .. }) {
-                    self.branch_taken();
-                }
-                self.stamp(&mut other);
-                self.emit(other);
-            }
+            other => self.show_item(other, &[]),
         }
     }
 

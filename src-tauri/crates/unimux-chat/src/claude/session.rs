@@ -279,14 +279,19 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
 async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
     let mut lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
-        let mapped = shared.mapper.lock().on_line(&line);
-        for event in mapped {
+        let mapped: Vec<_> = {
+            let mut mapper = shared.mapper.lock();
+            mapper.count_dropped(lines.skipped());
+            let events = mapper.on_line(&line);
+            events.into_iter().map(|event| (mapper.take_found(&event), event)).collect()
+        };
+        for (found, event) in mapped {
             let running = match event {
                 ThreadEvent::TurnStarted { .. } => Some(true),
                 ThreadEvent::TurnEnded { .. } => Some(false),
                 _ => None,
             };
-            events.emit(&thread, event);
+            events.emit_with(&thread, event, found);
             if let Some(running) = running {
                 shared.turns.send_modify(|t| {
                     t.running = running;
@@ -482,6 +487,7 @@ impl Drop for ClaudeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::tests::{Seen, encoded, png};
 
     fn spec(thread: &str) -> SessionSpec {
         SessionSpec {
@@ -510,6 +516,43 @@ mod tests {
             mcp_config: format!("/d/chat/mcp/{thread}.json").into(),
             prompt: format!("/d/chat/prompts/{thread}.md").into(),
         }
+    }
+
+    /// What a process that only prints `lines` tells.
+    async fn seen_of(lines: &[Value]) -> Arc<Seen> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("out.jsonl");
+        std::fs::write(&file, lines.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();
+        let print =
+            if cfg!(windows) { ("cmd.exe", vec!["/d".into(), "/c".into(), "type".into()]) } else { ("/bin/cat", Vec::new()) };
+        let args = print.1.into_iter().chain([file.into_os_string()]).collect();
+        let program = unimux_exec::Program::Args { program: print.0.into(), args };
+        let (_stdin, stdout, handle) = spawn_piped(&program, &PipedOptions::default()).unwrap().split();
+        let shared = Arc::new(Shared {
+            mapper: Mutex::new(ClaudeMapper::new("/p".into())),
+            process: tokio::sync::Mutex::new(handle),
+            turns: watch::Sender::new(Turns::default()),
+            exit: Mutex::new(None),
+            skipped: AtomicU64::new(0),
+            line_bytes: Arc::default(),
+            stopping: AtomicBool::new(false),
+        });
+        let seen = Seen::new();
+        read_lines(stdout, shared, ThreadId("t".into()), seen.clone()).await;
+        seen
+    }
+
+    #[tokio::test]
+    async fn the_pictures_of_a_result_go_out_with_its_call() {
+        let call = json!({ "type": "tool_use", "id": "t", "name": "Read", "input": { "file_path": "/p/a.png" } });
+        let image =
+            json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": encoded(&png()) } });
+        let result = json!({ "type": "tool_result", "tool_use_id": "t", "content": [image] });
+        let lines = [
+            json!({ "type": "assistant", "message": { "id": "m", "role": "assistant", "content": [call] } }),
+            json!({ "type": "user", "message": { "role": "user", "content": [result] } }),
+        ];
+        assert_eq!(seen_of(&lines).await.completed(), [(1, Vec::new())]);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use unimux_agents::launch::direct::piped_program_with_path;
 use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
+use crate::content::Found;
 use crate::event::{ChatMedia, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
 use crate::trust::UntrustedFolder;
@@ -202,6 +203,10 @@ pub struct ApprovalDecision {
 /// Where an adapter delivers its events.
 pub trait EventSink: Send + Sync {
     fn emit(&self, thread: &ThreadId, event: ThreadEvent);
+    /// An event whose pictures the thread has to keep first. A sink that keeps none shows the event without them.
+    fn emit_with(&self, thread: &ThreadId, event: ThreadEvent, _found: Found) {
+        self.emit(thread, event);
+    }
 }
 
 /// One provider session behind a thread.

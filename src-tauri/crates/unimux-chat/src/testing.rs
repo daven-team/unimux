@@ -24,6 +24,7 @@ use crate::adapter::{
     SessionStarted, UserInput,
 };
 use crate::caps::SessionOwner;
+use crate::content::Found;
 use crate::event::{
     ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, ItemBody, OptionKind, SessionEndReason, ThreadEvent, TurnStatus,
 };
@@ -545,6 +546,8 @@ const DEATH_REPORT_DELAY: Duration = Duration::from_millis(50);
 pub enum ScriptStep {
     /// Emits an event as the provider would (`local:` ids and empty turn ids allowed).
     Emit(ThreadEvent),
+    /// The same with pictures.
+    EmitWith(ThreadEvent, Found),
     /// Asks for approval and waits for the answer.
     Approval(ApprovalRequest),
     /// Waits for `ScriptedFactory::release_hold`, then ends the turn with the given status.
@@ -738,6 +741,7 @@ async fn play(
     for step in steps {
         match step {
             ScriptStep::Emit(event) => sink.emit(&thread, event),
+            ScriptStep::EmitWith(event, found) => sink.emit_with(&thread, event, found),
             ScriptStep::Approval(request) => {
                 sink.emit(&thread, ThreadEvent::Approval { request });
                 let _ = respond_rx.lock().await.recv().await;

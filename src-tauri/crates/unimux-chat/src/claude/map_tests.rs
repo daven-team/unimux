@@ -6,6 +6,7 @@ use unimux_core::usage::TokenCounts;
 
 use super::*;
 use crate::adapter::{Attachment, AttachmentKind, ChatErrorCode, UserInput};
+use crate::content::tests::{encoded, png, seen};
 use crate::event::{FailKind, FileChangeKind, LimitWindow, SubagentStatus, TurnOrigin, TurnStatus};
 use crate::testing::fixtures;
 
@@ -697,4 +698,65 @@ fn claude_fixtures_match_expected_events() {
         assert_eq!(m.unknown_counts().len(), 0, "{}: {:?}", fixture.name(), m.unknown_counts());
         fixture.assert_or_bless(&events);
     }
+}
+
+/// Feeds a frame and answers the pictures of its one completed item.
+fn found_in(m: &mut ClaudeMapper, frame: Value) -> (ItemBody, Found) {
+    let events = feed(m, frame);
+    (completed(&events).clone(), m.take_found(&events[0]))
+}
+
+fn image(data: &str) -> Value {
+    json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": data } })
+}
+
+#[test]
+fn the_pictures_of_a_result_come_with_its_call() {
+    let data = encoded(&png());
+    let mut m = mapper();
+    let call = |m: &mut ClaudeMapper, name: &str, input: Value| drop(m.on_line(&assistant_tool_use("t", name, input)));
+
+    call(&mut m, "mcp__web__shot", json!({}));
+    let content = json!([{ "type": "text", "text": "done" }, image(&data), image(&data)]);
+    let (body, found) = found_in(&mut m, tool_result("t", content.clone(), false, content));
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: Some(text), .. } if text == "done"), "{body:?}");
+    let result = MediaOrigin::ToolResult;
+    assert_eq!(seen(&found), (vec![("shot", result), ("shot-2", result)], &[][..]));
+
+    // The frame has the picture a second time.
+    call(&mut m, "Read", json!({ "file_path": "/p/img/chart.png" }));
+    let file = json!({ "type": "image", "file": { "base64": data, "type": "image/png" } });
+    let (body, found) = found_in(&mut m, tool_result("t", json!([image(&data)]), false, file));
+    assert!(matches!(&body, ItemBody::ToolCall { result_summary: None, .. }), "{body:?}");
+    assert_eq!(seen(&found), (vec![("chart", MediaOrigin::Viewed)], &[][..]));
+}
+
+#[test]
+fn the_picture_a_command_prints_is_taken_once() {
+    let data = encoded(&png());
+    let output = json!({ "stdout": format!("data:image/png;base64,{data}"), "stderr": "", "isImage": true });
+    for content in [json!([image(&data)]), json!("")] {
+        let mut m = mapper();
+        m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "cat a.png" })));
+        let (body, found) = found_in(&mut m, tool_result("t", content, false, output.clone()));
+        assert!(matches!(&body, ItemBody::Command { output_tail, .. } if output_tail.is_empty()), "{body:?}");
+        assert_eq!(seen(&found), (vec![("Bash", MediaOrigin::ToolResult)], &[][..]));
+    }
+}
+
+#[test]
+fn a_cut_call_tells_that_its_result_may_have_been_dropped() {
+    let result = json!({ "type": "result", "subtype": "success", "is_error": false });
+    let mut m = mapper();
+    let mut turn = |dropped: u64| {
+        m.on_line(&assistant_tool_use("t", "Read", json!({ "file_path": "/p/a.png" })));
+        m.count_dropped(dropped);
+        let events = feed(&mut m, result.clone());
+        assert_eq!(completed(&events[..1]).kind_name(), "toolCall");
+        m.take_found(&events[0])
+    };
+    assert_eq!(turn(0), Found::default());
+    assert_eq!(turn(1), Note::NotReceived.into());
+    // Only in the turn that lost it.
+    assert_eq!(turn(1), Found::default());
 }

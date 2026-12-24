@@ -134,7 +134,7 @@ struct Shared {
     /// What no session took, by method.
     counts: Mutex<BTreeMap<String, u64>>,
     /// Lines over [`MAX_LINE`].
-    long_lines: AtomicU64,
+    long_lines: Arc<AtomicU64>,
     /// Lines that are not JSON objects (agents print banners and warnings).
     other_lines: AtomicU64,
     /// What the reader of stdout holds.
@@ -149,6 +149,8 @@ struct Route {
     flavor: AcpFlavor,
     sink: Arc<dyn EventSink>,
     gate: FsGate,
+    /// See [`Shared::long_lines`].
+    long_lines: Arc<AtomicU64>,
     state: Mutex<RouteState>,
     /// A prompt runs.
     prompting: watch::Sender<bool>,
@@ -305,7 +307,7 @@ impl Shared {
 }
 
 impl Route {
-    fn new(spec: &SessionSpec, sink: Arc<dyn EventSink>, replaying: bool) -> Arc<Route> {
+    fn new(spec: &SessionSpec, sink: Arc<dyn EventSink>, long_lines: Arc<AtomicU64>, replaying: bool) -> Arc<Route> {
         let roots = std::iter::once(&spec.cwd).chain(&spec.extra_roots).cloned().collect();
         Arc::new(Route {
             thread: spec.thread.clone(),
@@ -313,6 +315,7 @@ impl Route {
             flavor: flavor_for(spec.provider.as_str()),
             sink,
             gate: FsGate::new(roots).reading(&spec.skill_files),
+            long_lines,
             state: Mutex::new(RouteState {
                 mapper: AcpMapper::with_clock(unimux_core::time::now_ms),
                 live: true,
@@ -333,13 +336,29 @@ impl Route {
         }
     }
 
+    /// Sends events the mapper made, with their pictures.
+    fn emit_mapped(&self, mapper: &mut AcpMapper, events: Vec<ThreadEvent>) {
+        for event in events {
+            let found = mapper.take_found(&event);
+            self.sink.emit_with(&self.thread, event, found);
+        }
+    }
+
+    /// Tells the mapper how many lines were dropped so far. In a process that serves several threads nobody knows whose line it
+    /// was, so nothing is said there.
+    fn count_dropped(&self, mapper: &mut AcpMapper) {
+        if !self.flavor.own_mcp_servers {
+            mapper.count_dropped(self.long_lines.load(Ordering::Relaxed));
+        }
+    }
+
     fn on_notification(&self, method: &str, params: &Value) {
         let mut state = self.state.lock();
         if state.replaying {
             state.mapper.on_replayed(params);
         } else if state.live {
             let events = state.mapper.on_notification(method, params);
-            self.emit(events);
+            self.emit_mapped(&mut state.mapper, events);
         }
     }
 
@@ -349,7 +368,7 @@ impl Route {
         if state.live {
             // The request may be the first the agent says about the call.
             let events = state.mapper.on_permission(params);
-            self.emit(events);
+            self.emit_mapped(&mut state.mapper, events);
         }
         let mut request = permission_request(&state.mapper.describe_permission(params));
         if !state.live || state.cancelled || request.options.is_empty() {
@@ -406,6 +425,7 @@ impl Route {
             return Ok(());
         }
         state.cancelled = false;
+        self.count_dropped(&mut state.mapper);
         state.mapper.begin_turn();
         if mode == SendMode::Steer {
             // The turn it was meant for just ended.
@@ -443,15 +463,16 @@ impl Route {
         };
         let mut state = self.state.lock();
         self.drop_requests(&mut state);
+        self.count_dropped(&mut state.mapper);
         let mut events = state.mapper.finish_turn();
         if status == TurnStatus::Completed
             && state.live
             && !state.cancelled
-            && let Some(next) = state.held.front()
+            && let Some(next) = state.held.front().map(|next| next.request.clone())
         {
-            self.emit(events);
+            self.emit_mapped(&mut state.mapper, events);
             // Fails only when the connection is gone, which ends the turn.
-            if self.send_prompt(cx, next.request.clone()).is_ok() {
+            if self.send_prompt(cx, next).is_ok() {
                 state.held.pop_front();
             }
             return;
@@ -459,7 +480,7 @@ impl Route {
         state.cancelled = false;
         events.push(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
         if state.live {
-            self.emit(events);
+            self.emit_mapped(&mut state.mapper, events);
             self.ask_limits(cx);
         }
         self.prompting.send_replace(false);
@@ -502,9 +523,10 @@ impl Route {
         let mut state = self.state.lock();
         state.pending.clear();
         if std::mem::take(&mut state.live) {
+            self.count_dropped(&mut state.mapper);
             let mut events = state.mapper.finish_turn();
             events.push(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
-            self.emit(events);
+            self.emit_mapped(&mut state.mapper, events);
         }
         self.prompting.send_replace(false);
     }
@@ -745,7 +767,7 @@ impl AcpHost {
         let mut resume = spec.resume.as_deref().filter(|_| self.capability("/loadSession"));
         let mut waits = flavor.auth_recheck.iter();
         loop {
-            let route = Route::new(spec, sink.clone(), resume.is_some());
+            let route = Route::new(spec, sink.clone(), self.shared.long_lines.clone(), resume.is_some());
             let e = match self.open(&route, resume, &spec.cwd, mcp).await {
                 Ok((id, state)) if no_sign_in(&flavor, &state) => {
                     self.leave(&route, &id);
@@ -1154,6 +1176,8 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, BufReader, DuplexStream, duplex};
 
     use super::*;
+    use crate::content::Note;
+    use crate::content::tests::{Seen, encoded, png};
 
     /// A connection to an agent that answers `initialize` with `lines` (`$id` is the request's id) and stays open.
     async fn shake(lines: &'static [&'static str]) -> (Result<AcpHost, ChatError>, DuplexStream) {
@@ -1238,7 +1262,7 @@ mod tests {
         std::fs::write(&file, "Do.\n").unwrap();
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         let spec = SessionSpec { cwd: project.path().into(), skill_files: vec![file.clone()], ..kimi() };
-        let route = Route::new(&spec, Arc::new(Sink(tx)), false);
+        let route = Route::new(&spec, Arc::new(Sink(tx)), Arc::default(), false);
         let request = |method: &str| route.file_request(method, &json!({ "sessionId": "s", "path": file, "content": "x" }));
         assert_eq!(request("fs/read_text_file").unwrap(), json!({ "content": "Do.\n" }));
         assert_eq!(request("fs/write_text_file").unwrap_err().code, -32602);
@@ -1253,7 +1277,7 @@ mod tests {
         let host = host.unwrap();
         let spec = kimi();
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
-        let route = Route::new(&spec, Arc::new(Sink(tx)), true);
+        let route = Route::new(&spec, Arc::new(Sink(tx)), Arc::default(), true);
         // The agent never answers.
         let opening = host.open(&route, Some("s"), &spec.cwd, &[]);
         assert!(tokio::time::timeout(Duration::from_millis(50), opening).await.is_err());
@@ -1281,6 +1305,7 @@ mod tests {
             flavor: flavor_for("opencode"),
             sink: Arc::new(Sink(tx)),
             gate: FsGate::new(vec![dir.path().to_path_buf()]),
+            long_lines: Arc::default(),
             state: Mutex::new(RouteState {
                 mapper: AcpMapper::new(),
                 live: true,
@@ -1350,6 +1375,42 @@ mod tests {
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnStarted { .. })));
         route.on_notification("session/update", &text("next"));
         assert!(matches!(events.recv().await, Some(ThreadEvent::ItemStarted { .. })));
+    }
+
+    #[test]
+    fn the_pictures_of_a_call_go_out_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let opencode = SessionSpec { provider: ProviderId::new("opencode").unwrap(), cwd: dir.path().into(), ..kimi() };
+        let seen = Seen::new();
+        let lost = Arc::new(AtomicU64::new(0));
+        let route = Route::new(&opencode, seen.clone(), lost.clone(), false);
+        let call = |route: &Route, id: &str, status: &str| {
+            let image = json!({ "type": "image", "data": encoded(&png()), "mimeType": "image/png" });
+            let content = if status == "completed" { json!([{ "type": "content", "content": image }]) } else { json!([]) };
+            let update =
+                json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": "shot", "status": status, "content": content });
+            route.on_notification("session/update", &json!({ "sessionId": "s", "update": update }));
+        };
+        route.state.lock().mapper.begin_turn();
+        call(&route, "a", "completed");
+        call(&route, "b", "in_progress");
+        lost.store(1, Ordering::Relaxed);
+        route.crashed();
+        assert_eq!(seen.completed(), [(1, Vec::new()), (0, vec![Note::NotReceived])]);
+
+        // The threads of a project share the process of this agent: the line may have been one of another thread.
+        let shared = SessionSpec { cwd: dir.path().into(), ..kimi() };
+        let lost = Arc::new(AtomicU64::new(0));
+        let [a, b] = [Seen::new(), Seen::new()].map(|seen| (Route::new(&shared, seen.clone(), lost.clone(), false), seen));
+        for (route, _) in [&a, &b] {
+            route.state.lock().mapper.begin_turn();
+            call(route, "c", "in_progress");
+        }
+        lost.store(1, Ordering::Relaxed);
+        for (route, seen) in [a, b] {
+            route.crashed();
+            assert_eq!(seen.completed(), [(0, Vec::new())]);
+        }
     }
 
     #[test]

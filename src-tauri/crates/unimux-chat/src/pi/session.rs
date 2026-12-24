@@ -178,7 +178,7 @@ impl Process {
 
     async fn read(&self, lines: &mut LineReader<ChildStdout>) {
         while let Some(Ok(line)) = lines.next_line().await {
-            self.receive(&line);
+            self.receive(&line, lines.skipped());
         }
     }
 
@@ -186,9 +186,11 @@ impl Process {
         self.sink.emit(&self.thread, event);
     }
 
-    fn receive(&self, line: &str) {
+    /// `dropped`: how many lines were too long so far.
+    fn receive(&self, line: &str, dropped: u64) {
         // Held while emitting: the events of two lines must not mix.
         let mut state = self.state.lock();
+        state.mapper.count_dropped(dropped);
         let message = serde_json::from_str::<Value>(line).unwrap_or_default();
         match message["type"].as_str() {
             // Counted there.
@@ -204,7 +206,10 @@ impl Process {
                 if kind == "agent_settled" {
                     state.prompt = None;
                 }
-                state.mapper.on_event(&message).into_iter().for_each(|event| self.emit(event));
+                for event in state.mapper.on_event(&message) {
+                    let found = state.mapper.take_found(&event);
+                    self.sink.emit_with(&self.thread, event, found);
+                }
             }
         }
         drop(state);
@@ -569,5 +574,50 @@ impl ProviderAdapter for PiAdapter {
         let Some(Live(process)) = &self.live else { return 0 };
         let pipes = process.child.lock().buffered_bytes() + process.line_bytes.load(Ordering::Relaxed);
         pipes + process.state.lock().mapper.buffered_bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use unimux_exec::Program;
+
+    use super::*;
+    use crate::content::Note;
+    use crate::content::tests::{Seen, encoded, png};
+
+    #[tokio::test]
+    async fn the_pictures_of_a_result_go_out_with_its_call() {
+        let nothing = if cfg!(windows) { ("cmd.exe", vec!["/c".into(), "exit".into()]) } else { ("/bin/true", Vec::new()) };
+        let program = Program::Args { program: nothing.0.into(), args: nothing.1 };
+        let (_, _, child) = spawn_piped(&program, &PipedOptions::default()).unwrap().split();
+        let seen = Seen::new();
+        let process = Process {
+            thread: ThreadId("t".into()),
+            sink: seen.clone(),
+            argv: Vec::new(),
+            secrets: Vec::new(),
+            out: Mutex::new(None),
+            child: Mutex::new(child),
+            line_bytes: Arc::default(),
+            state: Mutex::new(State {
+                mapper: PiMapper::new("/p".into()),
+                prompt: None,
+                waiting: HashMap::new(),
+                next_id: 1,
+                closing: false,
+                closed: false,
+            }),
+            changed: Notify::new(),
+            close: Notify::new(),
+            default_model: OnceLock::new(),
+        };
+        let tool = |id: &str| json!({ "type": "tool_execution_start", "toolCallId": id, "toolName": "shot", "args": {} });
+        let result = json!({ "content": [{ "type": "image", "data": encoded(&png()), "mimeType": "image/png" }] });
+        let end = json!({ "type": "tool_execution_end", "toolCallId": "a", "result": result, "isError": false });
+        for event in [json!({ "type": "agent_start" }), tool("a"), end, tool("b")] {
+            process.receive(&event.to_string(), 0);
+        }
+        process.receive(&json!({ "type": "agent_settled" }).to_string(), 1);
+        assert_eq!(seen.completed(), [(1, Vec::new()), (0, vec![Note::NotReceived])]);
     }
 }

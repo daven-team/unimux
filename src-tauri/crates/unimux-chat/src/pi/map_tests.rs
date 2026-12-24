@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::content::tests::{encoded, png, seen};
 use crate::event::FileStats;
 
 const NOW: i64 = 1_800_000_000_000;
@@ -313,4 +314,67 @@ fn a_run_ends_with_the_status_of_its_last_message() {
     let aborted = json!({ "stopReason": "aborted", "errorMessage": "Request was aborted" });
     // Before 1.1.0 the last event does not say it.
     assert_eq!(status_after(aborted, json!({ "type": "agent_settled" })), TurnStatus::Interrupted);
+}
+
+fn image() -> Value {
+    json!({ "type": "image", "data": encoded(&png()), "mimeType": "image/png" })
+}
+
+/// The kinds of the completed items with their pictures.
+fn finds(m: &mut PiMapper, events: &[Value]) -> Vec<(&'static str, Found)> {
+    let mut out = Vec::new();
+    for event in events {
+        for event in m.on_line(&event.to_string()) {
+            let found = m.take_found(&event);
+            if let ThreadEvent::ItemCompleted { item } = event {
+                out.push((item.body.kind_name(), found));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_pictures_of_a_result_come_with_its_call() {
+    let end = |id: &str| {
+        let result = json!({ "content": [{ "type": "text", "text": "done" }, image(), image()] });
+        json!({ "type": "tool_execution_end", "toolCallId": id, "result": result, "isError": false })
+    };
+    let mut m = mapper(Path::new("/p"));
+    let events = [tool("a", "shot", json!({})), end("a"), tool("b", "read", json!({ "path": "/p/chart.png" })), end("b")];
+    let got = finds(&mut m, &events);
+    let result = MediaOrigin::ToolResult;
+    assert_eq!(seen(&got[0].1), (vec![("shot", result), ("shot-2", result)], &[][..]));
+    let viewed = MediaOrigin::Viewed;
+    assert_eq!(seen(&got[1].1), (vec![("chart", viewed), ("chart-2", viewed)], &[][..]));
+}
+
+#[test]
+fn a_picture_in_a_message_is_an_item_between_the_texts() {
+    let text = |text: &str| json!({ "type": "text", "text": text });
+    let mut m = mapper(Path::new("/p"));
+    let got = finds(
+        &mut m,
+        &[json!({ "type": "agent_start" }), message_end(json!({ "content": [text("one"), image(), text("two")] }))],
+    );
+    let kinds: Vec<&str> = got.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, ["agentMessage", "media", "agentMessage"]);
+    assert_eq!(seen(&got[1].1), (vec![("image", MediaOrigin::Generated)], &[][..]));
+}
+
+#[test]
+fn a_call_without_a_result_tells_that_a_line_was_dropped() {
+    let mut m = mapper(Path::new("/p"));
+    let mut turn = |dropped: u64| {
+        m.count_dropped(dropped);
+        let events = [
+            json!({ "type": "agent_start" }),
+            tool("a", "read", json!({ "path": "/p/a.png" })),
+            json!({ "type": "agent_settled" }),
+        ];
+        finds(&mut m, &events).remove(0).1
+    };
+    assert_eq!(turn(0), Found::default());
+    assert_eq!(turn(1), Note::NotReceived.into());
+    assert_eq!(turn(1), Found::default());
 }

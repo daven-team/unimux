@@ -17,6 +17,7 @@ import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { StepsRow } from './StepsRow';
 import { SubagentCard } from './SubagentCard';
+import { RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
 import './cards.css';
@@ -86,10 +87,12 @@ function RowFrame(props: ContentProps) {
   const { threadId, row, entries } = props;
   const [itemId] = row.entryIds;
   return (
-    <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
-      <Content {...props} />
-      {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
-    </div>
+    <RowThread value={threadId}>
+      <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
+        <Content {...props} />
+        {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
+      </div>
+    </RowThread>
   );
 }
 

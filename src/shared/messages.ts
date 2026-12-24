@@ -67,6 +67,8 @@ import { providerMessages } from './providerMessages';
 import { agentModeChatMessages } from './agentModeChatMessages';
 import { chatMediaMessages } from './chatMediaMessages';
 import { handoverMessages } from './handoverMessages';
+import { chatToolPictureMessages } from './chatToolPictureMessages';
+import { chatPictureMessages } from './chatPictureMessages';
 import { agentDefMessages } from './agentDefMessages';
 import { skillsMessages } from './skillsMessages';
 import { mcpServersMessages } from './mcpServersMessages';
@@ -144,6 +146,8 @@ export const messages = {
   ...agentModeChatMessages,
   ...chatMediaMessages,
   ...handoverMessages,
+  ...chatToolPictureMessages,
+  ...chatPictureMessages,
   ...agentDefMessages,
   ...skillsMessages,
   ...mcpServersMessages,
