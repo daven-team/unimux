@@ -17,6 +17,7 @@ async fn main() {
         probe_profile: std::env::var("MC_CLI_PROBE_PROFILE").ok().filter(|p| !p.is_empty()),
         roots: None,
         first_paint: None,
+        versions_file: None,
     };
     let detector = CliDetector::new(SystemCliDeps::new(options));
     if std::env::var("H3_EACH").as_deref() == Ok("1") {

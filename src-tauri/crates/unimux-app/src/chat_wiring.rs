@@ -331,6 +331,11 @@ impl ChatDeps for AppChatDeps {
         self.ctx.upgrade().is_some_and(|ctx| ProviderService::get(&ctx).program_only_in_a_cell(provider))
     }
 
+    fn version_is_late(&self, provider: &ProviderId) -> bool {
+        let ctx = self.ctx.upgrade().filter(|ctx| ctx.overrides.fake_providers.is_none());
+        ctx.is_some_and(|ctx| ProviderService::get(&ctx).version_is_late(provider))
+    }
+
     fn provider_version(&self, provider: &ProviderId) -> Option<String> {
         let ctx = self.ctx.upgrade()?;
         // The detected version is the installed CLI's; the fake that runs instead passes every version gate.
@@ -345,7 +350,14 @@ impl ChatDeps for AppChatDeps {
     }
 
     fn session_env(&self, provider: &ProviderId) -> Vec<(String, String)> {
-        self.env_of(provider, |service, ctx| service.spawn_env_telling(ctx, provider, None))
+        self.env_of(provider, |service, ctx| {
+            let d = service.descriptor(provider.as_str());
+            // A fake provider has no version to read.
+            if let Some(d) = d.as_ref().filter(|_| ctx.overrides.fake_providers.is_none()) {
+                service.tell_guess_of_thread(ctx, d);
+            }
+            service.spawn_env_telling(ctx, provider, None, d)
+        })
     }
 
     fn extra_args(&self, provider: &ProviderId) -> Vec<String> {

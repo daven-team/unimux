@@ -57,6 +57,7 @@ pub fn cli_detector(ctx: &Arc<AppContext>) -> Arc<CliDetector> {
                 })),
                 probe_profile: ctx.overrides.cli_probe_profile.clone().filter(|p| !p.is_empty()),
                 first_paint: Some(first_paint(ctx)),
+                versions_file: Some(ctx.data_dir.join("providers").join("program-versions.json")),
             }));
             // Every announced change goes to every window (`cli:changed` is a broadcast channel).
             let events = ctx.events.clone();

@@ -8,8 +8,10 @@
 //   was up, or with a non-zero code soon after); a safety timeout shows the terminal anyway.
 import type { ShellKind } from './types';
 
-/** The card never stays longer than this: a CLI that is slow or silent gets its terminal shown anyway. */
+/** The card never stays longer than this once the terminal starts: a CLI that is slow or silent gets its terminal shown anyway. */
 export const START_TIMEOUT_MS = 20_000;
+/** The wait for the backend's answer to the spawn: it may look for the CLI and ask it for its version before anything starts. */
+export const START_ANSWER_MS = 60_000;
 /** The first output must stand this long (no shell prompt back) before the card goes: an instant failure keeps it as an error card. */
 export const START_SETTLE_MS = 700;
 /** A CLI that ends with a non-zero code this soon after its launch failed to start, even when it drew something first. */
@@ -68,6 +70,8 @@ type State = 'off' | 'waiting' | 'launched' | 'shown' | 'up' | 'failed';
 export class StartWatch {
   private state: State = 'off';
   private since = 0;
+  /** The spawn request is still open. */
+  private asked = false;
   private launchedAt: number | undefined;
   private visibleAt = 0;
   private upAt = 0;
@@ -91,13 +95,25 @@ export class StartWatch {
     return this.state === 'launched';
   }
 
-  begin(now: number, resume: boolean): boolean {
+  /** `asked`: the backend still has to answer the spawn (see `answered`). */
+  begin(now: number, resume: boolean, asked = false): boolean {
     this.state = 'waiting';
     this.since = now;
+    this.asked = asked;
     this.launchedAt = undefined;
     this.code = undefined;
     this.resume = resume;
     return this.publish();
+  }
+
+  /** The backend answered the spawn; `startsPty`: the terminal starts only now, and the safety timeout with it. */
+  answered(now: number, startsPty: boolean): void {
+    if (this.asked && startsPty) this.since = now;
+    this.asked = false;
+  }
+
+  private get timeoutAt(): number {
+    return this.since + (this.asked ? START_ANSWER_MS : START_TIMEOUT_MS);
   }
 
   /** An erase of the display (ED 2 / ED 3) while the screen shows `hadLaunchLine`: the start clear ran, the CLI comes next. */
@@ -145,7 +161,7 @@ export class StartWatch {
   /** The time passed: the settle, the safety timeout, the end of the failure window. */
   tick(now: number): boolean {
     if (this.state === 'shown' && now - this.visibleAt >= START_SETTLE_MS) return this.goUp(now);
-    if ((this.state === 'waiting' || this.state === 'launched' || this.state === 'shown') && now - this.since >= START_TIMEOUT_MS) {
+    if ((this.state === 'waiting' || this.state === 'launched' || this.state === 'shown') && now >= this.timeoutAt) {
       this.state = 'off';
       return this.publish();
     }
@@ -155,8 +171,8 @@ export class StartWatch {
 
   /** When `tick` next has something to decide (undefined: nothing pending). */
   nextAt(): number | undefined {
-    if (this.state === 'shown') return Math.min(this.visibleAt + START_SETTLE_MS, this.since + START_TIMEOUT_MS);
-    if (this.state === 'waiting' || this.state === 'launched') return this.since + START_TIMEOUT_MS;
+    if (this.state === 'shown') return Math.min(this.visibleAt + START_SETTLE_MS, this.timeoutAt);
+    if (this.state === 'waiting' || this.state === 'launched') return this.timeoutAt;
     if (this.state === 'up') return (this.launchedAt ?? this.upAt) + START_FAIL_WINDOW_MS;
     return undefined;
   }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildLaunchCommand, DEFAULT_PROFILES } from '../src/shared/profiles';
 import {
-  AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, START_FAIL_WINDOW_MS, START_SETTLE_MS, START_TAIL_LINES, START_TIMEOUT_MS, startClear, startOutput, StartWatch,
+  AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, START_ANSWER_MS, START_FAIL_WINDOW_MS, START_SETTLE_MS, START_TAIL_LINES, START_TIMEOUT_MS, startClear, startOutput, StartWatch,
 } from '../src/shared/startScreen';
 
 const P = Object.fromEntries(DEFAULT_PROFILES.map((p) => [p.cli, p]));
@@ -145,6 +145,24 @@ describe('StartWatch', () => {
       expect(w.tick(START_TIMEOUT_MS)).toBe(true);
       expect(w.screen).toBeNull();
     }
+  });
+
+  it('gives the CLI its whole time after a backend that looked long for it', () => {
+    const asked = () => { const w = new StartWatch(); w.begin(0, false, true); return w; };
+    const w = asked();
+    expect(w.nextAt()).toBe(START_ANSWER_MS);
+    expect(w.tick(21_000)).toBe(false);
+    w.answered(22_000, true);
+    expect(w.nextAt()).toBe(22_000 + START_TIMEOUT_MS);
+    w.cleared(22_100, true);
+    w.shellMark('D', 1, 27_000, lines());
+    expect(w.shellMark('A', undefined, 27_000, lines('Unknown argument: standalone'))).toBe(true);
+    expect(w.screen).toMatchObject({ phase: 'failed', errorLines: ['Unknown argument: standalone'] });
+    // Nothing follows an answer without a terminal, and no answer at all does not hold the card for good.
+    const none = asked();
+    none.answered(22_000, false);
+    expect(none.tick(22_001)).toBe(true);
+    expect(asked().tick(START_ANSWER_MS)).toBe(true);
   });
 
   it('starts over on every spawn (a restart) and keeps the screen object while nothing changes', () => {

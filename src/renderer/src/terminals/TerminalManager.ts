@@ -1644,12 +1644,16 @@ class TerminalManager {
     e.typedAt = e.typedEnter = e.draft = undefined;
     e.tracker.threads.begin(session);
     // 1.1.5: an agent cell shows its start card until the CLI is up (a plain shell or an SSH session never does).
-    this.startStep(e, e.agent && !e.remote ? e.start.begin(performance.now(), !!session) : e.start.stop());
+    this.startStep(e, e.agent && !e.remote ? e.start.begin(performance.now(), !!session, !!opts.awaitReset) : e.start.stop());
   }
 
   /** The spawn after prepareSpawn(awaitReset) answered; `startsPty`: a new terminal (and its reset frame) follows. */
   spawnAnswered(cellId: string, startsPty: boolean): void {
     this.restartMute.answered(cellId, startsPty);
+    const e = this.entries.get(cellId);
+    if (!e) return;
+    e.start.answered(performance.now(), startsPty);
+    this.startStep(e, false);
   }
 
   // ── the start card (startScreen.ts) ───────────────────────────────────────

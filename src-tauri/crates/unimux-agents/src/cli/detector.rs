@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,11 +18,14 @@ use parking_lot::Mutex;
 use unimux_providers::custom::OPENCODE_1_PACKAGE;
 use unimux_providers::{ProviderDescriptor, ProviderId, expand_placeholders, registry};
 
+use super::known::KnownVersions;
 use super::status::*;
 
 pub const FOUND_TTL_MS: i64 = 10 * 60_000;
 pub const MISSING_TTL_MS: i64 = 30_000;
 pub const EXEC_TIMEOUT_MS: u64 = 5000;
+/// The same for a `--version` that decides how the program is started ([`follows_version`]).
+pub const FORM_TIMEOUT_MS: u64 = 15_000;
 /// A login shell that failed so often in a row, and never gave a PATH, is taken for one that gives none.
 const LOGIN_TRIES: u32 = 3;
 /// The registry PATH changes only when something is installed: re-read after a minute, on a window focus, on "check again"
@@ -62,6 +66,11 @@ pub trait CliDeps: Send + Sync + 'static {
     /// Directory entries; empty when it cannot be read.
     fn read_dir(&self, path: String) -> BoxFuture<'static, Vec<String>>;
     fn read_file(&self, path: String) -> BoxFuture<'static, Option<String>>;
+    /// Changes when the file at `path` is replaced: where it really is, its size and time. None when it cannot be read, or when
+    /// it only starts what a version manager has chosen.
+    fn file_stamp(&self, path: String) -> BoxFuture<'static, Option<String>>;
+    /// Where the last known versions are kept over a restart; None: nowhere.
+    fn versions_file(&self) -> Option<PathBuf>;
     /// Never fails: a program that cannot start is `ok: false`.
     fn exec(&self, request: ExecRequest) -> BoxFuture<'static, ExecResult>;
     /// The registry is read at all (Windows, not `MC_CLI_NO_REGISTRY`).
@@ -113,6 +122,26 @@ where
     async move { handle.await.unwrap_or(fallback) }.boxed().shared()
 }
 
+/// Runs that are on their way, by what they ask: whoever asks the same meanwhile gets the answer of that one.
+struct Joined<T>(Mutex<HashMap<String, Task<T>>>);
+
+impl<T: Clone + Send + Sync + 'static> Joined<T> {
+    fn new() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+
+    fn join(&self, key: String, run: impl Future<Output = T> + Send + 'static, fallback: T) -> Task<T> {
+        let mut runs = self.0.lock();
+        runs.retain(|_, task| task.peek().is_none());
+        runs.entry(key).or_insert_with(|| eager(run, fallback)).clone()
+    }
+
+    /// Whoever asks from now on starts a run of its own.
+    fn clear(&self) {
+        self.0.lock().clear();
+    }
+}
+
 type Listener = Arc<dyn Fn(&CliStatusMap) + Send + Sync>;
 /// The registry PATH entries (None = unreadable).
 type RegistryTask = Task<Option<Vec<String>>>;
@@ -159,17 +188,25 @@ pub struct CliDetector {
     enabled: Mutex<Option<BTreeSet<String>>>,
     /// At most [`MAX_PARALLEL_PROBES`] provider detections at once.
     probes: tokio::sync::Semaphore,
+    known: KnownVersions,
+    /// The endpoints share the `--version` run of their program.
+    version_runs: Joined<ExecResult>,
+    /// The questions to the user's shell where one program is.
+    shell_asks: Joined<Result<String, CliReason>>,
 }
 
 impl CliDetector {
     pub fn new(deps: Arc<dyn CliDeps>) -> Arc<Self> {
         Arc::new(Self {
+            known: KnownVersions::new(deps.versions_file()),
             deps,
             inner: Mutex::new(Inner::default()),
             overrides: Mutex::new(BTreeMap::new()),
             customs: Mutex::new(BTreeMap::new()),
             enabled: Mutex::new(None),
             probes: tokio::sync::Semaphore::new(MAX_PARALLEL_PROBES),
+            version_runs: Joined::new(),
+            shell_asks: Joined::new(),
         })
     }
 
@@ -337,10 +374,22 @@ impl CliDetector {
     }
 
     /// [`Self::get_provider`] for a start. The arguments and the config of an endpoint follow the version of OpenCode, and a
-    /// wrong form is ignored without a word: its program is asked for its version every time, the user may have replaced it.
+    /// wrong form is ignored without a word: its program is asked for its version every time, the user may have replaced it,
+    /// and a slow one gets [`FORM_TIMEOUT_MS`] on top of `wait_ms`. A search that ended without an answer is made again too.
     pub async fn get_for_start(self: &Arc<Self>, id: &ProviderId, wait_ms: u64) -> CliStatus {
-        let force =
-            id.as_str().starts_with("endpoint-") && self.peek_provider(id.as_str()).is_some_and(|s| s.state == CliState::Found);
+        let fits = follows_version(id.as_str());
+        let last = self.peek_provider(id.as_str()).filter(|_| fits);
+        let is_unknown = last.as_ref().is_some_and(|s| {
+            s.state == CliState::Unknown && !matches!(s.reason, Some(CliReason::ShellAlias | CliReason::Disabled))
+        });
+        if is_unknown {
+            let mut g = self.inner.lock();
+            if g.probe.as_ref().and_then(|(_, probe)| probe.peek()).is_some_and(|probe| !probe.ok) {
+                g.probe = None;
+            }
+        }
+        let force = is_unknown || last.is_some_and(|s| s.state == CliState::Found);
+        let wait_ms = if fits && wait_ms > 0 { wait_ms + FORM_TIMEOUT_MS } else { wait_ms };
         self.get_provider(id, GetOptions { wait_ms, force }).await
     }
 
@@ -368,6 +417,8 @@ impl CliDetector {
     }
 
     fn forget(&self, ids: &[&str]) {
+        self.version_runs.clear();
+        self.shell_asks.clear();
         let mut g = self.inner.lock();
         g.probe = None;
         g.login_old = true;
@@ -723,6 +774,10 @@ impl CliDetector {
         }
         // Providers other than Claude and Codex: never before the first paint, and only a few at once.
         self.deps.first_paint().await;
+        // The endpoints share the runs of their search: waiting for a turn would only add up their time.
+        if follows_version(id.as_str()) {
+            return self.detect_now(id).await;
+        }
         let Ok(_permit) = self.probes.acquire().await else {
             return CliStatus::new(id.clone(), CliState::Unknown, Some(CliReason::ProbeFailed), self.deps.now());
         };
@@ -773,6 +828,11 @@ impl CliDetector {
         let mut saw_trap = false;
         let mut probe_reason: Option<CliReason> = None;
         let mut complete = true;
+        // Where a shell that gives no answer has it, most likely.
+        let last = match self.known.found().filter(|path| runs_opencode(d) && !is_trap(d, path)) {
+            Some(path) if self.deps.is_file(path.clone()).await => Some(path),
+            _ => None,
+        };
 
         if !is_trap(d, &d.binary) {
             for dir in self.known_dirs(&env).await {
@@ -799,7 +859,9 @@ impl CliDetector {
 
             if !os.is_windows() {
                 let probe = self.shell_probe(&env).await;
-                if probe.ok {
+                // A start that follows the version gives a slow shell more time, unless it knows where to look.
+                let is_patient = follows_version(id.as_str()) && last.is_none();
+                if probe.ok || is_patient && probe.reason == Some(CliReason::Timeout) {
                     for dir in &probe.path {
                         if let Some(hit) = self.in_dir(dir, &names).await {
                             if is_trap(d, &hit) {
@@ -809,7 +871,8 @@ impl CliDetector {
                             return self.verify(id.clone(), hit, CliSource::Shell, args).await;
                         }
                     }
-                    match self.run_probe_one(&env, &d.binary).await {
+                    let timeout_ms = if is_patient { FORM_TIMEOUT_MS } else { EXEC_TIMEOUT_MS };
+                    match self.ask_shell(&env, &entries, &d.binary, timeout_ms).await {
                         Ok(value) => match posix_probe_one_hit(&value) {
                             ProbeOneHit::File(direct) if is_trap(d, &direct) => saw_trap = true,
                             ProbeOneHit::File(direct) => {
@@ -826,7 +889,7 @@ impl CliDetector {
                     probe_reason = Some(probe.reason.unwrap_or(CliReason::ProbeFailed));
                 }
             } else if self.windows_probe_shell().is_some() {
-                match self.run_windows_probe_one(&env, &entries, &d.binary).await {
+                match self.ask_shell(&env, &entries, &d.binary, WINDOWS_PROBE_TIMEOUT_MS).await {
                     Ok(value) => match windows_probe_one_hit(&value) {
                         ProbeOneHit::File(direct) if is_trap(d, &direct) => saw_trap = true,
                         ProbeOneHit::File(direct) => {
@@ -841,6 +904,11 @@ impl CliDetector {
                     Err(reason) => probe_reason = Some(reason),
                 }
             }
+        }
+
+        let is_open = probe_reason.map_or(!complete, |reason| reason != CliReason::ShellAlias);
+        if let Some(path) = last.filter(|_| is_open) {
+            return self.verify(id.clone(), path, CliSource::Shell, args).await;
         }
 
         // Fixed install folders: the only place a binary whose name is also a trap is accepted.
@@ -1018,6 +1086,26 @@ impl CliDetector {
         }
     }
 
+    /// Asks the user's shell for one program; providers that run the same one share the answer.
+    fn ask_shell(
+        self: &Arc<Self>,
+        env: &Env,
+        entries: &[String],
+        binary: &str,
+        timeout_ms: u64,
+    ) -> Task<Result<String, CliReason>> {
+        let key = format!("{timeout_ms} {binary}");
+        let (me, env, entries, binary) = (self.clone(), env.clone(), entries.to_vec(), binary.to_string());
+        let ask = async move {
+            if me.os().is_windows() {
+                me.run_windows_probe_one(&env, &entries, &binary).await
+            } else {
+                me.run_probe_one(&env, &binary, timeout_ms).await
+            }
+        };
+        self.shell_asks.join(key, ask, Err(CliReason::ProbeFailed))
+    }
+
     /// The one-binary PowerShell probe of a registry provider (`__AJZ_BIN__=<CommandType>|<Source>`).
     async fn run_windows_probe_one(&self, env: &Env, entries: &[String], binary: &str) -> Result<String, CliReason> {
         let Some(script) = windows_command_probe_script_one(binary) else { return Err(CliReason::ProbeFailed) };
@@ -1108,7 +1196,7 @@ impl CliDetector {
     }
 
     /// `command -v <binary>` in the login shell (only shells the 1.2.8 probe supports); Err when no marker came back.
-    async fn run_probe_one(&self, env: &Env, binary: &str) -> Result<String, CliReason> {
+    async fn run_probe_one(&self, env: &Env, binary: &str, timeout_ms: u64) -> Result<String, CliReason> {
         let shell = self.probe_shell_file(env).await;
         let supported = shell.starts_with('/') && shell_probe_script(&shell).is_some();
         let Some(script) = shell_probe_script_one(binary).filter(|_| supported) else { return Err(CliReason::ProbeFailed) };
@@ -1116,19 +1204,13 @@ impl CliDetector {
         run_env.push(("Unimux_PROBE".into(), "1".into()));
         let result = self
             .deps
-            .exec(ExecRequest {
-                file: shell,
-                args: vec!["-ilc".into(), script],
-                timeout_ms: EXEC_TIMEOUT_MS,
-                env: run_env,
-                verbatim: false,
-            })
+            .exec(ExecRequest { file: shell, args: vec!["-ilc".into(), script], timeout_ms, env: run_env, verbatim: false })
             .await;
         parse_probe_one(&result.stdout).ok_or(if result.timed_out { CliReason::Timeout } else { CliReason::ProbeFailed })
     }
 
     /// `<bin> --version` (or the descriptor's `versionArgs`; empty = `--version`); the file existing is what makes it
-    /// `found`, the version is a bonus (fail open).
+    /// `found`, the version is a bonus (fail open). An OpenCode too slow to answer has the version it told before.
     async fn verify(self: &Arc<Self>, cli: ProviderId, path: String, source: CliSource, version_args: &[String]) -> CliStatus {
         let os = self.os();
         let base = |reason: Option<CliReason>, version: Option<String>, now: i64| CliStatus {
@@ -1171,18 +1253,50 @@ impl CliDetector {
             Some(d) => unimux_providers::version::parse_version(d, &result.stdout),
             None => parse_version(&result.stdout),
         };
-        let request = ExecRequest { file, args, timeout_ms: EXEC_TIMEOUT_MS, env: exec_env, verbatim };
-        let mut result = self.deps.exec(request.clone()).await;
-        let mut parsed = parse(&result);
-        if parsed.is_none() && !result.ok && !result.timed_out {
-            // `node` may be somewhere else: only the user's shell or a newer PATH knows.
-            let env = beside(&self.program_env(env, None).await);
-            if env != request.env {
-                result = self.deps.exec(ExecRequest { env, ..request }).await;
-                parsed = parse(&result);
-            }
+        let is_kept = descriptor.is_some_and(runs_opencode);
+        if is_kept && source != CliSource::Override {
+            self.known.set_found(&path);
         }
+        let read_stamp = async || if is_kept { self.deps.file_stamp(path.clone()).await } else { None };
+        let mut stamp = read_stamp().await;
+        let mut is_again = false;
+        let (result, parsed) = loop {
+            let known = stamp.as_deref().and_then(|stamp| self.known.get(&path, stamp));
+            // Only a version that nobody knows yet is worth a long wait.
+            let is_patient = follows_version(cli.as_str()) && known.is_none();
+            let timeout_ms = if is_patient { FORM_TIMEOUT_MS } else { EXEC_TIMEOUT_MS };
+            let request = ExecRequest { file: file.clone(), args: args.clone(), timeout_ms, env: exec_env.clone(), verbatim };
+            let mut result = if follows_version(cli.as_str()) {
+                let key = format!("{path}\n{}", stamp.as_deref().unwrap_or_default());
+                let (me, request) = (self.clone(), request.clone());
+                self.version_runs.join(key, async move { me.deps.exec(request).await }, ExecResult::default()).await
+            } else {
+                self.deps.exec(request.clone()).await
+            };
+            let mut parsed = parse(&result);
+            if parsed.is_none() && !result.ok && !result.timed_out {
+                // `node` may be somewhere else: only the user's shell or a newer PATH knows.
+                let env = beside(&self.program_env(env.clone(), None).await);
+                if env != request.env {
+                    result = self.deps.exec(ExecRequest { env, ..request }).await;
+                    parsed = parse(&result);
+                }
+            }
+            let now = read_stamp().await;
+            let is_same = now == stamp;
+            if !is_same {
+                // Replaced while it ran: that was the answer of the old one.
+                stamp = now.filter(|_| !is_again);
+            }
+            if is_same || is_again {
+                break (result, parsed);
+            }
+            is_again = true;
+        };
         if let Some(version) = parsed {
+            if let Some(stamp) = &stamp {
+                self.known.set(&path, stamp, &version);
+            }
             return base(None, Some(version), checked_at);
         }
         // An npm `.cmd` shim of a new provider that did not answer: the version of the package it starts.
@@ -1193,7 +1307,11 @@ impl CliDetector {
         {
             return base(None, Some(version), checked_at);
         }
-        base(Some(if result.timed_out { CliReason::Timeout } else { CliReason::VersionFailed }), None, checked_at)
+        if result.timed_out {
+            let last = stamp.and_then(|stamp| self.known.get(&path, &stamp));
+            return base(Some(CliReason::Timeout), last, checked_at);
+        }
+        base(Some(CliReason::VersionFailed), None, checked_at)
     }
 
     /// `<shim dir>\node_modules\<pkg>\package.json` `version` for a descriptor whose `versionSource` is `npm:<pkg>`; OpenCode
@@ -1201,7 +1319,7 @@ impl CliDetector {
     async fn shim_package_version(&self, shim: &str, descriptor: Option<&ProviderDescriptor>) -> Option<String> {
         let d = descriptor?;
         let pkg = d.update.version_source.strip_prefix("npm:")?;
-        let older = (d.binary == "opencode").then_some(OPENCODE_1_PACKAGE);
+        let older = runs_opencode(d).then_some(OPENCODE_1_PACKAGE);
         for pkg in [Some(pkg), older].into_iter().flatten() {
             if let Some(version) = self.package_version(shim, pkg).await {
                 return Some(version);
@@ -1225,6 +1343,15 @@ impl CliDetector {
         // Only a real version, never other text of the file.
         (unimux_providers::version::semver_first(version).as_deref() == Some(version)).then(|| version.to_string())
     }
+}
+
+/// Whether the arguments and the config of a provider follow the version of its program: an endpoint runs OpenCode 1 or 2.
+pub fn follows_version(id: &str) -> bool {
+    id.starts_with("endpoint-")
+}
+
+fn runs_opencode(d: &ProviderDescriptor) -> bool {
+    d.binary == "opencode"
 }
 
 fn is_claude_or_codex(id: &str) -> bool {

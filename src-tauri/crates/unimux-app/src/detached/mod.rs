@@ -16,7 +16,7 @@
 
 pub mod host;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -258,11 +258,18 @@ impl DetachedService {
             }
         }
         let next = rules::cell_owners(state);
-        let changes = {
+        let (changes, receivers) = {
             let mut inner = self.inner.lock();
             let changes = rules::route_changes(&inner.owners, &next);
             inner.owners = next.clone();
-            changes
+            // The windows that show a cell from now on; the page of one that only opens asks for its notices by itself.
+            let ids: BTreeSet<Option<&String>> = changes.iter().map(|(_, id)| id.as_ref()).collect();
+            let receivers: Vec<Scope> = ids
+                .into_iter()
+                .filter(|id| id.is_none_or(|id| inner.windows.contains_key(id)))
+                .map(|id| id.map_or(Scope::Main, |id| Scope::Window(detached_label(id))))
+                .collect();
+            (changes, receivers)
         };
         if !changes.is_empty() {
             let hooks: Vec<RouteFn> = self.hooks.read().on_route.clone();
@@ -273,6 +280,14 @@ impl DetachedService {
             }
         }
         self.events.set_owners(next.into_iter().collect());
+        if !receivers.is_empty() {
+            // Its notices may have waited in a window nobody saw.
+            self.spawn_after(Duration::ZERO, move |svc| {
+                for scope in receivers {
+                    svc.events.emit(scope, "app:notice", vec![]);
+                }
+            });
+        }
         self.schedule_reconcile();
     }
 

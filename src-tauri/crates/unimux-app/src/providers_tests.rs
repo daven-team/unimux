@@ -290,7 +290,7 @@ fn a_provider_secret_that_cannot_be_read_is_told() {
     let key = || Cipher::with_gcm_key([7; 32]);
     with(key).vault().set("gemini", "GEMINI_API_KEY", Some("s3cr3t")).unwrap();
     let start = |cipher: fn() -> Cipher| {
-        let env = with(cipher).spawn_env_telling(&ctx, &id, Some("c1"));
+        let env = with(cipher).spawn_env_telling(&ctx, &id, Some("c1"), None);
         (env.iter().any(|(name, _)| name == "GEMINI_API_KEY"), ctx.take_notices("main", 9))
     };
     assert_eq!(start(key), (true, vec![]));
@@ -308,7 +308,7 @@ fn a_provider_secret_that_cannot_be_read_is_told() {
     let all = "Gemini: these secrets cannot be read: GEMINI_API_KEY, GOOGLE_API_KEY. Type them again in the provider's settings.";
     threads.session_env(&id);
     assert_eq!(ctx.take_notices("main", 9), [all]);
-    tauri::async_runtime::block_on(start_vars(&ctx, &id, "c1")).unwrap();
+    tauri::async_runtime::block_on(start_vars(&ctx, &id, "c1", None)).unwrap();
     assert_eq!(ctx.take_notices("main", 9), [all]);
 }
 
@@ -336,6 +336,7 @@ fn an_endpoint_starts_the_way_its_opencode_understands() {
 fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
     use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
     use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan, look_for_program};
+    use crate::commands::pty::spawn::start_vars;
     use unimux_chat::ChatDeps;
     use unimux_providers::flavor::{TuiLaunch, tui_argv};
 
@@ -355,7 +356,8 @@ fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
         let ctx = test_context_with(Default::default(), state);
         let service = ProviderService::get(&ctx);
         let plan = launch_plan(&ctx.state.get(), "endpoint-lab", true);
-        let Ok(ProviderLaunch::Provider { descriptor, .. }) = tauri::async_runtime::block_on(look_for_program(&ctx, plan, false))
+        let Ok((ProviderLaunch::Provider { descriptor, .. }, None)) =
+            tauri::async_runtime::block_on(look_for_program(&ctx, plan, false))
         else {
             panic!("{printed}: found")
         };
@@ -368,9 +370,80 @@ fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
             let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
             assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");
         }
+        threads.session_env(&id);
+        assert!(ctx.take_notices("main", 9).is_empty(), "nothing to tell about a known version");
         // The user replaced the program: a thread that starts next asks it again.
         std::fs::write(&file, script.replace(printed, "3.0.0")).unwrap();
         tauri::async_runtime::block_on(threads.program_vars(&id));
         assert_eq!(service.version(&id).as_deref(), Some("3.0.0"));
+        // The cell above goes on in the form its command line has.
+        let (env, _) = tauri::async_runtime::block_on(start_vars(&ctx, &id, "c1", Some(&descriptor))).unwrap();
+        let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
+        assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");
     }
+}
+
+/// A thread waits for a version that is only late; one that never comes is a guess.
+#[test]
+fn only_the_version_of_an_endpoint_that_was_too_slow_is_late() {
+    let status = |id: &str, version: Option<&str>, reason| CliStatus { reason, ..CliStatus::found(id, "/x/opencode", version) };
+    let late = Some(CliReason::Timeout);
+    assert!(is_version_late(&status("endpoint-lab", None, late)));
+    assert!(!is_version_late(&status("endpoint-lab", Some("1.19.6"), late)), "the one it told before");
+    assert!(!is_version_late(&status("endpoint-lab", None, Some(CliReason::VersionFailed))));
+    assert!(!is_version_late(&status("opencode", None, late)), "nothing depends on it");
+}
+
+/// Nobody knows which OpenCode runs: the start goes on as with OpenCode 2, and the user hears it.
+#[test]
+fn an_endpoint_that_starts_without_a_known_version_says_so() {
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan, look_for_program};
+    use unimux_chat::ChatDeps;
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let dir = tempfile::tempdir().unwrap();
+    let id = ProviderId::new("endpoint-lab").unwrap();
+    let file = dir.path().join(if cfg!(windows) { "opencode.cmd" } else { "opencode" });
+    std::fs::write(&file, if cfg!(windows) { "@echo hello\r\n" } else { "#!/bin/sh\necho hello\n" }).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let context = |path: &str| {
+        let state = json!({ "version": 1, "projects": [], "settings": {
+            "language": "en",
+            "providers": { "opencode": { "enabled": true, "binaryPath": path }, "gemini": { "enabled": true, "binaryPath": file } },
+            "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+        } });
+        test_context_with(Default::default(), state)
+    };
+    let ctx = context(&file.to_string_lossy());
+    // What the start of a cell does. One that is closed while its program is looked for ends before it tells anything.
+    let start_in = |ctx: &Arc<AppContext>, id: &str, anyway: bool, is_closed: bool| {
+        let plan = launch_plan(&ctx.state.get(), id, true);
+        let (plan, unknown) = tauri::async_runtime::block_on(look_for_program(ctx, plan, anyway)).ok()?;
+        assert!(ctx.take_notices("main", 9).is_empty());
+        let ProviderLaunch::Provider { descriptor, .. } = plan else { panic!("{id}") };
+        if let Some(why) = unknown.filter(|_| !is_closed) {
+            ProviderService::get(ctx).tell_unknown_version(ctx, &descriptor, "c1", why);
+        }
+        Some(ctx.take_notices("main", 9))
+    };
+    let start = |id: &str| start_in(&ctx, id, false, false).unwrap();
+    let told = "Lab: the version of OpenCode could not be checked, so unimux starts it like version 2. If you have version 1, start the agent again.";
+    assert_eq!(start("endpoint-lab"), [told]);
+    assert_eq!(start("endpoint-lab"), [told], "every start is a guess of its own");
+    assert!(start("gemini").is_empty(), "nothing depends on that version");
+    AppChatDeps::new(&ctx).session_env(&id);
+    let thread = ctx.take_notices("main", 9);
+    assert!(thread.len() == 1 && thread[0].contains("your messages may go to its default model"), "{thread:?}");
+
+    // Not installed: the install card says it. Whoever starts it anyway hears once what to do.
+    let gone = context(&dir.path().join("none").to_string_lossy());
+    assert!(start_in(&gone, "endpoint-lab", false, false).is_none());
+    assert!(gone.take_notices("main", 9).is_empty());
+    let anyway = |is_closed| start_in(&gone, "endpoint-lab", true, is_closed).unwrap();
+    assert!(anyway(true).is_empty());
+    let told = anyway(false);
+    assert!(told.len() == 1 && told[0].contains("full path to the program in the provider's settings"), "{told:?}");
+    assert!(anyway(false).is_empty());
 }

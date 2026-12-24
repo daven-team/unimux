@@ -29,6 +29,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
+use unimux_agents::cli::detector::{FORM_TIMEOUT_MS, follows_version};
 use unimux_agents::cli::status::{CliReason, CliState, CliStatus, CliStatusMap, InstallMethod, Os};
 use unimux_agents::cli::{CLI_WAIT_MS, CliDetector, GetOptions};
 use unimux_agents::install::manager::StartError;
@@ -233,6 +234,11 @@ impl Detection {
     }
 }
 
+/// Whether the program of an endpoint was only too slow to tell its version: the next start may know it.
+fn is_version_late(s: &CliStatus) -> bool {
+    follows_version(s.cli.as_str()) && s.version.is_none() && s.reason == Some(CliReason::Timeout)
+}
+
 fn is_claude_or_codex(id: &str) -> bool {
     matches!(id, "claude" | "codex")
 }
@@ -257,6 +263,20 @@ const SECRET_UNREADABLE: &str = "{name}: nie można odczytać sekretu {variable}
 const SECRETS_UNREADABLE: &str = "{name}: nie można odczytać sekretów: {variables}. Wpisz je ponownie w ustawieniach dostawcy.";
 const SECRETS_LOCKED: &str = "{name}: unimux nie ma dostępu do magazynu kluczy systemu, więc agent działa bez zapisanych sekretów. Uruchom unimux ponownie i zezwól na dostęp.";
 
+/// Polish message keys of [`ProviderService::tell_unknown_version`] and [`ProviderService::tell_guess_of_thread`].
+const VERSION_UNKNOWN: &str = "{name}: nie udało się sprawdzić wersji OpenCode, więc unimux uruchamia go jak wersję 2. Jeśli masz wersję 1, uruchom agenta ponownie.";
+const VERSION_HIDDEN: &str = "{name}: unimux nie może sprawdzić wersji OpenCode, więc uruchamia go jak wersję 2. Jeśli masz wersję 1, podaj pełną ścieżkę do programu w ustawieniach dostawcy.";
+const VERSION_UNKNOWN_IN_THREAD: &str = "{name}: nie udało się sprawdzić wersji OpenCode, więc unimux uruchamia go jak wersję 2. Jeśli masz wersję 1, wiadomości mogą trafiać do jej domyślnego modelu. Sprawdź w terminalu, czy działa polecenie opencode --version, i uruchom unimux ponownie.";
+
+/// Why nobody knows which OpenCode an endpoint starts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownVersion {
+    /// Another start may know it.
+    NotRead,
+    /// Another start would know no more: an alias, or a program the search does not find.
+    Hidden,
+}
+
 /// An update waits this long at most for the idle agents that hold its program.
 const RESTART_WAIT: Duration = Duration::from_secs(5);
 
@@ -277,6 +297,10 @@ pub struct ProviderService {
     first_paint: Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>,
     /// The `providers` feature: Claude and Codex never depend on it.
     providers_on: bool,
+    /// The endpoints whose program never tells its version: the user heard it once in this run.
+    hidden_told: Mutex<BTreeSet<String>>,
+    /// The endpoints with threads that started without a known version.
+    guessed: Mutex<BTreeSet<String>>,
 }
 
 impl ProviderService {
@@ -309,8 +333,16 @@ impl ProviderService {
             events: ctx.events.clone(),
             first_paint: crate::commands::agents::first_paint(ctx),
             providers_on: ctx.features.on(FeatureId::Providers),
+            hidden_told: Mutex::default(),
+            guessed: Mutex::default(),
         });
         service.apply(Detection::of(&ctx.state.get(), service.providers_on));
+        let weak = Arc::downgrade(&service);
+        service.detector.on_change(move |statuses| {
+            if let Some(service) = weak.upgrade() {
+                service.guesses_end(statuses);
+            }
+        });
         let weak = Arc::downgrade(&service);
         ctx.state.on_change(move |change| {
             if let Some(service) = weak.upgrade() {
@@ -423,29 +455,92 @@ impl ProviderService {
     }
 
     /// [`Self::spawn_env`] for a thread or the `cell` that starts now: the user hears in one notice which secrets it starts
-    /// without.
-    pub fn spawn_env_telling(&self, ctx: &AppContext, id: &ProviderId, cell: Option<&str>) -> Vec<(String, String)> {
+    /// without. `d`: the descriptor that start already uses; a version found since then does not change its form.
+    pub fn spawn_env_telling(
+        &self,
+        ctx: &AppContext,
+        id: &ProviderId,
+        cell: Option<&str>,
+        d: Option<ProviderDescriptor>,
+    ) -> Vec<(String, String)> {
+        let Some(d) = d.or_else(|| self.descriptor(id.as_str())) else { return Vec::new() };
         let secrets = self.vault.secrets_of(id.as_str()).unwrap_or_default();
         crate::vault::tell(ctx, cell, &self.vault, false);
         if !secrets.unreadable.is_empty() {
-            let name = self.descriptor(id.as_str()).map_or_else(|| id.as_str().to_string(), |d| d.display_name);
             let names = secrets.unreadable.join(", ");
             let (key, variable) = match secrets.unreadable.len() {
                 _ if secrets.is_locked => (SECRETS_LOCKED, None),
                 1 => (SECRET_UNREADABLE, Some(("variable", names.as_str()))),
                 _ => (SECRETS_UNREADABLE, Some(("variables", names.as_str()))),
             };
-            let params: Vec<_> = [("name", name.as_str())].into_iter().chain(variable).collect();
+            let params: Vec<_> = [("name", d.display_name.as_str())].into_iter().chain(variable).collect();
             ctx.cell_notice(cell, &translate(&crate::lifecycle::language(ctx), key, &params));
         }
-        self.env_with(id, secrets.values)
+        self.env_for(&d, id, secrets.values)
+    }
+
+    /// Whether the descriptor of `id` is a guess now, because nobody knows which OpenCode the endpoint runs in.
+    pub fn unknown_version(&self, id: &str) -> Option<UnknownVersion> {
+        let status = self.detector.peek_provider(id);
+        if !follows_version(id) || status.as_ref().is_some_and(|s| s.version.is_some()) {
+            return None;
+        }
+        // Missing: the user starts it anyway.
+        let is_missing = status.is_some_and(|s| s.state == CliState::Missing);
+        let is_hidden = is_missing || self.detector.only_in_a_cell(id);
+        Some(if is_hidden { UnknownVersion::Hidden } else { UnknownVersion::NotRead })
+    }
+
+    /// The user hears that the `cell` started with the descriptor `d` on a guess.
+    pub fn tell_unknown_version(&self, ctx: &AppContext, d: &ProviderDescriptor, cell: &str, why: UnknownVersion) {
+        if why == UnknownVersion::Hidden && !self.hidden_told.lock().insert(d.id.clone()) {
+            return;
+        }
+        let key = if why == UnknownVersion::Hidden { VERSION_HIDDEN } else { VERSION_UNKNOWN };
+        ctx.cell_notice(Some(cell), &translate(&crate::lifecycle::language(ctx), key, &[("name", &d.display_name)]));
+    }
+
+    /// The same for a thread, whose messages OpenCode 1 would give to another model without a word.
+    pub fn tell_guess_of_thread(&self, ctx: &AppContext, d: &ProviderDescriptor) {
+        if self.unknown_version(&d.id).is_none() {
+            return;
+        }
+        self.guessed.lock().insert(d.id.clone());
+        let params = [("name", d.display_name.as_str())];
+        ctx.cell_notice(None, &translate(&crate::lifecycle::language(ctx), VERSION_UNKNOWN_IN_THREAD, &params));
+    }
+
+    /// Threads that started on a wrong guess start anew with their next message, now that the version is known.
+    fn guesses_end(&self, statuses: &CliStatusMap) {
+        let version = |id: &str| statuses.get(id).and_then(|s| s.version.as_deref());
+        let known: Vec<String> = {
+            let mut guessed = self.guessed.lock();
+            let known = guessed.iter().filter(|id| version(id).is_some()).cloned().collect();
+            guessed.retain(|id| version(id).is_none());
+            known
+        };
+        if known.is_empty() {
+            return;
+        }
+        let state = self.state.get();
+        let is_wrong = |id: &String| descriptor_for(&state, id, version(id)) != descriptor_of(&state, id);
+        let wrong: Vec<ProviderId> = known.iter().filter(|id| is_wrong(id)).filter_map(|id| ProviderId::new(id)).collect();
+        drop(self.restart_sessions(&wrong, RestartWhy::Program));
+    }
+
+    /// [`is_version_late`] of the last detection.
+    pub fn version_is_late(&self, id: &ProviderId) -> bool {
+        self.status(id.as_str()).is_some_and(|s| is_version_late(&s))
     }
 
     fn env_with(&self, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
+        self.descriptor(id.as_str()).map_or_else(Vec::new, |d| self.env_for(&d, id, secrets))
+    }
+
+    fn env_for(&self, d: &ProviderDescriptor, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
         let state = self.state.get();
-        let Some(d) = self.descriptor(id.as_str()) else { return Vec::new() };
-        let updates = updates_by_unimux(&state, &d);
-        compose_spawn_env(&d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process)
+        let updates = updates_by_unimux(&state, d);
+        compose_spawn_env(d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process)
     }
 
     /// Arguments the provider's CLI line needs besides its own: the gateway overrides of Codex, else none. They stand on a
@@ -515,8 +610,9 @@ impl ProviderService {
             tauri::async_runtime::spawn(async move {
                 (me.first_paint)().await;
                 // Which package OpenCode comes from depends on the version found.
+                let wait_ms = CLI_WAIT_MS + FORM_TIMEOUT_MS;
                 for id in ids.iter().filter(|id| program_id(id) == "opencode").filter_map(|id| ProviderId::new(id)) {
-                    me.detector.get_provider(&id, GetOptions { wait_ms: CLI_WAIT_MS, force: false }).await;
+                    me.detector.get_provider(&id, GetOptions { wait_ms, force: false }).await;
                 }
                 let before = me.versions.versions();
                 me.versions.latest(&ids, force, unimux_core::time::now_ms()).await;
