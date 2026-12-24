@@ -50,6 +50,7 @@ import { safetyMessages } from './safetyMessages';
 import { stabilityMessages } from './stabilityMessages';
 import { statusMessages } from './statusMessages';
 import { liveLineMessages } from './liveLineMessages';
+import { nextStepMessages } from './nextStepMessages';
 import { swapMessages } from './swapMessages';
 import { termMessages } from './termMessages';
 import { terminalPanelMessages } from './terminalPanelMessages';
@@ -136,6 +137,7 @@ export const messages = {
   ...sshBarMessages,
   ...statusMessages,
   ...liveLineMessages,
+  ...nextStepMessages,
   ...swapMessages,
   ...termMessages,
   ...terminalPanelMessages,

@@ -24,6 +24,7 @@ import { useBoardFeed, type ShownCell } from './boardFeed';
 import { boardSections, heldState, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
 import { failText } from './chatText';
 import { threadCostText } from './costText';
+import { CUT_OFF } from './nextStep';
 import { initThreadIndex } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import { chatWire } from './wire';
@@ -116,13 +117,19 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   const agent = useAgent(thread.agentRef, thread.provider);
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
   const shown = agentStatus([thread]);
+  const { standstill } = thread;
   const failed = shown === 'idle' || shown === 'error' ? thread.unseenFailure ?? held?.failed : undefined;
-  const status = failed ? 'error' : shown;
+  const isLimited = held?.limited || standstill === 'limit';
+  let wait: MessageKey | undefined;
+  if (shown === 'idle' && standstill === 'cut-off') wait = CUT_OFF;
+  else if (shown === 'idle' && standstill === 'queue') wait = held?.wait ?? 'Kolejka czeka na Ciebie';
+  const status = failed ? 'error' : wait ? 'needsYou' : shown;
   let reason: ReactNode = null;
   if (question) reason = <Reason tone="attention">{question}</Reason>;
   else if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
   else if (thread.openQuestions) reason = <Reason tone="attention">{tr('Pytanie czeka na odpowiedź')}</Reason>;
-  else if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
+  else if (wait) reason = <Reason tone="attention">{tr(wait)}</Reason>;
+  else if (status === 'idle' && isLimited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
   return (
     <Row

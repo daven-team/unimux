@@ -1,8 +1,10 @@
 /** Which section of the threads board (`ThreadsBoard.tsx`) each chat thread, CLI cell and waiting workflow run is in. */
 import type { ChatThread } from '../../../shared/chat';
 import type { FailKind } from '../../../shared/chatEvents';
+import type { MessageKey } from '../../../shared/i18n';
 import type { CellStatus } from '../../../shared/status';
 import { ATTENTION_KINDS, needsYou, type WaitMark } from '../../../shared/waiting';
+import { queueWait } from './nextStep';
 import type { ThreadModel } from './threadModel';
 
 export type BoardSection = 'needsYou' | 'working' | 'waiting' | 'unread' | 'done';
@@ -46,6 +48,8 @@ export interface HeldState {
   limited: boolean;
   /** Why the last turn failed, other than on a usage limit. */
   failed?: FailKind;
+  /** Why the queue stands still at rest. */
+  wait?: MessageKey;
 }
 
 export interface BoardInput {
@@ -63,22 +67,26 @@ const DONE_CELL_MS = 24 * 60 * 60 * 1000;
 
 const NOT_HELD: HeldState = { queued: 0, limited: false };
 
-export function heldState({ queue, order, entries }: ThreadModel): HeldState {
+export function heldState(m: ThreadModel): HeldState {
+  const { queue, order, entries } = m;
+  const wait = queue.length > 0 ? queueWait(m) : null;
+  const state = { queued: queue.length, limited: false, ...(wait && { wait }) };
   for (let i = order.length - 1; i >= 0; i--) {
     const entry = entries.get(order[i]);
     if (entry?.kind !== 'turnEnd') continue;
     const kind = entry.status.status === 'failed' ? entry.status.kind : undefined;
-    return { queued: queue.length, limited: kind === 'limit', ...(kind && kind !== 'limit' ? { failed: kind } : {}) };
+    return { ...state, limited: kind === 'limit', ...(kind && kind !== 'limit' && { failed: kind }) };
   }
-  return { queued: queue.length, limited: false };
+  return state;
 }
 
-/** What needs the user is known without a model: the count on the tile of the board has no other (`BoardBadge.tsx`). */
-function sectionOfThread({ needsYou: isAsking, status, unread, unseenFailure }: ChatThread, { queued, limited }: HeldState): BoardSection {
+/** The index alone says what needs the user: the count on the tile of the board has no models (`BoardBadge.tsx`). */
+function sectionOfThread({ needsYou: isAsking, status, unread, unseenFailure, standstill }: ChatThread, { queued, limited }: HeldState): BoardSection {
   if (isAsking || status === 'needsYou' || status === 'error') return 'needsYou';
   if (status === 'working' || status === 'starting' || status === 'resuming') return 'working';
-  if (unseenFailure && unseenFailure !== 'limit') return 'needsYou';
-  if (queued > 0 || limited || unseenFailure === 'limit') return 'waiting';
+  if (unseenFailure && unseenFailure !== 'limit' || standstill === 'queue' || standstill === 'cut-off') return 'needsYou';
+  // A limit passes by itself, and only then can the queue go on.
+  if (queued > 0 || limited || standstill === 'limit' || unseenFailure === 'limit') return 'waiting';
   return unread > 0 ? 'unread' : 'done';
 }
 

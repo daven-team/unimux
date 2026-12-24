@@ -69,7 +69,7 @@ describe('thread model', () => {
       { type: 'turnEnded', turnId: turn, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' }, durationMs: 900 },
       { type: 'sessionEnded', reason: 'crashed' },
     ], vis);
-    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter', 'error', 'notice']);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter', 'error']);
     expect(m.entries.get('a1')).toMatchObject({ streaming: false });
     expect(m.working).toBe(false);
   });
@@ -331,7 +331,8 @@ describe('thread model', () => {
       const m = applyEvents(createThreadModel('t1'), [{ type: 'turnStarted', turnId: turn, origin: 'user' }, end, ...crash], vis);
       return m.order.map((k) => m.entries.get(k)!.kind);
     };
-    expect(kinds(ended('process-exited', PROCESS_GONE))).toEqual(['turnEnd']);
+    // The process may also go away while the message is being sent; then the turn ends with the words of the adapter.
+    for (const message of [PROCESS_GONE, 'the connection is closed']) expect(kinds(ended('process-exited', message))).toEqual(['turnEnd']);
     expect(kinds(ended('provider', 'overloaded'))).toEqual(['turnEnd', 'notice']);
     // The words of the service.
     expect(readFileSync('src-tauri/crates/unimux-chat/src/actor.rs', 'utf8')).toContain(`"${PROCESS_GONE}"`);

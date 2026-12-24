@@ -86,12 +86,20 @@ export interface ChatThread {
   openQuestions?: number;
   /** Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts. */
   unseenFailure?: FailKind;
+  /**
+   * What keeps it from going on by itself, for a thread at rest; gone once the next turn starts. `queue`: messages wait in its
+   * queue until the user lets them go. `cut-off`: the end of unimux cut its last turn off. `limit`: that turn ended on a usage limit.
+   */
+  standstill?: 'queue' | 'cut-off' | 'limit';
   /** The turns with a known price added up. */
   costUsd?: number | null;
   /** Some turns had no price, so `costUsd` is less than the thread cost. */
   costPartial?: boolean;
   tokens?: TokenCounts;
 }
+
+/** The message that lets an agent go on where it stopped (`CONTINUE_TEXT` in `unimux_chat::policy`). */
+export const GO_ON_TEXT = 'continue';
 
 /** One line of `<data>/chat/threads/<threadId>.jsonl`. */
 export interface PersistedEvent {
@@ -192,7 +200,15 @@ export interface ChatApi {
    * starts with it. It stays in the queue when that is refused; one that is no longer there went out already.
    */
   sendQueued(threadId: string, messageId: string): Promise<ChatResult<{}>>;
+  /** The user edits a queued message: it and what they queued behind it stay there until `null`, or for some minutes. */
+  holdQueued(threadId: string, messageId: string | null): Promise<ChatResult<{}>>;
+  /** The user stops the turn or the start; what they queued waits until they send one of the messages or a new one. */
   interrupt(threadId: string): Promise<ChatResult<{}>>;
+  /**
+   * Goes on after a turn that failed or was stopped: `input` starts the next turn, before the queue. Nothing happens when the
+   * turn is no longer the last one, so it never goes out twice.
+   */
+  goOn(threadId: string, turnId: string, input: UserInput): Promise<ChatResult<{}>>;
   respond(requestId: string, decision: ApprovalDecision): Promise<ChatResult<{}>>;
   /**
    * Answers an open `question` item: question and answer go to the agent as a message of the user. `null` closes it without

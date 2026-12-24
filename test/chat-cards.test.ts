@@ -223,7 +223,8 @@ describe('chat cards', () => {
     await mounted.unmount();
     mounted = await mount(row('error', { ...end, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' } }));
     expect(mounted.container.textContent).toContain('The provider process ended during the turn');
-    expect(mounted.container.textContent).toContain('exit 3');
+    expect(mounted.container.textContent).toContain('The next message resumes the conversation.');
+    expect(mounted.container.querySelector('.chat-error__detail')?.textContent).toBe('exit 3');
     await click(q('chat-diagnostics-t:1'));
     expect(diagnostics).toHaveBeenCalledWith('t');
     expect(clipboardWrite).toHaveBeenCalledWith('report');

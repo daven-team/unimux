@@ -26,8 +26,10 @@ import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
 import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
 import { addPasted, addPictureFile, dropPictures, pictureError } from './pictureCopy';
+import { newestEnd } from './nextStep';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
+import { useStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
 import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
@@ -381,6 +383,18 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   const waits = useThreadValue(threadId, (m) => m.starting !== null);
   const canStop = working || waits || isStarting(thread);
   const caps = useThreadValue(threadId, (m) => m.caps);
+  /** The end of the last turn as the user pressed stop: until another one comes, the agent is stopping. */
+  const lastEnd = useThreadValue(threadId, newestEnd);
+  const [stopped, setStopped] = useState<{ after: string | null } | null>(null);
+  const isStopping = canStop && stopped !== null && stopped.after === lastEnd;
+  useEffect(() => {
+    if (!canStop) setStopped(null);
+  }, [canStop]);
+  useEffect(() => {
+    if (!isStopping) return undefined;
+    useStopping.setState({ threadId });
+    return () => useStopping.setState({ threadId: null });
+  }, [threadId, isStopping]);
   const [chosen, setChosen] = useState<SendMode>('queue');
   const modes = sendModes(caps, working);
   const mode = modes.includes(chosen) ? chosen : 'queue';
@@ -397,8 +411,13 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   }
 
   async function stop(): Promise<void> {
+    setStopped({ after: lastEnd });
+    // What the user wants instead comes next.
+    field.current?.focus();
     const error = await chatError(() => window.mc.chat.interrupt(threadId));
-    if (error !== null) toast(say('Nie udało się zatrzymać agenta: {error}', { error: errorText(error) }), 'error');
+    if (error === null) return;
+    setStopped(null);
+    toast(say('Nie udało się zatrzymać agenta: {error}', { error: errorText(error) }), 'error');
   }
 
   useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
@@ -434,8 +453,11 @@ function ThreadComposer({ threadId }: { threadId: string }) {
             testId="chat-mode-toggle"
           />
         )}
+        <span className="sr-only" role="status">{isStopping && tr('Zatrzymuje się')}</span>
         {canStop && (
-          <Button variant="danger" icon="stop" aria-label={tr('Zatrzymaj')} title={tr('Zatrzymaj')} testId="chat-stop" onClick={() => void stop()} />
+          <Button variant="danger" icon="stop" aria-label={isStopping ? undefined : tr('Zatrzymaj')} title={isStopping ? undefined : tr('Zatrzymaj')} loading={isStopping} testId="chat-stop" onClick={() => void stop()}>
+            {isStopping && tr('Zatrzymuje się')}
+          </Button>
         )}
       </MessageBox>
     </div>

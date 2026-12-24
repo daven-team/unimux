@@ -1,7 +1,7 @@
 use super::*;
 
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local, text_delta_local};
-use unimux_chat::{AdapterCaps, TurnStatus};
+use unimux_chat::{AdapterCaps, PersistedEvent, ThreadEvent, TurnStatus};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_ipc::{Caller, Contract, Reply, Router};
 
@@ -403,6 +403,47 @@ async fn a_member_brought_back_from_the_archive_works_in_a_worktree_again() {
 }
 
 #[tokio::test]
+async fn the_queue_of_the_window_waits_after_its_stop_and_while_a_message_is_edited() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let id = chat.start(serde_json::from_value(json!({ "projectId": "p1", "provider": "claude" })).unwrap()).await.unwrap().id;
+    let call = async |channel: &str, args: Vec<Value>| {
+        let args = [vec![json!(id)], args].concat();
+        assert_eq!(router.invoke_json(channel, args).await.unwrap(), json!({ "ok": true }), "{channel}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let turns = async || {
+        let events = chat.read(&id, None).await.unwrap().events;
+        events.iter().filter(|e| matches!(e.event, ThreadEvent::TurnStarted { .. })).count()
+    };
+    let input = |text: &str| json!({ "text": text, "attachments": [] });
+    factory.push_turn(vec![ScriptStep::Hold]);
+    call("chat:send", vec![input("one"), json!("queue")]).await;
+    call("chat:send", vec![input("two"), json!("queue")]).await;
+    call("chat:interrupt", vec![]).await;
+    assert_eq!(turns().await, 1);
+    // A click on the button of another turn does nothing; that of the last one goes on, and the queue still waits.
+    call("chat:goOn", vec![json!(format!("{id}:7")), input("continue")]).await;
+    assert_eq!(turns().await, 1);
+    call("chat:goOn", vec![json!(format!("{id}:1")), input("continue")]).await;
+    assert_eq!(turns().await, 2);
+    factory.push_turn(vec![ScriptStep::Hold]);
+    call("chat:send", vec![input("three"), json!("queue")]).await;
+    call("chat:send", vec![input("four"), json!("queue")]).await;
+    let of_queue = |e: PersistedEvent| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None };
+    let queue = chat.read(&id, None).await.unwrap().events.into_iter().rev().find_map(of_queue).unwrap();
+    assert_eq!(queue.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["two", "four"]);
+    call("chat:queue:hold", vec![json!(queue[1].id)]).await;
+    factory.release_hold(TurnStatus::Completed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(turns().await, 3);
+    call("chat:queue:hold", vec![Value::Null]).await;
+    assert_eq!(turns().await, 4);
+}
+
+#[tokio::test]
 async fn a_message_in_an_archived_thread_brings_it_back() {
     let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
     let root = tempfile::tempdir().unwrap();
@@ -427,8 +468,16 @@ async fn a_message_in_an_archived_thread_brings_it_back() {
         for (channel, args) in [
             ("chat:send", vec![json!(id), json!({ "text": "go on", "attachments": [] }), json!("queue")]),
             ("chat:sendQueued", vec![json!(id), json!("m")]),
+            ("chat:goOn", vec![json!(id), Value::Null, json!({ "text": "continue", "attachments": [] })]),
         ] {
             chat.archive(&id, true).await.unwrap();
+            let mut args = args;
+            if channel == "chat:goOn" {
+                let turn = |e: PersistedEvent| {
+                    if let ThreadEvent::TurnStarted { turn_id, .. } = e.event { Some(turn_id) } else { None }
+                };
+                args[1] = json!(chat.read(&id, None).await.unwrap().events.into_iter().rev().find_map(turn).unwrap());
+            }
             if channel == "chat:sendQueued" {
                 chat.set_queue(&id, serde_json::from_value(queued.clone()).unwrap()).await.unwrap();
             }

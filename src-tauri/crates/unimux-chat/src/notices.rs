@@ -113,6 +113,10 @@ pub const SUBAGENT_SKILLS_TOO_LONG: &str =
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 
+/// In `src/shared/nextStepMessages.ts`.
+pub const STOP_NOT_CONFIRMED: &str =
+    "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
+
 /// Every key of `agentModeChatMessages.ts` this module names.
 pub const CHAT_KEYS: &[&str] = &[
     CAP_REACHED,
@@ -192,6 +196,7 @@ mod tests {
             ("orchestrationMessages.ts", STOPPED),
             ("mcpServersMessages.ts", MCP_SERVER_HTTP),
             ("questionMessages.ts", QUESTION_NOT_OPEN),
+            ("nextStepMessages.ts", STOP_NOT_CONFIRMED),
         ] {
             assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
         }

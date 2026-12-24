@@ -14,7 +14,7 @@ pub use log::*;
 
 use crate::event::{ChatItem, ItemBody, QuestionState, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::ids::{ItemId, ThreadId};
-use crate::thread::ThreadStatus;
+use crate::thread::{Standstill, ThreadStatus};
 
 /// The paths of the chat store; `root` is `<data>/chat`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,10 +140,13 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
             let known = index.get(&thread).map_or(0, |t| t.open_questions);
             let open = open_questions(dirs, &thread, asked + known as usize).len();
             let open = u32::try_from(open).unwrap_or(u32::MAX);
-            if open != known {
-                index.update(&thread, |t| (t.open_questions, t.needs_you) = (open, open > 0));
-                index.schedule_save();
-            }
+            index.update(&thread, |t| {
+                t.standstill = Some(Standstill::CutOff);
+                if open != known {
+                    (t.open_questions, t.needs_you) = (open, open > 0);
+                }
+            });
+            index.schedule_save();
         }
     }
     repaired
@@ -261,6 +264,7 @@ pub(crate) mod test_support {
             needs_you: false,
             open_questions: 0,
             unseen_failure: None,
+            standstill: None,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -310,6 +314,7 @@ mod tests {
         assert_eq!(idx.get(&t).unwrap().status, ThreadStatus::Stopped);
         assert!(!idx.get(&t).unwrap().needs_you);
         assert_eq!(recover_open_turns(&dirs, &idx, 99), 1);
+        assert_eq!(idx.get(&t).unwrap().standstill, Some(Standstill::CutOff));
         let types: Vec<_> = read_page(&dirs, &t, None, 10).unwrap().events.iter().map(|e| e.event.type_name()).collect();
         assert_eq!(types, ["turnStarted", "turnEnded", "sessionEnded"]);
     }

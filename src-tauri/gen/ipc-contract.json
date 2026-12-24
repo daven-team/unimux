@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 369,
-  "invokeMethods": 318,
+  "methods": 371,
+  "invokeMethods": 320,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 335,
-  "invokeChannels": 288,
+  "channels": 337,
+  "invokeChannels": 290,
   "sendChannels": 47,
   "events": 66
  },
@@ -380,6 +380,13 @@
     "chat.diagnostics"
    ]
   },
+  "chat:goOn": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.goOn"
+   ]
+  },
   "chat:interrupt": {
    "kind": "invoke",
    "domain": "chat",
@@ -518,6 +525,13 @@
    "domain": "chat",
    "methods": [
     "chat.setQueue"
+   ]
+  },
+  "chat:queue:hold": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.holdQueued"
    ]
   },
   "chat:read": {
@@ -3689,6 +3703,26 @@
    "call": "t.invoke('chat:sendQueued', threadId, messageId)"
   },
   {
+   "path": "chat.holdQueued",
+   "kind": "invoke",
+   "channel": "chat:queue:hold",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "messageId",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:queue:hold', threadId, messageId)"
+  },
+  {
    "path": "chat.interrupt",
    "kind": "invoke",
    "channel": "chat:interrupt",
@@ -3702,6 +3736,31 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:interrupt', threadId)"
+  },
+  {
+   "path": "chat.goOn",
+   "kind": "invoke",
+   "channel": "chat:goOn",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "turnId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "input",
+     "type": "UserInput",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:goOn', threadId, turnId, input)"
   },
   {
    "path": "chat.respond",
