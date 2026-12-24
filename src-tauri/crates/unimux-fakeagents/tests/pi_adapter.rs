@@ -405,9 +405,9 @@ async fn a_lost_session_starts_anew_with_a_notice() {
 async fn usage_and_images_use_the_shapes_of_pi() {
     let h = Harness::pi("usage");
     let image = h.dir.path().join("a.png");
-    std::fs::write(&image, [0x89, b'P', b'N', b'G', 1]).unwrap();
+    std::fs::write(&image, b"\x89PNG\r\n\x1a\n").unwrap();
     let t = h.thread_with(Some("fake/pi-large")).await;
-    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None };
+    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None, small: None, copy: None };
     let message = UserInput {
         text: "look".into(),
         attachments: vec![
@@ -426,6 +426,6 @@ async fn usage_and_images_use_the_shapes_of_pi() {
     assert_eq!((tokens.cache_write_5m, tokens.cache_write_1h, cost), (Some(60), Some(40), Some(0.0125)));
     let prompt = h.sent().into_iter().find(|m| m["type"] == "prompt").unwrap();
     assert_eq!(prompt["message"], "look @src/a.rs");
-    assert_eq!(prompt["images"], json!([{ "type": "image", "data": "iVBORwE=", "mimeType": "image/png" }]));
+    assert_eq!(prompt["images"], json!([{ "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" }]));
     assert_eq!(h.argvs()[0][3..], ["--model", "fake/pi-large", "--approve"]);
 }

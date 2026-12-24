@@ -51,13 +51,14 @@ const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf(
 
 /**
  * macOS: the host recorded the file URLs of the last OS drop (it wraps WryWebView's performDragOperation:, which runs before
- * WebKit dispatches the drop event); the Files are matched to them by name, in order, each path used once.
+ * WebKit dispatches the drop event); the Files are matched to them by name, in order, each path used once. `isPaste`: the
+ * Files come from the clipboard, and the record of a drop says nothing about them.
  */
-export function createDropRecordFilePaths(recentDropPaths: () => Promise<string[]>): (files: File[]) => Promise<string[]> {
-  return async (files) => {
+export function createDropRecordFilePaths(hostPaths: (isPaste: boolean) => Promise<string[]>): (files: File[], isPaste?: boolean) => Promise<string[]> {
+  return async (files, isPaste = false) => {
     if (!files.length) return [];
     let recorded: string[] = [];
-    try { recorded = await recentDropPaths(); } catch { /* no record: no paths */ }
+    try { recorded = await hostPaths(isPaste); } catch { /* no record: no paths */ }
     const left = [...recorded];
     return files.map((file) => {
       const at = left.findIndex((path) => baseName(path) === file.name);

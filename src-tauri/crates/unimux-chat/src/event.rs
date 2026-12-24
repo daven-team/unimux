@@ -502,6 +502,10 @@ pub struct QueuedMessage {
     #[serde(default)]
     pub attachments: Vec<Attachment>,
     pub created_at: i64,
+    /// The pictures that keep the message in the queue: its agent sees none, and only the user can say what to do with them.
+    /// The actor finds them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unseen: Vec<MediaId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

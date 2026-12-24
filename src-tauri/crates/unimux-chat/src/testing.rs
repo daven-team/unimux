@@ -575,6 +575,7 @@ struct ScriptShared {
     start_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
+    inputs: Mutex<Vec<UserInput>>,
     diagnostics: Mutex<String>,
     footprint: AtomicUsize,
 }
@@ -607,6 +608,7 @@ impl ScriptedFactory {
                 start_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
+                inputs: Mutex::default(),
                 diagnostics: Mutex::new(String::new()),
                 footprint: AtomicUsize::new(0),
             }),
@@ -675,6 +677,11 @@ impl ScriptedFactory {
 
     pub fn calls(&self) -> Vec<String> {
         self.shared.calls.lock().clone()
+    }
+
+    /// What every `send` got, in order.
+    pub fn inputs(&self) -> Vec<UserInput> {
+        self.shared.inputs.lock().clone()
     }
 
     /// The specs every `start` got, in order.
@@ -802,6 +809,7 @@ impl ProviderAdapter for ScriptedAdapter {
                 SendMode::Steer => "steer",
             };
             self.shared.log(format!("send:{mode_name}:{}", input.text));
+            self.shared.inputs.lock().push(input.clone());
             let died = || Err(ChatError::new(crate::adapter::ChatErrorCode::ProcessExited, "the process has ended"));
             if self.dead {
                 return died();

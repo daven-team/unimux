@@ -13,7 +13,6 @@ use std::time::Duration;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::{ConnectionTo, Responder, schema};
 use agent_client_protocol::{Agent, Client, Error, Lines, UntypedMessage};
-use base64::Engine;
 use futures::future::{BoxFuture, ready};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -38,6 +37,7 @@ use crate::factory::AdapterContext;
 use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
+use crate::media::{NO_PICTURES, read_picture};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::ChatDeps;
@@ -54,8 +54,8 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 const LAST_WORDS: Duration = Duration::from_millis(500);
 /// How long a cancelled prompt may take to end before the session is stopped instead.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
-/// A larger image goes to the agent as a link.
-const MAX_IMAGE: u64 = 5 * 1024 * 1024;
+/// Where an agent says whether it takes pictures.
+const TAKES_IMAGES: &str = "/promptCapabilities/image";
 
 const AUTH_REQUIRED: i32 = -32000;
 /// `resource_not_found` and `session_not_found` of the ACP schema.
@@ -1010,32 +1010,24 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
-fn image_mime(attachment: &Attachment) -> Option<String> {
-    if let Some(mime) = attachment.mime.as_ref().filter(|m| m.starts_with("image/")) {
-        return Some(mime.clone());
-    }
-    let ext = Path::new(&attachment.path).extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" | "gif" | "webp" => Some(format!("image/{ext}")),
-        "jpg" | "jpeg" => Some("image/jpeg".into()),
-        _ => None,
-    }
-}
-
-/// An attachment as a content block: a small image as its data when the agent takes images, else a link.
-async fn attachment_block(attachment: &Attachment, cwd: &Path, images: bool) -> schema::ContentBlock {
+/// An attachment as a content block: a picture as its data when the agent takes pictures, else a link to the file of the user.
+/// A picture that has no such file is refused: a link to our copy would be of no use, and tell where the data of unimux lies.
+fn attachment_block(attachment: &Attachment, cwd: &Path, images: bool) -> Result<schema::ContentBlock, ChatError> {
     let path = cwd.join(&attachment.path);
-    if images
-        && attachment.kind == AttachmentKind::Image
-        && let Some(mime) = image_mime(attachment)
-        && tokio::fs::metadata(&path).await.is_ok_and(|m| m.len() <= MAX_IMAGE)
-        && let Ok(bytes) = tokio::fs::read(&path).await
-    {
-        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-        return schema::ContentBlock::Image(schema::ImageContent::new(data, mime));
+    if attachment.kind == AttachmentKind::Image {
+        match read_picture(attachment, cwd) {
+            Ok(picture) if images => {
+                return Ok(schema::ContentBlock::Image(schema::ImageContent::new(picture.base64, picture.mime)));
+            }
+            Err(refused) if attachment.needs_eyes() => return Err(refused),
+            Ok(_) if attachment.needs_eyes() => {
+                return Err(ChatError::new(ChatErrorCode::Refused, "the agent takes no pictures").with_key(NO_PICTURES));
+            }
+            _ => {}
+        }
     }
     let name = path.file_name().map_or_else(|| attachment.path.clone(), |n| n.to_string_lossy().into_owned());
-    schema::ContentBlock::ResourceLink(schema::ResourceLink::new(name, file_uri(&path)))
+    Ok(schema::ContentBlock::ResourceLink(schema::ResourceLink::new(name, file_uri(&path))))
 }
 
 impl ProviderAdapter for AcpAdapter {
@@ -1052,6 +1044,7 @@ impl ProviderAdapter for AcpAdapter {
             usage: flavor.is_some_and(|f| f.usage != UsageSource::None),
             limits: flavor.is_some_and(|f| f.ext_limits.is_some()),
             set_mode: offers("mode"),
+            images: self.session.as_ref().map(|s| s.host.capability(TAKES_IMAGES)),
         }
     }
 
@@ -1061,15 +1054,19 @@ impl ProviderAdapter for AcpAdapter {
 
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         Box::pin(async move {
+            let session = self.session()?;
+            let images = session.host.capability(TAKES_IMAGES);
+            let (attachments, cwd) = (input.attachments.clone(), session.cwd.clone());
+            // Reads the attached pictures.
+            let blocks = move || attachments.iter().map(|a| attachment_block(a, &cwd, images)).collect::<Result<Vec<_>, _>>();
+            let blocks = tokio::task::spawn_blocking(blocks).await;
+            let blocks = blocks.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))??;
             // The agent finds a command only at the start of the prompt.
             let preface = self.session.as_mut().filter(|_| !is_command(&input.text)).and_then(|s| s.preface.take());
             let session = self.session()?;
-            let images = session.host.capability("/promptCapabilities/image");
             let texts = preface.into_iter().chain(Some(input.text.clone())).filter(|t| !t.trim().is_empty());
             let mut prompt: Vec<_> = texts.map(|t| schema::ContentBlock::Text(schema::TextContent::new(t))).collect();
-            for attachment in &input.attachments {
-                prompt.push(attachment_block(attachment, &session.cwd, images).await);
-            }
+            prompt.extend(blocks);
             let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
             session.route.prompt(&session.host.cx, Prompt { input, request }, mode)
         })
@@ -1442,15 +1439,16 @@ mod tests {
         assert_eq!(file_uri(Path::new("\\\\srv\\share\\a")), "file://srv/share/a");
     }
 
-    #[tokio::test]
-    async fn images_are_sent_as_data_and_the_rest_as_links() {
+    #[test]
+    fn images_are_sent_as_data_and_the_rest_as_links() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.png"), b"png").unwrap();
-        let image = Attachment { kind: AttachmentKind::Image, path: "a.png".into(), mime: None, media: None };
-        let block = |images| attachment_block(&image, dir.path(), images);
-        let sent = serde_json::to_value(block(true).await).unwrap();
-        assert_eq!(sent, json!({ "type": "image", "data": "cG5n", "mimeType": "image/png" }));
-        let link = serde_json::to_value(block(false).await).unwrap();
+        std::fs::write(dir.path().join("a.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        let image =
+            Attachment { kind: AttachmentKind::Image, path: "a.png".into(), mime: None, media: None, small: None, copy: None };
+        let block = |images| attachment_block(&image, dir.path(), images).unwrap();
+        let sent = serde_json::to_value(block(true)).unwrap();
+        assert_eq!(sent, json!({ "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" }));
+        let link = serde_json::to_value(block(false)).unwrap();
         assert_eq!((&link["type"], &link["name"]), (&json!("resource_link"), &json!("a.png")));
     }
 

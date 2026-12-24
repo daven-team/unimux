@@ -174,7 +174,14 @@ fn a_lost_index_comes_back_from_the_log() {
     let in_result = rig.add_bytes(&png);
     let of_user = rig.store.add_bytes(&rig.owner, &gif_of(3, 2, 1), NewMedia::new("u.gif", MediaOrigin::User)).unwrap();
     let mut log = EventLog::open(&rig.store.dirs, &rig.thread);
-    let attachment = Attachment { kind: AttachmentKind::Image, path: "u.gif".into(), mime: None, media: Some(of_user.clone()) };
+    let attachment = Attachment {
+        kind: AttachmentKind::Image,
+        path: "u.gif".into(),
+        mime: None,
+        media: Some(of_user.clone()),
+        small: None,
+        copy: None,
+    };
     log.append(1, &ThreadEvent::UserMessage { item_id: ItemId("u".into()), text: "hi".into(), attachments: vec![attachment] });
     let turn_id = TurnId::of(&rig.thread, 1);
     let body = ItemBody::Media { items: vec![in_result.clone()], caption: None };

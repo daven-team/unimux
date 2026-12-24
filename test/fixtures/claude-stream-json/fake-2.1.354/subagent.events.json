@@ -13,7 +13,8 @@
       "approvals": true,
       "usage": true,
       "limits": true,
-      "setMode": false
+      "setMode": false,
+      "images": true
     }
   },
   {

@@ -13,7 +13,7 @@ export interface McTransport {
   on(channel: string, cb: (...args: any[]) => void): () => void;
   platform: AppPlatform;
   windowsBuild: number;
-  pathsForFiles(files: File[]): Promise<string[]>;
+  pathsForFiles(files: File[], isPaste?: boolean): Promise<string[]>;
 }
 
 /** Base64 of bytes (Uint8Array.prototype.toBase64 where the engine has it, else btoa in chunks). */
@@ -112,6 +112,7 @@ export function createMcApi(t: McTransport): McApi {
         open: (threadId, mediaId) => t.invoke('chat:media:open', threadId, mediaId),
         reveal: (threadId, mediaId) => t.invoke('chat:media:reveal', threadId, mediaId),
         saveAs: (threadId, mediaId) => t.invoke('chat:media:saveAs', threadId, mediaId),
+        saveToProject: (owner, mediaId, place) => t.invoke('chat:media:saveToProject', owner, mediaId, place),
       },
       resolveLink: (threadId, text) => t.invoke('chat:link:resolve', threadId, text),
       channels: {
@@ -206,7 +207,7 @@ export function createMcApi(t: McTransport): McApi {
     systemBeep: () => t.send('sound:beep'),
     pathExists:(path) => t.invoke('fs:exists', path),
     pathKinds: (paths) => t.invoke('fs:pathKinds', paths),
-    pathsForFiles: (files) => t.pathsForFiles(files),
+    pathsForFiles: (files, isPaste) => t.pathsForFiles(files, isPaste),
     listProjectDirectory: (projectId, path = '') => t.invoke('fs:listProjectDirectory', projectId, path),
     listProjectDirectoryBatch: (projectId, paths) => t.invoke('fs:listProjectDirectoryBatch', projectId, paths),
     writeProjectFile: (projectId, path, text, expectedText) => t.invoke('fs:writeProjectFile', projectId, path, text, expectedText),

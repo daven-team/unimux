@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
-use crate::adapter::{ChatError, ChatErrorCode};
+use crate::adapter::{Attachment, ChatError, ChatErrorCode};
 use crate::settings::clamp;
 use crate::store::{has_kept_copy, keep_aside, retry_transient};
 
@@ -61,6 +61,10 @@ pub struct ConductorRequest {
     /// What a member still to be assigned gets as its task. Gone once the request is done.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prompt: String,
+    /// The pictures of the message, as the thread of the lead has them: each member gets copies with its task. Gone like the
+    /// prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Attachment>,
     pub routed_to: Vec<String>,
     /// The members of `routed_to` that wait until another one is done.
     pub queued: Vec<String>,

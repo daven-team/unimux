@@ -46,10 +46,12 @@
 //! - No other code turns a text into a path of a file to show, to copy or to open. More roots (the temp folder, the pictures of
 //!   Codex) come in through [`Roots::new`].
 //! - The type is what the first bytes say ([`header`]). A picture too large to draw, an SVG and everything else is a file.
-//! - A copy is found by its owner and its id ([`MediaStore::get`]). No agent and no page ever gets its path.
+//! - A copy is found by its owner and its id ([`MediaStore::get`]). No agent and no page ever gets its path; how an agent
+//!   gets the picture is in [`for_agent`].
 //! - The page draws `unimux-media` addresses (`mediaUrl` of `src/shared/chatMedia.ts`, `unimux-app/src/media_scheme.rs`), which
 //!   serve the pictures of threads only, and asks for everything else through the `chat:media:*` and `chat:link:resolve`
 //!   channels (`unimux-app/src/commands/chat_media.rs`).
+mod agent;
 mod handover;
 pub mod header;
 mod mark;
@@ -58,6 +60,8 @@ mod store;
 
 use std::path::PathBuf;
 
+pub use agent::{AGENT_PICTURE_BYTES, NO_PICTURES, for_agent, without_pictures};
+pub(crate) use agent::{picture_path, read_picture};
 pub use handover::{Consent, FoundFile, ShowFolders, ShowPlace, find_file};
 pub use resolve::{OpenedFile, RefuseReason, Resolved, Roots, open_resolved, resolve_link, resolve_local, shown_path};
 pub use store::{MediaOwner, MediaStore, NewMedia, OpenTarget, StoredMedia};

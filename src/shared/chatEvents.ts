@@ -30,6 +30,8 @@ export interface AdapterCaps {
   usage: boolean;
   limits: boolean;
   setMode: boolean;
+  /** Whether the agent takes pictures. Missing: nobody knows, as in what an earlier build wrote. */
+  images?: boolean;
 }
 
 export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor' | 'wait';
@@ -116,6 +118,8 @@ export interface QueuedMessage {
   text: string;
   attachments: Attachment[];
   createdAt: number;
+  /** The ids of the pictures that keep it in the queue: its agent sees none, and the user has not said what to do with them. */
+  unseen?: string[];
 }
 
 export type ThreadEvent =

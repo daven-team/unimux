@@ -1,4 +1,6 @@
-/** What is written in each composer (kept while another thread is shown) and what was sent from it; lives as long as the window. */
+/** What is written in each composer (kept while another thread is shown) and what was sent from it; lives as long as the window.
+ *  The drafts of the last run are there from the start: whoever puts a text into a composer finds what was begun in it
+ *  (`composerDrafts.ts` saves them). */
 import { create } from 'zustand';
 import type { Attachment, PermissionLevel } from '../../../shared/chat';
 import type { ChatFailure } from './chatErrors';
@@ -12,9 +14,19 @@ export interface DraftThread {
   permission: PermissionLevel | null;
 }
 
-export interface ComposerContent {
+export interface ComposerMessage {
   text: string;
+  /** A picture with a `draft` is not in a thread yet. */
   attachments: readonly Attachment[];
+}
+
+export interface ComposerContent extends ComposerMessage {
+  /** How many pictures are being added: the message waits for them. */
+  adding?: number;
+  /** How many drops, pastes and chosen files are not through yet, a file whose path is still asked for among them. */
+  reading?: number;
+  /** The message that is on its way to a thread. It counts as written while the user is asked about the folder. */
+  sending?: ComposerMessage;
   /** The first message of a draft is on its way: a second one would start a second thread. */
   starting?: boolean;
   /** Why the last message did not go out. */
@@ -24,8 +36,41 @@ export interface ComposerContent {
 const EMPTY: ComposerContent = { text: '', attachments: [] };
 const HISTORY_MAX = 20;
 
+export const DRAFTS_KEY = 'unimux.composerDrafts';
+
+export interface SavedDraft extends ComposerMessage {
+  at: number;
+}
+
+export type Drafts = Readonly<Record<string, SavedDraft>>;
+
+const isAttachment = (a: unknown): a is Attachment => typeof a === 'object' && a !== null && typeof (a as Attachment).path === 'string' && typeof (a as Attachment).kind === 'string';
+
+/** The saved drafts; what is no draft is left out. */
+export function parseDrafts(raw: string | null): Drafts {
+  let all: unknown;
+  try { all = JSON.parse(raw ?? '{}'); } catch { return {}; }
+  if (typeof all !== 'object' || all === null) return {};
+  return Object.fromEntries(Object.entries(all).flatMap(([key, value]: [string, unknown]) => {
+    if (typeof value !== 'object' || value === null) return [];
+    const { text, attachments, at } = value as Partial<SavedDraft>;
+    if (typeof text !== 'string') return [];
+    const kept = Array.isArray(attachments) ? attachments.filter(isAttachment) : [];
+    return text || kept.length > 0 ? [[key, { text, attachments: kept, at: typeof at === 'number' ? at : 0 }]] : [];
+  }));
+}
+
+function readDrafts(): Drafts {
+  try { return parseDrafts(localStorage.getItem(DRAFTS_KEY)); } catch { return {}; }
+}
+
+/** What the last run left. */
+export const lastDrafts = readDrafts();
+
 /** By composer: the id of its thread, or `draftKey`. */
-const useContents = create<Readonly<Record<string, ComposerContent>>>(() => ({}));
+export const useContents = create<Readonly<Record<string, ComposerContent>>>(
+  () => Object.fromEntries(Object.entries(lastDrafts).map(([key, { text, attachments }]) => [key, { text, attachments }])),
+);
 const sent = new Map<string, readonly string[]>();
 
 export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `draft:${agentRef}:${projectId}`;
@@ -38,13 +83,33 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
   useContents.setState((all) => ({ ...all, [key]: { ...(all[key] ?? EMPTY), ...change } }));
 }
 
+/** Whether something is still being added to the message. */
+export const isAdding = ({ adding = 0, reading = 0 }: ComposerContent): boolean => adding + reading > 0;
+
+/** Does `work`, which adds something to the message. The message waits for it from the first moment on. */
+export async function whileReading<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const count = (by: 1 | -1): void => changeContent(key, { reading: Math.max(0, (contentOf(key).reading ?? 0) + by) });
+  count(1);
+  try {
+    return await work();
+  } finally {
+    count(-1);
+  }
+}
+
 /** Puts a message that did not go out, or a text that lost its place, above what was written meanwhile. */
-export function returnToContent(key: string, { text, attachments }: ComposerContent): void {
+export function returnToContent(key: string, { text, attachments }: ComposerMessage): void {
   const now = contentOf(key);
   changeContent(key, {
     text: [text, now.text].filter((part) => part !== '').join('\n'),
     attachments: [...attachments, ...now.attachments],
   });
+}
+
+/** Adds a text at the end of what is written in a composer, in a line of its own. */
+export function appendToComposer(key: string, text: string): void {
+  const now = contentOf(key).text;
+  changeContent(key, { text: now && !now.endsWith('\n') ? `${now}\n${text}` : now + text });
 }
 
 /** The texts sent from a thread, the newest last. */

@@ -4,7 +4,7 @@
 //! Turn ids are left empty and the plan gets a `local:` item id; the thread actor fills them in.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -13,7 +13,7 @@ use unimux_providers::ProviderId;
 
 use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER_INPUT};
 use super::patch;
-use crate::adapter::{AttachmentKind, PermissionLevel, UserInput};
+use crate::adapter::{AttachmentKind, ChatError, PermissionLevel, UserInput};
 use crate::content::{self, Finds, Found, NewPicture, Note, PictureSource};
 use crate::event::{
     ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
@@ -21,6 +21,7 @@ use crate::event::{
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
+use crate::media::picture_path;
 
 pub use super::approval::decision_result;
 
@@ -630,8 +631,9 @@ pub fn policy_for(level: PermissionLevel) -> (&'static str, &'static str) {
     }
 }
 
-/// The `input` of `turn/start` and `turn/steer`: files as `@<path>` after the text, images by their path.
-pub fn turn_input(input: &UserInput) -> Value {
+/// The `input` of `turn/start` and `turn/steer`: files as `@<path>` after the text, images by their path, which the app server
+/// reads itself. A data address would work too, but the server writes it back in every answer that holds the message.
+pub fn turn_input(input: &UserInput) -> Result<Value, ChatError> {
     let mut text = input.text.clone();
     let mut images = Vec::new();
     for attachment in &input.attachments {
@@ -640,11 +642,13 @@ pub fn turn_input(input: &UserInput) -> Value {
                 let space = if text.is_empty() { "" } else { " " };
                 text.push_str(&format!("{space}@{}", attachment.path));
             }
-            AttachmentKind::Image => images.push(json!({ "type": "localImage", "path": attachment.path })),
+            AttachmentKind::Image => {
+                images.push(json!({ "type": "localImage", "path": picture_path(attachment, Path::new(""))? }))
+            }
         }
     }
     let text = (!text.is_empty() || images.is_empty()).then(|| json!({ "type": "text", "text": text }));
-    text.into_iter().chain(images).collect()
+    Ok(text.into_iter().chain(images).collect())
 }
 
 fn unix_ms() -> i64 {

@@ -22,14 +22,15 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::conductor::{agent_name, cut_text, fenced, members_digest, plan_assignments, prune_requests, strip_mentions};
+use unimux_chat::media::without_pictures;
 use unimux_chat::notices::STOPPED_BEFORE_START;
 use unimux_chat::policy::asks_approval;
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
-    AgentModeSettings, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService, ChatThread, ConductorChannel,
-    ConductorRequest, HandOut, NoticeLevel, RequestStore, RouteDecision, SendDecision, SendInterceptor, SendMode, SpawnRequest,
-    StartThreadRequest, ThreadFilter, ThreadId, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus, UserInput,
-    Withdrawal, decide, route_message,
+    AgentModeSettings, Attachment, AttachmentKind, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService,
+    ChatThread, ConductorChannel, ConductorRequest, HandOut, NoticeLevel, RequestStore, RouteDecision, SendDecision,
+    SendInterceptor, SendMode, SpawnRequest, StartThreadRequest, ThreadFilter, ThreadId, ThreadObserver, ThreadStatus, TurnEnd,
+    TurnOrigin, TurnStatus, UserInput, Withdrawal, decide, route_message,
 };
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
@@ -232,6 +233,7 @@ struct Route {
     text: String,
     channel: ConductorChannel,
     prompt: String,
+    pictures: Vec<Attachment>,
     members: Vec<String>,
 }
 
@@ -245,6 +247,12 @@ struct Lead {
     since: Option<i64>,
 }
 
+struct Giving {
+    member: ThreadId,
+    lead: ThreadId,
+    pictures: Vec<Attachment>,
+}
+
 #[derive(Default)]
 struct Runs {
     leads: HashMap<ThreadId, Lead>,
@@ -253,6 +261,8 @@ struct Runs {
     /// The tasks of turns that ended, until they are closed.
     ending: HashSet<String>,
     routes: HashMap<ThreadId, VecDeque<Route>>,
+    /// The task that is being created: its member hears about it before the request knows its id.
+    giving: Option<Giving>,
     /// The requests that wait for the gate to be handed out, with their channels, in the order the user sent them: nobody
     /// else touches them.
     handing: VecDeque<(String, ConductorChannel)>,
@@ -292,13 +302,26 @@ fn task_of_notice(text: &str) -> Option<String> {
     text.strip_prefix(TASK_NOTICE)?.split_whitespace().next().map(str::to_string)
 }
 
+/// The task of a message that is only a picture.
+const LOOK: &str = "Look at the attached picture.";
+
+/// The pictures of a message that unimux keeps.
+fn pictures_of(input: &UserInput) -> Vec<Attachment> {
+    let is_kept = |a: &&Attachment| a.kind == AttachmentKind::Image && a.media.is_some();
+    input.attachments.iter().filter(is_kept).cloned().collect()
+}
+
 /// `text` as the prompt of a task, with the paths of what the user attached.
 fn prompt_of(text: &str, input: &UserInput) -> String {
     const CUT: &str = "\n[...]";
     let mut prompt = text.trim().to_string();
-    if !input.attachments.is_empty() {
-        let paths: Vec<String> = input.attachments.iter().map(|a| format!("- {}", a.path)).collect();
+    // A pasted picture has no path; the member gets it as a picture.
+    let is_file = |a: &&Attachment| a.media.as_ref().is_none_or(|media| media.source_path.is_some());
+    let paths: Vec<String> = input.attachments.iter().filter(is_file).map(|a| format!("- {}", a.path)).collect();
+    if !paths.is_empty() {
         prompt = format!("{prompt}\n\nAttached files:\n{}", paths.join("\n")).trim_start().to_string();
+    } else if prompt.is_empty() && !input.attachments.is_empty() {
+        prompt = LOOK.to_string();
     }
     if utf16::len(&prompt) > PROMPT_UNITS {
         prompt = utf16::slice(&prompt, 0, PROMPT_UNITS - CUT.len()) + CUT;
@@ -543,7 +566,7 @@ impl Conductor {
         };
         let text = strip_mentions(&input.text, &channel, &names);
         let text = if text.is_empty() && input.attachments.is_empty() { input.text.as_str() } else { text };
-        Some(Route { prompt: prompt_of(text, input), text: input.text.clone(), channel, members })
+        Some(Route { prompt: prompt_of(text, input), pictures: pictures_of(input), text: input.text.clone(), channel, members })
     }
 
     /// Gives every member a thread. No session starts and no worktree is made. All at once: the lead waits for this.
@@ -572,13 +595,14 @@ impl Conductor {
     /// so a quit at any moment leaves it `held`, and hands it out, the messages of the user in the order they came.
     fn dispatch(&self, lead: &ThreadId, route: Route) -> BoxFuture<'static, ()> {
         let Some(me) = self.me.upgrade() else { return async {}.boxed() };
-        let Route { channel, prompt, members, text } = route;
+        let Route { channel, prompt, pictures, members, text } = route;
         let request = ConductorRequest {
             id: model::uid(),
             channel_id: channel.id.clone(),
             lead_thread_id: lead.0.clone(),
             text: text.chars().take(TEXT_CHARS).collect(),
             prompt,
+            pictures,
             routed_to: members.clone(),
             queued: members,
             created_at: now_ms(),
@@ -666,7 +690,7 @@ impl Conductor {
                 // The user may take a member out of the channel while others start.
                 let is_member = |c: ConductorChannel| c.member_agent_refs.contains(&member);
                 if self.ports.channel(&channel.id).is_some_and(is_member) {
-                    let given = self.give_task(channel, &member, &request.prompt).await;
+                    let given = self.give_task(channel, &member, request).await;
                     if given.is_err() && (self.ports.closing() || self.ports.team(&channel.project_id).paused) {
                         return;
                     }
@@ -695,20 +719,34 @@ impl Conductor {
     }
 
     /// Creates the task of one member and tells the member. The error is for the user.
-    async fn give_task(&self, channel: &ConductorChannel, member: &str, prompt: &str) -> Result<String, String> {
+    async fn give_task(&self, channel: &ConductorChannel, member: &str, request: &ConductorRequest) -> Result<String, String> {
         if self.ports.team(&channel.project_id).paused {
             return Err(self.ports.tr(PAUSED));
         }
         let thread = self.ports.ensure_member(channel, member).await.map_err(|e| e.message)?;
+        let prompt = &request.prompt;
         let title: String = prompt.lines().next().unwrap_or_default().chars().take(TITLE_CHARS).collect();
         let args = json!({ "cellId": thread_actor(&thread.0), "title": title, "prompt": prompt });
-        let task = self.ports.execute("create_task", args, None).await.map_err(|e| e.describe())?;
+        let lead = ThreadId(request.lead_thread_id.clone());
+        self.runs.lock().giving = Some(Giving { member: thread, lead, pictures: request.pictures.clone() });
+        let created = self.ports.execute("create_task", args, None).await;
+        self.runs.lock().giving = None;
+        let task = created.map_err(|e| e.describe())?;
         let id = model::id(&task).to_string();
         if let Some(reason) = model::text(&task, "deliveryError") {
             self.cancel_task(&id, None).await;
             return Err(reason.to_string());
         }
         Ok(id)
+    }
+
+    /// The pictures that belong to `task` of `member`, and the thread of the lead that has them.
+    fn pictures_for(&self, task: &str, member: &ThreadId) -> Option<(ThreadId, Vec<Attachment>)> {
+        let runs = self.runs.lock();
+        let of_request = |r: &ConductorRequest| (ThreadId(r.lead_thread_id.clone()), r.pictures.clone());
+        let known = self.requests.lock().iter().find(|r| r.tasks.values().any(|id| id == task)).map(of_request);
+        let giving = || runs.giving.as_ref().filter(|g| g.member == *member).map(|g| (g.lead.clone(), g.pictures.clone()));
+        known.or_else(giving).filter(|(_, pictures)| !pictures.is_empty())
     }
 
     /// Whether the task was open until now.
@@ -1176,6 +1214,7 @@ impl Conductor {
         }
         request.done = true;
         request.prompt.clear();
+        request.pictures.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
             let task = team.task(id)?;
             let name = self.name_of(member, task);
@@ -1668,6 +1707,19 @@ pub async fn take_back_notice(chat: &ChatService, thread: &ThreadId, task: &str)
     chat.unqueue(thread, format!("{TASK_NOTICE}{task} ")).await.unwrap_or(false)
 }
 
+/// `input` with its pictures copied from the thread of the lead into the one of a member. What is gone is named in the text.
+async fn with_copies(chat: &ChatService, lead: ThreadId, member: ThreadId, input: UserInput) -> UserInput {
+    let (store, mut copied) = (chat.media(), input.clone());
+    let copy = move || {
+        let ids: Vec<_> = copied.attachments.iter().flat_map(|a| a.media.iter().chain(&a.small)).map(|m| m.id.clone()).collect();
+        if store.copy_to_thread(&lead, &ids, &member).is_err() {
+            without_pictures(&mut copied);
+        }
+        copied
+    };
+    tokio::task::spawn_blocking(copy).await.unwrap_or(input)
+}
+
 /// Tells a channel thread about something in its inbox.
 pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: String) -> Result<(), String> {
     let chat = ctx.chat.get().cloned().ok_or("Agent mode is not running.")?;
@@ -1685,8 +1737,14 @@ pub async fn deliver_thread(ctx: Arc<AppContext>, thread_id: String, notice: Str
         takes_text(&ctx, &thread_id, writer(item))?;
     }
     let reads_inbox = thread.is_none_or(|t| has_team_tools(&state, t.provider.as_str()));
+    let pictures = |task: String| ctx.conductor.get()?.pictures_for(&task, &ThreadId(thread_id.clone()));
+    let pictures = task_of_notice(&notice).and_then(pictures);
     let text = if reads_inbox { notice } else { notice_with_text(&state, &notice) };
-    let input = UserInput { text, attachments: Vec::new() };
+    let mut input = UserInput { text, attachments: Vec::new() };
+    if let Some((lead, pictures)) = pictures {
+        input.attachments = pictures;
+        input = with_copies(&chat, lead, ThreadId(thread_id.clone()), input).await;
+    }
     chat.send_as(&ThreadId(thread_id), input, SendMode::Queue, TurnOrigin::Conductor).await.map_err(|e| e.message)
 }
 

@@ -68,6 +68,15 @@ describe('pathsForFiles from the recorded drop (macOS)', () => {
       .resolves.toEqual(['/Users/u/a.txt', '/Users/u/folder', '/Users/u/x/a.txt', '', '']);
   });
 
+  it('asks for the copied files on a paste, never for the last drop', async () => {
+    const host = vi.fn(async (isPaste: boolean) => (isPaste ? ['/b/README.md'] : ['/a/README.md']));
+    const t = createTauriTransport({ platform: 'darwin', windowsBuild: 0, label: 'main' }, {
+      invoke: async () => null, listen: async () => () => {}, log: () => {}, storage: null, newSession: () => 's', pathsForFiles: createDropRecordFilePaths(host),
+    });
+    await expect(t.pathsForFiles([file('README.md')], true)).resolves.toEqual(['/b/README.md']);
+    await expect(t.pathsForFiles([file('README.md')])).resolves.toEqual(['/a/README.md']);
+  });
+
   it('answers empty paths when the host has no record or fails', async () => {
     await expect(createDropRecordFilePaths(async () => [])([file('a')])).resolves.toEqual(['']);
     await expect(createDropRecordFilePaths(async () => { throw new Error('gone'); })([file('a')])).resolves.toEqual(['']);

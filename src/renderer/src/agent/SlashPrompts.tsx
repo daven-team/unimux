@@ -1,39 +1,86 @@
-/** The prompts of the Library over a composer that starts with "/": its field keeps the focus, and what follows "/" narrows them. */
+/** The prompts of the Library and the skills of the agent over a composer that starts with "/": its field keeps the focus, and
+ *  what follows "/" narrows them. */
 import { useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { foldText } from '../../../shared/noteTools';
-import { libraryItems, visibleLibrary, type LibraryFields } from '../../../shared/library';
+import { libraryItems, visibleLibrary } from '../../../shared/library';
+import type { SkillEntry } from '../../../shared/skills';
 import { useI18n } from '../i18n';
 import { getS } from '../store';
 import { usePortalHost } from '../ui/layers';
 import { Menu } from '../ui/Menu';
+import type { MenuItem } from '../ui/types';
+
+/** One row of the menu. */
+export type SlashChoice = { kind: 'prompt' | 'skill'; id: string; name: string };
 
 /** The prompts a project can use whose name holds `query`, in the order of the Library. */
-export function slashPrompts(projectId: string, query: string): LibraryFields[] {
+export function slashPrompts(projectId: string, query: string): SlashChoice[] {
   const { snippets } = getS();
   const wanted = foldText(query.trim());
   return visibleLibrary(libraryItems({ snippets, notes: [] }), { query: '', filter: 'prompts', sort: 'manual', projectId })
-    .filter(({ name }) => foldText(name).includes(wanted));
+    .filter(({ name }) => foldText(name).includes(wanted))
+    .map(({ id, name }) => ({ kind: 'prompt', id, name }));
+}
+
+/** What Enter picks while the focus is in the field: the first row. A skill only by the start of its name, else the text goes to
+ *  the agent: "/compact" is its own command, also for a user with a skill "strategic-compact". */
+export function enterChoice(choices: readonly SlashChoice[], query: string): SlashChoice | null {
+  const [first] = choices;
+  return first && (first.kind === 'prompt' || foldText(first.name).startsWith(foldText(query.trim()))) ? first : null;
+}
+
+/** The skills that the CLI of `provider` loads whose name holds `query`, first those that begin with it; one of the project goes before one of the user with its name. */
+export function slashSkills(skills: readonly SkillEntry[], provider: string, query: string): SlashChoice[] {
+  const wanted = foldText(query.trim());
+  const usable = skills.filter(({ enabled, readBy, name }) => enabled && readBy.includes(provider) && foldText(name).includes(wanted));
+  const own = new Set(usable.filter(({ projectId }) => projectId !== null).map(({ name }) => name));
+  const isLater = ({ name }: SkillEntry): number => (foldText(name).startsWith(wanted) ? 0 : 1);
+  return usable
+    .filter(({ projectId, name }) => projectId !== null || !own.has(name))
+    .sort((a, b) => isLater(a) - isLater(b) || a.name.localeCompare(b.name))
+    .map(({ skillRef, name }) => ({ kind: 'skill', id: skillRef, name }));
+}
+
+/** The skills of the user and of the project, read when the menu opens; the ones of before until then. */
+export function useSlashSkills(projectId: string, isOpen: boolean): readonly SkillEntry[] {
+  const [skills, setSkills] = useState<readonly SkillEntry[]>([]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let isLate = false;
+    // Without an answer the prompts are still there.
+    const read = () => void window.mc.skills.list(projectId || undefined).then((all) => { if (!isLate) setSkills(all); }, () => undefined);
+    read();
+    const off = window.mc.on('skills:changed', read);
+    return () => {
+      isLate = true;
+      off();
+    };
+  }, [projectId, isOpen]);
+  return skills;
 }
 
 interface SlashPromptsProps {
-  prompts: readonly LibraryFields[];
+  /** The prompts first, as they are drawn. */
+  choices: readonly SlashChoice[];
+  /** The row that Enter picks from the field. */
+  picked: SlashChoice | null;
   anchor: HTMLElement;
   /** The element around the menu, for the composer to move the focus in. */
   ref: RefObject<HTMLDivElement | null>;
-  onPick: (prompt: LibraryFields) => void;
+  onPick: (choice: SlashChoice) => void;
   /** Esc or a press elsewhere. */
   onClose: () => void;
   /** A letter in the menu: it belongs to the field. */
   onType: () => void;
 }
 
-export function SlashPrompts({ prompts, anchor, ref, onPick, onClose, onType }: SlashPromptsProps) {
+export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, onType }: SlashPromptsProps) {
   const { tr } = useI18n();
   const host = usePortalHost();
   const [focused, setFocused] = useState(false);
   // A shorter list is placed again, right above the composer.
-  const rect = useMemo(() => anchor.getBoundingClientRect(), [anchor, prompts.length]);
+  const rect = useMemo(() => anchor.getBoundingClientRect(), [anchor, choices.length]);
 
   useEffect(() => {
     const onPress = (e: PointerEvent) => {
@@ -49,22 +96,26 @@ export function SlashPrompts({ prompts, anchor, ref, onPick, onClose, onType }: 
     onType();
   }
 
+  /** The rows of one kind under their name; nothing when there is none. */
+  function group(kind: SlashChoice['kind'], header: string): MenuItem[] {
+    const rows = choices.filter((choice) => choice.kind === kind).map((choice) => ({
+      id: choice.id, label: choice.name.trim() || tr('Prompt bez nazwy'), testId: `chat-${kind}-${choice.id}`, onSelect: () => onPick(choice),
+    }));
+    return rows.length > 0 ? [{ header }, ...rows] : [];
+  }
+
   return host && createPortal(
     <div ref={ref} onKeyDownCapture={onKeyDownCapture} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       <Menu
-        items={[
-          { header: tr('Prompty') },
-          ...prompts.map((prompt) => ({
-            id: prompt.id, label: prompt.name.trim() || tr('Prompt bez nazwy'), testId: `chat-prompt-${prompt.id}`, onSelect: () => onPick(prompt),
-          })),
-        ]}
-        ariaLabel={tr('Prompty')}
+        items={[...group('prompt', tr('Prompty')), ...group('skill', tr('Umiejętności'))]}
+        ariaLabel={tr('Prompty i umiejętności')}
         anchor={rect}
         placement="top-start"
         autoFocus="none"
-        demoStates={focused ? undefined : { [prompts[0].id]: 'hover' }}
+        demoStates={focused || !picked ? undefined : { [picked.id]: 'hover' }}
         onClose={onClose}
         testId="chat-prompts"
+        className="chat-slash"
       />
     </div>,
     host,

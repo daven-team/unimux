@@ -36,7 +36,7 @@ export interface TauriDeps {
   /** A fresh id per page load. */
   newSession(): string;
   /** The OS paths of dropped Files (filePaths.ts); without it every File answers ''. */
-  pathsForFiles?(files: File[]): Promise<string[]>;
+  pathsForFiles?(files: File[], isPaste?: boolean): Promise<string[]>;
 }
 
 /** Commands whose in-flight calls are journaled: an edit sent right before `location.reload()` is replayed by the next page. */
@@ -203,7 +203,7 @@ export function createTauriTransport(boot: BootInfo, deps: TauriDeps): TauriTran
     platform: boot.platform,
     windowsBuild: boot.windowsBuild,
     // A File of WebView2 / WKWebView has no path: the host tells it on the side (filePaths.ts, src-tauri file_drop.rs).
-    pathsForFiles: (files) => (deps.pathsForFiles ? deps.pathsForFiles(Array.from(files)) : Promise.resolve(Array.from(files, () => ''))),
+    pathsForFiles: (files, isPaste) => (deps.pathsForFiles ? deps.pathsForFiles(Array.from(files), isPaste) : Promise.resolve(Array.from(files, () => ''))),
     notYetLogged,
     invoke(channel, ...args) {
       const key = JOURNALED.has(channel) ? `${channel}:${(args[0] as { id?: string } | undefined)?.id ?? ''}` : null;

@@ -452,12 +452,19 @@ fn elicitations_answer_in_the_types_of_the_form() {
 
 #[test]
 fn turn_input_mentions_files_and_attaches_images() {
-    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None };
-    let attachments = vec![attachment(AttachmentKind::Path, "/p/a b.txt"), attachment(AttachmentKind::Image, "/p/x.png")];
-    let input = turn_input(&UserInput { text: "look".into(), attachments });
-    assert_eq!(input, json!([{ "type": "text", "text": "look @/p/a b.txt" }, { "type": "localImage", "path": "/p/x.png" }]));
-    let only_image = UserInput { text: String::new(), attachments: vec![attachment(AttachmentKind::Image, "/p/x.png")] };
-    assert_eq!(turn_input(&only_image), json!([{ "type": "localImage", "path": "/p/x.png" }]));
+    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None, small: None, copy: None };
+    let dir = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("x.png").to_string_lossy().into_owned();
+    std::fs::write(&picture, b"\x89PNG\r\n\x1a\n").unwrap();
+    let attachments = vec![attachment(AttachmentKind::Path, "/p/a b.txt"), attachment(AttachmentKind::Image, &picture)];
+    let input = turn_input(&UserInput { text: "look".into(), attachments }).unwrap();
+    assert_eq!(input, json!([{ "type": "text", "text": "look @/p/a b.txt" }, { "type": "localImage", "path": picture }]));
+    // The copy that unimux keeps goes before the file.
+    let copy = dir.path().join("copy.png");
+    std::fs::write(&copy, b"GIF89a").unwrap();
+    let kept = Attachment { copy: Some(copy.clone()), ..attachment(AttachmentKind::Image, "gone.png") };
+    let only_image = UserInput { text: String::new(), attachments: vec![kept] };
+    assert_eq!(turn_input(&only_image).unwrap(), json!([{ "type": "localImage", "path": copy }]));
 }
 
 #[test]

@@ -55,7 +55,11 @@ fn media(media: &ChatMedia) -> usize {
 }
 
 pub(crate) fn queued(message: &QueuedMessage) -> usize {
-    let attachments: usize =
-        message.attachments.iter().map(|a| size_of_val(a) + a.path.capacity() + a.media.as_ref().map_or(0, media)).sum();
-    size_of::<QueuedMessage>() + message.id.capacity() + message.text.capacity() + attachments
+    let attachments: usize = message
+        .attachments
+        .iter()
+        .map(|a| size_of_val(a) + a.path.capacity() + a.media.iter().chain(&a.small).map(media).sum::<usize>())
+        .sum();
+    let unseen: usize = message.unseen.iter().map(|id| size_of_val(id) + id.0.capacity()).sum();
+    size_of::<QueuedMessage>() + message.id.capacity() + message.text.capacity() + attachments + unseen
 }

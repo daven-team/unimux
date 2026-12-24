@@ -23,7 +23,7 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, FolderTrust, ThreadFilter, ThreadId, ThreadStatus, WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ThreadFilter, ThreadId, ThreadStatus, UserInput, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -31,6 +31,7 @@ use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
 use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
 
+use super::chat_pictures::{SendOrder, bring};
 use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::{ensure_catalog, resolve_launch};
 use crate::chat_wiring::{chat_if_running, ensure_chat, folder_trust};
@@ -262,6 +263,12 @@ pub(super) fn chat_result(result: Result<Value, ChatError>) -> Value {
     }
 }
 
+/// An argument of the page that was changed on its way.
+fn from_page<T: serde::de::DeserializeOwned>(call: &Call, i: usize, value: Value) -> Result<T, IpcError> {
+    let bad = |e: serde_json::Error| IpcError::BadArgs { command: call.command.clone(), message: format!("argument {i}: {e}") };
+    serde_json::from_value(value).map_err(bad)
+}
+
 fn empty(_: ()) -> Value {
     json!({})
 }
@@ -348,8 +355,28 @@ fn register_trust(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 /// The threads themselves: start, branch, close, model, permission, title, archive.
 fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:start", |chat, call| async move {
-        let request = call.arg_as(0)?;
-        Ok(chat.start(request).await.map(|thread| json!({ "thread": thread })))
+        let mut request: Value = call.arg_as(0)?;
+        let mut brought = None;
+        if request["initialMessage"]["attachments"].as_array().is_some_and(|all| !all.is_empty()) {
+            // The pictures go into the thread before there is one.
+            let thread = match serde_json::from_value(request["threadId"].clone()) {
+                Ok(thread) => thread,
+                Err(_) => ThreadId::new(),
+            };
+            request["threadId"] = json!(thread);
+            match bring(&chat, &thread, &mut request["initialMessage"]).await {
+                Ok(pictures) => brought = Some(pictures),
+                Err(e) => return Ok(Err(e)),
+            }
+        }
+        let started = match from_page(&call, 0, request) {
+            Ok(request) => Ok(chat.start(request).await),
+            Err(e) => Err(e),
+        };
+        if let Some(brought) = brought {
+            brought.settle(matches!(started, Ok(Ok(_)))).await;
+        }
+        Ok(started?.map(|thread| json!({ "thread": thread })))
     });
     action(r, ctx, "chat:branch", |chat, call| async move {
         let (thread, from_item) = (call.arg_as(0)?, call.arg_as(1)?);
@@ -498,15 +525,24 @@ fn cell_mut<'a>(state: &'a mut Value, id: &str) -> Option<&'a mut Value> {
 /// The turns: messages, the queue, interrupt, approvals.
 fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
+    let order = Arc::new(SendOrder::default());
     action(r, ctx, "chat:send", move |chat, call| {
-        let ctx = weak.clone();
+        let (ctx, order) = (weak.clone(), order.clone());
         async move {
-            let (thread, input, mode) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let (thread, mut message, mode): (ThreadId, Value, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            from_page::<UserInput>(&call, 1, message.clone())?;
+            let turn = order.wait(&thread).await;
+            let brought = match bring(&chat, &thread, &mut message).await {
+                Ok(brought) => brought,
+                Err(e) => return Ok(Err(e)),
+            };
+            let input = from_page(&call, 1, message)?;
             let sent = match reopen(&ctx, &chat, &thread).await {
-                Ok(None) => chat.send(&thread, input, mode).await,
-                Ok(Some(before)) => chat.send_after(&thread, input, mode, before).await,
+                Ok(None) => turn.hand_over(chat.send(&thread, input, mode)).await,
+                Ok(Some(before)) => turn.hand_over(chat.send_after(&thread, input, mode, before)).await,
                 Err(refused) => Err(refused),
             };
+            brought.settle(sent.is_ok()).await;
             Ok(sent.map(empty))
         }
     });

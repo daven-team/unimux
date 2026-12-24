@@ -84,7 +84,13 @@ async fn a_thread_with_work_to_come_is_not_archived() {
     let owner = WaitOwner::Thread { thread_id: waiting.0.clone() };
     let wait = lab.service.waits.create("ci", 5, owner, "p", vec![]).unwrap();
     // The process dies on the first message, and the second one waits for the user.
-    let message = |id: &str| QueuedMessage { id: id.into(), text: "And then?".into(), attachments: Vec::new(), created_at: 1 };
+    let message = |id: &str| QueuedMessage {
+        id: id.into(),
+        text: "And then?".into(),
+        attachments: Vec::new(),
+        created_at: 1,
+        unseen: vec![],
+    };
     factory.push_turn(vec![ScriptStep::DieOnSend]);
     lab.chat.set_queue(&queued, vec![message("a"), message("b")]).await.unwrap();
     let stopped = || (lab.chat.thread(&queued)?.status == ThreadStatus::Stopped).then_some(());

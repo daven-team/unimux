@@ -16,7 +16,7 @@ export interface DroppedFiles {
 
 /** `null`: the drop held no usable path at all. */
 export function readDrop(drop: FileDrop, place: ChatPlace): Promise<DroppedFiles | null> {
-  return drop.source === 'tree' ? readTreeDrop(drop.raw, place) : readOsDrop(drop.files);
+  return drop.source === 'tree' ? readTreeDrop(drop.raw, place) : readOsDrop(drop.files, drop.isPaste);
 }
 
 async function readTreeDrop(raw: string, { projectId, worktree }: ChatPlace): Promise<DroppedFiles | null> {
@@ -40,9 +40,9 @@ async function readTreeDrop(raw: string, { projectId, worktree }: ChatPlace): Pr
   return { files: known, rejected: parsed.rejected + files.length - known.length, cut: parsed.cut };
 }
 
-async function readOsDrop(dropped: File[]): Promise<DroppedFiles | null> {
+async function readOsDrop(dropped: File[], isPaste?: true): Promise<DroppedFiles | null> {
   // `pathsForFiles` must be asked in the drop event itself, before anything is awaited.
-  const paths = await window.mc.pathsForFiles(dropped).catch(() => [] as string[]);
+  const paths = await window.mc.pathsForFiles(dropped, isPaste).catch(() => [] as string[]);
   const { items, cut } = capItems(dropped.flatMap(({ size }, i) => (paths[i] ? [{ abs: paths[i], size }] : [])));
   if (items.length === 0) return null;
   const kinds = await window.mc.pathKinds(items.map(({ abs }) => abs)).catch(() => []);
