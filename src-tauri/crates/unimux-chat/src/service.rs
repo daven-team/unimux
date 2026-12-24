@@ -487,16 +487,16 @@ impl Shared {
         let (shared, id) = (self.clone(), thread.clone());
         let made = tokio::spawn(async move {
             let _git = shared.git_of(&id).await;
-            shared.make_worktree(&id).await
+            shared.make_worktree(&id, || true).await.map(|_| ())
         });
         made.await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?
     }
 
     /// [`Shared::make_due_worktree`] with [`Shared::git_of`] held. The index knows the place before Git works there, so a
-    /// quit leaves no folder or branch that no thread knows.
-    async fn make_worktree(&self, id: &ThreadId) -> Result<(), ChatError> {
+    /// quit leaves no folder or branch that no thread knows. `false`: once Git was done `is_wanted` said no, and it went again.
+    async fn make_worktree(&self, id: &ThreadId, is_wanted: impl Fn() -> bool) -> Result<bool, ChatError> {
         let thread = self.index.get(id).ok_or_else(|| unknown_thread(id))?;
-        let Some(due) = thread.worktree_due else { return Ok(()) };
+        let Some(due) = thread.worktree_due else { return Ok(true) };
         let root = self.deps.project_root(&thread.project_id).ok_or_else(project_removed)?;
         // Git runs hooks of the project, and the user may have taken the trust back since the thread was made.
         self.check_folder(&thread.provider, &thread.project_id, &root)?;
@@ -515,6 +515,21 @@ impl Shared {
         });
         let made = self.deps.create_worktree(&root, &worktree_name(id), chosen).await;
         let result = match made {
+            Ok(made) if !is_wanted() => {
+                // The thread gets it only when it stays: else the user would be asked about it while it is removed here.
+                let removed = self.deps.remove_worktree(&root, &made).await;
+                let is_gone = matches!(removed, Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays));
+                let path = made.path.clone();
+                self.index.update(id, |t| {
+                    t.worktree_due = None;
+                    if !is_gone {
+                        t.cwd.clone_from(&made.path);
+                        t.worktree = Some(made);
+                    }
+                });
+                self.tell_removal(id, path, removed);
+                Ok(false)
+            }
             Ok(made) => {
                 let worktree = made.clone();
                 let known = self.index.update(id, |t| {
@@ -525,7 +540,7 @@ impl Shared {
                 if known.is_none() {
                     let _ = self.deps.remove_worktree(&root, &made).await;
                 }
-                Ok(())
+                Ok(true)
             }
             Err(e) => {
                 // A hook of the project may fail after Git made the folder. One that cannot be removed now, or whose folder
@@ -574,9 +589,11 @@ impl Shared {
         self.index.update(id, |t| {
             t.worktree_due.get_or_insert_default();
         });
-        let made = self.make_worktree(id).await;
-        let back =
-            made.and_then(|()| if is_waited_for() { place.check() } else { Err(stopped()) }).and_then(|()| self.reopen(id));
+        let made = self.make_worktree(id, &is_waited_for).await;
+        if matches!(made, Ok(false)) {
+            return Err(stopped());
+        }
+        let back = made.and_then(|_| place.check()).and_then(|()| self.reopen(id));
         if back.is_err() {
             // The project may be gone by now.
             self.drop_worktree(id, &root).await;
