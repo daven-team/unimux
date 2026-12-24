@@ -7,6 +7,6 @@ export function NoticeRow({ entry: { level, key, params } }: { entry: Extract<En
   const { tr } = useI18n();
   // The service sends keys of the message tables; one it does not know yet shows as it is.
   const text = tr(key as MessageKey, params);
-  if (level === 'info') return <div className="chat-notice">{text}</div>;
+  if (level === 'info') return <div className="chat-notice-line">{text}</div>;
   return <Callout tone={level === 'error' ? 'danger' : 'warning'}>{text}</Callout>;
 }

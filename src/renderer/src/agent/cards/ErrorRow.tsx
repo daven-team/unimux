@@ -3,6 +3,7 @@ import { toast } from '../../store';
 import { Button } from '../../ui/Button';
 import { Callout } from '../../ui/Callout';
 import { failText } from '../chatText';
+import { PROCESS_GONE } from '../threadModel';
 import type { TurnEndEntry } from './TurnFooter';
 
 async function copyDiagnostics(threadId: string): Promise<void> {
@@ -22,7 +23,7 @@ export function ErrorRow({ entry: { status, turnId }, threadId }: { entry: TurnE
       tone="danger" title={tr(failText(status.kind))}
       actions={<Button size="sm" icon="copy" testId={`chat-diagnostics-${turnId}`} onClick={() => void copyDiagnostics(threadId)}>{tr('Kopiuj diagnostykę')}</Button>}
     >
-      {status.message ? <div className="chat-error__message">{status.message}</div> : null}
+      {status.message ? <div className="chat-error__message">{status.message === PROCESS_GONE ? tr('Następna wiadomość wznowi rozmowę.') : status.message}</div> : null}
     </Callout>
   );
 }

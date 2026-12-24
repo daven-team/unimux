@@ -46,6 +46,7 @@ function Question({ question, draft, onDraft }: QuestionProps) {
   const { id, text, header, choices = [], choiceDescriptions = {}, multiSelect = false } = question;
   const own = {
     className: OWN_FIELD, value: draft.own, type: question.secret ? 'password' as const : 'text' as const, autoComplete: 'off', testId: `question-own-${id}`,
+    placeholder: tr('Wpisz odpowiedź'),
   };
   const title = visibleText(text);
   if (!hasChoices(question)) {

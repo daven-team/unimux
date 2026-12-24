@@ -15,6 +15,8 @@ export const MAX_HELD_ITEMS = 300;
 /** Entries kept while the user browses older messages. */
 export const MAX_BROWSE_ITEMS = 900;
 
+/** The service ends a turn with this message when the process went away in the middle of it (`Actor::session_died`); right behind it comes `CRASHED_KEY`. */
+export const PROCESS_GONE = 'the provider process ended during the turn';
 /** The service sends this notice after a crash in the middle of a turn (`CRASHED` in `unimux_chat::notices`). */
 const CRASHED_KEY = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
 
@@ -371,9 +373,7 @@ class Draft {
         this.activity = e.activity.kind === 'none' ? null : { ...e.activity, at };
         break;
       case 'notice': {
-        const last = this.entries.get(this.order[this.order.length - 1]);
-        // The service explains a crash right after the `sessionEnded` that already drew this notice.
-        if (e.key === CRASHED_KEY && last?.kind === 'notice' && last.key === CRASHED_KEY) return;
+        if (e.key === CRASHED_KEY && this.tellsCrash()) return;
         this.addNotice(e.level, e.key, e.params);
         break;
       }
@@ -384,13 +384,19 @@ class Draft {
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
-        if (e.reason === 'crashed') this.addNotice('error', CRASHED_KEY, {});
+        if (e.reason === 'crashed' && !this.tellsCrash()) this.addNotice('error', CRASHED_KEY, {});
         break;
       default:
         // `limits` and `titleChanged` live in the thread index; types of a newer version are skipped.
         return;
     }
     this.changed = true;
+  }
+
+  /** Whether the last row tells of the crash already: the end of its turn (`ErrorRow`), or the notice of `sessionEnded`, which the service explains again. */
+  private tellsCrash(): boolean {
+    const last = this.entries.get(this.order[this.order.length - 1]);
+    return last?.kind === 'notice' && last.key === CRASHED_KEY || last?.kind === 'turnEnd' && last.status.status === 'failed' && last.status.message === PROCESS_GONE;
   }
 
   private foldEnd(item: ChatItem): void {

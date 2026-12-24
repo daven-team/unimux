@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, pendingApprovalKeys, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
+import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, pendingApprovalKeys, PROCESS_GONE, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
 import { cpuTimer } from './helpers/cpu';
 
@@ -320,6 +321,20 @@ describe('thread model', () => {
     const key = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
     const m = applyEvents(createThreadModel('t1'), [{ type: 'sessionEnded', reason: 'crashed' }, { type: 'notice', level: 'warning', key, params: {} }], vis);
     expect(m.order.map((k) => m.entries.get(k))).toEqual([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
+  });
+
+  it('has one row for a crash in the middle of a turn: the end of the turn', () => {
+    const key = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
+    const ended = (kind: 'process-exited' | 'provider', message: string): ThreadEvent => ({ type: 'turnEnded', turnId: turn, status: { status: 'failed', kind, message }, durationMs: 1 });
+    const crash: ThreadEvent[] = [{ type: 'sessionEnded', reason: 'crashed' }, { type: 'notice', level: 'warning', key, params: {} }];
+    const kinds = (end: ThreadEvent) => {
+      const m = applyEvents(createThreadModel('t1'), [{ type: 'turnStarted', turnId: turn, origin: 'user' }, end, ...crash], vis);
+      return m.order.map((k) => m.entries.get(k)!.kind);
+    };
+    expect(kinds(ended('process-exited', PROCESS_GONE))).toEqual(['turnEnd']);
+    expect(kinds(ended('provider', 'overloaded'))).toEqual(['turnEnd', 'notice']);
+    // The words of the service.
+    expect(readFileSync('src-tauri/crates/unimux-chat/src/actor.rs', 'utf8')).toContain(`"${PROCESS_GONE}"`);
   });
 
   it('knows a turn still runs when the newest page starts inside it', () => {
