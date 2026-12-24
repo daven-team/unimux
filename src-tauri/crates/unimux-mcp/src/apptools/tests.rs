@@ -761,6 +761,32 @@ async fn late_outcome_of_a_change_whose_client_left() {
     assert_eq!(app.runs().len(), 1);
 }
 
+/// Its answer is about the content of the script, which the arguments do not have: the agent may have repaired it since.
+#[tokio::test]
+async fn a_refresh_script_is_set_again_after_the_client_left() {
+    let (_automation, app, tools) = setup();
+    app.delay(Duration::from_millis(100));
+    let ctx = plain_ctx("plain", false);
+    let cancel = ctx.cancel.clone();
+    let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900 });
+    let running = tools.clone().call("dashboard".into(), Some(args.clone()), ctx);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cancel.cancel();
+    });
+    assert_eq!(running.await, Err(CallError::Aborted));
+    for _ in 0..500 {
+        if !app.lates().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(app.lates().len(), 1);
+    app.answer(|_| Ok(json!({ "consent": "allowed", "firstRun": "ok" })));
+    assert_eq!(call(&tools, "plain", "dashboard", args).await.unwrap()["firstRun"], "ok");
+    assert_eq!(app.runs().len(), 2);
+}
+
 #[tokio::test]
 async fn late_outcome_goes_to_inbox_and_retry_does_not_rerun() {
     let automation = FakeAutomation::with_state(state());

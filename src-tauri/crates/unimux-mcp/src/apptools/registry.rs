@@ -672,8 +672,9 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     write("dashboard", "move", C, &[req("cardId", Id), req("position", Int)]),
     write("dashboard", "resize", C, &[req("cardId", Id), req("size", Choice(CARD_SIZES))]),
     write("dashboard", "remove", C, &[req("cardId", Id)]),
-    // The handler asks: the consent dialog shows the script itself.
-    once(
+    // The handler asks: the consent dialog shows the script itself. Never answered from the retry memory: that knows only the
+    // arguments, and the answer is about the content of the script.
+    write(
         "dashboard",
         "setRefresh",
         C,

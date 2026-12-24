@@ -2,9 +2,11 @@
 //! task nor a timer. Every script, also one of a routine or a workflow, runs only while the user's consent for it holds, which
 //! is checked right before its start. Results reach a card through [`DashboardService::apply`] and are never given to an agent.
 
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -18,7 +20,7 @@ use unimux_dashboard::scripts::{
     MAX_CONCURRENT, MAX_STDOUT, RUN_TIMEOUT, ScriptOutcome, ScriptOutcomeView, ScriptRef, ScriptRequest, ScriptRunner,
     next_run_at, parse_output, path_of,
 };
-use unimux_dashboard::{Actor, Change};
+use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
 
 use super::consent_flow::{ConsentScript, ConsentSubject};
 use super::{CLOSING, DashboardService, NO_CONSENTS, NO_PROJECT, ScriptVars, card_subject, project_root, spawn};
@@ -76,6 +78,14 @@ enum Blocked {
     Broken(String),
     /// The user did not allow its content.
     NoConsent(Box<ConsentScript>),
+}
+
+/// What held for a card right before the check of its script. Its result counts only while the same holds.
+#[derive(Default)]
+struct Started {
+    /// Of the consent it ran under.
+    granted_at: Option<i64>,
+    last: Option<LastRefresh>,
 }
 
 /// Takes a card out of `running`, whatever happened to its run, and looks at what is due next.
@@ -320,21 +330,39 @@ impl DashboardService {
         let _running = Running { service: self.clone(), id: id.clone() };
         let spec = self.store.read(|d| d.cards.iter().find(|card| card.id == id)?.refresh.clone());
         let Some(spec) = spec else { return };
+        let started = Arc::new(OnceLock::new());
         let prepare = {
-            let (service, id, spec) = (self.clone(), id.clone(), spec.clone());
-            move || service.card_script(&id, &spec)
+            let (service, id, spec, started) = (self.clone(), id.clone(), spec.clone(), started.clone());
+            move || {
+                // Before the check: a consent given during it makes the script run once more, never counts for another content.
+                let _ = started.set(service.started(&id));
+                service.card_script(&id, &spec)
+            }
         };
         let ended = self.scheduler.runner.run_checked(prepare).await;
         let service = self.clone();
         let written = tokio::task::spawn_blocking(move || match ended {
-            Ok(outcome) => service.ran(&id, &spec, outcome),
+            Ok(outcome) => service.ran(&id, &spec, started.get_or_init(Started::default), outcome),
             Err(blocked) => service.blocked(&id, &spec, blocked),
         });
         let _ = written.await;
     }
 
+    fn started(&self, id: &str) -> Started {
+        let last = self.store.read(|d| d.cards.iter().find(|card| card.id == id)?.last_refresh.clone());
+        Started { granted_at: self.consents.consents().granted_at(&card_subject(id)), last }
+    }
+
+    /// Whether the user allowed no other content since the script started and is not asked about one. Otherwise its result would
+    /// pass for one of the new content, and keep that from running as soon as the user allows it.
+    fn still_counts(&self, card: &Card, started: &Started) -> bool {
+        let last = card.last_refresh.as_ref();
+        let is_asked = last.is_some_and(|last| last.kind == Some(RefreshFailKind::Consent)) && last != started.last.as_ref();
+        !is_asked && self.consents.consents().granted_at(&card_subject(&card.id)) == started.granted_at
+    }
+
     /// Puts the output of a script on its card. The messages never repeat the output: agents read them.
-    fn ran(&self, id: &str, spec: &RefreshSpec, outcome: ScriptOutcome) {
+    fn ran(&self, id: &str, spec: &RefreshSpec, started: &Started, outcome: ScriptOutcome) {
         let Some(card) = self.card_with(id, spec) else { return };
         let failed = |fail_kind, message: String| RefreshResult::Failed { fail_kind, message };
         let result = match outcome.fail {
@@ -350,7 +378,7 @@ impl DashboardService {
             Some(RefreshFailKind::Start) => failed(RefreshFailKind::Start, outcome.stderr_tail),
             Some(kind) => failed(kind, "the script exited with an error".into()),
         };
-        self.record(id, spec, now_ms(), result);
+        self.record_if(id, spec, now_ms(), result, |card| self.still_counts(card, started));
     }
 
     fn blocked(&self, id: &str, spec: &RefreshSpec, blocked: Blocked) {
@@ -381,13 +409,27 @@ impl DashboardService {
 
     /// Writes a result, unless the card got another refresh meanwhile.
     fn record(&self, id: &str, spec: &RefreshSpec, at: i64, result: RefreshResult) {
-        if self.card_with(id, spec).is_none() {
-            return;
-        }
-        let write = |result| self.apply(Change::RefreshResult { id: id.to_owned(), at, result }, &Actor::runner());
+        self.record_if(id, spec, at, result, |_| true);
+    }
+
+    /// [`DashboardService::record`] while the card `counts`; nothing changes between that and the write.
+    fn record_if(&self, id: &str, spec: &RefreshSpec, at: i64, result: RefreshResult, counts: impl Fn(&Card) -> bool) {
+        let is_late = Cell::new(false);
+        let write = |result| {
+            let change = |dashboard: &Dashboard| {
+                let card = dashboard.cards.iter().find(|card| card.id == id && card.refresh.as_ref() == Some(spec));
+                is_late.set(!card.is_some_and(&counts));
+                match is_late.get() {
+                    true => Err(Refusal::Refresh("another script by now".into())),
+                    false => Ok(Cow::Owned(Change::RefreshResult { id: id.to_owned(), at, result })),
+                }
+            };
+            self.store.apply_with(change, &Actor::runner(), now_ms()).map(|dashboard| self.changed(&dashboard))
+        };
         let was_ok = matches!(result, RefreshResult::Ok { .. });
         if let Err(refusal) = write(result)
             && was_ok
+            && !is_late.get()
         {
             // The agent changed the kind of the card just now. Without a result the script would run again at once.
             let _ = write(RefreshResult::Failed { fail_kind: RefreshFailKind::Output, message: refusal.detail() });
@@ -696,6 +738,78 @@ mod tests {
         lab.service.apply(Change::SetRefresh { id: "a".into(), refresh: Some(other) }, &agent()).unwrap();
         wait_for("the end", || lab.idle().then_some(())).await;
         assert_eq!((lab.card().body, lab.card().last_refresh, lab.runs()), (stat(1.0, None), None, 1));
+        lab.rig.ctx.saver.stop();
+    }
+
+    /// Runs until the test makes the file `go`, then prints 9.
+    const UNTIL_GO: &str = "const fs = require('fs'); fs.appendFileSync('runs.txt', 'x'); \
+        const t = setInterval(() => { if (fs.existsSync('go')) { clearInterval(t); console.log('9') } }, 20)";
+
+    /// The user allowed the script `UNTIL_GO`, it runs, and the agent repairs it meanwhile and sets it again.
+    async fn repaired_while_it_runs() -> (Lab, tokio::task::JoinHandle<bool>, Value) {
+        let lab = lab_with(UNTIL_GO);
+        lab.grant("card:a");
+        assert!(lab.service.refresh_now("a"));
+        wait_for("the start", || (lab.runs() == 1).then_some(())).await;
+        lab.write(FIVE);
+        let service = lab.service.clone();
+        let set = tokio::spawn(async move {
+            service.set_refresh("a", Some(script()), &agent()).await == Ok(super::super::SetRefreshOutcome::Allowed)
+        });
+        let question = lab.question(0).await;
+        assert_eq!((&question["reason"], lab.fail_kind()), (&json!("changed"), Some(RefreshFailKind::Consent)));
+        (lab, set, question)
+    }
+
+    impl Lab {
+        fn go(&self) {
+            std::fs::write(self.project.path().join("go"), "").unwrap();
+        }
+
+        /// The new content ran at once, and its result is the only one the agent and the card have.
+        async fn first_run_is_of_the_repaired_script(&self) {
+            let first = self.service.first_run("a", &script()).await.expect("a first run");
+            assert!(first.ok, "{first:?}");
+            assert_eq!((self.card().body, self.runs()), (stat(5.0, Some("x")), 2));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_of_the_old_script_that_ends_before_the_answer_does_not_count() {
+        let (lab, set, question) = repaired_while_it_runs().await;
+        lab.go();
+        wait_for("the end", || lab.idle().then_some(())).await;
+        assert_eq!((lab.card().body, lab.fail_kind()), (stat(1.0, None), Some(RefreshFailKind::Consent)));
+        lab.answer(&question, true).await;
+        assert!(set.await.unwrap());
+        lab.first_run_is_of_the_repaired_script().await;
+        lab.rig.ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn a_run_of_the_old_script_that_ends_after_the_answer_does_not_count() {
+        let (lab, set, question) = repaired_while_it_runs().await;
+        lab.answer(&question, true).await;
+        assert!(set.await.unwrap());
+        // It still runs: the agent hears nothing of it, and no longer than it may.
+        assert_eq!(lab.service.first_run_within("a", &script(), Duration::from_millis(100)).await, None);
+        assert_eq!((lab.runs(), lab.idle()), (1, false));
+        lab.go();
+        lab.first_run_is_of_the_repaired_script().await;
+        lab.rig.ctx.saver.stop();
+    }
+
+    /// The user or the agent put the allowed content back: the card does not wait for the user any more.
+    #[tokio::test]
+    async fn a_script_that_is_the_allowed_one_again_shows_its_result() {
+        let lab = lab_with(FIVE);
+        lab.grant("card:a");
+        lab.write("console.log(6)");
+        assert!(!lab.service.refresh_now("a"));
+        assert_eq!(lab.fail_kind(), Some(RefreshFailKind::Consent));
+        lab.write(FIVE);
+        assert!(lab.service.refresh_now("a"));
+        wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
         lab.rig.ctx.saver.stop();
     }
 
