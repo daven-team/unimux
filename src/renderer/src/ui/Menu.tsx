@@ -17,8 +17,8 @@ export type MenuCloseReason = 'select' | 'escape';
 
 export type MenuProps = CommonProps & {
   items: readonly MenuItem[];
-  /** Called once an item is chosen (before its `onSelect`) and on Esc. */
-  onClose: (reason: MenuCloseReason) => void;
+  /** Called once an item is chosen (before its `onSelect`; `isPointer`: with the mouse, not the keyboard) and on Esc. */
+  onClose: (reason: MenuCloseReason, isPointer?: boolean) => void;
   /** Names the menu for screen readers. */
   ariaLabel?: string;
   /** Floating: the menu is fixed next to this rectangle (a point is a zero-size one), flipped and kept inside the window. */
@@ -146,7 +146,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
               aria-label={tr('Kolor {color}', { color })}
               title={color}
               style={{ background: color }}
-              onClick={() => { close.current('select'); item.onPick(color); }}
+              onClick={(e) => { close.current('select', e.detail > 0); item.onPick(color); }}
             />
           ))}
         </div>
@@ -176,7 +176,8 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
         onClick={(e) => {
           if (item.disabled) return;
           if (hasSub) { openSub(index, e.currentTarget, true); return; }
-          close.current('select');
+          // Enter and Space click the item from code: such a click has no detail.
+          close.current('select', e.detail > 0);
           item.onSelect?.();
         }}
       >
@@ -218,7 +219,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
           anchor={sub.anchor}
           placement="right-start"
           autoFocus={sub.focus ? 'first' : 'none'}
-          onClose={(reason) => (reason === 'escape' ? closeSub(sub.index, true) : close.current(reason))}
+          onClose={(reason, isPointer) => (reason === 'escape' ? closeSub(sub.index, true) : close.current(reason, isPointer))}
           onSide={(dir) => (dir < 0 ? closeSub(sub.index, true) : onSide?.(dir))}
           testId={contextTestIds ? 'context-menu-sub' : undefined}
           contextTestIds={contextTestIds}

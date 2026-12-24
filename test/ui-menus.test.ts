@@ -92,6 +92,26 @@ describe('menus', () => {
     await press(card()!, 'Escape');
     expect([document.activeElement, card()]).toEqual([ring, null]);
   });
+  it.each([['the mouse', 1], ['the keyboard', 0]])('a held HoverCard after an item is chosen with %s from its menu', async (_, detail) => {
+    vi.useFakeTimers();
+    const handle: { current: any } = { current: null };
+    const node = (hold: boolean) => h('div', null, h(ui.ContextMenuHost),
+      h(ui.HoverCard, { handle, hold, trigger: h('button', null, 'ring'), content: h('button', { 'data-testid': 'card' }, 'more') }));
+    const { rerender } = await mount(node(false));
+    const card = () => document.querySelector<HTMLElement>('[data-testid="card"]');
+    await act(async () => { handle.current.open(); });
+    const more = card()!;
+    more.focus();
+    await act(async () => { ui.openMenuAt(more, [{ id: 'copy', label: 'Copy' }]); });
+    await rerender(node(true));
+    await leave(document.querySelector('.ui-hovercard')!);
+    await act(async () => { document.activeElement!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail })); });
+    await rerender(node(false));
+    await vi.advanceTimersByTimeAsync(400);
+    // The mouse is away from the card, so it closes; the keyboard goes on where it was.
+    expect(card()).toBe(detail ? null : more);
+    if (!detail) expect(document.activeElement).toBe(more);
+  });
   it('opens a menu through the context menu host with its shared test ids, and closes on a choice', async () => {
     const copy = vi.fn();
     await mount(h(ui.ContextMenuHost));
@@ -119,7 +139,7 @@ describe('menus', () => {
     expect([document.activeElement, document.querySelectorAll('[role="menu"]').length, onClose.mock.calls.length]).toEqual([parent, 1, 0]);
     await press(parent, 'ArrowRight');
     await press(document.activeElement!, 'Enter');
-    expect([deep.mock.calls.length, onClose.mock.calls]).toEqual([1, [['select']]]);
+    expect([deep.mock.calls.length, onClose.mock.calls]).toEqual([1, [['select', false]]]);
   });
   it('jumps to the next item starting with a typed letter', async () => {
     await mount(h(ui.Menu, { onClose: () => {}, items: [{ id: 'a', label: 'Kopiuj' }, { id: 'b', label: 'Wklej' }, { id: 'c', label: 'Kolor' }] }));

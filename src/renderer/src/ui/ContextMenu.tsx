@@ -82,10 +82,11 @@ export function ContextMenuHost() {
 
 function OpenContextMenu({ menu }: { menu: OpenMenu }) {
   useOutsideClose();
-  const onClose = (reason: MenuCloseReason) => {
+  const onClose = (reason: MenuCloseReason, isPointer = false) => {
     const giveBack = () => { if (menu.returnFocus?.isConnected) menu.returnFocus.focus({ preventScroll: true }); };
     // Before the action of the item runs: a dialog it opens finds there where the focus goes when it closes.
-    if (reason === 'select') giveBack();
+    // Not into a hover card after a click: the focus would hold the card open with the pointer already away from it.
+    if (reason === 'select' && !(isPointer && menu.returnFocus?.closest('.ui-hovercard'))) giveBack();
     closeMenu();
     if (reason === 'escape') requestAnimationFrame(giveBack);
   };
