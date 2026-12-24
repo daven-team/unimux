@@ -29,6 +29,9 @@ const HASH_MAX_AGE: Duration = Duration::from_secs(60);
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 // Agents read these in `lastRefresh`.
 const NOT_ALLOWED: &str = "the user has not allowed this script";
+/// An agent waits so long for the first run of its script: it may have to wait until the two scripts before it end.
+const FIRST_RUN_WAIT: Duration = Duration::from_secs(2 * RUN_TIMEOUT.as_secs() + 5);
+const FIRST_RUN_LOOK: Duration = Duration::from_millis(50);
 /// The window tells it from an output that cannot be read by this text (`OUTPUT_TOO_LARGE` in dashboard.ts).
 const TOO_LARGE: &str = "the script printed more than 64 KB";
 const SHELL_LATE: &str =
@@ -176,6 +179,29 @@ impl DashboardService {
     /// The card, while it has this refresh.
     fn card_with(&self, id: &str, spec: &RefreshSpec) -> Option<Card> {
         self.store.read(|d| d.cards.iter().find(|card| card.id == id && card.refresh.as_ref() == Some(spec)).cloned())
+    }
+
+    /// How the first run after a `setRefresh` with this command ended; `None` when it did not run: scripts or the card are paused,
+    /// it takes too long, or the card is gone or has another command by now.
+    pub async fn first_run(&self, id: &str, spec: &RefreshSpec) -> Option<LastRefresh> {
+        self.first_run_within(id, spec, FIRST_RUN_WAIT).await
+    }
+
+    async fn first_run_within(&self, id: &str, spec: &RefreshSpec, wait: Duration) -> Option<LastRefresh> {
+        let until = tokio::time::Instant::now() + wait;
+        // A `setRefresh` takes the last result off the card. What came between it and the consent is not of this content.
+        let granted_at = self.consents.consents().granted_at(&card_subject(id))?;
+        loop {
+            let card = self.card_with(id, spec)?;
+            if let Some(last) = card.last_refresh.filter(|last| last.at >= granted_at) {
+                return Some(last);
+            }
+            let is_off = card.refresh_paused || self.all_paused() || self.scheduler.state.lock().stopped;
+            if is_off || tokio::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(FIRST_RUN_LOOK).await;
+        }
     }
 
     /// Refreshes a card now. False when it was not started: scripts or the card are paused, it has no refresh, it cannot run,

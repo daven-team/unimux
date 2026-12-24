@@ -1,35 +1,42 @@
 //! `dashboard`: the cards and pages agents put on the user's Dashboard. An agent sees those of its project and the ones
-//! without a project, and changes only its own (`apply_change` decides, see [`actor_of`] for who owns what). What a refresh
+//! without a project, and changes only its own (`apply_change` decides, see [`owner_of`] for who owns what). What a refresh
 //! script wrote on a card is never given back to an agent.
 
 use std::sync::Arc;
 
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use unimux_core::features::FeatureId;
-use unimux_dashboard::model::{BodyFrom, Card, LIMITS, OwnerKind, Page, PageKind, RefreshSpec};
+use unimux_dashboard::model::{BodyFrom, Card, LIMITS, LastRefresh, Page, PageKind, RefreshSpec};
 use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
 use unimux_mcp::{AppCall, OpError};
 
 use super::skills::project_arg;
 use super::{AppBridge, not_implemented};
-use crate::dashboard::actor::actor_of;
-use crate::dashboard::{DashboardService, SetRefreshOutcome};
+use crate::dashboard::actor::{Owner, owner_of};
+use crate::dashboard::{DashboardService, PageEdit, SetRefreshOutcome};
 
 pub const OFF: &str = "The dashboard is turned off in this build.";
 pub const HTML_OFF: &str = "HTML pages are not available in this build yet.";
 const PENDING: &str = "The user has not answered yet; the refresh starts after they allow it.";
 const FORMAT_FIXED: &str = "The format of a page cannot change: create another page.";
+const ONE_EDIT: &str = "Give content (the whole page) or replace (one part of it), not both.";
+const NOT_RUN: &str = "not run yet";
+/// The bytes of a page in one answer of `read`, and the most characters they take in it: an escaped one takes more, and a
+/// whole answer has room for 60,000 (`MAX_RESULT_CHARS`).
+const PART_BYTES: usize = 30_000;
+const PART_CHARS: usize = 50_000;
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     let service = service_of(&bridge).await?;
-    let (actor, own_project) = actor_of(&bridge, &call).await?;
+    let (owner, own_project) = owner_of(&bridge, &call).await?;
     let project = match arg(&call, "projectId") {
         None | Some("current") => own_project,
         Some(_) => project_arg(&bridge, &call).await?,
     };
     let change = match call.action.as_str() {
-        "list" => return Ok(list(&service.snapshot(), &actor, project.as_deref())),
+        "list" => return Ok(list(&service.snapshot(), &owner, project.as_deref())),
         "add" => {
             let id = new_id();
             let change = Change::Add {
@@ -41,7 +48,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 body: required(&call, "body")?,
                 position: position(&call),
             };
-            let dashboard = apply(service, actor, change).await?;
+            let dashboard = apply(service, owner.actor, change).await?;
             let position = dashboard.cards.iter().position(|card| card.id == id);
             return Ok(json!({ "cardId": id, "position": position }));
         }
@@ -55,9 +62,10 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "move" => Change::Move { id: required(&call, "cardId")?, position: position(&call).ok_or_else(|| missing("position"))? },
         "resize" => Change::Resize { id: required(&call, "cardId")?, size: required(&call, "size")? },
         "remove" => Change::Remove { id: required(&call, "cardId")? },
-        "setRefresh" => return set_refresh(&service, &actor, &call).await,
+        "setRefresh" => return set_refresh(&service, &owner, &call).await,
         "pages" => match arg(&call, "op").unwrap_or_default() {
-            "list" => return Ok(json!({ "pages": pages(&service.snapshot(), &actor, project.as_deref()) })),
+            "list" => return Ok(json!({ "pages": pages(&service.snapshot(), &owner, project.as_deref()) })),
+            "read" => return read_page(&service, &owner, &call),
             "create" => {
                 let page_kind = field(&call, "format")?.unwrap_or(PageKind::Markdown);
                 if page_kind == PageKind::Html && !bridge.ctx()?.features.on(FeatureId::HtmlPages) {
@@ -72,7 +80,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                     content: required(&call, "content")?,
                     main: field(&call, "main")?,
                 };
-                apply(service, actor, change).await?;
+                apply(service, owner.actor, change).await?;
                 return Ok(json!({ "pageId": id }));
             }
             "update" => {
@@ -81,24 +89,32 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 if format.is_some_and(|format| service.snapshot().pages.iter().any(|p| p.id == id && p.kind != format)) {
                     return Err(OpError::message(FORMAT_FIXED));
                 }
-                Change::PageUpdate {
-                    id,
-                    title: field(&call, "title")?,
-                    content: field(&call, "content")?,
-                    main: field(&call, "main")?,
+                let (title, main) = (field(&call, "title")?, field(&call, "main")?);
+                let content: Option<String> = field(&call, "content")?;
+                if let Some(Replace { old, new }) = field(&call, "replace")? {
+                    if content.is_some() {
+                        return Err(OpError::message(ONE_EDIT));
+                    }
+                    let actor = service.read(|dashboard| owner.for_item(dashboard, &id));
+                    let edit = PageEdit { id, title, main, old, new };
+                    let done = blocking(move || service.replace_in_page(edit, &actor)).await?;
+                    return done.map(|_| json!({ "ok": true })).map_err(|refusal| refused(&refusal));
                 }
+                Change::PageUpdate { id, title, content, main }
             }
             "remove" => Change::PageRemove { id: required(&call, "pageId")? },
             _ => return Err(not_implemented()),
         },
         _ => return Err(not_implemented()),
     };
+    let id = arg(&call, "cardId").or_else(|| arg(&call, "pageId")).unwrap_or_default();
+    let actor = service.read(|dashboard| owner.for_item(dashboard, id));
     apply(service, actor, change).await?;
     Ok(json!({ "ok": true }))
 }
 
 /// The consent dialog of the service is this action's question, so the registry asks nothing.
-async fn set_refresh(service: &DashboardService, actor: &Actor, call: &AppCall) -> Result<Value, OpError> {
+async fn set_refresh(service: &DashboardService, owner: &Owner, call: &AppCall) -> Result<Value, OpError> {
     let id: String = required(call, "cardId")?;
     let spec = match (call.args.get("argv"), call.args["clear"] == true) {
         (None, true) => None,
@@ -111,18 +127,81 @@ async fn set_refresh(service: &DashboardService, actor: &Actor, call: &AppCall) 
             Some(spec.map_err(|e| refused(&Refusal::Refresh(e.to_string())))?)
         }
     };
-    let outcome = service.set_refresh(&id, spec, actor).await.map_err(|refusal| refused(&refusal))?;
+    let actor = service.read(|dashboard| owner.for_item(dashboard, &id));
+    let outcome = service.set_refresh(&id, spec.clone(), &actor).await.map_err(|refusal| refused(&refusal))?;
     Ok(match outcome {
         SetRefreshOutcome::Cleared => json!({ "ok": true, "cleared": true }),
-        SetRefreshOutcome::Allowed => json!({ "ok": true, "consent": "allowed" }),
+        SetRefreshOutcome::Allowed => {
+            let first = match &spec {
+                Some(spec) => service.first_run(&id, spec).await,
+                None => None,
+            };
+            json!({ "ok": true, "consent": "allowed", "firstRun": first_run(first) })
+        }
         SetRefreshOutcome::Denied => json!({ "denied": true }),
         SetRefreshOutcome::Pending => json!({ "pending": true, "note": PENDING }),
     })
 }
 
-/// `pages` with any op but `list` ([`unimux_mcp::AppActions::changes`]).
+/// How the first run of a script went, with the words of unimux: what the script wrote is not for an agent.
+fn first_run(last: Option<LastRefresh>) -> Value {
+    match last {
+        None => json!(NOT_RUN),
+        Some(LastRefresh { ok: true, .. }) => json!("ok"),
+        Some(LastRefresh { kind, message, .. }) => json!({ "failed": kind, "message": message }),
+    }
+}
+
+/// `replace` of a page update.
+#[derive(Deserialize)]
+struct Replace {
+    old: String,
+    new: String,
+}
+
+/// The text of an own page from `offset` (in bytes) on.
+fn read_page(service: &DashboardService, owner: &Owner, call: &AppCall) -> Result<Value, OpError> {
+    let id: String = required(call, "pageId")?;
+    let offset = whole(call, "offset").unwrap_or(0);
+    let read = service.read(|dashboard| {
+        let page = dashboard.pages.iter().find(|page| page.id == id);
+        let page = page.ok_or_else(|| Refusal::UnknownCard(format!("page {id} not found")))?;
+        if !owner.owns(page.owner_kind, &page.owner_id) {
+            return Err(Refusal::NotOwner(format!("page {id} belongs to another agent")));
+        }
+        let start = usize::try_from(offset).ok().filter(|at| page.content.is_char_boundary(*at));
+        let start = start.ok_or_else(|| Refusal::Content("offset must be the nextOffset of the part before".into()))?;
+        let part = part_of(&page.content[start..]);
+        let mut answer = json!({ "pageId": id, "title": page.title, "format": page.kind, "bytes": page.content.len(),
+            "offset": start, "content": part });
+        let next = start + part.len();
+        if next < page.content.len() {
+            answer["nextOffset"] = json!(next);
+        }
+        Ok(answer)
+    });
+    read.map_err(|refusal| refused(&refusal))
+}
+
+/// The start of a text that fits into one answer, never with a part of a character.
+fn part_of(text: &str) -> &str {
+    let mut chars = 0;
+    for (at, c) in text.char_indices() {
+        chars += match c {
+            '"' | '\\' | '\n' | '\r' | '\t' => 2,
+            c if c < ' ' => 6,
+            c => c.len_utf16(),
+        };
+        if at + c.len_utf8() > PART_BYTES || chars > PART_CHARS {
+            return &text[..at];
+        }
+    }
+    text
+}
+
+/// `pages` with any op but `list` and `read` ([`unimux_mcp::AppActions::changes`]).
 pub fn changes(action: &str, args: &Value) -> bool {
-    action == "pages" && args["op"] != "list"
+    action == "pages" && args["op"] != "list" && args["op"] != "read"
 }
 
 /// What Activity calls a change: the title of its card or page.
@@ -145,8 +224,12 @@ fn arg<'a>(call: &'a AppCall, key: &str) -> Option<&'a str> {
 }
 
 /// A whole number that came as `3` or `3.0`.
+fn whole(call: &AppCall, key: &str) -> Option<i64> {
+    call.args.get(key).and_then(Value::as_f64).map(|number| number as i64)
+}
+
 fn position(call: &AppCall) -> Option<i64> {
-    call.args.get("position").and_then(Value::as_f64).map(|position| position as i64)
+    whole(call, "position")
 }
 
 fn field<T: DeserializeOwned>(call: &AppCall, key: &str) -> Result<Option<T>, OpError> {
@@ -180,20 +263,16 @@ async fn apply(service: Arc<DashboardService>, actor: Actor, change: Change) -> 
     blocking(move || service.apply(change, &actor)).await?.map_err(|refusal| refused(&refusal))
 }
 
-fn owns(actor: &Actor, kind: OwnerKind, id: &str) -> bool {
-    actor.owner_kind == kind && actor.owner_id == id
-}
-
 /// An item of the project, or one without a project.
 fn in_scope(item: Option<&str>, project: Option<&str>) -> bool {
     item.is_none() || item == project
 }
 
-fn list(dashboard: &Dashboard, actor: &Actor, project: Option<&str>) -> Value {
+fn list(dashboard: &Dashboard, owner: &Owner, project: Option<&str>) -> Value {
     let cards = dashboard.cards.iter().filter(|card| in_scope(card.project_id.as_deref(), project));
     json!({
-        "cards": cards.map(|card| card_view(card, owns(actor, card.owner_kind, &card.owner_id))).collect::<Vec<_>>(),
-        "pages": pages(dashboard, actor, project),
+        "cards": cards.map(|card| card_view(card, owner.owns(card.owner_kind, &card.owner_id))).collect::<Vec<_>>(),
+        "pages": pages(dashboard, owner, project),
         "limits": { "cards": LIMITS.cards, "pages": LIMITS.pages },
     })
 }
@@ -223,13 +302,13 @@ fn card_view(card: &Card, own: bool) -> Value {
     view
 }
 
-fn pages(dashboard: &Dashboard, actor: &Actor, project: Option<&str>) -> Vec<Value> {
+fn pages(dashboard: &Dashboard, owner: &Owner, project: Option<&str>) -> Vec<Value> {
     let view = |page: &Page| {
         json!({
             "id": page.id,
             "title": page.title,
             "format": page.kind,
-            "own": owns(actor, page.owner_kind, &page.owner_id),
+            "own": owner.owns(page.owner_kind, &page.owner_id),
             "main": page.main,
             "bytes": page.content.len(),
             "updatedAt": page.updated_at,
@@ -243,7 +322,7 @@ mod tests {
     use tempfile::TempDir;
     use unimux_core::dev_overrides::DevOverrides;
     use unimux_dashboard::apply::RefreshResult;
-    use unimux_dashboard::model::{CardBody, CardSize, ParseMode, RefreshSpec};
+    use unimux_dashboard::model::{CardBody, CardSize, OwnerKind, ParseMode, RefreshSpec};
     use unimux_ipc::Router;
     use unimux_mcp::AppActions;
     use unimux_mcp::apptools::dashboard_help::{CARDS_HELP, CHARTS_HELP, DASHBOARD_SCRIPTS_HELP};
@@ -269,10 +348,20 @@ mod tests {
 
     /// Threads as the chat service finds them at its start (the first call of a thread starts it).
     fn seed_threads(ctx: &AppContext, threads: &[(&str, &str)]) {
-        let thread = |(id, agent_ref): &(&str, &str)| {
-            json!({ "id": id, "agentRef": agent_ref, "projectId": "p", "cwd": "/p", "title": "T", "titleSource": "user",
+        let threads: Vec<_> = threads.iter().map(|(id, agent_ref)| (*id, *agent_ref, None)).collect();
+        seed_runs(ctx, &threads);
+    }
+
+    /// [`seed_threads`] with the routine that started each.
+    fn seed_runs(ctx: &AppContext, threads: &[(&str, &str, Option<&str>)]) {
+        let thread = |(id, agent_ref, routine): &(&str, &str, Option<&str>)| {
+            let mut thread = json!({ "id": id, "agentRef": agent_ref, "projectId": "p", "cwd": "/p", "title": "T", "titleSource": "user",
                 "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
-                "archived": false, "unread": 0, "needsYou": false })
+                "archived": false, "unread": 0, "needsYou": false });
+            if let Some(routine) = routine {
+                thread["automation"] = json!({ "kind": "routine", "routineId": routine, "runId": id });
+            }
+            thread
         };
         let threads: Vec<Value> = threads.iter().map(thread).collect();
         std::fs::create_dir_all(ctx.data_dir.join("chat/threads")).unwrap();
@@ -375,6 +464,128 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_run_of_a_routine_goes_on_with_its_page() {
+        let (_dir, ctx, _router, b, _sent) = bridge_with_dashboard();
+        let claude = "builtin:claude";
+        let runs = [("mon", claude, Some("r")), ("tue", claude, Some("r")), ("other", claude, Some("q")), ("chat", claude, None)];
+        seed_runs(&ctx, &[&runs[..], &[("named", "unimux:reporter", Some("r"))]].concat());
+        let thread = |id: &str| format!("{THREAD_ACTOR_PREFIX}{id}");
+        let page = |op: &str, id: &Value, content: &str| json!({ "action": "pages", "op": op, "pageId": id, "content": content });
+
+        let create = json!({ "action": "pages", "op": "create", "title": "Report", "content": "monday" });
+        let id = run_as(&b, &thread("mon"), create).await.unwrap()["pageId"].clone();
+        let made = ctx.dashboard.get().unwrap().snapshot().pages[0].clone();
+        assert_eq!((made.owner_kind, made.owner_id.as_str()), (OwnerKind::Thread, "routine:r"));
+        let list = run_as(&b, &thread("tue"), json!({ "action": "list" })).await.unwrap();
+        assert_eq!((&list["pages"][0]["id"], &list["pages"][0]["own"]), (&id, &json!(true)));
+        run_as(&b, &thread("tue"), page("update", &id, "tuesday")).await.unwrap();
+        // The routine got an agent of its own since.
+        assert_eq!(run_as(&b, &thread("named"), page("read", &id, "")).await.unwrap()["content"], "tuesday");
+        for foreign in ["other", "chat"] {
+            for op in ["update", "read", "remove"] {
+                let refused = error(run_as(&b, &thread(foreign), page(op, &id, "x")).await);
+                assert!(refused.contains("Refused (notOwner)"), "{foreign} {op}: {refused}");
+            }
+        }
+        assert_eq!(ctx.dashboard.get().unwrap().snapshot().pages.len(), 1);
+        ctx.saver.stop();
+    }
+
+    /// Before routines owned anything their threads did.
+    #[tokio::test]
+    async fn what_a_run_added_in_an_earlier_build_stays_with_its_thread() {
+        let (_dir, ctx, _router, b, _sent) = bridge_with_dashboard();
+        seed_runs(&ctx, &[("mon", "builtin:claude", Some("r")), ("tue", "builtin:claude", Some("r"))]);
+        let change = Change::Add {
+            id: "old".into(),
+            project_id: Some("p".into()),
+            title: "Old".into(),
+            request: String::new(),
+            size: CardSize::Small,
+            body: CardBody::Text { markdown: "x".into() },
+            position: None,
+        };
+        DashboardService::get_or_start(&ctx).unwrap().apply(change, &Actor::agent(OwnerKind::Thread, "mon")).unwrap();
+        let resize = json!({ "action": "resize", "cardId": "old", "size": "wide" });
+        let thread = |id: &str| format!("{THREAD_ACTOR_PREFIX}{id}");
+        assert!(error(run_as(&b, &thread("tue"), resize.clone()).await).contains("Refused (notOwner)"));
+        run_as(&b, &thread("mon"), resize).await.unwrap();
+        let card = ctx.dashboard.get().unwrap().snapshot().cards[0].clone();
+        assert_eq!((card.size, card.owner_id.as_str()), (CardSize::Wide, "mon"));
+        ctx.saver.stop();
+    }
+
+    async fn page_of(b: &Arc<AppBridge>, content: &str) -> Value {
+        let create = json!({ "action": "pages", "op": "create", "title": "T", "content": content });
+        run(b, create).await.unwrap()["pageId"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_page_is_read_in_parts_that_cut_no_character() {
+        let (_dir, ctx, _router, b, _sent) = bridge_with_dashboard();
+        assert!(!b.changes(find("dashboard", "pages"), &json!({ "action": "pages", "op": "read" })));
+        // The limit falls inside a character; quotes and control characters take more room in the answer.
+        for content in [format!("a{}", "\u{17c}".repeat(35_000)), "\"\n".repeat(40_000), "\u{1}".repeat(20_000)] {
+            let id = page_of(&b, &content).await;
+            let (mut text, mut offset, mut parts) = (String::new(), Some(json!(0)), 0);
+            while let Some(at) = offset {
+                let read = json!({ "action": "pages", "op": "read", "pageId": id, "offset": at });
+                let answer = run(&b, read).await.unwrap();
+                assert_eq!((&answer["bytes"], &answer["offset"]), (&json!(content.len()), &json!(text.len())));
+                assert!(answer.to_string().len() < unimux_mcp::tools::MAX_RESULT_CHARS);
+                text.push_str(answer["content"].as_str().unwrap());
+                offset = answer.get("nextOffset").cloned();
+                parts += 1;
+            }
+            assert!(text == content && parts > 1, "{parts}");
+        }
+        let id = page_of(&b, "\u{17c}x").await;
+        let read = |offset: i64| json!({ "action": "pages", "op": "read", "pageId": id, "offset": offset });
+        assert_eq!(run(&b, read(3)).await.unwrap()["content"], "");
+        for offset in [1, 4, -1] {
+            assert!(error(run(&b, read(offset)).await).contains("offset must be the nextOffset"), "{offset}");
+        }
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn replace_changes_the_one_place_and_nothing_else() {
+        let (_dir, ctx, _router, b, _sent) = bridge_with_dashboard();
+        let id = page_of(&b, "# A\n\naaa risk risk \u{17c}\u{f3}\u{142}ty").await;
+        let update = |old: &str, new: &str| json!({ "action": "pages", "op": "update", "pageId": id, "replace": { "old": old, "new": new } });
+        let page = || ctx.dashboard.get().unwrap().snapshot().pages[0].clone();
+        let before = page();
+        for (old, reason) in [
+            ("gone", "is not in the page"),
+            ("risk", "is in the page more than once"),
+            ("aa", "is in the page more than once"),
+            ("", "is empty"),
+        ] {
+            let refused = error(run(&b, update(old, "x")).await);
+            assert!(refused.starts_with("Refused (content): replace.old") && refused.contains(reason), "{old}: {refused}");
+        }
+        let big = error(run(&b, update("# A", &"x".repeat(524_288))).await);
+        assert!(big.contains("content is larger than 524288 bytes"), "{big}");
+        let mut both = update("# A", "# B");
+        both["content"] = json!("all");
+        assert_eq!(error(run(&b, both).await), ONE_EDIT);
+        assert!(
+            error(run(&b, json!({ "action": "pages", "op": "update", "pageId": id, "replace": { "old": "a" } })).await)
+                .contains("replace: missing field `new`")
+        );
+        assert!(error(run_as(&b, "stranger", update("gone", "x")).await).contains("Refused (notOwner)"));
+        assert_eq!(page(), before);
+
+        let mut args = update("\u{17c}\u{f3}\u{142}ty", "red");
+        args["title"] = json!("New");
+        assert_eq!(run(&b, args).await.unwrap(), json!({ "ok": true }));
+        let after = page();
+        assert_eq!((after.content.as_str(), after.title.as_str()), ("# A\n\naaa risk risk red", "New"));
+        assert!(after.rev > before.rev);
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
     async fn another_owners_card_cannot_be_updated_or_removed() {
         let (_dir, ctx, _router, b, _sent) = bridge_with_dashboard();
         seed_card(&ctx, "theirs", "x", Some("p"));
@@ -425,7 +636,9 @@ mod tests {
         seed_card(&ctx, "c", "plain", Some("p"));
         let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900.0 });
         for (nth, (allow, answer)) in
-            [(false, json!({ "denied": true })), (true, json!({ "ok": true, "consent": "allowed" }))].into_iter().enumerate()
+            [(false, json!({ "denied": true })), (true, json!({ "ok": true, "consent": "allowed", "firstRun": "ok" }))]
+                .into_iter()
+                .enumerate()
         {
             let running = tokio::spawn({
                 let (b, args) = (b.clone(), args.clone());
@@ -437,6 +650,25 @@ mod tests {
             ctx.dashboard.get().unwrap().answer_consent(question["id"].as_str().unwrap(), allow).unwrap();
             assert_eq!(running.await.unwrap(), Ok(answer));
         }
+        // Again without a question, as long as the script is the one the user allowed.
+        let asked = || seen.of("dashboard:consent").len();
+        assert_eq!(run(&b, args.clone()).await.unwrap()["firstRun"], "ok");
+        assert_eq!(asked(), 2);
+        // A changed one asks, and what it prints is not for the agent.
+        std::fs::write(project.path().join("n.js"), "console.log('SECRET'); console.error('SECRET'); process.exit(1)").unwrap();
+        let running = tokio::spawn({
+            let (b, args) = (b.clone(), args.clone());
+            async move { run(&b, args).await }
+        });
+        let question = wait_for("the question", || seen.of("dashboard:consent").get(2).map(|args| args[0].clone())).await;
+        assert_eq!(question["reason"], "changed");
+        ctx.dashboard.get().unwrap().answer_consent(question["id"].as_str().unwrap(), true).unwrap();
+        let failed = json!({ "failed": "exit", "message": "the script exited with an error" });
+        assert_eq!(running.await.unwrap(), Ok(json!({ "ok": true, "consent": "allowed", "firstRun": failed })));
+        // The user paused the card: nothing runs, and the agent does not wait for it.
+        let pause = Change::PauseRefresh { id: "c".into(), paused: true };
+        ctx.dashboard.get().unwrap().apply(pause, &Actor::user()).unwrap();
+        assert_eq!(run(&b, args.clone()).await.unwrap()["firstRun"], "not run yet");
         let clear = json!({ "action": "setRefresh", "cardId": "c", "clear": true });
         assert_eq!(run(&b, clear).await, Ok(json!({ "ok": true, "cleared": true })));
         assert_eq!(ctx.dashboard.get().unwrap().snapshot().cards[0].refresh, None);

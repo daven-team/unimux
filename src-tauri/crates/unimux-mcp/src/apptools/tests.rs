@@ -393,7 +393,11 @@ fn the_dashboard_group_lists_its_actions_and_takes_json_bodies() {
     let pages = schema::action_schema(find("dashboard", "pages").unwrap());
     let page = |chars: usize| json!({"action":"pages","op":"create","title":"T","content":"x".repeat(chars)});
     assert!(pages.parse(&page(524_288)).is_ok() && pages.parse(&page(524_289)).is_err());
+    let replace = json!({"action":"pages","op":"update","pageId":"x","replace":{"old":"a","new":"b"}});
+    assert_eq!(pages.parse(&replace).unwrap()["replace"], replace["replace"]);
+    assert!(pages.parse(&json!({"action":"pages","op":"read","pageId":"x","offset":30_000})).is_ok());
     let help = schema::help("dashboard").unwrap();
+    assert!(help.contains("nextOffset") && help.contains("update it instead of adding a copy"), "{help}");
     assert!(help.contains("pages {op") && help.contains("\"kind\":\"table\""), "{help}");
     assert!(help.contains("setRefresh {cardId") && help.contains("A refresh never calls a model."), "{help}");
 }
@@ -448,9 +452,14 @@ async fn help_explains_the_refresh_scripts() {
     assert!(schema::help("dashboard").unwrap().contains("Refresh scripts: help {topic:\"dashboard-scripts\"}."));
     let r = call(&tools, "plain", "help", json!({ "topic": "dashboard-scripts" })).await.unwrap();
     let text = r.to_string();
-    for part in
-        ["<project>/.unimux/dashboard/<name>.<ext>", ".cmd or .bat", "Any change", "64 KB", "A refresh never calls a model."]
-    {
+    for part in [
+        "<project>/.unimux/dashboard/<name>.<ext>",
+        ".cmd or .bat",
+        "Any change",
+        "First run:",
+        "64 KB",
+        "A refresh never calls a model.",
+    ] {
         assert!(text.contains(part), "{part}: {text}");
     }
 }

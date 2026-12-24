@@ -4,6 +4,7 @@
 //! Every change is written at once, except the results of refresh scripts: they only mark the store dirty and
 //! [`DashboardStore::flush_if_dirty`] writes them later (the caller does it at most every 60 s and at the quit).
 
+use std::borrow::Cow;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -73,13 +74,24 @@ impl DashboardStore {
     /// Applies a change and writes the file. A failed write does not undo the change: the store stays dirty and the next
     /// flush tries again.
     pub fn apply(&self, change: &Change, actor: &Actor, now_ms: i64) -> Result<Dashboard, Refusal> {
+        self.apply_with(|_| Ok(Cow::Borrowed(change)), actor, now_ms)
+    }
+
+    /// [`DashboardStore::apply`] of a change that depends on what is there: nothing else changes in between.
+    pub fn apply_with<'a>(
+        &self,
+        make: impl FnOnce(&Dashboard) -> Result<Cow<'a, Change>, Refusal>,
+        actor: &Actor,
+        now_ms: i64,
+    ) -> Result<Dashboard, Refusal> {
         if let Some(cause) = self.read_only {
             return Err(Refusal::ReadOnly(cause));
         }
         let mut inner = self.inner.lock();
-        inner.dashboard = apply_change(&inner.dashboard, change, actor, now_ms)?;
+        let change = make(&inner.dashboard)?;
+        inner.dashboard = apply_change(&inner.dashboard, &change, actor, now_ms)?;
         inner.dirty = true;
-        if !matches!(change, Change::RefreshResult { .. }) {
+        if !matches!(*change, Change::RefreshResult { .. }) {
             let _ = self.save(&mut inner);
         }
         Ok(inner.dashboard.clone())
