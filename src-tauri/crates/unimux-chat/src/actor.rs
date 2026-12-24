@@ -577,6 +577,8 @@ struct OpenTurn {
     origin: TurnOrigin,
     /// The user started it or wrote into it.
     has_user: bool,
+    /// It was told to stop, and its end is on the way.
+    is_stopping: bool,
     started_ms: i64,
     /// The newest message of the agent, for the observers.
     last_text: Option<String>,
@@ -1032,7 +1034,7 @@ impl Actor {
             }
             Cmd::SendQueued { id, before, reply } => {
                 self.note_before(before);
-                self.on_send_queued(&id, reply).await;
+                self.on_send_queued(&id, false, reply).await;
             }
             Cmd::Withdraw { start, reply } => {
                 let _ = reply.send(self.withdraw(&start));
@@ -1461,7 +1463,7 @@ impl Actor {
         self.note_before(before);
         let is_same = |m: &&QueuedMessage| m.text == input.text && m.attachments == input.attachments;
         match self.queue.iter().find(is_same).map(|m| m.id.clone()) {
-            Some(id) => self.on_send_queued(&id, reply).await,
+            Some(id) => self.on_send_queued(&id, true, reply).await,
             None => self.on_send(input, SendMode::Queue, TurnOrigin::User, true, reply).await,
         }
     }
@@ -1514,6 +1516,16 @@ impl Actor {
         self.stopped = None;
     }
 
+    /// The queued message `id` may go out: with `goes_on` alone, as a new message would, else with the queue behind it.
+    fn let_go(&mut self, id: &str, goes_on: bool) {
+        if goes_on {
+            self.parked.remove(id);
+            self.release_queue(TurnOrigin::User);
+        } else {
+            self.resume_queue();
+        }
+    }
+
     /// What the user queued waits until they let it go on, except the messages of `after`, which came after the stop. A message
     /// of an automation does not wait: nobody would hear of it.
     fn park(&mut self, after: &HashSet<String>) {
@@ -1560,10 +1572,9 @@ impl Actor {
         }
     }
 
-    /// Whether a message can go into the running turn. Not into one that the user stopped: it would end with it.
+    /// Whether a message can go into the running turn. Not into one that stops: it would end with it.
     fn can_steer(&self) -> bool {
-        self.turn.is_some()
-            && self.stopped.is_none()
+        self.turn.as_ref().is_some_and(|turn| !turn.is_stopping)
             && self.adapter.is_some()
             && self.session.as_ref().is_some_and(|s| s.caps.steer)
     }
@@ -1611,8 +1622,8 @@ impl Actor {
     /// "Send now": a message of the user goes into the running turn. One that an automation queued keeps its own turn, whose
     /// origin and start the automation hears about, so it only goes to the head of the queue, like all of them when the
     /// provider cannot steer or nothing runs. A message that is no longer in the queue went out already; of one this actor
-    /// did not send the window hears what the queue has.
-    async fn on_send_queued(&mut self, id: &str, reply: Reply<Result<(), ChatError>>) {
+    /// did not send the window hears what the queue has. `goes_on`: it is the message the user goes on with after a turn.
+    async fn on_send_queued(&mut self, id: &str, goes_on: bool, reply: Reply<Result<(), ChatError>>) {
         self.bury().await;
         self.edited.take_if(|edit| edit.id == id);
         if !self.move_to_front(id) {
@@ -1630,7 +1641,7 @@ impl Actor {
             }
             // The user may have changed it meanwhile.
             if self.hand_out_queued(id) || !self.move_to_front(id) {
-                self.resume_queue();
+                self.let_go(id, goes_on);
                 let _ = reply.send(Ok(()));
                 return;
             }
@@ -1640,7 +1651,7 @@ impl Actor {
             return;
         }
         if self.can_steer() && !self.queued_origins.contains_key(id) {
-            self.resume_queue();
+            self.let_go(id, goes_on);
             let _ = reply.send(Ok(()));
             if let Some(next) = self.take_next() {
                 self.steer(UserInput { text: next.text, attachments: next.attachments }, TurnOrigin::User, Some(next.id)).await;
@@ -1660,12 +1671,12 @@ impl Actor {
                     return;
                 }
             };
-            self.resume_queue();
+            self.let_go(id, goes_on);
             let _ = reply.send(Ok(()));
             let _ = self.run_start(prepared).await;
             return;
         }
-        self.resume_queue();
+        self.let_go(id, goes_on);
         let _ = reply.send(Ok(()));
     }
 
@@ -2457,13 +2468,14 @@ impl Actor {
     }
 
     async fn on_interrupt(&mut self, by_user: bool) {
-        if self.turn.is_none() {
+        let Some(turn) = self.turn.as_mut() else {
             // The start that this ended left its messages in the queue.
             if by_user {
                 self.park(&HashSet::new());
             }
             return;
-        }
+        };
+        turn.is_stopping = true;
         if by_user {
             self.stopped = Some(HashSet::new());
         }
@@ -2686,6 +2698,7 @@ impl Actor {
             id: id.clone(),
             origin,
             has_user: automation_origin(origin).is_none(),
+            is_stopping: false,
             started_ms: self.now(),
             last_text: None,
             has_handed_over: false,

@@ -139,6 +139,42 @@ async fn what_the_user_does_while_the_turn_still_stops_counts() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn nothing_goes_into_a_turn_that_still_stops_however_much_the_user_does() {
+    let steered = |h: &Harness| h.calls().iter().any(|call| call.starts_with("send:steer"));
+    let all = |rest: [&str; 2]| (["one"].into_iter().chain(rest).map(String::from).collect::<Vec<_>>(), Vec::<String>::new());
+
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    let (two, three) = (id_of(&h, &t, "two"), id_of(&h, &t, "three"));
+    let done = tokio::join!(h.svc.stop_turn(&t), h.svc.send_queued(&t, two), h.svc.send_queued(&t, three));
+    assert!(done.0.is_ok() && done.1.is_ok() && done.2.is_ok());
+    h.settle().await;
+    // The one sent last stands first, as in any queue.
+    assert_eq!((sent(&h), texts(&h, &t)), all(["three", "two"]));
+    assert!(!steered(&h));
+
+    // A stop of the user and one of the app.
+    for by_user in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let t = at_work(&h).await;
+        let two = id_of(&h, &t, "two");
+        let stop = async { if by_user { h.svc.stop_turn(&t).await } else { h.svc.interrupt(&t).await } };
+        let done = tokio::join!(stop, h.svc.send_queued(&t, two), h.svc.send(&t, input("four"), SendMode::Steer));
+        assert!(done.0.is_ok() && done.1.is_ok() && done.2.is_ok());
+        h.settle().await;
+        assert_eq!((sent(&h).join(" "), texts(&h, &t).len()), ("one two three four".to_string(), 0), "by the user: {by_user}");
+        assert!(!steered(&h), "by the user: {by_user}");
+        // The next turn takes them again.
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        say(&h, &t, "five").await;
+        h.settle().await;
+        h.svc.send(&t, input("six"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert!(steered(&h), "by the user: {by_user}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn going_on_after_a_stop_leaves_the_queue_to_the_user_too() {
     let h = harness(AdapterCaps::all());
     let t = at_work(&h).await;
@@ -322,6 +358,29 @@ async fn a_message_that_waits_already_goes_out_itself_when_the_user_goes_on() {
     h.svc.go_on(&t, turn, input("one")).await.unwrap();
     h.settle().await;
     assert_eq!((sent(&h), texts(&h, &t)), (vec!["one".to_string(), "one".into()], vec![]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn going_on_again_after_a_stopped_start_leaves_the_queue_to_the_user() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into() });
+    h.settle().await;
+    end_session(&h).await;
+    let turn = TurnId::of(&t, 1);
+    h.factory.delay_start(Duration::from_secs(60));
+    h.svc.go_on(&t, turn.clone(), input("one")).await.unwrap();
+    h.settle().await;
+    h.svc.stop_turn(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(texts(&h, &t), ["one", "two", "three"]);
+    h.factory.delay_start(Duration::ZERO);
+    h.svc.go_on(&t, turn, input("one")).await.unwrap();
+    h.settle_for(Duration::from_secs(600)).await;
+    assert_eq!((sent(&h).join(" "), texts(&h, &t).join(" ")), ("one one".to_string(), "two three".to_string()));
+    h.svc.send_queued(&t, id_of(&h, &t, "two")).await.unwrap();
+    h.settle().await;
+    assert_eq!(sent(&h)[2..], ["two", "three"]);
 }
 
 #[tokio::test(start_paused = true)]
