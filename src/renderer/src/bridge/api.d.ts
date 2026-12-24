@@ -224,6 +224,8 @@ export interface McApi {
   openPath(path: string): void;
   revealPath(path: string): void;
   openInEditor(path: string): void;
+  /** The folder with everything unimux saves, in Explorer / Finder. */
+  openDataFolder(): void;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): void;
   /** A copied private key: main clears the clipboard after a minute (or on quit) if it still holds this text. False when refused. */

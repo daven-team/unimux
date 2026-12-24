@@ -249,6 +249,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "sftp:viewClosed": "send",
   "sftp:viewOpened": "send",
   "sftp:writeFile": "invoke",
+  "shell:openDataFolder": "send",
   "shell:openExternal": "send",
   "shell:openInEditor": "send",
   "shell:openPath": "send",

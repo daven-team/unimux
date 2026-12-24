@@ -1,9 +1,9 @@
-// Settings, section "Ogólne": language, closing working agents, trusted link hosts, the tab strip, the left rail panels
-// and updates. Moved from SettingsPage (1.3.0 settings registry); the row ids are declared in settings/registry.ts.
+// Settings, section "Ogólne": language, closing working agents, trusted link hosts, the tab strip, the left rail panels,
+// updates and the data folder. Moved from SettingsPage (1.3.0 settings registry); the row ids are declared in settings/registry.ts.
 import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { pickLanguage, useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
-import { Chip, Select, Switch } from '../../ui';
+import { Button, Chip, Select, Switch } from '../../ui';
 import { updateSettings } from '../../../../shared/state';
 import { normalizeUpdateMode } from '../../../../shared/updateMode';
 import { isLanguage, LANGUAGES } from '../../../../shared/languages';
@@ -71,6 +71,11 @@ export function GeneralSection() {
           <option value="ask">{tr('Automatycznie')}</option>
           <option value="manual">{tr('Ręcznie')}</option>
         </Select>
+      </SettingRow>
+    </SettingsGroup>
+    <SettingsGroup>
+      <SettingRow rowId="data-folder" title={tr('Folder danych')} hint={tr('Projekty, ustawienia i rozmowy trybu Agent są zapisane w tym folderze. Tu trafiają też kopie uszkodzonych plików.')}>
+        <Button testId="settings-data-folder" onClick={() => window.mc.openDataFolder()}>{tr('Otwórz folder danych')}</Button>
       </SettingRow>
     </SettingsGroup>
   </>;

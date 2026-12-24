@@ -636,6 +636,12 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
+    let (s, dir) = (os.clone(), ctx.data_dir.clone());
+    r.send("shell:openDataFolder", move |_| {
+        let (s, dir) = (s.clone(), dir.clone());
+        async move { s.desktop.open_path(&dir.to_string_lossy()) }
+    });
+
     let s = os;
     r.send("shell:openInEditor", move |call| {
         let s = s.clone();
@@ -750,6 +756,7 @@ mod tests {
             "shell:openPath",
             "shell:revealPath",
             "shell:openInEditor",
+            "shell:openDataFolder",
         ] {
             assert_eq!(report[channel], Status::Implemented, "{channel}");
         }

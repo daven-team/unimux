@@ -73,6 +73,10 @@ describe('Settings sections on the primitives', () => {
     expect(settings().confirmCloseWorking).toBe(true);
     await click(box.querySelector('[aria-label="Usuń a.example"]')!);
     expect(settings().trustedLinkHosts).toEqual(['b.example']);
+    const openDataFolder = vi.fn();
+    (window as any).mc.openDataFolder = openDataFolder;
+    await click(el('[data-testid="settings-data-folder"]'));
+    expect(openDataFolder).toHaveBeenCalledOnce();
     expect(old(box)).toBe(0);
     expect(await axeViolations(box)).toEqual([]);
   });
