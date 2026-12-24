@@ -29,6 +29,13 @@ export const savedDataMessages = {
     'Le fichier de vos projets et réglages manquait ; unimux repart donc de zéro. Vos mots de passe enregistrés et l’historique sont toujours dans le dossier de données.',
     'Faltava o ficheiro com os seus projetos e definições, por isso o unimux começa do zero. As suas palavras-passe guardadas e o histórico continuam na pasta de dados.',
   ],
+  'Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Starsza kopia, która może być uszkodzona, to {file}.': [
+    'The file with your projects and settings was missing, so unimux starts fresh. An older copy, which may be damaged, is {file}.',
+    'Die Datei mit deinen Projekten und Einstellungen fehlte, deshalb fängt unimux neu an. Eine ältere Kopie, die beschädigt sein kann, ist {file}.',
+    'Faltaba el archivo con tus proyectos y ajustes, así que unimux empieza de cero. Una copia anterior, que puede estar dañada, es {file}.',
+    'Le fichier de vos projets et réglages manquait ; unimux repart donc de zéro. Une copie plus ancienne, peut-être endommagée, est {file}.',
+    'Faltava o ficheiro com os seus projetos e definições, por isso o unimux começa do zero. Uma cópia mais antiga, que pode estar danificada, é {file}.',
+  ],
   'Nie udało się odczytać listy wątków, więc jest pusta. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.': [
     'The list of threads could not be read, so it is empty. The conversations are still on disk. The damaged list file is {file}.',
     'Die Liste der Threads konnte nicht gelesen werden und ist deshalb leer. Die Gespräche sind noch auf dem Datenträger. Die beschädigte Datei der Liste ist {file}.',

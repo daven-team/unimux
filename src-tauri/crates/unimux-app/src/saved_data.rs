@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unimux_chat::ChatService;
 use unimux_core::i18n::translate;
-use unimux_core::json_file::{JsonRead, backups_of, read_json_file, write_private_file};
+use unimux_core::json_file::{JsonRead, backups_of, newest_backup, read_json_file, write_private_file};
 use unimux_state::StateController;
 use unimux_state::store::{FILE, SavedState, StateDamage, StateLoss};
 
@@ -26,6 +26,7 @@ pub const STATE_GONE: &str = "Brakowało pliku z projektami i ustawieniami, wię
 pub const STATE_LOST: &str =
     "Plik z projektami i ustawieniami był uszkodzony, więc unimux zaczyna od nowa. Uszkodzony plik to {file}.";
 pub const STATE_GONE_WHOLE: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Zapisane hasła i historia zostały w folderze danych.";
+pub const STATE_GONE_BUT_COPY: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Starsza kopia, która może być uszkodzona, to {file}.";
 pub const THREADS_LOST: &str =
     "Nie udało się odczytać listy wątków, więc jest pusta. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
 pub const THREADS_LOST_BUT_BAK: &str =
@@ -182,7 +183,10 @@ pub fn state_loaded(ctx: &AppContext, saved: &Found) {
         Some(damage) => tell_state(ctx, damage),
         None if is_lost && !was_told => {
             ctx.crash.warn("state.json and its backup are gone; what other files keep for it stays");
-            ctx.saved_data_notice(&translate(&crate::lifecycle::language(ctx), STATE_GONE_WHOLE, &[]));
+            let copy = newest_backup(&ctx.data_dir.join(FILE)).map(|copy| copy.to_string_lossy().into_owned());
+            let key = if copy.is_some() { STATE_GONE_BUT_COPY } else { STATE_GONE_WHOLE };
+            let vars = [("file", copy.as_deref().unwrap_or_default())];
+            ctx.saved_data_notice(&translate(&crate::lifecycle::language(ctx), key, &vars));
         }
         None => {}
     }
@@ -330,7 +334,8 @@ mod tests {
         std::fs::write(vault, "{}").unwrap();
         state_loaded(&ctx, &new());
         assert!(!ctx.saved_ids.may_forget("x"));
-        assert_eq!(ctx.take_notices("main", 9).len(), 1);
+        let told = ctx.take_notices("main", 9);
+        assert!(told.len() == 1 && told[0].contains("passwords"), "{told:?}");
         // Nothing was saved since.
         state_loaded(&ctx, &new());
         assert!(!ctx.saved_ids.may_forget("x") && ctx.take_notices("main", 9).is_empty());
@@ -343,6 +348,11 @@ mod tests {
 
     /// One start after another over the files of `dir`: what the user hears, and whether what is kept for a lost id may go.
     fn start_over(dir: &Path) -> (usize, bool) {
+        let (told, may_forget) = told_at_start(dir);
+        (told.len(), may_forget)
+    }
+
+    fn told_at_start(dir: &Path) -> (Vec<String>, bool) {
         use crate::chat_wiring::tests::context_in;
         use unimux_state::store::{LoadOptions, load_saved_state};
 
@@ -352,7 +362,7 @@ mod tests {
         let ctx = context_in(dir, DevOverrides::default(), state);
         state_loaded(&ctx, &found);
         ctx.saver.stop();
-        (ctx.take_notices("main", 9).len(), ctx.saved_ids.may_forget("x"))
+        (ctx.take_notices("main", 9), ctx.saved_ids.may_forget("x"))
     }
 
     #[test]
@@ -361,11 +371,14 @@ mod tests {
         let [file, copy] = [FILE, "state.json.bak-2026-11-01T10-00-00-000Z"].map(|name| dir.path().join(name));
         let empty = state([&[], &[], &[], &[]]).to_string();
         std::fs::write(&copy, &empty).unwrap();
-        assert_eq!(start_over(dir.path()), (1, false));
+        std::fs::write(dir.path().join("state.json.bak-2026-10-01T10-00-00-000Z"), &empty).unwrap();
+        let (told, may_forget) = told_at_start(dir.path());
+        assert!(told.len() == 1 && !may_forget);
+        assert!(told[0].contains(&*copy.to_string_lossy()), "the newest copy is named: {told:?}");
         assert_eq!(start_over(dir.path()), (0, false), "nothing was saved since");
         // Without the copy the later starts still know.
         std::fs::write(&file, &empty).unwrap();
-        std::fs::remove_file(&copy).unwrap();
+        backups_of(&file).for_each(|copy| std::fs::remove_file(copy).unwrap());
         assert_eq!(start_over(dir.path()), (0, false));
 
         // A damaged file is told by its own notice: the start after it finds no file, for it was moved away.
