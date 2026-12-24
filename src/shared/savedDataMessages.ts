@@ -64,6 +64,13 @@ export const savedDataMessages = {
     'Une partie de la liste des fils n’a pas pu être lue. Les conversations sont toujours sur le disque et la dernière liste intacte est {file}.',
     'Não foi possível ler parte da lista de tópicos. As conversas continuam no disco e a última lista boa é {file}.',
   ],
+  'Brakowało pliku z listą wątków, więc lista jest pusta. Rozmowy i czekające wiadomości zostały w folderze danych.': [
+    'The file with the list of threads was missing, so the list is empty. The conversations and the waiting messages are still in the data folder.',
+    'Die Datei mit der Liste der Threads fehlte, deshalb ist die Liste leer. Die Gespräche und die wartenden Nachrichten sind noch im Datenordner.',
+    'Faltaba el archivo con la lista de hilos, por eso la lista está vacía. Las conversaciones y los mensajes en espera siguen en la carpeta de datos.',
+    'Le fichier de la liste des fils manquait, la liste est donc vide. Les conversations et les messages en attente sont toujours dans le dossier de données.',
+    'Faltava o ficheiro com a lista de tópicos, por isso a lista está vazia. As conversas e as mensagens em espera continuam na pasta de dados.',
+  ],
   'Część zapisanych danych była uszkodzona i może jej brakować. Kopia pliku to {file}.': [
     'Some saved data was damaged and may be missing. A copy of the file is {file}.',
     'Ein Teil der gespeicherten Daten war beschädigt und fehlt möglicherweise. Eine Kopie der Datei ist {file}.',

@@ -5,6 +5,9 @@
 //!
 //! `threads.json.bak` is the last version that was read whole. It is never read back by itself: after a damaged file it is
 //! kept as `threads.json.unreadable-<ms>.last-good`, for the user to put back.
+//!
+//! A `threads.json` that is gone while files of threads are there leaves an empty `threads.json.unreadable-<ms>.gone`, so that
+//! the later starts know of it too. It goes once the index knows every thread with files again.
 use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
-use super::{ChatDirs, is_live, retry_transient};
+use super::{ChatDirs, has_files_of_unknown, is_live, retry_transient};
 use crate::ids::ThreadId;
 use crate::thread::{ChatThread, ThreadFilter, ThreadStatus};
 
@@ -38,6 +41,8 @@ pub type IndexListener = Arc<dyn Fn(&[ChatThread], &[String]) + Send + Sync>;
 pub struct IndexDamage {
     /// Some threads were read.
     pub partial: bool,
+    /// The file was gone, and no last good version was left either: `kept` is only a note of it.
+    pub is_gone: bool,
     /// Where the damaged file is kept: aside, at its place while it cannot be moved, or nowhere when it was gone.
     pub kept: PathBuf,
     /// Where its last version is that was read whole: put in the place of `threads.json` it brings the threads back.
@@ -79,15 +84,15 @@ struct IndexFileIn {
 }
 
 impl ThreadIndex {
-    /// Reads `threads.json`. A missing file gives an empty index. An unparsable file, a file of a newer version or one
-    /// with threads this build cannot read is kept aside as `threads.json.unreadable-<ms>` (copied when some threads were
-    /// still readable, and the readable threads are written back at once, so the next start is clean). A read that fails
-    /// for a moment (a sharing violation) is retried first. When the file cannot be kept aside, saves refuse to overwrite
-    /// it until it can. `starting`, `resuming`, `working` and `needsYou` load as `stopped`, and `needs_you` is cleared
-    /// everywhere: no process or approval survives a restart.
+    /// Reads `threads.json`. A missing file gives an empty index, which counts as damaged when files of threads are there. An
+    /// unparsable file, a file of a newer version or one with threads this build cannot read is kept aside as
+    /// `threads.json.unreadable-<ms>` (copied when some threads were still readable, and the readable threads are written back
+    /// at once, so the next start is clean). A read that fails for a moment (a sharing violation) is retried first. When the
+    /// file cannot be kept aside, saves refuse to overwrite it until it can. `starting`, `resuming`, `working` and `needsYou`
+    /// load as `stopped`, and `needs_you` is cleared everywhere: no process or approval survives a restart.
     pub fn load(dirs: &ChatDirs) -> ThreadIndex {
         let path = dirs.threads_json();
-        let loaded = read_index(&path);
+        let loaded = read_index(dirs, &path);
         let partial = loaded.damage.as_ref().is_some_and(|damage| damage.partial);
         let is_sound = loaded.damage.is_none() && !has_kept_copy(&path);
         let index = ThreadIndex {
@@ -268,7 +273,7 @@ fn write_bak(path: &Path, bytes: &[u8]) {
 /// the file, or a thread in it, cannot be read: what it holds is not known then.
 pub fn read_saved(dirs: &ChatDirs) -> io::Result<Vec<ChatThread>> {
     let raw = match retry_transient(|| std::fs::read(dirs.threads_json())) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !was_there(dirs) => return Ok(Vec::new()),
         raw => raw?,
     };
     let file: IndexFileIn = serde_json::from_slice(&raw)?;
@@ -290,18 +295,25 @@ struct Loaded {
     aside_kept: bool,
 }
 
-fn read_index(path: &Path) -> Loaded {
+/// Whether there was an index, now that `threads.json` is gone.
+fn was_there(dirs: &ChatDirs) -> bool {
+    bak_of(&dirs.threads_json()).exists() || has_files_of_unknown(dirs, |_| false)
+}
+
+fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
     let damaged = |threads: BTreeMap<String, ChatThread>, partial: bool| {
         let aside = set_aside(path, partial);
         let aside_kept = aside.is_ok();
         let (kept, last_good) = aside.unwrap_or_else(|_| (path.to_path_buf(), Some(bak_of(path)).filter(|bak| bak.exists())));
-        Loaded { threads, damage: Some(IndexDamage { partial, kept, last_good }), aside_kept }
+        Loaded { threads, damage: Some(IndexDamage { partial, is_gone: false, kept, last_good }), aside_kept }
     };
     let raw = match retry_transient(|| std::fs::read(path)) {
         Ok(raw) => raw,
         // With a last good version there was a file.
         Err(e) if e.kind() == io::ErrorKind::NotFound && !bak_of(path).exists() => {
-            return Loaded { threads: BTreeMap::new(), damage: None, aside_kept: true };
+            // After a kept copy the user heard of it, and nothing was saved since.
+            let is_lost = !has_kept_copy(path) && was_there(dirs);
+            return Loaded { threads: BTreeMap::new(), damage: is_lost.then(|| note_gone(path)), aside_kept: true };
         }
         Err(_) => return damaged(BTreeMap::new(), false),
     };
@@ -330,6 +342,11 @@ fn read_index(path: &Path) -> Loaded {
         return damaged(threads, true);
     }
     write_bak(path, &raw);
+    if !has_files_of_unknown(dirs, |id| threads.contains_key(id)) {
+        kept_copies(path).filter(|copy| copy.extension().is_some_and(|ext| ext == GONE)).for_each(|note| {
+            let _ = std::fs::remove_file(note);
+        });
+    }
     Loaded { threads, damage: None, aside_kept: true }
 }
 
@@ -343,11 +360,29 @@ fn set_aside(path: &Path, copy: bool) -> io::Result<(PathBuf, Option<PathBuf>)> 
     Ok((kept, has_good.then_some(good)))
 }
 
-/// Whether [`keep_aside`] once kept a copy of the file.
+/// The extension of the note that the file was gone.
+const GONE: &str = "gone";
+
+/// Notes for the later starts that the file was gone with its last good version.
+fn note_gone(path: &Path) -> IndexDamage {
+    let note = with_suffix(path, &format!(".unreadable-{}.{GONE}", unimux_core::time::now_ms()));
+    // Without the note only this start knows it.
+    let _ = atomic_write(&note, b"", &AtomicWriteOptions::default());
+    IndexDamage { partial: false, is_gone: true, kept: note, last_good: None }
+}
+
+/// Whether [`keep_aside`] once kept a copy of the file, or it was gone ([`note_gone`]).
 pub(crate) fn has_kept_copy(path: &Path) -> bool {
-    let Some(prefix) = path.file_name().map(|name| format!("{}.unreadable-", name.to_string_lossy())) else { return false };
+    kept_copies(path).next().is_some()
+}
+
+fn kept_copies(path: &Path) -> impl Iterator<Item = PathBuf> {
+    let prefix = path.file_name().map(|name| format!("{}.unreadable-", name.to_string_lossy()));
     let entries = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
-    entries.into_iter().flatten().flatten().any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+    let is_copy = move |entry: &std::fs::DirEntry| {
+        prefix.as_ref().is_some_and(|prefix| entry.file_name().to_string_lossy().starts_with(prefix))
+    };
+    entries.into_iter().flatten().flatten().filter(is_copy).map(|entry| entry.path())
 }
 
 /// Moves (or copies) a file that cannot be read to `<file>.unreadable-<ms>`, retrying a file another process holds for a
@@ -444,7 +479,10 @@ mod tests {
                 .collect();
             assert_eq!(aside.len(), 1, "{body}");
             assert_eq!(std::fs::read_to_string(aside[0].path()).unwrap(), body);
-            assert_eq!(idx.damage(), Some(&IndexDamage { partial: false, kept: aside[0].path(), last_good: None }));
+            assert_eq!(
+                idx.damage(),
+                Some(&IndexDamage { partial: false, is_gone: false, kept: aside[0].path(), last_good: None })
+            );
         }
     }
 
@@ -490,6 +528,39 @@ mod tests {
         let idx = ThreadIndex::load(&dirs);
         assert!(idx.ids().is_empty() && !idx.is_sound());
         assert_eq!(std::fs::read(idx.damage().unwrap().last_good.as_ref().unwrap()).unwrap(), good);
+    }
+
+    /// The first session leaves no `.bak`, so only the files of the threads say that there was a list.
+    #[test]
+    fn an_index_that_is_gone_is_not_sound_while_threads_have_files() {
+        for file in [ChatDirs::log, ChatDirs::queue, ChatDirs::branch] {
+            let dir = tempfile::tempdir().unwrap();
+            let dirs = ChatDirs { root: dir.path().join("chat") };
+            let idx = ThreadIndex::load(&dirs);
+            assert!(idx.is_sound() && idx.damage().is_none(), "a first start");
+            idx.upsert(thread("t1"));
+            idx.flush().unwrap();
+            let file = file(&dirs, &ThreadId("t1".into()));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "x").unwrap();
+            let list = std::fs::read(dirs.threads_json()).unwrap();
+            std::fs::remove_file(dirs.threads_json()).unwrap();
+            assert!(read_saved(&dirs).is_err());
+
+            let idx = ThreadIndex::load(&dirs);
+            assert!(!idx.is_sound() && idx.damage().is_some_and(|damage| damage.is_gone));
+            // Told once, and still known: nothing was saved since, and then a list without the thread.
+            let idx = ThreadIndex::load(&dirs);
+            assert!(!idx.is_sound() && idx.damage().is_none());
+            idx.upsert(thread("new"));
+            idx.flush().unwrap();
+            assert!(!ThreadIndex::load(&dirs).is_sound());
+
+            // The user puts the file back.
+            std::fs::write(dirs.threads_json(), &list).unwrap();
+            let idx = ThreadIndex::load(&dirs);
+            assert!(idx.is_sound() && idx.ids().contains("t1") && aside_files(&dirs).is_empty());
+        }
     }
 
     #[test]

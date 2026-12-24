@@ -162,6 +162,15 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, known_is_sound:
     removed
 }
 
+/// Whether a thread that `is_known` does not know has a log, a queue or a branch file.
+pub(crate) fn has_files_of_unknown(dirs: &ChatDirs, is_known: impl Fn(&str) -> bool) -> bool {
+    let folders = [dirs.threads_dir(), dirs.queues_dir(), dirs.root.join(BRANCHES_DIR)];
+    folders.into_iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten().any(|entry| {
+        let name = entry.file_name();
+        !is_known(name.to_string_lossy().split('.').next().unwrap_or_default())
+    })
+}
+
 /// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
 /// `EBUSY`, for example an antivirus scan): five more tries after 10, 20, 40, 80 and 160 ms.
 pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
