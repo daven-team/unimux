@@ -69,7 +69,7 @@ pub const WORKTREE_CONTENTS: &str =
 pub const WORKTREE_FOLDER: &str = "Usunięto worktree, ale jego folder został na dysku: {path}";
 /// One that git was still making when it was stopped. `{path}`.
 pub const WORKTREE_UNFINISHED: &str = "Nie udało się usunąć niedokończonego worktree, więc zostaje na dysku: {path}";
-pub const WORKTREE_IN_USE: &str = "Worktree zostaje: używa go inna komórka lub zamknięty grid.";
+pub const WORKTREE_IN_USE: &str = "Worktree zostaje: używa go inna komórka lub zamknięta siatka.";
 /// `{path}`: an archived thread, while threads may be missing from a damaged index. In `src/shared/savedDataMessages.ts`.
 pub const WORKTREE_LATER: &str = "Worktree {path} zostaje: lista wątków była uszkodzona i może w nim pracować wątek, którego teraz brakuje. unimux spróbuje usunąć worktree, gdy w folderze danych nie będzie już kopii uszkodzonej listy.";
 /// `{error}`. In `src/shared/messages.ts`.

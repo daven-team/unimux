@@ -123,6 +123,8 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
     notice = <Callout tone="warning" testId="skill-editor-problems">{problemList}</Callout>;
   }
 
+  const textLabel = tr(kind === 'new' ? 'Instrukcje' : 'Zawartość SKILL.md');
+
   return (
     <Dialog
       open
@@ -174,14 +176,16 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
             />
           </Field>
         )}
-        <LazyTextCodeEditor
-          className="catalog-skill-editor__text"
-          value={form.text}
-          language="markdown"
-          onChange={(text) => change({ text })}
-          ariaLabel={kind === 'new' ? tr('Instrukcje') : tr('Zawartość SKILL.md')}
-          onKeyDown={onKeyDown}
-        />
+        <div className="catalog-skill-editor__text">
+          <span className="ui-field__label" aria-hidden="true">{textLabel}</span>
+          <LazyTextCodeEditor
+            value={form.text}
+            language="markdown"
+            onChange={(text) => change({ text })}
+            ariaLabel={textLabel}
+            onKeyDown={onKeyDown}
+          />
+        </div>
       </div>
     </Dialog>
   );

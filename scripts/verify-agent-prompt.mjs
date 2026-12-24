@@ -3,7 +3,7 @@
 // Claude Code would and log every byte they receive: in the grid "Agenci" one Claude cell finished its turn, one is fresh, one
 // works (a turn that never ends), one asks for a Bash permission, plus a Codex cell and a shell cell; the grid "Recenzja" (one
 // finished Claude cell) is moved to its own window. The checks: the shortcut opens the dialog with the agents of the active grid,
-// "Agenci wszystkich gridów" adds the detached cell, the states and planned actions per row, a multi-line prompt sent with
+// "Agenci wszystkich siatek" adds the detached cell, the states and planned actions per row, a multi-line prompt sent with
 // Ctrl+Enter reaches exactly the idle agents (the detached one too) as one paste plus Enter, the toast summary, then a second
 // send with "add to the queue" lands in the busy cells' prompt queues, and the grid tab's menu entry. Screenshots go to argv[2].
 import { spawn } from 'node:child_process';
@@ -184,7 +184,7 @@ try {
   let list = await main.evaluate(rows);
   check(list.length === 6 && !list.some((r) => r.name === 'Konsola'), 'lists the five agents of Agenci and the detached one, not the shell cell', JSON.stringify(list.map((r) => r.name)));
   check(list.filter((r) => r.on).map((r) => r.name).join() === 'Katalog,Nowy,Importer,Porządki,Codex API', 'the active grid\'s agents are checked first', JSON.stringify(list.filter((r) => r.on).map((r) => r.name)));
-  await clickButton(main, 'Agenci wszystkich gridów');
+  await clickButton(main, 'Agenci wszystkich siatek');
   await setText(main, PROMPT);
   await main.until(`(() => { const r = ${rows}; const by = Object.fromEntries(r.map((x) => [x.name, x])); return by.Katalog?.state === 'wolny' && by.Importer?.state === 'pracuje' && by['Porządki']?.state === 'czeka na zgodę' && by.Recenzent?.state === 'wolny' && by.Nowy?.state === 'wolny' && by['Codex API']?.state === 'wolny'; })()`, 'probed states');
   list = await main.evaluate(rows);
@@ -229,9 +229,9 @@ try {
 
   // Second round from the grid tab's menu: only the busy ones checked, "add to the queue" on.
   await main.evaluate(`(() => { const t = document.querySelector(${js(`${tidStart('workspace-tab-')}[data-kind="grid"][data-project-id="p-atlas"]`)}); const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 10, clientY: r.top + 10 })); return true; })()`);
-  await main.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu'))`, 'tab menu entry');
+  await main.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Wyślij prompt do agentów tej siatki'))`, 'tab menu entry');
   await main.shot('06-tab-menu');
-  await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów tego gridu')).click()`);
+  await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów tej siatki')).click()`);
   await main.until(`${rows}.length === 6`, 'dialog from the tab menu') && check(true, 'the grid tab menu opens the dialog');
   await clickButton(main, 'Odznacz wszystkie');
   await main.evaluate(`(() => { for (const r of document.querySelectorAll(${js(ROW)})) { const n = r.querySelector(${js(tid('agent-prompt-name'))}).textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector(${js(tid('agent-prompt-check'))}).click(); } return true; })()`);

@@ -65,9 +65,9 @@ export const STARTER_AGENTS: readonly StarterAgent[] = [
     icon: 'shield', tint: 8, job: 'Szuka luk, które da się wykorzystać',
     starters: ['Znajdź najgroźniejszą lukę w tym projekcie.', 'Sprawdź, czy w repozytorium nie ma haseł ani kluczy.', 'Sprawdź, co może zrobić ktoś, kto się nie zalogował.'],
   }),
-  agent(dashboardBuilder, 'Autor dashboardów', 'Buduje w unimux czytelne dashboardy z prawdziwych liczb projektu.', {
-    icon: 'dashboard', tint: 2, job: 'Pokazuje liczby projektu na dashboardzie',
-    starters: ['Zrób dashboard z najważniejszymi liczbami tego projektu.', 'Pokaż na wykresie commity z ostatnich 30 dni.', 'Zaproponuj, co warto śledzić w tym projekcie.'],
+  agent(dashboardBuilder, 'Autor pulpitu', 'Buduje w unimux czytelny pulpit z prawdziwych liczb projektu.', {
+    icon: 'dashboard', tint: 2, job: 'Pokazuje liczby projektu na pulpicie',
+    starters: ['Zrób pulpit z najważniejszymi liczbami tego projektu.', 'Pokaż na wykresie commity z ostatnich 30 dni.', 'Zaproponuj, co warto śledzić w tym projekcie.'],
   }),
 ];
 

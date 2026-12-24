@@ -1,5 +1,5 @@
 /** The home panel of Agent mode: the agents of the project with their threads. Reached only through `import()` (panelRegistry.tsx). */
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { agentMark } from '../../../shared/agentNames';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
@@ -29,33 +29,57 @@ import {
   type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
-import { archiveThread, openDraft, openThread, useAgentUi } from './agentUi';
+import { archiveThread, openDraft, openThread, renameThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
+import { RenameField } from './RenameField';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import './agentMode.css';
 
 type Folds = Readonly<Record<string, boolean>>;
 
+/** `isMain`: a click on the agent opens it, so it stands before the newer ones. */
 function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; level: 2 | 3; isMain?: boolean }) {
   const { tr } = useI18n();
   const title = useThreadTitle()(thread);
   const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
+  const row = useRef<HTMLDivElement>(null);
+  const [isRenaming, setRenaming] = useState(false);
   return (
     <Item
+      ref={row}
       className={`agent-list__level-${level}`}
       aria-level={level}
       testId={`thread-item-${thread.id}`}
-      title={<span title={isMain ? `${title}\n${tr('Wątek główny')}` : title}>{title}</span>}
-      meta={<><StatusMark status={agentStatus([thread])} /><UnreadBadge count={thread.unread} /></>}
+      title={isRenaming
+        ? (
+          // A click into the field does not open the thread, and its menu is the one for text.
+          <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+            <RenameField
+              className="agent-list__rename"
+              title={title}
+              testId="thread-rename-field"
+              onDone={(next, isByKey) => {
+                setRenaming(false);
+                if (next !== null) void renameThread(thread.id, next);
+                if (isByKey) row.current?.focus();
+              }}
+            />
+          </span>
+        )
+        : <span title={title}>{title}</span>}
+      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} /><UnreadBadge count={thread.unread} /></>}
       selected={isSelected}
       onClick={() => openThread(thread.id)}
       onContextMenu={(e) => {
         e.preventDefault();
-        openMenu(e.clientX, e.clientY, [{
-          id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'thread-menu-archive',
-          onSelect: () => void archiveThread(thread.id, !thread.archived),
-        }]);
+        openMenu(e.clientX, e.clientY, [
+          { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'thread-menu-rename', onSelect: () => setRenaming(true) },
+          {
+            id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'thread-menu-archive',
+            onSelect: () => void archiveThread(thread.id, !thread.archived),
+          },
+        ]);
       }}
     />
   );
@@ -101,7 +125,8 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
   const canFold = hasThreads && !isSearch;
   const status = agentStatus(openThreads(row));
   const ownJob = useAgentJob(agent);
-  const job = gone ? tr(agent.builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta') : ownJob;
+  // Every built-in agent does anything: a line about it would tell none from another.
+  const job = gone ? tr(agent.builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta') : agent.builtin ? '' : ownJob;
   const about = agent.builtin && !gone
     ? tr('{name} (wbudowany)', { name: agent.name })
     : [
@@ -163,7 +188,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
       />
-      {isOpen && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} level={2} isMain={thread === main} />)}
+      {isOpen && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} level={2} isMain={thread === main && row.side.length > 0} />)}
       {isOpen && archived.length > 0 && (
         <Item
           className="agent-list__level-2 agent-list__archive"

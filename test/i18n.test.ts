@@ -52,6 +52,16 @@ describe('app languages', () => {
     expect(others).toEqual([]);
   });
 
+  it('has one word for a grid and one for the dashboard in every language', () => {
+    // Without the placeholder {grid}, the MCP tool and the text that threads of earlier 1.3.0 builds have in their logs.
+    const stored = 'Worktree zostaje: używa go inna komórka lub zamknięty grid.';
+    const isOther = (text: string) => /grid|dashboard/i.test(text.replace(/\{grid\}|(narzędziem|herramienta|l’outil|ferramenta) dashboard/g, ''));
+    for (const language of ['pl', 'es', 'fr', 'pt'] as const) {
+      expect((Object.keys(messages) as MessageKey[]).filter((key) => key !== stored && isOther(translate(language, key))), language).toEqual([]);
+    }
+    expect((Object.keys(messages) as MessageKey[]).filter((key) => /\bgrid/i.test(translate('de', key).replace(/\{grid\}/g, '')))).toEqual([]);
+  });
+
   it('translates UI messages and interpolates user content without changing it', () => {
     expect(translate('en', 'Ustawienia')).toBe('Settings');
     expect(translate('de', 'Wybierz język')).toBe('Sprache wählen');

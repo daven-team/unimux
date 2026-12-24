@@ -113,13 +113,13 @@ function TabList({ project, active, countsOf }: { project: Project; active: bool
               e.preventDefault();
               e.stopPropagation();
               openMenu(e.clientX, e.clientY, [
-                { id: 'rename', label: tr("Zmień nazwę gridu…"), onSelect: async () => {
-                  const name = await askText(tr("Nazwa gridu"), t.name);
+                { id: 'rename', label: tr("Zmień nazwę siatki…"), onSelect: async () => {
+                  const name = await askText(tr("Nazwa siatki"), t.name);
                   if (name?.trim()) update((s) => renameTab(s, project.id, t.id, name.trim()));
                 } },
-                { id: 'new-grid', label: tr("Nowy grid") + '…', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
+                { id: 'new-grid', label: tr("Nowa siatka") + '…', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
                 { separator: true },
-                { id: 'close', label: tr("Zamknij grid"), onSelect: () => void closeTab(project.id, t.id) },
+                { id: 'close', label: tr("Zamknij siatkę"), onSelect: () => void closeTab(project.id, t.id) },
               ]);
             }}
             onClick={() => selectTab(project.id, t)}
@@ -183,7 +183,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
       { id: 'add-project', label: tr("Dodaj projekt") + '…', onSelect: () => void createProject() },
       { id: 'new-folder', label: tr("Nowy folder") + '…', shortcut: shortcutText('folder.new') || undefined, onSelect: () => void createProjectFolder() },
       ...(project ? [
-        { id: 'new-grid', label: tr("Nowy grid") + '…', shortcut: shortcutText('grid.new') || undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
+        { id: 'new-grid', label: tr("Nowa siatka") + '…', shortcut: shortcutText('grid.new') || undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
         { id: 'files', label: tr("Przeglądaj pliki projektu"), onSelect: () => openFiles(project) },
       ] : []),
       { separator: true },
@@ -218,9 +218,9 @@ export function ProjectsPanel({ resize }: PanelProps) {
       { id: 'editor', label: tr("Otwórz w Cursorze"), onSelect: () => window.mc.openInEditor(p.path) },
       { id: 'reveal', label: window.mc.platform === 'darwin' ? tr('Pokaż w Finderze') : tr('Otwórz w Eksploratorze'), onSelect: () => window.mc.openPath(p.path) },
       { separator: true },
-      { id: 'new-grid', label: tr("Nowy grid") + '…', shortcut: active ? shortcutText('grid.new') || undefined : undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: p.id } }) },
+      { id: 'new-grid', label: tr("Nowa siatka") + '…', shortcut: active ? shortcutText('grid.new') || undefined : undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: p.id } }) },
       { id: 'files', label: tr("Przeglądaj pliki projektu"), onSelect: () => openFiles(p) },
-      { id: 'history', label: tr("Historia czatów i gridów"), shortcut: active ? shortcutText('history.open') || undefined : undefined, onSelect: () => setUi({ modal: { kind: 'history', projectId: p.id } }) },
+      { id: 'history', label: tr("Historia czatów i siatek"), shortcut: active ? shortcutText('history.open') || undefined : undefined, onSelect: () => setUi({ modal: { kind: 'history', projectId: p.id } }) },
       { separator: true },
       { id: 'to-folder', label: tr("Przenieś do folderu"), submenu: toFolder },
       { colors: PROJECT_COLORS, onPick: (color) => update((st) => updateProject(st, p.id, { color })) },
@@ -284,7 +284,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
         />
         <TabList project={p} active={active} countsOf={countsOf} />
         {active && gone && <SubRow icon="folder" danger label={tr("Folder nie istnieje, wskaż nowy")} onClick={() => void relocateProject(p.id)} />}
-        {active && <SubRow icon="history" label={tr("Historia czatów i gridów")} onClick={() => setUi({ modal: { kind: 'history', projectId: p.id } })} />}
+        {active && <SubRow icon="history" label={tr("Historia czatów i siatek")} onClick={() => setUi({ modal: { kind: 'history', projectId: p.id } })} />}
       </div>
     );
   };

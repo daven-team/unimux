@@ -78,6 +78,7 @@
 /* In a narrow list the link takes a second line. */
 .agent-list__first > .ui-button { max-width: 100%; text-align: left; white-space: normal; }
 .agent-list__mark { max-width: 112px; }
+.agent-list .agent-list__rename { width: 100%; }
 .agent-list__none { flex: 1; min-height: 0; }
 .agent-list__chevron { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--space-7); margin-left: calc(-1 * var(--space-3)); }
 /* Threads start under the name of their agent. */

@@ -183,7 +183,7 @@ try {
   await until(async () => !(await snapshot()).state.automation.paused, 'resume control');
 
   // Check the grid editor and narrow-window layout.
-  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('workspace-tabs')} button`)})).find(b => b.title.includes("Nowy grid")).click()`);
+  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('workspace-tabs')} button`)})).find(b => b.title.includes("Nowa siatka")).click()`);
   await until(() => evaluate(`Boolean(document.querySelector(${js(tid('dialog-grid-cells'))}))`), 'grid editor');
   assert.equal(await evaluate(`document.querySelector(${js(tid('dialog-grid-cells'))}).textContent.includes("Rola / MCP")`), true);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)})).every(s => s.dataset.role === "")`), true);
@@ -193,7 +193,7 @@ try {
   await evaluate(`document.querySelector(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)}).click()`);
   await until(() => evaluate(`!!document.querySelector(${js(tid('context-menu'))})`), 'styled role menu');
   await evaluate(`Array.from(document.querySelectorAll(${js(tid('context-menu-item'))})).find(b => b.textContent.includes("Bez roli")).click()`);
-  await evaluate(`Array.from(document.querySelectorAll(${js(tid('dialog-grid-foot') + ' button')})).find(b => b.textContent.startsWith("Otwórz grid")).click()`);
+  await evaluate(`Array.from(document.querySelectorAll(${js(tid('dialog-grid-foot') + ' button')})).find(b => b.textContent.startsWith("Otwórz siatkę")).click()`);
   await until(async () => (await snapshot()).state.projects[0].tabs.length === 3, 'ordinary UI grid');
   // The new grid opens next to the active one, so it is found by id, not by position.
   const plainGrid = (await snapshot()).state.projects[0].tabs.find((t) => t.id !== 'smoke-grid' && t.id !== created.gridId);

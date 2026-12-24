@@ -10,6 +10,8 @@ export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChang
   onChange?: (event: { target: { value: string } }) => void;
   /** The trigger's data-testid (default `select-trigger`). */
   testId?: string;
+  /** A line above the options that says what is chosen here; it names the list. */
+  heading?: string;
 };
 type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string };
 
@@ -23,7 +25,7 @@ const LIST_MAX_H = 260;
  * id and hint. The trigger keeps the `styled-select` class as a hook for the 1.2.8 layout rules in styles.css until those
  * surfaces move to the design system.
  */
-export function Select({ children, value, onChange, className, disabled, autoFocus, id: ownId, style, title, testId, ...props }: SelectProps) {
+export function Select({ children, value, onChange, className, disabled, autoFocus, id: ownId, style, title, testId, heading, ...props }: SelectProps) {
   const field = useFieldControl({ id: ownId, describedBy: props['aria-describedby'] });
   const id = field.id;
   const options: Option[] = [];
@@ -55,7 +57,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
     const bounds = trigger.current!.getBoundingClientRect();
     const longest = Math.max(0, ...Array.from(popup.current?.querySelectorAll<HTMLElement>('.ui-select__option-label') ?? []).map((label) => label.scrollWidth));
     const width = Math.min(Math.max(bounds.width, 200, longest + 60), window.innerWidth - 16);
-    const height = Math.min(LIST_MAX_H, options.length * OPTION_H + 12);
+    const height = Math.min(LIST_MAX_H, (options.length + (heading ? 1 : 0)) * OPTION_H + 12);
     const below = window.innerHeight - bounds.bottom - 12;
     const above = below < height && bounds.top > below;
     const maxHeight = Math.min(LIST_MAX_H, above ? bounds.top - 12 : below);
@@ -83,7 +85,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
       <span className="ui-select__value">{options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={12} className="ui-select__chevron" />
     </button>
     {open && host && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-select-popup" style={position}
-      aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? id} aria-activedescendant={`${listId}-${active}`}
+      aria-label={heading ?? props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? (heading ? undefined : id)} aria-activedescendant={`${listId}-${active}`}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Tab') {
@@ -105,6 +107,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
           if (index >= 0) setActive(index);
         }
       }}>
+      {heading && <div className="ui-select__heading" aria-hidden="true">{heading}</div>}
       {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-state={index === active ? 'focused' : undefined}
         className={cx('ui-select__option', index === active && 'is-focused')} title={option.title} lang={option.lang}
       onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>

@@ -2,7 +2,7 @@
 // and MC_CLI_NO_REGISTRY keeps the registry PATH out,
 // so the claude and codex cells show their install card; the cmd shell cells start for real.
 // Checks: "Zapisz jako szablon…" in a grid tab's menu saves a 2x2 grid of mixed profiles (cmd shell with a folder, codex muted,
-// claude with a folder, an SSH host) with its dragged sizes; the palette offers "Nowy grid z szablonu: <name>" and saving the grid;
+// claude with a folder, an SSH host) with its dragged sizes; the palette offers "Nowa siatka z szablonu: <name>" and saving the grid;
 // the "Dodaj" menu of another project opens a new grid from the template there: same layout and sizes, same profiles, names,
 // colours, muted flag and SSH host, the folder that exists in that project resolved against its root and the missing one falling
 // back to the root with a note; the grid dialog lists the template with the folder column filled in when loaded.
@@ -104,17 +104,17 @@ try {
   await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
   await app.until(`!!document.querySelector(${js(tid('palette-input'))})`, 'palette');
   await app.setValue(tid('palette-input'), 'szablon');
-  await app.until(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent === 'Nowy grid z szablonu: Pełny stack')`, 'palette template entry');
-  if (!(await app.evaluate(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent.startsWith('Zapisz grid „Stack” jako szablon'))`))) fail('no save-as-template action in the palette');
+  await app.until(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent === 'Nowa siatka z szablonu: Pełny stack')`, 'palette template entry');
+  if (!(await app.evaluate(`[...document.querySelectorAll(${js(tid('palette-item-title'))})].some((e) => e.textContent.startsWith('Zapisz siatkę „Stack” jako szablon'))`))) fail('no save-as-template action in the palette');
   await shot('03-palette.png');
   await app.press('Escape');
-  ok('the palette offers "Nowy grid z szablonu: Pełny stack" and "Zapisz grid „Stack” jako szablon…"');
+  ok('the palette offers "Nowa siatka z szablonu: Pełny stack" and "Zapisz siatkę „Stack” jako szablon…"');
 
   // 3. In project Beta, the Add menu opens a new grid from the template.
   await app.evaluate(`${tabSel(T.betaMain)}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await app.until(`document.querySelector(${js(`${tidStart('workspace-tab-')}[aria-selected="true"]`)})?.dataset.workspaceId === 'grid:${T.betaMain}'`, 'beta in front');
   await app.click(tid('workspace-tabs-add'));
-  await app.until(`[...document.querySelectorAll(${js(tid('context-menu-header'))})].some((e) => e.textContent === 'Nowy grid z szablonu')`, 'template section in the Add menu');
+  await app.until(`[...document.querySelectorAll(${js(tid('context-menu-header'))})].some((e) => e.textContent === 'Nowa siatka z szablonu')`, 'template section in the Add menu');
   await shot('04-add-menu.png');
   await menuClick('Pełny stack');
   const opened = await waitState((s) => s.projects.find((p) => p.id === P.beta).tabs.length === 2, 'grid opened in beta');

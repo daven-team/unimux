@@ -153,6 +153,15 @@ describe('the page', () => {
     expect(find('dialog-mcp-server')).toBeNull();
   });
 
+  it('explains both ways to connect and where the program is looked for', async () => {
+    await open();
+    await click('mcp-server-add');
+    expect(find('mcp-transport-hint').textContent).toContain('program na tym komputerze');
+    expect(find('dialog-mcp-server').textContent).toContain('uruchamiasz też w terminalu (jest w PATH)');
+    await click('mcp-transport-http');
+    expect(find('mcp-transport-hint').textContent).toContain('łączy się z jego adresem');
+  });
+
   it('keeps the form with the secret that could not be saved', async () => {
     await open([{ ...GH, enabled: false, secretEnv: ['K'] }]);
     await click('mcp-server-open-s1');

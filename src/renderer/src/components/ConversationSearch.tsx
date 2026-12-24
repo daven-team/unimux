@@ -38,7 +38,7 @@ const dayStart = (value: string) => (value ? new Date(`${value}T00:00:00`).getTi
 const dayEnd = (value: string) => (value ? new Date(`${value}T23:59:59.999`).getTime() : undefined);
 
 const FOCUSED_REASON: Record<Exclude<FocusedUse, { ok: true }>['reason'], MessageKey> = {
-  none: 'Najpierw zaznacz komórkę w gridzie.',
+  none: 'Najpierw zaznacz komórkę w siatce.',
   project: 'Aktywna komórka należy do innego projektu niż ta rozmowa.',
   folder: 'Aktywna komórka pracuje w innym folderze niż ta rozmowa.',
   busy: 'Aktywna komórka jest zajęta (agent pracuje albo czeka na odpowiedź).',

@@ -124,7 +124,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
         </Button>
       </>}
     >
-      {!targets.length ? <EmptyState icon="agent" title={tr('Żaden grid nie ma komórki Claude ani Codex.')} /> : <>
+      {!targets.length ? <EmptyState icon="agent" title={tr('Żadna siatka nie ma komórki Claude ani Codex.')} /> : <>
         <Textarea testId="agent-prompt-text" className="agent-prompt-text" rows={5} autoFocus spellCheck={false} aria-label={tr('Prompt')} value={text}
           placeholder={tr('Prompt (Enter: nowa linia, Ctrl+Enter: wyślij)')}
           onChange={(value) => { setText(value); setRecall(null); }}
@@ -142,8 +142,8 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
           {usesVars && <Checkbox testId="agent-prompt-vars" checked={fillVars} onChange={setFillVars} label={tr('Wypełnij zmienne {{...}} przed wysłaniem')} />}
         </div>
         <div className="agent-prompt-quick">
-          <Button size="sm" variant="ghost" onClick={() => pick('grid')}>{tr('Agenci tego gridu')}</Button>
-          <Button size="sm" variant="ghost" onClick={() => pick('all')}>{tr('Agenci wszystkich gridów')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => pick('grid')}>{tr('Agenci tej siatki')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => pick('all')}>{tr('Agenci wszystkich siatek')}</Button>
           <Button size="sm" variant="ghost" onClick={() => pick('idle')}>{tr('Tylko wolni')}</Button>
           <Button size="sm" variant="ghost" onClick={() => pick('none')}>{tr('Odznacz wszystkie')}</Button>
         </div>

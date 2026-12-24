@@ -32,7 +32,8 @@
 
 .catalog-skill-editor__form { display: flex; flex-direction: column; gap: var(--space-5); height: min(600px, 100vh - 240px); min-height: 280px; }
 .catalog-skill-editor__form > * { flex: none; }
-.catalog-skill-editor__form > .catalog-skill-editor__text { flex: 1; min-height: 160px; }
+.catalog-skill-editor__form > .catalog-skill-editor__text { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-height: 180px; }
+.catalog-skill-editor__text > .text-code-editor { flex: 1; min-height: 0; }
 .catalog-skill-editor__pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6); }
 .catalog-skill-editor__pair > .ui-field { flex: 1 1 240px; }
 .catalog-skill-editor__scope { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }

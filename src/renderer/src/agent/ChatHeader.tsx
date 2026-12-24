@@ -1,5 +1,5 @@
 /** The head of a chat: whose it is, what it is called, the model and the permission level it runs with, and its actions. */
-import { useEffect, useReducer, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useReducer, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
 import type { ChatResult, ChatThread, ModelInfo, PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { tr as say, useI18n } from '../i18n';
@@ -9,19 +9,20 @@ import { Chip } from '../ui/Chip';
 import { useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
-import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
-import { archiveThread, branchThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
+import { archiveThread, branchThread, renameThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
 import { draftKey, isEmptyContent, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
-import { hasMessages, hasUnimuxTools, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { agentTransportOf } from './composerLogic';
+import { hasMessages, hasUnimuxTools, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { deleteMedia } from './mediaSpace';
 import { ThreadCost } from './ThreadCost';
 import { REQUESTS, seedRequest } from './chatRequests';
+import { RenameField } from './RenameField';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
 import { useThreadValue } from './threadStore';
@@ -59,12 +60,15 @@ function ModelPicker({ provider, model, isReady = false, disabled, onChange }: M
   const hidden = useStore((st) => st.s.settings.providers?.[provider]?.hiddenModels);
   const choices = modelChoices(useModels(provider, isReady), hidden, model);
   if (choices.length === 0) return null;
+  const label = `${tr('Model')}: ${choices.find((m) => m.id === model)?.label ?? tr('Domyślny')}`;
   return (
     <Select
       className="chat-head__model"
       value={model ?? ''}
       disabled={disabled}
-      aria-label={tr('Model')}
+      aria-label={label}
+      title={label}
+      heading={tr('Model, którego używa agent')}
       testId="chat-model"
       onChange={(e) => { if (e.target.value !== (model ?? '')) onChange(e.target.value || null); }}
     >
@@ -84,10 +88,12 @@ export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolea
   });
 }
 
-function PermissionPicker({ level, disabled, onChange }: { level: PermissionLevel; disabled?: boolean; onChange: (level: PermissionLevel) => void }) {
+function PermissionPicker({ provider, level, disabled, onChange }: { provider: ProviderId; level: PermissionLevel; disabled?: boolean; onChange: (level: PermissionLevel) => void }) {
   const { tr } = useI18n();
   const confirm = useConfirm();
+  const settings = useStore((st) => st.s.settings);
   const label = tr(PERMISSION_LABELS[level]);
+  const note = (at: PermissionLevel) => tr(permissionNote(agentTransportOf(provider), at), { provider: providerDisplayName(provider, settings) });
 
   async function choose(next: PermissionLevel): Promise<void> {
     if (next === level) return;
@@ -99,53 +105,19 @@ function PermissionPicker({ level, disabled, onChange }: { level: PermissionLeve
       className="chat-head__permission"
       iconRight="chevron-down"
       disabled={disabled}
-      title={tr('Uprawnienia')}
+      title={`${tr('Uprawnienia')}: ${label}\n${note(level)}`}
       aria-label={`${tr('Uprawnienia')}: ${label}`}
       aria-haspopup="menu"
       testId="chat-permission"
-      onClick={(e) => openMenuAt(e.currentTarget, permissionChoices().map(({ value, label: name }) => ({
-        id: value, label: tr(name), checked: value === level, testId: `chat-permission-${value}`, onSelect: () => void choose(value),
-      })))}
+      onClick={(e) => openMenuAt(e.currentTarget, [
+        { header: tr('Co agent może zrobić bez pytania') },
+        ...permissionChoices().map(({ value, label: name }) => ({
+          id: value, label: tr(name), description: note(value), checked: value === level, testId: `chat-permission-${value}`, onSelect: () => void choose(value),
+        })),
+      ])}
     >
       {label}
     </Button>
-  );
-}
-
-/** The title as a field: Enter or leaving it saves, Esc does not. */
-function RenameField({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
-  const { tr } = useI18n();
-  const [text, setText] = useState(title);
-  // Closing the field also takes the focus from it.
-  const isDone = useRef(false);
-
-  function finish(next: string | null): void {
-    if (isDone.current) return;
-    isDone.current = true;
-    const wanted = next?.trim();
-    onDone(wanted && wanted !== title ? wanted : null);
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>): void {
-    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key !== 'Enter' && e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    finish(e.key === 'Enter' ? text : null);
-    composerField()?.focus();
-  }
-
-  return (
-    <Input
-      className="chat-head__rename"
-      value={text}
-      autoFocus
-      aria-label={tr('Zmień nazwę')}
-      testId="chat-rename-field"
-      onChange={setText}
-      onFocus={(e) => e.currentTarget.select()}
-      onKeyDown={onKeyDown}
-      onBlur={() => finish(text)}
-    />
   );
 }
 
@@ -223,10 +195,13 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
       title={isRenaming
         ? (
           <RenameField
+            className="chat-head__rename"
             title={title}
-            onDone={(next) => {
+            testId="chat-rename-field"
+            onDone={(next, isByKey) => {
               setRenaming(false);
-              if (next !== null) void run(() => window.mc.chat.rename(thread.id, next));
+              if (next !== null) void renameThread(thread.id, next);
+              if (isByKey) composerField()?.focus();
             }}
           />
         )
@@ -241,7 +216,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         // A session that can switch does so before its next turn, one that cannot is started again for it.
         onChange={(model) => void change(() => window.mc.chat.setModel(thread.id, model), (m) => m.working || isLive(m) && !m.caps?.models)}
       />
-      <PermissionPicker level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
+      <PermissionPicker provider={thread.provider} level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
       {actions}
       {canHandOver(thread.provider) && (
         <IconButton
@@ -288,7 +263,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
   return (
     <Head agentRef={draft.agentRef} title={<h2 className="chat-head__title">{tr('Nowy wątek')}</h2>}>
       <ModelPicker provider={provider} model={draft.model} disabled={starting} onChange={(model) => change({ model })} />
-      {permission && <PermissionPicker level={permission} disabled={starting} onChange={(level) => change({ permission: level })} />}
+      {permission && <PermissionPicker provider={provider} level={permission} disabled={starting} onChange={(level) => change({ permission: level })} />}
     </Head>
   );
 }

@@ -401,9 +401,12 @@ function ServerForm({ start, onClose }: { start: McpServerForm; onClose: () => v
           options={[{ value: 'stdio', label: tr('Polecenie (stdio)'), testId: 'mcp-transport-stdio' }, { value: 'http', label: tr('Adres (HTTP)'), testId: 'mcp-transport-http' }]}
           onChange={(transport) => change({ transport })}
         />
+        <p className="catalog-mcp-note" data-testid="mcp-transport-hint">
+          {tr(form.transport === 'stdio' ? 'stdio: serwer to program na tym komputerze, agent sam go uruchamia.' : 'HTTP: serwer już gdzieś działa, agent łączy się z jego adresem.')}
+        </p>
         {form.transport === 'stdio' ? (
           <>
-            <Field label={tr('Polecenie')} hint={tr('Nazwa programu z PATH albo pełna ścieżka.')} error={errorOf('command')}>
+            <Field label={tr('Polecenie')} hint={tr('Nazwa programu, który uruchamiasz też w terminalu (jest w PATH), albo pełna ścieżka do niego.')} error={errorOf('command')}>
               <Input className="catalog-mcp-mono" value={form.command} maxLength={4096} testId="mcp-server-command" onChange={(command) => change({ command })} />
             </Field>
             <Field label={tr('Argumenty')} hint={tr('Po jednym w wierszu.')}>

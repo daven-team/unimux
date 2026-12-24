@@ -107,7 +107,7 @@ export function splitMenuItems(id: string): MenuItem[] {
   const besideNow = useSplitStore.getState().on && sidesNow().fileId === id;
   return besideNow
     ? [{ id: 'split-close', label: tr('Zamknij widok obok'), onSelect: closeSplit }, { id: 'split-swap', label: tr('Zamień strony'), onSelect: swapSplitSides }]
-    : [{ id: 'split-open', label: tr('Otwórz obok gridu'), onSelect: () => openBesideGrid(id) }];
+    : [{ id: 'split-open', label: tr('Otwórz obok siatki'), onSelect: () => openBesideGrid(id) }];
 }
 
 /** The keyboard follows a click: a click in the grid puts its tab in front, a click beside it the file tab. */

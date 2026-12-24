@@ -100,7 +100,6 @@ export const agentModeChatMessages = {
   '+ Nowy agent': ['+ New agent', '+ Neuer Agent', '+ Nuevo agente', '+ Nouvel agent', '+ Novo agente'],
   '+ Nowy wątek': ['+ New thread', '+ Neuer Thread', '+ Nuevo hilo', '+ Nouveau fil', '+ Novo tópico'],
   'Nowy wątek': ['New thread', 'Neuer Thread', 'Nuevo hilo', 'Nouveau fil', 'Novo tópico'],
-  'Wątek główny': ['Main thread', 'Hauptthread', 'Hilo principal', 'Fil principal', 'Tópico principal'],
   'Zarchiwizowane ({count})': ['Archived ({count})', 'Archiviert ({count})', 'Archivados ({count})', 'Archivés ({count})', 'Arquivados ({count})'],
   'Archiwizuj': ['Archive', 'Archivieren', 'Archivar', 'Archiver', 'Arquivar'],
   'Przywróć z archiwum': ['Restore from archive', 'Aus dem Archiv holen', 'Restaurar del archivo', 'Restaurer depuis les archives', 'Restaurar do arquivo'],

@@ -18,6 +18,8 @@ export type MenuItem =
   | {
       id: string;
       label: string;
+      /** A line under the label that says what the choice means. */
+      description?: string;
       icon?: IconName;
       shortcut?: string;
       checked?: boolean;

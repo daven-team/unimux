@@ -176,7 +176,7 @@ export const providerMessages = {
   'Edytuj punkt końcowy': ['Edit the endpoint', 'Endpunkt bearbeiten', 'Editar el punto de conexión', 'Modifier le point de terminaison', 'Editar o ponto de extremidade'],
   'Podaj nazwę': ['Enter a name', 'Gib einen Namen ein', 'Indica un nombre', 'Indiquez un nom', 'Indique um nome'],
   'Podaj polecenie': ['Enter a command', 'Gib einen Befehl ein', 'Indica un comando', 'Indiquez une commande', 'Indique um comando'],
-  'Nazwa programu z PATH albo pełna ścieżka.': ['A program name from PATH or a full path.', 'Ein Programmname aus PATH oder ein vollständiger Pfad.', 'El nombre de un programa del PATH o una ruta completa.', 'Un nom de programme du PATH ou un chemin complet.', 'O nome de um programa do PATH ou um caminho completo.'],
+  'Nazwa programu, który uruchamiasz też w terminalu (jest w PATH), albo pełna ścieżka do niego.': ['The name of a program you can also run in a terminal (it is in PATH), or its full path.', 'Der Name eines Programms, das du auch im Terminal starten kannst (es steht in PATH), oder sein vollständiger Pfad.', 'El nombre de un programa que también puedes ejecutar en un terminal (está en el PATH) o su ruta completa.', 'Le nom d’un programme que vous pouvez aussi lancer dans un terminal (il est dans le PATH), ou son chemin complet.', 'O nome de um programa que também pode executar num terminal (está no PATH) ou o caminho completo dele.'],
   'Argumenty': ['Arguments', 'Argumente', 'Argumentos', 'Arguments', 'Argumentos'],
   'Po jednym w wierszu.': ['One per line.', 'Eines pro Zeile.', 'Uno por línea.', 'Un par ligne.', 'Um por linha.'],
   'Gdzie działa': ['Where it runs', 'Wo es läuft', 'Dónde se ejecuta', "Où elle s'exécute", 'Onde funciona'],

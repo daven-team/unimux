@@ -272,7 +272,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const folder = file.path.endsWith('/');
     openMenu(e.clientX, e.clientY, [
       { id: 'diff', label: tr('Pokaż zmiany'), icon: 'diff', disabled: folder, onSelect: () => openDiff(file, source) },
-      { id: 'diff-beside', label: tr('Pokaż zmiany obok gridu'), icon: 'split', disabled: folder, onSelect: () => { openDiff(file, source, true); openBesideGrid(); } },
+      { id: 'diff-beside', label: tr('Pokaż zmiany obok siatki'), icon: 'split', disabled: folder, onSelect: () => { openDiff(file, source, true); openBesideGrid(); } },
       { id: 'edit', label: tr('Otwórz w edytorze'), icon: 'code-editor', disabled: !relative, onSelect: () => { if (relative) void openFile(projectId, relative); } },
       { id: 'locate', label: tr('Pokaż w panelu plików'), icon: 'file', disabled: !relative, onSelect: () => { if (relative) locateInFiles(projectId, relative); } },
       { separator: true },

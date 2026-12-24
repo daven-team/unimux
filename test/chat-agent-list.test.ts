@@ -57,10 +57,10 @@ describe('agent directory', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let openAgentDraft: any;
+let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let MenuHost: any; let openAgentDraft: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
-const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]);
+const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn();
 let providerRows: object[] = [];
 
 const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
@@ -75,7 +75,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { start, visible, read, send, list, models: async () => [] },
+      chat: { start, visible, read, send, list, rename, models: async () => [] },
       providers: { list: async () => providerRows, secretNames: async () => [] },
       ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
       catalog: { list: async () => [] },
@@ -91,12 +91,14 @@ beforeAll(async () => {
   ({ AgentMain: Main } = await load('agent/AgentMain'));
   ({ AgentList: List } = await load('agent/AgentList'));
   ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
+  ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
   ({ openAgentDraft } = await load('agent/threadStore'));
   await (await load('features')).loadFeatures();
 });
 
 beforeEach(async () => {
   for (const f of [start, visible, send]) f.mockReset();
+  rename.mockReset().mockResolvedValue({ ok: true });
   send.mockResolvedValue({ ok: true });
   read.mockReset().mockImplementation(async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
   providerRows = [view('claude', 'Claude'), view('codex', 'Codex', { agentReady: false, signedIn: false })];
@@ -108,7 +110,7 @@ beforeEach(async () => {
     projects: ['p', 'q'].map((id) => ({ ...s.projects[0], id, name: id.toUpperCase(), path: `C:\\${id}`, tabs: [], activeTabId: null, archive: [] })),
     activeProjectId: 'p',
   }));
-  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main)));
+  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main), React.createElement(MenuHost)));
 });
 afterEach(async () => {
   await mounted.unmount();
@@ -124,10 +126,10 @@ const labels = (el: Element) => [...el.querySelectorAll('[role="img"]')].map((x)
 const openTabs = () => store.getS().settings.agentMode?.openThreads ?? [];
 
 describe('agent list', () => {
-  it('shows the face, the name and the job of every agent and nothing more while it is idle', async () => {
+  it('shows the face and the name of every agent, the job of an own one and nothing more while it is idle', async () => {
     await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', icon: 'eye', job: 'Reads changes' })]));
     const rows = ['builtin-claude', 'builtin-codex', 'project-p-reviewer'].map((slug) => q(`agent-item-${slug}`));
-    expect(rows.map((r) => r.textContent)).toEqual(['ClaudeFor any task in the project', 'CodexFor any task in the project', 'ReviewerReads changes']);
+    expect(rows.map((r) => r.textContent)).toEqual(['Claude', 'Codex', 'ReviewerReads changes']);
     expect(rows.map((r) => r.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex', undefined]);
     expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual([undefined, undefined, 'eye']);
     expect(labels(rows[0])).toEqual([]);
@@ -230,6 +232,38 @@ describe('agent list', () => {
     expect(q('thread-item-busy').querySelector('.ui-spinner')).not.toBeNull();
     expect(labels(q('thread-item-bad'))).toEqual([['Error', 'Error']]);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('says which thread is the main one, that stands before the newer ones', async () => {
+    await have(t('m'));
+    await press(q('agent-item-builtin-claude'), 'ArrowRight');
+    expect(q('thread-item-m').textContent).toBe('m');
+    await have(t('a', { createdAt: 2 }), t('b', { createdAt: 3 }));
+    expect([...document.querySelectorAll('[data-testid^="thread-item-"]')].map((row) => row.textContent)).toEqual(['mmain', 'b', 'a']);
+    expect(q('thread-item-m').querySelector('.ui-badge')!.getAttribute('title')).toBe('Main thread: a click on the agent opens it.');
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('renames a thread in its row from its menu, without opening it', async () => {
+    await have(t('Prices'), t('Docs', { createdAt: 2 }));
+    await press(q('agent-item-builtin-claude'), 'ArrowRight');
+    const open = async () => {
+      await act(async () => { q('thread-item-Docs').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+      await click(q('thread-menu-rename'));
+      return q('thread-rename-field') as HTMLInputElement;
+    };
+    let field = await open();
+    expect([field.value, document.activeElement === field]).toEqual(['Docs', true]);
+    expect(await axeViolations(q('agent-list'))).toEqual([]);
+    await click(field);
+    await typeInto(field, 'x');
+    await press(field, 'Escape');
+    expect([q('thread-rename-field'), document.activeElement === q('thread-item-Docs'), rename.mock.calls.length]).toEqual([null, true, 0]);
+    field = await open();
+    await typeInto(field, ' Guide ');
+    await press(field, 'Enter');
+    expect(rename.mock.calls).toEqual([['Docs', 'Guide']]);
+    expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
   });
 
   it('opens the main thread of an agent, or a draft that starts nothing', async () => {

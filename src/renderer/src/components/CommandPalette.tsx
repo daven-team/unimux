@@ -176,7 +176,7 @@ function PaletteInner() {
     ];
     if (!project) out.push(...ssh);
     if (project) {
-      out.push({ kind: tr('Akcja'), title: tr('Nowy grid / szablon…'), icon: 'grid', combo: keys('grid.new') || undefined, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
+      out.push({ kind: tr('Akcja'), title: tr('Nowa siatka / szablon…'), icon: 'grid', combo: keys('grid.new') || undefined, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
       out.push({ kind: tr('Akcja'), title: tr("Nowy terminal (zakładka)"), icon: 'terminal', combo: keys('terminal.new') || undefined, run: () => quickTab() });
       out.push(...ssh);
       if (tab?.cells.some((c) => c.ssh)) out.push({ kind: tr('Akcja'), title: tr('SSH: wysyłanie masowe'), icon: 'server', run: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: tab.id } }) });
@@ -184,7 +184,7 @@ function PaletteInner() {
       out.push({ kind: tr('Akcja'), title: tr("Historia projektu"), icon: 'history', combo: keys('history.open') || undefined, run: () => setUi({ modal: { kind: 'history', projectId: project.id } }) });
       out.push({ kind: tr('Akcja'), title: tr("Otwórz folder projektu"), icon: 'folder', run: () => window.mc.openPath(project.path) });
       out.push({ kind: tr('Akcja'), title: tr("Otwórz projekt w Cursorze"), icon: 'code-editor', run: () => window.mc.openInEditor(project.path) });
-      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz grid „{name}” jako szablon…', { name: tab.name }), icon: 'grid', run: () => void saveGridAsTemplate(project.id, tab.id) });
+      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz siatkę „{name}” jako szablon…', { name: tab.name }), icon: 'grid', run: () => void saveGridAsTemplate(project.id, tab.id) });
       if (tab) out.push({ kind: tr('Akcja'), title: tr('Zamknij zakładkę „{name}”', { name: tab.name }), icon: 'close', combo: keys('tab.close') || undefined, run: () => void closeTab(project.id, tab.id) });
       // Every agent of the grid on screen at once (the grid tab's menu offers the same).
       if (tab) for (const a of gridAgentActions(project.id, tab.id)) out.push({ kind: tr('Akcja'), title: a.title, icon: a.id === 'restart' ? 'refresh' : 'grid', desc: tab.name, run: a.run });
@@ -281,14 +281,14 @@ function PaletteInner() {
     if (project) {
       // 1.1.1: grid templates; their folders are resolved against this project (a missing one falls back to its root).
       for (const pr of templatesFor(s.presets, project.id))
-        out.push({ kind: tr('Szablon'), title: tr('Nowy grid z szablonu: {name}', { name: pr.name }), desc: `${describeLayout(pr.layout)} · ${pr.projectId ? tr('Szablon projektu') : tr('Szablon globalny')}`, run: () => void openTemplate(project.id, pr.id) });
+        out.push({ kind: tr('Szablon'), title: tr('Nowa siatka z szablonu: {name}', { name: pr.name }), desc: `${describeLayout(pr.layout)} · ${pr.projectId ? tr('Szablon projektu') : tr('Szablon globalny')}`, run: () => void openTemplate(project.id, pr.id) });
       for (const pf of s.profiles) {
         const label = profileOptionLabel(pf, cliStatus, tr);
         out.push({ kind: '+ agent', title: label, desc: tr("Dodaj komórkę do siatki"), run: () => void addAgent(pf.id) });
         out.push({ kind: tr('Terminal'), title: label, desc: tr("Nowa zakładka z jednym terminalem"), run: () => quickTab(pf.id) });
       }
       for (const a of project.archive)
-        out.push({ kind: tr('Historia'), title: a.name, desc: tr('zamknięty grid {layout}, przywróć', { layout: describeLayout(a.layout) }), run: () => restoreArchived(project.id, a.id) });
+        out.push({ kind: tr('Historia'), title: a.name, desc: tr('zamknięta siatka {layout}, przywróć', { layout: describeLayout(a.layout) }), run: () => restoreArchived(project.id, a.id) });
       for (const x of sessions)
         out.push({ kind: x.cli, title: x.title, desc: tr("wznów w nowej zakładce · Shift: w nowej komórce"), run: (shift) => resumeSession(x, shift ? 'newCell' : 'newTab') });
     }

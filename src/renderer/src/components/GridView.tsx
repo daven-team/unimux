@@ -82,11 +82,11 @@ export const GridView = memo(function GridView() {
         <div className="start-screen-body">
           <Logo size={56} />
           <h2>unimux</h2>
-          <p>{tr("Dodaj projekt, otwórz w nim grid terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</p>
+          <p>{tr("Dodaj projekt, otwórz w nim siatkę terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</p>
           <Button variant="primary" size="lg" icon="plus" onClick={() => void createProject()}>{tr("Nowy projekt")}</Button>
           <div className="start-screen-keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
-            <span><ShortcutKbd id="grid.new" />  {tr("Nowy grid")}</span>
+            <span><ShortcutKbd id="grid.new" />  {tr("Nowa siatka")}</span>
             <span><ShortcutKbd id="agent.add" />  {tr("Dodaj agenta")}</span>
           </div>
         </div>
@@ -100,8 +100,8 @@ export const GridView = memo(function GridView() {
         <div className="start-screen-body">
           <ProjectIconView project={project} size="xl" />
           <h2>{project.name}</h2>
-          <p>{tr("Otwórz grid terminali albo pojedynczy terminal z wybranym agentem.")}</p>
-          <Button variant="primary" size="lg" icon="plus" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{tr("Nowy grid")}</Button>
+          <p>{tr("Otwórz siatkę terminali albo pojedynczy terminal z wybranym agentem.")}</p>
+          <Button variant="primary" size="lg" icon="plus" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{tr("Nowa siatka")}</Button>
           <div className="start-screen-actions">
             {profiles.map((p) => (
               <Button key={p.id} onClick={() => quickTab(p.id)} title={tr("Nowa zakładka z jednym terminalem")}>
@@ -110,12 +110,12 @@ export const GridView = memo(function GridView() {
             ))}
           </div>
           <Button variant="ghost" icon="history" onClick={() => setUi({ modal: { kind: 'history', projectId: project.id } })}>
-            {tr("Historia czatów i gridów")}
+            {tr("Historia czatów i siatek")}
           </Button>
           <div className="start-screen-keys">
             <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
             <span><ShortcutKbd id="terminal.new" />  {tr("Terminal")}</span>
-            <span><ShortcutKbd id="grid.new" />  {tr("Grid")}</span>
+            <span><ShortcutKbd id="grid.new" />  {tr("Siatka")}</span>
           </div>
         </div>
       </div>
@@ -128,7 +128,7 @@ export const GridView = memo(function GridView() {
       <div data-testid="start-screen" className="start-screen">
         <div className="start-screen-body">
           <h2>{tab.name}</h2>
-          <p>{tr('Ten grid jest w osobnym oknie.')}</p>
+          <p>{tr('Ta siatka jest w osobnym oknie.')}</p>
           <div className="start-screen-actions">
             <Button variant="primary" onClick={() => window.mc.detach.focus(away)}>{tr('Pokaż okno')}</Button>
             <Button onClick={() => requestAttach(away)}>{tr('Przypnij z powrotem')}</Button>

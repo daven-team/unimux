@@ -1045,7 +1045,7 @@ impl<A: Automation> Run<'_, A> {
                 .map(js::to_string)
                 .unwrap_or_else(|| self.actor().to_string());
             let message = self.say(
-                "{agent} chce zamknąć grid „{grid}” i anulować niedokończone zadania ({count}). Zgodzić się?",
+                "{agent} chce zamknąć siatkę „{grid}” i anulować niedokończone zadania ({count}). Zgodzić się?",
                 &[
                     ("agent", me),
                     ("grid", grid.filter(|g| !g.is_null()).map(|g| js::to_string(&g)).unwrap_or_default()),
@@ -1053,7 +1053,7 @@ impl<A: Automation> Run<'_, A> {
                 ],
             );
             let schema = json!({ "type": "object", "required": ["confirm"], "properties": { "confirm": {
-                "type": "boolean", "title": self.say("Zamknij grid i anuluj zadania", &[]), "default": false } } });
+                "type": "boolean", "title": self.say("Zamknij siatkę i anuluj zadania", &[]), "default": false } } });
             let answer = elicit(message, schema).await;
             let confirmed = answer.content.as_ref().and_then(|c| c.get("confirm")) == Some(&Value::Bool(true));
             if answer.action != "accept" || !confirmed {
