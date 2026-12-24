@@ -195,6 +195,11 @@ struct Live {
 }
 
 impl Live {
+    /// Whether the process has other sessions; with its last one it ends.
+    fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.host) > 1
+    }
+
     fn attach(host: &Arc<CodexHost>, id: &str, session: &Arc<Session>) -> Result<Live, RpcError> {
         host.attach(id, session)?;
         Ok(Live { host: host.clone(), id: id.to_string(), session: session.clone() })
@@ -320,15 +325,16 @@ impl CodexAdapter {
     }
 
     /// Ends the running turn and waits for its end; nothing to do when it has just ended by itself. An error closes the session
-    /// of this thread alone: the process goes on for the others.
+    /// of this thread alone: the process goes on for the others, and maybe the turn with it, so the user hears of that.
     async fn interrupt_turn(&self) -> Result<(), ChatError> {
         let live = self.live()?;
         let Some(turn) = live.session.active_turn() else { return Ok(()) };
         match live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await {
             Err(e) if live.session.active_turn().as_ref() == Some(&turn) => Err(chat_error(e)),
-            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn))
-                .await
-                .map_err(|_| ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn")),
+            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn)).await.map_err(|_| {
+                let error = ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn");
+                if live.is_shared() { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error }
+            }),
         }
     }
 
@@ -343,8 +349,7 @@ impl CodexAdapter {
             let denied = ApprovalDecision { option_id: "deny".into(), ..Default::default() };
             live.host.peer().respond(id, Ok(decision_result(&method, &request, &denied)));
         }
-        // With its last session the process ends anyway.
-        if Arc::strong_count(&live.host) > 1 {
+        if live.is_shared() {
             let unsubscribe = live.host.call("thread/unsubscribe", json!({ "threadId": live.id }));
             let _ = tokio::time::timeout(STOP_WAIT, unsubscribe).await;
         }

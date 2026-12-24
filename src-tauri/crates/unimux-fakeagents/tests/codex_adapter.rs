@@ -334,6 +334,10 @@ async fn a_turn_that_does_not_end_after_a_stop_is_left_and_its_thread_resumes() 
     h.svc.stop_turn(&a).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Interrupted);
     assert!((5..10).contains(&asked.elapsed().as_secs()), "{:?}", asked.elapsed());
+    // The process may still work on it, which nobody sees any more.
+    let warned =
+        |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == unimux_chat::notices::STOP_NOT_CONFIRMED);
+    h.until(&a, "the warning", warned).await;
     // The other thread still works on the same process.
     assert_eq!(h.processes(), 1);
     assert!(!h.events(&b).iter().any(|e| matches!(e, ThreadEvent::TurnEnded { .. } | ThreadEvent::SessionEnded { .. })));

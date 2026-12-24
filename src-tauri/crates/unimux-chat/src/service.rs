@@ -1751,13 +1751,15 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Interrupt { by_user: false, reply }).await?
     }
 
-    /// The user stops the turn that runs or the start: what they queued waits until they send one of the messages or a new one.
+    /// The user stops the turn that runs or the start: what they queued waits until they send one of the messages.
+    /// A new one goes out alone.
     pub async fn stop_turn(&self, thread: &ThreadId) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::Interrupt { by_user: true, reply }).await?
     }
 
     /// The user goes on after `turn`, which failed or was stopped, with `input`: its message again, or a word to continue. It goes
-    /// out before the queue. Nothing happens when `turn` is no longer the last one: two clicks are one turn.
+    /// out before the queue, and an open question stays open. Nothing happens when `turn` is no longer the last one: two clicks
+    /// are one turn.
     pub async fn go_on(&self, thread: &ThreadId, turn: TurnId, input: UserInput) -> Result<(), ChatError> {
         let before = self.shared.prepared(thread, None);
         self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
@@ -1775,8 +1777,8 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
     }
 
-    /// The user edits the queued message `id`: it does not go out meanwhile, nor does what they queued behind it. `None`: they are
-    /// done. Without that word it goes on after some minutes.
+    /// The user edits the queued message `id`: it does not go out meanwhile, nor does what they had queued behind it. `None`: they
+    /// are done. Without that word it goes on after some minutes.
     pub async fn hold_queued(&self, thread: &ThreadId, id: Option<String>) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::HoldQueued { id, reply }).await?
     }
