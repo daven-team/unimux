@@ -164,7 +164,7 @@ async fn set_host_key(bridge: &AppBridge, call: &AppCall, host: &Value, key_id: 
     }
 }
 
-/// Why a login failed; one whose question ran out of time says so whatever the login made of it.
+/// Why a login failed; one whose question nobody answered says so whatever the login made of it.
 fn why_not(call: &AppCall, code: SshErrorCode) -> String {
     if call.unanswered.load(Ordering::SeqCst) { NO_ANSWER.into() } else { describe(code) }
 }
@@ -221,8 +221,8 @@ struct Probe {
     target: String,
     /// The user accepted the server's host key during this login.
     host_key: Arc<AtomicBool>,
-    /// [`AppCall::unanswered`].
-    unanswered: Arc<AtomicBool>,
+    /// A question is in the dialog and the user has not answered it.
+    asking: Arc<AtomicBool>,
 }
 
 type Waiter = oneshot::Sender<Result<Arc<dyn Connection>, SshErrorCode>>;
@@ -320,14 +320,20 @@ impl SessionSink for McpProbes {
         let Some(prompt) = prompt.cloned() else { return };
         let Some(prompt_id) = prompt.get("id").and_then(Value::as_str).map(str::to_string) else { return };
         let probe = self.probes.lock().get(session_id).cloned();
+        if let Some(p) = &probe {
+            p.asking.store(true, Ordering::SeqCst);
+        }
         let (coordinator, id) = (self.coordinator.clone(), session_id.to_string());
         spawn(async move {
             let bridge = probe.as_ref().and_then(|p| p.bridge.upgrade());
             let reply = match (&probe, bridge) {
-                (Some(p), Some(b)) => b.secret(&p.cell, &p.target, prompt).await.unwrap_or_else(|Unanswered| {
-                    p.unanswered.store(true, Ordering::SeqCst);
-                    None
-                }),
+                (Some(p), Some(b)) => match b.secret(&p.cell, &p.target, prompt).await {
+                    Ok(reply) => {
+                        p.asking.store(false, Ordering::SeqCst);
+                        reply
+                    }
+                    Err(Unanswered) => None,
+                },
                 _ => None,
             };
             let answer = answer_of(&id, &prompt_id, reply);
@@ -389,7 +395,7 @@ async fn connect(
     let coordinator = link(ctx).coordinator.clone();
     let id = format!("mcp:{}", uuid::Uuid::new_v4());
     let (tx, rx) = oneshot::channel();
-    let host_key = Arc::new(AtomicBool::new(false));
+    let (host_key, asking) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     probes.waiters.lock().insert(id.clone(), tx);
     let target = endpoint_name(host, &bridge.state());
     let probe = Probe {
@@ -397,7 +403,7 @@ async fn connect(
         cell: call.cell.clone(),
         target,
         host_key: host_key.clone(),
-        unanswered: call.unanswered.clone(),
+        asking: asking.clone(),
     };
     probes.probes.lock().insert(id.clone(), probe);
     let session = Session { probes, coordinator: coordinator.clone(), id: id.clone(), host_key };
@@ -406,7 +412,13 @@ async fn connect(
         rx.await.unwrap_or(Err(SshErrorCode::Unknown))
     };
     let conn = tokio::select! {
-        r = login => r?,
+        r = login => r.inspect_err(|_| {
+            // The coordinator, the dialog and the server each have a time limit of their own. Whichever ends the login while
+            // its question is still open, nobody answered.
+            if asking.load(Ordering::SeqCst) {
+                call.unanswered.store(true, Ordering::SeqCst);
+            }
+        })?,
         _ = call.cancel.cancelled() => return Err(SshErrorCode::Cancelled),
     };
     Ok((session, conn))
@@ -703,6 +715,7 @@ mod tests {
     struct Fake {
         script: Script,
         files: Arc<FakeFiles>,
+        sessions: Mutex<Vec<String>>,
         users: Mutex<Vec<String>>,
         typed: Mutex<Vec<String>>,
         commands: Mutex<Vec<String>>,
@@ -721,6 +734,7 @@ mod tests {
         ) -> BoxFuture<'static, Result<Arc<dyn Connection>, SshErrorCode>> {
             let (f, id) = (self.0.clone(), id.to_string());
             f.users.lock().push(req.username.clone());
+            f.sessions.lock().push(id.clone());
             Box::pin(async move {
                 let conn = || Ok(Arc::new(FakeConn(f.files.clone())) as Arc<dyn Connection>);
                 match f.script {
@@ -798,6 +812,7 @@ mod tests {
         let fake = Arc::new(Fake {
             script,
             files,
+            sessions: Mutex::default(),
             users: Mutex::default(),
             typed: Mutex::default(),
             commands: Mutex::default(),
@@ -932,6 +947,36 @@ mod tests {
         no_probe_left(&s);
     }
 
+    /// The coordinator's own limit for a question may end before the one of the dialog: that is no cancel of the user.
+    #[tokio::test]
+    async fn a_question_that_the_login_did_not_wait_for_is_told_as_unanswered() {
+        for install in [false, true] {
+            let s = setup(Script::AskPassword { then_fail: false }, FakeFiles::new(&[]));
+            let running = tokio::spawn({
+                let (b, ctx, host) = (s.bridge.clone(), s.ctx.clone(), host(&s));
+                async move {
+                    if install {
+                        install_key(&b, &ctx, &install_call(), &host, KEY, &public()).await
+                    } else {
+                        run(b, call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await
+                    }
+                }
+            });
+            let request = sent_event(&s.sent, "mcp:secret").await;
+            // The login hears no answer while the dialog is still open, as when the time of the coordinator is up.
+            let cell_id = s.fake.sessions.lock()[0].clone();
+            let prompt_id = request["prompt"]["id"].as_str().unwrap().to_string();
+            assert!(link(&s.ctx).coordinator.answer(PromptAnswer::Cancel { cell_id, prompt_id }));
+            let answer = running.await.unwrap();
+            if install {
+                assert_eq!(answer, Err(OpError::message(NO_ANSWER)));
+            } else {
+                assert_eq!(answer, Ok(json!({ "ok": false, "error": NO_ANSWER })));
+            }
+            no_probe_left(&s);
+        }
+    }
+
     #[tokio::test]
     async fn install_key_creates_dir_and_file_with_modes() {
         let files = FakeFiles::new(&[]);
@@ -1050,7 +1095,7 @@ mod tests {
             cell: "plain".into(),
             target: "web".into(),
             host_key: Arc::default(),
-            unanswered: Arc::default(),
+            asking: Arc::default(),
         };
         probes(&s.ctx).probes.lock().insert(id.clone(), probe);
         // A question of an `mcp:` session goes to the main window's dialog for the probe's cell.

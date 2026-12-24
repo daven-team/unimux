@@ -9,14 +9,15 @@
 //! The engine's messages are Polish (the panel shows them); the agent gets them in English ([`english`]).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 
 use serde_json::{Map, Value, json};
 use unimux_git::paths::{resolve as resolve_path, same_path};
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
     CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH,
     CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH,
 };
+use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::AppBridge;
@@ -371,7 +372,8 @@ async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, O
     let info = once(bridge, at, "git:trust", &json!({})).await?.map_err(|e| git_error(&e))?;
     let root = info.get("root").and_then(Value::as_str).unwrap_or(at.folder()).to_string();
     if !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_GIT_TRUST, &root).await? {
-        bridge.record(&call.cell, "git", "trust", &root, "denied");
+        let outcome = if call.unanswered.load(SeqCst) { UNANSWERED } else { "denied" };
+        bridge.record(&call.cell, "git", "trust", &root, outcome);
         return Ok(false);
     }
     let granted = once(bridge, at, "git:trustGrant", &json!({})).await?.map_err(|e| git_error(&e));
@@ -1259,6 +1261,23 @@ mod tests {
         let events = lab.ctx.state.get().to_string();
         assert!(events.contains("git trust: ") && events.contains(super::super::activity::DENIED), "{events}");
         assert!(events.contains(super::super::activity::OK), "{events}");
+    }
+
+    #[tokio::test]
+    async fn a_trust_question_nobody_answered_is_no_refusal_in_activity() {
+        let lab = lab();
+        sh(&lab.root.join("proj"), &["config", "core.sshCommand", "calc"]);
+        let running = tokio::spawn({
+            let b = lab.bridge.clone();
+            async move { super::run(b, call("git", "status", json!({ "action": "status" }))).await }
+        });
+        sent_event(&lab.sent, "mcp:confirm").await;
+        // Git ran in real time; only the wait for the user is skipped.
+        tokio::time::pause();
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        let events = lab.ctx.state.get()["automation"]["events"].clone();
+        let detail = events[0]["detail"].as_str().unwrap();
+        assert!(detail.starts_with("git trust: ") && detail.ends_with("(no answer)"), "{events}");
     }
 
     #[tokio::test]

@@ -8,7 +8,7 @@ use unimux_chat::{AdapterCaps, ChatService, FolderTrust, TRUST_FILE, TrustPlaces
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::AppActions;
 use unimux_mcp::apptools::registry::CONFIRM_AGENT_DELETE;
-use unimux_mcp::apptools::{APP_ACTIONS, find, schema};
+use unimux_mcp::apptools::{APP_ACTIONS, NO_ANSWER, find, schema};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
@@ -527,6 +527,16 @@ async fn starts_refusals_and_denials_are_in_activity() {
             ["agent_spawn_refused", "p", &grandchild, "Grandchild -> reviewer (depth 3, claude): depthLimit"],
         ]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_nobody_answered_about_is_no_refusal_of_the_user() {
+    let lab = lab();
+    let answer = run_as(&lab, &actor(CHILD), start_args("unimux:reviewer")).await;
+    assert_eq!(answer, Ok(json!({ "denied": true, "reason": NO_ANSWER })));
+    let events = lab.ctx.state.get()["automation"]["events"].clone();
+    assert_eq!(events[0]["action"], "agent_spawn_refused", "{events}");
+    assert_eq!(events[0]["detail"], "Child -> reviewer (depth 2, claude): no answer");
 }
 
 #[tokio::test]

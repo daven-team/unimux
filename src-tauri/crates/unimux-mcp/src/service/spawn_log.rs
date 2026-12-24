@@ -14,7 +14,8 @@ pub const STOPPED_ALL: &str = "agents_stopped";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpawnOutcome<'a> {
     Started,
-    /// A limit said no: its `RefuseReason` in camelCase ("projectCap", "rateMinute").
+    /// Not a decision of the user: the `RefuseReason` of a limit in camelCase ("projectCap", "rateMinute"), another cause, or
+    /// that nobody answered the question.
     Refused(&'a str),
     /// The user said no.
     Denied,

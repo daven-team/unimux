@@ -4,6 +4,7 @@
 //! about the ones it wants confirmed, whatever Settings > Agents says about questions.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,11 +21,11 @@ use unimux_chat::{
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
     CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO, SPAWN_HIGHER_PERMISSION,
     SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
 };
+use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::service::model;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -643,7 +644,8 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                 }
                 let question = spawn_question(bridge, agent, prompt, &project, &launch, &reasons).await?;
                 if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-                    log(SpawnOutcome::Denied).await;
+                    let is_unanswered = call.unanswered.load(SeqCst);
+                    log(if is_unanswered { SpawnOutcome::Refused(UNANSWERED) } else { SpawnOutcome::Denied }).await;
                     return Ok(json!({ "denied": true }));
                 }
                 allowed = Some((launch, reasons));
