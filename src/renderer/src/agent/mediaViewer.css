@@ -1,0 +1,15 @@
+/* The viewer takes the window, so a picture gets all the room there is. */
+.ui-dialog.chat-viewer { width: 100%; max-width: 1400px; height: 100%; }
+.chat-viewer > .ui-dialog__header { padding-bottom: var(--space-4); }
+.chat-viewer > .ui-dialog__body { display: flex; padding: 0; overflow: hidden; border-block: 1px solid var(--border-subtle); background: var(--surface-chrome); }
+.chat-viewer > .ui-dialog__footer { gap: var(--space-2); padding: var(--space-4) var(--space-6); }
+/* The picture keeps its proportions and never starts larger than it is or than its place. */
+.chat-viewer__stage { position: relative; display: flex; flex: 1; min-width: 0; overflow: auto; outline: none; container-type: size; }
+.chat-viewer__stage:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.chat-viewer__stage > img {
+  display: block; flex: none; margin: auto; aspect-ratio: var(--picture-w) / var(--picture-h);
+  width: calc(min(100cqw, 100cqh * var(--picture-w) / var(--picture-h), var(--picture-w) * 1px) * var(--zoom));
+}
+.chat-viewer__loading { position: absolute; inset: 0; margin: auto; }
+.chat-viewer__missing { margin: auto; color: var(--text-secondary); }
+.chat-viewer__about { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }

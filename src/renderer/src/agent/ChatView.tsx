@@ -11,6 +11,7 @@ import { ChatHeader } from './ChatHeader';
 import { Composer } from './Composer';
 import { draftKey } from './composerContent';
 import { focusComposer } from './focusComposer';
+import { MediaViewerHost } from './MediaViewer';
 import { MessageList } from './MessageList';
 import { PendingApprovals } from './PendingApprovals';
 import { ReadFailureNote } from './ReadFailureNote';
@@ -43,6 +44,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {thread && <AgentModeNotice thread={thread} />}
       {threadId === null ? <div className="chat-view__blank" /> : <ThreadMessages threadId={threadId} />}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
+      <MediaViewerHost />
     </section>
   );
 }

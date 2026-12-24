@@ -1,0 +1,46 @@
+/* Pictures and files in the chat. The sizes are those of mediaLayout.ts, which the list counts with. */
+.chat-media { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); min-width: 0; margin: 0; }
+.chat-media > figcaption { max-width: 100%; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.chat-media__tiles { display: flex; flex-wrap: wrap; gap: var(--space-4); max-width: 100%; }
+.chat-media__tiles--sm { --tile: 64px; }
+.chat-media__tiles--md { --tile: 96px; }
+/* Two in a row, however narrow the chat is. */
+.chat-media__tiles--lg { --tile: min(160px, calc((100% - var(--space-4)) / 2)); width: 100%; }
+
+.chat-media__picture { position: relative; display: block; flex: none; box-sizing: border-box; width: var(--tile); aspect-ratio: 1; max-width: 100%; }
+.chat-media__picture--alone { min-width: 48px; min-height: 48px; }
+.chat-media__picture--alone.is-plain { width: 320px; height: 120px; aspect-ratio: auto; }
+.chat-media__picture > .ui-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; overflow: hidden; border-color: var(--border-subtle); border-radius: var(--radius-lg); background-color: var(--surface-card); }
+.chat-media__tiles--sm .ui-button { border-radius: var(--radius-sm); }
+.chat-media__picture > .ui-button:hover { border-color: var(--text-muted); }
+.chat-media__picture .ui-button__label { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.chat-media__picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-media__picture--alone img { object-fit: contain; }
+/* An icon stays as small as it is. */
+.chat-media__picture.is-small img { object-fit: scale-down; }
+.chat-media__more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--surface-overlay); color: var(--text-primary); font-size: var(--text-xl); font-weight: var(--weight-semibold); }
+
+.chat-media__plain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: 100%; padding: var(--space-3); overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-media__plain > svg { flex: none; }
+.chat-media__plain > .chat-media__name { max-width: 100%; }
+.chat-media__plain > .chat-media__note { text-align: center; white-space: normal; }
+/* A small tile has room for the icon alone; the button says the rest. */
+.chat-media__tiles--sm .chat-media__plain > :not(svg), .chat-media__tiles--md .chat-media__plain > .chat-media__note { display: none; }
+
+/* The start of a long name gives way, its extension stays in sight. */
+.chat-media__name { display: flex; min-width: 0; color: var(--text-primary); white-space: pre; }
+.chat-media__name > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-media__name > :last-child { flex: none; }
+.chat-media__note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.4; font-variant-numeric: tabular-nums; }
+
+.chat-media__files { width: 100%; max-width: 480px; overflow: hidden; container: chat-media-files / inline-size; }
+.chat-media__files ul { margin: 0; padding: 0; list-style: none; }
+.chat-media__file { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; height: 48px; padding: 0 var(--space-3) 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-media__file + .chat-media__file { border-top: 1px solid var(--border-subtle); }
+.chat-media__file > :not(.chat-media__about) { flex: none; }
+.chat-media__about { flex: 1; min-width: 0; padding-left: var(--space-2); }
+/* The menu has it too. */
+@container chat-media-files (max-width: 300px) {
+  .chat-media__reveal { display: none; }
+}
