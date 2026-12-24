@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { cellOwners, ownsCell } from '../../shared/detached';
-import { entriesFromKey, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
+import { ATTENTION_KINDS, entriesFromKey, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, setUi, toast, useStore } from './store';
@@ -46,6 +46,10 @@ function setCursor(cellId: string, waits: Readonly<Record<string, WaitMark>>): v
   cursorOrder = currentWaiting().map((e) => e.cellId);
 }
 let queued = false;
+/** The marks main kept are here: until then this window decides nothing, or it would report every wait as one that begins now. */
+let ready = false;
+/** Cells whose mark is still the one main kept: it may say more than the status that a reload restores (see recompute). */
+const kept = new Set<string>();
 
 /** The user is looking at this window: it has the keyboard focus and is not minimized. */
 const looking = (): boolean => document.hasFocus() && isWindowShown();
@@ -71,6 +75,9 @@ function recompute(): void {
     // A cell this window has no status for yet (a grid that just moved here, a reload) keeps the mark it came with.
     const statusKnown = ui.statuses[c.id] !== undefined;
     let mark = statusKnown || !prev ? nextMark(prev, ui.statuses[c.id] ?? 'idle', ui.statusDetails[c.id], ui.failures[c.id], now) : prev;
+    // The status of a running cell that was taken over only says that its CLI asks something, the kept mark says what.
+    if (mark !== prev && !(kept.has(c.id) && prev && mark?.kind === 'input' && ATTENTION_KINDS.has(prev.kind))) kept.delete(c.id);
+    else mark = prev;
     if (mark && seenCell === c.id) mark = seeMark(mark, now);
     if (mark !== prev) put(c.id, mark);
     report(c.id, mark, statusKnown);
@@ -91,7 +98,7 @@ function report(cellId: string, mark: WaitMark | undefined, known: boolean): voi
 }
 
 function schedule(): void {
-  if (queued) return;
+  if (queued || !ready) return;
   queued = true;
   queueMicrotask(recompute);
 }
@@ -102,6 +109,7 @@ export function initWaitTracking(): void {
   tracking = true;
   useStore.subscribe((st, prev) => {
     const a = st.ui, b = prev.ui;
+    if (a.statuses !== b.statuses) for (const id of kept) if ((a.statuses[id] ?? 'waiting') !== 'waiting') kept.delete(id);
     if (a.statuses !== b.statuses || a.statusDetails !== b.statusDetails || a.failures !== b.failures || a.focusedCellId !== b.focusedCellId
       || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
     // The user moved to another cell: "next" goes on from there.
@@ -110,10 +118,9 @@ export function initWaitTracking(): void {
   // Coming back to the window: the focused cell has been seen.
   window.addEventListener('focus', schedule);
   onWindowShown(schedule);
-  const take = (cellId: string, raw: unknown, onlyNew = false) => {
+  const take = (cellId: string, raw: unknown) => {
     const mark = raw === null ? null : normalizeWaitMark(raw);
     setUi((ui) => {
-      if (onlyNew && cellId in ui.waits) return {};
       if (!mark) {
         if (!(cellId in ui.waits)) return {};
         const { [cellId]: _gone, ...waits } = ui.waits;
@@ -123,12 +130,23 @@ export function initWaitTracking(): void {
     });
   };
   // The marks main kept: the main window gets every window's, a detached window its own cells'.
-  void window.mc.detach.waits().then((list) => { for (const { cellId, mark } of list) take(cellId, mark, true); }).catch(() => undefined);
+  void window.mc.detach.waits().catch(() => []).then((list) => {
+    const waits: Record<string, WaitMark> = {};
+    for (const { cellId, mark: raw } of list) {
+      const mark = normalizeWaitMark(raw);
+      if (!mark || cellId in getUi().waits) continue;
+      waits[cellId] = mark;
+      sent.set(cellId, mark);
+      kept.add(cellId);
+    }
+    setUi((ui) => ({ waits: { ...waits, ...ui.waits } }));
+    ready = true;
+    schedule();
+  });
   if (detachedId === null) {
     window.mc.on('detach:wait', (cellId, mark) => take(cellId, mark));
     window.mc.on('waiting:step', (dir) => stepToWaiting(dir === -1 ? -1 : 1));
   }
-  schedule();
 }
 
 // ── the list ─────────────────────────────────────────────────────────────────

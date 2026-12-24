@@ -283,6 +283,32 @@ it('says why "send now" sends nothing', async () => {
   expect(pasted).toEqual([]);
 });
 
+it('keeps since when a cell waits and that the user has seen it', async () => {
+  const kept = { done: { kind: 'done', since: 1000, seenAt: 2000 }, asks: { kind: 'permission', tool: 'Bash', since: 1500 } };
+  signals = { done: { up: true, hooked: true, status: 'waiting', reason: 'done' }, asks: { up: true, hooked: true, status: 'waiting', reason: 'attention' } };
+  waits = () => new Promise((answer) => { setTimeout(() => answer(Object.entries(kept).map(([cellId, mark]) => ({ cellId, mark }))), 5); });
+  await boot({ done: { items: [] }, asks: { items: [] } });
+  page.initWaitTracking();
+  await run(1000);
+  expect(page.getUi().waits).toEqual(kept);
+  expect([wait.mock.calls, page.currentWaiting().map((e: { cellId: string }) => e.cellId)]).toEqual([[], ['asks']]);
+  // The next wait is a new one.
+  says('cell:hook', 'asks', 'busy', { answered: true });
+  says('cell:hook', 'asks', 'notify', { need: 'input', immediate: true });
+  await run(10);
+  expect(wait.mock.calls.at(-1)).toEqual(['asks', { kind: 'input', since: expect.any(Number) }]);
+  expect(page.getUi().waits.asks.since).toBeGreaterThan(1500);
+});
+
+it('follows the waits also when the backend does not say what it kept', async () => {
+  waits = () => Promise.reject(new Error('gone'));
+  signals = { cl: { up: true, hooked: true, status: 'waiting', reason: 'done' } };
+  await boot({ cl: { items: [] } });
+  page.initWaitTracking();
+  await run(10);
+  expect(page.getUi().waits.cl.kind).toBe('done');
+});
+
 it('follows the cells before the first of them shows, in both kinds of windows', () => {
   const read = (file: string) => readFileSync(resolve('src/renderer/src', file), 'utf8');
   for (const file of ['App.tsx', 'components/DetachedApp.tsx']) {
