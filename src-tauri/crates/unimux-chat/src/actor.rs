@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -37,17 +37,19 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
     UserInput,
 };
+use crate::answer_media::{copy_new_files, copy_pictures, named_files, picture_spans};
 use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, FailKind, ItemBody, NoticeLevel, OptionKind, QueuedMessage,
-    SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, MediaOrigin, NoticeLevel, OptionKind,
+    QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::factory::AdapterContext;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::media::{MediaOwner, MediaPlace, MediaStore};
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -65,6 +67,8 @@ const SENT_IDS: usize = 32;
 /// How long the conductor waits for the search for a program before it has its answer: an ordinary search ends in this time,
 /// and then the gates have passed too.
 const ANSWER_WITHIN: Duration = Duration::from_millis(500);
+/// How long a message waits for the copies of the pictures it names. Its text is on the screen already.
+const MEDIA_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
 
@@ -204,6 +208,11 @@ pub(crate) enum Cmd {
     /// App exit: deny approvals, end an open turn `interrupted`, stop the session and write the log.
     Shutdown {
         reply: Reply<()>,
+    },
+    /// The pictures and files of an answer in `turn_id` whose copies took longer than [`MEDIA_WITHIN`].
+    LateMedia {
+        turn_id: TurnId,
+        items: Vec<ChatMedia>,
     },
     /// The bytes the actor and its adapter hold now.
     #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
@@ -463,6 +472,10 @@ struct OpenTurn {
     started_ms: i64,
     /// The newest message of the agent, for the observers.
     last_text: Option<String>,
+    /// The agent handed files over, so none is looked for in its answer.
+    has_handed_over: bool,
+    /// The originals of the pictures and files the turn shows.
+    shown_files: HashSet<String>,
     next_item: u32,
     locals: HashMap<String, ItemId>,
 }
@@ -582,6 +595,8 @@ struct Actor {
     last_turn_limited: bool,
     /// A refused start is not written into the thread: it was before.
     quiet: bool,
+    /// How many [`Cmd::LateMedia`] are still to come.
+    late_media: usize,
 }
 
 /// Starts the actor of `thread` (status and turn numbering from the store).
@@ -654,6 +669,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         restart: None,
         last_turn_limited: false,
         quiet: false,
+        late_media: 0,
     };
     tokio::spawn(actor.run());
     ActorHandle { tx, id, open }
@@ -725,6 +741,7 @@ impl Actor {
             && self.queue.is_empty()
             && self.approvals.is_empty()
             && self.deferred.is_empty()
+            && self.late_media == 0
     }
 
     /// Ends the actor when no command is waiting: the log is written and the handle removed under the service's actor
@@ -796,6 +813,7 @@ impl Actor {
         match cmd {
             Cmd::Event { generation, event } => {
                 if generation == self.generation {
+                    let event = self.with_answer_media(event).await;
                     self.on_adapter_event(event);
                     // A message the adapter held went out.
                     if !self.flush_failed && self.adapter.as_ref().is_some_and(|a| self.kept.len() > a.unsent()) {
@@ -887,6 +905,7 @@ impl Actor {
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
+            Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             Cmd::Decided { generation, adapter_id, decision } => {
                 if generation == self.generation
                     && let Some(adapter) = self.adapter.as_mut()
@@ -1042,6 +1061,7 @@ impl Actor {
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
+            Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             other => self.deferred.push_back(other),
         }
     }
@@ -2230,6 +2250,8 @@ impl Actor {
             origin,
             started_ms: self.now(),
             last_text: None,
+            has_handed_over: false,
+            shown_files: HashSet::new(),
             next_item: 1,
             locals: HashMap::new(),
         });
@@ -2490,6 +2512,93 @@ impl Actor {
             }
         });
         self.emit(ThreadEvent::Notice { level, key, params });
+    }
+
+    /// Gives a complete message the pictures its text names. Before a turn ends well it shows the files that its last message
+    /// only names, unless the agent handed some over.
+    async fn with_answer_media(&mut self, mut event: ThreadEvent) -> ThreadEvent {
+        match &mut event {
+            ThreadEvent::ItemCompleted { item } => {
+                let ItemBody::AgentMessage { text, media } = &mut item.body else { return event };
+                let spans = picture_spans(text);
+                let turn_id = self.turn.as_ref().map(|turn| &turn.id).or(self.last_turn.as_ref()).cloned();
+                if !spans.is_empty()
+                    && let Some(turn_id) = turn_id
+                {
+                    let copy = move |store: &MediaStore, owner: &MediaOwner, place: &MediaPlace, found: &_| {
+                        copy_pictures(store, owner, place, &spans, found);
+                    };
+                    media.extend(self.copy_media(turn_id, copy).await);
+                }
+            }
+            ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. } => self.show_named_files().await,
+            _ => {}
+        }
+        event
+    }
+
+    async fn show_named_files(&mut self) {
+        let Some(turn) = self.turn.as_ref().filter(|turn| !turn.has_handed_over) else { return };
+        let names = named_files(turn.last_text.as_deref().unwrap_or_default());
+        if names.is_empty() {
+            return;
+        }
+        let since = SystemTime::UNIX_EPOCH + Duration::from_millis(u64::try_from(turn.started_ms).unwrap_or(0));
+        let (turn_id, shown) = (turn.id.clone(), turn.shown_files.clone());
+        let copy = move |store: &MediaStore, owner: &MediaOwner, place: &MediaPlace, found: &_| {
+            copy_new_files(store, owner, place, &names, since, &shown, found);
+        };
+        let items = self.copy_media(turn_id.clone(), copy).await;
+        self.show_media(turn_id, items);
+    }
+
+    /// Runs `copy` beside the actor and answers what it found within [`MEDIA_WITHIN`]. The rest comes as [`Cmd::LateMedia`].
+    async fn copy_media(
+        &mut self,
+        turn_id: TurnId,
+        copy: impl FnOnce(&MediaStore, &MediaOwner, &MediaPlace, &mpsc::UnboundedSender<ChatMedia>) + Send + 'static,
+    ) -> Vec<ChatMedia> {
+        let Some(thread) = self.shared.index.get(&self.thread) else { return Vec::new() };
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let shared = self.shared.clone();
+        tokio::task::spawn_blocking(move || {
+            copy(&shared.media, &MediaOwner::from(&thread.id), &shared.media_place(&thread), &tx);
+        });
+        let until = Instant::now() + MEDIA_WITHIN;
+        let mut items = Vec::new();
+        while let Ok(next) = tokio::time::timeout_at(until, rx.recv()).await {
+            match next {
+                Some(media) => items.push(media),
+                None => return items,
+            }
+        }
+        self.late_media += 1;
+        let actor = self.tx.clone();
+        tokio::spawn(async move {
+            let mut items = Vec::new();
+            while let Some(media) = rx.recv().await {
+                items.push(media);
+            }
+            let _ = actor.send(Cmd::LateMedia { turn_id, items });
+        });
+        items
+    }
+
+    fn show_late_media(&mut self, turn_id: TurnId, items: Vec<ChatMedia>) {
+        self.late_media -= 1;
+        self.show_media(turn_id, items);
+    }
+
+    /// Shows pictures and files in a row of their own.
+    fn show_media(&mut self, turn_id: TurnId, items: Vec<ChatMedia>) {
+        if items.is_empty() {
+            return;
+        }
+        let now = self.now();
+        let of_turn = self.turn.as_mut().filter(|turn| turn.id == turn_id);
+        let id = of_turn.map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
+        let body = ItemBody::Media { items, caption: None };
+        self.emit(ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id, started_at: now, ended_at: Some(now), body } });
     }
 
     fn on_adapter_event(&mut self, event: ThreadEvent) {
@@ -2776,6 +2885,16 @@ impl Actor {
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
         {
             turn.last_text = Some(text.clone());
+        }
+        if let ThreadEvent::ItemCompleted { item } = &event
+            && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
+        {
+            for media in item.body.media() {
+                turn.has_handed_over |= media.origin == MediaOrigin::HandedOver;
+                if matches!(media.origin, MediaOrigin::HandedOver | MediaOrigin::Generated | MediaOrigin::Answer) {
+                    turn.shown_files.extend(media.source_path.clone());
+                }
+            }
         }
         match &event {
             ThreadEvent::ItemCompleted { item }

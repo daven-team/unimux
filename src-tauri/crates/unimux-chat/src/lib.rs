@@ -2,6 +2,7 @@
 pub mod acp;
 mod actor;
 pub mod adapter;
+mod answer_media;
 pub mod approvals;
 pub mod caps;
 pub mod claude;
