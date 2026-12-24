@@ -462,6 +462,20 @@ describe('a pasted picture', () => {
     expect([field().value, field().readOnly]).toEqual(['last', false]);
   });
 
+  it('stands where it was pasted or dropped, whichever is ready first', async () => {
+    const answers: Array<(_: unknown) => void> = [];
+    const late = () => new Promise((resolve) => { answers.push(resolve); });
+    media.add.mockImplementation(late);
+    media.addPath.mockImplementation(late);
+    await paste([shot(), shot()]);
+    await drop([file('c.png'), file('d.png')]);
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    for (const [i, name] of [[2, 'c'], [0, 'a'], [3, 'd'], [1, 'b']] as const) await act(async () => answers[i](kept(`${name}.png`)));
+    await write('in this order');
+    await press(field(), 'Enter');
+    expect(send.mock.calls[0][1].attachments.map((a: any) => a.media.name)).toEqual(['a.png', 'b.png', 'c.png', 'd.png']);
+  });
+
   it('is waited for while the path of a dropped file is asked for; a file without one holds the message back', async () => {
     let answer = (_: string[]) => {};
     const paths = vi.spyOn(window.mc, 'pathsForFiles').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
