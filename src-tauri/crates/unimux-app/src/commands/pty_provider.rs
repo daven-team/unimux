@@ -64,16 +64,29 @@ pub async fn look_for_program(
     anyway: bool,
 ) -> Result<ProviderLaunch, (String, Box<CliStatus>)> {
     let ProviderLaunch::Provider { id, mut descriptor, updates_by_unimux } = plan else { return Ok(plan) };
+    let mut found = None;
     if !anyway {
         let status = crate::commands::agents::cli_detector(ctx).get_for_start(&id, CLI_WAIT_MS).await;
         if status.state == CliState::Missing {
             return Err((descriptor.display_name, Box::new(status)));
         }
+        found = status.path;
     }
     if let Some(fitted) = ProviderService::get(ctx).descriptor(id.as_str()) {
         *descriptor = fitted;
     }
+    run_the_found_one(&mut descriptor, found.as_deref());
     Ok(ProviderLaunch::Provider { id, descriptor, updates_by_unimux })
+}
+
+/// OpenCode by the path it was found at. A login shell may order its PATH another way than unimux searches, and the other
+/// release would refuse the arguments or miss the endpoint. On Windows `find_provider_cli` takes the path by itself.
+fn run_the_found_one(descriptor: &mut ProviderDescriptor, found: Option<&str>) {
+    if descriptor.binary == "opencode"
+        && let Some(path) = found.filter(|p| p.starts_with('/'))
+    {
+        descriptor.binary = path.to_string();
+    }
 }
 
 #[cfg(test)]
@@ -93,6 +106,19 @@ mod tests {
         assert!(matches!(launch_plan(&st, "future-cli", true), ProviderLaunch::Unavailable { .. }));
         let mine = json!({ "settings": { "providers": { "gemini": { "enabled": true, "updatesBy": "cli" } } } });
         assert!(matches!(launch_plan(&mine, "gemini", true), ProviderLaunch::Provider { updates_by_unimux: false, .. }));
+    }
+
+    #[test]
+    fn opencode_starts_by_the_path_whose_version_was_read() {
+        let binary = |id: &str, found: Option<&str>| {
+            let mut d = unimux_providers::registry().get(id).unwrap().clone();
+            run_the_found_one(&mut d, found);
+            d.binary
+        };
+        assert_eq!(binary("opencode", Some("/opt/homebrew/bin/opencode")), "/opt/homebrew/bin/opencode");
+        assert_eq!(binary("opencode", Some("C:\\npm\\opencode.cmd")), "opencode");
+        assert_eq!(binary("opencode", None), "opencode");
+        assert_eq!(binary("gemini", Some("/opt/homebrew/bin/gemini")), "gemini");
     }
 
     #[test]
