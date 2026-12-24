@@ -145,6 +145,43 @@ describe('the alerts of the chat stream', () => {
     stream('a', asks('q4', 'a:24'), done('a:24'));
     expect(heard()).toEqual(['done']);
   });
+  it('says that a turn finished when its question alerted nobody, or long ago', () => {
+    const asks = (id: string, turnId: string) => ({ type: 'itemStarted', item: { id, turnId, startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } }) as never;
+    const heard = () => raised.mock.calls.splice(0).map(([item]) => item.event);
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      // Seen on the screen: no alert. The user then goes to another app.
+      clock.mockReturnValue(1_000_000);
+      app.focused = true;
+      stream('a', asks('q5', 'a:30'));
+      expect(heard()).toEqual([]);
+      app.focused = false;
+      stream('a', done('a:30'));
+      expect(heard()).toEqual(['done']);
+      // The agent works on for ten minutes without the answer.
+      stream('a', asks('q6', 'a:31'));
+      clock.mockReturnValue(1_000_000 + 600_000);
+      stream('a', done('a:31'));
+      expect(heard()).toEqual(['attention', 'done']);
+      // An end that was held back stays so when the stream repeats it later.
+      stream('a', asks('q7', 'a:32'), done('a:32'));
+      clock.mockReturnValue(1_000_000 + 1_200_000);
+      stream('a', done('a:32'));
+      expect(heard()).toEqual(['attention']);
+      // A request that ends unanswered leaves its question open: the alert of the request counts.
+      const closed = { type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'closed' } } as never;
+      stream('a', approval('question'));
+      clock.mockReturnValue(1_000_000 + 1_210_000);
+      stream('a', closed, asks('q8', 'a:33'), done('a:33'));
+      expect(heard()).toEqual(['attention']);
+      stream('a', approval('question'));
+      clock.mockReturnValue(1_000_000 + 3_000_000);
+      stream('a', closed, asks('q9', 'a:34'), done('a:34'));
+      expect(heard()).toEqual(['attention', 'done']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('is silent only while the thread itself is in front of the user', () => {
     const notified = () => raised.mock.calls.splice(0).length > 0;
     app.focused = true;
