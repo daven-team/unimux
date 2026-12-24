@@ -1,6 +1,7 @@
 //! The `unimux-media` scheme: `/<threadId>/<mediaId>` is a picture of a chat, for an `img` of the app's own pages (`mediaUrl` of
 //! `src/shared/chatMedia.ts`). The address only names two ids, which the store looks up (`unimux_chat::media`): no part of it
-//! becomes a path. Files, drafts and unknown ids are 404, and so is everything while Agent mode is off.
+//! becomes a path. Files, drafts and unknown ids are 404, and so is everything while Agent mode is off. A picture that is cut
+//! off is 404 too: the page then says that it cannot show it, where the WebView would draw an empty box.
 //!
 //! What keeps the HTML pages of the Dashboard out: they are frames of the main window, so the label of the window says nothing
 //! about them. Their own policy does (`page_csp`: `img-src data: blob:` and `default-src 'none'`). Below it stands one more
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use tauri::http::{HeaderMap, Method, Request, Response, header};
 use tauri::{Manager, UriSchemeContext, UriSchemeResponder, Wry};
-use unimux_chat::media::MediaOwner;
+use unimux_chat::media::{MediaOwner, header::is_cut_off};
 use unimux_chat::{MediaId, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::guard::origin_of;
@@ -58,7 +59,7 @@ fn find(ctx: &AppContext, label: &str, method: &Method, path: &str, headers: &He
     let chat = chat_if_running(ctx)?;
     chat.thread(&thread)?;
     let (media, bytes) = chat.media().read_picture(&MediaOwner::Thread(thread), &media)?;
-    Some(Picture { mime: media.mime, bytes })
+    (!is_cut_off(&bytes)).then_some(Picture { mime: media.mime, bytes })
 }
 
 fn respond(picture: Option<Picture>) -> Response<Vec<u8>> {
@@ -98,7 +99,7 @@ mod tests {
     use crate::chat_wiring::tests::{TestContext, test_context_with};
 
     /// A PNG of 1 x 1 pixels, as far as anybody reads it here.
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0";
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0\0\0\0\0\0\0\0\0IEND\0\0\0\0";
 
     async fn app(features: &str) -> (TestContext, Arc<ChatService>, ThreadId, ThreadId) {
         let overrides = DevOverrides { features: Some(features.into()), ..DevOverrides::default() };
@@ -131,6 +132,7 @@ mod tests {
             chat.media().add_bytes(&MediaOwner::from(&thread), bytes, NewMedia::new(name, MediaOrigin::User)).unwrap().id
         };
         let (picture, file) = (add("a.png", PNG), add("b.svg", b"<svg/>"));
+        let half = add("half.png", &PNG[..PNG.len() - 12]);
         let draft = MediaOwner::Draft(other.0.clone());
         let of_draft = chat.media().add_bytes(&draft, PNG, NewMedia::new("d.png", MediaOrigin::User)).unwrap().id;
         let get = |path: &str| find(&ctx, "main", &Method::GET, path, &HeaderMap::new());
@@ -146,6 +148,7 @@ mod tests {
 
         for missing in [
             format!("/{thread}/{file}"),
+            format!("/{thread}/{half}"),
             format!("/{thread}/{}", MediaId::new()),
             format!("/{other}/{picture}"),
             format!("/{}/{picture}", ThreadId::new()),

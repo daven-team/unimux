@@ -378,6 +378,25 @@ describe('a pasted picture', () => {
     expect(media.remove).not.toHaveBeenCalled();
   });
 
+  it('stands where it was pasted or dropped, however long the copy of each one takes', async () => {
+    const answers: Record<string, () => void> = {};
+    const late = (name: string) => new Promise((resolve) => { answers[name] = () => resolve(kept(name)); });
+    media.add.mockImplementation((_owner, _bytes, name) => late(name));
+    media.addPath.mockImplementation((_owner, path) => late(path.split('\\').pop()));
+    const named = (name: string) => new File([new Uint8Array([1])], name, { type: 'image/png' });
+    const answer = async (...names: string[]) => { for (const name of names) await act(async () => answers[name]()); };
+    const names = () => [...document.querySelectorAll('[data-testid^="chat-attach-"] [data-testid^="chat-media-"]')].map((el) => el.getAttribute('aria-label'));
+    await paste(['big.png', 'one.png', 'two.png'].map(named));
+    await drop(['drop1.png', 'drop2.png'].map((name) => file(name)));
+    await vi.waitFor(() => expect(Object.keys(answers)).toHaveLength(5));
+    await answer('two.png', 'drop2.png', 'one.png', 'drop1.png');
+    expect(names()).toEqual(['one.png', 'two.png', 'drop1.png', 'drop2.png']);
+    await write('see');
+    await press(field(), 'Enter');
+    await answer('big.png');
+    expect(send.mock.calls[0][1].attachments.map((a: any) => a.media.name)).toEqual(['big.png', 'one.png', 'two.png', 'drop1.png', 'drop2.png']);
+  });
+
   it('leaves a copied text to the field, also one that comes with a picture', async () => {
     expect(await paste([])).toBe(false);
     expect(await paste([shot()], 'cells of a table')).toBe(false);
@@ -477,20 +496,6 @@ describe('a pasted picture', () => {
     expect(send).not.toHaveBeenCalled();
     await mounted.rerender(element({ threadId }));
     expect([field().value, field().readOnly, q('chat-attach-0') !== null]).toEqual(['see', false, true]);
-  });
-
-  it('stands where it was pasted or dropped, whichever is ready first', async () => {
-    const answers: Array<(_: unknown) => void> = [];
-    const late = () => new Promise((resolve) => { answers.push(resolve); });
-    media.add.mockImplementation(late);
-    media.addPath.mockImplementation(late);
-    await paste([shot(), shot()]);
-    await drop([file('c.png'), file('d.png')]);
-    await vi.waitFor(() => expect(answers).toHaveLength(4));
-    for (const [i, name] of [[2, 'c'], [0, 'a'], [3, 'd'], [1, 'b']] as const) await act(async () => answers[i](kept(`${name}.png`)));
-    await write('in this order');
-    await press(field(), 'Enter');
-    expect(send.mock.calls[0][1].attachments.map((a: any) => a.media.name)).toEqual(['a.png', 'b.png', 'c.png', 'd.png']);
   });
 
   it('is waited for while the path of a dropped file is asked for; a file without one holds the message back', async () => {

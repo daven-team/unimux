@@ -14,12 +14,14 @@ vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: 
 const src = '../src/renderer/src/';
 let h: any; let cards: any; let MediaViewerHost: any; let ContextMenuHost: any; let toastRows: any; let clearToasts: any;
 let mounted: Mounted | null = null;
-const media = { open: vi.fn(), reveal: vi.fn(), saveAs: vi.fn(), read: vi.fn(), removed: async () => ({ ok: true, removed: {} }) };
+const removed = vi.fn();
+const listeners: Record<string, (thread: string) => void> = {};
+const media = { open: vi.fn(), reveal: vi.fn(), saveAs: vi.fn(), read: vi.fn(), removed };
 const clipboardWrite = vi.fn();
 const T = '11111111-1111-4111-8111-111111111111';
 
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', on: () => () => {}, clipboardWrite, chat: { media } } });
+  Object.assign(window, { mc: { platform: 'win32', on: (channel: string, cb: (thread: string) => void) => { listeners[channel] = cb; return () => {}; }, clipboardWrite, chat: { media } } });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   h = (await import('react')).createElement;
@@ -28,7 +30,7 @@ beforeAll(async () => {
   ({ ContextMenuHost } = await import(/* @vite-ignore */ `${src}ui/ContextMenu`));
   ({ toastRows, clearToasts } = await import(/* @vite-ignore */ `${src}ui/Toast`));
 });
-beforeEach(() => { vi.clearAllMocks(); clearToasts(); });
+beforeEach(() => { vi.clearAllMocks(); removed.mockResolvedValue({ ok: true, removed: {} }); clearToasts(); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
 
 const file = (id: string, more: Partial<ChatMedia> = {}): ChatMedia =>
@@ -156,6 +158,22 @@ describe('the viewer', () => {
     await key('Escape');
     expect(q('chat-viewer')).toBeNull();
     expect(document.activeElement).toBe(q('chat-media-b'));
+  });
+
+  it('says that a picture was deleted, also one the page had loaded', async () => {
+    await show(entryOf([picture('a'), picture('b')]));
+    await click(q('chat-media-a'));
+    expect(q('chat-viewer-stage').querySelector('img')).not.toBeNull();
+    const now = async (gone: object) => {
+      removed.mockResolvedValue({ ok: true, removed: gone });
+      await act(async () => listeners['chat:mediaRemoved'](T));
+    };
+    await now({ a: 'user', b: 'space' });
+    expect([q('chat-viewer-stage').querySelector('img'), q('chat-viewer-stage').textContent]).toEqual([null, 'This file was deleted from the chat.']);
+    await key('ArrowRight');
+    expect([q('chat-viewer-stage').querySelector('img'), q('chat-viewer-stage').textContent]).toEqual([null, 'This file was removed to free up space.']);
+    await now({});
+    expect(q('chat-viewer-stage').querySelector('img')).not.toBeNull();
   });
 
   it('stays open when the list drops the row', async () => {

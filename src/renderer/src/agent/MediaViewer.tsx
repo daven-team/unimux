@@ -1,7 +1,7 @@
 /** The pictures of a message, large: one at a time, with zoom. It hangs on the chat, not on the row, which the list may drop. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { create } from 'zustand';
-import { mediaUrl, type ChatMedia, type MediaOwner } from '../../../shared/chatMedia';
+import { mediaUrl, type ChatMedia, type MediaOwner, type MediaRemoval } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
 import { formatBytes } from '../../../shared/sftpView';
 import { useI18n } from '../i18n';
@@ -11,6 +11,7 @@ import { IconButton } from '../ui/IconButton';
 import { Spinner } from '../ui/Spinner';
 import { revealMedia, saveMedia } from './mediaActions';
 import { pictureProblem, readPicture } from './mediaThumb';
+import { useMediaRemoval } from './removedMedia';
 import './mediaViewer.css';
 
 const useViewer = create<{ shown: { owner: MediaOwner; items: readonly ChatMedia[]; at: number } | null }>(() => ({ shown: null }));
@@ -28,6 +29,9 @@ function closeViewer(): void {
   });
 }
 
+/** What stands in place of a picture that unimux took away. */
+const GONE: Record<MediaRemoval, MessageKey> = { user: 'Ten plik usunięto z czatu.', space: 'Ten plik usunięto, aby zwolnić miejsce.' };
+
 /** 1 shows the whole picture. */
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.5;
@@ -38,7 +42,10 @@ const PAN_PX = 80;
 function useWhole(owner: MediaOwner, media: ChatMedia): { src: string | null; problem: MessageKey | null; onError: () => void } {
   const direct = 'thread' in owner ? mediaUrl(window.mc.platform, owner.thread, media.id) : null;
   const [read, setRead] = useState<string | null>(null);
-  const [problem, setProblem] = useState<MessageKey | null>(null);
+  const [failed, setProblem] = useState<MessageKey | null>(null);
+  // The page still draws a picture it had loaded when its file is gone, so no error tells.
+  const removal = useMediaRemoval('thread' in owner ? owner.thread : null, media.id);
+  const problem = removal === null ? failed : GONE[removal];
   const onError = () => void pictureProblem(owner, media).then(setProblem);
   useEffect(() => {
     if (direct !== null) return undefined;

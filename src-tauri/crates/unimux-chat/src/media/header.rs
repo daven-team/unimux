@@ -73,6 +73,26 @@ pub fn read(bytes: &[u8]) -> Option<Picture> {
     (width > 0 && height > 0).then_some(Picture { format, width, height, frames: frames.clamp(1, FRAMES_COUNTED) })
 }
 
+/// Whether a PNG or WebP ends before its own structure says so, as one that is still being written. The page would draw what
+/// there is of it, or nothing, and tell nobody. A JPEG or GIF says nowhere how long it is, and many without an end are whole.
+pub fn is_cut_off(bytes: &[u8]) -> bool {
+    match Format::of(bytes) {
+        Some(Format::Png) => {
+            let mut chunk = 8usize;
+            while let (Some(len), Some(kind)) = (u32_be(bytes, chunk), at::<4>(bytes, chunk + 4)) {
+                if kind == *b"IEND" {
+                    return false;
+                }
+                let Some(next) = chunk.checked_add(len as usize).and_then(|end| end.checked_add(12)) else { break };
+                chunk = next;
+            }
+            true
+        }
+        Some(Format::Webp) => u32_le(bytes, 4).is_none_or(|len| (bytes.len() as u64) < 8 + u64::from(len)),
+        _ => false,
+    }
+}
+
 fn at<const N: usize>(bytes: &[u8], from: usize) -> Option<[u8; N]> {
     bytes.get(from..from.checked_add(N)?)?.try_into().ok()
 }
@@ -374,6 +394,27 @@ pub(crate) mod tests {
         let canvas = vec![2, 0, 0, 0, 29, 0, 0, 19, 0, 0];
         let frame = || (b"ANMF", vec![0; 17]);
         assert_eq!(size(&webp_of(&[(b"VP8X", canvas), frame(), frame(), frame()])), Some((30, 20, 3)));
+    }
+
+    #[test]
+    fn a_picture_that_is_still_being_written_is_cut_off() {
+        let png = png_of(640, 480, 8, &[(b"tEXt", vec![0; 40])]);
+        let mut webp = webp_of(&[(b"VP8L", vec![0x2f, 0, 0, 0, 0])]);
+        let len = u32::try_from(webp.len() - 8).unwrap();
+        webp[4..8].copy_from_slice(&len.to_le_bytes());
+        for whole in [&png, &webp] {
+            assert!(!is_cut_off(whole));
+            assert!(!is_cut_off(&[whole, &b"more"[..]].concat()));
+            // From where its format is known; the checksum of the last chunk of a PNG is empty anyway.
+            for end in MAGIC_BYTES..whole.len() - 4 {
+                assert!(is_cut_off(&whole[..end]), "{end} of {}", whole.len());
+            }
+        }
+        // A length that leads nowhere.
+        let mut endless = png.clone();
+        endless[8..12].copy_from_slice(&[0xff; 4]);
+        assert!(is_cut_off(&endless));
+        assert!(!is_cut_off(&jpeg_of(8, 6, None)[..20]) && !is_cut_off(&gif_of(8, 6, 1)[..20]));
     }
 
     #[test]

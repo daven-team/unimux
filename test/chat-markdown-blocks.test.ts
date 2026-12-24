@@ -50,7 +50,7 @@ describe('markdown blocks', () => {
 
 describe('the splitter of a growing text', () => {
   const text = '# Title\r\n\r\nPara\n===\nmore\n#x\n\n1. one\n\n2. two\n   - deep\n\n   text\n\n- [ ] task\n\n-\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n'
-    + '    indented\n\n    more\n\n```ts\nconst a = 1;\n\n# no title\n```\n\n> quote\nlazy\n\n> next\n\n<div>\n\nhtml</div>\n\n[a]: https://x.y\n[t][a]\n---\n***\nEnd';
+    + '    indented\n\n    more\n\n```ts\nconst a = 1;\n\n# no title\n```\n\n> quote\nlazy\n\n> next\n\n<div>\n\nhtml</div>\n\n[a]: https://x.y\n[t][a]\n---\n***\n[one][b] and\n\n[two][a]\n\n[b]: https://z.y\n\n- [c]: https://c.y\n- [three][c]\n\n[four][c] [five][d]\n\n> [d]: https://d.y\n\nEnd';
 
   it('answers the same blocks as a split of the whole text, for every length', () => {
     const split = createBlockSplitter();
@@ -59,6 +59,31 @@ describe('the splitter of a growing text', () => {
       expect(split(part, false), JSON.stringify(part)).toEqual(splitMarkdownBlocks(part, false));
     }
     expect(split(text, true)).toEqual(splitMarkdownBlocks(text, true));
+  });
+  it('gives a block the definitions it names, quickly also among thousands', () => {
+    const refs = (text: string) => splitMarkdownBlocks(text, true).map((b) => b.refs);
+    expect(refs('[![a][Two  words]][1] [none]\n\nplain\n\n~~~\n[1]\n\n')).toEqual([undefined, undefined, undefined]);
+    expect(refs('[![a][Two  words]][1] [none]\n\nplain\n\n[1]: x.md\n[two words]: a.png\n\n~~~\n[1]\n\n'))
+      .toEqual(['[two words]: a.png\n[1]: x.md', undefined, undefined, undefined, undefined]);
+    const many = `${Array.from({ length: 3000 }, (_, i) => `[${i}]: a${i}.md\n`).join('')}\n${'word [7]\n\n'.repeat(3000)}${'['.repeat(20_000)}`;
+    const cpuUsed = cpuTimer();
+    const blocks = splitMarkdownBlocks(many, true);
+    expect(blocks.filter((b) => b.refs === '[7]: a7.md')).toHaveLength(3000);
+    expect(cpuUsed()).toBeLessThan(2000);
+  });
+  it.each([
+    ['a list', 'See [a][1] and [b][Two].\n\nSources:\n\n- [1]: https://a.example\n- [two]: https://b.example "B"'],
+    ['a numbered list', 'See [a][1] and [b][2].\n\n1. [1]: https://a.example\n2. [2]: https://b.example\n\nAgain [1].'],
+    ['a list in a list', 'See [a][1].\n\n- Sources\n\n  - [1]: https://a.example\n\n  Text [1].'],
+    ['a quote', 'See [a][1].\n\n> [1]: https://a.example\n\nLast [1].'],
+    ['a list in a quote', 'See [a][1].\n\n> - [1]: https://a.example\n> - more [1]'],
+    ['a list after another definition of the label', '[1]: https://first.example\n\n- [1]: https://second.example\n- see [a][1]\n\nLast [1].'],
+  ])('draws the links whose definitions stand in %s as in the whole text', (_, text) => {
+    const page = (html: string) => html.replace(/>\s+</g, '><').trim();
+    const html = createBlockRenderer((raw) => marked.parse(raw) as string);
+    const drawn = splitMarkdownBlocks(text, true).map((b) => html.html(b, false)).join('');
+    expect(page(drawn)).toBe(page(marked.parse(text) as string));
+    expect(drawn).toContain('<a href=');
   });
   it('keeps the done blocks as they are and starts over with another text', () => {
     const split = createBlockSplitter();
