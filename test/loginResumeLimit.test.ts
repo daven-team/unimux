@@ -77,6 +77,16 @@ describe('limit menu on screen', () => {
     expect(dialogOnScreen(['❯ continue', '  esc to interrupt'])).toBe(false);
   });
 
+  it('takes no prompt that begins with a number for an option', () => {
+    const sent = ['❯ 1. Fix the tests', '  2. Then the docs', ...PROMPT];
+    expect(dialogOnScreen(sent)).toBe(false);
+    expect(verdict({}, sent)).toBe('send');
+    // A real option below it still counts, also in a narrow cell.
+    expect(dialogOnScreen(['❯ 1. Fix the tests', ...PERMISSION])).toBe(true);
+    expect(dialogOnScreen(['❯ fix the tests', '❯1. Yes', ' 2. No'])).toBe(true);
+    expect(verdict({}, ['❯ 1. Fix the tests', ...MENU])).toBe('menu');
+  });
+
   it('sees a paste joined with Claude Code\'s own continue prefill', () => {
     expect(promptDoubled(['──────', '❯ continuecontinue', '──────'])).toBe(true);
     expect(promptDoubled(['│ > continuecontinue │'])).toBe(true);
