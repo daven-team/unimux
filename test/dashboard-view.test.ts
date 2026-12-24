@@ -398,6 +398,11 @@ describe('the project of a card', () => {
     const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
     const shrink = (name: string) => Number(new RegExp(`\\.dash-page-meta > \\${name} \\{ flex-shrink: (\\d+)`).exec(css)![1]);
     expect(shrink('.dash-project')).toBeGreaterThan(20 * shrink('.dash-owner'));
+    // So does the time, which is shorter on a narrow page.
+    expect(shrink('.dash-updated')).toBeGreaterThan(20 * shrink('.dash-owner'));
+    expect([...m.querySelectorAll('.dash-page-meta .dash-updated > span')].map((e) => e.className)).toEqual(['dash-time-long', 'dash-time-short']);
+    expect(css).toMatch(/@container \(max-width: 420px\) \{\n {2}\.dash-page-meta \.dash-time-long \{ display: none; \}/);
+    expect(css).toMatch(/\n\.dash-html-bar > \.ui-button \{ flex: none; \}/);
   });
 });
 
