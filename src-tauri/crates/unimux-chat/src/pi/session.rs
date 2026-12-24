@@ -558,8 +558,9 @@ impl ProviderAdapter for PiAdapter {
         Box::pin(std::future::ready(self.process().and_then(|process| process.deliver(&input, mode))))
     }
 
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
-        Box::pin(async move { self.process()?.interrupt().await })
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
+        let process = self.live.as_ref().map(|live| live.0.clone());
+        Box::pin(async move { process.ok_or_else(|| ended(""))?.interrupt().await })
     }
 
     fn respond(&mut self, _: RequestId, _: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {

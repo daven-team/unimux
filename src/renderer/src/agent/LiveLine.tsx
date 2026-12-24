@@ -7,7 +7,7 @@ import { Spinner } from '../ui/Spinner';
 import { useSeenThreadId } from './agentUi';
 import { formatDuration } from './chatText';
 import { liveState, type Live as Work } from './liveState';
-import { useStopping } from './stopping';
+import { useIsStopping } from './stopping';
 import { useThreadValue } from './threadStore';
 
 /** What lasts shorter is not worth a line, */
@@ -82,7 +82,7 @@ function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
 
 function Line({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
-  const isStopping = useStopping((st) => st.threadId === threadId);
+  const isStopping = useIsStopping(threadId);
   const work = useThreadValue(threadId, (m) => JSON.stringify(liveState(m)));
   const live = useSettled(isStopping ? STOPPING : work);
   const isSeen = useSeenThreadId() === threadId;

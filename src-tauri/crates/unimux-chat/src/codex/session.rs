@@ -326,19 +326,23 @@ impl CodexAdapter {
 
     /// Ends the running turn and waits for its end; nothing to do when it has just ended by itself. An error closes the session
     /// of this thread alone: the process goes on for the others, and maybe the turn with it, so the user hears of that.
-    async fn interrupt_turn(&self) -> Result<(), ChatError> {
-        let live = self.live()?;
-        let Some(turn) = live.session.active_turn() else { return Ok(()) };
-        let unconfirmed = |error: ChatError| if live.is_shared() { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error };
-        match live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await {
-            Err(e) if live.session.active_turn().as_ref() == Some(&turn) => {
-                // A process that has ended works on nothing.
-                Err(if e.code == RpcError::CLOSED { chat_error(e) } else { unconfirmed(chat_error(e)) })
+    fn interrupt_turn(&self) -> BoxFuture<'static, Result<(), ChatError>> {
+        // `is_shared` counts the holders of the host: before this one.
+        let live = self.live().map(|live| (live.is_shared(), live.host.clone(), live.id.clone(), live.session.clone()));
+        Box::pin(async move {
+            let (is_shared, host, id, session) = live?;
+            let Some(turn) = session.active_turn() else { return Ok(()) };
+            let unconfirmed = |error: ChatError| if is_shared { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error };
+            match host.call("turn/interrupt", json!({ "threadId": id, "turnId": turn })).await {
+                Err(e) if session.active_turn().as_ref() == Some(&turn) => {
+                    // A process that has ended works on nothing.
+                    Err(if e.code == RpcError::CLOSED { chat_error(e) } else { unconfirmed(chat_error(e)) })
+                }
+                _ => tokio::time::timeout(END_WAIT, session.until_over(&turn))
+                    .await
+                    .map_err(|_| unconfirmed(ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn"))),
             }
-            _ => tokio::time::timeout(END_WAIT, live.session.until_over(&turn))
-                .await
-                .map_err(|_| unconfirmed(ChatError::new(ChatErrorCode::Failed, "Codex did not end the turn"))),
-        }
+        })
     }
 
     async fn leave(&mut self) {
@@ -558,8 +562,8 @@ impl ProviderAdapter for CodexAdapter {
         Box::pin(self.deliver(input, mode))
     }
 
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
-        Box::pin(async move { self.interrupt_turn().await })
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
+        self.interrupt_turn()
     }
 
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {

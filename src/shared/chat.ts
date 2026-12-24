@@ -86,6 +86,8 @@ export interface ChatThread {
   openQuestions?: number;
   /** Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts. */
   unseenFailure?: FailKind;
+  /** Why `status` is `error`; an error of an earlier build has none. */
+  failure?: FailKind;
   /**
    * What keeps it from going on by itself, for a thread at rest; gone once the next turn starts. `queue`: messages wait in its
    * queue until the user lets them go. `cut-off`: the end of unimux cut its last turn off. `limit`: that turn ended on a usage limit.

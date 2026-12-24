@@ -340,6 +340,19 @@ impl ClaudeAdapter {
         live.ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no Claude process runs"))
     }
 
+    /// The turns from the one on that was asked to end; `None` when none runs.
+    fn ask_to_stop(&self) -> Result<Option<(watch::Receiver<Turns>, Turns)>, ChatError> {
+        let mut turns = self.live()?.0.shared.turns.subscribe();
+        let before = *turns.borrow_and_update();
+        if !before.running {
+            return Ok(None);
+        }
+        let id = Uuid::new_v4().to_string();
+        let request = json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } });
+        self.write(request.to_string())?;
+        Ok(Some((turns, before)))
+    }
+
     fn write(&self, line: String) -> Result<(), ChatError> {
         let gone = |_| ChatError::new(ChatErrorCode::ProcessExited, "the Claude process ended");
         self.live()?.1.send(line).map_err(gone)
@@ -404,16 +417,10 @@ impl ProviderAdapter for ClaudeAdapter {
 
     /// Asks the CLI to end the turn and waits until it did. An error (a version that does not know the request, a turn that
     /// hangs) makes the caller stop the session; the next message resumes it.
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
+        let asked = self.ask_to_stop();
         async move {
-            let mut turns = self.live()?.0.shared.turns.subscribe();
-            let before = *turns.borrow_and_update();
-            if !before.running {
-                return Ok(());
-            }
-            let id = Uuid::new_v4().to_string();
-            let request = json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } });
-            self.write(request.to_string())?;
+            let Some((mut turns, before)) = asked? else { return Ok(()) };
             match timeout(INTERRUPT_WAIT, turns.wait_for(|t| !t.running || t.ended != before.ended)).await {
                 Ok(_) => Ok(()),
                 Err(_) => Err(failed("Claude did not stop the turn")),

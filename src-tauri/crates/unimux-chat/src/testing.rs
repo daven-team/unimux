@@ -573,6 +573,7 @@ struct ScriptShared {
     /// A steered message waits in the adapter for the end of the turn.
     steer_defers: AtomicBool,
     start_delay: Mutex<Duration>,
+    stop_delay: Mutex<Duration>,
     session_ids: Mutex<VecDeque<String>>,
     specs: Mutex<Vec<SessionSpec>>,
     inputs: Mutex<Vec<UserInput>>,
@@ -606,6 +607,7 @@ impl ScriptedFactory {
                 steer_kills: AtomicBool::new(false),
                 steer_defers: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
+                stop_delay: Mutex::new(Duration::ZERO),
                 session_ids: Mutex::new(VecDeque::new()),
                 specs: Mutex::new(Vec::new()),
                 inputs: Mutex::default(),
@@ -654,6 +656,11 @@ impl ScriptedFactory {
     /// How long `start` takes.
     pub fn delay_start(&self, delay: Duration) {
         *self.shared.start_delay.lock() = delay;
+    }
+
+    /// How long every turn takes to end after an interrupt.
+    pub fn delay_stop(&self, delay: Duration) {
+        *self.shared.stop_delay.lock() = delay;
     }
 
     /// The provider session id of the next new or forked (not resumed) session; a random uuid otherwise.
@@ -724,12 +731,6 @@ impl ScriptedAdapter {
     fn abort(&mut self) {
         if let Some(task) = self.task.take() {
             task.abort();
-        }
-    }
-
-    fn emit(&self, event: ThreadEvent) {
-        if let (Some(sink), Some(thread)) = (&self.sink, &self.thread) {
-            sink.emit(thread, event);
         }
     }
 }
@@ -853,11 +854,18 @@ impl ProviderAdapter for ScriptedAdapter {
         self.unsent.len()
     }
 
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
+        self.shared.log("interrupt".into());
+        self.abort();
+        let delay = *self.shared.stop_delay.lock();
+        let (thread, sink) = (self.thread.clone(), self.sink.clone());
         Box::pin(async move {
-            self.shared.log("interrupt".into());
-            self.abort();
-            self.emit(turn_ended(TurnStatus::Interrupted));
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            if let (Some(thread), Some(sink)) = (thread, sink) {
+                sink.emit(&thread, turn_ended(TurnStatus::Interrupted));
+            }
             Ok(())
         })
     }

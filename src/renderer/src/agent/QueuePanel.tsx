@@ -15,6 +15,7 @@ import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
+import { keepQueueEdit, setQueueEdit, useQueueEdit, type QueueEdit } from './queueEdit';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -48,7 +49,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const canSend = useThreadValue(threadId, (m) => !m.working || m.caps?.steer === true);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
-  const [editing, setEditing] = useState<{ item: QueuedMessage; text: string } | null>(null);
+  const editing = useQueueEdit(threadId);
+  const setEditing = (edit: QueueEdit | null) => setQueueEdit(threadId, edit);
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
   /** What is edited, and what stood behind it, waits even when nothing else keeps the queue. */
@@ -59,12 +61,14 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const latest = useRef({ queue, items });
   latest.current = { queue, items };
 
-  const isEditedGone = editing !== null && !items.some(({ id }) => id === editing.item.id);
+  // A chat that is shown again has no queue until its model is read.
+  const isRead = useThreadValue(threadId, (m) => m.version > 0);
+  const isEditedGone = isRead && editing !== null && !items.some(({ id }) => id === editing.item.id);
   useEffect(() => {
     if (!editing || !isEditedGone) return;
     // The message went out as it was: the new text is not lost.
     if (editing.text !== editing.item.text) returnToContent(threadId, { text: editing.text, attachments: [] });
-    setEditing(null);
+    setQueueEdit(threadId, null);
   }, [threadId, editing, isEditedGone]);
 
   const editedId = editing?.item.id;
@@ -73,7 +77,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     // It is not sent while it is open here; when the service did not hear that, it goes out as it was.
     const hold = (id: string | null) => { calls.current = calls.current.then(() => window.mc.chat.holdQueued(threadId, id)).catch(() => {}); };
     hold(editedId);
-    return () => hold(null);
+    // The user goes to another chat: a new text waits for them with its message.
+    return () => { if (!keepQueueEdit(threadId, editedId)) hold(null); };
   }, [threadId, editedId]);
 
   async function change(next: QueuedMessage[]): Promise<boolean> {

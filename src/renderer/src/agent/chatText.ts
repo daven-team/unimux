@@ -39,6 +39,11 @@ export function formatDuration(ms: number): string {
   return rest.startsWith('0 ') ? whole : `${whole} ${rest}`;
 }
 
+/** How long a turn took; `null` for one that a hard end of unimux cut off, as nobody knows that. */
+export function turnTime({ durationMs, isCutOff }: { durationMs: number; isCutOff?: boolean }): string | null {
+  return isCutOff && durationMs === 0 ? null : formatDuration(durationMs);
+}
+
 /** The sum of the reported counts; `null` when none was. */
 function sum(...counts: (number | null)[]): number | null {
   const known = counts.filter((n) => n !== null);

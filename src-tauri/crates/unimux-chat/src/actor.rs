@@ -736,6 +736,8 @@ struct Actor {
     /// Why the last session did not start or stopped, or its last turn failed; gone once one lives or a turn ends well.
     halted: Option<String>,
     status: ThreadStatus,
+    /// Why the status is `error`.
+    failure: Option<FailKind>,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
     just_ended: Option<TurnStatus>,
     /// The account changed while a turn ran: stop the session once it ends.
@@ -755,6 +757,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
     let archived = indexed.as_ref().is_some_and(|t| t.archived);
     let open_questions = indexed.as_ref().map_or(0, |t| t.open_questions);
+    let failure = indexed.as_ref().and_then(|t| t.failure);
     let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
@@ -833,6 +836,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         has_unseen: false,
         halted: None,
         status,
+        failure,
         just_ended: None,
         restart: None,
         last_turn_limited: false,
@@ -1043,8 +1047,11 @@ impl Actor {
                 let _ = reply.send(self.unqueue(&start));
             }
             Cmd::Interrupt { by_user, reply } => {
-                self.on_interrupt(by_user).await;
-                let _ = reply.send(Ok(()));
+                let mut replies = vec![reply];
+                self.on_interrupt(by_user, &mut replies).await;
+                for reply in replies {
+                    let _ = reply.send(Ok(()));
+                }
             }
             Cmd::SetModel { model, reply } => {
                 let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.model != model);
@@ -1299,7 +1306,80 @@ impl Actor {
         }
     }
 
-    /// Whether the command that came last ends a session that is still starting.
+    /// Waits until the adapter has stopped the turn, while the thread takes messages and changes of its queue: the user sees at
+    /// once what they wrote, and it is on disk. The rest waits in its order. A stop of the whole session ends the wait and comes
+    /// next, before whatever is written after it. `replies`: those of a stop pressed again.
+    async fn wait_in_stop(
+        &mut self,
+        mut stop: BoxFuture<'static, Result<(), ChatError>>,
+        replies: &mut Vec<Reply<Result<(), ChatError>>>,
+    ) -> Result<(), ChatError> {
+        for cmd in std::mem::take(&mut self.deferred) {
+            self.handle_while_stopping(cmd, replies);
+        }
+        while !self.stop_waits() {
+            tokio::select! {
+                // The commands first: they came before the end of the turn.
+                biased;
+                Some(cmd) = self.rx.recv() => self.handle_while_stopping(cmd, replies),
+                done = &mut stop => return done,
+            }
+        }
+        Ok(())
+    }
+
+    /// While a turn stops, which is still open here: its events wait, so it ends after what came before its end.
+    fn handle_while_stopping(&mut self, cmd: Cmd, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
+        match cmd {
+            // `bury` comes first.
+            cmd @ (Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::AnswerQuestion { .. }) if self.dying => {
+                self.deferred.push_back(cmd)
+            }
+            Cmd::Send { input, origin, before, reply, .. } => {
+                self.note_before(before);
+                self.shared.touch(&self.thread);
+                self.release_queue(origin);
+                self.settle_questions(origin);
+                let _ = reply.send(Ok(()));
+                self.enqueue_behind_turn(input, origin);
+            }
+            // The others may have to wait for the folder, or are refused.
+            Cmd::SendQueued { id, before, reply }
+                if self.way_to_others(&id).is_none()
+                    && !self.queue.iter().any(|m| m.id == id && self.cannot_see(&m.attachments)) =>
+            {
+                self.note_before(before);
+                self.edited.take_if(|edit| edit.id == id);
+                if self.move_to_front(&id) {
+                    self.shared.touch(&self.thread);
+                    self.let_go(&id, false);
+                } else if !self.sent_ids.contains(&id) {
+                    self.emit_queue();
+                }
+                let _ = reply.send(Ok(()));
+            }
+            // It stops already. What the user wrote since the first stop waits for them too.
+            Cmd::Interrupt { by_user, reply } => {
+                if by_user {
+                    self.stopped = Some(HashSet::new());
+                }
+                replies.push(reply);
+            }
+            Cmd::AnswerQuestion { .. }
+            | Cmd::SetQueue { .. }
+            | Cmd::HoldQueued { .. }
+            | Cmd::EditOver
+            | Cmd::KeepForOthers { .. }
+            | Cmd::Record { .. }
+            | Cmd::Unqueue { .. }
+            | Cmd::Rename { .. }
+            | Cmd::Tail { .. }
+            | Cmd::Footprint { .. } => self.handle_while_starting(cmd),
+            other => self.deferred.push_back(other),
+        }
+    }
+
+    /// Whether the command that came last ends a session that is still starting, or whose turn still stops.
     fn stop_waits(&self) -> bool {
         let last = self.deferred.back();
         matches!(last, Some(Cmd::Interrupt { .. } | Cmd::Close { .. } | Cmd::StopByUser { .. } | Cmd::Shutdown { .. }))
@@ -1338,10 +1418,7 @@ impl Actor {
                 if mode == SendMode::Steer && self.can_steer() {
                     self.steer(input, origin, None).await;
                 } else {
-                    let id = self.enqueue(input, origin);
-                    if let Some(after) = self.stopped.as_mut().filter(|_| origin == TurnOrigin::User) {
-                        after.insert(id);
-                    }
+                    self.enqueue_behind_turn(input, origin);
                 }
             } else if !goes_on && self.has_next() {
                 self.enqueue(input, origin);
@@ -2238,6 +2315,9 @@ impl Actor {
     fn start_failed(&mut self, e: &ChatError) {
         let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
         let keeps = e.code == ChatErrorCode::CapReached || stopped;
+        if !keeps {
+            self.failure = Some(fail_kind(e.code));
+        }
         self.phase = match self.phase {
             _ if self.stop_waits() => Phase::Down(ThreadStatus::Stopped),
             Phase::Down(status) if keeps => Phase::Down(status),
@@ -2367,6 +2447,7 @@ impl Actor {
             let crashes = self.shared.policy.lock().crash(&self.thread, Instant::now());
             if crashes >= CRASH_LIMIT {
                 self.phase = Phase::Down(ThreadStatus::Error);
+                self.failure = Some(FailKind::ProcessExited);
                 self.notice(NoticeLevel::Error, notices::CRASH_LOOP);
                 self.refresh_status();
             } else {
@@ -2457,6 +2538,7 @@ impl Actor {
                 self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Exit });
             }
             self.phase = Phase::Down(ThreadStatus::Error);
+            self.failure = Some(FailKind::Auth);
             self.pump = false;
             self.refresh_status();
             self.halt_with(notices::SIGN_IN);
@@ -2493,7 +2575,8 @@ impl Actor {
         self.flush();
     }
 
-    async fn on_interrupt(&mut self, by_user: bool) {
+    /// `replies`: see [`Actor::wait_in_stop`].
+    async fn on_interrupt(&mut self, by_user: bool, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
         let Some(turn) = self.turn.as_mut() else {
             // The start that this ended left its messages in the queue.
             if by_user {
@@ -2509,8 +2592,8 @@ impl Actor {
         self.asked.clear();
         let can_interrupt = self.session.as_ref().is_some_and(|s| s.caps.interrupt);
         let mut warning = None;
-        if can_interrupt && let Some(adapter) = self.adapter.as_mut() {
-            match adapter.interrupt().await {
+        if let Some(stop) = self.adapter.as_mut().filter(|_| can_interrupt).map(|adapter| adapter.interrupt()) {
+            match self.wait_in_stop(stop, replies).await {
                 Ok(()) => return,
                 Err(e) => warning = e.key,
             }
@@ -2928,6 +3011,14 @@ impl Actor {
         self.queue.push_back(message);
         self.emit_queue();
         id
+    }
+
+    /// Queues a message behind the turn that runs. After a stop one of the user goes out once the turn is over.
+    fn enqueue_behind_turn(&mut self, input: UserInput, origin: TurnOrigin) {
+        let id = self.enqueue(input, origin);
+        if let Some(after) = self.stopped.as_mut().filter(|_| origin == TurnOrigin::User) {
+            after.insert(id);
+        }
     }
 
     /// Forgets the message of a start that was refused: whoever sent it keeps it. `queued`: its id when it stood in the queue.
@@ -3479,6 +3570,7 @@ impl Actor {
         let is_asked = !self.approvals.is_empty();
         let open_questions = u32::try_from(self.questions.len()).unwrap_or(u32::MAX);
         let needs_you = is_asked || self.has_unseen || open_questions > 0;
+        let failure = self.failure.filter(|_| status == ThreadStatus::Error);
         let live = match self.phase {
             // A search has no session slot yet.
             Phase::Down(_) | Phase::Searching { .. } => None,
@@ -3488,17 +3580,16 @@ impl Actor {
         };
         self.shared.set_live_state(&self.thread, live);
         let changed = status != self.status
-            || self
-                .shared
-                .index
-                .get(&self.thread)
-                .is_some_and(|t| (t.status, t.needs_you, t.open_questions) != (status, needs_you, open_questions));
+            || self.shared.index.get(&self.thread).is_some_and(|t| {
+                (t.status, t.failure, t.needs_you, t.open_questions) != (status, failure, needs_you, open_questions)
+            });
         if !changed {
             return;
         }
         self.status = status;
         self.update_thread(|t| {
             t.status = status;
+            t.failure = failure;
             t.needs_you = needs_you;
             t.open_questions = open_questions;
         });

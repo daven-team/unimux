@@ -243,7 +243,9 @@ pub trait ProviderAdapter: Send {
     fn unsent(&self) -> usize {
         0
     }
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>>;
+    /// Ends the running turn. The request goes out with the call; the answer comes once the turn is over, and the thread takes
+    /// commands until then.
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>>;
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
     /// `Ok(false)`: the model is applied by a restart with resume.
     fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>>;
