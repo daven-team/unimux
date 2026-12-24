@@ -80,6 +80,17 @@ export function dropPictures(attachments: readonly Attachment[]): void {
   }
 }
 
+/** When each picture was given to a composer: its copy may be ready long after that of a smaller one given later. */
+const givenAt = new WeakMap<Attachment, number>();
+let given = 0;
+
+/** `added` goes before the first one that was given after it. */
+function inOrder(attachments: readonly Attachment[], added: Attachment): Attachment[] {
+  const mine = givenAt.get(added) ?? 0;
+  const at = attachments.findIndex((a) => (givenAt.get(a) ?? 0) > mine);
+  return at < 0 ? [...attachments, added] : [...attachments.slice(0, at), added, ...attachments.slice(at)];
+}
+
 /** Adds a picture to the message of a composer. A rejection says why it cannot go to an agent as a picture. */
 async function addPicture(key: string, path: string | null, keep: (owner: MediaOwner) => Promise<{ media: ChatMedia; source?: Blob }>): Promise<void> {
   const { attachments, adding = 0 } = contentOf(key);
@@ -88,6 +99,7 @@ async function addPicture(key: string, path: string | null, keep: (owner: MediaO
   }
   // Before anything is waited for: a message that is sent now goes with the picture.
   changeContent(key, { adding: adding + 1 });
+  const mine = ++given;
   const draft = crypto.randomUUID();
   const owner = { draft };
   let added: Attachment | null = null;
@@ -103,7 +115,8 @@ async function addPicture(key: string, path: string | null, keep: (owner: MediaO
       // As it is, one with too many pixels is still taken.
       else if (media.size > AGENT_BYTES) refuse(UNUSABLE);
     }
-    changeContent(key, { attachments: [...contentOf(key).attachments, added] });
+    givenAt.set(added, mine);
+    changeContent(key, { attachments: inOrder(contentOf(key).attachments, added) });
   } catch (e) {
     if (added) dropPictures([added]);
     throw e;
