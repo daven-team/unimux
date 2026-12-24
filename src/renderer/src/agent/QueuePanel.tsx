@@ -4,15 +4,18 @@ import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getS, toast } from '../store';
+import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
 import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, removeQueued } from './composerLogic';
+import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
-import { getThread } from './threadIndex';
+import { queueWait } from './nextStep';
+import { getThread, isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
 
@@ -21,6 +24,21 @@ async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<bool
   const error = await chatError(() => window.mc.chat.setQueue(threadId, items));
   if (error !== null) toast(say('Nie udało się zmienić kolejki: {error}', { error: errorText(error) }), 'error');
   return error === null;
+}
+
+/** Between two turns the queue rests for a moment: that is no wait. */
+const WAIT_SHOWN_MS = 400;
+
+/** Why the messages wait for the user, once they do. */
+function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
+  const now = useThreadValue(threadId, queueWait);
+  const isOnItsWay = isStarting(useThread(threadId));
+  const [shown, show] = useState<typeof now>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [now]);
+  return isOnItsWay || now === null ? null : shown;
 }
 
 export function QueuePanel({ threadId }: { threadId: string }) {
@@ -32,6 +50,10 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
   const [editing, setEditing] = useState<{ item: QueuedMessage; text: string } | null>(null);
   const items = changed?.of === queue ? changed.items : queue;
+  const wait = useQueueWait(threadId);
+  const next = items.find(({ unseen }) => !unseen?.length);
+  /** The changes go to the service one after another: a message is let go only with its new text. */
+  const calls = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef({ queue, items });
   latest.current = { queue, items };
 
@@ -43,9 +65,20 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     setEditing(null);
   }, [threadId, editing, isEditedGone]);
 
+  const editedId = editing?.item.id;
+  useEffect(() => {
+    if (editedId === undefined) return undefined;
+    // It is not sent while it is open here; when the service did not hear that, it goes out as it was.
+    const hold = (id: string | null) => { calls.current = calls.current.then(() => window.mc.chat.holdQueued(threadId, id)).catch(() => {}); };
+    hold(editedId);
+    return () => hold(null);
+  }, [threadId, editedId]);
+
   async function change(next: QueuedMessage[]): Promise<boolean> {
     setChanged({ of: latest.current.queue, items: next });
-    const saved = await saveQueue(threadId, next);
+    const saving = calls.current.then(() => saveQueue(threadId, next));
+    calls.current = saving;
+    const saved = await saving;
     if (!saved) setChanged(null);
     return saved;
   }
@@ -86,7 +119,22 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const title = tr('W kolejce ({count})', { count: items.length });
   return (
     <section className="chat-queue" aria-label={title} data-testid="chat-queue">
-      <div className="chat-queue__title">{title}</div>
+      <div className="chat-queue__head">
+        <div className="chat-queue__title">{title}</div>
+        <div className="chat-queue__wait" role="status" data-testid="chat-queue-wait">{next && !editing && wait && tr(wait)}</div>
+        {next && !editing && wait && (
+          <Button
+            size="sm" icon="play" testId="chat-queue-resume"
+            onClick={() => {
+              // The button goes with the turn that begins.
+              composerField()?.focus();
+              void sendNow(next);
+            }}
+          >
+            {tr('Wznów')}
+          </Button>
+        )}
+      </div>
       <ol className="chat-queue__list">
         {items.map((item, i) => {
           const { id, text, attachments } = item;

@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { limitResetText, nextInput, nextStepOf, queueWait } from '../src/renderer/src/agent/nextStep';
+import { applyEvents, createThreadModel, rowsOf, type ThreadModel } from '../src/renderer/src/agent/threadModel';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { ChatThread, ThreadPage } from '../src/shared/chat';
+import type { ChatItem, FailKind, ThreadEvent, TurnStatus } from '../src/shared/chatEvents';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+const failed = (kind: FailKind = 'provider'): TurnStatus => ({ status: 'failed', kind, message: 'overloaded' });
+const interrupted: TurnStatus = { status: 'interrupted' };
+const picture = { kind: 'image' as const, path: 'a.png', mime: 'image/png' };
+
+function events(t: string) {
+  const id = (n: number) => `${t}:${n}`;
+  return {
+    begin: (n: number, text = 'fix it', attachments: (typeof picture)[] = []): ThreadEvent[] => [
+      { type: 'turnStarted', turnId: id(n), origin: 'user' },
+      { type: 'userMessage', itemId: `${id(n)}:0`, text, attachments },
+    ],
+    did: (n: number, kind: 'command' | 'reasoning' = 'command'): ThreadEvent => ({
+      type: 'itemCompleted',
+      item: {
+        id: `${id(n)}:9`, turnId: id(n), startedAt: 1, endedAt: 2,
+        ...(kind === 'command' ? { kind, command: 'ls', cwd: '/', exitCode: 0, outputTail: '', durationMs: 1 } : { kind, text: 'hm' }),
+      } as ChatItem,
+    }),
+    end: (n: number, status: TurnStatus): ThreadEvent => ({ type: 'turnEnded', turnId: id(n), status, durationMs: 5 }),
+  };
+}
+const { begin, did, end } = events('t');
+const ended = (reason: 'crashed' | 'exit'): ThreadEvent => ({ type: 'sessionEnded', reason });
+const crashNotice = (key: string): ThreadEvent => ({ type: 'notice', level: 'warning', key, params: {} });
+const CRASHED = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
+const queueOf = (...texts: string[]): ThreadEvent => ({ type: 'queueChanged', items: texts.map((text) => ({ id: text, text, attachments: [], createdAt: 1 })) });
+const model = (...all: (ThreadEvent | ThreadEvent[])[]): ThreadModel => applyEvents(createThreadModel('t'), all.flat(), { visible: true });
+const cutOff = (m: ThreadModel) => [...m.entries.values()].flatMap((e) => (e.kind === 'turnEnd' && e.isCutOff ? [e.turnId] : []));
+const notices = (m: ThreadModel) => [...m.entries.values()].flatMap((e) => (e.kind === 'notice' ? [e.key] : []));
+
+describe('what the user can do after a turn', () => {
+  it('sends the message again when the agent did nothing with it, else lets it go on', () => {
+    const again = { step: 'again', input: { text: 'fix it', attachments: [picture] } };
+    const goOn = { step: 'goOn', input: { text: 'continue', attachments: [] } };
+    for (const status of [failed(), failed('limit'), failed('auth'), failed('process-exited'), interrupted]) {
+      expect(nextInput(model(begin(1, 'fix it', [picture]), end(1, status)), 't:1')).toEqual(again);
+      expect(nextInput(model(begin(1, 'fix it', [picture]), did(1, 'reasoning'), end(1, status)), 't:1')).toEqual(again);
+      expect(nextInput(model(begin(1, 'fix it', [picture]), did(1), end(1, status)), 't:1')).toEqual(goOn);
+    }
+    // Without its beginning, or of a turn the provider began, nobody knows a message.
+    expect(nextInput(model(end(1, interrupted)), 't:1')).toEqual(goOn);
+    expect(nextInput(model(begin(1), end(1, { status: 'completed' }), { type: 'turnStarted', turnId: 't:2', origin: 'user' }, end(2, failed())), 't:2')).toEqual(goOn);
+  });
+
+  it('takes what was said into the turn along, but not what is back in the queue', () => {
+    const steered: ThreadEvent = { type: 'userMessage', itemId: 't:1:1', text: 'and the tests', attachments: [] };
+    expect(nextInput(model(begin(1), steered, end(1, failed())), 't:1')!.input.text).toBe('fix it\n\nand the tests');
+    expect(nextInput(model(begin(1), steered, end(1, failed()), queueOf('and the tests')), 't:1')!.input.text).toBe('fix it');
+  });
+
+  it('is offered only for the last turn, and not while something is on its way', () => {
+    const stopped = [...begin(1), end(1, failed())];
+    expect(nextStepOf(model(stopped), 't:1')).toBe('again');
+    expect(nextStepOf(model(stopped, crashNotice('x')), 't:1')).toBe('again');
+    expect(nextStepOf(model(begin(1), end(1, { status: 'completed' })), 't:1')).toBeNull();
+    expect(nextStepOf(model(stopped, begin(2)), 't:1')).toBeNull();
+    const second = model(stopped, begin(2), end(2, failed()));
+    expect([nextStepOf(second, 't:1'), nextStepOf(second, 't:2')]).toEqual([null, 'again']);
+    expect(nextStepOf(model(stopped, { type: 'starting', message: { id: 'a', text: 'a', attachments: [], createdAt: 1 } }), 't:1')).toBeNull();
+    // A message for the members of a channel came after it.
+    expect(nextStepOf(model(stopped, { type: 'userMessage', itemId: 'x', text: '@a go', attachments: [] }), 't:1')).toBeNull();
+  });
+
+  it('knows a turn that the end of unimux cut off from one the user stopped', () => {
+    const cut = model(begin(1), end(1, interrupted), ended('crashed'));
+    expect([cutOff(cut), notices(cut)]).toEqual([['t:1'], []]);
+    const stopped = model(begin(1), end(1, interrupted), ended('exit'));
+    expect([cutOff(stopped), notices(stopped)]).toEqual([[], []]);
+    // The process crashed later, at rest: the service says so, and unimux went on.
+    const loop = 'Proces dostawcy padł 3 razy w ciągu minuty. Sprawdź diagnostykę i wyślij wiadomość, aby spróbować ponownie.';
+    for (const key of [CRASHED, loop]) {
+      const crashed = model(begin(1), end(1, interrupted), ended('crashed'), crashNotice(key));
+      expect([cutOff(crashed), notices(crashed)]).toEqual([[], [key]]);
+    }
+    const midTurn = model(begin(1), end(1, failed('process-exited')), ended('crashed'), crashNotice(CRASHED));
+    expect([cutOff(midTurn), notices(midTurn)]).toEqual([[], [CRASHED]]);
+  });
+
+  it('says why the queue stands still', () => {
+    expect(queueWait(model(begin(1)))).toBeNull();
+    expect(queueWait(model(begin(1), end(1, interrupted)))).toBe('Zatrzymano, wiadomości czekają na Ciebie');
+    expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, wiadomości czekają na Ciebie');
+    expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Wiadomości czekają na Ciebie');
+    expect(queueWait(model())).toBe('Wiadomości czekają na Ciebie');
+  });
+
+  it('tells when the limit is over: once every full window starts anew', () => {
+    const now = new Date(2026, 11, 24, 12, 0).getTime();
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 30).getTime() / 1000;
+    const window = (kind: '5h' | '7d', usedPercent: number, resetsAt: number) => ({ kind, usedPercent, resetsAt });
+    expect(limitResetText([window('5h', 100, at(24, 15)), window('7d', 60, at(28, 9))], now, 'pl')).toBe('15:30');
+    expect(limitResetText([window('5h', 100, at(24, 15)), window('7d', 100, at(28, 9))], now, 'pl')).toMatch(/28.*09:30/);
+    expect(limitResetText([window('5h', 90, at(24, 15)), window('7d', 100, at(24, 9))], now, 'pl')).toBeNull();
+  });
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let ChatRowView: any; let store: any; let threadIndex: any; let limits: any; let contents: any;
+let mounted: Mounted | null = null;
+let t = '';
+let count = 0;
+let seq = 0;
+const goOn = vi.fn();
+const frames: Array<() => void> = [];
+const listeners: Record<string, (change: unknown) => void> = {};
+
+beforeAll(async () => {
+  Object.assign(window, {
+    mc: {
+      platform: 'win32', features: async () => ({ agentMode: true }), clipboardWrite: vi.fn(), applyStateEdit: () => new Promise(() => undefined),
+      on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
+      chat: { goOn, visible: vi.fn(), read: vi.fn(), list: async () => [], diagnostics: vi.fn(), limits: async () => ({}), media: { keepDrafts: vi.fn() } },
+    },
+  });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  ({ ChatRowView } = await load('agent/cards/ChatRowView'));
+  store = await load('store');
+  threadIndex = await load('agent/threadIndex');
+  limits = await load('shell/extraLimits');
+  contents = await load('agent/composerContent');
+  await (await load('features')).loadFeatures();
+  await threadIndex.initThreadIndex();
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' } }));
+});
+beforeEach(() => { goOn.mockReset().mockResolvedValue({ ok: true }); });
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const push = (...all: ThreadEvent[]) => act(async () => {
+  chatWire().push({ seq: ++seq, threads: [{ threadId: t, events: all }] });
+  for (const f of frames.splice(0)) f();
+});
+/** The rows of a thread whose log has these events. */
+async function show(provider: string, make: (e: ReturnType<typeof events>) => (ThreadEvent | ThreadEvent[])[]) {
+  t = `n${++count}`;
+  await act(async () => listeners['chat:threads']({ upserts: [{ id: t, provider, agentRef: `builtin:${provider}`, projectId: 'p', cwd: 'C:\\p', status: 'idle', title: '', updatedAt: 1 } as Partial<ChatThread>], removed: [] }));
+  const log = make(events(t)).flat().map((event, i) => ({ seq: i, at: 1, event }));
+  const page: ThreadPage = { threadId: t, events: log, cursor: null, hasOlder: false, wireSeq: seq } as ThreadPage;
+  vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page });
+  await chatWire().setVisible(t);
+  const rows = rowsOf(chatWire().store(t).get());
+  mounted = await mount(React.createElement('div', null, rows.map((row) => React.createElement(ChatRowView, { key: row.key, threadId: t, row }))));
+}
+
+describe('the buttons after a turn', () => {
+  it.each<[FailKind, boolean]>([['process-exited', false], ['limit', false], ['auth', true], ['version', false], ['protocol', false], ['provider', false]])(
+    'an error of the kind %s can be tried again', async (kind, signsIn) => {
+      await show('claude', (e) => [e.begin(1), e.end(1, failed(kind))]);
+      expect(q(`chat-next-${t}:1`).textContent).toBe('Try again');
+      expect(q('chat-sign-in') !== null).toBe(signsIn);
+      expect(await axeViolations(mounted!.container)).toEqual([]);
+      await click(q(`chat-next-${t}:1`));
+      expect(goOn.mock.calls).toEqual([[t, `${t}:1`, { text: 'fix it', attachments: [] }]]);
+      // The next turn takes the buttons away.
+      await push(...events(t).begin(2));
+      expect([q(`chat-next-${t}:1`), q('chat-sign-in')]).toEqual([null, null]);
+      expect(q(`chat-diagnostics-${t}:1`)).not.toBeNull();
+    });
+
+  it('only the last turn has them', async () => {
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('auth')), e.begin(2), e.did(2), e.end(2, failed())]);
+    expect([q(`chat-next-${t}:1`), q('chat-sign-in')]).toEqual([null, null]);
+    expect(q(`chat-next-${t}:2`).textContent).toBe('Continue');
+  });
+
+  it('opens the sign-in of the provider', async () => {
+    await show('codex', (e) => [e.begin(1), e.end(1, failed('auth'))]);
+    await click(q('chat-sign-in'));
+    expect(store.getUi().modal).toMatchObject({ kind: 'auth', provider: 'codex' });
+    await act(async () => store.setUi({ modal: null }));
+  });
+
+  it('a limit says when it is over', async () => {
+    await act(async () => limits.setProviderLimits('claude', [{ kind: '5h', usedPercent: 100, resetsAt: Date.now() / 1000 + 3600 }]));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    expect(q('chat-limit-reset').textContent).toMatch(/^The limit resets: .*\d/);
+    await act(async () => limits.setProviderLimits('claude', []));
+    expect(q('chat-limit-reset')).toBeNull();
+  });
+
+  it('a click while the first one is on its way sends nothing more, and a refusal shows', async () => {
+    let answer = (_: unknown) => {};
+    goOn.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed())]);
+    await click(q(`chat-next-${t}:1`));
+    await click(q(`chat-next-${t}:1`));
+    expect(goOn).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ ok: false, code: 'notInstalled', message: 'gone' }));
+    expect(contents.contentOf(t).failure).toMatchObject({ code: 'notInstalled' });
+    expect((q(`chat-next-${t}:1`) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a stopped turn goes on from its footer, one that unimux cut off from a card', async () => {
+    await show('claude', (e) => [e.begin(1), e.did(1), e.end(1, interrupted)]);
+    expect(q(`chat-next-${t}:1`).textContent).toBe('Continue');
+    expect(q('chat-cut-off')).toBeNull();
+    await mounted!.unmount();
+    await show('claude', (e) => [e.begin(1), e.did(1), e.end(1, interrupted), ended('crashed')]);
+    expect(q('chat-cut-off').textContent).toBe('The work was cut off when unimux closedContinue');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click(q(`chat-next-${t}:1`));
+    expect(goOn.mock.calls).toEqual([[t, `${t}:1`, { text: 'continue', attachments: [] }]]);
+    await push(...events(t).begin(2, 'continue'));
+    expect(q('chat-cut-off')).toBeNull();
+  });
+});

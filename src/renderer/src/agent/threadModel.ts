@@ -17,6 +17,8 @@ export const MAX_BROWSE_ITEMS = 900;
 
 /** The service sends this notice after a crash in the middle of a turn (`CRASHED` in `unimux_chat::notices`). */
 const CRASHED_KEY = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
+/** The same after a few crashes in a row (`CRASH_LOOP`). */
+const CRASH_LOOP_KEY = 'Proces dostawcy padł 3 razy w ciągu minuty. Sprawdź diagnostykę i wyślij wiadomość, aby spróbować ponownie.';
 
 export interface UsageInfo {
   model: string;
@@ -31,7 +33,7 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
   | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
-  | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
+  | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null; /** The end of unimux stopped it, not the user. */ isCutOff?: true }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
 
 /** What the provider does between its items, since `at`. */
@@ -374,6 +376,11 @@ class Draft {
         const last = this.entries.get(this.order[this.order.length - 1]);
         // The service explains a crash right after the `sessionEnded` that already drew this notice.
         if (e.key === CRASHED_KEY && last?.kind === 'notice' && last.key === CRASHED_KEY) return;
+        // The process crashed at rest, after a turn the user had stopped: unimux went on, and says so.
+        if ((e.key === CRASHED_KEY || e.key === CRASH_LOOP_KEY) && last?.kind === 'turnEnd' && last.isCutOff) {
+          const { isCutOff: _, ...end } = last;
+          this.put(turnKey(last.turnId), end);
+        }
         this.addNotice(e.level, e.key, e.params);
         break;
       }
@@ -384,13 +391,20 @@ class Draft {
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
-        if (e.reason === 'crashed') this.addNotice('error', CRASHED_KEY, {});
+        if (e.reason === 'crashed') this.foldCrash();
         break;
       default:
         // `limits` and `titleChanged` live in the thread index; types of a newer version are skipped.
         return;
     }
     this.changed = true;
+  }
+
+  /** Right after a turn that was interrupted it is the end of unimux, which writes the two together. */
+  private foldCrash(): void {
+    const last = this.entries.get(this.order[this.order.length - 1]);
+    if (last?.kind === 'turnEnd' && last.status.status === 'interrupted') this.put(turnKey(last.turnId), { ...last, isCutOff: true });
+    else this.addNotice('error', CRASHED_KEY, {});
   }
 
   private foldEnd(item: ChatItem): void {
