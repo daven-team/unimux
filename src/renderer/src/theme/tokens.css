@@ -21,6 +21,9 @@
   --provider-grok: #d4d4d8; --provider-gemini: #8ab4f8; --provider-antigravity: #bef264; --provider-copilot: #a78bfa;
   --provider-cline: #7dd3fc; --provider-kimi: #f0abfc; --provider-mistral: #fdba74; --provider-devin: #5eead4;
   --provider-pi: #fca5a5; --provider-qwen: #c4b5fd; --provider-goose: #fcd34d; --provider-custom: #a1a1aa;
+  /* The faces of agents: soft tints, none of them the green, yellow, red or blue of a state. */
+  --face-1: #a9a4f0; --face-2: #cba4e6; --face-3: #e3a3c4; --face-4: #dda68c;
+  --face-5: #cdbb95; --face-6: #a9c08f; --face-7: #6fbfc0; --face-8: #8cc0d6;
   /* Chart series: provider colours first, then accent tints. */
   --chart-1: #e8916b; --chart-2: #86d4a0; --chart-3: #8ab4f8; --chart-4: #a78bfa;
   --chart-5: #fcd34d; --chart-6: #f0abfc; --chart-7: #6d8dfa; --chart-8: #a5b8ff;

@@ -1,6 +1,7 @@
 /** What the gallery offers. The texts of an item are content (`content/`); its title and its line are interface texts. */
 import type { MessageKey } from '../../../shared/i18n';
 import type { Language } from '../../../shared/languages';
+import type { FaceIcon } from '../agent/agentFace';
 import type { PromptId } from './content/prompts';
 import type { StarterWorkflow, WorkflowId } from './content/workflows';
 
@@ -22,6 +23,11 @@ export interface StarterAgent extends StarterBase {
   instructions: string;
   /** Names of skills of this gallery. */
   skills: readonly string[];
+  icon: FaceIcon;
+  color: string;
+  /** The job in a few words, under the name in the list. */
+  job: MessageKey;
+  starters: readonly MessageKey[];
 }
 
 export interface StarterSkill extends StarterBase {

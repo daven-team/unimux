@@ -1,0 +1,5 @@
+/* The face of an agent: a soft square, so nobody takes it for the round dot of a state. */
+.agent-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; color: var(--agent-color, var(--text-secondary)); }
+.agent-avatar--sm, .agent-avatar--lg { background: color-mix(in srgb, var(--agent-color, var(--text-secondary)) 16%, transparent); }
+.agent-avatar--sm { width: 20px; height: 20px; border-radius: var(--radius-xs); }
+.agent-avatar--lg { width: 40px; height: 40px; border-radius: var(--radius-lg); }

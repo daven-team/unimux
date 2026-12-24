@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { agentName } from '../catalog/agentForm';
+import { agentName, shownName } from '../catalog/agentForm';
 import { useI18n } from '../i18n';
 import { getS, useStore } from '../store';
 import { Select } from '../ui';
@@ -50,9 +50,9 @@ export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const label = (entry: AgentEntry): string => {
-    const name = agentName(entry);
-    if (entry.scope === 'builtin') return providerDisplayName(name, settings as ProviderNameSource);
-    const isDouble = (agents ?? []).filter((other) => other.scope !== 'builtin' && agentName(other) === name).length > 1;
+    if (entry.scope === 'builtin') return providerDisplayName(agentName(entry), settings as ProviderNameSource);
+    const name = shownName(entry);
+    const isDouble = (agents ?? []).filter((other) => other.scope !== 'builtin' && shownName(other) === name).length > 1;
     if (!isDouble) return name;
     return `${name} (${entry.scope === 'unimux' ? 'unimux' : tr(entry.scope === 'user' ? 'Dla mnie' : 'Projekt')})`;
   };

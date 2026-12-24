@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, refForForm, skillNotes, withModel, withProvider, type AgentForm,
+  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, refForForm, skillNotes, STARTERS_PROBLEM, withModel, withProvider, type AgentForm,
 } from '../src/renderer/src/catalog/agentForm';
 import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
 import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
@@ -8,7 +8,7 @@ import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
 const DEFAULTS = { provider: 'claude', permission: 'ask' } as const;
 const F: AgentForm = formFromEntry(null, DEFAULTS);
 const fields = (o: Partial<UnimuxAgentFields> = {}): UnimuxAgentFields => ({
-  provider: null, model: null, effort: null, permission: null, skills: [], mcpServers: [], icon: null, color: null, subagents: [], strictMcp: null, extra: {}, ...o,
+  provider: null, model: null, effort: null, permission: null, skills: [], mcpServers: [], icon: null, color: null, displayName: null, title: null, starters: [], subagents: [], strictMcp: null, extra: {}, ...o,
 });
 const def = (o: Partial<AgentDefinition> = {}): AgentDefinition => ({
   name: 'a', description: 'd', tools: null, model: null, color: null, instructions: 'Do it.\n', unimux: null, extra: {}, ...o,
@@ -50,7 +50,7 @@ describe('agent form', () => {
     ['a full unimux block', def({
       model: 'sonnet',
       unimux: fields({
-        provider: 'codex', model: 'gpt-5', effort: 'high', permission: 'auto', skills: ['x'], mcpServers: ['github'], icon: 'shield', color: '#8fb8ff',
+        provider: 'codex', model: 'gpt-5', effort: 'high', permission: 'auto', skills: ['x'], mcpServers: ['github'], icon: 'shield', color: '#8fb8ff', displayName: 'Kept as it is', title: 'Reviews', starters: [' a  b ', '', 'c', 'd', 'e'],
         subagents: ['b'], strictMcp: false, extra: { budget: { usd: 5 } },
       }),
     })],
@@ -66,6 +66,13 @@ describe('agent form', () => {
     expect(definitionFromForm({ ...form, permission: 'ask' }, d, wide).unimux).toEqual(fields({ permission: 'ask' }));
     // A copy out of the project does not get wider than the original was.
     expect(definitionFromForm({ ...form, scope: 'unimux' }, d, wide).unimux?.permission).toBe('auto');
+  });
+  it('takes up to three first tasks, one in a line, and reads any line a file has', () => {
+    const typed = { ...F, name: 'n', description: 'd', displayName: ' Reviewer ', title: ' ', starters: 'one\n\n  two  \n' };
+    expect(formProblems(typed, [])).toEqual([]);
+    expect(definitionFromForm(typed, null, DEFAULTS).unimux).toMatchObject({ displayName: 'Reviewer', title: null, starters: ['one', 'two'] });
+    for (const starters of ['1\n2\n3\n4', 'x'.repeat(161)]) expect(formProblems({ ...typed, starters }, [])).toEqual([STARTERS_PROBLEM]);
+    expect(formFromEntry(entry(def({ unimux: fields({ starters: ['two\nlines', 'x'] }) })), DEFAULTS).starters).toBe('two lines\nx');
   });
   it('writes provider and level of a new agent', () => {
     expect(definitionFromForm({ ...F, name: 'n', description: 'd' }, null, DEFAULTS).unimux).toEqual(fields({ provider: 'claude', permission: 'ask' }));

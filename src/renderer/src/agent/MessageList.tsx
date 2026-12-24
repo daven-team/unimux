@@ -44,7 +44,7 @@ const Row = memo(
   function Row({ row, renderRow, watch }: RowProps) {
     return <div ref={watch} className="chat-list__row">{renderRow(row)}</div>;
   },
-  (a, b) => a.row.key === b.row.key && a.row.version === b.row.version && a.renderRow === b.renderRow && a.watch === b.watch,
+  (a, b) => a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.renderRow === b.renderRow && a.watch === b.watch,
 );
 
 /** What the last layout left behind, for the next one and for the event handlers. */

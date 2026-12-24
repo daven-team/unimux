@@ -169,6 +169,7 @@ describe('the header of a channel', () => {
     await show(view.ConductorHeader, { thread: LEAD });
     expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Tester (czeka)');
     expect([...q('conductor-members').querySelectorAll('[role="img"]')].map((el) => el.getAttribute('aria-label'))).toEqual(['Reviewer: Pracuje', 'Tester: Gotowy']);
+    expect(['conductor-members', 'conductor-request-r'].map((id) => q(id).querySelectorAll('.agent-avatar').length)).toEqual([2, 2]);
     expect(q('conductor-request-old')).toBeNull();
     expect([q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent]).toEqual(['W trakcie', 'W kolejce']);
     expect(await axeViolations(q('conductor-header-c'))).toEqual([]);

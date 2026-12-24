@@ -7,7 +7,6 @@ import { switchProject } from '../actions';
 import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
-import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { ConductorChannelsSection } from '../routines/ConductorView';
 import { openSettings } from '../settings/openSettings';
@@ -25,8 +24,9 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
+  agentFileName, agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
 } from './agentDirectory';
+import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { archiveThread, openDraft, openThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
 import { useThreads } from './threadIndex';
@@ -97,10 +97,13 @@ function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold
   // The results of a search stay open.
   const canFold = hasThreads && !isSearch;
   const status = agentStatus(openThreads(row));
+  const job = useAgentJob(agent);
   const about = agent.builtin
     ? tr('{name} (wbudowany)', { name: agent.name })
     : [
       agent.name,
+      ...(agentFileName(agentRef) !== agent.name ? [agentFileName(agentRef)] : []),
+      ...(job ? [job] : []),
       ...(broken ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
       ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
     ].join('\n');
@@ -135,12 +138,13 @@ function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold
             <span className="agent-list__chevron" aria-hidden="true" onClick={canFold ? (e) => { e.stopPropagation(); onFold(!isOpen); } : undefined}>
               {canFold && <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
             </span>
-            <ProviderIcon provider={agent.provider} />
+            <AgentAvatar agent={agent} />
           </>
         )}
         title={today === null
           ? <span title={about}>{agent.name}</span>
           : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agentRef)}`}>{agent.name}</span>}
+        description={job || undefined}
         meta={(
           <>
             {isNamesake && scope && <ScopeBadge scope={scope} />}
@@ -190,7 +194,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const rows = agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
   const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
-  const isNamesake = ({ scope, name }: AgentSummary) => scope !== undefined && agents.filter((a) => a.scope !== undefined && a.name === name).length > 1;
+  const isNamesake = ({ scope, name }: AgentSummary) => scope !== undefined && agents.filter((a) => a.name === name).length > 1;
 
   return (
     <>

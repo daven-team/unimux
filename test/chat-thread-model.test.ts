@@ -37,6 +37,16 @@ describe('thread model', () => {
     ]);
   });
 
+  it('marks where the answer to each message of the user begins, and only there', () => {
+    const user = (id: string): ThreadEvent => ({ type: 'userMessage', itemId: id, text: 'hi', attachments: [] });
+    const step: ThreadEvent = { type: 'itemCompleted', item: { id: 'r1', turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'x' } };
+    const answers = (events: ThreadEvent[]) => rowsOf(applyEvents(createThreadModel('t1'), events, vis)).filter((r) => r.isReply).map((r) => r.key);
+    expect(answers([user('u1'), step, { type: 'itemCompleted', item: msg('a1', 'one', 2) }, user('u2'), { type: 'itemCompleted', item: msg('a2', 'two', 3) }])).toEqual(['steps:r1', 'a2']);
+    // A page that begins in the middle of an answer, and a turn that ended without one.
+    expect(answers([{ type: 'itemCompleted', item: msg('a1', 'one', 2) }])).toEqual([]);
+    expect(answers([user('u1'), { type: 'turnEnded', turnId: turn, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'itemCompleted', item: msg('a1', 'one', 2) }])).toEqual([]);
+  });
+
   it('gives shown files a row of their own between the steps', () => {
     const step = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'x' } });
     const m = applyEvents(createThreadModel('t1'), [step('r1'), { type: 'itemCompleted', item: { id: 'm1', turnId: turn, startedAt: 2, endedAt: 3, kind: 'media', items: [] } }, step('r2')], vis);

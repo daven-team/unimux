@@ -49,6 +49,8 @@ describe('agent directory', () => {
     expect(searchAgents(rows, 'zrodl')).toEqual([rows[0]]);
     expect(searchAgents(rows, 'alp').map((r) => [r.main?.id, r.side.length, r.archived.length])).toEqual([['Alpha', 0, 0], [undefined, 0, 1]]);
     expect(searchAgents(rows, 'nothing')).toEqual([]);
+    const named = { agent: { ...agent('Recenzent'), agentRef: 'unimux:code-reviewer', job: 'Finds bugs' }, main: t('Alpha'), side: [], archived: [] };
+    for (const text of ['recenz', 'code-rev', 'bugs']) expect(searchAgents([named, rows[1]], text)).toEqual([named]);
   });
 });
 
@@ -121,18 +123,44 @@ const labels = (el: Element) => [...el.querySelectorAll('[role="img"]')].map((x)
 const openTabs = () => store.getS().settings.agentMode?.openThreads ?? [];
 
 describe('agent list', () => {
-  it('shows one line per agent with the mark of its provider and nothing while it is idle', async () => {
-    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex' })]));
+  it('shows the face, the name and the job of every agent and nothing more while it is idle', async () => {
+    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', icon: 'eye', job: 'Reads changes' })]));
     const rows = ['builtin-claude', 'builtin-codex', 'project-p-reviewer'].map((slug) => q(`agent-item-${slug}`));
-    expect(rows.map((r) => r.textContent)).toEqual(['Claude', 'Codex', 'Reviewer']);
-    expect(rows.map((r) => r.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex', 'codex']);
-    expect(rows.every((r) => !r.querySelector('.ui-item-description'))).toBe(true);
+    expect(rows.map((r) => r.textContent)).toEqual(['ClaudeFor any task in the project', 'CodexFor any task in the project', 'ReviewerReads changes']);
+    expect(rows.map((r) => r.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex', undefined]);
+    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual([undefined, undefined, 'eye']);
     expect(labels(rows[0])).toEqual([]);
     expect(labels(rows[1])).toEqual([['Provider not ready', 'Provider not ready']]);
     expect(rows[1].querySelector('.agent-mark--notReady')).not.toBeNull();
     expect(rows[0].querySelector('[title]')?.getAttribute('title')).toBe('Claude (built-in)');
-    expect(rows[2].querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nOwn agent, runs on Codex');
+    expect(rows[2].querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nreviewer\nReads changes\nOwn agent, runs on Codex');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
+  });
+
+  it('greets with the agent in an empty chat, and a click puts a first task into the message without sending it', async () => {
+    const own = agent('Reviewer', { icon: 'eye', job: 'Reads <b>changes</b>', starters: ['Check my changes', 'Check the last commit'] });
+    await act(async () => setCatalogAgents([own, agent('Plain'), agent('Small', { provider: 'pi' })]));
+    await click(q('agent-item-project-p-reviewer'));
+    expect(q('chat-welcome').querySelector('h3')!.textContent).toBe('Reviewer');
+    expect(q('chat-welcome').textContent).toContain('Reads <b>changes</b>');
+    expect(await axeViolations(q('chat-welcome'))).toEqual([]);
+    const field = () => document.querySelector('[data-testid="chat-composer"]') as HTMLTextAreaElement;
+    await click(q('chat-starter-0'));
+    expect(field().value).toBe('Check my changes');
+    // Another example takes its place, but nothing the user wrote is lost.
+    await click(q('chat-starter-1'));
+    expect(field().value).toBe('Check the last commit');
+    await typeInto(field(), 'Be quick.');
+    await click(q('chat-starter-0'));
+    expect(field().value).toBe('Be quick.\n\nCheck my changes');
+    expect([start.mock.calls.length, send.mock.calls.length]).toEqual([0, 0]);
+
+    await click(q('agent-item-project-p-plain'));
+    expect(q('chat-welcome').textContent).toBe('Plain');
+    await click(q('agent-item-project-p-small'));
+    expect(q('chat-welcome').textContent).toContain('Pi has no unimux tools. It shows files by naming them');
+    await click(q('agent-item-builtin-claude'));
+    expect(q('chat-welcome').textContent).toBe('ClaudeFor any task in the project');
   });
 
   it.each([

@@ -2,14 +2,15 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { translate } from '../src/shared/i18n';
+import { translate, type MessageKey } from '../src/shared/i18n';
 import { LANGUAGES } from '../src/shared/languages';
 import { normalizeWorkflow } from '../src/shared/workflows';
+import { jobOf, faceColor, startersOf } from '../src/renderer/src/agent/agentFace';
 import { formProblems, formFromEntry } from '../src/renderer/src/catalog/agentForm';
 import type { AgentEntry } from '../src/shared/catalog';
 
 interface Item { id: string; title: string; about: string }
-interface Agent extends Item { description: string; instructions: string; skills: string[] }
+interface Agent extends Item { description: string; instructions: string; skills: string[]; icon: string; color: string; job: MessageKey; starters: MessageKey[] }
 interface Skill extends Item { description: string; text: string }
 interface Prompt extends Item { texts: Record<string, string> }
 interface FlowStep { id: string; kind: string; outputs?: string; expr?: string; thenSteps?: FlowStep[]; elseSteps?: FlowStep[] }
@@ -51,7 +52,7 @@ describe('the content of the gallery', () => {
 
   it('has agents that the agent editor would save: they ask, and name only skills of the gallery', () => {
     for (const item of STARTER_AGENTS) {
-      const def = agentDefinition(item, item.id, 'codex');
+      const def = agentDefinition(item, item.id, item.title, 'codex', 'en');
       const form = formFromEntry({ agentRef: `unimux:${item.id}`, scope: 'unimux', def } as AgentEntry, { provider: 'claude', permission: 'full' });
       expect(formProblems(form, []), item.id).toEqual([]);
       expect(form).toMatchObject({ name: item.id, provider: 'codex', permission: 'ask', model: '', claudeModel: '', tools: '' });
@@ -60,6 +61,21 @@ describe('the content of the gallery', () => {
       expect(item.instructions.length).toBeLessThan(8000);
       expect(item.instructions).toMatch(/answer (?:in the language of the user|the user in theirs)/i);
       for (const name of item.skills) expect(starterSkill(name), `${item.id}: ${name}`).toBeDefined();
+    }
+  });
+
+  it('gives every agent a face of its own, a job and three first tasks that fit in every language', () => {
+    expect(new Set(STARTER_AGENTS.map(({ icon }) => icon)).size).toBe(STARTER_AGENTS.length);
+    expect(new Set(STARTER_AGENTS.map(({ color }) => color)).size).toBe(STARTER_AGENTS.length);
+    for (const item of STARTER_AGENTS) {
+      for (const language of languages) {
+        const { unimux } = agentDefinition(item, item.id, item.title, 'claude', language);
+        const face = unimux!;
+        expect(face).toMatchObject({ displayName: item.title, icon: item.icon, color: item.color, title: translate(language, item.job), starters: item.starters.map((text) => translate(language, text)) });
+        expect(face.color, item.id).toBe(faceColor(face.color, null, item.id));
+        expect(face.starters).toHaveLength(3);
+        expect([jobOf(face.title, ''), startersOf(face.starters)], `${item.id} ${language}`).toEqual([face.title, face.starters]);
+      }
     }
   });
 

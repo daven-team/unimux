@@ -70,6 +70,8 @@ export interface ChatRow {
   kind: RowKind;
   entryIds: readonly string[];
   version: number;
+  /** The first thing of the agent after a message of the user: its name stands above it. */
+  isReply?: boolean;
 }
 
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
@@ -722,6 +724,16 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
   if (cached) return cached;
   const rows: ChatRow[] = [];
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
+  let isAsked = false;
+  const add = (row: ChatRow): void => {
+    if (row.kind === 'user') isAsked = true;
+    else if (row.kind === 'turnFooter') isAsked = false;
+    else if (isAsked && row.kind !== 'notice') {
+      row.isReply = true;
+      isAsked = false;
+    }
+    rows.push(row);
+  };
   for (const key of m.order) {
     const entry = m.entries.get(key);
     if (!entry) continue;
@@ -729,7 +741,7 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
     if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
       if (group === null || group.turnId !== entry.item.turnId) {
         group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };
-        rows.push(group.row);
+        add(group.row);
       }
       group.row.entryIds.push(key);
       group.newest = Math.max(group.newest, version);
@@ -738,7 +750,7 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
       continue;
     }
     group = null;
-    rows.push({ key, kind: rowKind(entry), entryIds: [key], version });
+    add({ key, kind: rowKind(entry), entryIds: [key], version });
     if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
       rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
     }

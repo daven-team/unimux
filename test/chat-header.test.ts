@@ -126,6 +126,16 @@ describe('header of a thread', () => {
     expect([...q('chat-header').querySelectorAll('.ui-chip')].map((c) => c.textContent)).toEqual(['Claude Code']);
   });
 
+  it('shows the face of an own agent and what it does', async () => {
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', icon: 'eye', job: 'Reads changes', builtin: false, ready: true }]));
+    await show({ agentRef: 'project:p:rev' });
+    expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('eye');
+    expect(q('chat-agent-job').textContent).toBe('Reads changes');
+    expect(await axeViolations(q('chat-header'))).toEqual([]);
+    await show();
+    expect(q('chat-agent-job')).toBeNull();
+  });
+
   it('offers the models the provider lists, and says when a change waits for the next turn', async () => {
     store.update((s: any) => ({ ...s, settings: { ...s.settings, providers: { claude: { hiddenModels: ['small'] } } } }));
     await show();

@@ -8,6 +8,7 @@ import { AgentModeNotice } from './AgentModeNotice';
 import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatRowView } from './cards/ChatRowView';
 import { ChatHeader } from './ChatHeader';
+import { ChatWelcome } from './ChatWelcome';
 import { Composer } from './Composer';
 import { draftKey } from './composerContent';
 import { focusComposer } from './focusComposer';
@@ -41,7 +42,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {thread?.archived && thread.worktree && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
       {thread && <AgentModeNotice thread={thread} />}
-      {threadId === null ? <div className="chat-view__blank" /> : <ThreadMessages threadId={threadId} />}
+      {threadId === null ? <div className="chat-view__blank">{draft && <ChatWelcome key={shown} draft={draft} />}</div> : <ThreadMessages threadId={threadId} />}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
     </section>
   );

@@ -19,6 +19,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Item } from '../ui/Item';
 import { PanelList } from '../ui/Panel';
 import { revealWaiting, useWaitClock } from '../waiting';
+import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState } from './boardSections';
@@ -102,7 +103,7 @@ function Age({ at, now }: { at: number; now: number }) {
 
 interface RowProps {
   testId: string;
-  provider: ProviderId;
+  media: ReactNode;
   title: string;
   /** Why it is in its section, when the section alone does not say it. */
   reason: ReactNode;
@@ -112,12 +113,12 @@ interface RowProps {
   onOpen: () => void;
 }
 
-function Row({ testId, provider, title, reason, place, cost, meta, onOpen }: RowProps) {
+function Row({ testId, media, title, reason, place, cost, meta, onOpen }: RowProps) {
   return (
     <Item
       className="board-entry"
       testId={testId}
-      media={<ProviderIcon provider={provider} />}
+      media={media}
       title={<span title={title}>{title}</span>}
       description={(
         <>
@@ -155,7 +156,7 @@ function ThreadRow({ thread, held, now }: { thread: ChatThread; held: HeldState 
   return (
     <Row
       testId={`board-entry-thread-${thread.id}`}
-      provider={agent.provider}
+      media={<AgentAvatar agent={agent} />}
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
@@ -187,7 +188,7 @@ function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSectio
   return (
     <Row
       testId={`board-entry-cell-${cellId}`}
-      provider={provider}
+      media={<span className="board-entry__cell"><ProviderIcon provider={provider} /></span>}
       title={title}
       reason={reason}
       place={`${tr('Komórka CLI')} · ${place}`}

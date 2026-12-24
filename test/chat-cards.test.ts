@@ -82,6 +82,23 @@ describe('chat cards', () => {
     expect(markup).toContain('npm test');
   });
 
+  it('names the agent where its answer begins', async () => {
+    const [index, directory] = [await import(/* @vite-ignore */ `${src}agent/threadIndex`), await import(/* @vite-ignore */ `${src}agent/agentDirectory`)];
+    const thread = { id: 'named', agentRef: 'unimux:rev', projectId: 'p', cwd: 'C:/p', title: 'x', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false };
+    directory.setCatalogAgents([{ agentRef: 'unimux:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', icon: 'eye', builtin: false, ready: true }]);
+    index.noteThread(thread);
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'named', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+    await chatWire().setVisible('named');
+    chatWire().push({ seq: 1, threads: [{ threadId: 'named', events: [
+      { type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] },
+      { type: 'itemCompleted', item: { id: 'a1', turnId: 't', startedAt: 1, endedAt: 2, kind: 'agentMessage', text: 'one' } },
+      { type: 'itemCompleted', item: { id: 'a2', turnId: 't', startedAt: 2, endedAt: 3, kind: 'agentMessage', text: 'two' } },
+    ] }] });
+    await vi.waitFor(() => expect(rowsOf(chatWire().store('named').get())).toHaveLength(3));
+    mounted = await mount(React.createElement('div', null, ...rowsOf(chatWire().store('named').get()).map((row) => React.createElement(cards.ChatRowView, { key: row.key, threadId: 'named', row }))));
+    expect([...document.querySelectorAll('[data-testid="chat-speaker"]')].map((el) => [el.closest('[data-testid^="chat-row-"]')!.getAttribute('data-testid'), el.textContent])).toEqual([['chat-row-a1', 'Reviewer']]);
+  });
+
   it('formats durations and tokens without empty fields', () => {
     expect(text.formatDuration(850)).toBe('850 ms');
     expect(text.formatDuration(12_300)).toBe('12 s');

@@ -6,7 +6,8 @@ import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry, SkillScope } from '../../../shared/skills';
 import type { Step, Workflow } from '../../../shared/workflows';
 import { agentTransportOf } from '../agent/composerLogic';
-import { agentName, NAME_PROBLEM, TAKEN_PROBLEM } from '../catalog/agentForm';
+import { AgentAvatar } from '../agent/AgentAvatar';
+import { agentName, freeTitle, NAME_PROBLEM, shownName, TAKEN_PROBLEM } from '../catalog/agentForm';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ERRORS } from '../catalog/problemText';
 import { SKILL_ERRORS } from '../catalog/skillActions';
@@ -21,7 +22,7 @@ import { useStore } from '../store';
 import { Button, Callout, Dialog, Field, Input, SegmentedControl, Select } from '../ui';
 import { starterSkill } from './content';
 import { readStarterFile } from './content/starterFile';
-import { addedAgent, addedPrompt, addedWorkflow, freeAgentName, freeTitle, workflowDraft, workflowSteps } from './drafts';
+import { addedAgent, addedPrompt, addedWorkflow, agentDefinition, freeAgentName, workflowDraft, workflowSteps } from './drafts';
 import { addAgent, addSkill, startConversation, type AddedAgent } from './galleryActions';
 import type { StarterAgent, StarterFlow, StarterItem, StarterPrompt, StarterSkill } from './types';
 import { addedSkill, agentProviders, copyProviders, disabledSkill, neededSkill, type NeededSkill, type OwnItems } from './useOwnItems';
@@ -136,7 +137,7 @@ function SkillCopies({ own }: { own: OwnItems }) {
 }
 
 function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAgent>) {
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const [typed, setTyped] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -161,7 +162,8 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
   async function add(): Promise<void> {
     if (isBusy || nameError) return;
     setBusy(true);
-    setResult(await addAgent(item, skills, name, provider));
+    const displayName = freeTitle(tr(item.title), ownAgents.map(shownName));
+    setResult(await addAgent(agentDefinition(item, name, displayName, provider, language), skills));
     setBusy(false);
   }
 
@@ -186,6 +188,8 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
         </>
       ) : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
       facts={[
+        { label: 'Czym się zajmuje', value: <span className="starter-preview__job"><AgentAvatar agent={{ ...item, provider }} />{tr(item.job)}</span> },
+        { label: 'Pierwsze zadania', value: <ul className="starter-preview__skills" data-testid="gallery-starters">{item.starters.map((text) => <li key={text}>{tr(text)}</li>)}</ul> },
         { label: 'Uprawnienia', value: <Rights provider={added ? added.def.unimux?.provider || 'claude' : provider} /> },
         ...(skills.length > 0 ? [{
           label: 'Umiejętności' as const,

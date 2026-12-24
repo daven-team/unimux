@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
 import { agentName, threadIdOf, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import { findCell } from '../../../shared/state';
-import { useAgentDirectory } from '../agent/agentDirectory';
+import { useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
@@ -85,6 +85,11 @@ export function useMemberName(): (ref: string) => string {
     if (agentRef === undefined) return tr('Agent niedostępny');
     return agents.find((a) => a.agentRef === agentRef)?.name ?? findCell(getS(), ref)?.cell.name ?? agentName(agentRef);
   };
+}
+
+/** The agent of a member, for its face; a cell or an agent that is gone has none. */
+export function useMemberAgent(ref: string): AgentSummary | undefined {
+  return useAgentDirectory().find((a) => a.agentRef === ref);
 }
 
 export function routingLine(req: ConductorRequestView, name: (ref: string) => string): string {
