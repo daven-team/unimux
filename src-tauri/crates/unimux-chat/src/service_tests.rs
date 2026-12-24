@@ -1216,7 +1216,7 @@ async fn a_text_that_was_never_finished_stays_in_the_log() {
         let events: Vec<_> = page.events.iter().map(|e| &e.event).collect();
         let text = |e: &&ThreadEvent| match e {
             ThreadEvent::ItemCompleted { item } => match &item.body {
-                ItemBody::AgentMessage { text } if item.ended_at.is_some() => Some((item.id.0.clone(), text.clone())),
+                ItemBody::AgentMessage { text, .. } if item.ended_at.is_some() => Some((item.id.0.clone(), text.clone())),
                 _ => None,
             },
             _ => None,
@@ -1411,6 +1411,16 @@ async fn a_start_whose_first_message_is_refused_leaves_nothing() {
     let logs = std::fs::read_dir(h.svc.shared.dirs.threads_dir()).unwrap();
     let logs: Vec<_> = logs.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(logs, [crate::store::log_file_name(&busy)]);
+
+    // Its pictures, which it already has when its first message is refused.
+    let id = ThreadId::new();
+    let own = crate::media::MediaOwner::from(&id);
+    let new = crate::media::NewMedia::new("a.txt", crate::event::MediaOrigin::User);
+    let media = h.svc.media().add_bytes(&own, b"x", new).unwrap();
+    assert!(h.svc.media().get(&own, &media.id).is_some());
+    let with_pictures = StartThreadRequest { thread_id: Some(id.clone()), ..request(None) };
+    assert_eq!(h.svc.start(with_pictures).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    assert!(!h.svc.shared.dirs.media_dir().join(&id.0).exists());
 }
 
 /// Its sender heard "Ok" and has the message no more. The refused one is still with the caller of the start.
@@ -2040,5 +2050,5 @@ async fn text_after_the_end_of_a_turn_ends_in_that_turn() {
     h.settle().await;
     let completed = |e| if let ThreadEvent::ItemCompleted { item } = e { Some((item.turn_id.0, item.body)) } else { None };
     let texts: Vec<_> = h.events(&t).into_iter().filter_map(completed).collect();
-    assert_eq!(texts, [(format!("{}:1", t.0), ItemBody::AgentMessage { text: "too late".into() })]);
+    assert_eq!(texts, [(format!("{}:1", t.0), ItemBody::AgentMessage { text: "too late".into(), media: Vec::new() })]);
 }

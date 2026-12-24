@@ -1,0 +1,81 @@
+/**
+ * Pictures and files of a chat (1.3.0): the mirror of Rust `unimux_chat::event::ChatMedia` and `unimux_chat::media`, whose
+ * module doc has the rules. An event names a picture, its content comes from `mediaUrl` (an `img` of a thread) or from
+ * `window.mc.chat.media.read` (drafts, and whoever needs the bytes). The page never gets the place of a copy.
+ */
+import type { ChatResult } from './chat';
+
+/** `image`: the chat can draw it. Everything else, an SVG or a picture too large to draw too, is a `file`. */
+export type MediaKind = 'image' | 'file';
+export type MediaOrigin = 'handedOver' | 'toolResult' | 'generated' | 'viewed' | 'answer' | 'user';
+
+export interface ChatMedia {
+  id: string;
+  /** Safe to show and to save under. */
+  name: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  /** As it is seen: after the turn of a turned photo. */
+  width?: number;
+  height?: number;
+  /** Of a moving picture; counted up to 1000. */
+  frames?: number;
+  kind: MediaKind;
+  origin: MediaOrigin;
+  /** Where the original lies. For the user to read and copy: no call takes it. */
+  sourcePath?: string;
+  /** How the message writes it: the whole span. */
+  src?: string;
+  fromInternet?: boolean;
+}
+
+/** Whose a picture or a file is; the draft of a message is a new uuid. */
+export type MediaOwner = { thread: string } | { draft: string };
+
+/** Where the text of a link leads. `outside`: a file elsewhere on this computer, only to be shown in its folder. */
+export type LinkTarget =
+  | { kind: 'inside'; path: string; line?: number }
+  | { kind: 'outside'; path: string }
+  | { kind: 'refused'; reason: RefuseReason };
+
+export type RefuseReason =
+  | 'badPath' | 'network' | 'notFound' | 'notAFile' | 'private' | 'tooManyLinks' | 'changed' | 'unreadable';
+
+/** `window.mc.chat.media`. Every refusal has a `key`, a message for the user. */
+export interface ChatMediaApi {
+  /** Keeps a picture the user pasted. Anything but a picture of at most `PICTURE_BYTES` is refused. */
+  add(owner: MediaOwner, bytes: Uint8Array, name: string): Promise<ChatResult<{ media: ChatMedia }>>;
+  /**
+   * Keeps a copy of a file: one the user dropped or chose in this run (each time it was dropped or chosen counts once), or one
+   * in a project.
+   */
+  addPath(owner: MediaOwner, path: string): Promise<ChatResult<{ media: ChatMedia }>>;
+  remove(owner: MediaOwner, mediaId: string): Promise<ChatResult<{ removed: boolean }>>;
+  /** The content of a picture. */
+  read(owner: MediaOwner, mediaId: string): Promise<ChatResult<{ media: ChatMedia; data: Uint8Array }>>;
+  /**
+   * Opens it with the program of the system. `isCopy`: the original is gone or changed, so what opened is a copy.
+   * `revealed`: a file that could run something is only shown in its folder.
+   */
+  open(threadId: string, mediaId: string): Promise<ChatResult<{ isCopy: boolean; revealed: boolean }>>;
+  reveal(threadId: string, mediaId: string): Promise<ChatResult<{ isCopy: boolean }>>;
+  /** Asks where to. `saved: false`: the user closed the question. */
+  saveAs(threadId: string, mediaId: string): Promise<ChatResult<{ saved: boolean }>>;
+}
+
+/** The largest picture that is kept (Rust `PICTURE_BYTES`). */
+export const PICTURE_BYTES = 20 * 1024 * 1024;
+/** What the pictures of one draft take together (Rust `DRAFT_BYTES`). */
+export const DRAFT_BYTES = 200 * 1024 * 1024;
+/** A picture with more pixels, or a longer side, is drawn only after a click (Rust `DRAWN_PIXELS`, `DRAWN_SIDE`). */
+export const DRAWN_PIXELS = 16_000_000;
+export const DRAWN_SIDE = 8192;
+
+/** Whether a picture is small enough to be drawn without a click. */
+export const isDrawnAtOnce = ({ kind, width = 0, height = 0 }: Pick<ChatMedia, 'kind' | 'width' | 'height'>): boolean =>
+  kind === 'image' && width * height <= DRAWN_PIXELS && Math.max(width, height) <= DRAWN_SIDE;
+
+/** The address an `img` draws a picture of a thread from. WebView2 serves an own scheme over http, WKWebView as it is. */
+export const mediaUrl = (platform: string, threadId: string, mediaId: string): string =>
+  `${platform === 'win32' ? 'http://unimux-media.localhost' : 'unimux-media://localhost'}/${encodeURIComponent(threadId)}/${encodeURIComponent(mediaId)}`;

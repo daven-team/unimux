@@ -145,7 +145,7 @@ enum TextKind {
 impl TextKind {
     fn body(self, text: String) -> ItemBody {
         match self {
-            TextKind::Text => ItemBody::AgentMessage { text },
+            TextKind::Text => ItemBody::AgentMessage { text, media: Vec::new() },
             TextKind::Thinking => ItemBody::Reasoning { text },
         }
     }
@@ -424,6 +424,7 @@ impl PiMapper {
                 exit_code: None,
                 output_tail: String::new(),
                 duration_ms: None,
+                media: Vec::new(),
             },
             // The diff comes with the result.
             ("edit", _, Some(path)) => ItemBody::FileChange { changes: vec![change_without_diff(path, false)] },
@@ -494,7 +495,14 @@ fn change_without_diff(path: &str, truncated: bool) -> FileChangeEntry {
 fn tool_call(name: &str, args: &Value) -> ItemBody {
     let input = if args.is_null() { String::new() } else { args.to_string() };
     let input_summary = shorten(&input, INPUT_SUMMARY_CHARS);
-    ItemBody::ToolCall { server: None, name: name.to_string(), input_summary, result_summary: None, is_error: false }
+    ItemBody::ToolCall {
+        server: None,
+        name: name.to_string(),
+        input_summary,
+        result_summary: None,
+        is_error: false,
+        media: Vec::new(),
+    }
 }
 
 /// `tool` with its result; `null` for one that got none.
@@ -514,6 +522,7 @@ fn finish_tool(tool: OpenTool, result: &Value, is_error: bool, now: i64) -> Thre
                 exit_code: ended["exit_code"].as_i64().and_then(|code| i32::try_from(code).ok()),
                 output_tail: if result.is_null() { output_tail } else { tail(output).to_string() },
                 duration_ms: u64::try_from(now - item.started_at).ok(),
+                media: Vec::new(),
             }
         }
         // Nothing was written: the card becomes the failed call.
@@ -523,6 +532,7 @@ fn finish_tool(tool: OpenTool, result: &Value, is_error: bool, now: i64) -> Thre
             input_summary: changes.into_iter().map(|c| c.path).collect::<Vec<_>>().join(", "),
             result_summary: summary,
             is_error,
+            media: Vec::new(),
         },
         ItemBody::FileChange { changes } => {
             // Pi's own headers have the path without `a/` and `b/`.
@@ -537,7 +547,7 @@ fn finish_tool(tool: OpenTool, result: &Value, is_error: bool, now: i64) -> Thre
             ItemBody::FileChange { changes: changes.collect() }
         }
         ItemBody::ToolCall { server, name, input_summary, .. } => {
-            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error }
+            ItemBody::ToolCall { server, name, input_summary, result_summary: summary, is_error, media: Vec::new() }
         }
         other => other,
     };

@@ -1363,7 +1363,7 @@ mod tests {
     async fn images_are_sent_as_data_and_the_rest_as_links() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.png"), b"png").unwrap();
-        let image = Attachment { kind: AttachmentKind::Image, path: "a.png".into(), mime: None };
+        let image = Attachment { kind: AttachmentKind::Image, path: "a.png".into(), mime: None, media: None };
         let block = |images| attachment_block(&image, dir.path(), images);
         let sent = serde_json::to_value(block(true).await).unwrap();
         assert_eq!(sent, json!({ "type": "image", "data": "cG5n", "mimeType": "image/png" }));

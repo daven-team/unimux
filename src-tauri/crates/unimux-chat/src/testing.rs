@@ -876,7 +876,7 @@ pub fn text_delta_local(key: &str, text: &str) -> ThreadEvent {
 
 /// A completed agent message of the adapter-local item `local:<key>` (turn id left for the actor).
 pub fn agent_message_local(key: &str, text: &str) -> ThreadEvent {
-    completed_local(key, ItemBody::AgentMessage { text: text.to_string() })
+    completed_local(key, ItemBody::AgentMessage { text: text.to_string(), media: Vec::new() })
 }
 
 /// A completed command of the adapter-local item `local:<key>` that wrote `output_tail`.
@@ -887,6 +887,7 @@ pub fn command_completed_local(key: &str, output_tail: &str) -> ThreadEvent {
         exit_code: Some(0),
         output_tail: output_tail.to_string(),
         duration_ms: Some(1),
+        media: Vec::new(),
     };
     completed_local(key, body)
 }

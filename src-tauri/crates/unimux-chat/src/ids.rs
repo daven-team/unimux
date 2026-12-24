@@ -24,6 +24,11 @@ pub struct ItemId(pub String);
 #[serde(transparent)]
 pub struct RequestId(pub String);
 
+/// A picture or a file of a chat: uuid v4.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MediaId(pub String);
+
 const LOCAL_PREFIX: &str = "local:";
 
 fn new_uuid() -> String {
@@ -77,6 +82,22 @@ impl RequestId {
     }
 }
 
+impl MediaId {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> MediaId {
+        MediaId(new_uuid())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whether `text` is a uuid as this app writes them (lowercase, with hyphens): it can stand in a file name.
+pub(crate) fn is_uuid(text: &str) -> bool {
+    uuid::Uuid::parse_str(text).is_ok_and(|uuid| uuid.hyphenated().to_string() == text)
+}
+
 macro_rules! display_as_str {
     ($($t:ty),*) => {$(
         impl fmt::Display for $t {
@@ -86,7 +107,7 @@ macro_rules! display_as_str {
         }
     )*};
 }
-display_as_str!(ThreadId, TurnId, ItemId, RequestId);
+display_as_str!(ThreadId, TurnId, ItemId, RequestId, MediaId);
 
 #[cfg(test)]
 mod tests {

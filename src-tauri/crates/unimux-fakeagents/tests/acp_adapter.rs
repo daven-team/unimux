@@ -202,7 +202,7 @@ async fn text_that_is_still_written_shows_to_a_late_reader_and_is_logged_once() 
         ThreadEvent::ItemStarted { item } if item.id == *item_id => Some(item.body.clone()),
         _ => None,
     });
-    assert!(matches!(&written, Some(ItemBody::AgentMessage { text }) if !text.is_empty()), "{written:?}");
+    assert!(matches!(&written, Some(ItemBody::AgentMessage { text, .. }) if !text.is_empty()), "{written:?}");
 
     h.svc.interrupt(&t).await.unwrap();
     h.until_turn_end(&t).await;
@@ -375,7 +375,7 @@ async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
     let ev = h.until_turn_end(&t).await;
     let TurnStatus::Failed { kind: FailKind::Provider, message } = status(&ev) else { panic!("{ev:?}") };
     assert_eq!(message, "Internal error: model backend unavailable");
-    assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text } if text == "I will start with")));
+    assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text, .. } if text == "I will start with")));
 }
 
 const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";

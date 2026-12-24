@@ -12,6 +12,7 @@ import { AssistantRow } from './AssistantRow';
 import { CommandCard } from './CommandCard';
 import { ErrorRow } from './ErrorRow';
 import { FileChangeCard } from './FileChangeCard';
+import { MediaCard } from './MediaCard';
 import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { StepsRow } from './StepsRow';
@@ -38,6 +39,7 @@ function ItemCard({ entry: { item, streaming }, expanded, cwd }: { entry: Stored
     case 'fileChange': return <FileChangeCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'plan': return <PlanCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'subagent': return <SubagentCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
+    case 'media': return <MediaCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     default: return <StepsRow entries={[{ kind: 'item', item, streaming }]} expanded={expanded} cwd={cwd} />;
   }
 }

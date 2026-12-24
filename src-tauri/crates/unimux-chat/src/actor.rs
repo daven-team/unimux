@@ -282,7 +282,7 @@ impl OpenItem {
 /// The text of an item body that deltas change.
 fn streamed(body: &mut ItemBody) -> Option<(StreamKind, &mut String)> {
     match body {
-        ItemBody::AgentMessage { text } => Some((StreamKind::Text, text)),
+        ItemBody::AgentMessage { text, .. } => Some((StreamKind::Text, text)),
         ItemBody::Reasoning { text } => Some((StreamKind::Reasoning, text)),
         ItemBody::Command { output_tail, .. } => Some((StreamKind::Tail, output_tail)),
         _ => None,
@@ -302,7 +302,7 @@ impl OpenStreams {
         let ended = |i: &OpenItem| {
             let text = if i.cut { format!("[...]\n{}", i.text) } else { i.text.clone() };
             let body = match i.kind {
-                StreamKind::Text => ItemBody::AgentMessage { text },
+                StreamKind::Text => ItemBody::AgentMessage { text, media: Vec::new() },
                 StreamKind::Reasoning => ItemBody::Reasoning { text },
                 StreamKind::Tail => return None,
             };
@@ -2112,7 +2112,7 @@ impl Actor {
         let ended = self.open.lock().ended_texts(&turn.id, self.now());
         for item in ended {
             // The turn is taken already, so `emit` does not note its last message.
-            if let ItemBody::AgentMessage { text } = &item.body {
+            if let ItemBody::AgentMessage { text, .. } = &item.body {
                 turn.last_text = Some(text.clone());
             }
             self.emit(ThreadEvent::ItemCompleted { item });
@@ -2621,7 +2621,7 @@ impl Actor {
             }
         }
         if let ThreadEvent::ItemCompleted { item } = &event
-            && let ItemBody::AgentMessage { text } = &item.body
+            && let ItemBody::AgentMessage { text, .. } = &item.body
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
         {
             turn.last_text = Some(text.clone());
@@ -2707,7 +2707,7 @@ mod tests {
             ended_at: None,
             body,
         };
-        let message = |text: &str| item("t:1:1", ItemBody::AgentMessage { text: text.into() });
+        let message = |text: &str| item("t:1:1", ItemBody::AgentMessage { text: text.into(), media: Vec::new() });
         let mut open = OpenStreams::default();
         open.on_event(&ThreadEvent::ItemStarted { item: message("") });
         assert!(open.catch_up().is_empty(), "a window has the start of every item");

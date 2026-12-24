@@ -16,6 +16,7 @@ pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;
 pub mod mcp_inject;
+pub mod media;
 pub mod notices;
 pub mod orchestration;
 pub mod pi;

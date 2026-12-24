@@ -334,7 +334,7 @@ impl CodexMapper {
         let text = |key: &str| item[key].as_str().unwrap_or("").to_string();
         let body = match item["type"].as_str().unwrap_or("") {
             // The `plan` item is the text of a proposed plan; the steps of a running one come with `turn/plan/updated`.
-            "agentMessage" | "plan" => ItemBody::AgentMessage { text: text("text") },
+            "agentMessage" | "plan" => ItemBody::AgentMessage { text: text("text"), media: Vec::new() },
             "reasoning" => {
                 let parts = |key: &str| {
                     let parts = item[key].as_array().into_iter().flatten().filter_map(Value::as_str);
@@ -352,6 +352,7 @@ impl CodexMapper {
                     exit_code: item["exitCode"].as_i64().and_then(|c| i32::try_from(c).ok()),
                     output_tail,
                     duration_ms: item["durationMs"].as_u64(),
+                    media: Vec::new(),
                 }
             }
             "fileChange" => ItemBody::FileChange { changes: patch::entries(&item["changes"]) },
@@ -387,8 +388,8 @@ impl CodexMapper {
 
     fn text_delta(&mut self, params: &Value) -> Vec<ThreadEvent> {
         let Some((id, delta)) = delta_of(params) else { return Vec::new() };
-        let open = self.open_or_new(id, || ItemBody::AgentMessage { text: String::new() });
-        let ItemBody::AgentMessage { text } = &mut open.item.body else { return Vec::new() };
+        let open = self.open_or_new(id, || ItemBody::AgentMessage { text: String::new(), media: Vec::new() });
+        let ItemBody::AgentMessage { text, .. } = &mut open.item.body else { return Vec::new() };
         text.push_str(delta);
         vec![ThreadEvent::TextDelta { item_id: open.item.id.clone(), text: delta.to_string() }]
     }
@@ -414,6 +415,7 @@ impl CodexMapper {
             exit_code: None,
             output_tail: String::new(),
             duration_ms: None,
+            media: Vec::new(),
         });
         let ItemBody::Command { output_tail, .. } = &mut open.item.body else { return Vec::new() };
         output_tail.push_str(delta);
@@ -606,7 +608,7 @@ fn keep_tail(output: &mut String) {
 /// Takes over the streamed text when the completed item comes without one.
 fn keep_streamed(body: &mut ItemBody, open: ItemBody) {
     match (body, open) {
-        (ItemBody::AgentMessage { text }, ItemBody::AgentMessage { text: streamed })
+        (ItemBody::AgentMessage { text, .. }, ItemBody::AgentMessage { text: streamed, .. })
         | (ItemBody::Reasoning { text }, ItemBody::Reasoning { text: streamed })
         | (ItemBody::Command { output_tail: text, .. }, ItemBody::Command { output_tail: streamed, .. })
             if text.is_empty() =>
@@ -620,7 +622,7 @@ fn keep_streamed(body: &mut ItemBody, open: ItemBody) {
 /// An item the turn ended without completing: it keeps the text that was streamed, which no other event of the log has.
 fn cut_short(mut item: ChatItem, now: i64) -> Option<ThreadEvent> {
     match &mut item.body {
-        ItemBody::AgentMessage { text } | ItemBody::Reasoning { text } if text.is_empty() => return None,
+        ItemBody::AgentMessage { text, .. } | ItemBody::Reasoning { text } if text.is_empty() => return None,
         ItemBody::FileChange { changes } => changes.clear(),
         ItemBody::Subagent { status, .. } => *status = SubagentStatus::Failed,
         _ => {}
@@ -694,6 +696,7 @@ fn tool_call(item: &Value, server: Option<&str>, content: &Value, error: Option<
         input_summary: shorten(&input, INPUT_SUMMARY_CHARS),
         result_summary: result.map(|r| shorten(&r, RESULT_SUMMARY_CHARS)),
         is_error: error.is_some() || item["status"] == "failed" || item["success"] == false,
+        media: Vec::new(),
     }
 }
 

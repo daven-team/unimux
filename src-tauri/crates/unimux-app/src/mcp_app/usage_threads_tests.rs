@@ -74,6 +74,11 @@ fn agent(text: &str) -> Value {
     item("agentMessage", json!({ "text": text }))
 }
 
+/// A file the chat shows, with a place that no other agent learns.
+fn shown_file(name: &str, size: u64) -> Value {
+    json!({ "id": "m", "name": name, "mime": "x/y", "size": size, "sha256": "0f", "kind": "file", "origin": "handedOver", "sourcePath": "C:\\SECRET\\x" })
+}
+
 fn write_threads(dir: &Path, threads: &[Value]) {
     std::fs::create_dir_all(dir.join("chat/threads")).unwrap();
     std::fs::write(dir.join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
@@ -366,6 +371,7 @@ async fn threads_read_answers_messages_and_short_tool_lines() {
             "toolCall",
             json!({ "server": "github", "name": "list", "inputSummary": "repo x", "resultSummary": "ok", "isError": false }),
         ),
+        item("media", json!({ "items": [shown_file("logo.png", 1500), shown_file("report.pdf", 3_000_000)], "caption": "Both" })),
         agent("Done."),
     ];
     let lab = lab_with(ALL_ON, &lab_threads(), &[(MINE, events)]);
@@ -377,6 +383,7 @@ async fn threads_read_answers_messages_and_short_tool_lines() {
             { "role": "tool", "text": "$ npm test (exit 1)" },
             { "role": "tool", "text": "edit src/a.ts (+3 -1)" },
             { "role": "tool", "text": "github.list: repo x" },
+            { "role": "tool", "text": "showed the user logo.png (2 KB), report.pdf (2.9 MB): Both" },
             { "role": "assistant", "text": "Done." }], "cursor": null })
     );
 }

@@ -137,7 +137,10 @@ fn a_message_that_was_not_streamed_is_shown_whole() {
     let content =
         json!([{ "type": "thinking", "thinking": "hm" }, { "type": "text", "text": "yes" }, { "type": "text", "text": "" }]);
     let events = feed(&mut mapper(Path::new("/p")), &[message_end(json!({ "content": content }))]);
-    assert_eq!(bodies(events), [ItemBody::Reasoning { text: "hm".into() }, ItemBody::AgentMessage { text: "yes".into() },]);
+    assert_eq!(
+        bodies(events),
+        [ItemBody::Reasoning { text: "hm".into() }, ItemBody::AgentMessage { text: "yes".into(), media: Vec::new() },]
+    );
 }
 
 /// Without its start the window, and whoever opens the thread in the middle of the answer, drops the text.
@@ -177,7 +180,7 @@ fn a_run_that_ends_early_keeps_what_was_streamed() {
     );
     assert!(matches!(events.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
     let bodies = bodies(events);
-    assert_eq!(bodies[0], ItemBody::AgentMessage { text: "half".into() });
+    assert_eq!(bodies[0], ItemBody::AgentMessage { text: "half".into(), media: Vec::new() });
     assert!(matches!(&bodies[1], ItemBody::Command { command, exit_code: None, .. } if command == "ls"));
 }
 
@@ -227,6 +230,7 @@ fn a_failed_change_is_a_failed_call() {
         input_summary: "x".into(),
         result_summary: Some("no such file".into()),
         is_error: true,
+        media: Vec::new(),
     };
     assert_eq!(bodies(events), [failed]);
 }

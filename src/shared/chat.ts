@@ -4,6 +4,7 @@
  * are always present.
  */
 import type { LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { ChatMedia } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
 import type { ProviderId } from './providers';
@@ -16,6 +17,8 @@ export interface Attachment {
   kind: AttachmentKind;
   path: string;
   mime: string | null;
+  /** The copy unimux keeps of it. */
+  media?: ChatMedia;
 }
 
 export interface UserInput {

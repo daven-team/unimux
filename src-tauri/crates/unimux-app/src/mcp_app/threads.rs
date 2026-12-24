@@ -214,7 +214,7 @@ fn message(event: &ThreadEvent) -> Option<(&'static str, &str)> {
     let (role, text) = match event {
         ThreadEvent::UserMessage { text, .. } => ("user", text),
         ThreadEvent::ItemCompleted { item } => match &item.body {
-            ItemBody::AgentMessage { text } => ("assistant", text),
+            ItemBody::AgentMessage { text, .. } => ("assistant", text),
             _ => return None,
         },
         _ => return None,
@@ -228,6 +228,14 @@ fn item_of(event: &ThreadEvent) -> Option<(&'static str, String)> {
     }
     let ThreadEvent::ItemCompleted { item } = event else { return None };
     Some(("tool", line(&step(&item.body)?, TOOL_CHARS)))
+}
+
+fn bytes(size: u64) -> String {
+    match size {
+        0..1024 => format!("{size} B"),
+        1024..0x10_0000 => format!("{} KB", size.div_ceil(1024)),
+        _ => format!("{:.1} MB", size as f64 / 1_048_576.0),
+    }
 }
 
 /// A tool step in a few words, without its output.
@@ -267,6 +275,12 @@ fn step(body: &ItemBody) -> Option<String> {
                 SubagentStatus::Failed => "failed",
             };
             format!("subagent {name} ({status}): {description}")
+        }
+        // The places of the files are the user's business.
+        ItemBody::Media { items, caption } => {
+            let files = items.iter().map(|m| format!("{} ({})", m.name, bytes(m.size))).collect::<Vec<_>>().join(", ");
+            let caption = caption.as_ref().map(|c| format!(": {c}")).unwrap_or_default();
+            format!("showed the user {files}{caption}")
         }
     })
 }

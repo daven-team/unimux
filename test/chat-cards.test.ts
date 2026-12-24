@@ -48,6 +48,11 @@ const command = (more: object = {}) => ({ kind: 'command', command: 'npm test', 
 const change = (more: object = {}) => ({ path: 'C:/p/src/x.ts', kind: 'edit', unifiedDiff: '--- a/x.ts\n+++ b/x.ts\n@@ -7,1 +7,1 @@\n-old\n+new\n', stats: { added: 1, removed: 1 }, truncated: false, ...more });
 
 describe('chat cards', () => {
+  it('names the files the agent shows in a row of its own', () => {
+    const media = item({ kind: 'media', items: [{ id: 'm1', name: 'logo.png' }, { id: 'm2', name: 'report.docx' }], caption: 'Both are new' });
+    expect(html(row('media', media)).replace(/<[^>]+>/g, '|')).toMatch(/logo\.png\|.*\|report\.docx\|.*\|Both are new\|/);
+  });
+
   it('keeps the last 12 lines of a command output until expanded', async () => {
     const out = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
     expect(text.tailLines(out, 12)).toEqual({ text: Array.from({ length: 12 }, (_, i) => `line ${28 + i}`).join('\n'), cut: 28 });

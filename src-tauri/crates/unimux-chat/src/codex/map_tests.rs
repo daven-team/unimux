@@ -199,7 +199,7 @@ fn a_cut_turn_keeps_the_streamed_text() {
     let [ThreadEvent::ItemCompleted { item }, ThreadEvent::TurnEnded { status, duration_ms: 7, .. }] = &ev[..] else {
         panic!("{ev:?}")
     };
-    assert_eq!(item.body, ItemBody::AgentMessage { text: "half an ans".into() });
+    assert_eq!(item.body, ItemBody::AgentMessage { text: "half an ans".into(), media: Vec::new() });
     assert_eq!((item.ended_at, status), (Some(NOW), &TurnStatus::Interrupted));
     assert_eq!(m.active_turn(), None);
 }
@@ -270,7 +270,7 @@ fn declined_file_changes_changed_nothing() {
 fn tool_calls_carry_their_error_and_long_texts_are_cut() {
     let call = json!({ "type": "mcpToolCall", "id": "m", "server": "docs", "tool": "get", "status": "failed",
         "arguments": { "q": "ż".repeat(600) }, "result": null, "error": { "message": "no such page" } });
-    let ItemBody::ToolCall { server, name, input_summary, result_summary, is_error } =
+    let ItemBody::ToolCall { server, name, input_summary, result_summary, is_error, .. } =
         only_item(mapper().on_notification("item/completed", &completed(call))).body
     else {
         panic!("a tool call")
@@ -446,7 +446,7 @@ fn elicitations_answer_in_the_types_of_the_form() {
 
 #[test]
 fn turn_input_mentions_files_and_attaches_images() {
-    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None };
+    let attachment = |kind, path: &str| Attachment { kind, path: path.into(), mime: None, media: None };
     let attachments = vec![attachment(AttachmentKind::Path, "/p/a b.txt"), attachment(AttachmentKind::Image, "/p/x.png")];
     let input = turn_input(&UserInput { text: "look".into(), attachments });
     assert_eq!(input, json!([{ "type": "text", "text": "look @/p/a b.txt" }, { "type": "localImage", "path": "/p/x.png" }]));

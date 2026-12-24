@@ -38,6 +38,7 @@ use crate::handoff::{
 };
 use crate::hosts::{HostPools, env_hash};
 use crate::ids::{ItemId, RequestId, ThreadId};
+use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots};
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -215,6 +216,7 @@ pub(crate) struct Shared {
     pub deps: Arc<dyn ChatDeps>,
     pub data_dir: PathBuf,
     pub dirs: ChatDirs,
+    pub media: Arc<MediaStore>,
     pub factory: Arc<dyn AdapterFactory>,
     pub pools: Arc<HostPools>,
     pub index: ThreadIndex,
@@ -399,6 +401,14 @@ impl Shared {
             shown: None,
         });
         Ok(StartPlace { shared: self, place })
+    }
+
+    /// See [`ChatService::media_place`].
+    fn media_place(&self, thread: &ChatThread) -> MediaPlace {
+        let base = PathBuf::from(&thread.cwd);
+        let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
+        let roots = [Some(base.clone()), worktree, self.deps.project_root(&thread.project_id)];
+        MediaPlace { base, roots: Roots::new(roots.into_iter().flatten()).never(&self.data_dir) }
     }
 
     /// The start of `thread` was stopped: what Git still makes for it keeps nobody waiting.
@@ -1009,6 +1019,7 @@ impl ChatService {
                 me: me.clone(),
                 deps,
                 data_dir,
+                media: Arc::new(MediaStore::new(&dirs)),
                 dirs,
                 factory,
                 pools: Arc::new(HostPools::new()),
@@ -1226,6 +1237,8 @@ impl ChatService {
         for file in [shared.dirs.log(&thread.id), shared.dirs.queue(&thread.id)] {
             let _ = std::fs::remove_file(file);
         }
+        let (media, own) = (shared.media.clone(), MediaOwner::from(&thread.id));
+        let _ = tokio::task::spawn_blocking(move || media.remove_all(&own)).await;
         // One that Git still knows and that cannot be removed is in the list of the project's worktrees.
         if let (Some(root), Some(worktree)) = (made_in, &made) {
             let _ = shared.deps.remove_worktree(root, worktree).await;
@@ -1259,15 +1272,16 @@ impl ChatService {
         let instructions = shared.deps.agent_spec(&parent.agent_ref, &parent.project_id).map(|s| s.instructions);
         let can_fork = self.can_fork(&parent.provider);
         let (dirs, index, source, branch) = (shared.dirs.clone(), shared.index.clone(), parent.clone(), id.clone());
+        let places = shared.clone();
         let prepare = move || {
             let Some(point) = branch_point(&dirs, &index, &source, from_item)? else { return Ok(None) };
             // A parent that is itself a branch without an answer has a session without the conversation.
-            let session = source.provider_session_id.filter(|_| PendingBranch::load(&dirs, &source.id).is_none());
+            let session = source.provider_session_id.clone().filter(|_| PendingBranch::load(&dirs, &source.id).is_none());
             let fork_session = match branch_plan(can_fork, point.is_last) {
                 BranchPlan::NativeFork => session,
                 BranchPlan::Handoff => None,
             };
-            let packet = handoff_packet(&point.events, &instructions.unwrap_or_default());
+            let packet = handoff_packet(&point.events, &instructions.unwrap_or_default(), &places.media_place(&source).roots);
             PendingBranch { fork_session, packet }.save(&dirs, &branch)?;
             Ok::<_, std::io::Error>(Some(point.item))
         };
@@ -1601,6 +1615,17 @@ impl ChatService {
     /// `thread` as the index has it, archived ones too.
     pub fn thread(&self, thread: &ThreadId) -> Option<ChatThread> {
         self.shared.index.get(thread)
+    }
+
+    /// The pictures and files of the chats. Its calls wait for the disk.
+    pub fn media(&self) -> Arc<MediaStore> {
+        self.shared.media.clone()
+    }
+
+    /// Where the files that `thread` shows may come from: its working folder, its worktree and its project; never the data of
+    /// unimux. `None` for an unknown thread. Asks the file system, so not on an async worker.
+    pub fn media_place(&self, thread: &ThreadId) -> Option<MediaPlace> {
+        self.shared.index.get(thread).map(|thread| self.shared.media_place(&thread))
     }
 
     pub fn list(&self, filter: &ThreadFilter) -> Vec<ChatThread> {

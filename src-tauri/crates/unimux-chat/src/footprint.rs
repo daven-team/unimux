@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
-use crate::event::{ChatItem, FileChangeEntry, ItemBody, QueuedMessage};
+use crate::event::{ChatItem, ChatMedia, FileChangeEntry, ItemBody, QueuedMessage};
 
 /// The length of `value` as JSON.
 pub(crate) fn serialized(value: &impl Serialize) -> usize {
@@ -30,8 +30,8 @@ pub(crate) fn item(item: &ChatItem) -> usize {
 
 /// The heap of `body`.
 pub(crate) fn body(body: &ItemBody) -> usize {
-    match body {
-        ItemBody::AgentMessage { text } | ItemBody::Reasoning { text } => text.capacity(),
+    let body_bytes = match body {
+        ItemBody::AgentMessage { text, .. } | ItemBody::Reasoning { text } => text.capacity(),
         ItemBody::Command { command, cwd, output_tail, .. } => command.capacity() + cwd.capacity() + output_tail.capacity(),
         ItemBody::FileChange { changes } => changes.iter().map(change).sum(),
         ItemBody::ToolCall { server, name, input_summary, result_summary, .. } => {
@@ -40,7 +40,9 @@ pub(crate) fn body(body: &ItemBody) -> usize {
         }
         // Short texts.
         ItemBody::WebSearch { .. } | ItemBody::Plan { .. } | ItemBody::Subagent { .. } => serialized(body),
-    }
+        ItemBody::Media { caption, .. } => caption.as_ref().map_or(0, String::capacity),
+    };
+    body_bytes + body.media().iter().map(media).sum::<usize>()
 }
 
 pub(crate) fn change(change: &FileChangeEntry) -> usize {
@@ -48,7 +50,12 @@ pub(crate) fn change(change: &FileChangeEntry) -> usize {
     size_of::<FileChangeEntry>() + change.path.capacity() + old_path + change.unified_diff.capacity()
 }
 
+fn media(media: &ChatMedia) -> usize {
+    size_of::<ChatMedia>() + serialized(media)
+}
+
 pub(crate) fn queued(message: &QueuedMessage) -> usize {
-    let attachments: usize = message.attachments.iter().map(|a| size_of_val(a) + a.path.capacity()).sum();
+    let attachments: usize =
+        message.attachments.iter().map(|a| size_of_val(a) + a.path.capacity() + a.media.as_ref().map_or(0, media)).sum();
     size_of::<QueuedMessage>() + message.id.capacity() + message.text.capacity() + attachments
 }

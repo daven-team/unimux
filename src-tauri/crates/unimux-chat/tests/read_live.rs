@@ -71,14 +71,14 @@ fn message_started(key: &str) -> ThreadEvent {
             turn_id: TurnId(String::new()),
             started_at: 1,
             ended_at: None,
-            body: ItemBody::AgentMessage { text: String::new() },
+            body: ItemBody::AgentMessage { text: String::new(), media: Vec::new() },
         },
     }
 }
 
 fn running_text(event: &ThreadEvent) -> Option<&str> {
     match event {
-        ThreadEvent::ItemStarted { item: ChatItem { body: ItemBody::AgentMessage { text }, .. } } => Some(text),
+        ThreadEvent::ItemStarted { item: ChatItem { body: ItemBody::AgentMessage { text, .. }, .. } } => Some(text),
         _ => None,
     }
 }
