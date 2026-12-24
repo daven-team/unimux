@@ -39,44 +39,82 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod usage_threads_tests;
 
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use unimux_chat::ThreadFilter;
+use unimux_core::i18n::translate;
 use unimux_ipc::{Call, Caller, Reply, Scope};
 use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::registry::CONFIRM_PROJECT_REMOVE_WORKING;
-use unimux_mcp::apptools::{ActionDef, Gate, Runs, asks};
+use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
 
+use crate::commands::os::{NoticeKind, NoticeTarget, language};
 use crate::context::AppContext;
 
 /// Sends an event to the main window (`Scope::Main`; tests capture it).
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
-/// Brings the main window up for a dialog.
-pub type Focus = Arc<dyn Fn() + Send + Sync>;
+/// Tells the user about the questions in the main window's dialogs ([`ask_user`]; tests capture it).
+pub type Attention = Arc<dyn Fn(Asking<'_>) + Send + Sync>;
+
+/// What [`Attention`] hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asking<'a> {
+    /// The agent `name` asks and waits. `cell` is a terminal cell, which may be muted.
+    New { cell: Option<&'a str>, name: &'a str },
+    /// So many questions are open now.
+    Open(usize),
+}
+
+/// Nobody answered a question in time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unanswered;
 
 pub const NOT_IMPLEMENTED: &str = "This action is not available in this version of unimux.";
 /// The caller a core action runs as: the main window (the guard admits it like the UI's own calls).
 const MAIN_URL: &str = "http://tauri.localhost/";
 
-/// The main window comes up (or shows offscreen) for a question an agent waits on.
-pub fn focus_main(ctx: &Arc<AppContext>) -> Focus {
+// Polish keys of `src/shared/needsYouMessages.ts`.
+const QUESTION: &str = "Pytanie agenta";
+const WAITS_FOR_ANSWER: &str = "{name} czeka na Twoją odpowiedź.";
+
+/// How the user hears of a question an agent waits on. The window never takes the keyboard from another program: while it is
+/// not in front, its taskbar button flashes and a notification comes, both by the alert settings. The open questions count
+/// with the others that need the user, as `source`.
+pub fn ask_user(ctx: &Arc<AppContext>, source: &'static str) -> Attention {
     let c = Arc::downgrade(ctx);
-    Arc::new(move || {
+    Arc::new(move |asking| {
         let Some(ctx) = c.upgrade() else { return };
-        let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) else {
-            return;
+        let Some(os) = ctx.os.get() else { return };
+        let (cell, name) = match asking {
+            Asking::Open(count) => {
+                return os.taskbar.set_extra_attention(source, u32::try_from(count).unwrap_or(u32::MAX));
+            }
+            Asking::New { cell, name } => (cell, name),
         };
-        if ctx.overrides.offscreen {
-            crate::windows::show_offscreen(&window);
-        } else {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+        if let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) {
+            if ctx.overrides.offscreen {
+                crate::windows::show_offscreen(&window);
+            } else if window.is_focused().unwrap_or(false) {
+                return;
+            }
         }
+        let state = ctx.state.get();
+        let is_muted = |cell| model::find(&state, cell).is_some_and(|(_, _, cell)| cell["muted"] == true);
+        if cell.is_some_and(is_muted) {
+            return;
+        }
+        let t = |key, params: &[(&str, &str)]| translate(&language(&state), key, params);
+        os.notice_by_rules(
+            NoticeKind::NeedsYou,
+            NoticeTarget::Window,
+            &t(QUESTION, &[]),
+            &t(WAITS_FOR_ANSWER, &[("name", name)]),
+        );
     })
 }
 
@@ -101,23 +139,28 @@ pub struct AppBridge {
 }
 
 impl AppBridge {
-    pub fn new(ctx: &Arc<AppContext>, automation: Option<&Arc<AutomationService>>, emit: Emit, focus: Focus) -> Arc<Self> {
+    pub fn new(
+        ctx: &Arc<AppContext>,
+        automation: Option<&Arc<AutomationService>>,
+        emit: Emit,
+        attention: Attention,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             ctx: Arc::downgrade(ctx),
             automation: automation.map(Arc::downgrade),
             window: window::WindowRunner::new(emit.clone()),
-            dialogs: confirm::Dialogs::new(emit, focus),
+            dialogs: confirm::Dialogs::new(emit, attention),
             spawns: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
         })
     }
 
-    /// The app's bridge: events to the main window, which comes up (or shows offscreen) for a dialog.
+    /// The app's bridge: events to the main window, whose dialogs the user hears of.
     pub fn for_app(ctx: &Arc<AppContext>, automation: &Arc<AutomationService>) -> Arc<Self> {
         let events = ctx.events.clone();
         let emit: Emit = Arc::new(move |event, payload| events.emit(Scope::Main, event, vec![payload]));
-        Self::new(ctx, Some(automation), emit, focus_main(ctx))
+        Self::new(ctx, Some(automation), emit, ask_user(ctx, "questions"))
     }
 
     /// The automation service (None in tests without one).
@@ -158,8 +201,9 @@ impl AppBridge {
 
     /// For a handler whose need to ask depends on its arguments or on what it found (a query that writes, checkout with
     /// local changes, clone into a non-empty folder, git trust): Ok(true) to go on, Ok(false) when the user denied (answer
-    /// `{"denied": true}` then), an error while automation is paused. [`Gate::Confirm`] asks only while Settings > Agents
-    /// asks before removing, pushing and writing to servers; [`Gate::AlwaysConfirm`] always.
+    /// `{"denied": true}` then; a question that nobody answered is marked in [`AppCall::unanswered`]), an error while
+    /// automation is paused. [`Gate::Confirm`] asks only while Settings > Agents asks before removing, pushing and writing to
+    /// servers; [`Gate::AlwaysConfirm`] always.
     pub async fn ask(
         &self,
         call: &AppCall,
@@ -182,13 +226,17 @@ impl AppBridge {
         if !asks(gate, &state) {
             return Ok(true);
         }
-        Ok(self.confirm_text(&call.cell, text.with_input(call.args.clone())).await)
+        let said = self.confirm_text(&call.cell, text.with_input(call.args.clone())).await;
+        if said == Said::Nothing {
+            call.unanswered.store(true, SeqCst);
+        }
+        Ok(said == Said::Yes)
     }
 
     /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
     /// `ssh:prompt` / `db:prompt` payloads, `target` names the host or connection. The answer (the prompt reply) goes to the
-    /// caller only: never logged, never returned through MCP. None: cancelled or no answer in 5 minutes.
-    pub async fn secret(&self, cell: &str, target: &str, prompt: Value) -> Option<Value> {
+    /// caller only: never logged, never returned through MCP. `Ok(None)`: cancelled. `Err`: no answer in 5 minutes.
+    pub async fn secret(&self, cell: &str, target: &str, prompt: Value) -> Result<Option<Value>, Unanswered> {
         let mut request = self.asker(cell).await;
         request.insert("target".into(), json!(target));
         request.insert("prompt".into(), prompt);
@@ -210,7 +258,7 @@ impl AppBridge {
         m
     }
 
-    async fn confirm_text(&self, cell: &str, text: ConfirmText) -> bool {
+    async fn confirm_text(&self, cell: &str, text: ConfirmText) -> Said {
         let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
         request.insert("target".into(), json!(text.target));
@@ -264,9 +312,9 @@ impl AppBridge {
 
 impl AppActions for AppBridge {
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
-        let me = self.arc();
+        let (me, unanswered) = (self.arc(), call.unanswered.clone());
         Box::pin(async move {
-            match def.runs {
+            let result = match def.runs {
                 Runs::Window => guard::window(me, call).await,
                 Runs::Core => match (call.group.as_str(), call.action.as_str()) {
                     ("ssh", "test" | "installKey") => ssh_probe::run(me, call).await,
@@ -285,6 +333,11 @@ impl AppActions for AppBridge {
                     ("waits", _) => waits::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
+            };
+            // The handlers only know that the user did not allow it.
+            match result {
+                Ok(v) if v["denied"] == true && unanswered.load(SeqCst) => Ok(denial(Said::Nothing)),
+                result => result,
             }
         })
     }
@@ -364,7 +417,7 @@ impl AppActions for AppBridge {
         })
     }
 
-    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool> {
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         let (me, cell) = (self.arc(), cell.to_string());
         Box::pin(async move { me.confirm_text(&cell, text).await })
     }

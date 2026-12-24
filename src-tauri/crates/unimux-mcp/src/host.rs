@@ -911,8 +911,9 @@ impl<A: Automation> Run<'_, A> {
                 return fail(crate::service::PAUSED);
             }
             let text = apptools::ConfirmText::new(key, target.clone()).with_input(parsed.clone());
-            if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "save", text).await {
-                return Ok(json!({ "denied": true }));
+            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "save", text).await;
+            if let Err(denial) = asked {
+                return Ok(denial);
             }
         }
         let result = self.exec("save_snippet", args, false).await;
@@ -936,8 +937,9 @@ impl<A: Automation> Run<'_, A> {
         let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone())
             .with_input(json!({ "snippetId": snippet_id }));
-        if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "remove", text).await {
-            return Ok(json!({ "denied": true }));
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "remove", text).await;
+        if let Err(denial) = asked {
+            return Ok(denial);
         }
         let result = self.exec("remove_snippet", Obj::new().set("snippetId", snippet_id).value(), false).await;
         app.team_record(self.actor(), "snippets", "remove", &name, &result);
@@ -1014,8 +1016,9 @@ impl<A: Automation> Run<'_, A> {
         let state = self.a.state();
         let target = team_target(&state, &args);
         let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target).with_input(args.clone());
-        if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await {
-            return Ok(json!({ "denied": true }));
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await;
+        if let Err(denial) = asked {
+            return Ok(denial);
         }
         self.exec_app(op, args, AppScope::Confirmed).await
     }
@@ -1076,8 +1079,9 @@ impl<A: Automation> Run<'_, A> {
                 .filter(|n| !n.is_null())
                 .map_or_else(|| js::to_string_opt(js::get(Some(a), "gridId")), |n| js::to_string(&n));
             let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_CLOSE_RUNNING, target).with_input(args.clone());
-            if !app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await {
-                return Ok(json!({ "denied": true }));
+            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await;
+            if let Err(denial) = asked {
+                return Ok(denial);
             }
             r = self.exec_app("close_grid", args, AppScope::Confirmed).await;
         }

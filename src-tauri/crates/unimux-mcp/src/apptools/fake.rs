@@ -7,7 +7,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::{ActionDef, AppActions, AppCall, ConfirmText};
+use super::{ActionDef, AppActions, AppCall, ConfirmText, Said};
 use crate::automation::OpError;
 use crate::tools::BoxFuture;
 
@@ -27,7 +27,7 @@ struct Book {
 #[derive(Clone)]
 pub struct FakeApp {
     book: Arc<Mutex<Book>>,
-    allow: Arc<Mutex<bool>>,
+    said: Arc<Mutex<Said>>,
     delay: Arc<Mutex<Duration>>,
     runner: Arc<Mutex<Runner>>,
     changes: Arc<Mutex<Option<Changes>>>,
@@ -47,7 +47,7 @@ impl FakeApp {
         let runner: Runner = Arc::new(|c: &AppCall| Ok(json!({ "ran": format!("{}.{}", c.group, c.action) })));
         Self {
             book: Arc::default(),
-            allow: Arc::new(Mutex::new(true)),
+            said: Arc::new(Mutex::new(Said::Yes)),
             delay: Arc::new(Mutex::new(Duration::ZERO)),
             runner: Arc::new(Mutex::new(runner)),
             changes: Arc::default(),
@@ -69,7 +69,11 @@ impl FakeApp {
     }
     /// What the user answers to every confirmation.
     pub fn allow(&self, yes: bool) {
-        *self.allow.lock() = yes;
+        *self.said.lock() = if yes { Said::Yes } else { Said::No };
+    }
+    /// Nobody answers a confirmation in time.
+    pub fn stay_silent(&self) {
+        *self.said.lock() = Said::Nothing;
     }
     /// How long every run takes.
     pub fn delay(&self, d: Duration) {
@@ -105,10 +109,10 @@ impl AppActions for FakeApp {
             runner(&call)
         })
     }
-    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool> {
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         self.book.lock().confirms.push((cell.to_string(), text));
-        let yes = *self.allow.lock();
-        Box::pin(async move { yes })
+        let said = *self.said.lock();
+        Box::pin(async move { said })
     }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));

@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use unimux_mcp::apptools::NO_ANSWER;
 use unimux_mcp::{AppCall, OpError};
 use unimux_sftp::backend::{SftpSession, attach_stream};
 use unimux_sftp::client::ClientError;
@@ -30,7 +31,7 @@ use unimux_ssh::login::{LOGIN_TIMERS, LoginHandle, LoginRequest};
 use unimux_ssh::protocol::{HostCommand, HostMessage, PromptAnswer};
 use unimux_ssh::session::{SessionHostKind, SshErrorCode, SshPhase, find_host};
 
-use super::AppBridge;
+use super::{AppBridge, Unanswered};
 use crate::commands::ssh::link::{SessionSink, link};
 use crate::context::AppContext;
 
@@ -94,7 +95,7 @@ async fn test(bridge: &Arc<AppBridge>, ctx: &Arc<AppContext>, call: &AppCall, ho
             }
             out
         }
-        Err(code) => json!({ "ok": false, "error": describe(code) }),
+        Err(code) => json!({ "ok": false, "error": why_not(call, code) }),
     })
 }
 
@@ -119,7 +120,7 @@ async fn install_key(
     public_key: &str,
 ) -> Result<Value, OpError> {
     let Some(line) = key_line(public_key) else { return Err(OpError::message("This key has no usable public key line.")) };
-    let (session, conn) = connect(bridge, ctx, call, host).await.map_err(|c| OpError::message(describe(c)))?;
+    let (session, conn) = connect(bridge, ctx, call, host).await.map_err(|c| OpError::message(why_not(call, c)))?;
     let files = conn.files().await.map_err(OpError::message)?;
     let installed = append_key(&*files, &line).await.map_err(OpError::message)?;
     drop(files);
@@ -155,11 +156,17 @@ async fn set_host_key(bridge: &AppBridge, call: &AppCall, host: &Value, key_id: 
         cancel: CancellationToken::new(),
         progress: None,
         pinned: Value::Null,
+        unanswered: Arc::default(),
     };
     match bridge.window(&update).await {
         Ok(_) => (true, None),
         Err(e) => (false, Some(format!("The key was installed, but the host was not updated: {}", e.describe()))),
     }
+}
+
+/// Why a login failed; one whose question ran out of time says so whatever the login made of it.
+fn why_not(call: &AppCall, code: SshErrorCode) -> String {
+    if call.unanswered.load(Ordering::SeqCst) { NO_ANSWER.into() } else { describe(code) }
 }
 
 /// The agent's text for an SSH error code (never server text or a credential).
@@ -179,7 +186,7 @@ fn describe(code: SshErrorCode) -> String {
         E::KeyLocked => "The host's key cannot be decrypted on this computer.".into(),
         E::KeyMissing => "The host's key is missing in unimux.".into(),
         E::HostMissing => "SSH host not found.".into(),
-        E::Cancelled => "The user cancelled the question, or it was not answered in time.".into(),
+        E::Cancelled => "The user cancelled the question.".into(),
         other => format!("The connection failed ({other})."),
     }
 }
@@ -214,6 +221,8 @@ struct Probe {
     target: String,
     /// The user accepted the server's host key during this login.
     host_key: Arc<AtomicBool>,
+    /// [`AppCall::unanswered`].
+    unanswered: Arc<AtomicBool>,
 }
 
 type Waiter = oneshot::Sender<Result<Arc<dyn Connection>, SshErrorCode>>;
@@ -315,7 +324,10 @@ impl SessionSink for McpProbes {
         spawn(async move {
             let bridge = probe.as_ref().and_then(|p| p.bridge.upgrade());
             let reply = match (&probe, bridge) {
-                (Some(p), Some(b)) => b.secret(&p.cell, &p.target, prompt).await,
+                (Some(p), Some(b)) => b.secret(&p.cell, &p.target, prompt).await.unwrap_or_else(|Unanswered| {
+                    p.unanswered.store(true, Ordering::SeqCst);
+                    None
+                }),
                 _ => None,
             };
             let answer = answer_of(&id, &prompt_id, reply);
@@ -380,7 +392,13 @@ async fn connect(
     let host_key = Arc::new(AtomicBool::new(false));
     probes.waiters.lock().insert(id.clone(), tx);
     let target = endpoint_name(host, &bridge.state());
-    let probe = Probe { bridge: Arc::downgrade(bridge), cell: call.cell.clone(), target, host_key: host_key.clone() };
+    let probe = Probe {
+        bridge: Arc::downgrade(bridge),
+        cell: call.cell.clone(),
+        target,
+        host_key: host_key.clone(),
+        unanswered: call.unanswered.clone(),
+    };
     probes.probes.lock().insert(id.clone(), probe);
     let session = Session { probes, coordinator: coordinator.clone(), id: id.clone(), host_key };
     let login = async {
@@ -1027,8 +1045,13 @@ mod tests {
         let s = setup(Script::Ok, FakeFiles::new(&[]));
         let link = link(&s.ctx);
         let id = "mcp:00000000-0000-4000-8000-0000000000d1".to_string();
-        let probe =
-            Probe { bridge: Arc::downgrade(&s.bridge), cell: "plain".into(), target: "web".into(), host_key: Arc::default() };
+        let probe = Probe {
+            bridge: Arc::downgrade(&s.bridge),
+            cell: "plain".into(),
+            target: "web".into(),
+            host_key: Arc::default(),
+            unanswered: Arc::default(),
+        };
         probes(&s.ctx).probes.lock().insert(id.clone(), probe);
         // A question of an `mcp:` session goes to the main window's dialog for the probe's cell.
         let prompt =

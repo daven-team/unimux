@@ -6,12 +6,8 @@
 // be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
 import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
-import { cellLabel } from '../../../shared/agentWork';
 import type { DbPrompt } from '../../../shared/db';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
-import { findCell, getProfile } from '../../../shared/state';
-import type { AppState } from '../../../shared/types';
-import { answerConfirm, answerSecret, useMcpDialogs, type McpDialog } from '../mcpDialogs';
+import { actionText, answerConfirm, answerSecret, askerLabel, useMcpDialogs, type McpDialog } from '../mcpDialogs';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { visibleText } from '../dashboard/scriptText';
@@ -27,16 +23,7 @@ import './mcpAppDialog.css';
 // Few questions have a diff: its view is not in the main bundle.
 const McpAppDiff = lazy(() => import('./McpAppDiff'));
 
-/**
- * The asking cell as its header and the Agents panel name it (its name, its conversation's title, its profile); what the
- * core sent (the cell's name or profile) for a cell that is gone.
- */
-export function askerLabel(s: AppState, sessionTitles: Readonly<Record<string, string>>, dialog: Pick<McpDialog, 'cell' | 'cellName'>, tr?: (key: 'Wiersz polecenia') => string): string {
-  const found = findCell(s, dialog.cell);
-  if (!found) return dialog.cellName;
-  const { cell } = found;
-  return cellLabel(cell, sessionTitles, shownProfileName(getProfile(s, cell.profileId), cellShell(cell, s.settings.shell), tr));
-}
+export { askerLabel };
 
 /** The heading of a secret question: a host key decision is no password. */
 export function secretHeading(kind: DbPrompt['kind']): 'unimux pyta o klucz hosta {target} (prosi agent {name})' | 'unimux potrzebuje hasła dla {target} (prosi agent {name})' {
@@ -91,8 +78,7 @@ function CallInput({ dialog: { input, prompt } }: { dialog: Extract<McpDialog, {
 export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
   const { tr } = useI18n();
   const name = useAskerName(dialog);
-  const params = Object.fromEntries(Object.entries({ ...dialog.params, target: dialog.target }).map(([key, value]) => [key, visibleText(value)]));
-  const action = tr(dialog.actionKey, params);
+  const action = actionText(dialog, tr);
   return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>

@@ -19,6 +19,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -122,6 +123,36 @@ pub struct AppCall {
     /// What the dialog of this call named that the action must still find when it runs ([`ConfirmText::pinned`]; git push:
     /// the folder, its branch and the remote branch). Null when the app pinned nothing.
     pub pinned: Value,
+    /// A question of this call ran out of time: the app sets it, so that the agent does not hear that the user refused.
+    pub unanswered: Arc<AtomicBool>,
+}
+
+/// What became of a question to the user. Only [`Said::Yes`] lets the action run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Yes,
+    No,
+    /// Nobody answered in time.
+    Nothing,
+}
+
+/// Why a question that ran out of time let nothing happen, for the agent (`reason` beside `denied`), in the words of a
+/// chat request that ran out (`unimux-chat/src/expired.rs`).
+pub const NO_ANSWER: &str = "Nobody answered this request in time. This is not a decision of the user. Do not do it: go on without it, or stop and say what is missing.";
+/// The Activity outcome of such a question.
+pub const UNANSWERED: &str = "no answer";
+
+/// The answer to a call whose question was not answered with yes.
+pub fn denial(said: Said) -> Value {
+    match said {
+        Said::Nothing => json!({ "denied": true, "reason": NO_ANSWER }),
+        Said::Yes | Said::No => json!({ "denied": true }),
+    }
+}
+
+/// The Activity outcome of a denied call.
+fn denied_outcome(denial: &Value) -> &'static str {
+    if denial["reason"] == NO_ANSWER { UNANSWERED } else { "denied" }
 }
 
 /// What a confirmation dialog shows: the action (a Polish key with `{target}`) and its target in plain words.
@@ -191,9 +222,9 @@ pub trait AppActions: Send + Sync + 'static {
     /// Runs a checked, allowed action and answers with its compact result (`{"denied": true}` when a question the handler
     /// asked itself was denied).
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>>;
-    /// Asks the user in the main window (2 minutes without an answer = deny).
-    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool>;
-    /// One entry of the AI panel's Activity list: outcome `ok`, `denied` or the error text (clipped).
+    /// Asks the user in the main window (2 minutes without an answer: [`Said::Nothing`]).
+    fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said>;
+    /// One entry of the AI panel's Activity list: outcome `ok`, `denied`, [`UNANSWERED`] or the error text (clipped).
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
     /// Who an Agent mode thread is, for its get_context: `{name, projectId, cwd, provider, agent}`, each when known (a cell's
     /// answer comes from the state). `None`: the thread is gone.
@@ -419,7 +450,7 @@ impl AppTools {
     }
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
-    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off). A denial is recorded in Activity. True: go ahead.
+    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off). A denial is recorded in Activity, and `Err` answers the call.
     pub async fn team_confirm(
         &self,
         state: &Value,
@@ -428,16 +459,18 @@ impl AppTools {
         group: &str,
         action: &str,
         text: ConfirmText,
-    ) -> bool {
+    ) -> Result<(), Value> {
         if !asks(gate, state) {
-            return true;
+            return Ok(());
         }
         let target = text.target.clone();
-        if self.app.confirm(cell, text).await {
-            return true;
+        let said = self.app.confirm(cell, text).await;
+        if said == Said::Yes {
+            return Ok(());
         }
-        self.app.record(cell, group, action, &target, "denied");
-        false
+        let denial = denial(said);
+        self.app.record(cell, group, action, &target, denied_outcome(&denial));
+        Err(denial)
     }
 
     /// The Activity entry of a team tool's change: `ok` or the error text (clipped like the registry's).
@@ -512,6 +545,7 @@ impl AppTools {
             cancel: CancellationToken::new(),
             progress: ctx.progress.clone(),
             pinned: Value::Null,
+            unanswered: Arc::default(),
         };
         if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
@@ -656,13 +690,17 @@ async fn work(
     let target = text.target.clone();
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
-    if ask && !app.confirm(&cell, text.with_input(call.args.clone())).await {
-        app.record(&cell, &group, &action, &target, "denied");
-        return (target, Ok(json!({ "denied": true })));
+    if ask {
+        let said = app.confirm(&cell, text.with_input(call.args.clone())).await;
+        if said != Said::Yes {
+            let denial = denial(said);
+            app.record(&cell, &group, &action, &target, denied_outcome(&denial));
+            return (target, Ok(denial));
+        }
     }
     let result = app.run(call, def).await;
     let outcome = match &result {
-        Ok(v) if is_denied(v) => "denied".to_string(),
+        Ok(v) if is_denied(v) => denied_outcome(v).to_string(),
         Ok(_) => "ok".to_string(),
         Err(e) => clip(&e.describe(), 200),
     };

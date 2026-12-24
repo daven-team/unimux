@@ -148,7 +148,7 @@ impl DashboardService {
         }
         let to_window = events.clone();
         let emit: Emit = Arc::new(move |event, payload| to_window.emit(Scope::Main, event, vec![payload]));
-        let focus = crate::mcp_app::focus_main(ctx);
+        let attention = crate::mcp_app::ask_user(ctx, "scripts");
         let service = Arc::new_cyclic(|me: &Weak<DashboardService>| {
             let service = me.clone();
             let on_deny = Box::new(move |denied: &ConsentRecord| {
@@ -160,7 +160,7 @@ impl DashboardService {
                 me: me.clone(),
                 ctx: Arc::downgrade(ctx),
                 store,
-                consents: ConsentAsker::new(emit, focus, ConsentStore::open(&dir), on_deny),
+                consents: ConsentAsker::new(emit, attention, ConsentStore::open(&dir), on_deny),
                 scheduler: scheduler::Scheduler::default(),
                 script_env,
                 events,

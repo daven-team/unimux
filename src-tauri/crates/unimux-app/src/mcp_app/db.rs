@@ -8,12 +8,13 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use unimux_db::sqlite_files::valid_db_file_path;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{CONFIRM_DB_READ_WRITE, CONFIRM_DB_SAVED_PASSWORD};
+use unimux_mcp::apptools::{Gate, NO_ANSWER};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::{address_ok, normalize_address};
 
@@ -583,7 +584,7 @@ async fn test(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
                     new_prompts(&snap, &asked, |sid| mine.contains(sid)).into_iter().map(|(sid, p)| (sid.to_string(), p.clone())).collect();
                 for (sid, prompt) in waiting {
                     asked.insert(s(&prompt, "id").to_string());
-                    let answer = ask_prompt(bridge, &call.cell, &name, &sid, &prompt, true).await;
+                    let answer = ask_prompt(bridge, call, &name, &sid, &prompt, true).await;
                     if answer.remember.is_some() {
                         remember = answer.remember;
                     }
@@ -591,6 +592,9 @@ async fn test(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             }
         }
     };
+    if r.get("ok") != Some(&Value::Bool(true)) && call.unanswered.load(SeqCst) {
+        return Ok(json!({ "ok": false, "error": NO_ANSWER }));
+    }
     if r.get("ok") != Some(&Value::Bool(true)) {
         return Ok(json!({ "ok": false, "error": error_text(s(&r, "error"), r.get("message").and_then(Value::as_str)) }));
     }

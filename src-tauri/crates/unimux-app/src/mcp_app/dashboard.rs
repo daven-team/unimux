@@ -418,8 +418,9 @@ mod tests {
         std::fs::write(project.path().join("n.js"), "console.log(1)").unwrap();
         let mut state = state();
         state["projects"][0]["path"] = json!(project.path());
-        let overrides = DevOverrides { features: Some("dashboard=on".into()), ..DevOverrides::default() };
+        let overrides = DevOverrides { features: Some("dashboard=on".into()), offscreen: true, ..DevOverrides::default() };
         let (_dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state);
+        let os = crate::commands::os::tests::recording(&ctx);
         let (b, _sent) = bridge_over(&ctx, &[crate::commands::chat::register]);
         let seen = watched(&ctx);
         seed_card(&ctx, "c", "plain", Some("p"));
@@ -434,8 +435,11 @@ mod tests {
             let asked = || seen.of("dashboard:consent").get(nth).map(|args| args[0].clone());
             let question = wait_for("the question", asked).await;
             assert_eq!((&question["ownerLabel"], &question["everySeconds"]), (&json!("Builder"), &json!(900)));
+            wait_for("the notification", || (os.told().len() == nth + 1).then_some(())).await;
+            assert_eq!(os.taskbar.counts().attention, 1);
             ctx.dashboard.get().unwrap().answer_consent(question["id"].as_str().unwrap(), allow).unwrap();
             assert_eq!(running.await.unwrap(), Ok(answer));
+            assert_eq!(os.taskbar.counts().attention, 0);
         }
         let clear = json!({ "action": "setRefresh", "cardId": "c", "clear": true });
         assert_eq!(run(&b, clear).await, Ok(json!({ "ok": true, "cleared": true })));

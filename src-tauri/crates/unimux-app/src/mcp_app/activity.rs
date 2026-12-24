@@ -2,6 +2,7 @@
 //! the target and the outcome. Only names, IDs and error texts get here; an answer the user typed into a dialog never does.
 
 use serde_json::Value;
+use unimux_mcp::apptools::UNANSWERED;
 use unimux_mcp::service::model;
 use unimux_mcp::service::spawn_log::{SpawnRecord, log_spawn};
 use unimux_state::StateController;
@@ -39,7 +40,7 @@ pub fn record(
 ) {
     let kind = match outcome {
         "ok" => OK,
-        "denied" => DENIED,
+        "denied" | UNANSWERED => DENIED,
         _ => FAILED,
     };
     let text = detail(group, action, target, outcome);

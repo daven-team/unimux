@@ -658,6 +658,7 @@ async fn clone(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             cancel: call.cancel.clone(),
             progress: None,
             pinned: Value::Null,
+            unanswered: Arc::default(),
         };
         match bridge.window(&add).await {
             Ok(project) => out["project"] = project,

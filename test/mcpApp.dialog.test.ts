@@ -54,6 +54,27 @@ describe('McpAppDialog', () => {
     expect(dialog.askerLabel(state([]), {}, ask)).toBe('Claude');
   });
 
+  it('tells what expired without an answer, and nothing about a question that was withdrawn', async () => {
+    const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
+    const ask = (id: string) => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', actionKey: 'usunąć notatkę {target}', target: 'Plan' });
+    ask('a');
+    queue.receiveDialog('confirm', { id: 'a', done: true });
+    // One the window never showed.
+    queue.receiveDialog('confirm', { id: 'x', done: true, expired: true });
+    expect(toasts.toastRows()).toEqual([]);
+    ask('b');
+    queue.receiveDialog('confirm', { id: 'b', done: true, expired: true });
+    queue.receiveDialog('secret', { id: 'c', cell: 'gone', cellName: 'Dev', target: 'web', prompt: { id: 'q', kind: 'password', user: 'root', endpoint: 'web:22', canSave: true, retry: false } });
+    queue.receiveDialog('secret', { id: 'c', done: true, expired: true });
+    expect(queue.dialogQueue()).toEqual([]);
+    expect(toasts.toastRows().map(({ text, sticky }: any) => [text, sticky])).toEqual([
+      ['The agent Dev got no answer in time, so it did not do this: delete the note Plan', true],
+      ['The question of the agent Dev about access to web ran out without an answer.', true],
+    ]);
+    toasts.clearToasts();
+  });
+
   it('asks about a host key with its own heading, in every language', () => {
     expect(dialog.secretHeading('hostKey')).not.toBe(dialog.secretHeading('password'));
     expect(translate('en', dialog.secretHeading('hostKey'), { target: 'web', name: 'Dev' })).toBe('unimux asks about the host key of web (asked by the agent Dev)');
