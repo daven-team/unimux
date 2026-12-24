@@ -302,6 +302,43 @@ describe('composer of a thread', () => {
     expect(send).toHaveBeenLastCalledWith(threadId, input('c'), 'queue');
   });
 
+  it('still says that the turn stops after a look at another chat, and offers no way into that turn', async () => {
+    const mine = threadId;
+    const status = (id: string, status: string) => act(async () => listeners['chat:threads']({ upserts: [{ ...thread(id), status }], removed: [] }));
+    const look = async (id: string) => { threadId = id; await mounted.rerender(element({ threadId })); };
+    await status(mine, 'working');
+    await work();
+    await click(q('chat-stop'));
+    expect([q('chat-stop').textContent, q('chat-mode-toggle')]).toEqual(['Stopping', null]);
+    await show(`c${++threads}`);
+    const other = threadId;
+    await look(other);
+    expect(q('chat-stop')).toBeNull();
+    await look(mine);
+    expect(q('chat-stop').textContent).toBe('Stopping');
+    // The next turn began while the other chat was shown: nobody stopped that one.
+    await look(other);
+    threadId = mine;
+    await push({ type: 'turnEnded', turnId: `${mine}:1`, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
+    await look(mine);
+    expect([q('chat-stop').textContent, q('chat-mode-toggle') !== null]).toEqual(['', true]);
+  });
+
+  it('does not take the next start for one that is stopping when the stop ended while another chat was shown', async () => {
+    const mine = threadId;
+    const status = (status: string) => act(async () => listeners['chat:threads']({ upserts: [{ ...thread(mine), status }], removed: [] }));
+    await status('starting');
+    await click(q('chat-stop'));
+    expect(q('chat-stop').textContent).toBe('Stopping');
+    await show(`c${++threads}`);
+    await mounted.rerender(element({ threadId }));
+    await status('stopped');
+    await status('starting');
+    threadId = mine;
+    await mounted.rerender(element({ threadId }));
+    expect(q('chat-stop').textContent).toBe('');
+  });
+
   it('can be stopped from the send on, before the agent works', async () => {
     await push({ type: 'starting', message: message('a') });
     expect(q('chat-stop')).not.toBeNull();
@@ -804,6 +841,43 @@ describe('queue', () => {
     await mounted.unmount();
     expect(order.slice(5)).toEqual(['hold b', 'hold null']);
     mounted = await mount(element({ threadId }));
+  });
+
+  it('keeps the new text of an edit, and its message back, while the user looks at another chat', async () => {
+    const mine = threadId;
+    await work();
+    await queued('a');
+    await click(q('chat-queue-edit-a'));
+    await typeInto(q('chat-queue-item-a').querySelector('textarea')!, 'better');
+    // So many others that the model of the first one is dropped and read again.
+    for (let i = 0; i < 5; i++) {
+      await show(`c${++threads}`);
+      await mounted.rerender(element({ threadId }));
+      expect(q('chat-queue')).toBeNull();
+    }
+    expect(holdQueued.mock.calls).toEqual([[mine, 'a']]);
+    threadId = mine;
+    await mounted.rerender(element({ threadId }));
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [{ seq: 0, at: 1, event: { type: 'queueChanged', items: [message('a')] } }], cursor: null, hasOlder: false, wireSeq: seq } } as never);
+    await act(async () => { await chatWire().setVisible(mine); });
+    const edit = q('chat-queue-item-a').querySelector('textarea')!;
+    expect([edit.value, field().value]).toEqual(['better', '']);
+    await press(edit, 'Enter');
+    expect(setQueue.mock.calls).toEqual([[mine, [{ ...message('a'), text: 'better' }]]]);
+    expect(holdQueued).toHaveBeenLastCalledWith(mine, null);
+  });
+
+  it('gives the new text to the composer when the message went out while another chat was shown', async () => {
+    const mine = threadId;
+    await queued('a');
+    await click(q('chat-queue-edit-a'));
+    await typeInto(q('chat-queue-item-a').querySelector('textarea')!, 'new words');
+    await show(`c${++threads}`);
+    await mounted.rerender(element({ threadId }));
+    threadId = mine;
+    await queued();
+    await mounted.rerender(element({ threadId }));
+    expect([q('chat-queue'), field().value]).toEqual([null, 'new words']);
   });
 
   it('says that it waits after a stop, and goes on with the first message', async () => {
