@@ -48,7 +48,8 @@ const ADDRESS = /:\/\/(?:[^\s"'/?#]*|[^\s"'/@:]*:([^\s"'@]*))@/g;
 const LOGIN = new RegExp(String.raw`${START}(-u|-U|--user|--userpwd|--proxy-user)(\s+|=|)${VALUE}`, 'g');
 const PASSWORD = new RegExp(String.raw`${START}-p(\s+|=|)${VALUE}`, 'g');
 const OPTION = new RegExp(String.raw`${START}(--?)([A-Za-z][A-Za-z0-9_.-]*)(\s+)${VALUE}`, 'g');
-const NAME = /([A-Za-z0-9_.-]+)\\?["']?\s*[=:]\s*\\?/g;
+/** The sign tells an assignment from `==`, `=>` and `::`. A value stands in the line of its name. */
+const NAME = /([A-Za-z0-9_.-]+)\\?["']?[^\S\r\n]*([=:][=:>]*)[^\S\r\n]*\\?/g;
 const NAMED_VALUE = /^((?:(?:bearer|basic|token|apikey) )?)(\$\{[^}]*\}?|"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"'`,;&#(){}[\]]+)/i;
 const WORD = /[A-Za-z0-9_.~+-]+=*/g;
 const REFERENCE = /^(?:\$\{[^}]*\}?|\$(?:env:)?[A-Za-z0-9_]+|%[A-Za-z0-9_]+%)$/;
@@ -89,11 +90,11 @@ function isNumber(value: string): boolean {
   return /^[\d.:-]*\d[\d.:-]*$/.test(plain);
 }
 
-/** Whether `value` tells nothing: a word that says how, a reference, or the number of `code: 1`. */
+/** Whether `value` tells nothing: no letter or digit, a word that says how, a reference, or the number or the name of an error (`code: 1`, `code: ENOENT`). */
 function isPlain(name: string, value: string): boolean {
   const word = unquoted(value);
-  const isExitCode = name.toLowerCase() === 'code' && /^\d*$/.test(word);
-  return word === '' || word === MASK || isExitCode || PLAIN_VALUES.includes(word.toLowerCase()) || isReference(value);
+  const isExitCode = name.toLowerCase() === 'code' && /^(?:\d*|[A-Z_]*)$/.test(word);
+  return !/[\p{L}\p{N}]/u.test(word) || word === MASK || isExitCode || PLAIN_VALUES.includes(word.toLowerCase()) || isReference(value);
 }
 
 /** Whether the nearest known command in the last command of `text` takes a password with `-p`; `null` without one. */
@@ -113,7 +114,7 @@ function maskNamed(text: string): string {
   for (const head of text.matchAll(NAME)) {
     const at = head.index + head[0].length;
     const name = head[1].replace(/^-+/, '');
-    if (head.index < from || !isSecretName(name)) continue;
+    if (head.index < from || !['=', ':', ':='].includes(head[2]) || !isSecretName(name)) continue;
     const [all, scheme, value] = NAMED_VALUE.exec(text.slice(at)) ?? [];
     if (all === undefined || isPlain(name, value) || head[0].includes(':') && isPath(value)) continue;
     out += text.slice(from, at) + scheme + quoted(value);

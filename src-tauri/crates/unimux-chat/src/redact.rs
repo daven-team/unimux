@@ -1,5 +1,5 @@
-//! Redaction of diagnostics text: every secret value, every `Bearer <x>` / `token=<x>` value and whatever else looks like a
-//! secret ([`mask`]) becomes `***`.
+//! Secrets become `***`: in what somebody wrote or a program said only what surely is one ([`redact`]), in one-line labels,
+//! commands and diagnostics also the value of every name that sounds like a secret ([`mask`]).
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -9,7 +9,9 @@ use unimux_core::secrets::{has_key_start, is_p_option, is_secret_name, is_switch
 pub const MASK: &str = "***";
 
 /// `text` with every non-empty value of `secrets` (longest first) and every value after `Bearer ` or `token=` (ASCII case
-/// ignored, so `access_token=` too) replaced by `***`. A value ends at whitespace, a quote, `,`, `&` or `;`.
+/// ignored, so `access_token=` too) replaced by `***`, with logins in addresses, the values of `-u` and `--password`, and keys
+/// known by their beginning. A value ends at whitespace, a quote, `,`, `&` or `;`. The rest of a message stays as it was
+/// written: it may be code, and `key: id` in it is no secret.
 pub fn redact(text: &str, secrets: &[String]) -> String {
     let mut values: Vec<&str> = secrets.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
     values.sort_by_key(|s| std::cmp::Reverse(s.len()));
@@ -21,7 +23,7 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         }
     }
     let out = mask_after(&out, "bearer ");
-    mask(&mask_after(&out, "token="))
+    mask_known(&mask_after(&out, "token="), false)
 }
 
 /// A value in quotes, also without the closing one, or a word of a command.
@@ -35,7 +37,8 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| regex(r#"://(?:[^\s"'/?#]*|[^
 static LOGIN: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])(-u|-U|--user|--userpwd|--proxy-user)(\s+|=|)VALUE"#));
 static PASSWORD: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])-p(\s+|=|)VALUE"#));
 static OPTION: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])(--?)([A-Za-z][A-Za-z0-9_.-]*)(\s+)VALUE"#));
-static NAME: LazyLock<Regex> = LazyLock::new(|| regex(r#"([A-Za-z0-9_.-]+)\\?["']?\s*[=:]\s*\\?"#));
+/// The sign tells an assignment from `==`, `=>` and `::`. A value stands in the line of its name.
+static NAME: LazyLock<Regex> = LazyLock::new(|| regex(r#"([A-Za-z0-9_.-]+)\\?["']?[^\S\r\n]*([=:][=:>]*)[^\S\r\n]*\\?"#));
 static NAMED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     regex(r#"(?i)^((?:(?:bearer|basic|token|apikey) )?)(\$\{[^}]*\}?|"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"'`,;&#(){}\[\]]+)"#)
 });
@@ -96,6 +99,12 @@ const OTHER_COMMANDS: [&str; 41] = [
 /// values of `-u`, `--user`, `-p` and `--password`, and keys known by their beginning. Mask before a text is cut: half a key
 /// has lost what tells it. `maskSecrets` of `src/shared/secretMask.ts` does the same (`test/fixtures/secret-masking.json`).
 pub fn mask(text: &str) -> String {
+    mask_keys(&mask_named(&mask_known(text, true)))
+}
+
+/// Logins in addresses and in options, and keys known by their beginning. Unless `is_command`, `text` is prose or code: `-p` is
+/// a password only behind a command that takes one, and a plain word after `--password` is the next word of the sentence.
+fn mask_known(text: &str, is_command: bool) -> String {
     let text = ADDRESS.replace_all(text, |c: &Captures| {
         // `localhost:3000/@vite` has a port and no login.
         let is_port = c.get(1).is_some_and(|rest| {
@@ -115,6 +124,7 @@ pub fn mask(text: &str) -> String {
         let value = &c[3];
         let is_other = match nearest_command(&text[..c.get(1).map_or(0, |m| m.end())]) {
             Some(is_login) => !is_login,
+            None if !is_command => true,
             None => c[2].is_empty() && is_p_option(&format!("-p{value}")),
         };
         let is_known = value.starts_with('-') || is_path(value) || is_number(value) || is_reference(value);
@@ -122,12 +132,17 @@ pub fn mask(text: &str) -> String {
     });
     let text = OPTION.replace_all(&text, |c: &Captures| {
         let (name, value) = (&c[3], &c[5]);
-        let is_secret = is_secret_name(name) && !is_switch(name) && !value.starts_with('-') && !is_plain(name, value);
+        let is_word =
+            !is_command && value.trim_end_matches(['.', ',', ':', ')', '?', '!']).bytes().all(|b| b.is_ascii_lowercase());
+        let is_secret = is_secret_name(name) && !is_switch(name) && !value.starts_with('-') && !is_plain(name, value) && !is_word;
         if is_secret { format!("{}{}{name}{}{}", &c[1], &c[2], &c[4], quoted(value)) } else { c[0].to_string() }
     });
-    let text = mask_named(&text);
+    mask_keys(&text)
+}
+
+fn mask_keys(text: &str) -> String {
     let is_key = |word: &str| has_key_start(word.trim_start_matches('-'));
-    WORD.replace_all(&text, |c: &Captures| if is_key(&c[0]) { MASK.to_string() } else { c[0].to_string() }).into_owned()
+    WORD.replace_all(text, |c: &Captures| if is_key(&c[0]) { MASK.to_string() } else { c[0].to_string() }).into_owned()
 }
 
 /// `name=value`, `name: value`, `"name":"value"`, `?name=value&`. What follows a name that is no secret may be such a name again.
@@ -135,7 +150,7 @@ fn mask_named(text: &str) -> String {
     let (mut out, mut from) = (String::with_capacity(text.len()), 0);
     for head in NAME.captures_iter(text) {
         let (all, name) = (head.get(0).expect("the whole match"), head[1].trim_start_matches('-'));
-        if all.start() < from || !is_secret_name(name) {
+        if all.start() < from || !matches!(&head[2], "=" | ":" | ":=") || !is_secret_name(name) {
             continue;
         }
         let Some(tail) = NAMED_VALUE.captures(&text[all.end()..]) else { continue };
@@ -164,11 +179,14 @@ fn unquoted(value: &str) -> &str {
     value.trim_matches(|c| matches!(c, '"' | '\'' | '\\'))
 }
 
-/// Whether `value` tells nothing: a word that says how, a reference, or the number of `code: 1`.
+/// Whether `value` tells nothing: no letter or digit, a word that says how, a reference, or the number or the name of an error
+/// (`code: 1`, `code: ENOENT`).
 fn is_plain(name: &str, value: &str) -> bool {
     let word = unquoted(value);
-    let is_exit_code = name.eq_ignore_ascii_case("code") && word.bytes().all(|b| b.is_ascii_digit());
-    word.is_empty()
+    let is_error = |b: u8| b.is_ascii_uppercase() || b == b'_';
+    let is_exit_code =
+        name.eq_ignore_ascii_case("code") && (word.bytes().all(|b| b.is_ascii_digit()) || word.bytes().all(is_error));
+    !word.chars().any(char::is_alphanumeric)
         || word == MASK
         || is_exit_code
         || PLAIN_VALUES.contains(&word.to_ascii_lowercase().as_str())
@@ -253,7 +271,34 @@ mod tests {
         for [text, masked] in &cases {
             assert_eq!(redact::mask(text), *masked, "{text}");
             assert_eq!(redact::mask(masked), *masked, "masked twice: {text}");
-            assert_eq!(redact::redact(text, &[]), redact::redact(masked, &[]), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_message_keeps_its_prose_and_code() {
+        for text in [
+            "The primary key: id (uuid). Sort key: created_at.",
+            "const key = row.id; if (code === \"ENOENT\") return { pass: true, pin: next() };",
+            "code: ERR_MODULE_NOT_FOUND",
+            "Fixed the login token:\n- renewed on 401",
+            "Set `password: string` in the form, and pass --password only once.",
+            "Use -p for the port, --token is gone, see sk-learn and npm_config_cache.",
+        ] {
+            assert_eq!(redact::redact(text, &[]), text);
+        }
+    }
+
+    #[test]
+    fn a_message_never_has_what_surely_is_a_secret() {
+        for (text, masked) in [
+            ("run `curl -u admin:hunter2 https://x.test`", "run `curl -u *** https://x.test`"),
+            ("in .env: postgres://me:pw@db.test/app", "in .env: postgres://***@db.test/app"),
+            ("mysql -phunter2 app", "mysql -p*** app"),
+            ("tool --password hunter2", "tool --password ***"),
+            ("key: sk-ant-api03-AbCdEf0123456789", "key: ***"),
+            ("Authorization: Bearer abc.def", "Authorization: Bearer ***"),
+        ] {
+            assert_eq!(redact::redact(text, &[]), masked);
         }
     }
 

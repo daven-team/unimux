@@ -44,7 +44,7 @@ use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowP
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
-use crate::redact::redact;
+use crate::redact::{mask, redact};
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
 use crate::store::{ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
@@ -2081,7 +2081,7 @@ impl ChatService {
         }
         let _ = writeln!(out, "adapter:");
         out.push_str(&d.adapter);
-        Some(redact(&out, &d.secrets))
+        Some(mask(&redact(&out, &d.secrets)))
     }
 
     /// The bytes held for the session of `thread`, without its provider process: the open item texts, the queue, the open
