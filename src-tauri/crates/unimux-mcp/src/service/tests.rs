@@ -389,7 +389,12 @@ async fn task_lifecycle_results_reasons_and_closed_tasks() {
     assert_eq!(task["fromCellId"], COORDINATOR);
     let id = str_of(&task["id"]);
     assert_eq!(f.ok("get_tasks", json!({}), Some(WORKER)).await.as_array().unwrap().len(), 1);
-    f.ok("update_task", json!({ "taskId": id, "status": "in_progress" }), Some(WORKER)).await;
+    for _ in 0..2 {
+        f.ok("update_task", json!({ "taskId": id, "status": "in_progress" }), Some(WORKER)).await;
+    }
+    let state = f.service.state.get();
+    let begun = |e: &&Value| e["action"] == "task_in_progress";
+    assert_eq!(state["automation"]["events"].as_array().unwrap().iter().filter(begun).count(), 1, "said twice, listed once");
     assert_eq!(f.service.statuses.get(WORKER).as_deref(), Some("working"));
     assert!(
         f.err("update_task", json!({ "taskId": id, "status": "completed" }), Some(WORKER)).await.contains("require a result")
