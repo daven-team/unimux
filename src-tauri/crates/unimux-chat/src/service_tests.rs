@@ -2393,16 +2393,21 @@ async fn the_picture_of_a_message_that_leaves_the_queue_goes_with_it() {
         stored.is_some_and(|stored| stored.path.is_some())
     };
     assert_eq!([&gone, &small, &stays].map(has), [true; 3]);
-    h.svc.set_queue(&t, queue[1..].to_vec()).await.unwrap();
-    for _ in 0..500 {
-        if !has(&gone) && !has(&small) {
-            break;
+    let left = async |expected: [bool; 3]| {
+        for _ in 0..500 {
+            if [&gone, &small, &stays].map(has) == expected {
+                break;
+            }
+            // On the disk, in a thread of its own.
+            std::thread::sleep(Duration::from_millis(10));
+            tokio::task::yield_now().await;
         }
-        // On the disk, in a thread of its own.
-        std::thread::sleep(Duration::from_millis(10));
-        tokio::task::yield_now().await;
-    }
-    assert_eq!([&gone, &small, &stays].map(has), [false, false, true]);
+        assert_eq!([&gone, &small, &stays].map(has), expected);
+    };
+    h.svc.set_queue(&t, queue[1..].to_vec()).await.unwrap();
+    left([false, false, true]).await;
+    h.svc.archive(&t, true).await.unwrap();
+    left([false; 3]).await;
 }
 
 #[tokio::test(start_paused = true)]

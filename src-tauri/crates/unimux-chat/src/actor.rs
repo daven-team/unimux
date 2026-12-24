@@ -2254,7 +2254,7 @@ impl Actor {
         self.stop_session().await;
         self.shared.release_session(&self.thread);
         if !self.queue.is_empty() {
-            self.set_queue(Vec::new());
+            self.change_queue(Vec::new());
         }
         self.end_turn(TurnStatus::Interrupted);
         if had_session {
@@ -2512,7 +2512,7 @@ impl Actor {
         QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now(), unseen: Vec::new() }
     }
 
-    /// The user changed the queue. The pictures of what it lost go too, where nothing else shows them.
+    /// The user changed the queue, or the thread was closed. The pictures of what it lost go too, where nothing else shows them.
     fn change_queue(&mut self, items: Vec<QueuedMessage>) {
         let pictures = |queue: &VecDeque<QueuedMessage>| -> HashSet<MediaId> {
             let copies = |a: &Attachment| a.media.iter().chain(&a.small).map(|media| media.id.clone()).collect::<Vec<_>>();
