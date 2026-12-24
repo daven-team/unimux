@@ -12,7 +12,8 @@
 //! a CLI the shell would take from the working folder or a relative PATH entry (never trusted for a direct start),
 //! profile arguments in shell syntax (quotes, variables, operators: only the shell knows what they mean), an argument cmd.exe
 //! would expand (`%`, `!`) or cannot pass (a line break, a double quote) on the way through a shim, a command line that is too
-//! long, and the POSIX shells.
+//! long, and the POSIX shells. A batch file without a `.ps1` beside it gets such texts from no shell: it is started with the
+//! plain words that a cell with cmd gives it.
 
 use std::path::{Path, PathBuf};
 
@@ -396,11 +397,47 @@ pub fn direct_launch_found(
     found: Option<&Path>,
 ) -> Option<DirectCommand> {
     let args = cli_args(profile, opts)?;
-    let program = match provider_descriptor(profile, opts) {
-        Some(d) => find_provider_cli(d, found, opts.shell, env, cwd)?,
-        None => find_cli(&profile.cli, opts.shell, env, cwd)?,
-    };
+    let program = program_of(profile, opts, env, cwd, found)?;
     direct_command(&program, &args, opts.shell, env)
+        .or_else(|| direct_command(&program, &batch_only_args(&program, profile, opts)?, opts.shell, env))
+}
+
+fn program_of(
+    profile: &Profile,
+    opts: &LaunchOptions,
+    env: &[(String, String)],
+    cwd: &Path,
+    found: Option<&Path>,
+) -> Option<CliProgram> {
+    match provider_descriptor(profile, opts) {
+        Some(d) => find_provider_cli(d, found, opts.shell, env, cwd),
+        None => find_cli(&profile.cli, opts.shell, env, cwd),
+    }
+}
+
+/// The arguments for a CLI that is a batch file and nothing else: without a `.ps1` beside it PowerShell too starts it through
+/// cmd.exe, which ends the typed line at its first line break. Its texts are then those that a cell with cmd gives it. None for
+/// every other CLI.
+fn batch_only_args(program: &CliProgram, profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> {
+    let CliProgram::Batch(script) = program else { return None };
+    if opts.shell == Shell::Cmd || script.with_extension("ps1").is_file() {
+        return None;
+    }
+    cli_args(profile, &LaunchOptions { shell: Shell::Cmd, ..opts.clone() })
+}
+
+/// Whether the CLI is started through cmd.exe although the cell's shell is PowerShell (see [`batch_only_args`]), and its
+/// arguments are too long for that.
+pub fn over_batch_line(
+    profile: &Profile,
+    opts: &LaunchOptions,
+    env: &[(String, String)],
+    cwd: &Path,
+    found: Option<&Path>,
+) -> bool {
+    program_of(profile, opts, env, cwd, found)
+        .and_then(|program| batch_only_args(&program, profile, opts))
+        .is_some_and(|args| args.iter().map(|arg| arg.len() + 3).sum::<usize>() > MAX_CMD_LINE)
 }
 
 /// How a long-lived piped provider child (Agent mode) starts the CLI at `path` with `args`, or None when it cannot carry

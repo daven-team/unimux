@@ -187,17 +187,24 @@ fn direct_agent(
     cwd: &str,
     detected: Option<&CliStatus>,
 ) -> Option<AgentLaunch> {
-    if detected.is_some_and(|s| s.state == CliState::Found && s.source == Some(CliSource::Shell)) {
+    if only_shell_finds(detected) {
         return None;
     }
-    // A provider beyond Claude and Codex prefers the path its detection found (Claude and Codex ignore it, as in 1.2.8).
-    let found = detected.filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref()).map(std::path::Path::new);
-    let direct = launch::direct::direct_launch_found(profile, opts, env, std::path::Path::new(cwd), found)?;
+    let direct = launch::direct::direct_launch_found(profile, opts, env, std::path::Path::new(cwd), found_path(detected))?;
     Some(AgentLaunch {
         file: direct.file,
         cmdline: direct.cmdline,
         exit_url: opts.exit_url.clone().filter(|u| launch::is_exit_url(u)),
     })
+}
+
+fn only_shell_finds(detected: Option<&CliStatus>) -> bool {
+    detected.is_some_and(|s| s.state == CliState::Found && s.source == Some(CliSource::Shell))
+}
+
+/// A provider beyond Claude and Codex prefers the path its detection found (Claude and Codex ignore it, as in 1.2.8).
+fn found_path(detected: Option<&CliStatus>) -> Option<&Path> {
+    detected.filter(|s| s.state == CliState::Found).and_then(|s| s.path.as_deref()).map(Path::new)
 }
 
 /// Takes the conversation a cell resumes for the cell; the error is the chat thread that holds it. Two cells may resume one
@@ -710,36 +717,43 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     };
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
     // fallback (launch::direct says when) and the way back for A/B (MC_AGENT_VIA_SHELL=1, check builds).
-    let start = |opts: &LaunchOptions| -> Result<(Option<String>, Option<AgentLaunch>), String> {
+    // The last answer: the line is too long for the batch file it would start.
+    let start = |opts: &LaunchOptions| -> Result<(Option<String>, Option<AgentLaunch>, bool), String> {
         let command = launch::build_launch_command(profile, opts).map_err(str::to_string)?;
         if command.is_none() || !cfg!(windows) || ctx.overrides.agent_via_shell {
-            return Ok((command, None));
+            return Ok((command, None, false));
         }
         let detected = match provider {
             Some((id, ..)) => detector.peek_provider(id.as_str()),
             None => cli.and_then(|id| detector.peek(id)),
         };
-        let agent = direct_agent(profile, opts, &env, &req.cwd, detected.as_ref());
-        Ok((command, agent))
+        let detected = detected.as_ref();
+        let agent = direct_agent(profile, opts, &env, &req.cwd, detected);
+        let is_over_batch = has_instructions
+            && agent.is_none()
+            && !only_shell_finds(detected)
+            && launch::direct::over_batch_line(profile, opts, &env, Path::new(&req.cwd), found_path(detected));
+        Ok((command, agent, is_over_batch))
     };
-    let (mut command, mut agent) = start(&opts)?;
-    let is_too_long = agent.is_none() && command.as_deref().is_some_and(|line| over_line(profile, &opts, line));
+    let (mut command, mut agent, mut is_over_batch) = start(&opts)?;
+    let is_too_long = is_over_batch || agent.is_none() && command.as_deref().is_some_and(|line| over_line(profile, &opts, line));
     if has_instructions && is_too_long && given.drop_skills(ctx, cell) {
         opts.agent_instructions = Some(given.told.clone());
-        (command, agent) = start(&opts)?;
+        (command, agent, is_over_batch) = start(&opts)?;
     }
     if has_instructions
         && agent.is_none()
         && let Some(line) = &command
     {
+        if is_over_batch || opts.shell == Shell::Cmd && line.encode_utf16().count() > launch::direct::MAX_CMD_LINE {
+            files.iter().for_each(|file| drop(std::fs::remove_file(file)));
+            end_cell_mcp(ctx, cell);
+            return Ok(refused(too_long_here(ctx, "8 000")));
+        }
         if opts.shell != Shell::Cmd {
             let file = ctx.hooks.write_prompt(cell, line).map_err(|e| e.to_string())?;
             command = launch::saved_line(&file.to_string_lossy(), opts.shell);
             files.push(file);
-        } else if line.encode_utf16().count() > launch::direct::MAX_CMD_LINE {
-            files.iter().for_each(|file| drop(std::fs::remove_file(file)));
-            end_cell_mcp(ctx, cell);
-            return Ok(refused(too_long_here(ctx, "8 000")));
         }
     }
 
