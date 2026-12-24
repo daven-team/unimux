@@ -24,6 +24,7 @@ describe('agent directory', () => {
     expect(agentStatus([t('a', { status: 'error' }), t('b', { status: 'resuming' })])).toBe('working');
     expect(agentStatus([t('a', { status: 'error' })])).toBe('error');
     expect(agentStatus([t('a', { status: 'stopped' })])).toBe('idle');
+    expect(agentStatus([t('a', { status: 'stopped', unseenFailure: 'process-exited' })])).toBe('error');
     expect(agentStatus([])).toBe('idle');
   });
   it('splits the main thread, side threads and archived ones', () => {

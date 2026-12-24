@@ -260,6 +260,7 @@ pub(crate) mod test_support {
             unread: 0,
             needs_you: false,
             open_questions: 0,
+            unseen_failure: None,
             cost_usd: None,
             cost_partial: false,
             tokens: None,

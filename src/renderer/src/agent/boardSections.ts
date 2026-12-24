@@ -73,11 +73,12 @@ export function heldState({ queue, order, entries }: ThreadModel): HeldState {
   return { queued: queue.length, limited: false };
 }
 
-function sectionOfThread({ needsYou: isAsking, status, unread }: ChatThread, { queued, limited, failed }: HeldState): BoardSection {
+/** What needs the user is known without a model: the count on the tile of the board has no other (`BoardBadge.tsx`). */
+function sectionOfThread({ needsYou: isAsking, status, unread, unseenFailure }: ChatThread, { queued, limited }: HeldState): BoardSection {
   if (isAsking || status === 'needsYou' || status === 'error') return 'needsYou';
   if (status === 'working' || status === 'starting' || status === 'resuming') return 'working';
-  if (failed) return 'needsYou';
-  if (queued > 0 || limited) return 'waiting';
+  if (unseenFailure && unseenFailure !== 'limit') return 'needsYou';
+  if (queued > 0 || limited || unseenFailure === 'limit') return 'waiting';
   return unread > 0 ? 'unread' : 'done';
 }
 

@@ -2184,6 +2184,7 @@ impl Actor {
         if mid_turn {
             self.end_turn(TurnStatus::Failed {
                 kind: FailKind::ProcessExited,
+                // `PROCESS_GONE` in `threadModel.ts`.
                 message: "the provider process ended during the turn".into(),
             });
         }
@@ -3407,6 +3408,14 @@ impl Actor {
                 if matches!(item.body, ItemBody::AgentMessage { .. }) && !self.shared.is_visible(&self.thread) =>
             {
                 self.update_thread(|t| t.unread += 1);
+            }
+            ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind, .. }, .. } if !self.shared.is_visible(&self.thread) => {
+                self.update_thread(|t| t.unseen_failure = Some(*kind));
+            }
+            ThreadEvent::TurnStarted { .. }
+                if self.shared.index.get(&self.thread).is_some_and(|t| t.unseen_failure.is_some()) =>
+            {
+                self.update_thread(|t| t.unseen_failure = None);
             }
             ThreadEvent::SessionReady { .. } => self.ready = Some(event.clone()),
             ThreadEvent::Usage { tokens, cost_usd, .. } => self.update_thread(|t| {

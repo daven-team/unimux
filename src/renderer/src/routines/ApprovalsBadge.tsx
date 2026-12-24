@@ -2,7 +2,7 @@ import { useI18n } from '../i18n';
 import { Badge } from '../ui/Badge';
 import { useWaitingRuns } from './approvals';
 
-/** The count of the workflow runs that wait for a decision, on the tiles of the pages that show them; nothing at zero. */
+/** The count of the workflow runs that wait for a decision, on the tile of the Workflows page; nothing at zero. */
 export function ApprovalsBadge() {
   const { tr } = useI18n();
   const count = useWaitingRuns().length;

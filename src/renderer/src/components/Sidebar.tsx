@@ -11,6 +11,7 @@ import { sshModeActive } from '../../../shared/sshView';
 import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
+import { BoardBadge } from '../agent/BoardBadge';
 import { ApprovalsBadge } from '../routines/ApprovalsBadge';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
@@ -129,7 +130,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
   // A run that waits for an approval shows nowhere else, so its count is on the "..." tile while no tile of its pages is there.
-  const hasApprovals = ({ badge }: SidebarPanel) => badge === ApprovalsBadge;
+  const hasApprovals = ({ badge }: SidebarPanel) => badge === ApprovalsBadge || badge === BoardBadge;
   const countOnMore = registered.some(hasApprovals) && !tiles.some((t) => hasApprovals(t.entry));
   const onKeyDown = (e: React.KeyboardEvent) => {
     const tiles = Array.from(rail.current?.querySelectorAll<HTMLButtonElement>('.rail-tile') ?? []);

@@ -1112,3 +1112,27 @@ async fn claude_says_that_it_cannot_ask_while_the_mcp_server_is_down() {
         assert_eq!(keys, expected, "{provider} {level:?} {url}");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_nobody_saw_is_kept_until_a_window_shows_the_thread_or_the_next_turn_starts() {
+    let h = harness(AdapterCaps::all());
+    let fails = async |t: &ThreadId| {
+        h.factory.push_turn(vec![ScriptStep::Crash]);
+        h.svc.send(t, input("x"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.thread(t).unseen_failure
+    };
+    // The harness shows a thread that it starts.
+    let t = h.started_thread().await.id;
+    assert_eq!(fails(&t).await, None, "the user sees it");
+    h.svc.set_visible("main", None);
+    assert_eq!(fails(&t).await, Some(FailKind::ProcessExited));
+    h.svc.set_visible("main", Some(t.clone()));
+    assert_eq!(h.thread(&t).unseen_failure, None);
+    let t = h.started_thread().await.id;
+    h.svc.set_visible("main", None);
+    assert_eq!(fails(&t).await, Some(FailKind::ProcessExited));
+    h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t).unseen_failure, None);
+}

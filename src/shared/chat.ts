@@ -3,7 +3,7 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
-import type { Answers, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { Answers, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
@@ -84,6 +84,8 @@ export interface ChatThread {
   needsYou: boolean;
   /** The questions the user has not answered and that no session waits for (the `question` items). */
   openQuestions?: number;
+  /** Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts. */
+  unseenFailure?: FailKind;
   /** The turns with a known price added up. */
   costUsd?: number | null;
   /** Some turns had no price, so `costUsd` is less than the thread cost. */

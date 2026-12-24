@@ -7,7 +7,7 @@ use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
-use crate::event::{ThreadEvent, TitleSource, TurnOrigin};
+use crate::event::{FailKind, ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::orchestration::AutomationOrigin;
 
@@ -70,6 +70,9 @@ pub struct ChatThread {
     /// The questions the user has not answered and that no session waits for (`ItemBody::Question`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub open_questions: u32,
+    /// Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen_failure: Option<FailKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// Some turns had no price, so `cost_usd` is less than the thread cost.
@@ -321,6 +324,7 @@ mod tests {
             unread: 0,
             needs_you: true,
             open_questions: 2,
+            unseen_failure: Some(FailKind::ProcessExited),
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -332,7 +336,8 @@ mod tests {
                 "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "D:\\demo",
                 "title": "New chat", "titleSource": "auto", "provider": "claude", "model": null, "permission": "ask",
                 "status": "needsYou", "createdAt": 1, "updatedAt": 2, "archived": false,
-                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2
+                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2,
+                "unseenFailure": "process-exited"
             })
         );
         assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);

@@ -1,17 +1,10 @@
 /** The "Wątki" page: every chat thread, CLI cell and waiting workflow run by what it needs from the user. Reached only through `import()` (panelRegistry.tsx). */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
-import { threadIdOf } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
-import type { ProviderId } from '../../../shared/providers';
-import { getProfile } from '../../../shared/state';
-import type { AppState } from '../../../shared/types';
 import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { errorText, tr as say, useI18n } from '../i18n';
-import { questionText, useMcpDialogs } from '../mcpDialogs';
-import { useWaitingRuns } from '../routines/approvals';
 import { openWorkflowRun } from '../routines/openRuns';
 import { StopAllAgentsButton } from '../routines/StopAllAgents';
 import { setAppMode } from '../shell/appModeActions';
@@ -27,10 +20,11 @@ import { revealWaiting, useWaitClock } from '../waiting';
 import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
-import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
+import { useBoardFeed, type ShownCell } from './boardFeed';
+import { boardSections, heldState, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
 import { failText } from './chatText';
 import { threadCostText } from './costText';
-import { initThreadIndex, useThreads } from './threadIndex';
+import { initThreadIndex } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import { chatWire } from './wire';
 import './threadsBoard.css';
@@ -55,47 +49,6 @@ function useHeldStates(threads: readonly ChatThread[]): Held {
     stores.filter(({ store }) => store.get().version > 0).map(({ id, store }) => [id, heldState(store.get())]),
   ));
   return useMemo(() => Object.fromEntries(JSON.parse(states) as [string, HeldState][]), [states]);
-}
-
-/** A cell with what its row shows. */
-interface ShownCell extends BoardCell {
-  provider: ProviderId;
-  place: string;
-}
-
-function useBoardCells(): ShownCell[] {
-  const projects = useStore((st) => st.s.projects);
-  const profiles = useStore((st) => st.s.profiles);
-  const statuses = useStore((st) => st.ui.statuses);
-  const waits = useStore((st) => st.ui.waits);
-  const sessionTitles = useStore((st) => st.ui.sessionTitles);
-  return projects.flatMap((project) => project.tabs.flatMap((tab) => tab.cells.map((cell) => {
-    const profile = getProfile({ profiles } as AppState, cell.profileId);
-    const wait: WaitMark | undefined = waits[cell.id];
-    return {
-      cellId: cell.id,
-      projectId: project.id,
-      tabId: tab.id,
-      title: cellLabel(cell, sessionTitles, profile.name),
-      agent: !cell.ssh && profile.cli !== 'shell',
-      status: statuses[cell.id],
-      wait,
-      queued: cell.promptQueue?.items.length ?? 0,
-      updatedAt: wait?.since ?? 0,
-      provider: profile.cli,
-      place: `${tab.name} · ${project.name}`,
-    };
-  })));
-}
-
-/** What the agents of chats ask in the dialogs of this window, like whether they may show a file; by thread, the oldest question. */
-function useQuestions(): ReadonlyMap<string, string> {
-  const { tr } = useI18n();
-  const dialogs = useMcpDialogs();
-  return useMemo(() => new Map(dialogs.flatMap((dialog): [string, string][] => {
-    const threadId = threadIdOf(dialog.cell);
-    return threadId === null ? [] : [[threadId, questionText(dialog, tr)]];
-  }).reverse()), [dialogs, tr]);
 }
 
 /** Reads the thread index, also when Agent mode was not opened yet; true once it was read or could not be. */
@@ -163,7 +116,7 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   const agent = useAgent(thread.agentRef, thread.provider);
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
   const shown = agentStatus([thread]);
-  const failed = shown === 'idle' ? held?.failed : undefined;
+  const failed = shown === 'idle' || shown === 'error' ? thread.unseenFailure ?? held?.failed : undefined;
   const status = failed ? 'error' : shown;
   let reason: ReactNode = null;
   if (question) reason = <Reason tone="attention">{question}</Reason>;
@@ -243,15 +196,7 @@ export function ThreadsBoard() {
   const { tr } = useI18n();
   const isRead = useIsIndexRead();
   const now = useWaitClock(true);
-  const projects = useStore((st) => st.s.projects);
-  const all = useThreads();
-  const questions = useQuestions();
-  // A thread of a removed project cannot be opened. One whose agent asks in a dialog waits for the user as well.
-  const threads = useMemo(() => (
-    all.filter((t) => projects.some((p) => p.id === t.projectId)).map((t) => (questions.has(t.id) ? { ...t, needsYou: true } : t))
-  ), [all, projects, questions]);
-  const cells = useBoardCells();
-  const runs = useWaitingRuns();
+  const { threads, cells, runs, questions } = useBoardFeed();
   const held = useHeldStates(threads);
   const [isDoneOpen, setDoneOpen] = useState(false);
   const sections = boardSections({ threads, cells, runs, now, held });

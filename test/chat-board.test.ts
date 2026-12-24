@@ -79,7 +79,7 @@ describe('threads board', () => {
     const failed = { kind: 'error', error: 'server_error', since: 30 };
     const ids = idsOf(boardSections({
       now: 100,
-      threads: [thread('down', { status: 'error', updatedAt: 4 }), thread('failed', { updatedAt: 3 }), thread('again', { status: 'working' })],
+      threads: [thread('down', { status: 'error', updatedAt: 4 }), thread('failed', { updatedAt: 3, unseenFailure: 'provider' }), thread('again', { status: 'working' })],
       cells: [
         cell('err', { status: 'waiting', wait: failed, queued: 1, updatedAt: 9 }),
         cell('seenErr', { status: 'waiting', wait: { ...failed, seenAt: 31 }, queued: 1, updatedAt: 8 }),
@@ -91,6 +91,16 @@ describe('threads board', () => {
     expect(ids('working')).toEqual(['again']);
     expect(ids('waiting')).toEqual([]);
     expect(ids('done')).toEqual(['readErr']);
+  });
+
+  it('keeps a failure nobody saw under Needs you without its model, and lets one that was seen go', () => {
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [thread('unseen', { status: 'stopped', unread: 1, unseenFailure: 'process-exited' }), thread('limit', { unseenFailure: 'limit' }), thread('seen', { status: 'stopped' })],
+      cells: [],
+      held: { seen: { queued: 0, limited: false, failed: 'process-exited' } },
+    }));
+    expect([ids('needsYou'), ids('waiting'), ids('unread'), ids('done')]).toEqual([['unseen'], ['limit'], [], ['seen']]);
   });
 
   it('has the workflow runs that wait for a decision under Needs you, by when they began to wait', () => {
@@ -272,15 +282,22 @@ describe('ThreadsBoard', () => {
     expect(q('board-entry-thread-lim').textContent).toContain('Usage limit reached');
   });
 
-  it('says why a loaded thread stands under Needs you after its turn failed', async () => {
-    await act(async () => { await wire.chatWire().setVisible('bad'); });
-    await upsert(thread('bad'));
-    await act(async () => {
-      wire.chatWire().push({ seq: 1, threads: [{ threadId: 'bad', events: [{ type: 'turnStarted', turnId: 'bad:1', origin: 'user' }, { type: 'turnEnded', turnId: 'bad:1', status: { status: 'failed', kind: 'provider', message: '' }, durationMs: 1 }] }] });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+  it('says why a thread stands under Needs you after its turn failed where nobody saw it', async () => {
+    await upsert(thread('bad', { unseenFailure: 'provider' }));
     expect(entriesIn('needsYou')).toContain('thread-bad');
     expect(q('board-entry-thread-bad').textContent).toContain('Provider error');
+    expect(q('board-entry-thread-bad').querySelector('.agent-mark--error')).not.toBeNull();
+  });
+
+  it('has on its tile the count of its first column', async () => {
+    const { BoardBadge } = await import(/* @vite-ignore */ `${src}agent/BoardBadge`);
+    const tile = await mount(React.createElement(BoardBadge));
+    const label = () => tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label');
+    expect(label()).toBe('Needs you: 1');
+    await upsert(thread('ask', { needsYou: true }), thread('bad', { unseenFailure: 'provider' }), thread('new', { unread: 1 }), thread('lost', { projectId: 'gone', needsYou: true }));
+    expect(entriesIn('needsYou')).toHaveLength(3);
+    expect(label()).toBe('Needs you: 3');
+    await tile.unmount();
   });
 
   it('counts the queue of a thread whose messages arrive after the board opened', async () => {
