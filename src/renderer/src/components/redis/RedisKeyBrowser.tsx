@@ -2,8 +2,9 @@
 // keys as a ":"-tree or a flat list loaded page by page ("load more" for millions of keys), type, TTL and size per key,
 // multi-select with delete, delete by pattern (count first, then confirmed with the count, cancellable), a new key of any type,
 // and the value panel of the chosen key. Keyboard: the list is a listbox (arrows move and open, Left/Right fold folders,
-// Space selects, Delete deletes after a confirmation).
-import { useEffect, useMemo, useState } from 'react';
+// Space selects, Delete deletes after a confirmation). In a narrow view the value lies over the keys: Enter or a click opens it,
+// the close button or Esc goes back.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { isBinaryData, REDIS_EDITABLE_TYPES, redisDataDisplay, redisDataKey, type RedisData, type RedisDbList, type RedisEditableType, type RedisKeyInfo, type RedisNewValue } from '../../../../shared/dbRedis';
 import { afterPatternCount, afterPatternDelete, folderPattern, formatBytes, formatTtl, mergeKeys, parseTtlInput, REDIS_KEY_SEPARATOR, redisKeyRows, scanPattern, validScore, type RedisKeyRow } from '../../../../shared/redisView';
@@ -11,6 +12,7 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { moveTabToDb, onCarryTab, onForgetTab, resultText, takeKeyFocus, useKeyFocus, whereText, withTab } from '../../redis/redisClient';
 import { openMenu } from '../../ui/ContextMenu';
+import { isCovering, useCoveringPane } from '../../ui/coveringPane';
 import { Button, Callout, Checkbox, EmptyState, Field, Icon, Input, RefreshIcon, SearchField, SegmentedControl, Select, Textarea } from '../../ui';
 import { RedisDialog, TypeBadge, useOffline, VirtualList } from './common';
 import { RedisValuePanel } from './RedisValuePanel';
@@ -162,6 +164,24 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
     { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(info.key)) },
     ...(readOnly ? [] : [{ id: 'toggle-select', label: selected.has(redisDataKey(info.key)) ? tr('Odznacz') : tr('Zaznacz'), onSelect: () => toggleSelect(redisDataKey(info.key)) }]),
   ]);
+  const list = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  useCoveringPane(pane, currentId);
+  const closeValue = () => {
+    patchB(tabId, { current: null });
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('.redis-vlist')?.focus({ preventScroll: true }));
+  };
+  const onPaneKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !isCovering(pane.current)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeValue();
+  };
+  /** The arrows show each key they pass, but not where its value would cover the list (redis.css hides the empty pane there). */
+  const moveTo = (row: RedisKeyRow) => {
+    if (pane.current && getComputedStyle(pane.current).display === 'none') patchB(tabId, { active: row.id });
+    else activate(row);
+  };
   const activate = (row: RedisKeyRow) => {
     if (row.kind === 'folder') patchB(tabId, { active: row.id });
     else patchB(tabId, { active: row.id, current: row.info });
@@ -179,13 +199,14 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
       // To the folder this key is in.
       for (let i = index - 1; i >= 0; i--) { const r = rows[i]; if (r.kind === 'folder' && r.depth === row.depth - 1) { e.preventDefault(); patchB(tabId, { active: r.id }); return; } }
     }
-    if (e.key === ' ' && !readOnly) { e.preventDefault(); toggleSelect(row.id); }
+    if (e.key === 'Enter') { e.preventDefault(); activate(row); }
+    else if (e.key === ' ' && !readOnly) { e.preventDefault(); toggleSelect(row.id); }
     else if (e.key === 'Delete' && !readOnly) { e.preventDefault(); void (b.selected.length ? deleteSelected() : deleteKeys([row.info.key])); }
   };
 
   return (
     <div data-testid="redis-browser" className="redis-browser">
-      <section data-testid="redis-keys-pane" className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
+      <section ref={list} data-testid="redis-keys-pane" className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
         <div className="redis-toolbar">
           <Select testId="redis-db-select" className="redis-db-select" value={String(ref.db)} title={tr('Baza danych')} onChange={(e) => switchDb(Number(e.target.value))}>
             {Array.from({ length: Math.max(dbCount, ref.db + 1) }, (_, i) => <option key={i} value={String(i)}>{`DB ${i}${dbKeys(i) ? ` (${dbKeys(i).toLocaleString()})` : ''}`}</option>)}
@@ -212,7 +233,7 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
         </div>
         {b.error && <Callout tone="danger" className="redis-notice">{b.error}</Callout>}
         <VirtualList testId="redis-keys-list" className="redis-key-list" label={tr('Przeglądarka kluczy')} count={rows.length} rowHeight={ROW} active={activeIndex}
-          onMove={(i) => { if (rows[i]) activate(rows[i]); }} onKey={onListKey}
+          onMove={(i) => { if (rows[i]) moveTo(rows[i]); }} onKey={onListKey}
           row={(i) => {
             const r = rows[i];
             if (r.kind === 'folder') {
@@ -254,9 +275,9 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
           </>}
         </footer>
       </section>
-      <section className="redis-value-pane">
+      <section ref={pane} className="redis-value-pane" onKeyDown={onPaneKeyDown}>
         {b.current
-          ? <RedisValuePanel key={`${ref.db}:${redisDataKey(b.current.key)}`} tabId={tabId} info={b.current} readOnly={readOnly} onChanged={(k) => void refreshKey(tabId, k)} onGone={(k, to) => keyGone(tabId, k, to)} />
+          ? <RedisValuePanel key={`${ref.db}:${redisDataKey(b.current.key)}`} tabId={tabId} info={b.current} readOnly={readOnly} onChanged={(k) => void refreshKey(tabId, k)} onGone={(k, to) => keyGone(tabId, k, to)} onClose={closeValue} />
           : <EmptyState className="redis-fill" icon="key" title={tr('Wybierz klucz, aby zobaczyć jego wartość')} />}
       </section>
       {dialog === 'new' && <NewKeyDialog tabId={tabId} onClose={() => setDialog(null)} onCreated={(k) => { setDialog(null); void refreshKey(tabId, k).then(() => patchB(tabId, (cur) => ({ current: cur.keys.find((x) => redisDataKey(x.key) === redisDataKey(k)) ?? null }))); void loadDbs(tabId); }} />}

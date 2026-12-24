@@ -91,10 +91,10 @@ export function TypeBadge({ type }: { type?: string }) {
 }
 
 /** A key, field or member as text; binary data gets a marker and its escaped form. */
-export function DataText({ data, className = '', testId }: { data: RedisData; className?: string; testId?: string }) {
+export function DataText({ data, className = '', testId, title }: { data: RedisData; className?: string; testId?: string; title?: string }) {
   const { tr } = useI18n();
   return (
-    <span data-testid={testId} className={`redis-data ${className}`}>
+    <span data-testid={testId} className={`redis-data ${className}`} title={title}>
       {isBinaryData(data) && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
       {redisDataDisplay(data)}
     </span>
