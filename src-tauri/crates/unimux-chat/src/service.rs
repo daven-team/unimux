@@ -409,7 +409,7 @@ impl Shared {
     }
 
     /// See [`ChatService::media_place`].
-    fn media_place(&self, thread: &ChatThread) -> MediaPlace {
+    pub(crate) fn media_place(&self, thread: &ChatThread) -> MediaPlace {
         let base = PathBuf::from(&thread.cwd);
         let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
         let roots = [Some(base.clone()), worktree, self.deps.project_root(&thread.project_id)];

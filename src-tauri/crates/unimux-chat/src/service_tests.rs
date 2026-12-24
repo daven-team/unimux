@@ -2592,3 +2592,111 @@ async fn text_after_the_end_of_a_turn_ends_in_that_turn() {
     let texts: Vec<_> = h.events(&t).into_iter().filter_map(completed).collect();
     assert_eq!(texts, [(format!("{}:1", t.0), ItemBody::AgentMessage { text: "too late".into(), media: Vec::new() })]);
 }
+
+/// A finished tool call of the adapter.
+fn tool_call_local(id: &str, result: Option<&str>) -> ThreadEvent {
+    use crate::event::ItemBody;
+
+    let ThreadEvent::ItemCompleted { mut item } = agent_message_local(id, "") else { unreachable!() };
+    let (name, result_summary) = ("shot".into(), result.map(str::to_string));
+    item.body = ItemBody::ToolCall {
+        server: None,
+        name,
+        input_summary: String::new(),
+        result_summary,
+        is_error: false,
+        media: Vec::new(),
+    };
+    ThreadEvent::ItemCompleted { item }
+}
+
+fn pictures(count: usize, origin: crate::event::MediaOrigin, notes: Vec<crate::content::Note>) -> crate::content::Found {
+    use crate::content::{Found, NewPicture, PictureSource};
+
+    let from = PictureSource::Bytes(crate::content::tests::png());
+    Found { pictures: vec![NewPicture { name: "shot".into(), origin, from }; count], notes }
+}
+
+/// The completed items of a turn with `steps`.
+async fn items_of(h: &Harness, steps: Vec<ScriptStep>) -> (crate::ids::ThreadId, Vec<crate::event::ChatItem>) {
+    h.factory.push_turn(steps.into_iter().chain([ScriptStep::EndTurn(TurnStatus::Completed)]).collect());
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let completed = |e| if let ThreadEvent::ItemCompleted { item } = e { Some(item) } else { None };
+    let items = h.events(&t).into_iter().filter_map(completed).collect();
+    (t, items)
+}
+
+#[tokio::test(start_paused = true)]
+async fn pictures_are_kept_before_their_event_and_nothing_overtakes_it() {
+    use crate::content::Note;
+    use crate::event::{ItemBody, MediaOrigin};
+    use crate::media::MediaOwner;
+
+    let h = harness(AdapterCaps::all());
+    let found = pictures(2, MediaOrigin::ToolResult, vec![Note::More(3)]);
+    let (t, items) = items_of(
+        &h,
+        vec![
+            ScriptStep::EmitWith(tool_call_local("a", Some("done")), found),
+            ScriptStep::Emit(agent_message_local("b", "text")),
+            // More about the same call: the pictures stay in it.
+            ScriptStep::Emit(tool_call_local("a", Some("done, really"))),
+        ],
+    )
+    .await;
+    let kinds: Vec<&str> = items.iter().map(|item| item.body.kind_name()).collect();
+    assert_eq!(kinds, ["toolCall", "agentMessage", "toolCall"]);
+    let shown = |at: usize| match &items[at].body {
+        ItemBody::ToolCall { result_summary, media, .. } => (result_summary.clone().unwrap(), media.clone()),
+        other => panic!("a tool call: {other:?}"),
+    };
+    let (text, media) = shown(0);
+    assert_eq!(text.lines().next(), Some("done"));
+    assert!(text.lines().nth(1).is_some_and(|note| note.contains('3')), "{text}");
+    assert_eq!(media.len(), 2);
+    for media in &media {
+        assert!(h.svc.media().get(&MediaOwner::from(&t), &media.id).is_some_and(|kept| kept.path.is_some()));
+    }
+    assert_eq!(shown(2), ("done, really".into(), media));
+    let log = std::fs::read_to_string(h.svc.shared.dirs.log(&t)).unwrap();
+    assert!(!log.contains(&crate::content::tests::encoded(&crate::content::tests::png())[..20]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_that_was_made_is_an_item_of_its_own() {
+    use crate::content::{Found, NewPicture, Note, PictureSource};
+    use crate::event::{ItemBody, MediaOrigin};
+
+    let h = harness(AdapterCaps::all());
+    let ThreadEvent::ItemCompleted { item: mut message } = agent_message_local("m", "") else { unreachable!() };
+    message.body = ItemBody::Media { items: Vec::new(), caption: None };
+    let message = |id: &str| ThreadEvent::ItemCompleted {
+        item: crate::event::ChatItem { id: crate::ids::ItemId(format!("local:{id}")), ..message.clone() },
+    };
+    let made = MediaOrigin::Generated;
+    let gone = PictureSource::File { path: "../secret.png".into(), also: Vec::new(), or: None };
+    let gone = Found { pictures: vec![NewPicture { name: "image".into(), origin: made, from: gone }], notes: Vec::new() };
+    let (t, items) = items_of(
+        &h,
+        vec![
+            ScriptStep::EmitWith(tool_call_local("a", None), pictures(1, made, Vec::new())),
+            ScriptStep::EmitWith(message("m"), pictures(1, made, Vec::new())),
+            // Nothing is left of it but what there is to say.
+            ScriptStep::EmitWith(message("n"), Note::NoPicture(2).into()),
+            ScriptStep::EmitWith(tool_call_local("b", None), gone),
+        ],
+    )
+    .await;
+    let shape: Vec<_> = items.iter().map(|item| (item.body.kind_name(), item.body.media().len())).collect();
+    assert_eq!(shape, [("toolCall", 0), ("media", 1), ("media", 1), ("toolCall", 0)]);
+    let ids: std::collections::HashSet<_> = items.iter().map(|item| &item.id).collect();
+    assert_eq!(ids.len(), items.len());
+    assert!(
+        matches!(&items[3].body, ItemBody::ToolCall { result_summary: Some(note), .. } if note == crate::content::NO_FILE),
+        "{items:?}"
+    );
+    let notice = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == crate::content::NO_PICTURE);
+    assert_eq!(h.events(&t).iter().filter(|e| notice(e)).count(), 1);
+}

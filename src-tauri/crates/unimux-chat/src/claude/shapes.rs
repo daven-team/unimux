@@ -7,6 +7,7 @@ use serde_json::Value;
 use unimux_core::usage::TokenCounts;
 
 use super::map::{ModelTotals, UsageTotals};
+use crate::content::{self, Content, Found};
 use crate::diff::Hunk;
 use crate::event::{LimitWindow, PlanStep, PlanStepStatus, WebSearchResult};
 
@@ -111,9 +112,17 @@ pub(super) struct ToolResult<'a> {
     pub id: &'a str,
     /// What the model reads.
     pub content: String,
+    pub found: Found,
     pub is_error: bool,
     /// The tool's own output object, `null` when the CLI sent none.
     pub output: &'a Value,
+}
+
+impl ToolResult<'_> {
+    /// Nothing came for the call `id`.
+    pub fn none(id: &str) -> ToolResult<'_> {
+        ToolResult { id, content: String::new(), found: Found::default(), is_error: false, output: &Value::Null }
+    }
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -151,11 +160,19 @@ pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
                 .collect();
             // The frame has room for one output, so it says nothing about several results.
             let output = if results.len() == 1 { &v["tool_use_result"] } else { &Value::Null };
-            let read = |b: &'a Value| ToolResult {
-                id: b["tool_use_id"].as_str().unwrap_or_default(),
-                content: content_text(&b["content"]),
-                is_error: b["is_error"] == true,
-                output,
+            let read = |b: &'a Value| {
+                let Content { text, mut found } = content::read(&b["content"]);
+                // The output of a command and a picture that was read have it a second time: only when it is not in the content.
+                if found.is_empty() && output["isImage"] == true {
+                    found = output["stdout"].as_str().and_then(content::read_data_address).unwrap_or_default();
+                }
+                ToolResult {
+                    id: b["tool_use_id"].as_str().unwrap_or_default(),
+                    content: text,
+                    found,
+                    is_error: b["is_error"] == true,
+                    output,
+                }
             };
             Frame::ToolResults(results.into_iter().map(read).collect())
         }
@@ -216,19 +233,6 @@ fn block(b: &Value) -> Block<'_> {
     }
 }
 
-fn content_text(content: &Value) -> String {
-    match content {
-        Value::String(text) => text.clone(),
-        content => {
-            let part = |b: &Value| match (b["text"].as_str(), b["type"].as_str()) {
-                (Some(text), _) => Some(text.to_string()),
-                (None, kind) => kind.map(|k| format!("[{k}]")),
-            };
-            items(content).iter().filter_map(part).collect::<Vec<_>>().join("\n")
-        }
-    }
-}
-
 /// What a tool call does, read from its name and input. An input without what the card needs reads as `Other`.
 pub(super) enum Tool<'a> {
     Command { command: &'a str },
@@ -283,6 +287,11 @@ fn step_status(status: Option<&str>) -> PlanStepStatus {
 
 fn step(todo: &Value) -> Option<PlanStep> {
     Some(PlanStep { text: text(todo, "content")?.to_string(), status: step_status(todo["status"].as_str()) })
+}
+
+/// The file a call only reads.
+pub(super) fn read_file<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
+    text(input, "file_path").filter(|_| name == "Read")
 }
 
 /// What a call of the task tools, which newer versions have instead of `TodoWrite`, does to the task list. ASSUMED from the
@@ -340,8 +349,10 @@ pub(super) fn command_end(result: &ToolResult) -> (Option<i32>, String) {
     let open =
         output["interrupted"] == true || output["backgroundTaskId"].is_string() || output["returnCodeInterpretation"].is_string();
     let streams = match output["isImage"] == true {
-        true => vec!["[image]"],
-        false => ["stdout", "stderr"].into_iter().filter_map(|key| text(output, key)).collect(),
+        true if result.found.is_empty() => vec!["[image]"],
+        // The output is the picture.
+        true => Vec::new(),
+        false => ["stdout", "stderr"].into_iter().filter_map(|key| text(output, key)).collect::<Vec<_>>(),
     };
     let text = if streams.is_empty() { result.content.clone() } else { streams.join("\n") };
     ((!open).then_some(0), text)

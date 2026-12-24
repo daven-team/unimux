@@ -6,10 +6,11 @@ use serde_json::{Map, Value, json};
 use unimux_core::usage::TokenCounts;
 use unimux_mcp::apptools::more::MORE_TOOL;
 
+use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
 use crate::event::{
-    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, OptionKind, PlanStep,
-    PlanStepStatus, ThreadEvent, UsageEventSource,
+    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, MediaOrigin, OptionKind,
+    PlanStep, PlanStepStatus, ThreadEvent, UsageEventSource,
 };
 use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
@@ -57,6 +58,8 @@ struct Call {
     exit_code: Option<i32>,
     raw_output: Output,
     output: Output,
+    /// The pictures in the call's content, until its end takes them along.
+    found: Found,
     paths: Vec<String>,
     /// The diffs the agent shows in the call's content.
     diffs: Vec<FileChangeEntry>,
@@ -88,6 +91,8 @@ pub struct AcpMapper {
     plan_started_at: Option<i64>,
     /// The session's cost so far, as the agent last reported it.
     cost_usd: f64,
+    finds: Finds,
+    dropped: DroppedLines,
     counts: BTreeMap<String, u64>,
 }
 
@@ -162,10 +167,10 @@ fn full_diffs(content: &Value, entries: &[FileChangeEntry]) -> Option<Value> {
     entries.iter().any(|entry| entry.truncated).then(|| blocks().cloned().collect())
 }
 
-/// The text in a call's content blocks.
-fn output_of(content: &Value) -> String {
+/// The text and the pictures in a call's content blocks.
+fn output_of(content: &Value) -> Content {
     let blocks = content.as_array().into_iter().flatten().filter(|b| b["type"] == "content");
-    blocks.filter_map(|b| b["content"]["text"].as_str()).collect::<Vec<_>>().join("\n")
+    content::read_parts(blocks.map(|b| &b["content"]))
 }
 
 impl Call {
@@ -193,7 +198,9 @@ impl Call {
         if update["content"].is_array() {
             self.diffs = diffs_of(&update["content"], &self.kind);
             self.full = full_diffs(&update["content"], &self.diffs);
-            self.output = Output::of(&output_of(&update["content"]));
+            let Content { text, found } = output_of(&update["content"]);
+            self.output = Output::of(&text);
+            self.found = found;
         }
         if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
             self.failed = status == "failed";
@@ -257,7 +264,26 @@ impl Call {
         let texts = [&self.title, &self.kind].into_iter().chain(outputs).chain(&self.paths).map(String::capacity);
         let json = footprint::serialized(&self.input) + self.full.as_ref().map_or(0, footprint::serialized);
         let changes = self.diffs.iter().chain(&self.written).map(footprint::change);
-        size_of::<Call>() + texts.sum::<usize>() + json + changes.sum::<usize>() + self.shown.as_ref().map_or(0, footprint::body)
+        let pictures = self.found.bytes();
+        size_of::<Call>()
+            + pictures
+            + texts.sum::<usize>()
+            + json
+            + changes.sum::<usize>()
+            + self.shown.as_ref().map_or(0, footprint::body)
+    }
+
+    /// The pictures of a call that ended: they are given once, and the thread keeps them with its item.
+    fn take_found(&mut self) -> Found {
+        if self.ended_at.is_none() {
+            return Found::default();
+        }
+        let found = std::mem::take(&mut self.found);
+        match (self.kind.as_str(), &self.paths[..]) {
+            ("read", [path]) => found.called(&stem_of(path), MediaOrigin::Viewed),
+            ("", _) if self.title.is_empty() => found.called("image", MediaOrigin::ToolResult),
+            (kind, _) => found.called(if self.title.is_empty() { kind } else { &self.title }, MediaOrigin::ToolResult),
+        }
     }
 
     /// The event that shows the call as it is now, if anything changed.
@@ -316,6 +342,8 @@ impl AcpMapper {
             next_id: 0,
             plan_started_at: None,
             cost_usd: 0.0,
+            finds: Finds::default(),
+            dropped: DroppedLines::default(),
             counts: BTreeMap::new(),
         }
     }
@@ -339,7 +367,17 @@ impl AcpMapper {
         self.text.as_ref().map_or(0, |t| t.text.capacity()) + self.calls.iter().map(|(_, c)| c.bytes).sum::<usize>()
     }
 
-    /// The events of one agent message.
+    /// How many lines of the agent were dropped for their length so far.
+    pub(super) fn count_dropped(&mut self, lines: u64) {
+        self.dropped.count(lines);
+    }
+
+    /// The pictures that go with `event`, one of those the last call of the mapper gave.
+    pub(super) fn take_found(&mut self, event: &ThreadEvent) -> Found {
+        self.finds.take(event)
+    }
+
+    /// The events of one agent message. Their pictures wait in [`Self::take_found`].
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<ThreadEvent> {
         if method != "session/update" {
             self.count(method);
@@ -374,8 +412,11 @@ impl AcpMapper {
 
     fn on_text(&mut self, update: &Value, reasoning: bool) -> Vec<ThreadEvent> {
         let Some(text) = update["content"]["text"].as_str() else {
-            self.count("content-without-text");
-            return Vec::new();
+            let events = self.on_picture(&update["content"]);
+            if events.is_empty() {
+                self.count("content-without-text");
+            }
+            return events;
         };
         if text.is_empty() {
             return Vec::new();
@@ -405,10 +446,25 @@ impl AcpMapper {
         events
     }
 
+    /// A picture in a message: an item of its own after the text so far.
+    fn on_picture(&mut self, content: &Value) -> Vec<ThreadEvent> {
+        let found = content::read(content).found;
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let mut events: Vec<ThreadEvent> = self.close_text().into_iter().collect();
+        let (id, now) = (local(&self.new_id("picture")), (self.now)());
+        self.finds.add(&id, found.called("image", MediaOrigin::Generated));
+        let body = ItemBody::Media { items: Vec::new(), caption: None };
+        events.push(ThreadEvent::ItemCompleted { item: item(id, now, Some(now), body) });
+        events
+    }
+
     /// A prompt goes out: text that came after the answer to the one before is no part of what the agent writes now. The thread
     /// has it already and ends it with the turn it came after.
     pub fn begin_turn(&mut self) {
         self.text = None;
+        self.dropped.turn_over();
     }
 
     fn close_text(&mut self) -> Option<ThreadEvent> {
@@ -439,6 +495,7 @@ impl AcpMapper {
         }
         call.merge(update, now);
         events.extend(call.show(id));
+        self.finds.add(&local(id), call.take_found());
         call.bytes = call.count_bytes();
         self.drop_finished();
         events
@@ -560,6 +617,7 @@ impl AcpMapper {
     /// The end of a prompt: the open message, and the calls the agent never ended.
     pub fn finish_turn(&mut self) -> Vec<ThreadEvent> {
         let now = (self.now)();
+        let is_lost = self.dropped.turn_over();
         let mut events: Vec<ThreadEvent> = self.close_text().into_iter().collect();
         for (id, mut call) in std::mem::take(&mut self.calls) {
             if call.ended_at.is_none() {
@@ -567,6 +625,11 @@ impl AcpMapper {
                 // Without its permission it did nothing.
                 call.failed |= call.asked;
                 events.extend(call.show(&id));
+                let mut found = call.take_found();
+                if is_lost && call.output().tail.is_empty() && found.is_empty() {
+                    found.note(Note::NotReceived);
+                }
+                self.finds.add(&local(&id), found);
             }
         }
         self.plan_started_at = None;
@@ -616,7 +679,7 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
         let paths: Vec<&Value> = call["locations"].as_array().into_iter().flatten().map(|l| &l["path"]).collect();
         (ApprovalKind::FileChange, title, json!({ "changes": changes, "paths": paths, "input": rest }))
     } else {
-        (ApprovalKind::Tool, title, json!({ "input": input, "text": output_of(&call["content"]) }))
+        (ApprovalKind::Tool, title, json!({ "input": input, "text": output_of(&call["content"]).text }))
     };
     if approval != ApprovalKind::Tool && details["input"].is_null() {
         details.as_object_mut().map(|fields| fields.remove("input"));
@@ -650,6 +713,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::content::tests::{encoded, png, seen};
     use crate::testing::fixtures;
 
     #[test]
@@ -667,6 +731,74 @@ mod tests {
             got,
             [("o1", "Allow", OptionKind::AllowOnce), ("o2", "Always", OptionKind::AllowAlways), ("o3", "No", OptionKind::Deny)]
         );
+    }
+
+    fn image() -> Value {
+        json!({ "type": "image", "data": encoded(&png()), "mimeType": "image/png" })
+    }
+
+    /// The completed items of an update, each with its pictures.
+    fn finds(m: &mut AcpMapper, events: Vec<ThreadEvent>) -> Vec<(ItemBody, Found)> {
+        let mut out = Vec::new();
+        for event in events {
+            let found = m.take_found(&event);
+            if let ThreadEvent::ItemCompleted { item } = event {
+                out.push((item.body, found));
+            }
+        }
+        out
+    }
+
+    fn found_in(m: &mut AcpMapper, frame: Value) -> Vec<(ItemBody, Found)> {
+        let events = update(m, frame);
+        finds(m, events)
+    }
+
+    fn call(id: &str, status: &str, content: Value) -> Value {
+        json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "title": "shot", "kind": "other", "status": status, "content": content })
+    }
+
+    #[test]
+    fn the_pictures_of_a_call_come_when_it_ends() {
+        let block = |content: Value| json!({ "type": "content", "content": content });
+        let blob = json!({ "type": "resource", "resource": { "uri": "file:///p/chart.png", "blob": encoded(&png()) } });
+        let content = json!([block(json!({ "type": "text", "text": "done" })), block(image()), block(blob)]);
+        let mut m = AcpMapper::new();
+        assert!(found_in(&mut m, call("c", "in_progress", content.clone())).is_empty());
+        let got = found_in(&mut m, call("c", "completed", content));
+        assert!(matches!(&got[0].0, ItemBody::ToolCall { result_summary: Some(text), .. } if text == "done"), "{got:?}");
+        let origin = MediaOrigin::ToolResult;
+        assert_eq!(seen(&got[0].1), (vec![("shot", origin), ("chart", origin)], &[][..]));
+        // The rest of a call may come later. Its pictures are not given twice.
+        let got = found_in(&mut m, json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "title": "a shot" }));
+        assert!(got[0].1.is_empty());
+    }
+
+    #[test]
+    fn a_picture_in_a_message_is_an_item_after_the_text_before_it() {
+        let chunk = |content: Value| json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+        let mut m = AcpMapper::new();
+        assert!(found_in(&mut m, chunk(json!({ "type": "text", "text": "look" }))).is_empty());
+        let got = found_in(&mut m, chunk(image()));
+        let kinds: Vec<&str> = got.iter().map(|(body, _)| body.kind_name()).collect();
+        assert_eq!(kinds, ["agentMessage", "media"]);
+        assert_eq!(seen(&got[1].1), (vec![("image", MediaOrigin::Generated)], &[][..]));
+        assert_eq!(m.counts().get("content-without-text"), None);
+    }
+
+    #[test]
+    fn a_call_without_a_result_tells_that_a_line_was_dropped() {
+        let mut m = AcpMapper::new();
+        let mut turn = |dropped: u64| {
+            m.begin_turn();
+            found_in(&mut m, call("c", "in_progress", json!([])));
+            m.count_dropped(dropped);
+            let events = m.finish_turn();
+            finds(&mut m, events).remove(0).1
+        };
+        assert_eq!(turn(0), Found::default());
+        assert_eq!(turn(1), Note::NotReceived.into());
+        assert_eq!(turn(1), Found::default());
     }
 
     #[test]

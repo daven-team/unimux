@@ -15,9 +15,10 @@ use unimux_core::usage::TokenCounts;
 
 use crate::adapter::{AttachmentKind, ChatError, ChatErrorCode, UserInput};
 use crate::codex::patch;
+use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
 use crate::event::{
-    ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, ThreadEvent, TurnOrigin, TurnStatus,
+    ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, MediaOrigin, ThreadEvent, TurnOrigin, TurnStatus,
     UsageEventSource,
 };
 use crate::footprint;
@@ -164,6 +165,8 @@ struct OpenText {
 struct OpenTool {
     call: String,
     name: String,
+    /// The file it reads.
+    reads: Option<String>,
     item: ChatItem,
 }
 
@@ -193,6 +196,8 @@ pub struct PiMapper {
     /// What the write calls that have not started will change, by call id.
     writes: HashMap<String, FileChangeEntry>,
     last: LastMessage,
+    finds: Finds,
+    dropped: DroppedLines,
     unknown: BTreeMap<String, u64>,
 }
 
@@ -210,6 +215,8 @@ impl PiMapper {
             tools: Vec::new(),
             writes: HashMap::new(),
             last: LastMessage::Fine,
+            finds: Finds::default(),
+            dropped: DroppedLines::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -249,6 +256,17 @@ impl PiMapper {
         }
     }
 
+    /// How many lines the reader of stdout dropped for their length so far.
+    pub(super) fn count_dropped(&mut self, lines: u64) {
+        self.dropped.count(lines);
+    }
+
+    /// The pictures that go with `event`, one of those the last event of Pi gave.
+    pub(super) fn take_found(&mut self, event: &ThreadEvent) -> Found {
+        self.finds.take(event)
+    }
+
+    /// The events of one event of Pi. Their pictures wait in [`Self::take_found`].
     pub(super) fn on_event(&mut self, event: &Value) -> Vec<ThreadEvent> {
         match event["type"].as_str().unwrap_or("") {
             "agent_start" => self.run_started(),
@@ -294,8 +312,13 @@ impl PiMapper {
         self.in_message = false;
         self.writes.clear();
         let mut events = self.close_texts();
+        if self.dropped.turn_over() {
+            for tool in &self.tools {
+                self.finds.add(&tool.item.id, Note::NotReceived.into());
+            }
+        }
         let now = (self.clock)();
-        events.extend(self.tools.drain(..).map(|tool| finish_tool(tool, &Value::Null, true, now)));
+        events.extend(self.tools.drain(..).map(|tool| finish_tool(tool, &Value::Null, String::new(), true, now)));
         let status = match (aborted.as_bool(), std::mem::take(&mut self.last)) {
             (Some(true), _) | (_, LastMessage::Aborted) => TurnStatus::Interrupted,
             (_, LastMessage::Failed(message)) => failure(&message),
@@ -392,6 +415,10 @@ impl PiMapper {
         self.enter_message();
         let mut events = Vec::new();
         for (index, block) in (0..).zip(message["content"].as_array().into_iter().flatten()) {
+            if block["type"] == "image" {
+                events.extend(self.shown_picture(index, block));
+                continue;
+            }
             let (kind, text) = match block["type"].as_str() {
                 Some("text") => (TextKind::Text, &block["text"]),
                 Some("thinking") => (TextKind::Thinking, &block["thinking"]),
@@ -410,6 +437,18 @@ impl PiMapper {
         };
         events.extend(usage(message));
         events
+    }
+
+    /// A picture in an answer: an item of its own.
+    fn shown_picture(&mut self, index: u64, block: &Value) -> Option<ThreadEvent> {
+        let found = content::read(block).found;
+        if found.is_empty() {
+            return None;
+        }
+        let (id, now) = (self.block_id(index), (self.clock)());
+        self.finds.add(&id, found.called("image", MediaOrigin::Generated));
+        let body = ItemBody::Media { items: Vec::new(), caption: None };
+        Some(ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id: no_turn(), started_at: now, ended_at: Some(now), body } })
     }
 
     fn tool_started(&mut self, event: &Value) -> Vec<ThreadEvent> {
@@ -437,7 +476,8 @@ impl PiMapper {
         let id = ItemId(format!("local:{}:{call}", self.message));
         let item = ChatItem { id, turn_id: no_turn(), started_at: (self.clock)(), ended_at: None, body };
         self.tools.retain(|t| t.call != call);
-        self.tools.push(OpenTool { call: call.to_string(), name, item: item.clone() });
+        let reads = path.filter(|_| name == "read").map(str::to_string);
+        self.tools.push(OpenTool { call: call.to_string(), name, reads, item: item.clone() });
         vec![ThreadEvent::ItemStarted { item }]
     }
 
@@ -445,7 +485,7 @@ impl PiMapper {
     fn tool_output(&mut self, event: &Value) -> Vec<ThreadEvent> {
         let Some(open) = self.tools.iter_mut().find(|t| event["toolCallId"] == t.call.as_str()) else { return Vec::new() };
         let ItemBody::Command { output_tail, .. } = &mut open.item.body else { return Vec::new() };
-        let output = tail(&content_text(&event["partialResult"])).to_string();
+        let output = tail(&content_of(&event["partialResult"]).text).to_string();
         if output.is_empty() || output == *output_tail {
             return Vec::new();
         }
@@ -456,7 +496,13 @@ impl PiMapper {
     fn tool_ended(&mut self, event: &Value) -> Vec<ThreadEvent> {
         let Some(at) = self.tools.iter().position(|t| event["toolCallId"] == t.call.as_str()) else { return Vec::new() };
         let tool = self.tools.remove(at);
-        let mut done = finish_tool(tool, &event["result"], event["isError"] == true, (self.clock)());
+        let Content { text, found } = content_of(&event["result"]);
+        let found = match &tool.reads {
+            Some(path) => found.called(&stem_of(path), MediaOrigin::Viewed),
+            None => found.called(&tool.name, MediaOrigin::ToolResult),
+        };
+        self.finds.add(&tool.item.id, found);
+        let mut done = finish_tool(tool, &event["result"], text, event["isError"] == true, (self.clock)());
         if let (ThreadEvent::ItemCompleted { item }, Some(took)) = (&mut done, event["durationMs"].as_f64())
             && let ItemBody::Command { duration_ms, .. } = &mut item.body
         {
@@ -505,10 +551,9 @@ fn tool_call(name: &str, args: &Value) -> ItemBody {
     }
 }
 
-/// `tool` with its result; `null` for one that got none.
-fn finish_tool(tool: OpenTool, result: &Value, is_error: bool, now: i64) -> ThreadEvent {
+/// `tool` with its result, whose text is `result_text`; `null` for one that got none.
+fn finish_tool(tool: OpenTool, result: &Value, result_text: String, is_error: bool, now: i64) -> ThreadEvent {
     let OpenTool { name, mut item, .. } = tool;
-    let result_text = content_text(result);
     let summary = (!result_text.is_empty()).then(|| shorten(&result_text, RESULT_SUMMARY_CHARS));
     item.ended_at = Some(now.max(item.started_at));
     item.body = match item.body {
@@ -621,10 +666,9 @@ fn http_status(message: &str) -> Option<u16> {
     })
 }
 
-/// The text a tool answered with.
-fn content_text(result: &Value) -> String {
-    let texts: Vec<&str> = result["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
-    texts.join("\n")
+/// What a tool answered with.
+fn content_of(result: &Value) -> Content {
+    content::read(&result["content"])
 }
 
 /// The last `OUTPUT_TAIL` bytes of a command's output.

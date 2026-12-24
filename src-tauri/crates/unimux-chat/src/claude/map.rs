@@ -15,6 +15,7 @@ use unimux_providers::ProviderId;
 
 use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TaskChange, TextKind, Tool, ToolResult};
 use crate::adapter::{AdapterCaps, AttachmentKind, ChatError, ChatErrorCode, UserInput};
+use crate::content::{DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff;
 use crate::event::*;
 use crate::footprint;
@@ -80,6 +81,8 @@ struct OpenCall {
     background: bool,
     /// The call of the subagent that made this one.
     parent: Option<String>,
+    /// The file it only reads.
+    reads: Option<String>,
     /// What it does to the task list; such a call shows only as the plan.
     task: Option<TaskChange>,
 }
@@ -118,6 +121,8 @@ pub struct ClaudeMapper {
     /// Set by a `result`: who starts the next turn when the actor did not.
     next_origin: Option<TurnOrigin>,
     limits: Vec<LimitWindow>,
+    finds: Finds,
+    dropped: DroppedLines,
     unknown: BTreeMap<String, u64>,
 }
 
@@ -141,6 +146,8 @@ impl ClaudeMapper {
             api_error: None,
             next_origin: None,
             limits: Vec::new(),
+            finds: Finds::default(),
+            dropped: DroppedLines::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -176,7 +183,17 @@ impl ClaudeMapper {
         *self.unknown.entry(name.to_string()).or_default() += 1;
     }
 
-    /// The events of one line of stdout.
+    /// How many lines the reader of stdout dropped for their length so far.
+    pub(super) fn count_dropped(&mut self, lines: u64) {
+        self.dropped.count(lines);
+    }
+
+    /// The pictures that go with `event`, one of those the last line gave.
+    pub(super) fn take_found(&mut self, event: &ThreadEvent) -> Found {
+        self.finds.take(event)
+    }
+
+    /// The events of one line of stdout. Their pictures wait in [`Self::take_found`].
     pub fn on_line(&mut self, line: &str) -> Vec<ThreadEvent> {
         if line.trim().is_empty() {
             return Vec::new();
@@ -189,7 +206,7 @@ impl ClaudeMapper {
             Frame::Init { session_id, model, cwd } => self.on_init(session_id, model, cwd),
             Frame::Stream(event) => self.on_stream(event),
             Frame::Assistant(message) => self.on_assistant(message),
-            Frame::ToolResults(results) => results.iter().filter_map(|r| self.on_tool_result(r)).collect(),
+            Frame::ToolResults(results) => results.into_iter().filter_map(|r| self.on_tool_result(r)).collect(),
             Frame::TaskEnded { tool_use_id, failed } => self.on_task_ended(tool_use_id, failed),
             Frame::RateLimit(info) => self.on_limit(info),
             Frame::Result(result) => self.on_result(result),
@@ -297,7 +314,8 @@ impl ClaudeMapper {
                             out.push(ThreadEvent::ItemStarted { item: item.clone() });
                         }
                         let parent = message.parent.map(str::to_string);
-                        self.calls.push(OpenCall { tool: name.to_string(), item, background: false, parent, task });
+                        let reads = shapes::read_file(name, input).map(str::to_string);
+                        self.calls.push(OpenCall { tool: name.to_string(), item, background: false, parent, reads, task });
                     }
                 }
                 Block::Quiet => {
@@ -367,7 +385,7 @@ impl ClaudeMapper {
         }
     }
 
-    fn on_tool_result(&mut self, result: &ToolResult) -> Option<ThreadEvent> {
+    fn on_tool_result(&mut self, mut result: ToolResult) -> Option<ThreadEvent> {
         let at = self.calls.iter().position(|c| c.item.id.0 == result.id && !c.background)?;
         if !result.is_error
             && matches!(self.calls[at].item.body, ItemBody::Subagent { .. })
@@ -377,7 +395,20 @@ impl ClaudeMapper {
             return None;
         }
         let call = self.calls.remove(at);
-        Some(self.change_tasks(&call, result).unwrap_or_else(|| finish_call(call, result)))
+        if let Some(plan) = self.change_tasks(&call, &result) {
+            return Some(plan);
+        }
+        let (id, tool, reads) = (call.item.id.clone(), call.tool.clone(), call.reads.clone());
+        let done = finish_call(call, &result);
+        let found = std::mem::take(&mut result.found);
+        self.finds.add(
+            &id,
+            match &reads {
+                Some(path) => found.called(&stem_of(path), MediaOrigin::Viewed),
+                None => found.called(tool.rsplit("__").next().unwrap_or(&tool), MediaOrigin::ToolResult),
+            },
+        );
+        Some(done)
     }
 
     /// Whether `change` can show as a plan: a resumed process does not know the older tasks, and a plan with a part of the
@@ -427,18 +458,21 @@ impl ClaudeMapper {
                 && !is_inside(&self.calls, c, |of| of.background && !is_ended(of))
         };
         let cut: Vec<bool> = self.calls.iter().map(left).collect();
-        let mut out = self.cut_calls(&cut);
-        let result = ToolResult { id: tool_use_id, content: String::new(), is_error: failed, output: &Value::Null };
+        let mut out = self.cut_calls(&cut, false);
+        let result = ToolResult { is_error: failed, ..ToolResult::none(tool_use_id) };
         let ended = self.calls.iter().position(is_ended).map(|at| self.calls.remove(at));
         out.extend(ended.map(|call| finish_call(call, &result)));
         out
     }
 
-    /// Fails the calls marked in `cut`: they never get a result.
-    fn cut_calls(&mut self, cut: &[bool]) -> Vec<ThreadEvent> {
-        let no_result = ToolResult { id: "", content: String::new(), is_error: true, output: &Value::Null };
+    /// Fails the calls marked in `cut`: they never get a result. `is_lost`: a line that was dropped may have been one.
+    fn cut_calls(&mut self, cut: &[bool], is_lost: bool) -> Vec<ThreadEvent> {
+        let no_result = ToolResult { is_error: true, ..ToolResult::none("") };
         let (gone, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.calls).into_iter().zip(cut).partition(|(_, cut)| **cut);
         self.calls = open.into_iter().map(|(call, _)| call).collect();
+        for (call, _) in gone.iter().filter(|_| is_lost) {
+            self.finds.add(&call.item.id, Note::NotReceived.into());
+        }
         gone.into_iter().map(|(call, _)| finish_call(call, &no_result)).collect()
     }
 
@@ -457,7 +491,8 @@ impl ClaudeMapper {
         // What an interrupt or an error cut; a background subagent and its calls go on.
         let cut = |c: &OpenCall| !c.background && !is_inside(&self.calls, c, |of| of.background);
         let cut: Vec<bool> = self.calls.iter().map(cut).collect();
-        let mut out = self.cut_calls(&cut);
+        let is_lost = self.dropped.turn_over();
+        let mut out = self.cut_calls(&cut, is_lost);
 
         let (usage, reset) = usage_events(result, &mut self.totals, self.mode);
         if reset {

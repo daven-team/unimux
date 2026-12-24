@@ -128,7 +128,8 @@ impl Session {
             _ => {}
         }
         for event in state.mapper.on_notification(method, params) {
-            self.sink.emit(&self.thread, event);
+            let found = state.mapper.take_found(&event);
+            self.sink.emit_with(&self.thread, event, found);
         }
     }
 
@@ -334,6 +335,12 @@ fn chat_error(error: RpcError) -> ChatError {
     ChatError::new(code, error.message)
 }
 
+/// The CODEX_HOME the process of `spec` sees.
+fn codex_home(spec: &SessionSpec) -> PathBuf {
+    let own = spec.base_env.iter().chain(&spec.env).rev().find(|(name, _)| name == "CODEX_HOME");
+    own.filter(|(_, dir)| !dir.is_empty()).map_or_else(unimux_core::home::codex_dir, |(_, dir)| dir.into())
+}
+
 /// Starts, resumes or forks the thread of `spec` on `host`.
 async fn open_thread(
     host: &Arc<CodexHost>,
@@ -344,7 +351,8 @@ async fn open_thread(
     let mut params = open_params(spec);
     let gateway = host.gateway_config(&spec.env);
     set_config(&mut params, &gateway);
-    let session = |mapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper));
+    let home = codex_home(spec);
+    let session = |mapper: CodexMapper| Arc::new(Session::new(spec.thread.clone(), sink.clone(), mapper.in_home(home.clone())));
     let new_thread = async || {
         let answer = host.call("thread/start", params.clone()).await?;
         attach_opened(host, session(CodexMapper::new()), &answer)
@@ -550,6 +558,7 @@ impl ProviderAdapter for CodexAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::tests::{Seen, encoded, png};
     use crate::testing::pid;
 
     fn spec() -> SessionSpec {
@@ -638,6 +647,26 @@ mod tests {
         // The answer to `turn/start`, read last.
         session.state.lock().started = Some("1".into());
         assert_eq!(session.active_turn(), None);
+    }
+
+    #[test]
+    fn the_pictures_of_an_item_go_out_with_it() {
+        let seen = Seen::new();
+        let session = Session::new(ThreadId("t".into()), seen.clone(), CodexMapper::new());
+        let content = json!([{ "type": "image", "data": encoded(&png()), "mimeType": "image/png" }]);
+        let item = json!({ "type": "mcpToolCall", "id": "m", "server": "s", "tool": "t", "status": "completed", "result": { "content": content } });
+        session.notification("item/completed", &json!({ "threadId": "t", "turnId": "u", "item": item }));
+        assert_eq!(seen.completed(), [(1, Vec::new())]);
+    }
+
+    #[test]
+    fn the_home_of_codex_is_the_one_its_process_gets() {
+        let set = |value: &str| ("CODEX_HOME".to_string(), value.to_string());
+        assert_eq!(codex_home(&spec()), unimux_core::home::codex_dir());
+        assert_eq!(codex_home(&SessionSpec { env: vec![set("")], ..spec() }), unimux_core::home::codex_dir());
+        let account = SessionSpec { base_env: vec![set("/a")], ..spec() };
+        assert_eq!(codex_home(&account), PathBuf::from("/a"));
+        assert_eq!(codex_home(&SessionSpec { env: vec![set("/b")], ..account }), PathBuf::from("/b"));
     }
 
     #[test]

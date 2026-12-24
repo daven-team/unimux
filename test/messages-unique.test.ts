@@ -28,7 +28,7 @@ const ALLOWED_1_2_8_DUPLICATES = new Set([
 
 describe('message tables', () => {
   it('include the 1.3.0 tables', () => {
-    for (const name of ['shellMessages.ts', 'designMessages.ts', 'providerMessages.ts', 'agentModeChatMessages.ts', 'chatMediaMessages.ts', 'agentDefMessages.ts', 'skillsMessages.ts', 'mcpServersMessages.ts', 'orchestrationMessages.ts', 'usageLedgerMessages.ts', 'libraryMessages.ts', 'dashboardMessages.ts', 'settingsSearchMessages.ts']) {
+    for (const name of ['shellMessages.ts', 'designMessages.ts', 'providerMessages.ts', 'agentModeChatMessages.ts', 'chatMediaMessages.ts', 'chatToolPictureMessages.ts', 'agentDefMessages.ts', 'skillsMessages.ts', 'mcpServersMessages.ts', 'orchestrationMessages.ts', 'usageLedgerMessages.ts', 'libraryMessages.ts', 'dashboardMessages.ts', 'settingsSearchMessages.ts']) {
       expect(tables).toContain(name);
       expect(readFileSync(join(dir, 'messages.ts'), 'utf8')).toContain(`./${name.replace('.ts', '')}'`);
     }
