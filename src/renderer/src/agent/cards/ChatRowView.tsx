@@ -85,18 +85,23 @@ function RowMenu({ threadId, itemId }: { threadId: string; itemId: string }) {
 }
 
 /** Whose answer begins here. */
-function Speaker({ agentRef, provider }: { agentRef: string; provider: ProviderId }) {
+function SpeakerLine({ agentRef, provider }: { agentRef: string; provider: ProviderId }) {
   const agent = useAgent(agentRef, provider);
   return <div className="chat-row__speaker" data-testid="chat-speaker"><AgentAvatar agent={agent} />{agent.name}</div>;
+}
+
+/** Apart from the row: a thread changes with every count of its tokens, and the cards must not be drawn again for that. */
+function Speaker({ threadId }: { threadId: string }) {
+  const thread = useThread(threadId);
+  return thread ? <SpeakerLine agentRef={thread.agentRef} provider={thread.provider} /> : null;
 }
 
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries } = props;
   const [itemId] = row.entryIds;
-  const thread = useThread(threadId);
   return (
     <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
-      {row.isReply && thread && <Speaker agentRef={thread.agentRef} provider={thread.provider} />}
+      {row.isReply && <Speaker threadId={threadId} />}
       <Content {...props} />
       {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
     </div>
