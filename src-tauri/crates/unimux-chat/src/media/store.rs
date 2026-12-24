@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Once};
 use std::time::{Duration, SystemTime};
 
@@ -135,6 +136,8 @@ pub struct MediaStore {
     pub(super) limits: Limits,
     /// What all copies take, `None` until somebody counts.
     pub(super) total: Mutex<Option<u64>>,
+    /// Pictures went for the disk in this run, and it had no more space after that.
+    pub(super) is_disk_stuck: AtomicBool,
     /// The drafts somebody asked for in this run: a message is being written.
     pub(super) drafts_in_use: Mutex<HashSet<String>>,
     pub(super) on_removed: Mutex<Option<RemovedListener>>,
@@ -190,6 +193,7 @@ impl MediaStore {
             threads: None,
             limits: Limits::default(),
             total: Mutex::default(),
+            is_disk_stuck: AtomicBool::default(),
             drafts_in_use: Mutex::default(),
             on_removed: Mutex::default(),
             locks: Mutex::default(),
@@ -321,9 +325,9 @@ impl MediaStore {
         let (from, to) = (MediaOwner::Draft(draft.to_string()), MediaOwner::from(thread));
         let (_, folder) = (self.folder(&from)?, self.make_folder(&to)?);
         let lock = self.lock(&to);
-        let _held = lock.lock();
+        let held = lock.lock();
         let mut index = self.load(&to, &folder)?;
-        let (mut copied, mut ready) = (Vec::new(), Vec::new());
+        let (mut copied, mut ready, mut is_back) = (Vec::new(), Vec::new(), false);
         for id in ids {
             let Some(StoredMedia { media, path: Some(path), mark, .. }) = self.get(&from, id) else {
                 let known = self.look_up(&to, &folder, &mut index, id).filter(|known| known.path.is_some());
@@ -342,6 +346,7 @@ impl MediaStore {
             } else {
                 touch(&folder.join(&file));
             }
+            is_back |= bring_back(&mut index, &file);
             index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
             copied.push(media);
         }
@@ -350,6 +355,10 @@ impl MediaStore {
             temp.move_to(&place)?;
         }
         save(&folder, &index)?;
+        drop(held);
+        if is_back {
+            self.tell_removed(thread);
+        }
         Ok(copied)
     }
 
@@ -494,10 +503,7 @@ impl MediaStore {
         } else {
             touch(&folder.join(&file));
         }
-        let mut is_back = false;
-        for entry in index.values_mut().filter(|entry| entry["file"] == json!(file)) {
-            is_back |= entry.as_object_mut().is_some_and(|entry| entry.remove("removed").is_some());
-        }
+        let is_back = bring_back(&mut index, &file);
         index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
         save(&folder, &index)?;
         drop(held);
@@ -627,6 +633,15 @@ fn copy_out(
         let _ = std::fs::remove_file(path);
     }
     done
+}
+
+/// The content of `file` is there again, so no entry that leads to it says any more why it was gone. Whether one did.
+fn bring_back(index: &mut Index, file: &str) -> bool {
+    let mut is_back = false;
+    for entry in index.values_mut().filter(|entry| entry["file"].as_str() == Some(file)) {
+        is_back |= entry.as_object_mut().is_some_and(|entry| entry.remove("removed").is_some());
+    }
+    is_back
 }
 
 pub(super) fn save(folder: &Path, index: &Index) -> Result<(), MediaError> {

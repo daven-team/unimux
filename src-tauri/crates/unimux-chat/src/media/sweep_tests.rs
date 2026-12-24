@@ -24,7 +24,7 @@ fn plenty(_: &Path) -> Option<u64> {
 
 /// The store of a run: `automatic` and `chats` bytes are the limits.
 fn store(dirs: &ChatDirs, threads: &ThreadIndex, automatic: u64, chats: u64) -> MediaStore {
-    let limits = Limits { automatic, chats, disk_free: 100, spare: 0, free_on: plenty };
+    let limits = Limits { automatic, automatic_spare: 0, chats, disk_free: 100, spare: 0, free_on: plenty };
     let mut store = MediaStore::new(dirs).with_threads(threads.clone());
     store.limits = limits;
     store
@@ -139,6 +139,78 @@ fn a_chat_with_too_many_automatic_pictures_loses_the_oldest() {
     assert_eq!([&seen, &first, &new].map(|m| rig.state(&t, m)), [THERE, THERE, FOR_SPACE]);
 }
 
+/// Not every new picture searches the chat and tells the windows once it is full.
+#[test]
+fn a_full_chat_makes_room_for_several_pictures_at_once() {
+    let mut rig = rig();
+    rig.store.limits.automatic_spare = 300;
+    let t = rig.thread();
+    let old = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map(|days| rig.add_old(&t, 100, MediaOrigin::Viewed, days));
+    let told = Arc::new(Mutex::new(0));
+    let hears = told.clone();
+    rig.store.on_removed(Arc::new(move |_| *hears.lock() += 1));
+    for _ in 0..4 {
+        rig.add(&t, 100, MediaOrigin::Viewed);
+    }
+    assert_eq!(*told.lock(), 1);
+    assert_eq!(old.iter().filter(|m| rig.state(&t, m) == FOR_SPACE).count(), 4);
+    // What all chats take is known without another count.
+    assert_eq!((*rig.store.total.lock(), rig.store.count().unwrap()), (Some(1000), 1000));
+}
+
+/// Another program holds the oldest picture.
+#[cfg(windows)]
+#[test]
+fn a_picture_that_cannot_go_stops_no_new_one() {
+    let hold = |path: PathBuf| {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap()
+    };
+    let mut rig = rig();
+    let t = rig.thread();
+    let [stuck, next] = [9, 8].map(|days| rig.add_old(&t, 400, MediaOrigin::Viewed, days));
+    let held = hold(rig.path(&t, &stuck).unwrap());
+    let first = rig.add(&t, 400, MediaOrigin::Viewed);
+    assert_eq!([&stuck, &next, &first].map(|m| rig.state(&t, m)), [THERE; 3], "the next one tries again");
+    rig.store.limits.automatic_spare = 100;
+    let second = rig.add(&t, 400, MediaOrigin::Viewed);
+    assert_eq!([&stuck, &next, &second].map(|m| rig.state(&t, m)), [THERE, FOR_SPACE, THERE]);
+    // The limit of all chats counts what really went, and the user hears that not all did.
+    rig.store.limits.chats = 1300;
+    rig.store.limits.spare = 300;
+    rig.add(&t, 400, MediaOrigin::User);
+    assert_eq!([&stuck, &first].map(|m| rig.state(&t, m)), [THERE, FOR_SPACE]);
+    assert!(matches!(rig.store.clear(Some(&t)), Err(MediaError::Io(_))));
+    assert_eq!([&stuck, &second].map(|m| rig.state(&t, m)), [THERE, BY_USER]);
+    drop(held);
+    assert_eq!(rig.store.clear(Some(&t)).unwrap(), 400);
+}
+
+/// Other chats write their lists while somebody counts: the names of the moment of such a write come and go.
+#[test]
+fn counting_does_not_fail_while_another_chat_writes() {
+    let rig = rig();
+    let t = rig.thread();
+    rig.add(&t, 10, MediaOrigin::User);
+    let folder = rig.folder(&t);
+    let is_done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_done.load(Ordering::Relaxed) {
+                for name in ["index.json.1.tmp".to_string(), format!("{}.png", "c".repeat(64))] {
+                    std::fs::write(folder.join(&name), "").unwrap();
+                    let _ = retry_transient(|| remove_if_there(&folder.join(&name)));
+                }
+            }
+        });
+        let counts: Vec<_> = (0..300).map(|_| (rig.store.count(), rig.store.usage(None))).collect();
+        is_done.store(true, Ordering::Relaxed);
+        for (count, usage) in counts {
+            assert_eq!((count.unwrap(), usage.unwrap().bytes), (10, 10));
+        }
+    });
+}
+
 #[test]
 fn over_the_limit_of_all_chats_archived_threads_lose_theirs_first() {
     let rig = rig_with(10_000, 2000);
@@ -168,14 +240,36 @@ fn over_the_limit_of_all_chats_archived_threads_lose_theirs_first() {
 
 #[test]
 fn a_disk_that_is_nearly_full_takes_no_more() {
+    /// A disk with room for 110 bytes of pictures.
+    fn small(media: &Path) -> Option<u64> {
+        let used: u64 = folders_in(media).unwrap().iter().map(|thread| size_of(&media.join(thread)).unwrap()).sum();
+        Some(110 - used)
+    }
     let mut rig = rig();
     let t = rig.thread();
     let seen = rig.add(&t, 50, MediaOrigin::Viewed);
-    rig.store.limits.free_on = |_| Some(60);
-    let refused = rig.try_add(&t, 10, MediaOrigin::User);
-    assert_eq!((rig.state(&t, &seen).0, refused.is_ok()), (false, true), "50 bytes were enough");
+    rig.store.limits.free_on = small;
+    rig.add(&t, 20, MediaOrigin::User);
+    assert_eq!(rig.state(&t, &seen), FOR_SPACE, "50 bytes were enough");
     assert!(matches!(rig.try_add(&t, 10, MediaOrigin::User), Err(MediaError::DiskFull)));
     rig.store.limits.free_on = |_| None;
+    rig.add(&t, 10, MediaOrigin::User);
+}
+
+/// A snapshot of the system may hold what was deleted: then the pictures would go one after the other for nothing.
+#[test]
+fn a_disk_that_gains_nothing_takes_no_second_picture() {
+    let mut rig = rig();
+    let t = rig.thread();
+    let [first, second] = [2, 1].map(|days| rig.add_old(&t, 50, MediaOrigin::Viewed, days));
+    rig.store.limits.free_on = |_| Some(60);
+    for _ in 0..2 {
+        assert!(matches!(rig.try_add(&t, 10, MediaOrigin::User), Err(MediaError::DiskFull)));
+        assert_eq!([&first, &second].map(|m| rig.state(&t, m)), [FOR_SPACE, THERE]);
+    }
+    rig.store.sweep();
+    assert_eq!(rig.state(&t, &second), THERE);
+    rig.store.limits.free_on = plenty;
     rig.add(&t, 10, MediaOrigin::User);
 }
 
@@ -199,15 +293,16 @@ fn the_user_deletes_the_pictures_of_one_chat_or_of_all() {
     let nobody = ThreadId::new();
     rig.add(&nobody, 30, MediaOrigin::User);
     let bytes = |thread: Option<&ThreadId>| rig.store.usage(thread).unwrap();
-    assert_eq!(bytes(None), MediaUsage { bytes: 380, lost_bytes: 0 });
+    assert_eq!(bytes(None), MediaUsage { bytes: 330, waiting_bytes: 50, lost_bytes: 0 });
     assert_eq!((bytes(Some(&one)).bytes, bytes(Some(&ThreadId::new())).bytes), (100, 0));
 
     assert_eq!(rig.store.clear(Some(&one)).unwrap(), 100);
     assert_eq!((rig.state(&one, &a), rig.state(&two, &b)), (BY_USER, THERE));
-    assert_eq!((rig.store.clear(Some(&one)).unwrap(), bytes(None).bytes), (0, 280));
+    assert_eq!((rig.store.clear(Some(&one)).unwrap(), bytes(None).bytes), (0, 230));
     // What nobody sent yet is no picture of a chat, and a message that waits needs its own.
     assert_eq!(rig.store.clear(None).unwrap(), 230);
     assert_eq!((rig.state(&two, &b), rig.state(&two, &waiting)), (BY_USER, THERE));
+    assert_eq!(bytes(None), MediaUsage { bytes: 0, waiting_bytes: 50, lost_bytes: 0 });
     assert!(rig.store.get(&draft, &pasted.id).unwrap().path.is_some());
     // The same file again is there again.
     let again = content(100);
@@ -217,6 +312,28 @@ fn the_user_deletes_the_pictures_of_one_chat_or_of_all() {
     rig.store.add_bytes(&(&one).into(), &again, NewMedia::new("a", MediaOrigin::User)).unwrap();
     assert_eq!(rig.state(&one, &first), THERE);
     assert!(!rig.store.removed(&one).unwrap().contains_key(&first.id));
+}
+
+/// The way of every picture the user sends.
+#[test]
+fn a_deleted_picture_that_is_sent_again_is_there_again() {
+    let rig = rig();
+    let t = rig.thread();
+    let (bytes, new) = (content(100), || NewMedia::new("a", MediaOrigin::User));
+    let old = rig.store.add_bytes(&(&t).into(), &bytes, new()).unwrap();
+    rig.store.clear(Some(&t)).unwrap();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let hears = told.clone();
+    rig.store.on_removed(Arc::new(move |thread| hears.lock().push(thread.clone())));
+    let draft = MediaId::new().0;
+    let sent = rig.store.add_bytes(&MediaOwner::Draft(draft.clone()), &bytes, new()).unwrap();
+    let send = || rig.store.copy_draft(&draft, std::slice::from_ref(&sent.id), &t).unwrap();
+    send();
+    assert_eq!(*told.lock(), std::slice::from_ref(&t));
+    assert_eq!((rig.state(&t, &old), rig.state(&t, &sent)), (THERE, THERE));
+    assert!(!std::fs::read_to_string(rig.folder(&t).join(INDEX)).unwrap().contains("removed"));
+    send();
+    assert_eq!(told.lock().len(), 1, "nothing changed");
 }
 
 /// The chat can say it also of a picture whose entry the folder had lost.
@@ -261,7 +378,7 @@ fn a_folder_goes_only_when_its_thread_is_surely_gone() {
         unsure.sweep();
         assert_eq!(there(), [true; 5], "{damaged:?}");
         // Nor does the user delete what no list shows.
-        assert_eq!(unsure.usage(None).unwrap(), MediaUsage { bytes: 0, lost_bytes: 50 });
+        assert_eq!(unsure.usage(None).unwrap(), MediaUsage { bytes: 0, waiting_bytes: 0, lost_bytes: 50 });
         assert_eq!(unsure.clear(None).unwrap(), 0);
     }
     MediaStore::new(&rig.dirs).sweep();

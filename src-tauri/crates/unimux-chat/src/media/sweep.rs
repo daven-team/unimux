@@ -13,6 +13,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use serde::Serialize;
@@ -29,6 +30,8 @@ use crate::store::{ThreadIndex, retry_transient};
 
 /// How long something stays that nothing shows.
 const UNUSED_FOR: std::time::Duration = OPENED_FOR;
+/// How many files that another program holds are waited for in one go; the others get a single try.
+const WAITED_FOR: usize = 3;
 
 /// Called with a thread some of whose copies were taken away or came back.
 pub(super) type RemovedListener = Arc<dyn Fn(&ThreadId) + Send + Sync>;
@@ -37,9 +40,12 @@ pub(super) type RemovedListener = Arc<dyn Fn(&ThreadId) + Send + Sync>;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Limits {
     pub automatic: u64,
+    /// What goes on top once a chat is over its limit, so that not every new picture takes another one away. More than the
+    /// largest picture: one that another program holds leaves room all the same.
+    pub automatic_spare: u64,
     pub chats: u64,
     pub disk_free: u64,
-    /// What goes on top once something has to go for the limit of all chats, so that not every new picture searches them all.
+    /// The same for the limit of all chats and the disk.
     pub spare: u64,
     pub free_on: fn(&Path) -> Option<u64>,
 }
@@ -47,7 +53,7 @@ pub(super) struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         let (automatic, chats, disk_free) = (AUTOMATIC_BYTES, CHATS_BYTES, DISK_FREE_BYTES);
-        Limits { automatic, chats, disk_free, spare: 256 * MIB, free_on }
+        Limits { automatic, automatic_spare: automatic / 10, chats, disk_free, spare: 256 * MIB, free_on }
     }
 }
 
@@ -57,6 +63,8 @@ impl Default for Limits {
 pub struct MediaUsage {
     /// What [`MediaStore::clear`] deletes.
     pub bytes: u64,
+    /// Of messages that still wait in a queue: it stays.
+    pub waiting_bytes: u64,
     /// Of threads that may have been lost with a damaged index: it stays.
     pub lost_bytes: u64,
 }
@@ -69,6 +77,14 @@ struct Held {
     /// When it was shown last.
     at: SystemTime,
     is_automatic: bool,
+}
+
+/// What [`MediaStore::take_away`] did.
+#[derive(Default)]
+struct TakenAway {
+    freed: u64,
+    /// Why some of the copies are still there.
+    failed: Option<io::Error>,
 }
 
 /// Whether it came into the chat without anybody choosing it.
@@ -95,15 +111,35 @@ impl MediaStore {
     /// What `thread` keeps, or all chats without one.
     pub fn usage(&self, thread: Option<&ThreadId>) -> Result<MediaUsage, MediaError> {
         if let Some(thread) = thread {
-            let bytes = size_of(&self.folder(&MediaOwner::from(thread))?)?;
-            return Ok(MediaUsage { bytes, lost_bytes: 0 });
+            return self.usage_of(thread);
         }
         let mut usage = MediaUsage::default();
         for thread in self.thread_folders()? {
-            let bytes = size_of(&self.folder(&MediaOwner::from(&thread))?)?;
-            *(if self.may_be_lost(&thread) { &mut usage.lost_bytes } else { &mut usage.bytes }) += bytes;
+            if self.may_be_lost(&thread) {
+                usage.lost_bytes += size_of(&self.folder(&MediaOwner::from(&thread))?)?;
+            } else {
+                let own = self.usage_of(&thread)?;
+                usage.bytes += own.bytes;
+                usage.waiting_bytes += own.waiting_bytes;
+            }
         }
         Ok(usage)
+    }
+
+    fn usage_of(&self, thread: &ThreadId) -> Result<MediaUsage, MediaError> {
+        let waiting = self.waiting(thread)?;
+        let mut usage = MediaUsage::default();
+        for (file, size, _) in files_in(&self.folder(&MediaOwner::from(thread))?)? {
+            *(if waiting.contains(sha_of(&file)) { &mut usage.waiting_bytes } else { &mut usage.bytes }) += size;
+        }
+        Ok(usage)
+    }
+
+    /// What the messages of `thread` that wait in its queue need, by the hash of the content.
+    fn waiting(&self, thread: &ThreadId) -> io::Result<HashSet<String>> {
+        let mut waiting = HashSet::new();
+        add_shas(&self.dirs.queue(thread), &mut waiting)?;
+        Ok(waiting)
     }
 
     /// Deletes the copies `thread` keeps, or those of all chats, for the user. A message that still waits in a queue keeps its
@@ -115,14 +151,16 @@ impl MediaStore {
         };
         let (mut freed, mut failed) = (0, None);
         for thread in &threads {
-            let mut waiting = HashSet::new();
-            let cleared = add_shas(&self.dirs.queue(thread), &mut waiting).map_err(MediaError::from).and_then(|()| {
+            let cleared = self.waiting(thread).map_err(MediaError::from).and_then(|waiting| {
                 self.take_away(thread, Removal::User, |held| {
                     held.into_iter().filter(|h| !waiting.contains(sha_of(&h.file))).collect()
                 })
             });
             match cleared {
-                Ok(bytes) => freed += bytes,
+                Ok(taken) => {
+                    freed += taken.freed;
+                    failed = taken.failed.map(MediaError::from).or(failed);
+                }
                 Err(e) => failed = Some(e),
             }
         }
@@ -162,23 +200,32 @@ impl MediaStore {
     pub(super) fn make_room(&self, owner: &MediaOwner, size: u64, is_automatic: bool) -> Result<(), MediaError> {
         self.make_room_for_all(size)?;
         if let (MediaOwner::Thread(thread), true) = (owner, is_automatic) {
-            let folder = self.folder(owner)?;
-            let index = {
-                let lock = self.lock(owner);
-                let _held = lock.lock();
-                self.load(owner, &folder)?
-            };
-            let own: u64 = held_in(&folder, &index)?.iter().filter(|held| held.is_automatic).map(|held| held.size).sum();
-            let over = (own + size).saturating_sub(self.limits.automatic);
-            if over > 0 {
-                self.take_away(thread, Removal::Space, |held| oldest(held, over))?;
-            }
+            // The new picture stays, whatever comes of the older ones: the next one tries again.
+            let _ = self.make_room_in(thread, size);
+        }
+        Ok(())
+    }
+
+    /// The limit of one chat.
+    fn make_room_in(&self, thread: &ThreadId, size: u64) -> Result<(), MediaError> {
+        let owner = MediaOwner::from(thread);
+        let folder = self.folder(&owner)?;
+        let index = {
+            let lock = self.lock(&owner);
+            let _held = lock.lock();
+            self.load(&owner, &folder)?
+        };
+        let own: u64 = held_in(&folder, &index)?.iter().filter(|held| held.is_automatic).map(|held| held.size).sum();
+        let over = (own + size).saturating_sub(self.limits.automatic);
+        if over > 0 {
+            self.take_away(thread, Removal::Space, |held| oldest(held, over + self.limits.automatic_spare))?;
         }
         Ok(())
     }
 
     /// The limit of all chats and the space of the disk. Takes pictures away only when that is enough: those that go for nothing
-    /// would be missed all the same. Those of archived threads go first.
+    /// would be missed all the same. Those of archived threads go first. When the disk has no more space after that (a snapshot
+    /// of the system may still hold it), none goes for the disk again in this run.
     fn make_room_for_all(&self, size: u64) -> Result<(), MediaError> {
         let over = |total: u64| (total + size).saturating_sub(self.limits.chats);
         let free = (self.limits.free_on)(&self.dirs.media_dir());
@@ -186,6 +233,9 @@ impl MediaStore {
         let known = *self.total.lock();
         if short == 0 && known.is_some_and(|total| over(total) == 0) {
             return Ok(());
+        }
+        if short > 0 && self.is_disk_stuck.load(Ordering::Relaxed) {
+            return Err(MediaError::DiskFull);
         }
         let total = self.count()?;
         *self.total.lock() = Some(total);
@@ -221,30 +271,45 @@ impl MediaStore {
         let mut freed = 0;
         for (thread, files) in chosen {
             let choose = |held: Vec<Held>| held.into_iter().filter(|h| h.is_automatic && files.contains(&h.file)).collect();
-            freed += self.take_away(&thread, Removal::Space, choose).unwrap_or(0);
+            freed += self.take_away(&thread, Removal::Space, choose).unwrap_or_default().freed;
+        }
+        if let (Some(before), true) = (free, short > 0 && freed > 0) {
+            let gained = (self.limits.free_on)(&self.dirs.media_dir()).map_or(freed, |now| now.saturating_sub(before));
+            // Other programs write meanwhile, so not to the byte.
+            if gained < freed / 2 {
+                self.is_disk_stuck.store(true, Ordering::Relaxed);
+                return Err(MediaError::DiskFull);
+            }
         }
         if freed < need { Err(refusal) } else { Ok(()) }
     }
 
-    /// Takes away the copies of `thread` that `choose` names, and notes why. Answers how many bytes went.
-    fn take_away(&self, thread: &ThreadId, why: Removal, choose: impl FnOnce(Vec<Held>) -> Vec<Held>) -> Result<u64, MediaError> {
+    /// Takes away the copies of `thread` that `choose` names, and notes why. One that cannot go does not stop the others.
+    fn take_away(
+        &self,
+        thread: &ThreadId,
+        why: Removal,
+        choose: impl FnOnce(Vec<Held>) -> Vec<Held>,
+    ) -> Result<TakenAway, MediaError> {
         let owner = MediaOwner::from(thread);
         let folder = self.folder(&owner)?;
-        let mut freed = 0;
-        let mut failed = None;
+        let (mut taken, mut held_by_others) = (TakenAway::default(), 0);
         {
             let lock = self.lock(&owner);
             let _held = lock.lock();
             let mut index = self.load(&owner, &folder)?;
             let mut held = held_in(&folder, &index)?;
             // What a damaged index lost would not know why it is gone.
-            let is_named = |file: &str| index.values().any(|entry| entry["file"] == json!(file));
-            if held.iter().any(|h| !is_named(&h.file)) && self.find_lost(&owner, &folder, &mut index) {
+            let is_any_unnamed = {
+                let named: HashSet<&str> = index.values().filter_map(|entry| entry["file"].as_str()).collect();
+                held.iter().any(|h| !named.contains(h.file.as_str()))
+            };
+            if is_any_unnamed && self.find_lost(&owner, &folder, &mut index) {
                 held = held_in(&folder, &index)?;
             }
             let chosen = choose(held);
             if chosen.is_empty() {
-                return Ok(0);
+                return Ok(taken);
             }
             let files: HashSet<&str> = chosen.iter().map(|held| held.file.as_str()).collect();
             for entry in index.values_mut() {
@@ -254,21 +319,22 @@ impl MediaStore {
             }
             // First the note: a copy that stays after all says nothing about it.
             save(&folder, &index)?;
-            *self.total.lock() = None;
             for held in &chosen {
-                match retry_transient(|| remove_if_there(&folder.join(&held.file))) {
-                    Ok(()) => freed += held.size,
-                    Err(e) => failed = Some(e),
+                let remove = || remove_if_there(&folder.join(&held.file));
+                match if held_by_others < WAITED_FOR { retry_transient(remove) } else { remove() } {
+                    Ok(()) => taken.freed += held.size,
+                    Err(e) => {
+                        held_by_others += 1;
+                        taken.failed = Some(e);
+                    }
                 }
             }
+            self.total.lock().iter_mut().for_each(|total| *total = total.saturating_sub(taken.freed));
         }
-        if freed > 0 {
+        if taken.freed > 0 {
             self.tell_removed(thread);
         }
-        match failed {
-            Some(e) => Err(e.into()),
-            None => Ok(freed),
-        }
+        Ok(taken)
     }
 
     /// Removes the old files of a known thread that none of its events names: a log drops its oldest part when it grows.
@@ -385,13 +451,15 @@ fn held_in(folder: &Path, index: &Index) -> io::Result<Vec<Held>> {
     Ok(files_in(folder)?.into_iter().map(held).collect())
 }
 
-/// The copies in a folder: names of the store only, and no links.
+/// The copies in a folder: names of the store only, and no links. Without the lock of its owner files come and go meanwhile.
 fn files_in(folder: &Path) -> io::Result<Vec<(String, u64, SystemTime)>> {
     let mut files = Vec::new();
     for entry in entries_of(folder)? {
-        let about = entry.metadata()?;
-        if let Some(name) = entry.file_name().to_str().filter(|name| is_store_name(name) && about.is_file()) {
-            files.push((name.to_string(), about.len(), about.modified()?));
+        let Some(name) = entry.file_name().to_str().filter(|name| is_store_name(name)).map(str::to_string) else { continue };
+        match entry.metadata() {
+            Ok(about) if about.is_file() => files.push((name, about.len(), about.modified()?)),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
     }
     Ok(files)
@@ -407,13 +475,15 @@ fn folders_in(folder: &Path) -> io::Result<Vec<String>> {
     Ok(names.filter(|name| is_uuid(name) && is_folder(&folder.join(name))).collect())
 }
 
-/// Nothing for a folder that is not there. A link to one is not read.
+/// Nothing for a folder that is not there, or that goes while it is read. A link to one is not read.
 fn entries_of(folder: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
-    match std::fs::symlink_metadata(folder) {
-        Ok(about) if about.is_dir() => std::fs::read_dir(folder)?.collect(),
-        Ok(_) => Ok(Vec::new()),
+    let read = || match std::fs::symlink_metadata(folder)?.is_dir() {
+        true => std::fs::read_dir(folder)?.collect(),
+        false => Ok(Vec::new()),
+    };
+    match read() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
+        entries => entries,
     }
 }
 
@@ -480,8 +550,25 @@ fn free_on(folder: &Path) -> Option<u64> {
         // SAFETY: the path ends with a zero, and `about` is read only after the call says it filled it.
         let about = unsafe { (libc::statvfs(path.as_ptr(), about.as_mut_ptr()) == 0).then(|| about.assume_init()) }?;
         #[allow(clippy::unnecessary_cast)] // The types of the fields differ between the systems.
-        Some((about.f_bavail as u64).saturating_mul(about.f_frsize as u64))
+        let free = (about.f_bavail as u64).saturating_mul(about.f_frsize as u64);
+        #[cfg(target_os = "macos")]
+        let free = free.max(freeable_on(folder).unwrap_or(0));
+        Some(free)
     }
+}
+
+/// What macOS makes free for a file the user wants: `statvfs` leaves out what the system clears by itself, like old snapshots.
+/// Not every kind of disk answers, some say 0.
+#[cfg(target_os = "macos")]
+fn freeable_on(folder: &Path) -> Option<u64> {
+    use objc2_foundation::{NSArray, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey};
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: a constant of the system.
+        let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(folder.to_str()?));
+        let values = url.resourceValuesForKeys_error(&NSArray::from_slice(&[key])).ok()?;
+        u64::try_from(values.objectForKey(key)?.downcast_ref::<NSNumber>()?.longLongValue()).ok()
+    })
 }
 
 #[cfg(test)]
