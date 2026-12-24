@@ -165,9 +165,9 @@ export async function removeChannel({ id, projectId }: ConductorChannel): Promis
 export const reroute = (channelId: string, requestId: string, members: string[]): Promise<boolean> =>
   ran(() => window.mc.chat.channels.reroute(channelId, requestId, members), (failure) => tr('Nie udało się zmienić przydziału: {error}', { error: reason(failure) }));
 
-/** Stops what a member does or is about to begin; the conductor closes its task and says so. */
-export const stopMember = (threadId: string): Promise<boolean> =>
-  ran(() => window.mc.chat.interrupt(threadId), (failure) => tr('Nie udało się zatrzymać agenta: {error}', { error: tr(failureText(failure)) }));
+/** Stops what a member does or is about to begin for one request; the conductor closes its task and says so. */
+export const stopTask = (channelId: string, requestId: string, member: string): Promise<boolean> =>
+  ran(() => window.mc.chat.channels.stopTask(channelId, requestId, member), (failure) => tr('Nie udało się zatrzymać agenta: {error}', { error: reason(failure) }));
 
 /** Sends a message to one member: through the thread of the lead, so that it becomes a request, else to its own thread. */
 export function replyToMember({ memberAgentRefs }: ConductorChannel, lead: ChatThread, member: { ref: string; thread?: ChatThread }, text: string): Promise<boolean> {

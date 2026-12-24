@@ -124,6 +124,8 @@ struct FakePorts {
     quits: AtomicBool,
     /// It begins to when this member is to start, which fails then.
     quits_at: Mutex<Option<String>>,
+    /// The threads whose turn or start was stopped.
+    interrupted: Mutex<Vec<String>>,
 }
 
 impl FakePorts {
@@ -190,6 +192,15 @@ impl ConductorPorts for FakePorts {
     fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool> {
         let taken = self.threads.take_back(&id.0, task);
         async move { taken }.boxed()
+    }
+    fn has_queued(&self, id: &ThreadId) -> BoxFuture<'static, bool> {
+        let agent = self.threads.get(&id.0).unwrap().agent_ref;
+        let queued = self.threads.delivered.lock().iter().any(|(to, _)| *to == agent);
+        async move { queued }.boxed()
+    }
+    fn interrupt(&self, id: &ThreadId) -> BoxFuture<'static, Result<(), ChatError>> {
+        self.interrupted.lock().push(id.0.clone());
+        async { Ok(()) }.boxed()
     }
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>) {
         self.notices.lock().push((id.clone(), key.to_string(), params));
@@ -264,6 +275,7 @@ impl Harness {
             door: Arc::default(),
             quits: AtomicBool::default(),
             quits_at: Mutex::default(),
+            interrupted: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
     }
@@ -1221,6 +1233,47 @@ async fn a_message_does_not_wait_unseen_while_another_one_is_handed_out() {
     assert_eq!(t.assigned_members(), ["unimux:a", "unimux:b"]);
 }
 
+/// "Stop" on the card of one request, while the member starts for it, while it waits and while its turn runs.
+#[tokio::test]
+async fn a_stop_ends_only_the_task_of_its_card() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    for text in ["@a one", "@a two", "@a three"] {
+        t.hand_out(text).await;
+    }
+    let requests = t.conductor.requests("c");
+    let thread = t.ports.threads.of("unimux:a").unwrap().id;
+    let stop = |n: usize| t.conductor.stop_task("c", &requests[n].id, "unimux:a");
+    let status = || t.tasks().iter().map(|t| t["status"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    // The session starts for the first one.
+    let (_, first) = t.ports.threads.delivered.lock().remove(0);
+    stop(0).await.unwrap();
+    assert_eq!(status(), ["cancelled", "queued", "queued"]);
+    assert!(!t.conductor.may_begin(&thread, TurnOrigin::Conductor, &first), "the start goes on for the others");
+    assert!(t.ports.interrupted.lock().is_empty());
+    let (_, key, params) = t.ports.notices.lock().last().unwrap().clone();
+    assert_eq!((key.as_str(), params["reason"].as_str()), (NOT_STARTED, TASK_STOPPED));
+    assert_eq!(t.tasks()[0]["blockedReason"], STOPPED_BY_USER);
+    // One in the queue goes out of it, whatever the thread does.
+    stop(2).await.unwrap();
+    assert_eq!((status()[2].as_str(), t.ports.threads.delivered.lock().len()), ("cancelled", 1));
+    assert!(t.ports.interrupted.lock().is_empty());
+    // The turn of the second one runs; its end closes the task.
+    t.member_turn_starts("unimux:a");
+    stop(1).await.unwrap();
+    assert_eq!(t.ports.interrupted.lock().iter().collect::<Vec<_>>(), [&thread.0]);
+    t.turn_ends("unimux:a", TurnOrigin::Conductor, TurnStatus::Interrupted, None).await;
+    assert_eq!(status(), ["cancelled"; 3]);
+    stop(1).await.unwrap();
+    assert_eq!(t.ports.interrupted.lock().len(), 1, "nothing is left to stop");
+    // Nobody else waits for the start.
+    t.hand_out("@a four").await;
+    t.ports.threads.delivered.lock().clear();
+    let id = t.conductor.requests("c").last().unwrap().id.clone();
+    t.conductor.stop_task("c", &id, "unimux:a").await.unwrap();
+    assert_eq!((status()[3].as_str(), t.ports.interrupted.lock().len()), ("cancelled", 2));
+    assert_eq!(t.conductor.stop_task("c", "gone", "unimux:a").await.unwrap_err().message, NO_REQUEST);
+}
+
 /// Its session did not start after all: a lead that waits for the task in its turn hears why, not only once its turn ends.
 #[tokio::test]
 async fn a_lead_in_its_turn_hears_that_a_member_did_not_start() {
@@ -1980,7 +2033,7 @@ fn every_key_is_in_the_message_table() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/shared/orchestrationMessages.ts");
     let table = std::fs::read_to_string(path).unwrap();
     let notices = [ROUTED, NOT_STARTED, INTERRUPTED, DIGEST_HEADER, PAUSED, NO_AGENT, NO_SESSION, NO_FOREIGN_TEXT];
-    let stops = [WAITS_FOR_TEAM];
+    let stops = [TASK_STOPPED, WAITS_FOR_TEAM];
     let requests = [NO_CHANNEL, NO_REQUEST, REQUEST_DONE, NOT_A_MEMBER, NO_MEMBERS];
     let channels = [INVALID_CHANNEL, NO_PROJECT, NO_NAMED_AGENT, CANNOT_LEAD, CHANNELS_READ_ONLY];
     for key in notices.into_iter().chain(stops).chain(requests).chain(channels) {

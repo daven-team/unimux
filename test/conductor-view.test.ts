@@ -14,8 +14,8 @@ const listeners: Record<string, Array<(...args: any[]) => void>> = {};
 const emit = (channel: string, ...args: unknown[]) => act(async () => { for (const cb of listeners[channel] ?? []) cb(...args); });
 const ok = async (value: object = {}) => ({ ok: true, ...value });
 const chat = {
-  start: vi.fn(), send: vi.fn(), interrupt: vi.fn(), archive: vi.fn(), list: vi.fn(async () => []), visible: vi.fn(),
-  channels: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), reroute: vi.fn(), requests: vi.fn() },
+  start: vi.fn(), send: vi.fn(), archive: vi.fn(), list: vi.fn(async () => []), visible: vi.fn(),
+  channels: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), reroute: vi.fn(), stopTask: vi.fn(), requests: vi.fn() },
 };
 const mc = {
   platform: 'win32', chat,
@@ -261,9 +261,10 @@ describe('the header of a channel', () => {
     expect(await axeViolations(q('conductor-header-c'))).toEqual([]);
     const stop = () => [...document.querySelectorAll<HTMLElement>('[data-testid="conductor-stop-unimux-reviewer"]')];
     expect(stop().map((el) => [el.getAttribute('aria-label'), card('a').contains(el)])).toEqual([['Zatrzymaj: Reviewer', true]]);
-    chat.interrupt.mockResolvedValue({ ok: true });
+    chat.channels.stopTask.mockResolvedValue({ ok: true });
     await click(stop()[0]);
-    expect(chat.interrupt).toHaveBeenCalledWith('rev');
+    // The request of the card and not the member, which has another task.
+    expect(chat.channels.stopTask).toHaveBeenCalledWith('c', 'a', 'unimux:reviewer');
     await upsert(thread('rev', 'unimux:reviewer', { status: 'working' }));
     await tasks({ id: 't1', cellId, status: 'in_progress' }, { id: 't2', cellId, status: 'queued' });
     expect([said(), stop().length]).toEqual([['W trakcie', 'W kolejce'], 1]);

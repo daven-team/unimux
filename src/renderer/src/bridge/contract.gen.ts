@@ -48,6 +48,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "chat:channels:requests": "invoke",
   "chat:channels:reroute": "invoke",
   "chat:channels:save": "invoke",
+  "chat:channels:stopTask": "invoke",
   "chat:close": "invoke",
   "chat:diagnostics": "invoke",
   "chat:interrupt": "invoke",

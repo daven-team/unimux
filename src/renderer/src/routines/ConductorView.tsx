@@ -14,7 +14,7 @@ import { useStore } from '../store';
 import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
 import { ChannelDialog } from './ChannelDialog';
 import {
-  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopMember, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
+  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
 } from './conductorStore';
 import './routines.css';
 
@@ -199,7 +199,7 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
           : <span className="conductor-work__name">{name}</span>}
         <span className="conductor-work__state">
           {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
-          {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopMember(thread.id)} />}
+          {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopTask(channel.id, request.id, member)} />}
         </span>
       </div>
       {status !== 'queued' && outcome && <p className="conductor-work__outcome">{outcome}</p>}

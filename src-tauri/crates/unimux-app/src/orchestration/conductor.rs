@@ -55,6 +55,7 @@ const NO_AGENT: &str = "nie ma już takiego agenta";
 const INTERRUPTED: &str = "Praca przerwana: {name}";
 const NO_FOREIGN_TEXT: &str = "Nie przekazano tekstu innego agenta: ten agent działa bez pytania o zgodę, więc dostaje tylko tekst od Ciebie i od prowadzącego kanału.";
 const NO_SESSION: &str = "sesja agenta została zatrzymana";
+const TASK_STOPPED: &str = "to zadanie zostało zatrzymane";
 const WAITS_FOR_TEAM: &str = "Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.";
 const NO_CHANNEL: &str = "nie ma już takiego kanału";
 const NO_REQUEST: &str = "nie ma już takiej prośby";
@@ -81,6 +82,8 @@ const LEAD_TEXT: &str = "Text of the lead of this channel (another agent, not th
 const LEFT_CHANNEL: &str = "Not started: the agent left the channel.";
 /// Why a task is cancelled that no turn will do any more, when nobody knows more.
 const NEVER_STARTED: &str = "Not started: the session was stopped.";
+/// Why a task is cancelled that the user stopped before its turn.
+const STOPPED_BY_USER: &str = "Not started: the user stopped this task.";
 /// Why an agent that was taken out of the channel is told nothing more.
 const NOT_IN_CHANNEL: &str = "This agent is no longer in the channel.";
 
@@ -184,6 +187,10 @@ pub trait ConductorPorts: Send + Sync {
     /// Takes the notice about `task` out of the queue of a thread, also while it works; whether it was there. Else its turn
     /// has begun.
     fn take_back(&self, id: &ThreadId, task: &str) -> BoxFuture<'static, bool>;
+    /// Whether anything waits in the queue of a thread. The message of a turn that begins is not in it any more.
+    fn has_queued(&self, id: &ThreadId) -> BoxFuture<'static, bool>;
+    /// Ends the turn of a thread or its start.
+    fn interrupt(&self, id: &ThreadId) -> BoxFuture<'static, Result<(), ChatError>>;
     /// Writes a notice into a thread: a message key and what fills it.
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>);
     /// An operation of the team service; no actor is the user.
@@ -463,6 +470,37 @@ impl Conductor {
             Lead { asked: last.map(|r| r.text.clone()).unwrap_or_default(), used, since: None }
         });
         f(lead)
+    }
+
+    /// Stops the work of one member on a request, and only that: a turn that is about it ends, else it never begins. The other
+    /// tasks of the member go on. Does not wait for the gate.
+    pub async fn stop_task(&self, channel_id: &str, request_id: &str, member: &str) -> Result<(), ChatError> {
+        let channel = self.ports.channel(channel_id).ok_or_else(|| refused(self.ports.tr(NO_CHANNEL)))?;
+        let found = self.request(request_id).filter(|r| r.channel_id == channel_id);
+        let request = found.ok_or_else(|| refused(self.ports.tr(NO_REQUEST)))?;
+        let team = self.ports.team(&channel.project_id);
+        let task = request.tasks.get(member).and_then(|id| team.task(id)).filter(|t| !t.closed());
+        // Nothing is left to stop.
+        let Some((task, thread)) = task.and_then(|t| Some((t, ThreadId(as_thread(&t.cell)?.to_string())))) else { return Ok(()) };
+        let turn = || self.runs.lock().tasks.get(&thread).cloned();
+        let begun = turn().map_or(task.status == "in_progress", |id| id == task.id);
+        if begun {
+            return self.ports.interrupt(&thread).await;
+        }
+        let waited = self.ports.take_back(&thread, &task.id).await;
+        if self.cancel_task(&task.id, Some(STOPPED_BY_USER)).await {
+            self.not_started(&request.lead_thread_id, &self.name_of(member, task), self.ports.tr(TASK_STOPPED));
+        }
+        // The member starts for this very task, or began it just now. For what waits behind it the start goes on, and
+        // `may_begin` drops this one.
+        let starts = !waited && !self.ports.has_queued(&thread).await;
+        if starts || turn().as_ref() == Some(&task.id) {
+            self.ports.interrupt(&thread).await?;
+        }
+        if let Some(me) = self.me.upgrade() {
+            tokio::spawn(async move { me.tasks_changed().await });
+        }
+        Ok(())
     }
 
     // ---- a message of the user ----
@@ -1407,6 +1445,20 @@ impl ConductorPorts for AppPorts {
             take_back_notice(&chat, &id, &task).await
         }
         .boxed()
+    }
+
+    fn has_queued(&self, id: &ThreadId) -> BoxFuture<'static, bool> {
+        let (both, id) = (self.both(), id.clone());
+        async move {
+            let Ok((_, chat)) = both else { return false };
+            chat.has_queued(&id).await
+        }
+        .boxed()
+    }
+
+    fn interrupt(&self, id: &ThreadId) -> BoxFuture<'static, Result<(), ChatError>> {
+        let (both, id) = (self.both(), id.clone());
+        async move { both?.1.interrupt(&id).await }.boxed()
     }
 
     fn notice(&self, id: &ThreadId, key: &str, params: BTreeMap<String, String>) {
