@@ -138,15 +138,77 @@ async fn the_page_names_only_paths_it_was_given_or_paths_of_a_project() {
     assert_eq!(add(secret).await["ok"], json!(true));
     assert_eq!(add(secret).await["key"], json!(NOT_GIVEN));
 
+    // One that could not be added was not used up, as the user is told to try again.
+    let late = app.dir.path().join("late.txt");
+    let late = late.to_str().unwrap();
+    app.ctx.given_paths.give(&[late.to_string()]);
+    assert_eq!(add(late).await["key"], json!(GONE));
+    std::fs::write(late, "late").unwrap();
+    assert_eq!(add(late).await["ok"], json!(true));
+    assert_eq!(add(late).await["key"], json!(NOT_GIVEN));
+
     // The data of the app stays private, however it is reached.
     let state = app.ctx.data_dir.join("state.json");
     std::fs::write(&state, "{}").unwrap();
     app.ctx.given_paths.give(&[state.to_str().unwrap().to_string()]);
-    assert_eq!(add(state.to_str().unwrap()).await["key"], json!(UNUSABLE));
+    assert_eq!(add(state.to_str().unwrap()).await["key"], json!(PRIVATE));
+    let folder = app.dir.path().to_str().unwrap().to_string();
+    app.ctx.given_paths.give(std::slice::from_ref(&folder));
+    assert_eq!(add(&folder).await["key"], json!(NOT_A_FILE));
+    let elsewhere = if cfg!(windows) { r"\\host.invalid\s\a.png" } else { "//host.invalid/s/a.png" };
+    app.ctx.given_paths.give(&[elsewhere.to_string()]);
+    assert_eq!(add(elsewhere).await["key"], json!(ELSEWHERE));
     for path in ["notes.txt", "", "//host.invalid/s/a.png", r"\\host.invalid\s\a.png", "file:///C:/a.png"] {
         assert_eq!(add(path).await["ok"], json!(false), "{path}");
     }
     assert_eq!(add(&format!("{inside}.gone")).await["key"], json!(GONE));
+}
+
+/// Worktrees lie beside the project, and the file tree of a chat that works in one gives its paths. A draft names no thread.
+#[tokio::test]
+async fn a_file_of_a_worktree_can_be_added() {
+    let app = app().await;
+    let folder = |name: &str| {
+        let folder = app.dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("shot.png"), PNG).unwrap();
+        folder.to_str().unwrap().to_string()
+    };
+    let (of_thread, of_cell, foreign) = (folder("project-wt-chat"), folder("project-wt-cell"), folder("other"));
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: ProviderId::new("claude"),
+        cwd: Some(of_thread.clone()),
+        ..StartThreadRequest::default()
+    };
+    app.ctx.chat.get().unwrap().start(request).await.unwrap();
+    let with_cell = |state: &Value| {
+        let mut next = state.clone();
+        next["projects"][0]["tabs"] = json!([{ "id": "t1", "cells": [{ "worktree": { "path": of_cell, "branch": "b" } }] }]);
+        Ok(next)
+    };
+    app.ctx.state.change(with_cell, None, false).unwrap();
+    for (folder, is_added) in [(&of_thread, true), (&of_cell, true), (&foreign, false)] {
+        let path = Path::new(folder).join("shot.png").to_str().unwrap().to_string();
+        for owner in [draft(), app.owner()] {
+            assert_eq!(app.ask("chat:media:addPath", vec![owner, json!(path)]).await["ok"], json!(is_added), "{path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_drawn_is_not_called_gone() {
+    let app = app().await;
+    let mut large = PNG.to_vec();
+    large[16..24].copy_from_slice(&[10_000u32.to_be_bytes(), 6_000u32.to_be_bytes()].concat());
+    let owner = draft();
+    let added = app.add(&owner, "large.png", &large).await;
+    assert_eq!(added["media"]["kind"], json!("file"));
+    let read = |id: &Value| app.ask("chat:media:read", vec![owner.clone(), id.clone()]);
+    assert_eq!(read(&added["media"]["id"]).await["key"], json!(TOO_LARGE_TO_SHOW));
+    let path = app.write("notes.txt", b"notes");
+    let note = app.ask("chat:media:addPath", vec![owner.clone(), json!(path)]).await;
+    assert_eq!(read(&note["media"]["id"]).await["key"], json!(NOT_A_PICTURE));
 }
 
 #[test]
@@ -166,15 +228,17 @@ async fn a_file_is_opened_shown_and_saved_by_its_id() {
     };
     let note = add("notes.txt", b"notes").await["media"].clone();
     let page = add("page.html", b"<script></script>").await["media"].clone();
+    let macros = add("report.xls", b"macros").await["media"].clone();
+    let query = add("prices.iqy", b"WEB").await["media"].clone();
     let program = add("run.bat", b"echo").await["media"].clone();
     let ids = |media: &Value| vec![json!(app.thread), media["id"].clone()];
 
     assert_eq!(app.ask("chat:media:open", ids(&note)).await, json!({ "ok": true, "isCopy": false, "revealed": false }));
     assert_eq!(app.desktop(), [json!({ "op": "openPath", "path": note["sourcePath"] })]);
     #[cfg(windows)]
-    let shown = [&page, &program];
+    let shown = [&page, &macros, &query, &program];
     #[cfg(not(windows))]
-    let shown = [&page];
+    let shown = [&page, &macros, &query];
     let _ = &program;
     for media in shown {
         assert_eq!(app.ask("chat:media:open", ids(media)).await["revealed"], json!(true), "{media}");

@@ -47,15 +47,16 @@ export interface ChatMediaApi {
   /** Keeps a picture the user pasted. Anything but a picture of at most `PICTURE_BYTES` is refused. */
   add(owner: MediaOwner, bytes: Uint8Array, name: string): Promise<ChatResult<{ media: ChatMedia }>>;
   /**
-   * Keeps a copy of a file: one the user dropped or chose in this run (each time it was dropped or chosen counts once), or one
-   * in a project.
+   * Keeps a copy of a file: one the user dropped or chose in this run (each time it was dropped or chosen it can be added once;
+   * a refusal does not count), or one in a project or in a worktree of a cell or a thread.
    */
   addPath(owner: MediaOwner, path: string): Promise<ChatResult<{ media: ChatMedia }>>;
   remove(owner: MediaOwner, mediaId: string): Promise<ChatResult<{ removed: boolean }>>;
-  /** The content of a picture. */
+  /** The content of a picture. A refusal tells apart one that is gone, one that is too large to be drawn, and no picture. */
   read(owner: MediaOwner, mediaId: string): Promise<ChatResult<{ media: ChatMedia; data: Uint8Array }>>;
   /**
-   * Opens it with the program of the system. `isCopy`: the original is gone or changed, so what opened is a copy.
+   * Opens it with the program of the system. `isCopy`: the original is gone or changed, so what opened is a copy that can only
+   * be read. Never set for what has no `sourcePath`, like a pasted picture: it had no original to lose.
    * `revealed`: a file that could run something is only shown in its folder.
    */
   open(threadId: string, mediaId: string): Promise<ChatResult<{ isCopy: boolean; revealed: boolean }>>;
