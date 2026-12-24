@@ -1,9 +1,10 @@
 /** The list of skills, and what the page and the editor do with one. */
 import { useCallback, useEffect, useState } from 'react';
-import { parseAgentRef, type CatalogErrorCode, type CatalogProblem } from '../../../shared/catalog';
+import type { CatalogErrorCode, CatalogProblem } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
+import { nameOfAgent } from '../agent/agentDirectory';
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
@@ -60,7 +61,7 @@ export function useSkills(projectId: string | null): { skills: SkillEntry[] | nu
 /** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. */
 export async function removeSkill(skill: SkillEntry, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
   const folder = skill.path.replace(/[\\/][^\\/]*$/, '');
-  const agents = skill.usedBy.map((ref) => parseAgentRef(ref)?.name ?? ref);
+  const agents = skill.usedBy.map(nameOfAgent);
   const isWanted = await confirm({
     title: tr('Usunąć umiejętność {name}?', { name: skill.name }),
     message: [

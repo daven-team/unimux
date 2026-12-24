@@ -20,6 +20,7 @@ use unimux_catalog::{
     BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogProblem, CatalogRoots, CatalogStore, CodexSkillsCtx,
     LaunchDefaults, ProblemCode, SkillTarget, codex_skill_dirs,
 };
+use unimux_chat::conductor::agent_name;
 use unimux_chat::{AgentLaunchSpec, AgentModeSettings, PermissionLevel};
 use unimux_ipc::Scope;
 use unimux_providers::{ProviderDescriptor, ProviderId, registry};
@@ -243,6 +244,20 @@ pub fn emit_changed(ctx: &AppContext) {
     for event in ["catalog:changed", "skills:changed"] {
         ctx.events.emit(Scope::Broadcast, event, Vec::new());
     }
+}
+
+/// What the window calls an agent when its ref does not say it: a built-in one, and one whose file gives it a name for the
+/// user. Reads no file: such a name is known once the agents were listed.
+pub fn shown_name(ctx: &AppContext, agent_ref: &str) -> Option<String> {
+    match agent_ref.strip_prefix("builtin:") {
+        Some(id) => Some(descriptor_of(&ctx.state.get(), id)?.display_name),
+        None => ctx.catalog.get()?.shown_name(agent_ref),
+    }
+}
+
+/// [`shown_name`], else the name in the ref.
+pub fn name_of_agent(ctx: &AppContext, agent_ref: &str) -> String {
+    shown_name(ctx, agent_ref).unwrap_or_else(|| agent_name(agent_ref).to_string())
 }
 
 /// How `agent_ref` starts a session in the project; the error says what is wrong with the agent. Reads its file and those of

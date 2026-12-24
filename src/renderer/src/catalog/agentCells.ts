@@ -1,5 +1,6 @@
 /** Catalog agents in CLI cells: starting one, and what a cell's menu offers. Part of the main window, so it stays small. */
-import { parseAgentRef, type AgentEntry } from '../../../shared/catalog';
+import { agentMark, namedAgent } from '../../../shared/agentNames';
+import type { AgentEntry } from '../../../shared/catalog';
 import { layoutForCount } from '../../../shared/layout';
 import { ensureProviderProfile } from '../../../shared/profiles';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
@@ -7,6 +8,7 @@ import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { activeTab, addCell, addTab, findCell, updateCell } from '../../../shared/state';
 import type { Cell, Profile } from '../../../shared/types';
 import { changeCellProfile, focusCell, restartCell } from '../actions';
+import { nameOfAgent } from '../agent/agentDirectory';
 import { tr } from '../i18n';
 import { getS, toast, update } from '../store';
 import type { MenuItem } from '../ui/types';
@@ -36,7 +38,7 @@ function ensureProfile(provider: ProviderId): string | null {
 async function readProvider(agentRef: string, projectId: string): Promise<ProviderId | null> {
   const result = await window.mc.catalog.launchSpec(agentRef, projectId).catch(() => null);
   if (result?.ok) return result.spec.provider;
-  toast(tr('Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.', { name: parseAgentRef(agentRef)?.name ?? agentRef }), 'error');
+  toast(tr('Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.', { name: cellAgentName(agentRef) }), 'error');
   return null;
 }
 
@@ -91,18 +93,21 @@ const runsIn = ({ def }: AgentEntry): ProviderId => def.unimux?.provider ?? 'cla
 /** The user's agents that run in a cell, by name; the built-in ones are the profiles the menu offers anyway. */
 export function agentsForCells(entries: readonly AgentEntry[]): CellAgent[] {
   const own = entries.filter((entry) => entry.scope !== 'builtin' && entry.editable && hasCliMode(runsIn(entry)));
-  const nameOf = (entry: AgentEntry) => parseAgentRef(entry.agentRef)?.name ?? entry.def.name;
+  const { settings } = getS();
+  const all = entries.map((entry) => namedAgent(entry, settings));
   return own
-    .map((entry) => ({ entry, name: nameOf(entry) }))
+    .map((entry) => namedAgent(entry, settings))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map(({ entry: { agentRef, scope }, name }, _, all) => ({
-      agentRef,
-      name,
-      ...(all.filter((other) => other.name === name).length > 1 ? { place: scope === 'unimux' ? 'unimux' : tr(scope === 'user' ? 'Dla mnie' : 'Projekt') } : {}),
-    }));
+    .map((agent) => {
+      const place = agentMark(agent, all, tr);
+      return { agentRef: agent.agentRef, name: agent.name, ...(place === null ? {} : { place }) };
+    });
 }
 
 const lastRead = new Map<string, CellAgent[]>();
+
+/** The name the menu of a cell or the list of agents showed. */
+const cellAgentName = (agentRef: string): string => [...lastRead.values()].flat().find((a) => a.agentRef === agentRef)?.name ?? nameOfAgent(agentRef);
 
 /** The agents for a cell of the project, now: a slow answer is for the next menu. */
 export async function cellAgents(projectId: string): Promise<CellAgent[]> {

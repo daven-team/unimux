@@ -167,6 +167,9 @@ describe('the gallery page', () => {
     const [ref, def, hash] = saveAgent.mock.calls[0];
     expect([ref, hash]).toEqual(['unimux:release-assistant', null]);
     expect(def.unimux).toMatchObject({ provider: 'codex', permission: 'ask', model: null, skills: ['release-checklist', 'commit-message'] });
+    // Its face comes along, in the language of the app.
+    expect(def.unimux).toMatchObject({ icon: 'tag', displayName: 'Release assistant', title: 'Prepares a release step by step' });
+    expect(def.unimux!.starters[0]).toBe('Check whether the project is ready for a release.');
     expect(q('gallery-added').textContent).toContain('C:\\data\\agents\\release-assistant.md');
     expect(document.activeElement).toBe(q('gallery-start'));
 
@@ -215,7 +218,7 @@ describe('the gallery page', () => {
   it('counts only an agent of the user that has nothing the gallery does not show', async () => {
     const { addedAgent, agentDefinition } = await load('starterGallery/drafts');
     const item = content.STARTER_AGENTS[0];
-    const def: AgentDefinition = agentDefinition(item, 'mine', 'codex');
+    const def: AgentDefinition = agentDefinition(item, 'mine', 'Mine', 'codex', 'en');
     const entry = (part: Partial<AgentDefinition> = {}, scope = 'unimux') => ({ ...agent('mine', { ...def, ...part }), scope });
     expect(addedAgent(item, [entry()])).toBeDefined();
     expect(addedAgent(item, [entry({}, 'user')])).toBeDefined();

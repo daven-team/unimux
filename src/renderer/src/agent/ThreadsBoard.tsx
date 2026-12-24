@@ -24,6 +24,7 @@ import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
 import { PanelList } from '../ui/Panel';
 import { revealWaiting, useWaitClock } from '../waiting';
+import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { boardSections, heldState, type BoardCell, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
@@ -172,7 +173,7 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   return (
     <Row
       testId={`board-entry-thread-${thread.id}`}
-      media={<ProviderIcon provider={agent.provider} />}
+      media={<AgentAvatar agent={agent} />}
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
@@ -204,7 +205,7 @@ function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSectio
   return (
     <Row
       testId={`board-entry-cell-${cellId}`}
-      media={<ProviderIcon provider={provider} />}
+      media={<span className="board-entry__cell"><ProviderIcon provider={provider} /></span>}
       title={title}
       reason={reason}
       place={`${tr('Komórka CLI')} · ${place}`}

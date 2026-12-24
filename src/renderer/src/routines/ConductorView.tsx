@@ -6,6 +6,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
+import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
 import { StatusMark } from '../agent/threadMarks';
@@ -14,7 +15,7 @@ import { useStore } from '../store';
 import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
 import { ChannelDialog } from './ChannelDialog';
 import {
-  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannels, useChannelThreads, useMemberName, useRequests,
+  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannels, useChannelThreads, useMemberAgent, useMemberName, useRequests,
 } from './conductorStore';
 import './routines.css';
 
@@ -84,11 +85,17 @@ const STATUS: Record<AgentStatus, { label: MessageKey; tone: Tone }> = {
   idle: { label: 'Gotowy', tone: 'neutral' },
 };
 
-function MemberBadge({ name, thread }: { name: string; thread: ChatThread | undefined }) {
+function MemberBadge({ member, name, thread }: { member: string; name: string; thread: ChatThread | undefined }) {
   const { tr } = useI18n();
+  const agent = useMemberAgent(member);
   const { label, tone } = STATUS[agentStatus(thread ? [thread] : [])];
   const about = `${name}: ${tr(label)}`;
-  return <Badge dot tone={tone} role="img" aria-label={about} title={about}>{name}</Badge>;
+  return (
+    <span className="conductor-member">
+      {agent && <AgentAvatar agent={agent} size="xs" />}
+      <Badge dot tone={tone} role="img" aria-label={about} title={about}>{name}</Badge>
+    </span>
+  );
 }
 
 /** Sends the request to other members than the text or the lead chose. */
@@ -180,6 +187,7 @@ const STARTING: { label: MessageKey; tone: Tone } = { label: 'Uruchamianie', ton
 function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined; isNext: boolean }) {
   const { tr } = useI18n();
   const name = useMemberName()(member);
+  const agent = useMemberAgent(member);
   const slug = agentRefSlug(member);
   const thread = threadOf(member);
   // The backend notes when the turn of a task begins; every other task of the member waits, whatever its thread does.
@@ -194,9 +202,12 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
   return (
     <li className="conductor-work">
       <div className="conductor-work__head">
-        {thread
-          ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
-          : <span className="conductor-work__name">{name}</span>}
+        <span className="conductor-member">
+          {agent && <AgentAvatar agent={agent} />}
+          {thread
+            ? <Button variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
+            : <span className="conductor-work__name">{name}</span>}
+        </span>
         <span className="conductor-work__state">
           {badge && <Badge dot tone={badge.tone} testId={`conductor-task-${slug}`}>{tr(badge.label)}</Badge>}
           {canStop && <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`conductor-stop-${slug}`} onClick={() => void stopTask(channel.id, request.id, member)} />}
@@ -249,7 +260,7 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
   return (
     <section className="conductor-head" aria-label={tr('Kanał: {name}', { name: channel.name })} data-testid={`conductor-header-${channel.id}`}>
       <ul className="conductor-head__members" aria-label={tr('Członkowie')} data-testid="conductor-members">
-        {channel.memberAgentRefs.map((ref) => <li key={ref}><MemberBadge name={nameOf(ref)} thread={threadOf(ref)} /></li>)}
+        {channel.memberAgentRefs.map((ref) => <li key={ref}><MemberBadge member={ref} name={nameOf(ref)} thread={threadOf(ref)} /></li>)}
       </ul>
       {last && (
         <div className="conductor-head__routing">

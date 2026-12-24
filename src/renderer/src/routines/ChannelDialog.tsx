@@ -1,10 +1,10 @@
 /** Makes a conductor channel or changes one: its name, the lead, the members and how much they do at once. */
 import { useEffect, useState, type JSX } from 'react';
+import { agentLabel } from '../../../shared/agentNames';
 import { agentRefSlug } from '../../../shared/catalog';
 import { agentName, CHANNEL_LIMITS, memberWorktreesOn, type ConductorChannel } from '../../../shared/conductor';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { useAgentDirectory } from '../agent/agentDirectory';
-import { KEPT_IN } from '../catalog/agentActions';
 import { useGitProbe } from '../git/gitProbe';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -25,10 +25,8 @@ const CANNOT_LEAD = PROVIDER_REGISTRY.filter((p) => p.agentTransport === 'pi-rpc
 function useChoices(channel: ConductorChannel | undefined): { choices: Choice[]; leads: Choice[] } {
   const { tr } = useI18n();
   const agents = useAgentDirectory().filter((a) => !a.broken);
-  const label = ({ name, scope }: (typeof agents)[number]) =>
-    (scope && agents.filter((a) => a.name === name).length > 1 ? `${name} (${tr(KEPT_IN[scope])})` : name);
   const gone = (channel ? [channel.leadAgentRef, ...channel.memberAgentRefs] : []).filter((ref) => !agents.some((a) => a.agentRef === ref));
-  const choices = [...agents.map((a): Choice => [a.agentRef, label(a)]), ...gone.map((ref): Choice => [ref, agentName(ref)])];
+  const choices = [...agents.map((a): Choice => [a.agentRef, agentLabel(a, agents, tr)]), ...gone.map((ref): Choice => [ref, agentName(ref)])];
   const noLeads = agents.filter((a) => CANNOT_LEAD.includes(a.provider) && a.agentRef !== channel?.leadAgentRef).map((a) => a.agentRef);
   return { choices, leads: choices.filter(([ref]) => !noLeads.includes(ref)) };
 }

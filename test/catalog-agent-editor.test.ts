@@ -16,7 +16,7 @@ vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
 });
 
 const fields = (o: Partial<UnimuxAgentFields> = {}): UnimuxAgentFields => ({
-  provider: null, model: null, effort: null, permission: null, skills: [], mcpServers: [], icon: null, color: null, subagents: [], strictMcp: null, extra: {}, ...o,
+  provider: null, model: null, effort: null, permission: null, skills: [], mcpServers: [], icon: null, color: null, displayName: null, title: null, starters: [], subagents: [], strictMcp: null, extra: {}, ...o,
 });
 function entry(agentRef: string, o: Partial<AgentEntry> = {}, def: Partial<AgentDefinition> = {}): AgentEntry {
   const [scope, ...rest] = agentRef.split(':');
@@ -108,14 +108,13 @@ beforeEach(async () => {
 afterEach(async () => { await mounted.unmount(); });
 
 describe('agents with files in the list', () => {
-  it('shows them on one line with the mark of their provider, and the place only to tell namesakes apart', async () => {
-    files = [entry('unimux:reviewer', {}, { unimux: fields({ provider: 'codex' }) }), entry('project:p:reviewer'), entry('user:tester')];
+  it('shows their face, name and job, and the place only to tell namesakes apart', async () => {
+    files = [entry('unimux:reviewer', {}, { description: 'Reads diffs. Use it often.', unimux: fields({ provider: 'codex' }) }), entry('project:p:reviewer'), entry('user:tester', {}, { unimux: fields({ displayName: 'QA friend', title: 'Runs tests', icon: 'chart' }) })];
     await changed();
     const row = (slug: string) => q(`agent-item-${slug}`);
-    expect(row('unimux-reviewer').querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon')).toBe('codex');
-    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerunimux', 'reviewerProject', 'tester']);
-    expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('tester\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
-    expect(document.querySelector('[data-testid="agent-list"] .ui-item-description')).toBeNull();
+    expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['eye', 'chart']);
+    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerReads diffsunimux', 'reviewerAbout reviewerProject', 'QA friendRuns tests']);
+    expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('QA friend\ntester\nRuns tests\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
@@ -174,6 +173,16 @@ describe('agents with files in the list', () => {
     expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
   });
 
+  it('asks about an agent by the name the list shows, with its file below', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ displayName: 'My reviewer' }) })];
+    await changed();
+    await menu('agent-item-unimux-reviewer');
+    await click(q('agent-menu-remove'));
+    expect(q('dialog-confirm').textContent).toContain('My reviewer');
+    expect(q('dialog-confirm').textContent).toContain('C:\\unimux\\reviewer.md');
+    await click(q('confirm-cancel'));
+  });
+
   it('deletes for good only when the trash did not take the file and the user agrees again', async () => {
     remove.mockResolvedValue({ ok: false, code: 'noBin' });
     const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await click(q('confirm-ok')); };
@@ -215,6 +224,39 @@ describe('agent editor', () => {
       unimux: fields({ provider: 'claude', permission: 'ask', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
     }, null);
     expect(q('agent-editor')).toBeNull();
+  });
+
+  it('gives an agent a name to show, a job, first tasks and a face, and takes the face back', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    const face = () => document.querySelector('.catalog-editor__face [data-agent-icon]')!.getAttribute('data-agent-icon');
+    expect(face()).toBe('eye');
+    await click(q('agent-editor-icon-shield'));
+    expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['shield', 'true']);
+    await click(q('agent-editor-face-auto'));
+    expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['eye', 'false']);
+    // Without a colour of its own it has the one the app gives it.
+    const auto = document.querySelector<HTMLElement>('.catalog-swatch--auto')!;
+    expect([auto.getAttribute('aria-label'), auto.title, auto.getAttribute('aria-pressed')]).toEqual(['Color chosen automatically', 'Color chosen automatically', 'true']);
+    expect(auto.style.getPropertyValue('--catalog-swatch')).toMatch(/^#[0-9a-f]{6}$/i);
+    await click(q('agent-editor-icon-tag'));
+    await typeInto(field('agent-editor-display-name'), 'My reviewer');
+    await typeInto(field('agent-editor-job'), 'Reads diffs');
+    await typeInto(field('agent-editor-starters'), '1\n2\n3\n4');
+    await click(q('agent-editor-save'));
+    expect([save.mock.calls.length, document.activeElement]).toEqual([0, q('agent-editor-starters')]);
+    expect(q('agent-editor').textContent).toContain('At most 3 tasks');
+    await typeInto(field('agent-editor-starters'), 'Check my changes\n\nCheck the branch\n');
+    await click(q('agent-editor-save'));
+    expect(save.mock.calls[0][1]).toEqual({
+      ...files[0].def, unimux: { ...files[0].def.unimux, icon: 'tag', displayName: 'My reviewer', title: 'Reads diffs', starters: ['Check my changes', 'Check the branch'] },
+    });
+  });
+
+  it('gives a copy a name of its own to show', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ displayName: 'My reviewer', starters: ['x'] }) })];
+    await open({ duplicateOf: 'unimux:reviewer' });
+    expect(field('agent-editor-display-name').value).toBe('My reviewer (2)');
+    expect(field('agent-editor-starters').value).toBe('x');
   });
 
   it('saves an edited file with its hash and everything it does not show', async () => {

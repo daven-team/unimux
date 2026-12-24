@@ -12,6 +12,7 @@ use unimux_dashboard::{Actor, Dashboard};
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::{AppCall, OpError};
 
+use crate::catalog_wiring::name_of_agent;
 use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::mcp_app::AppBridge;
@@ -94,8 +95,8 @@ async fn routine_in_cell(ctx: Arc<AppContext>, cell: &str) -> Option<String> {
     tokio::task::spawn_blocking(find).await.ok().flatten()
 }
 
-/// What the questions about scripts call an owner: the cell, conversation or routine by its name, an agent by the last part of
-/// its ref; the ID of one that is gone, for a routine that it was deleted. May read the file of the routines.
+/// What the questions about scripts call an owner: the cell, conversation or routine by its name, an agent by the name
+/// the window shows; the ID of one that is gone, for a routine that it was deleted. May read the file of the routines.
 pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
     let threads = || {
         let all = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
@@ -112,7 +113,7 @@ pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
         }
         (OwnerKind::Cell, _) => cell_name(&ctx.state.get(), id),
         (OwnerKind::Thread, _) => threads().iter().find(|thread| thread.id.0 == id).map(thread_name),
-        (OwnerKind::Agent, _) => id.rsplit(':').next().filter(|name| !name.is_empty()).map(str::to_owned),
+        (OwnerKind::Agent, _) => Some(name_of_agent(ctx, id)).filter(|name| !name.is_empty()),
     };
     name.unwrap_or_else(|| id.to_owned())
 }

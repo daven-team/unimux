@@ -4,21 +4,27 @@ import type { AgentEntry } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import type { ProviderView } from '../../../shared/providers';
 import { setCatalogAgents, setNewAgentHandler, type AgentSummary } from '../agent/agentDirectory';
+import { faceColor, faceIcon, jobOf, startersOf } from '../agent/agentFace';
 import { useStore } from '../store';
-import { providerColor } from '../theme/tokens';
 import { openAgentEditor } from './agentEditorHost';
-import { agentName, formFromEntry, hexColor } from './agentForm';
+import { agentName, formFromEntry, hexColor, isReadable, shownName } from './agentForm';
 
 /** Every agent with a file; the built-in ones come with the providers. */
 export function catalogAgents(entries: readonly AgentEntry[], views: readonly ProviderView[], defaultPermission: PermissionLevel): AgentSummary[] {
   return entries.filter((entry) => entry.scope !== 'builtin').map((entry) => {
-    const { provider, color, scope, permission } = formFromEntry(entry, { provider: 'claude', permission: defaultPermission });
+    const { provider, color, icon, scope, permission } = formFromEntry(entry, { provider: 'claude', permission: defaultPermission });
+    const fileName = agentName(entry);
+    // What was read of a broken file is never shown as its content.
+    const { description, color: claudeColor, unimux } = isReadable(entry) ? entry.def : { description: '', color: null, unimux: null };
     const view = views.find((v) => v.id === provider);
     return {
       agentRef: entry.agentRef,
-      name: agentName(entry),
+      name: shownName(entry),
       provider,
-      color: hexColor(color) ?? providerColor(provider),
+      color: faceColor(hexColor(color), claudeColor, fileName),
+      icon: faceIcon(icon, fileName, description),
+      job: jobOf(unimux?.title, description),
+      starters: startersOf(unimux?.starters),
       builtin: false,
       ready: view !== undefined && view.enabled && view.agentReady,
       scope,

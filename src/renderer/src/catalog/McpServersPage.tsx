@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MAX_SERVERS, type McpServerDef, type McpServerImport, type McpServerTestResult } from '../../../shared/mcpServers';
 import type { MessageKey } from '../../../shared/i18n';
-import { MAX_ENV_VALUE, providerDisplayName, providerEnabled, type ProviderNameSource } from '../../../shared/providers';
+import { MAX_ENV_VALUE, providerEnabled } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { BUILTIN } from '../agent/agentDirectory';
 import { SettingsRowSection } from '../components/SettingRow';
@@ -19,6 +19,7 @@ import {
   type FormProblem, type McpServerForm, type ScopeKey, type Variable,
 } from './mcpServerForm';
 import { editServers, setServerEnabled } from './mcpServerActions';
+import { useAgentNames } from './useAgentNames';
 import { clearMcpServerDraft, useMcpServerDraft } from './views';
 import './McpServersPage.css';
 
@@ -51,15 +52,15 @@ async function serverArrived(id: string): Promise<void> {
 const SCOPE_LABELS: Record<ScopeKey, MessageKey> = { projects: 'Projekty', agents: 'Agenci', profiles: 'Profile agentów' };
 
 /** The names of what a scope lists; a thing that is gone still has one, so it can be told and taken off. */
-function useScopeNames(): (key: ScopeKey, id: string) => string {
+function useScopeNames(agents: readonly string[]): (key: ScopeKey, id: string) => string {
   const { tr } = useI18n();
   const projects = useStore((st) => st.s.projects);
   const profiles = useStore((st) => st.s.profiles);
-  const settings = useStore((st) => st.s.settings);
+  const nameOf = useAgentNames(agents);
   return (key, id) => {
     if (key === 'projects') return projects.find((p) => p.id === id)?.name ?? tr('Usunięty projekt');
     if (key === 'profiles') return profiles.find((p) => p.id === id)?.name ?? tr('Usunięty profil');
-    return id.startsWith(BUILTIN) ? providerDisplayName(id.slice(BUILTIN.length), settings as ProviderNameSource) : id.slice(id.lastIndexOf(':') + 1);
+    return nameOf(id);
   };
 }
 
@@ -107,7 +108,7 @@ function useScopeOptions(): Record<ScopeKey, string[]> {
 function ScopePicker({ scope, onChange }: { scope: McpServerForm['scope']; onChange: (scope: McpServerForm['scope']) => void }) {
   const { tr } = useI18n();
   const options = useScopeOptions();
-  const nameOf = useScopeNames();
+  const nameOf = useScopeNames([...options.agents, ...scope.agents]);
   return (
     <section className="catalog-mcp-part">
       <h3 className="catalog-mcp-label">{tr('Gdzie działa')}</h3>
@@ -480,9 +481,8 @@ function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: (
 
 // ---- the list --------------------------------------------------------------------------------------------------------
 
-function ServerRow({ def, onOpen }: { def: McpServerDef; onOpen: () => void }) {
+function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnType<typeof useScopeNames>; onOpen: () => void }) {
   const { tr } = useI18n();
-  const nameOf = useScopeNames();
   const parts = SCOPE_KEYS.flatMap((key) => {
     const ids = def.scope[key] ?? [];
     return ids.length > 0 ? [`${tr(SCOPE_LABELS[key])}: ${ids.map((id) => nameOf(key, id)).join(', ')}`] : [];
@@ -515,6 +515,7 @@ function ServerRow({ def, onOpen }: { def: McpServerDef; onOpen: () => void }) {
 export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): ReactNode {
   const { tr } = useI18n();
   const servers = useServers();
+  const nameOf = useScopeNames(servers.flatMap((def) => def.scope.agents ?? []));
   const [form, setForm] = useState<McpServerForm | null>(null);
   const [found, setFound] = useState<McpServerImport[] | null>(null);
   const [isReading, setReading] = useState(false);
@@ -569,7 +570,7 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
           : (
             <Card padding="none">
               <PanelList ariaLabel={tr('Serwery MCP')}>
-                {servers.map((def) => <ServerRow key={def.id} def={def} onOpen={() => setForm(formFromDef(def))} />)}
+                {servers.map((def) => <ServerRow key={def.id} def={def} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
               </PanelList>
             </Card>
           )}

@@ -1,11 +1,11 @@
 /** The open threads at the start of the tab strip in Agent mode. Reached only through `import()` (shell/AgentStripSlot.tsx). */
 import { useEffect, useRef } from 'react';
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
-import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
+import { AgentAvatar } from './AgentAvatar';
 import { agentStatus } from './agentDirectory';
 import { closeTab, openThread, useAgent, useAgentUi, useIsChatInFront } from './agentUi';
 import { useThreads } from './threadIndex';
@@ -31,7 +31,7 @@ function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
       onAuxClick={(e) => { if (e.button === 1) closeTab(thread.id); }}
     >
-      <span className="tab-type-icon" aria-hidden="true"><ProviderIcon provider={thread.provider} size={14} /></span>
+      <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} size="xs" /></span>
       <span className="workspace-tab-label">{title}</span>
       <StatusMark status={agentStatus([thread])} />
       <UnreadBadge count={thread.unread} />

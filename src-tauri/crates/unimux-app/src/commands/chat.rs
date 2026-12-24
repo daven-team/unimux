@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 use unimux_agents::hooks::route::cell_cli;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
 use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
-use unimux_chat::conductor::agent_name;
 use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
@@ -33,7 +32,7 @@ use unimux_state::normalize::js::truthy;
 
 use super::chat_pictures::{SendOrder, bring};
 use super::pty::spawn::is_plain_session_id;
-use crate::catalog_wiring::{ensure_catalog, resolve_launch};
+use crate::catalog_wiring::{ensure_catalog, name_of_agent, resolve_launch};
 use crate::chat_wiring::{chat_if_running, ensure_chat, folder_trust};
 use crate::context::AppContext;
 use crate::orchestration::conductor::{
@@ -746,7 +745,7 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
             continue;
         }
         catalog.read_agent(agent).map_err(|e| match e.code {
-            CatalogErrorCode::NotFound => refused(NO_NAMED_AGENT, &[("name", agent_name(agent))]),
+            CatalogErrorCode::NotFound => refused(NO_NAMED_AGENT, &[("name", &name_of_agent(ctx, agent))]),
             _ => ChatError::new(ChatErrorCode::Failed, e.message),
         })?;
     }
@@ -754,7 +753,7 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
     let provider = lead.strip_prefix("builtin:").map(str::to_string);
     let provider = provider.or_else(|| Some(resolve_launch(ctx, lead, None).ok()?.provider.as_str().to_string()));
     if provider.is_some_and(|provider| !has_team_tools(&state, &provider)) {
-        return Err(refused(CANNOT_LEAD, &[("name", agent_name(lead))]));
+        return Err(refused(CANNOT_LEAD, &[("name", &name_of_agent(ctx, lead))]));
     }
     channel_store(ctx).save(channel).map_err(|e| read_only_channels(ctx, e))
 }

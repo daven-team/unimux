@@ -93,7 +93,7 @@ function editedState(base) {
 
 const AGENT = {
   name: 'qa-agent', description: 'Checks the downgrade.', tools: ['Read'], model: null, color: null, instructions: 'Check it.', extra: {},
-  unimux: { provider: 'opencode', model: null, effort: null, permission: 'ask', skills: [], mcpServers: ['qa'], icon: null, color: null, subagents: [], strictMcp: null, extra: {} },
+  unimux: { provider: 'opencode', model: null, effort: null, permission: 'ask', skills: [], mcpServers: ['qa'], icon: 'eye', color: null, displayName: 'QA agent', title: 'Checks things', starters: ['Check it'], subagents: [], strictMcp: null, extra: {} },
 };
 const ROUTINE = {
   id: '', name: 'QA routine', enabled: true, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: PROJECT }, prompt: 'Check it.',

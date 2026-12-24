@@ -17,10 +17,12 @@
 .board-section--done .board-section__title { overflow: visible; }
 .board-section--done > .ui-panel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; }
 
-/* The mark of the provider stands on the line of the title. */
+/* The face of the agent, or the mark of the provider of a cell, stands on the line of the title. */
 .ui-item.board-entry { flex: none; }
 .board-entry .ui-item-row { align-items: flex-start; }
 .board-entry .ui-item-media, .board-entry__marks { height: calc(var(--text-md) * 1.35); }
+/* As wide as a face, so the titles start in one line. */
+.board-entry__cell { display: inline-flex; justify-content: center; width: var(--space-7); }
 .board-entry .ui-item-title { font-weight: var(--weight-medium); }
 .board-entry .ui-item-meta { font-variant-numeric: tabular-nums; }
 .board-entry .ui-item-description { display: flex; flex-direction: column; gap: var(--space-1); }

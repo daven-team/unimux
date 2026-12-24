@@ -36,6 +36,8 @@ export type Entry =
 
 export interface ThreadModel {
   threadId: string;
+  /** The newest page was read: without entries the thread really has none. */
+  loaded: boolean;
   /** The keys of the shown entries, oldest first. */
   order: readonly string[];
   /** Every entry of `order`, and any unanswered approval outside the held part (it must still reach the user). */
@@ -73,6 +75,8 @@ export interface ChatRow {
   version: number;
   /** The pictures and files its entries show, in their order: they tell how high the row will be (`rowHeights.ts`). */
   media?: readonly ChatMedia[];
+  /** The first thing of the agent after a message of the user: its name stands above it. */
+  isReply?: boolean;
 }
 
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
@@ -428,11 +432,15 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
+    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
 }
+
+/** Nothing was ever said in the thread and nothing is on its way: the lead of a new channel has such a one. */
+export const isBlank = (m: ThreadModel): boolean =>
+  m.loaded && m.order.length === 0 && m.entries.size === 0 && m.queue.length === 0 && !m.starting && !m.working && !m.hasOlder && !m.hasNewer && !m.stale;
 
 /** The model after a read of the newest page that failed: what it holds stays. */
 export function withReadFailure(m: ThreadModel, { code, message }: ChatFailure): ThreadModel {
@@ -506,6 +514,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
   }
   return {
     ...m,
+    loaded: true,
     order,
     entries,
     queue: draft.queue,
@@ -776,6 +785,16 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
   const rows: ChatRow[] = [];
   const { ofMessage, drawn } = lateMedia(m);
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
+  let isAsked = false;
+  const add = (row: ChatRow): void => {
+    if (row.kind === 'user') isAsked = true;
+    else if (row.kind === 'turnFooter') isAsked = false;
+    else if (isAsked && row.kind !== 'notice') {
+      row.isReply = true;
+      isAsked = false;
+    }
+    rows.push(row);
+  };
   for (const key of m.order) {
     const entry = m.entries.get(key);
     if (!entry || drawn.has(key)) continue;
@@ -787,7 +806,7 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
     if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
       if (group === null || group.turnId !== entry.item.turnId) {
         group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };
-        rows.push(group.row);
+        add(group.row);
       }
       group.row.entryIds.push(key);
       group.newest = Math.max(group.newest, version);
@@ -797,7 +816,7 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
       continue;
     }
     group = null;
-    rows.push({ key, kind: rowKind(entry), entryIds: [key], version, ...(media.length > 0 && { media }) });
+    add({ key, kind: rowKind(entry), entryIds: [key], version, ...(media.length > 0 && { media }) });
     if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
       rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
     }

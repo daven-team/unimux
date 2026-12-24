@@ -16,7 +16,7 @@ import { Tabs, type TabDef } from '../ui/Tabs';
 import { toast } from '../ui/Toast';
 import { CardView } from './CardView';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
-import { cardOwner, useOwnerRoutines, useOwnerThreads } from './owners';
+import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
 import { PageView } from './PageView';
 import { projectNames } from './ProjectName';
 import './dashboard.css';
@@ -68,8 +68,9 @@ function CardGrid({ cards, projects, readOnly }: { cards: readonly Card[]; proje
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads(cards);
+  const nameOf = useOwnerNames(cards);
   const routines = useOwnerRoutines(cards);
-  const owners = useMemo(() => cards.map((card) => cardOwner(card, s, sessionTitles, threads, tr, routines)), [cards, s, sessionTitles, threads, tr, routines]);
+  const owners = useMemo(() => cards.map((card) => cardOwner(card, s, sessionTitles, threads, tr, nameOf, routines)), [cards, s, sessionTitles, threads, tr, nameOf, routines]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);

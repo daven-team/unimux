@@ -97,6 +97,9 @@ describe('conductor view', () => {
     expect(canMention('user:code-reviewer', members, 'look')).toBe(false);
     expect(canMention('unimux:all', members, 'look')).toBe(false);
     expect(canMention('unimux:reviewer', members, ' @src/a.ts is wrong')).toBe(false);
+    // The shown name of another member wins over the name of a file.
+    directory.setCatalogAgents([{ ...agent('Reviewer'), agentRef: 'unimux:helper' }]);
+    expect(canMention('unimux:reviewer', [...members, 'unimux:helper'], 'look')).toBe(false);
   });
 });
 
@@ -175,6 +178,18 @@ describe('the channels of a project', () => {
     }
   });
 
+  it('tells members of one name apart by their files, in the dialog and in the header', async () => {
+    directory.setCatalogAgents([agent('Lead'), { ...agent('Helper'), agentRef: 'unimux:reviewer' }, { ...agent('Helper'), agentRef: 'unimux:tester' }]);
+    await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose: vi.fn() });
+    expect(['reviewer', 'tester'].map((name) => q(`channel-member-unimux-${name}`).closest('label')?.textContent ?? q(`channel-member-unimux-${name}`).getAttribute('aria-label')))
+      .toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
+    await mounted!.unmount();
+    chat.channels.requests.mockResolvedValue([request()]);
+    await upsert(LEAD);
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-routing').textContent).toBe('Przekazuję do: Helper (reviewer, unimux), Helper (tester, unimux) (czeka)');
+  });
+
   it('keeps the dialog open and says why a channel was not saved', async () => {
     chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
     const onClose = vi.fn();
@@ -196,6 +211,7 @@ describe('the header of a channel', () => {
     await show(view.ConductorHeader, { thread: LEAD });
     expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Tester (czeka)');
     expect([...q('conductor-members').querySelectorAll('[role="img"]')].map((el) => el.getAttribute('aria-label'))).toEqual(['Reviewer: Pracuje', 'Tester: Gotowy']);
+    expect(['conductor-members', 'conductor-request-r'].map((id) => q(id).querySelectorAll('.agent-avatar').length)).toEqual([2, 2]);
     expect(q('conductor-request-old')).toBeNull();
     expect([q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent]).toEqual(['W trakcie', 'W kolejce']);
     expect(await axeViolations(q('conductor-header-c'))).toEqual([]);

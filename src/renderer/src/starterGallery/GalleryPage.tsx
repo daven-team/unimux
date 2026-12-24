@@ -4,6 +4,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { Workflow } from '../../../shared/workflows';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
+import { AgentAvatar } from '../agent/AgentAvatar';
 import { SkillEditor } from '../catalog/SkillEditor';
 import { useI18n } from '../i18n';
 import { saveWorkflow, type SaveAnswer } from '../routines/workflowActions';
@@ -123,7 +124,12 @@ export function GalleryPage() {
                 <Card
                   className="starter-gallery__card"
                   testId={`gallery-item-${item.id}`}
-                  title={<h2 className="starter-gallery__name" title={tr(item.title)}>{tr(item.title)}</h2>}
+                  title={(
+                    <span className="starter-gallery__face">
+                      {item.kind === 'agent' && <AgentAvatar agent={{ ...item, provider: 'claude' }} />}
+                      <h2 className="starter-gallery__name" title={tr(item.title)}>{tr(item.title)}</h2>
+                    </span>
+                  )}
                   actions={isAdded(item) ? <Badge tone="ok" testId={`gallery-has-${item.id}`}>{tr('Już dodane')}</Badge> : undefined}
                 >
                   <p className="starter-gallery__about">{tr(item.about)}</p>

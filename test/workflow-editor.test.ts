@@ -24,8 +24,8 @@ const workflows = {
 };
 const listeners = new Map<string, Set<() => void>>();
 const agents = [
-  { agentRef: 'builtin:claude', scope: 'builtin', editable: false, def: { name: 'claude' } },
-  { agentRef: 'unimux:reviewer', scope: 'unimux', editable: true, def: { name: 'reviewer' } },
+  { agentRef: 'builtin:claude', scope: 'builtin', problems: [], editable: false, def: { name: 'claude' } },
+  { agentRef: 'unimux:reviewer', scope: 'unimux', problems: [], editable: true, def: { name: 'reviewer' } },
 ] as unknown as AgentEntry[];
 const mc: Record<string, unknown> = {
   platform: 'win32',

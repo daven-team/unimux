@@ -165,6 +165,9 @@ pub const MCP_SERVER_OFF: &str = "wyłączyć";
 pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP";
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
+/// `agents update` of the name the user sees or of the first tasks, when nothing of the above changes (asked with the diff,
+/// always): the user picks an agent by them.
+pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
 /// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission,
 /// `{reasons}` are some of the five below, in the user's language.
@@ -230,6 +233,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_MCP_SERVER_TOGGLE,
         CONFIRM_AGENT_PRIVILEGED,
         CONFIRM_AGENT_INSTRUCTIONS,
+        CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
@@ -294,6 +298,25 @@ const SKILL_SCOPES: &[&str] = &["project", "user"];
 const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 /// Full access is the user's to give.
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
+/// The pictures the agent editor offers (`FACE_ICONS` in agentFace.ts).
+const AGENT_ICONS: &[&str] = &[
+    "agent",
+    "sparkle",
+    "search",
+    "eye",
+    "shield",
+    "checklist",
+    "edit",
+    "note",
+    "snippet",
+    "terminal",
+    "branch",
+    "database",
+    "chart",
+    "dashboard",
+    "palette",
+    "tag",
+];
 const CARD_SIZES: &[&str] = &["small", "wide", "tall", "large", "full", "fullTall"];
 const PARSE_MODES: &[&str] = &["auto", "json", "text"];
 const PAGE_OPS: &[&str] = &["list", "read", "create", "update", "remove"];
@@ -631,6 +654,10 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("skills", Strings),
             opt("mcpServers", Strings),
             opt("tools", Strings),
+            opt("displayName", Short),
+            opt("title", Short),
+            opt("starters", Strings),
+            opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
         ],
     ),
@@ -648,6 +675,10 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("skills", Strings),
             opt("mcpServers", Strings),
             opt("tools", Strings),
+            opt("displayName", Short),
+            opt("title", Short),
+            opt("starters", Strings),
+            opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
         ],
     ),
@@ -818,6 +849,9 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
+        ("agents", "displayName") => "the name the user sees, up to 60 characters",
+        ("agents", "title") => "its job in a few words, up to 80 characters",
+        ("agents", "starters") => "up to 3 first tasks the user can click, up to 160 characters each",
         ("agents", "threadId") => "from start",
         ("dashboard", "offset") => "read: nextOffset of the part before",
         ("dashboard", "replace") => "update: {old, new} instead of content; old is a text the page has exactly once",

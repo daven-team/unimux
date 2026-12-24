@@ -15,7 +15,7 @@ import { IconButton } from '../ui/IconButton';
 import { AskAgentPopover } from './AskAgentPopover';
 import { userChange } from './dashboardStore';
 import { HtmlPageFrame } from './HtmlPageFrame';
-import { cardOwner, useOwnerRoutines, useOwnerThreads } from './owners';
+import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
 import { renderPageMarkdown } from './pageMarkdown';
 import { ProjectName } from './ProjectName';
 
@@ -65,8 +65,9 @@ export function PageView({ page, projectName, readOnly = false }: { page: Page; 
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads([page]);
+  const nameOf = useOwnerNames([page]);
   const routines = useOwnerRoutines([page]);
-  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr, routines), [page, s, sessionTitles, threads, tr, routines]);
+  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr, nameOf, routines), [page, s, sessionTitles, threads, tr, nameOf, routines]);
   /** The button, while the user writes a request to the agent. */
   const [askFrom, setAskFrom] = useState<HTMLElement | null>(null);
   const [now, setNow] = useState(() => Date.now());

@@ -1,6 +1,5 @@
 /** What the gallery writes, only through the calls the editors use. Nothing that is there already is ever written over. */
-import type { AgentEntry, CatalogErrorCode } from '../../../shared/catalog';
-import type { ProviderId } from '../../../shared/providers';
+import type { AgentDefinition, AgentEntry, CatalogErrorCode } from '../../../shared/catalog';
 import type { SkillEntry } from '../../../shared/skills';
 import { openDraft, useAgentUi } from '../agent/agentUi';
 import { contentOf, draftKey } from '../agent/composerContent';
@@ -8,8 +7,7 @@ import { request } from '../catalog/agentActions';
 import { withSkillName } from '../catalog/skillsView';
 import { tr } from '../i18n';
 import { setAppMode } from '../shell/appModeActions';
-import { agentDefinition } from './drafts';
-import type { StarterAgent, StarterSkill } from './types';
+import type { StarterSkill } from './types';
 
 /** What an agent came to: its skills are written first, so that it never names one that is not there. */
 export interface AddedAgent {
@@ -19,7 +17,8 @@ export interface AddedAgent {
   failure?: { part: 'agent' | 'skill'; name: string; code: CatalogErrorCode };
 }
 
-export async function addAgent(item: StarterAgent, skills: readonly StarterSkill[], name: string, provider: ProviderId): Promise<AddedAgent> {
+export async function addAgent(def: AgentDefinition, skills: readonly StarterSkill[]): Promise<AddedAgent> {
+  const { name } = def;
   const written: string[] = [];
   for (const { id, text } of skills) {
     const result = await request(() => window.mc.skills.save(`user:${id}`, text, null));
@@ -27,7 +26,7 @@ export async function addAgent(item: StarterAgent, skills: readonly StarterSkill
     // The one the user has under this name stays, and the agent uses it.
     else if (result.code !== 'exists') return { skills: written, failure: { part: 'skill', name: id, code: result.code } };
   }
-  const result = await request(() => window.mc.catalog.save(`unimux:${name}`, agentDefinition(item, name, provider), null));
+  const result = await request(() => window.mc.catalog.save(`unimux:${name}`, def, null));
   return result.ok ? { entry: result.entry, skills: written } : { skills: written, failure: { part: 'agent', name, code: result.code } };
 }
 

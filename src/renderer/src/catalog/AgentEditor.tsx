@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { parseAgentRef, type AgentEntry, type CatalogProblem, type CatalogResult } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import type { MessageKey } from '../../../shared/i18n';
 import { parseSkillRef, type SkillEntry } from '../../../shared/skills';
-import { PROJECT_COLORS } from '../../../shared/state';
+import { AgentAvatar } from '../agent/AgentAvatar';
+import { FACE_ICONS, faceColor, faceIcon, jobOf, MAX_DISPLAY_NAME, MAX_TITLE, type FaceIcon } from '../agent/agentFace';
 import { confirmFullAccess, useModels } from '../agent/ChatHeader';
 import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
@@ -13,6 +15,7 @@ import { tr as say, useI18n } from '../i18n';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { matchesShortcut } from '../shortcuts';
 import { toast, useStore } from '../store';
+import { FACE_COLORS } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Chip } from '../ui/Chip';
@@ -30,8 +33,8 @@ import { cx } from '../ui/cx';
 import { agentMenu, copyAgent, KEPT_IN, removeAgent, request } from './agentActions';
 import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
 import {
-  agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, hexColor, isReadable, permissionOptions,
-  refForForm, skillNotes, withModel, withProvider, type AgentDefaults, type AgentForm,
+  agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, freeTitle, hexColor, isReadable, NAME_PROBLEM,
+  permissionOptions, refForForm, shownName, skillNotes, STARTERS_PROBLEM, TAKEN_PROBLEM, withModel, withProvider, type AgentDefaults, type AgentForm,
 } from './agentForm';
 import { ERRORS, problemText } from './problemText';
 import './AgentEditor.css';
@@ -110,28 +113,59 @@ function ModelField({ provider, model, onChange, testId }: { provider: ProviderI
   );
 }
 
-function ColorField({ color, onChange }: { color: string; onChange: (color: string) => void }) {
+const ICON_LABELS: Record<FaceIcon, MessageKey> = {
+  agent: 'Robot', sparkle: 'Iskra', search: 'Lupa', eye: 'Oko', shield: 'Tarcza', checklist: 'Lista zadań', edit: 'Ołówek', note: 'Notatka', snippet: 'Kod',
+  terminal: 'Terminal', branch: 'Gałąź', database: 'Baza danych', chart: 'Wykres', dashboard: 'Pulpit', palette: 'Paleta', tag: 'Etykieta',
+};
+
+/** The picture and the colour of the agent, as they will show; what is not chosen fits its name. */
+function FaceField({ form, claudeColor, onChange }: { form: AgentForm; claudeColor: string | null; onChange: (part: Partial<AgentForm>) => void }) {
   const { tr } = useI18n();
-  const own = hexColor(color);
-  const colors = own && !PROJECT_COLORS.includes(own) ? [own, ...PROJECT_COLORS] : PROJECT_COLORS;
+  const own = hexColor(form.color);
+  const colors = own && !FACE_COLORS.includes(own) ? [own, ...FACE_COLORS] : FACE_COLORS;
+  const icon = faceIcon(form.icon, form.name, form.description);
   return (
-    <div className="catalog-editor__row">
-      <span className="ui-field__label">{tr('Kolor')}</span>
-      <span className="catalog-editor__swatches" role="group" aria-label={tr('Kolor')}>
-        {colors.map((c) => (
+    <>
+      <div className="catalog-editor__stack">
+        <div className="catalog-editor__row">
+          <span className="catalog-editor__face">
+            <AgentAvatar agent={{ provider: form.provider, icon, color: faceColor(own, claudeColor, form.name) }} size="lg" />
+            <span className="ui-field__label">{tr('Ikona')}</span>
+          </span>
+          <Button variant="ghost" size="sm" disabled={!form.icon && !form.color} onClick={() => onChange({ icon: '', color: '' })} testId="agent-editor-face-auto">{tr('Dobierz automatycznie')}</Button>
+        </div>
+        <span className="catalog-editor__icons" role="group" aria-label={tr('Ikona')}>
+          {FACE_ICONS.map((name) => (
+            <IconButton key={name} icon={name} size="sm" label={tr(ICON_LABELS[name])} pressed={name === form.icon} onClick={() => onChange({ icon: name })} testId={`agent-editor-icon-${name}`} />
+          ))}
+        </span>
+      </div>
+      <div className="catalog-editor__row">
+        <span className="ui-field__label">{tr('Kolor')}</span>
+        <span className="catalog-editor__swatches" role="group" aria-label={tr('Kolor')}>
+          {colors.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={cx('catalog-swatch', c === own && 'is-on')}
+              style={{ '--catalog-swatch': c } as CSSProperties}
+              aria-label={`${tr('Kolor')} ${c}`}
+              aria-pressed={c === own}
+              onClick={() => onChange({ color: c })}
+            />
+          ))}
           <button
-            key={c}
             type="button"
-            className={cx('catalog-swatch', c === own && 'is-on')}
-            style={{ '--catalog-swatch': c } as CSSProperties}
-            aria-label={`${tr('Kolor')} ${c}`}
-            aria-pressed={c === own}
-            onClick={() => onChange(c)}
+            className={cx('catalog-swatch', 'catalog-swatch--auto', !own && 'is-on')}
+            style={{ '--catalog-swatch': faceColor(null, claudeColor, form.name) } as CSSProperties}
+            aria-label={tr('Kolor dobrany automatycznie')}
+            title={tr('Kolor dobrany automatycznie')}
+            aria-pressed={!own}
+            onClick={() => onChange({ color: '' })}
           />
-        ))}
-        <button type="button" className={cx('catalog-swatch', 'catalog-swatch--none', !own && 'is-on')} aria-label={tr('Bez koloru')} title={tr('Bez koloru')} aria-pressed={!own} onClick={() => onChange('')} />
-      </span>
-    </div>
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -175,7 +209,7 @@ function AgentDetails({ entry, projectId, defaults, hold, onClose }: ViewProps) 
     <Dialog
       open
       onClose={onClose}
-      title={isBuiltin ? providerDisplayName(provider, settings) : agentName(entry)}
+      title={isBuiltin ? providerDisplayName(provider, settings) : shownName(entry)}
       testId="agent-editor"
       initialFocus="dialog"
       footer={(
@@ -230,7 +264,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const taken = useMemo(() => (isNew ? entries.filter((e) => e.scope === 'unimux').map(agentName) : []), [entries, isNew]);
   const [initial] = useState<AgentForm>(() => {
     const form = formFromEntry(source, defaults);
-    return isNew && source ? { ...form, scope: 'unimux', name: copyName(form.name, taken) } : form;
+    if (!isNew || !source) return form;
+    // Two agents with one name on the screen would be hard to tell apart.
+    const displayName = form.displayName && freeTitle(form.displayName, entries.map(shownName));
+    return { ...form, scope: 'unimux', name: copyName(form.name, taken), displayName };
   });
   const [form, setForm] = useState(initial);
   const [isBusy, setBusy] = useState(false);
@@ -238,11 +275,13 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const [failure, setFailure] = useState<Failure | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const startersField = useRef<HTMLTextAreaElement>(null);
 
   const isDirty = (Object.keys(form) as (keyof AgentForm)[]).some((key) => form[key] !== initial[key]);
   hold.current = isDirty || isBusy;
   useUnsavedEdits(isDirty);
   const shown = isTried ? formProblems(form, taken) : [];
+  const nameProblem = shown.find((p) => p === NAME_PROBLEM || p === TAKEN_PROBLEM);
   const isClaude = form.provider === 'claude';
 
   const change = (part: Partial<AgentForm>) => setForm((now) => ({ ...now, ...part }));
@@ -271,7 +310,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
     setTried(true);
     const wrong = formProblems(form, taken);
     if (wrong.length > 0) {
-      (wrong[0] === DESCRIPTION_PROBLEM ? descriptionField : nameField).current?.focus();
+      ({ [DESCRIPTION_PROBLEM]: descriptionField, [STARTERS_PROBLEM]: startersField }[wrong[0] as string] ?? nameField).current?.focus();
       return null;
     }
     setBusy(true);
@@ -341,7 +380,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       size="xl"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={isNew ? tr('Nowy agent') : agentName(source!)}
+      title={isNew ? tr('Nowy agent') : shownName(source!)}
       testId="agent-editor"
       className="catalog-editor"
       initialFocus={isNew ? nameField : descriptionField}
@@ -373,7 +412,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
         <div className="catalog-editor__fields">
           {!isNew && source && <FileLine entry={source} />}
           {isNew && (
-            <Field label={tr('Nazwa')} error={shown[0] && shown[0] !== DESCRIPTION_PROBLEM ? tr(shown[0]) : null}>
+            <Field label={tr('Nazwa')} error={nameProblem ? tr(nameProblem) : null}>
               <Input ref={nameField} value={form.name} onChange={(name) => change({ name })} testId="agent-editor-name" />
             </Field>
           )}
@@ -389,6 +428,20 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               testId="agent-editor-description"
             />
           </Field>
+          <Field label={tr('Nazwa wyświetlana')} hint={tr('Widać ją na liście i w czacie zamiast nazwy pliku.')}>
+            <Input value={form.displayName} onChange={(displayName) => change({ displayName })} placeholder={form.name} maxLength={MAX_DISPLAY_NAME} testId="agent-editor-display-name" />
+          </Field>
+          <Field label={tr('Czym się zajmuje')} hint={tr('Krótko, widać to pod nazwą. Puste pole: początek opisu.')}>
+            <Input value={form.title} onChange={(title) => change({ title })} placeholder={jobOf(null, form.description)} maxLength={MAX_TITLE} testId="agent-editor-job" />
+          </Field>
+          <Field
+            label={tr('Pierwsze zadania')}
+            hint={tr('Po jednym w wierszu, najwyżej 3. Pusty czat z tym agentem pokaże je do kliknięcia.')}
+            error={shown.includes(STARTERS_PROBLEM) ? tr(STARTERS_PROBLEM) : null}
+          >
+            <Textarea ref={startersField} value={form.starters} onChange={(starters) => change({ starters })} rows={3} autoGrow maxRows={6} testId="agent-editor-starters" />
+          </Field>
+          <FaceField form={form} claudeColor={source?.def.color ?? null} onChange={change} />
           <div className="catalog-editor__pair">
             <Field label={tr('Dostawca')}>
               <Select value={form.provider} onChange={(e) => setForm((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
@@ -445,7 +498,6 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               testId="agent-editor-subagents"
             />
           )}
-          <ColorField color={form.color} onChange={(color) => change({ color })} />
           <details className="catalog-editor__claude" open={initial.tools !== '' || (!isClaude && initial.claudeModel !== '')}>
             <summary>{tr('Jako subagent Claude')}</summary>
             <Field label={tr('Narzędzia')} hint={tr('Puste pole: wszystkie, []: żadne.')}>

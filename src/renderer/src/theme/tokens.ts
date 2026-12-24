@@ -43,6 +43,14 @@ export function providerVar(id: string): string {
 
 export const CHART_SERIES: readonly string[] = Object.freeze(['#e8916b', '#86d4a0', '#8ab4f8', '#a78bfa', '#fcd34d', '#f0abfc', '#6d8dfa', '#a5b8ff']);
 
+/** The tints an agent's face can have (`--face-1` to `--face-8`). */
+export const FACE_COLORS: readonly string[] = Object.freeze(['#a9a4f0', '#cba4e6', '#e3a3c4', '#dda68c', '#cdbb95', '#a9c08f', '#6fbfc0', '#8cc0d6']);
+
+/** The colour names Claude Code writes into an agent file, as the nearest tint. */
+export const CLAUDE_FACE_COLORS: Readonly<Record<string, string>> = Object.freeze({
+  purple: FACE_COLORS[0], pink: FACE_COLORS[2], red: FACE_COLORS[3], orange: FACE_COLORS[3], yellow: FACE_COLORS[4], green: FACE_COLORS[5], cyan: FACE_COLORS[6], blue: FACE_COLORS[7],
+});
+
 export const STATUS_COLORS: Readonly<{ ok: string; warning: string; danger: string; info: string; working: string; waiting: string }> = Object.freeze({
   ok: '#86d4a0',
   warning: '#f5d36b',

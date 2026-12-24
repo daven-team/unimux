@@ -1,9 +1,11 @@
 /** One row of the chat: picks the card for what the row holds. */
 import { memo, type JSX } from 'react';
+import type { ProviderId } from '../../../../shared/providers';
 import { useI18n } from '../../i18n';
 import { openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
-import { branchThread } from '../agentUi';
+import { AgentAvatar } from '../AgentAvatar';
+import { branchThread, useAgent } from '../agentUi';
 import type { ChatRow, Entry } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -83,12 +85,25 @@ function RowMenu({ threadId, itemId }: { threadId: string; itemId: string }) {
   );
 }
 
+/** Whose answer begins here. */
+function SpeakerLine({ agentRef, provider }: { agentRef: string; provider: ProviderId }) {
+  const agent = useAgent(agentRef, provider);
+  return <div className="chat-row__speaker" data-testid="chat-speaker"><AgentAvatar agent={agent} />{agent.name}</div>;
+}
+
+/** Apart from the row: a thread changes with every count of its tokens, and the cards must not be drawn again for that. */
+function Speaker({ threadId }: { threadId: string }) {
+  const thread = useThread(threadId);
+  return thread ? <SpeakerLine agentRef={thread.agentRef} provider={thread.provider} /> : null;
+}
+
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries } = props;
   const [itemId] = row.entryIds;
   return (
     <RowThread value={threadId}>
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
+        {row.isReply && <Speaker threadId={threadId} />}
         <Content {...props} />
         {isBranchable(entries[0]) && <RowMenu threadId={threadId} itemId={itemId} />}
       </div>
@@ -109,7 +124,7 @@ const StoredRow = memo(
     const { entries } = chatWire().store(threadId).get();
     return <RowFrame threadId={threadId} row={row} entries={row.entryIds.flatMap((id) => entries.get(id) ?? [])} expanded={expanded} cwd={cwd} />;
   },
-  (a, b) => a.threadId === b.threadId && a.row.key === b.row.key && a.row.version === b.row.version && a.expanded === b.expanded && a.cwd === b.cwd,
+  (a, b) => a.threadId === b.threadId && a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.expanded === b.expanded && a.cwd === b.cwd,
 );
 
 export function ChatRowView({ threadId, row, expanded }: { threadId: string; row: ChatRow; expanded?: boolean }): JSX.Element {

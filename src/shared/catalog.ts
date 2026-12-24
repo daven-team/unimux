@@ -17,6 +17,12 @@ export interface UnimuxAgentFields {
   mcpServers: string[];
   icon: string | null;
   color: string | null;
+  /** What the user reads instead of the file name, which stays the identity of the agent. */
+  displayName: string | null;
+  /** Its job in a few words, under the name. */
+  title: string | null;
+  /** First tasks an empty chat offers. */
+  starters: string[];
   /** Names of the catalog agents a Claude session gets as subagents. */
   subagents: string[];
   /** Only the servers of `mcpServers`, none of the CLI's own. */

@@ -11,6 +11,7 @@ import { providerDisplayName, type ProviderId } from '../../../shared/providers'
 import type { Routine } from '../../../shared/routines';
 import { findCell, getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
+import { useAgentNames } from '../catalog/useAgentNames';
 
 export interface CardOwner {
   label: string;
@@ -34,7 +35,7 @@ const newestOf = (threads: readonly OwnerThread[]): OwnerThread | null =>
 
 export function cardOwner(
   card: Owned, s: AppState, sessionTitles: Readonly<Record<string, string>>, threads: readonly OwnerThread[],
-  tr: (key: MessageKey) => string, routines: readonly OwnerRoutine[] = [],
+  tr: (key: MessageKey) => string, nameOf: (agentRef: string) => string, routines: readonly OwnerRoutine[] = [],
 ): CardOwner {
   const { ownerKind, ownerId } = card;
   if (ownerKind === 'cell') {
@@ -67,8 +68,12 @@ export function cardOwner(
   }
   // `unimux:<name>`, `user:<name>` or `project:<projectId>:<name>`; its newest conversation tells the provider it runs on.
   const newest = newestOf(threads.filter((t) => t.agentRef === ownerId));
-  return { label: ownerId.slice(ownerId.lastIndexOf(':') + 1), provider: newest?.provider ?? null };
+  return { label: nameOf(ownerId), provider: newest?.provider ?? null };
 }
+
+/** The names of the agents that own something (`nameOf` of `cardOwner`). */
+export const useOwnerNames = (cards: readonly Owned[]): ((agentRef: string) => string) =>
+  useAgentNames(cards.filter((card) => card.ownerKind === 'agent').map((card) => card.ownerId));
 
 const NONE: readonly ChatThread[] = [];
 

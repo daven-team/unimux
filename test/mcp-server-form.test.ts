@@ -86,7 +86,9 @@ describe('the page', () => {
       platform: 'win32',
       mcpServers: api,
       features: async () => ({ agentMode: true }),
-      catalog: { list: async () => [{ agentRef: 'builtin:claude', scope: 'builtin' }, { agentRef: 'unimux:reviewer', scope: 'unimux' }] },
+      catalog: { list: async () => [
+        { agentRef: 'builtin:claude', scope: 'builtin', problems: [], def: { unimux: null } }, { agentRef: 'unimux:reviewer', scope: 'unimux', problems: [], def: { unimux: { displayName: 'Diff reader' } } },
+      ] },
       applyStateEdit: () => { calls.push(['edit']); return new Promise(() => undefined); },
       loadState: async () => store.getS(),
       loadSnapshot: () => new Promise(() => undefined),
@@ -119,6 +121,11 @@ describe('the page', () => {
     expect(await axeViolations(find('mcp-servers-page'))).toEqual([]);
     await click('mcp-server-enable-s1');
     expect(servers()).toEqual([{ ...GH, enabled: false }]);
+  });
+
+  it('says which agents get a server by the names the user knows', async () => {
+    await open([{ ...GH, scope: { agents: ['unimux:reviewer', 'builtin:claude', 'user:gone'] } }]);
+    expect(find('mcp-server-row-s1').textContent).toContain('Diff reader, Claude Code, gone');
   });
 
   it('saves the definition first, then each typed secret', async () => {

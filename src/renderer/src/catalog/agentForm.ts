@@ -4,6 +4,9 @@ import type { PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
+import { MAX_STARTER, MAX_STARTERS } from '../agent/agentFace';
+
+export { isReadable, shownName } from '../../../shared/agentNames';
 
 export type AgentFormScope = 'unimux' | 'user' | 'project';
 
@@ -24,6 +27,11 @@ export interface AgentForm {
   subagents: string[];
   color: string;
   icon: string;
+  /** What the user reads instead of the name. */
+  displayName: string;
+  title: string;
+  /** One first task in a line. */
+  starters: string;
   strictMcp: boolean;
   scope: AgentFormScope;
   /** Frontmatter keys unimux does not know. */
@@ -75,8 +83,8 @@ function parseTools(text: string): string[] | null {
 /** The name an agent goes by; its file may say another one. */
 export const agentName = (entry: AgentEntry): string => entry.agentRef.slice(entry.agentRef.lastIndexOf(':') + 1);
 
-/** Whether `entry.def` holds what the file says; otherwise nothing of it may be edited or copied. */
-export const isReadable = (entry: AgentEntry): boolean => !entry.problems.some((p) => p.code === 'invalidFrontmatter' || p.code === 'tooLarge');
+const starterLines = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter(Boolean);
+const startersText = (starters: readonly string[] | undefined): string => (starters ?? []).map((text) => text.replace(/\s+/g, ' ').trim()).join('\n');
 
 /** A colour a file names, only as `#rrggbb`: it goes into styles. */
 export const hexColor = (color: string | null | undefined): string | null => (color && /^#[0-9a-f]{6}$/i.test(color) ? color : null);
@@ -86,7 +94,7 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
   if (!entry) {
     return {
       name: '', description: '', provider: defaults.provider, model: '', claudeModel: '', tools: '', permission: defaults.permission, instructions: '',
-      skills: [], mcpServers: [], subagents: [], color: '', icon: '', strictMcp: false, scope: 'unimux', extra: {},
+      skills: [], mcpServers: [], subagents: [], color: '', icon: '', displayName: '', title: '', starters: '', strictMcp: false, scope: 'unimux', extra: {},
     };
   }
   const { def } = entry;
@@ -106,6 +114,9 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
     subagents: own?.subagents ?? [],
     color: own?.color ?? '',
     icon: own?.icon ?? '',
+    displayName: own?.displayName ?? '',
+    title: own?.title ?? '',
+    starters: startersText(own?.starters),
     strictMcp: own?.strictMcp ?? false,
     scope,
     extra: def.extra,
@@ -131,6 +142,9 @@ export function definitionFromForm(form: AgentForm, base: AgentDefinition | null
     mcpServers: form.mcpServers,
     icon: form.icon || null,
     color: form.color || null,
+    displayName: form.displayName.trim() || null,
+    title: form.title.trim() || null,
+    starters: old && form.starters === startersText(old.starters) ? old.starters : starterLines(form.starters),
     subagents: form.subagents,
     strictMcp: form.strictMcp === (old?.strictMcp ?? false) ? old?.strictMcp ?? null : form.strictMcp,
     extra: old?.extra ?? {},
@@ -150,6 +164,7 @@ export function definitionFromForm(form: AgentForm, base: AgentDefinition | null
 
 export const NAME_PROBLEM = 'Nazwa: małe litery, cyfry i myślniki (do 64 znaków)';
 export const DESCRIPTION_PROBLEM = 'Opis: od 1 do 1024 znaków';
+export const STARTERS_PROBLEM = 'Najwyżej 3 zadania, każde do 160 znaków';
 export const TAKEN_PROBLEM = 'Agent o tej nazwie już istnieje';
 
 /** What keeps the form from being saved, the rules of unimux-catalog. */
@@ -158,6 +173,8 @@ export function formProblems(form: AgentForm, takenNames: readonly string[]): Me
   if (!parseAgentRef(`unimux:${form.name}`)) problems.push(NAME_PROBLEM);
   else if (takenNames.includes(form.name)) problems.push(TAKEN_PROBLEM);
   if (!form.description.trim() || [...form.description].length > MAX_DESCRIPTION) problems.push(DESCRIPTION_PROBLEM);
+  const starters = starterLines(form.starters);
+  if (starters.length > MAX_STARTERS || starters.some((text) => [...text].length > MAX_STARTER)) problems.push(STARTERS_PROBLEM);
   return problems;
 }
 
@@ -184,6 +201,13 @@ export function copyName(name: string, takenNames: readonly string[]): string {
     const copy = `${base.slice(0, MAX_NAME - `-${n}`.length).replace(/-+$/, '')}-${n}`;
     if (!takenNames.includes(copy)) return copy;
   }
+}
+
+/** The title itself, or the first free one after it: `Review (2)`. */
+export function freeTitle(title: string, taken: readonly string[]): string {
+  let free = title;
+  for (let n = 2; taken.includes(free); n++) free = `${title} (${n})`;
+  return free;
 }
 
 export interface SkillNotes {

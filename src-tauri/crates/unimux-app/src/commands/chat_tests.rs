@@ -239,7 +239,7 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let agents = ctx.data_dir.join("agents");
     std::fs::create_dir_all(&agents).unwrap();
     std::fs::write(agents.join("lead.md"), "---\nname: lead\ndescription: Leads\n---\nLead.\n").unwrap();
-    let on_pi = "---\nname: small\ndescription: Works\nunimux:\n  provider: pi\n---\nWork.\n";
+    let on_pi = "---\nname: small\ndescription: Works\nunimux:\n  provider: pi\n  displayName: Small one\n---\nWork.\n";
     std::fs::write(agents.join("small.md"), on_pi).unwrap();
     let save = async |project: &str, lead: &str, member: &str| {
         let channel =
@@ -249,8 +249,8 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     let codex = "builtin:codex";
     let language = crate::lifecycle::language(&ctx);
     let (gone, nonsense) = ([("name", "gone")], [("name", "nonsense")]);
-    // Pi takes no MCP servers, so it has nothing to hand out tasks with.
-    let (pi, small) = ([("name", "pi")], [("name", "small")]);
+    // Pi takes no MCP servers, so it has nothing to hand out tasks with. The names are those the window shows.
+    let (pi, small) = ([("name", "Pi")], [("name", "Small one")]);
     for (project, lead, member, key, params) in [
         ("p2", "unimux:lead", codex, NO_PROJECT, &[][..]),
         ("p1", "unimux:gone", codex, NO_NAMED_AGENT, &gone[..]),

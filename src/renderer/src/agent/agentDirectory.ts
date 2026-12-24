@@ -6,6 +6,7 @@ import { foldText } from '../../../shared/noteTools';
 import type { ProviderId, ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { providerColor } from '../theme/tokens';
+import type { FaceIcon } from './agentFace';
 
 export interface AgentSummary {
   /** `builtin:<provider>`, or the reference of an agent the user defined. */
@@ -13,6 +14,12 @@ export interface AgentSummary {
   name: string;
   provider: ProviderId;
   color: string;
+  /** Its picture; without one the mark of the provider stands for it. */
+  icon?: FaceIcon;
+  /** What it does, of an own agent; a built-in one does anything (`useAgentJob`). */
+  job?: string;
+  /** First tasks its file offers. */
+  starters?: readonly string[];
   builtin: boolean;
   /** Its provider can run in Agent mode now. */
   ready: boolean;
@@ -27,6 +34,8 @@ export interface AgentSummary {
 export const BUILTIN = 'builtin:';
 
 export { agentRefSlug } from '../../../shared/catalog';
+/** Of an own agent the name of its file, of a built-in one its provider. */
+export { agentName as agentFileName } from '../../../shared/conductor';
 
 export function builtinAgents(views: readonly ProviderView[]): AgentSummary[] {
   return PROVIDER_REGISTRY.flatMap(({ id, agentTransport }) => {
@@ -102,13 +111,14 @@ export interface AgentThreads extends ThreadGroups {
   agent: AgentSummary;
 }
 
-/** The agents whose name holds `query`, with all their threads, and those with such thread titles, with only these threads. */
+/** The agents whose name, file name or job holds `query`, with all their threads, and those with such thread titles, with only these threads. */
 export function searchAgents(rows: readonly AgentThreads[], query: string): readonly AgentThreads[] {
   const wanted = foldText(query.trim());
   if (!wanted) return rows;
   const matches = (text: string) => foldText(text).includes(wanted);
   return rows.flatMap((row) => {
-    if (matches(row.agent.name)) return [row];
+    const { name, job = '', agentRef } = row.agent;
+    if ([name, job, agentName(agentRef)].some(matches)) return [row];
     const main = row.main && matches(row.main.title) ? row.main : null;
     const side = row.side.filter((t) => matches(t.title));
     const archived = row.archived.filter((t) => matches(t.title));

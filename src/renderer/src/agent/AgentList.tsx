@@ -1,5 +1,6 @@
 /** The home panel of Agent mode: the agents of the project with their threads. Reached only through `import()` (panelRegistry.tsx). */
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { agentMark } from '../../../shared/agentNames';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
@@ -7,7 +8,6 @@ import { switchProject } from '../actions';
 import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
-import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { ConductorChannelsSection } from '../routines/ConductorView';
 import { openSettings } from '../settings/openSettings';
@@ -25,8 +25,9 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
+  agentFileName, agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
 } from './agentDirectory';
+import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { archiveThread, openDraft, openThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
 import { useThreads } from './threadIndex';
@@ -60,16 +61,17 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
 }
 
 /** Tells agents of the same name apart; an agent with a name of its own says where it is in its tooltip only. */
-function ScopeBadge({ scope }: { scope: NonNullable<AgentSummary['scope']> }) {
+function MarkBadge({ mark, agent: { agentRef, name, scope } }: { mark: string; agent: AgentSummary }) {
   const { tr } = useI18n();
-  const label = tr(KEPT_IN[scope]);
-  return <Badge role="img" aria-label={label} title={label}>{scope === 'unimux' ? 'unimux' : tr(scope === 'user' ? 'Dla mnie' : 'Projekt')}</Badge>;
+  const file = agentFileName(agentRef);
+  const label = [...(file === name ? [] : [file]), ...(scope ? [tr(KEPT_IN[scope])] : [])].join(', ');
+  return <Badge className="agent-list__mark" role="img" aria-label={label} title={label}>{mark}</Badge>;
 }
 
 interface AgentRowsProps {
   projectId: string;
-  /** Another agent of the list has the same name. */
-  isNamesake: boolean;
+  /** Tells it from another agent of the list with the same name. */
+  mark: string | null;
   /** The agent with all its threads: what its own row says and opens. */
   row: AgentThreads;
   /** The same agent with the threads to list; a search leaves some out. */
@@ -83,7 +85,7 @@ interface AgentRowsProps {
 
 const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [main, ...side] : side);
 
-function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
+function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
   const { agent, main } = row;
   const { archived } = found;
   const { tr, language } = useI18n();
@@ -97,10 +99,13 @@ function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold
   // The results of a search stay open.
   const canFold = hasThreads && !isSearch;
   const status = agentStatus(openThreads(row));
+  const job = useAgentJob(agent);
   const about = agent.builtin
     ? tr('{name} (wbudowany)', { name: agent.name })
     : [
       agent.name,
+      ...(agentFileName(agentRef) !== agent.name ? [agentFileName(agentRef)] : []),
+      ...(job ? [job] : []),
       ...(broken ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
       ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
     ].join('\n');
@@ -135,15 +140,16 @@ function AgentRows({ projectId, isNamesake, row, found, isSearch, isOpen, onFold
             <span className="agent-list__chevron" aria-hidden="true" onClick={canFold ? (e) => { e.stopPropagation(); onFold(!isOpen); } : undefined}>
               {canFold && <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
             </span>
-            <ProviderIcon provider={agent.provider} />
+            <AgentAvatar agent={agent} />
           </>
         )}
         title={today === null
           ? <span title={about}>{agent.name}</span>
           : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agentRef)}`}>{agent.name}</span>}
+        description={job || undefined}
         meta={(
           <>
-            {isNamesake && scope && <ScopeBadge scope={scope} />}
+            {mark !== null && <MarkBadge mark={mark} agent={agent} />}
             <StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready ? 'idle' : 'notReady'} />
           </>
         )}
@@ -190,7 +196,6 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const rows = agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
   const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
-  const isNamesake = ({ scope, name }: AgentSummary) => scope !== undefined && agents.filter((a) => a.scope !== undefined && a.name === name).length > 1;
 
   return (
     <>
@@ -209,7 +214,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
               <AgentRows
                 key={agentRef}
                 projectId={projectId}
-                isNamesake={isNamesake(found.agent)}
+                mark={agentMark(found.agent, agents, tr)}
                 row={rows.find((row) => row.agent === found.agent) ?? found}
                 found={found}
                 isSearch={isSearch}
