@@ -13,12 +13,12 @@ export type ComposerKey = 'send' | 'newline' | 'recall' | 'slash' | 'none';
 
 export function composerKey(
   e: { key: string; shiftKey: boolean; isComposing: boolean },
-  s: { text: string; history: readonly string[]; attachments?: readonly Attachment[] },
+  s: { text: string; history: readonly string[]; attachments?: readonly Attachment[]; isAdding?: boolean },
 ): ComposerKey {
   if (e.isComposing) return 'none';
   if (e.key === 'Enter') {
     if (e.shiftKey) return 'newline';
-    return s.text.trim() || s.attachments?.length ? 'send' : 'none';
+    return s.text.trim() || s.attachments?.length || s.isAdding ? 'send' : 'none';
   }
   if (e.key === 'ArrowUp' && !e.shiftKey && recalledText(s.history, s.text) !== null) return 'recall';
   return e.key === '/' && s.text === '' ? 'slash' : 'none';
@@ -55,6 +55,10 @@ export const seesPictures = (transport: AgentTransport | null, caps: AdapterCaps
 
 /** A picture that never was a file: an agent that sees no pictures can do nothing with it. */
 export const isPasted = ({ kind, media }: Attachment): boolean => kind === 'image' && media !== undefined && !media.sourcePath;
+
+/** Whether a message in a channel may go to its members, who see pictures even when the lead does not. The service decides, and
+ *  keeps one in the queue that is for the lead after all (Rust `route_message`). */
+export const startsWithMention = (text: string): boolean => /^[\s,]*@\S/.test(text);
 
 /** Which dropped files may go as pictures; the agent gets the paths of the others in the text. */
 export function splitDrop(files: readonly DroppedFile[], sees: boolean | null): { pictures: DroppedFile[]; others: DroppedFile[] } {

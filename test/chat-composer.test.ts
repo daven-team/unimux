@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  agentTransportOf, composerKey, dropText, moveQueued, pasteText, recalledText, removeQueued, seesPictures, sendModes, splitDrop,
+  agentTransportOf, composerKey, dropText, moveQueued, pasteText, recalledText, removeQueued, seesPictures, sendModes, splitDrop, startsWithMention,
 } from '../src/renderer/src/agent/composerLogic';
 import { ChatRequestError } from '../src/renderer/src/agent/chatErrors';
 import { chatWire } from '../src/renderer/src/agent/wire';
@@ -56,6 +56,10 @@ describe('composer', () => {
     expect(seesPictures('acp', caps)).toBeNull();
     expect(seesPictures('acp', { ...caps, images: false })).toBe(false);
     expect(seesPictures('acp', { ...caps, images: true })).toBe(true);
+  });
+  it('knows a message that may be for the members of a channel', () => {
+    expect(['@codex look', ' @a, @b go', '@all x'].every(startsWithMention)).toBe(true);
+    expect(['look @codex', '@ codex', ''].some(startsWithMention)).toBe(false);
   });
   it('knows how the agent of a thread is reached', () => {
     expect(agentTransportOf('claude')).toBe('claude-stream-json');
@@ -210,9 +214,15 @@ describe('composer of a thread', () => {
       { type: 'userMessage', itemId: `${threadId}:${n}:0`, text, attachments: [] },
       { type: 'turnEnded', turnId: `${threadId}:${n}`, status: { status: 'completed' }, durationMs: 1 },
     ];
+    const [begun, said, ended] = turn(4, 'routine', 'digest');
     await push(...turn(1, 'user', 'mine'), ...turn(2, 'queue', 'queued'), ...turn(3, 'routine', 'nightly'));
+    // A message to the members of a channel has no turn of its own, and may come while an automation works.
+    await push({ type: 'userMessage', itemId: 'x', text: '@a go', attachments: [] });
+    await push(begun, said, { type: 'userMessage', itemId: `${threadId}:4:1`, text: '@b go', attachments: [] }, ended);
+    // A turn that an automation began and that broke off before its message.
+    await push(begun, ended, { type: 'userMessage', itemId: 'y', text: '@c go', attachments: [] });
     await act(async () => field().focus());
-    for (const text of ['queued', 'mine', 'mine']) {
+    for (const text of ['@c go', '@b go', '@a go', 'queued', 'mine', 'mine']) {
       await press(field(), 'ArrowUp');
       expect(field().value).toBe(text);
     }
@@ -399,6 +409,59 @@ describe('a pasted picture', () => {
     expect(toastRows().at(-1).text).toBe('This picture is larger than 20 MB.');
   });
 
+  it('goes with a message that is sent in the same moment, and nobody writes on until then', async () => {
+    let answer = (_: unknown) => {};
+    media.add.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await write('see');
+    const pasted = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { files: [shot()], getData: () => '' } });
+    await act(async () => {
+      field().dispatchEvent(pasted);
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(field().readOnly).toBe(true);
+    await act(async () => answer(kept('a.png')));
+    expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'queue']]);
+    expect([field().value, field().readOnly, q('chat-attach-0')]).toEqual(['', false, null]);
+  });
+
+  it('is waited for while the path of a dropped file is asked for; a file without one holds the message back', async () => {
+    let answer = (_: string[]) => {};
+    const paths = vi.spyOn(window.mc, 'pathsForFiles').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await write('see');
+    await drop([file('ok.png'), file('a.ts')]);
+    await press(field(), 'Enter');
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => answer(['C:\\p\\ok.png', 'C:\\p\\a.ts']));
+    await vi.waitFor(() => expect(send.mock.calls).toEqual([[threadId, input('see @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'queue']]));
+    await write('again');
+    paths.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await drop([file('ok.png')]);
+    await press(field(), 'Enter');
+    await act(async () => answer(['']));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([field().value, field().readOnly]).toEqual(['again', false]);
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledTimes(2);
+    // The paths of a paste are asked for as such.
+    paths.mockReset().mockResolvedValue(['C:\\p\\a.ts']);
+    await paste([file('a.ts')]);
+    expect(paths).toHaveBeenCalledWith([expect.any(File)], true);
+    paths.mockRestore();
+  });
+
+  it('goes to the members of a channel also when the lead sees none', async () => {
+    await act(async () => listeners['chat:threads']({ upserts: [{ ...thread(threadId), channelId: 'c' }], removed: [] }));
+    await push({ type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, images: false } });
+    await write('look');
+    await paste([shot()]);
+    expect(q('chat-unseen')).not.toBeNull();
+    await write('@codex look');
+    expect(q('chat-unseen')).toBeNull();
+    await press(field(), 'Enter');
+    expect(send.mock.calls).toEqual([[threadId, input('@codex look', [expect.objectContaining({ kind: 'image' })]), 'queue']]);
+  });
+
   it('comes back with a message that was refused', async () => {
     send.mockResolvedValueOnce({ ok: false, code: 'capReached' });
     await write('see');
@@ -435,9 +498,16 @@ describe('a pasted picture', () => {
     expect(field().value).toBe('@C:/p/ok.png ');
   });
 
+  // The service says which pictures the agent cannot use: one that lost its file too, none of a message to members.
   it('waits in the queue of an agent that sees none until the user decides', async () => {
-    const waits = { ...message('a'), attachments: [{ kind: 'image' as const, path: 'a.png', mime: null, media: kept('a.png').media as any }] };
-    await push({ type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, images: false } }, { type: 'queueChanged', items: [waits] });
+    const { media: shotMedia } = kept('a.png', { sourcePath: 'C:\\tmp\\a.png' });
+    const waits = { ...message('a'), attachments: [{ kind: 'image' as const, path: 'a.png', mime: null, media: shotMedia as any }], unseen: [shotMedia.id] };
+    await push(
+      { type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, images: false } },
+      { type: 'queueChanged', items: [{ ...waits, unseen: undefined }] },
+    );
+    expect([q('chat-unseen'), q('chat-queue-send-a') !== null]).toEqual([null, true]);
+    await push({ type: 'queueChanged', items: [waits] });
     expect(queueRows()).toEqual(['A \u00b7 a.png']);
     expect(q('chat-queue-send-a')).toBeNull();
     await click(q('chat-unseen-save'));
@@ -445,6 +515,18 @@ describe('a pasted picture', () => {
     await push({ type: 'queueChanged', items: [{ ...waits, text: '' }] });
     await click(q('chat-unseen-remove'));
     expect(setQueue).toHaveBeenLastCalledWith(threadId, []);
+  });
+
+  it('is taken out of the queue as it is when the picture was saved', async () => {
+    const { media: shotMedia } = kept('a.png');
+    const waits = { ...message('a'), attachments: [{ kind: 'image' as const, path: 'a.png', mime: null, media: shotMedia as any }], unseen: [shotMedia.id] };
+    await push({ type: 'queueChanged', items: [waits] });
+    let answer = (_: unknown) => {};
+    media.saveToProject.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click(q('chat-unseen-save'));
+    await push({ type: 'queueChanged', items: [{ ...waits, text: 'edited', attachments: waits.attachments.map((a) => ({ ...a })) }, message('b')] });
+    await act(async () => answer({ ok: true, path: 'C:\\wt\\a.png' }));
+    expect(setQueue.mock.calls).toEqual([[threadId, [{ ...waits, text: 'edited @a.png', attachments: [] }, message('b')]]]);
   });
 });
 
@@ -487,6 +569,20 @@ describe('prompts behind "/"', () => {
     await press(field(), 'Enter');
     expect(field().value).toBe('Use the skill "tidy-tests": ');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('leaves a command of the agent alone that is only a part of the name of a skill', async () => {
+    const skill = (name: string) => ({ skillRef: `user:${name}`, name, description: '', projectId: null, enabled: true, readBy: ['claude'] });
+    skills.mockResolvedValue([skill('a-check'), skill('strategic-compact'), skill('check-api')]);
+    await slash('compact');
+    expect(q('chat-skill-user:strategic-compact')).not.toBeNull();
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenLastCalledWith(threadId, input('/compact'), 'queue');
+    // What begins with the text goes first, and Enter picks it.
+    await slash('check');
+    expect([...document.querySelectorAll('[data-testid^="chat-skill-"]')].map((el) => el.textContent)).toEqual(['check-api', 'a-check']);
+    await press(field(), 'Enter');
+    expect(field().value).toBe('Use the skill "check-api": ');
   });
 
   it('takes the arrows, and gives letters and Esc back to the field', async () => {

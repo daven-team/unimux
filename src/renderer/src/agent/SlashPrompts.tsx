@@ -23,14 +23,22 @@ export function slashPrompts(projectId: string, query: string): SlashChoice[] {
     .map(({ id, name }) => ({ kind: 'prompt', id, name }));
 }
 
-/** The skills that the CLI of `provider` loads whose name holds `query`; one of the project goes before one of the user with its name. */
+/** What Enter picks while the focus is in the field: the first row. A skill only by the start of its name, else the text goes to
+ *  the agent: "/compact" is its own command, also for a user with a skill "strategic-compact". */
+export function enterChoice(choices: readonly SlashChoice[], query: string): SlashChoice | null {
+  const [first] = choices;
+  return first && (first.kind === 'prompt' || foldText(first.name).startsWith(foldText(query.trim()))) ? first : null;
+}
+
+/** The skills that the CLI of `provider` loads whose name holds `query`, first those that begin with it; one of the project goes before one of the user with its name. */
 export function slashSkills(skills: readonly SkillEntry[], provider: string, query: string): SlashChoice[] {
   const wanted = foldText(query.trim());
   const usable = skills.filter(({ enabled, readBy, name }) => enabled && readBy.includes(provider) && foldText(name).includes(wanted));
   const own = new Set(usable.filter(({ projectId }) => projectId !== null).map(({ name }) => name));
+  const isLater = ({ name }: SkillEntry): number => (foldText(name).startsWith(wanted) ? 0 : 1);
   return usable
     .filter(({ projectId, name }) => projectId !== null || !own.has(name))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => isLater(a) - isLater(b) || a.name.localeCompare(b.name))
     .map(({ skillRef, name }) => ({ kind: 'skill', id: skillRef, name }));
 }
 
@@ -55,6 +63,8 @@ export function useSlashSkills(projectId: string, isOpen: boolean): readonly Ski
 interface SlashPromptsProps {
   /** The prompts first, as they are drawn. */
   choices: readonly SlashChoice[];
+  /** The row that Enter picks from the field. */
+  picked: SlashChoice | null;
   anchor: HTMLElement;
   /** The element around the menu, for the composer to move the focus in. */
   ref: RefObject<HTMLDivElement | null>;
@@ -65,7 +75,7 @@ interface SlashPromptsProps {
   onType: () => void;
 }
 
-export function SlashPrompts({ choices, anchor, ref, onPick, onClose, onType }: SlashPromptsProps) {
+export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, onType }: SlashPromptsProps) {
   const { tr } = useI18n();
   const host = usePortalHost();
   const [focused, setFocused] = useState(false);
@@ -102,7 +112,7 @@ export function SlashPrompts({ choices, anchor, ref, onPick, onClose, onType }: 
         anchor={rect}
         placement="top-start"
         autoFocus="none"
-        demoStates={focused ? undefined : { [choices[0].id]: 'hover' }}
+        demoStates={focused || !picked ? undefined : { [picked.id]: 'hover' }}
         onClose={onClose}
         testId="chat-prompts"
         className="chat-slash"

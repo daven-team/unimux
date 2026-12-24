@@ -86,17 +86,18 @@ export function dropPictures(attachments: readonly Attachment[]): void {
 }
 
 /** Adds a picture to the message of a composer. A rejection says why it cannot go to an agent as a picture. */
-async function addPicture(key: string, path: string | null, keep: (owner: MediaOwner) => Promise<ChatResult<{ media: ChatMedia }>>, source?: Blob): Promise<void> {
+async function addPicture(key: string, path: string | null, keep: (owner: MediaOwner) => Promise<{ media: ChatMedia; source?: Blob }>): Promise<void> {
   const { attachments, adding = 0 } = contentOf(key);
   if (attachments.length + adding >= MAX_PICTURES) {
     throw new Error(tr('W jednej wiadomości może być najwyżej tyle obrazów: {count}.', { count: MAX_PICTURES }));
   }
+  // Before anything is waited for: a message that is sent now goes with the picture.
   changeContent(key, { adding: adding + 1 });
   const draft = crypto.randomUUID();
   const owner = { draft };
   let added: Attachment | null = null;
   try {
-    const { media } = await got(keep(owner));
+    const { media, source } = await keep(owner);
     added = { kind: 'image', path: path ?? media.name, mime: media.mime, media, draft };
     if (media.kind !== 'image') refuse(UNUSABLE);
     const size = smallerSize(media);
@@ -129,19 +130,19 @@ function nameOf(file: File): string {
 }
 
 /** Adds a picture from the clipboard. One of another type, like a BMP, becomes a PNG where the window can draw it. */
-export async function addPasted(key: string, file: File): Promise<void> {
+export const addPasted = (key: string, file: File): Promise<void> => addPicture(key, null, async (owner) => {
   let source: Blob = file;
   let name = nameOf(file);
   if (!KEPT_TYPES.includes(file.type)) {
     source = await redraw(file, null, false).catch(() => refuse(UNUSABLE));
     name = name.replace(/(\.[^.]*)?$/, source.type === 'image/jpeg' ? '.jpg' : '.png');
   }
-  const bytes = await bytesOf(source);
-  await addPicture(key, null, (owner) => window.mc.chat.media.add(owner, bytes, name), source);
-}
+  const { media } = await got(window.mc.chat.media.add(owner, await bytesOf(source), name));
+  return { media, source };
+});
 
 /** Adds a file the user dropped or chose. */
-export const addPictureFile = (key: string, abs: string): Promise<void> => addPicture(key, abs, (owner) => window.mc.chat.media.addPath(owner, abs));
+export const addPictureFile = (key: string, abs: string): Promise<void> => addPicture(key, abs, (owner) => got(window.mc.chat.media.addPath(owner, abs)));
 
 /** Saves pictures into the folder of a thread or a project; their paths there. */
 export async function saveToProject(attachments: readonly Attachment[], threadId: string | null, place: { thread: string } | { project: string }): Promise<string[]> {

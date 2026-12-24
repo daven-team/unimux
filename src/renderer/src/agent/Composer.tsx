@@ -19,17 +19,17 @@ import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { changeContent, contentOf, draftKey, rememberSent, returnToContent, sentTexts, useComposerContent, type DraftThread } from './composerContent';
+import { changeContent, contentOf, draftKey, isAdding, rememberSent, returnToContent, sentTexts, useComposerContent, whileReading, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
-import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, type DroppedFile } from './composerLogic';
+import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
 import { addPasted, addPictureFile, dropPictures, pictureError } from './pictureCopy';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
 import { QueuePanel } from './QueuePanel';
 import { revealChat } from './rightPanelActions';
-import { SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
+import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -80,17 +80,22 @@ interface MessageBoxProps {
   provider: string | null;
   /** What the session of the thread said. */
   caps?: AdapterCaps | null;
+  /** Its members get what begins with their names. */
+  isInChannel?: boolean;
   onSend: (input: UserInput) => void;
   /** Controls next to the send button. */
   children?: ReactNode;
 }
 
-function MessageBox({ id, field, place, threadId, provider, caps = null, onSend, children }: MessageBoxProps) {
+function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
-  const { text, attachments, starting = false, adding = 0 } = useComposerContent(id);
+  const content = useComposerContent(id);
+  const { text, attachments, starting = false, adding = 0 } = content;
+  const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
-  const isUnseen = sees === false && attachments.some(isPasted);
+  const isForMembers = isInChannel && startsWithMention(text);
+  const unseen = sees === false && !isForMembers ? attachments.filter(isPasted) : [];
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -98,8 +103,12 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
   const isSlash = slash && text.startsWith('/');
   const skills = useSlashSkills(place.projectId, isSlash);
   const choices = isSlash ? [...slashPrompts(place.projectId, text.slice(1)), ...slashSkills(skills, provider ?? '', text.slice(1))] : [];
-  /** The user sent the message while pictures were still being added: how many it has to have. */
-  const [due, setDue] = useState<number | null>(null);
+  const picked = enterChoice(choices, text.slice(1));
+  /** The user sent the message while something was still being added to it. It goes as it is then, so nobody writes on. */
+  const [isDue, setIsDue] = useState(false);
+  const isLocked = starting || isDue;
+  /** Something could not be added since the message was sent: it waits for the user. */
+  const isShort = useRef(false);
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
     field.current = el;
@@ -110,30 +119,39 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
   // A text prepared for this composer takes the place of what was in it; the user sends it. A message that starts a thread stays whole.
   const seed = useAgentUi(({ composerSeed }) => (composerSeed?.key === id ? composerSeed.text : null));
   useLayoutEffect(() => {
-    if (seed === null || starting) return;
+    if (seed === null || isLocked) return;
     // The caret waits for the render that puts the text in the field.
     if (text !== seed) return changeContent(id, { text: seed });
     setSlash(false);
     useAgentUi.setState({ composerSeed: null });
     field.current?.focus();
     field.current?.setSelectionRange(seed.length, seed.length);
-  }, [id, field, seed, starting, text]);
+  }, [id, field, seed, isLocked, text]);
 
   function send(): void {
-    if (starting || isUnseen) return;
-    if (adding > 0) return setDue(attachments.length + adding);
-    if (!text.trim() && attachments.length === 0) return;
+    // What was pasted a moment ago is there before the next render.
+    const now = contentOf(id);
+    if (now.starting || unseen.length > 0) return;
+    if (isAdding(now)) {
+      isShort.current = false;
+      return setIsDue(true);
+    }
+    if (!now.text.trim() && now.attachments.length === 0) return;
     setSlash(false);
-    onSend({ text: text.trim(), attachments: [...attachments] });
+    onSend({ text: now.text.trim(), attachments: [...now.attachments] });
     field.current?.focus();
   }
 
   useEffect(() => {
-    if (due === null || adding > 0) return;
-    setDue(null);
-    // Without a picture that could not be added it waits for the user.
-    if (attachments.length >= due) send();
-  }, [due, adding]);
+    if (!isDue || waits) return;
+    setIsDue(false);
+    if (!isShort.current) send();
+  }, [isDue, waits]);
+
+  /** Adds something to the message; `work` answers whether all of it is there. */
+  const add = (work: () => Promise<boolean>): Promise<void> => whileReading(id, async () => {
+    if (!await work()) isShort.current = true;
+  });
 
   async function pick(prompt: SlashChoice): Promise<void> {
     setSlash(false);
@@ -150,11 +168,11 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     // WebKit ends a composition with a keydown that only the key code tells apart.
     const isComposing = e.nativeEvent.isComposing || e.keyCode === 229;
-    if (isComposing || starting || e.altKey || (e.ctrlKey || e.metaKey) && e.key !== 'Enter') return;
+    if (isComposing || isLocked || e.altKey || (e.ctrlKey || e.metaKey) && e.key !== 'Enter') return;
     const isEnter = e.key === 'Enter' && !e.shiftKey;
     if (isEnter) e.preventDefault();
     if (choices.length > 0) {
-      if (isEnter) return void pick(choices[0]);
+      if (isEnter && picked) return void pick(picked);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         const found = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
@@ -163,7 +181,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
       }
     }
     const history = threadId === null ? sentTexts(id) : allSent(threadId);
-    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing }, { text, history, attachments })) {
+    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing }, { text, history, attachments, isAdding: isAdding(contentOf(id)) })) {
       case 'send':
         send();
         break;
@@ -197,35 +215,48 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
     return skipped;
   }
 
-  async function addDrop(drop: FileDrop): Promise<void> {
+  const addDrop = (drop: FileDrop): Promise<void> => add(async () => {
     const dropped = await readDrop(drop, place);
-    if (!dropped) return toast(say('Nie udało się dodać ścieżki.'), 'error');
+    if (!dropped) {
+      toast(say('Nie udało się dodać ścieżki.'), 'error');
+      return false;
+    }
     if (dropped.cut) toast(say('Dodano pierwsze {count} ścieżek', { count: MAX_DROP_ITEMS }));
     const skipped = dropped.rejected + await addFiles(dropped.files);
     if (skipped > 0) toast(say('Pominięto elementy, których nie można dodać: {count}', { count: skipped }), 'error');
-  }
+    return skipped === 0;
+  });
 
   async function choose(): Promise<void> {
     const abs = await window.mc.openFileDialog();
-    if (abs === null) field.current?.focus();
-    else if (await addFiles([{ kind: 'file', abs, size: null }]) > 0) toast(say('Nie udało się dodać ścieżki.'), 'error');
+    if (abs === null) return field.current?.focus();
+    await add(async () => {
+      const isThere = await addFiles([{ kind: 'file', abs, size: null }]) === 0;
+      if (!isThere) toast(say('Nie udało się dodać ścieżki.'), 'error');
+      return isThere;
+    });
   }
 
   function onPaste(e: ClipboardEvent): void {
     const files = [...e.clipboardData.files];
     const pasted = e.clipboardData.getData('text/plain').trim();
     // A program that copies a text with a picture of it means the text. The name of a copied file is no text.
-    if (starting || files.length === 0 || pasted !== '' && !files.some(({ name }) => name === pasted)) return;
+    if (isLocked || files.length === 0 || pasted !== '' && !files.some(({ name }) => name === pasted)) return;
     e.preventDefault();
     // An SVG is a text, which the agent reads.
     const isPicture = ({ type }: File): boolean => type.startsWith('image/') && type !== 'image/svg+xml';
-    for (const file of files.filter(isPicture)) addPasted(id, file).catch((error: unknown) => toast(pictureError(error), 'error'));
+    for (const file of files.filter(isPicture)) {
+      void add(() => addPasted(id, file).then(() => true, (error: unknown) => {
+        toast(pictureError(error), 'error');
+        return false;
+      }));
+    }
     const others = files.filter((file) => !isPicture(file));
-    if (others.length > 0) void addDrop({ source: 'os', files: others });
+    if (others.length > 0) void addDrop({ source: 'os', files: others, isPaste: true });
   }
 
   const onDragOver = (e: DragEvent) => {
-    if (starting || !isFileDrag(e.dataTransfer)) return;
+    if (isLocked || !isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     setIsDropTarget(true);
@@ -237,7 +268,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
     setIsDropTarget(false);
     if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
-    const drop = starting ? null : readFileDrop(e.dataTransfer);
+    const drop = isLocked ? null : readFileDrop(e.dataTransfer);
     if (drop) void addDrop(drop);
   };
 
@@ -250,7 +281,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
         rows={1}
         maxRows={10}
         autoGrow
-        readOnly={starting}
+        readOnly={isLocked}
         placeholder={tr('Napisz wiadomość')}
         aria-label={tr('Napisz wiadomość')}
         testId="chat-composer"
@@ -266,15 +297,15 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
         adding={adding}
         threadId={threadId}
         onRemove={(gone) => {
-          if (starting) return;
+          if (isLocked) return;
           changeContent(id, { attachments: attachments.filter((a) => a !== gone) });
           dropPictures([gone]);
           field.current?.focus();
         }}
       />
-      {sees === false && (
+      {unseen.length > 0 && (
         <UnseenPictures
-          attachments={attachments}
+          unseen={unseen}
           threadId={threadId}
           place={threadId === null ? { project: place.projectId } : { thread: threadId }}
           onChoose={(gone, paths) => {
@@ -288,10 +319,10 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
           }}
         />
       )}
-      {sees === null && attachments.length > 0 && <div className="chat-composer__hint">{tr('Ten agent dostanie obraz, jeśli umie je przyjmować.')}</div>}
+      {sees === null && !isForMembers && attachments.length > 0 && <div className="chat-composer__hint">{tr('Ten agent dostanie obraz, jeśli umie odczytywać obrazy.')}</div>}
       <div className="chat-composer__bar">
         <div className="chat-composer__files">
-          <IconButton icon="plus" label={tr('Dodaj obraz lub plik')} disabled={starting} testId="chat-add-file" onClick={() => void choose()} />
+          <IconButton icon="plus" label={tr('Dodaj obraz lub plik')} disabled={isLocked} testId="chat-add-file" onClick={() => void choose()} />
         </div>
         {children}
         <Button
@@ -299,8 +330,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
           icon="send"
           aria-label={tr('Wyślij wiadomość')}
           title={tr('Wyślij wiadomość')}
-          loading={starting || due !== null}
-          disabled={isUnseen || !text.trim() && attachments.length + adding === 0}
+          loading={isLocked}
+          disabled={unseen.length > 0 || !text.trim() && attachments.length === 0 && !waits}
           testId="chat-send"
           onClick={send}
         />
@@ -309,6 +340,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, onSend,
         <SlashPrompts
           ref={menu}
           choices={choices}
+          picked={picked}
           anchor={box.current}
           onPick={(prompt) => void pick(prompt)}
           onClose={() => {
@@ -386,6 +418,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
         threadId={threadId}
         provider={thread?.provider ?? null}
         caps={caps}
+        isInChannel={thread?.channelId !== undefined}
         onSend={(input) => {
           changeContent(threadId, { text: '', attachments: [] });
           void send(input);
@@ -435,7 +468,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       const { text, attachments } = contentOf(id);
       changeContent(id, {
         text: text.slice(0, text.length - sent.text.length).trimEnd(),
-        attachments: attachments.slice(0, attachments.length - sent.attachments.length),
+        attachments: attachments.filter((a) => !sent.attachments.includes(a)),
         starting: false,
       });
       // A text prepared for the draft meanwhile goes to the thread it became.
