@@ -3404,10 +3404,15 @@
      "name": "cellId",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "look",
+     "type": "boolean",
+     "optional": true
     }
    ],
    "returns": "Promise<CellSignals | null>",
-   "call": "t.invoke('cell:signals', cellId)"
+   "call": "look ? t.invoke('cell:signals', cellId, true) : t.invoke('cell:signals', cellId)"
   },
   {
    "path": "monitorSample",

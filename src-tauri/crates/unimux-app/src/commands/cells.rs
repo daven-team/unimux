@@ -1,7 +1,8 @@
 //! W7 commands and wiring of the core cell bookkeeping: `cell:runtime` (a window's StatusTracker reports a cell's status) and
 //! the taskbar view's inputs (index.ts `createTaskbar` deps and its callers). The bookkeeping itself is in crate::cells.
 //!
-//! `cell:draft(cellId, draft)` and `cell:signals(cellId)` (1.3.0): see [`crate::cells::CellSignals`].
+//! `cell:draft(cellId, draft)` and `cell:signals(cellId, look?)` (1.3.0): see [`crate::cells::CellSignals`]. A page that takes
+//! the terminal over asks without `look`, and hears then what the CLI said since the last page.
 //!
 //! `cell:runtime(cellId, status, reason?, hooked?, cliEnded?, exitCode?)`, as the 1.1.4 handler:
 //! 1. a detached window's report reaches the main window as `detach:status` (relayCellStatus);
@@ -15,9 +16,10 @@ use serde_json::Value;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_ipc::RouterBuilder;
+use unimux_ipc::route::detached_label;
 use unimux_platform::taskbar::{CellRuntime, Taskbar, is_cell_status, is_status_reason};
 
-use crate::cells::parse_runtime;
+use crate::cells::{CellSignals, parse_runtime};
 use crate::context::AppContext;
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
@@ -40,10 +42,32 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("cell:signals", move |call| {
         let c = c.clone();
         async move {
-            let known = c.upgrade().zip(call.arg(0).as_str()).and_then(|(c, cell)| c.cells.signals(cell));
+            let look = call.arg(1) == &Value::Bool(true);
+            let known = c.upgrade().zip(call.arg(0).as_str()).and_then(|(c, cell)| {
+                if look { c.cells.signals(cell).map(CellSignals::without_missed) } else { c.cells.take_over(cell) }
+            });
             Ok(serde_json::json!(known))
         }
     });
+    // Nobody hears a hook while the page of a cell is gone: loaded again, crashed, or not there yet in another window.
+    let c = Arc::downgrade(ctx);
+    ctx.lifecycle.on_page_gone(move |label| {
+        if let Some(c) = c.upgrade() {
+            page_left(&c, label);
+        }
+    });
+    let c = Arc::downgrade(ctx);
+    ctx.detached.hooks().on_page_gone.push(Arc::new(move |id: &str, _closed: bool| {
+        if let Some(c) = c.upgrade() {
+            page_left(&c, &detached_label(id));
+        }
+    }));
+    let c = Arc::downgrade(ctx);
+    ctx.detached.hooks().on_route.push(Arc::new(move |cell: &str, _window: Option<&str>| {
+        if let Some(c) = c.upgrade() {
+            c.cells.page_left(|left| left == cell);
+        }
+    }));
     let c = Arc::downgrade(ctx);
     ctx.hooks.observe(move |signal| {
         let Some(c) = c.upgrade() else { return };
@@ -54,6 +78,15 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             _ => {}
         }
     });
+}
+
+/// The label of the window that shows a cell.
+fn window_of(ctx: &AppContext, cell: &str) -> String {
+    ctx.events.owners().get(cell).map_or_else(|| "main".to_string(), |id| detached_label(id))
+}
+
+fn page_left(ctx: &AppContext, label: &str) {
+    ctx.cells.page_left(|cell| window_of(ctx, cell) == label);
 }
 
 /// One `cell:runtime` report from the window `label`.
@@ -74,7 +107,7 @@ fn report(ctx: &AppContext, taskbar: Option<&Arc<Taskbar>>, label: &str, args: &
     if find_cell(&ctx.state.get(), &report.cell).is_none() || !ctx.cells.is_alive(&report.cell) {
         return;
     }
-    ctx.cells.runtime_report(&report);
+    ctx.cells.runtime_report(&report, window_of(ctx, &report.cell) == label);
 }
 
 /// The taskbar's inputs besides the statuses (index.ts): a cell that is forgotten no longer counts (`taskbar.forget` in
@@ -305,6 +338,73 @@ mod tests {
         ctx.saver.stop();
     }
 
+    /// 1.3.0: a page that is loaded again, crashed or shows the cell only now would never hear what the CLI said meanwhile.
+    #[test]
+    fn a_page_that_takes_a_cell_over_hears_what_nobody_heard() {
+        let (_dir, ctx, router) = test_ctx(grid(json!([{ "id": "w7-m", "profileId": "cl" }]), json!([])));
+        let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+        let h = heard.clone();
+        ctx.cells.on_runtime("test", move |r| h.lock().push(r.status.clone()));
+        let caller = unimux_ipc::Caller::new("main", "http://tauri.localhost/index.html");
+        let ask = |look: bool| {
+            let call = unimux_ipc::Call::new("cell:signals", caller.clone(), vec![json!("w7-m"), json!(look)]);
+            match tauri::async_runtime::block_on(router.invoke(call)).unwrap() {
+                unimux_ipc::Reply::Json(known) => known,
+                _ => panic!("no JSON"),
+            }
+        };
+        let hook = |event: &str, info: Value| {
+            ctx.hooks.route(&ctx, HookSignal::Hook { cell: "w7-m".into(), event: event.into(), info: Some(info) });
+        };
+        let says = |label: &str, status: &str, reason: Option<&str>| {
+            runtime(&ctx, label, &[json!("w7-m"), json!(status), json!(reason), json!(true)]);
+        };
+        ctx.cells.set_alive("w7-m", true);
+        ctx.cells.cli_starts("w7-m", false, false);
+        hook("prompt", json!({}));
+        says("main", "working", None);
+        assert_eq!(ask(false).get("missed"), None, "the page is there");
+        says("main", "working", None);
+        assert_eq!(*heard.lock(), ["working"], "the page repeats what it was given");
+
+        let gone: [(&str, &dyn Fn()); 3] = [
+            ("loaded again", &|| crate::lifecycle::page_load(&ctx, "main", false)),
+            ("crashed", &|| crate::lifecycle::renderer_gone(&ctx, "main", "crashed", 1)),
+            ("moved", &|| {
+                for hook in ctx.detached.hooks().on_route.clone() {
+                    hook("w7-m", None);
+                }
+            }),
+        ];
+        for (how, gone) in gone {
+            gone();
+            for _ in 0..200 {
+                hook("busy", json!({ "tool": "Read" }));
+            }
+            hook("notify", json!({ "need": "permission" }));
+            let look = ask(true);
+            assert_eq!((&look["status"], look.get("missed")), (&json!("working"), None), "{how}: a look takes nothing");
+            let missed = ask(false)["missed"].as_array().cloned().unwrap_or_default();
+            assert!(missed.len() <= 64, "{how}");
+            assert_eq!(missed.last(), Some(&json!({ "event": "notify", "info": { "need": "permission" } })), "{how}");
+            hook("busy", json!({}));
+            assert_eq!(ask(false).get("missed"), None, "{how}: the page hears it itself now");
+        }
+
+        // The window that lets the cell go still says something.
+        for hook in ctx.detached.hooks().on_route.clone() {
+            hook("w7-m", Some("w1"));
+        }
+        ctx.events.set_owners([("w7-m".to_string(), "w1".to_string())].into());
+        hook("stop", json!({}));
+        says("main", "working", None);
+        assert_eq!(ask(false)["missed"][0]["event"], "stop");
+        crate::lifecycle::page_load(&ctx, "main", false);
+        hook("prompt", json!({}));
+        assert_eq!(ask(false).get("missed"), None, "the page of another window went");
+        ctx.saver.stop();
+    }
+
     /// 1.3.0: what a window that takes a terminal over hears of its CLI.
     #[test]
     fn the_signals_of_a_cli_outlive_the_window_that_heard_them() {
@@ -368,7 +468,7 @@ mod tests {
         says("waiting", Some("done"));
         assert_eq!(workflow(), None, "the window gave up on it");
         runtime(&ctx, "main", &[json!("w7-s"), json!("idle"), Value::Null, json!(false), json!(true), json!(0)]);
-        assert_eq!(known(), Value::Null, "the CLI ended");
+        assert_eq!(known()["ended"], true);
         ctx.saver.stop();
     }
 }

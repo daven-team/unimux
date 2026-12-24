@@ -74,6 +74,7 @@ export function handOverCell(cellId: string): void {
 /** 1.0.6: cells that come back from a detached window: their running ptys are adopted (replayed), never started again. */
 export function adoptCells(cellIds: readonly string[]): void {
   for (const id of cellIds) if (!started.has(id)) aliveAtStart.add(id);
+  takeOverRunning();
 }
 
 export function resetStarted(): void {
@@ -157,14 +158,62 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   }
   // pty survived a renderer reload; its output is replayed
   if (aliveAtStart.delete(cellId)) {
+    // Its process ended before this window had a terminal for it: it stays ended, only the user starts it again.
+    if (terminals.hasEnded(cellId)) {
+      terminals.ended(cellId, 0);
+      return Promise.resolve();
+    }
     terminals.beginCodex(cellId, findCell(getS(), cellId)?.cell.session);
-    // Its CLI says nothing twice: what it said to the window before comes from the backend.
-    window.mc.cellSignals(cellId).then((known) => { if (known) terminals.takeOver(cellId, known); }, () => undefined);
+    // Its CLI says nothing twice: what it said to the window before, or to nobody, comes from the backend.
+    terminals.awaitSignals(cellId);
+    window.mc.cellSignals(cellId).catch(() => null).then((known) => {
+      terminals.takeOver(cellId, known);
+      followTaken(cellId);
+    });
     return Promise.resolve();
   }
   beforeSpawn?.(cellId);
   const cell = findCell(getS(), cellId)?.cell;
   return spawnCell(cellId, cell?.session ? 'resume' : 'new', { byItself: true });
+}
+
+/**
+ * What the store shows of a cell since the start of the page (statusFollow.ts) may be over by the time its terminal is taken
+ * over. A terminal reports no "idle" that it began with; why it is idle (its CLI ended) stays.
+ */
+function followTaken(cellId: string): void {
+  if (!terminals.has(cellId) || terminals.status(cellId) !== 'idle') return;
+  const shown = getUi().statuses[cellId];
+  if (shown !== 'working' && shown !== 'waiting') return;
+  const detail = terminals.detail(cellId);
+  setUi((ui) => {
+    const { statuses, failures, statusDetails } = withoutStatus(ui, cellId);
+    return { statuses: { ...statuses, [cellId]: 'idle' }, failures, statusDetails: detail ? { ...statusDetails, [cellId]: detail } : statusDetails };
+  });
+}
+
+/** Between two terminals that are taken over: each one parses its history, and the grid on screen comes first. */
+const TAKE_OVER_GAP_MS = 60;
+let takingOver: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * 1.3.0: this window takes over the terminals of all its cells that run already, not only of the grid on screen: without a
+ * terminal nobody sees that an agent asks something or ended its turn, and its prompt queue stands still. Nothing starts here,
+ * so neither the limit of the background loader nor its wait for a visible window applies. Until a cell has its turn, the
+ * backend keeps what its CLI says. SSH cells are followed by ssh.ts.
+ */
+export function takeOverRunning(): void {
+  clearTimeout(takingOver);
+  const next = [...aliveAtStart].filter((id) => {
+    const cell = findCell(getS(), id)?.cell;
+    return !!cell && !cell.ssh && !started.has(id) && cellShownHere(id);
+  });
+  if (!next.length) return;
+  takingOver = setTimeout(() => {
+    const { statuses } = getUi();
+    const id = next.find((cell) => statuses[cell] === 'working' || statuses[cell] === 'waiting') ?? next[0];
+    try { if (aliveAtStart.has(id)) ensureStarted(id); } finally { takeOverRunning(); }
+  }, TAKE_OVER_GAP_MS);
 }
 
 /** "Stop all agents" ended the cell, maybe before it started: from now on only the user starts it. */
@@ -603,6 +652,13 @@ function killAndDispose(cellId: string): void {
   releaseCellTerminal(cellId);
 }
 
+function withoutStatus(ui: ReturnType<typeof getUi>, cellId: string) {
+  const { [cellId]: _s, ...statuses } = ui.statuses;
+  const { [cellId]: _f, ...failures } = ui.failures;
+  const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
+  return { statuses, failures, statusDetails };
+}
+
 export function releaseCellTerminal(cellId: string): void {
   terminals.dispose(cellId);
   started.delete(cellId);
@@ -611,13 +667,8 @@ export function releaseCellTerminal(cellId: string): void {
   forcedCells.delete(cellId);
   aliveAtStart.delete(cellId);
   setUi((ui) => {
-    const { [cellId]: _s, ...statuses } = ui.statuses;
-    const { [cellId]: _f, ...failures } = ui.failures;
-    const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
     return {
-      statuses,
-      failures,
-      statusDetails,
+      ...withoutStatus(ui, cellId),
       focusedCellId: ui.focusedCellId === cellId ? null : ui.focusedCellId,
       maximizedCellId: ui.maximizedCellId === cellId ? null : ui.maximizedCellId,
     };

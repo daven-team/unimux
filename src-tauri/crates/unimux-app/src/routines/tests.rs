@@ -450,6 +450,49 @@ async fn a_cell_is_used_again_only_while_it_works() {
     assert_eq!(gone.map(|to| to.cell), Err("Profil tego zadania już nie istnieje.".into()));
 }
 
+/// The cell of a provider that is turned off is a plain shell: a prompt there would run as a command.
+#[tokio::test]
+async fn a_provider_that_is_turned_off_gets_no_prompt() {
+    let (lab, _) = lab("agentMode=off,providers=on");
+    let team =
+        AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
+    let gemini_is = |enabled: bool| {
+        let edit = |state: &Value| {
+            let mut state = state.clone();
+            state["profiles"] = json!([{ "id": "g", "name": "Gemini", "cli": "gemini" }]);
+            state["settings"]["providers"] = json!({ "gemini": { "enabled": enabled } });
+            Ok(state)
+        };
+        lab.ctx.state.change(edit, None, false).unwrap();
+    };
+    let send = async |last: Option<&str>| {
+        let prompt = CellPrompt {
+            project_id: "p",
+            profile_id: "g",
+            last,
+            name: "Report",
+            grid: GRID_NAME,
+            prompt: "x",
+            id: "one",
+            keep: true,
+        };
+        send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
+    };
+    gemini_is(true);
+    let cell = send(None).await.unwrap();
+    lab.ctx.cells.set_alive(&cell, true);
+    lab.ctx.cells.cli_starts(&cell, false, false);
+    assert_eq!(send(Some(&cell)).await, Ok(cell.clone()));
+    gemini_is(false);
+    let off = Err("Dostawca tego profilu jest wyłączony, więc agent nie dostał polecenia.".to_string());
+    assert_eq!([send(None).await, send(Some(&cell)).await], [off.clone(), off]);
+    // Turned on again: a cell that started as a shell meanwhile still is one.
+    gemini_is(true);
+    lab.ctx.cells.cli_starts(&cell, false, false);
+    lab.ctx.cells.starts_plain_shell(&cell);
+    assert_ne!(send(Some(&cell)).await.unwrap(), cell);
+}
+
 /// Claude is not installed.
 struct NoCli;
 impl AutomationDeps for NoCli {

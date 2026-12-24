@@ -78,7 +78,40 @@ pub struct CellSignals {
     /// Claude's last turn ended while background work still ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<Background>,
+    /// The CLI ended and its shell is back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    ended: bool,
+    /// What the CLI said while no page followed the cell, oldest first. The page that takes the terminal over applies it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missed: Vec<MissedHook>,
+    /// No page follows the cell: its window moved, was loaded again or crashed, and nobody asked for the signals since.
+    #[serde(skip)]
+    away: bool,
+    /// The next report of the page that took the terminal over only repeats the status it was given.
+    #[serde(skip)]
+    repeats: bool,
+    /// The provider was not available, so the cell started its plain shell.
+    #[serde(skip)]
+    plain: bool,
 }
+
+impl CellSignals {
+    /// For a page that only looks: who takes the terminal over hears it.
+    pub fn without_missed(self) -> Self {
+        Self { missed: Vec::new(), ..self }
+    }
+}
+
+/// A `cell:hook` that no page heard.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct MissedHook {
+    event: String,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    info: Value,
+}
+
+/// More than this many are not kept. Tool activity goes first: the hooks that begin and end turns say more.
+const MISSED_HOOKS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -187,14 +220,49 @@ impl Cells {
     /// A process of the cell is about to start. `prompted`: its CLI gets a prompt on the command line; `resumed`: in a
     /// conversation that goes on.
     pub fn cli_starts(&self, cell: &str, prompted: bool, resumed: bool) {
-        let new = CellSignals { prompted, resumed: prompted && resumed, ..CellSignals::default() };
-        self.signals.write().insert(cell.to_string(), new);
+        let mut signals = self.signals.write();
+        let away = signals.get(cell).is_some_and(|known| known.away);
+        let new = CellSignals { prompted, resumed: prompted && resumed, away, ..CellSignals::default() };
+        signals.insert(cell.to_string(), new);
+    }
+
+    /// The process that just started is only the shell of the cell: the provider of its profile is not available.
+    pub fn starts_plain_shell(&self, cell: &str) {
+        self.signals.write().entry(cell.to_string()).or_default().plain = true;
+    }
+
+    pub fn runs_plain_shell(&self, cell: &str) -> bool {
+        self.signals.read().get(cell).is_some_and(|known| known.plain)
+    }
+
+    /// The page that followed these cells is gone, or another window shows them now. Until a page asks for the signals of a
+    /// cell ([`Cells::take_over`]), what its CLI says is kept for it.
+    pub fn page_left(&self, left: impl Fn(&str) -> bool) {
+        for (cell, known) in self.signals.write().iter_mut() {
+            if !known.away && left(cell) {
+                known.away = true;
+            }
+        }
+    }
+
+    /// A `cell:hook` on its way to the windows.
+    pub fn hook_sent(&self, cell: &str, event: &str, info: &Value) {
+        let mut signals = self.signals.write();
+        let Some(known) = signals.get_mut(cell).filter(|known| known.away && !known.ended) else { return };
+        if known.missed.len() >= MISSED_HOOKS {
+            let first = known.missed.iter().position(|hook| hook.event == "busy").unwrap_or(0);
+            known.missed.remove(first);
+        }
+        known.missed.push(MissedHook { event: event.into(), info: info.clone() });
     }
 
     /// A hook of the CLI in the cell arrived. Which of them begin and end its background work: as `StatusTracker.hook`.
     pub fn cli_hook(&self, cell: &str, event: &str, info: Option<&Value>) {
         let mut signals = self.signals.write();
         let known = signals.entry(cell.to_string()).or_default();
+        if known.ended {
+            return; // a late hook of the CLI that is gone
+        }
         known.up = true;
         match event {
             "stopbg" => {
@@ -209,7 +277,9 @@ impl Cells {
 
     /// Its shell is back.
     pub fn cli_ended(&self, cell: &str) {
-        self.signals.write().remove(cell);
+        if let Some(known) = self.signals.write().get_mut(cell) {
+            *known = CellSignals { ended: true, away: known.away, ..CellSignals::default() };
+        }
     }
 
     pub fn set_draft(&self, cell: &str, draft: bool) {
@@ -220,15 +290,44 @@ impl Cells {
         self.signals.read().get(cell).filter(|_| self.is_alive(cell)).cloned()
     }
 
-    fn note_report(&self, report: &CellReport) {
+    /// [`Cells::signals`] for the page that follows the cell from now on.
+    pub fn take_over(&self, cell: &str) -> Option<CellSignals> {
+        if !self.is_alive(cell) {
+            return None;
+        }
+        let mut signals = self.signals.write();
+        let known = signals.get_mut(cell)?;
+        let missed = std::mem::take(&mut known.missed);
+        known.away = false;
+        known.repeats = known.ended || matches!(known.status.as_deref(), Some("working" | "waiting"));
+        Some(CellSignals { missed, ..known.clone() })
+    }
+
+    /// Notes what a page reports of a cell (`follows`: the window that shows the cell, not one that is about to let it go);
+    /// false when it only repeats what it was given with the terminal.
+    fn note_report(&self, report: &CellReport, follows: bool) -> bool {
         if report.cli_ended {
-            return self.cli_ended(&report.cell);
+            let mut signals = self.signals.write();
+            let known = signals.entry(report.cell.clone()).or_default();
+            let news = !(known.repeats && known.ended);
+            *known = CellSignals { ended: true, away: known.away, ..CellSignals::default() };
+            return news;
         }
         if report.status == PROMPT_SENT {
-            return;
+            return true;
         }
         let mut signals = self.signals.write();
         let known = signals.entry(report.cell.clone()).or_default();
+        if follows {
+            known.away = false;
+            known.missed.clear();
+        }
+        if std::mem::take(&mut known.repeats)
+            && known.status.as_deref() == Some(report.status.as_str())
+            && (report.status != "waiting" || (&known.reason, &known.error) == (&report.reason, &report.error))
+        {
+            return false;
+        }
         if report.status == "waiting" && report.reason.as_deref() != Some("attention") {
             known.prompted = false;
             // What was typed before the end of a turn counts no more, as in the window. A window that took the terminal over
@@ -240,6 +339,7 @@ impl Cells {
         }
         known.status = Some(report.status.clone());
         (known.reason, known.hooked, known.error) = (report.reason.clone(), report.hooked, report.error.clone());
+        true
     }
 
     /// The running cells are exactly `cells` (the check build's test bridge stands in for P3 with it).
@@ -322,8 +422,10 @@ impl Cells {
     }
 
     /// The observers of a `cell:runtime` report; called for cells that exist and run only (`findCell && alive.has`).
-    pub fn runtime_report(&self, report: &CellReport) {
-        self.note_report(report);
+    pub fn runtime_report(&self, report: &CellReport, follows: bool) {
+        if !self.note_report(report, follows) {
+            return;
+        }
         let hooks = self.registry.read().runtime.clone();
         for (_, hook) in &hooks {
             hook(report);

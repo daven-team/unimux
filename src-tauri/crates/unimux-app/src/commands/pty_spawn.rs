@@ -677,6 +677,9 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     host().spawning(cell);
     ctx.cells.set_alive(cell, true);
     ctx.cells.cli_starts(cell, initial_prompt.is_some(), resume);
+    if matches!(plan, ProviderLaunch::Unavailable { .. }) {
+        ctx.cells.starts_plain_shell(cell);
+    }
     ctx.hooks.queue_prompt(cell, files);
     let mut spawn = SpawnRequest::new(cell, &req.cwd, kind);
     spawn.cols = req.cols;

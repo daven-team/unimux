@@ -33,7 +33,7 @@ import { finalReplaySize, replaySegments, writeReplaySegments, type ReplaySize }
 import { cursorOffset, reflowedCursor, type WrapBuffer } from '../../../shared/cursorReflow';
 import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewportSync';
 import { snapCharWidth } from '../../../shared/cellWidth';
-import { codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
+import { asksOnScreen, codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
@@ -67,6 +67,9 @@ interface Entry {
   typedAt?: number;
   /** That key was Enter. */
   typedEnter?: boolean;
+  /** 1.3.0: the window does not know yet what the CLI does (see awaitSignals); its hooks are held meanwhile. */
+  unknown?: boolean;
+  held?: Array<{ event: HookEvent; info?: HookInfo }>;
   /** 1.3.0: the backend was told that a text without Enter was typed (see CellSignals.draft). */
   draft?: boolean;
   term: Terminal;
@@ -469,6 +472,11 @@ class TerminalManager {
     return this.entries.has(cellId);
   }
 
+  /** The process of the cell ended in this page, with or without a terminal here, and none was started since. */
+  hasEnded(cellId: string): boolean {
+    return this.exited.has(cellId);
+  }
+
   /** When the user last typed into the cell's terminal (performance.now()); -Infinity when never. */
   typedAt(cellId: string): number {
     return this.entries.get(cellId)?.typedAt ?? -Infinity;
@@ -493,16 +501,85 @@ class TerminalManager {
     return this.entries.get(cellId)?.tracker.givenTurn ?? false;
   }
 
-  /** 1.3.0: the running CLI of a cell whose terminal this window took over, as the window before knew it. */
-  takeOver(cellId: string, known: CellSignals): void {
+  /**
+   * 1.3.0: this window shows a terminal that runs already. Until it hears what is known of its CLI (`takeOver`), that is
+   * unknown here, and the hooks of the CLI wait.
+   */
+  awaitSignals(cellId: string): void {
     const e = this.entries.get(cellId);
     if (!e || e.remote) return;
-    this.setStatus(e, () => e.tracker.takeOver(known, performance.now()), 'restore');
-    if (!known.draft || e.typedAt !== undefined) return;
-    // After the turn end that was just restored: the text is still in the prompt line.
-    e.typedAt = performance.now() + 1;
-    e.typedEnter = false;
-    e.draft = true;
+    e.unknown = true;
+    e.held = [];
+  }
+
+  /** 1.3.0: nothing may be typed into the cell by itself: this window does not know yet what its CLI does. */
+  isUnknown(cellId: string): boolean {
+    return this.entries.get(cellId)?.unknown === true;
+  }
+
+  /**
+   * 1.3.0: the running CLI of a cell whose terminal this window took over, as the window before knew it, and what it said when
+   * nobody listened. `null`: nobody knows; the next hook tells.
+   */
+  takeOver(cellId: string, known: CellSignals | null): void {
+    const e = this.entries.get(cellId);
+    if (!e || e.remote) return;
+    const held = e.held ?? [];
+    e.held = undefined;
+    if (known) {
+      e.unknown = false;
+      this.setStatus(e, () => e.tracker.takeOver(known, performance.now()), 'restore');
+      if (known.draft && e.typedAt === undefined) {
+        // After the turn end that was just restored: the text is still in the prompt line.
+        e.typedAt = performance.now() + 1;
+        e.typedEnter = false;
+        e.draft = true;
+      }
+    }
+    // A hook that came on its own after the question was put may be in the answer too.
+    const missed = (known?.missed ?? []).map(({ event, info }) => ({ event, info: info ?? undefined }));
+    const heard = new Set(missed.map((hook) => JSON.stringify(hook)));
+    const late = [...missed, ...held.filter((hook) => !heard.has(JSON.stringify(hook)))];
+    // Of the turns that Codex ended meanwhile only the last one counts: at one moment they would look like a turn that went on
+    // after its first end, and the thread of the cell like that of a sub-agent.
+    const lastEnd = late.map(({ info }) => info?.codex === true).lastIndexOf(true);
+    late.forEach(({ event, info }, i) => { if (!info?.codex || i === lastEnd) this.hook(cellId, event, info); });
+    if (missed.length) e.tracker.doubt();
+  }
+
+  /** 1.3.0: the CLI of the agent cell ended: its plain shell is back, also after commands that the user ran there since. */
+  cliEnded(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.cliGone ?? false;
+  }
+
+  /**
+   * 1.3.0: in the shell of a CLI that ended runs a program that takes a prompt as one paste, as a CLI does that the user started
+   * there by hand. Any other command leaves what is typed to the shell, which runs it next.
+   */
+  takesPromptByHand(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.runsCommand === true && this.bracketedPaste(cellId);
+  }
+
+  /**
+   * 1.3.0: an earlier page said that the CLI does not work, and its prompt line does not show (yet): the history is still being
+   * drawn, or a question came that nobody heard. Other providers have no prompt line that unimux knows.
+   */
+  isStale(cellId: string): boolean {
+    const e = this.entries.get(cellId);
+    if (!e || !e.agent || e.approximate || e.remote) return false;
+    return e.tracker.isTaken && e.tracker.status !== 'working' && !e.tracker.cliGone && !this.promptLine(cellId);
+  }
+
+  /** 1.3.0: the CLI itself said that it waits (StatusTracker.isSure); else the screen has to show its prompt line. */
+  isSure(cellId: string): boolean {
+    return this.entries.get(cellId)?.tracker.isSure ?? false;
+  }
+
+  /** 1.3.0: the screen of a running Claude Code or Codex shows a dialog that takes the keys, whatever its status says. */
+  asks(cellId: string): boolean {
+    const e = this.entries.get(cellId);
+    if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0 || (e.tracker.cliGone && !e.tracker.runsCommand)) return false;
+    return asksOnScreen(e.codex, this.promptScreen(e));
   }
 
   /** What the screen shows and where its cursor stands. */
@@ -526,7 +603,7 @@ class TerminalManager {
   promptLine(cellId: string): PromptLine {
     const e = this.entries.get(cellId);
     if (!e || !e.agent || e.approximate || e.remote || e.replaying > 0) return null;
-    if (e.tracker.detail?.kind === 'cli-exited' || !(e.codex || e.tracker.isUp)) return null;
+    if (e.tracker.cliGone || !(e.codex || e.tracker.isUp)) return null;
     // No hook tells that Codex works, but then it draws all the time.
     if (e.codex && performance.now() - (e.outputAt ?? -Infinity) < GAP_MS) return null;
     return promptLine(e.codex, this.promptScreen(e));
@@ -1507,6 +1584,8 @@ class TerminalManager {
     this.exited.add(cellId);
     const e = this.entries.get(cellId);
     if (e) {
+      e.unknown = false; // that its process is gone is all there is to know
+      e.held = undefined;
       e.infer.exited();
       e.term.write(inputModesOff(this.conpty(e)));
       if (!e.remote) e.term.write(`\r\n\x1b[90m[${tr('Terminal')} · ${tr('zakończony')}]\x1b[0m\r\n`);
@@ -1558,6 +1637,9 @@ class TerminalManager {
     e.infer.exited();
     e.term.reset();
     this.setStatus(e, () => e.tracker.reset(), 'restore');
+    // A new process: this window hears all of it.
+    e.unknown = false;
+    e.held = undefined;
     // A new prompt line: what was typed went with the old one.
     e.typedAt = e.typedEnter = e.draft = undefined;
     e.tracker.threads.begin(session);
@@ -1642,6 +1724,7 @@ class TerminalManager {
     try { e.term.dispose(); } catch { /* the canvas is gone with the context */ }
     e.host.remove();
     this.entries.delete(cellId);
+    this.exited.delete(cellId);
     this.remoteCwds.delete(cellId);
     this.pending.delete(cellId);
     // Bytes of a character the terminal was cut in the middle of never belong to a later terminal of the cell.
@@ -1660,6 +1743,8 @@ class TerminalManager {
   hook(cellId: string, event: HookEvent, info?: HookInfo): void {
     const e = this.entries.get(cellId);
     if (!e) return;
+    if (e.held) { e.held.push({ event, info: info ?? undefined }); return; }
+    e.unknown = false;
     this.setStatus(e, () => e.tracker.hook(event, performance.now(), info), event, info);
     // A session began (Claude Code asks for the trust of the folder before that): an Enter answered a question or ran a
     // command, so nothing the user typed is left in the prompt line.

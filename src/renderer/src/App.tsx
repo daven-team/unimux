@@ -1,25 +1,23 @@
 import { chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { fitPanelWidths, MIN_WORKSPACE_WIDTH, RAIL_WIDTH, type Panel } from '../../shared/panels';
-import { activeProject, activeTab, cellCwd, findCell, getProfile, updateCell } from '../../shared/state';
-import { isAuxPtyId } from '../../shared/cliInstall';
+import { activeProject, activeTab, findCell, getProfile, updateCell } from '../../shared/state';
+import { cellOwners, ownsCell } from '../../shared/detached';
 import { ptyHostRestartToast } from '../../shared/ssh';
 import type { McpInfo } from '../../shared/automation';
-import { alertForStatus } from './alerts';
 import { initQuitGuard } from './closeGuard';
-import { initDetachFollow } from './detach';
-import { goOnAfterStart, initPromptQueue } from './promptQueue';
+import { followDetachedStatuses, initDetachFollow } from './detach';
+import { initPromptQueue } from './promptQueue';
 import { initAgentPrompt } from './agentPrompt';
-import { handleCellHook, initLoginResume } from './loginResume';
+import { followCells, knownStatuses } from './statusFollow';
 import { initWaitTracking, revealCell } from './waiting';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
 import { initNotices, showNotices } from './notices';
 import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
-import { noteAgentTurnEnd } from './turnRefresh';
 import { initBackgroundLoader } from './backgroundLoader';
-import { applyCliStatus, cellStopped, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
+import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart, takeOverRunning } from './actions';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
@@ -105,11 +103,16 @@ async function bootSteps(): Promise<void> {
   appStartClaim ??= window.mc.claimAppStart().catch(() => false);
   // Before the state reaches the store, so no cell view can mount before its app-start mark (Łącz ponownie po uruchomieniu).
   if (await appStartClaim) markReconnectAtStart(snapshot.state);
-  setUi({ cliStatus });
   // The translations of the chosen language load before the first real render: no untranslated texts at start.
   await loadLanguage(snapshot.state.settings.language ?? chosenLanguage()).catch((error) => reportError('boot', error));
+  const owners = cellOwners(snapshot.state);
+  setUi({ cliStatus, ...await knownStatuses(alive, (id) => ownsCell(owners, null, id)) });
   useStore.getState().init(snapshot);
+  // At once: agents may work already (a reload), and a quit asks only when the window said so.
+  bootStep(initQuitGuard);
   followScrollback();
+  // The agents of the grids that are not on screen are followed again too.
+  bootStep(takeOverRunning);
   await bootRest(mcpInfo);
   window.mc.startupMark?.('renderer-boot');
 }
@@ -127,6 +130,21 @@ let scrollbackFollowed = false;
 
 function listenEarly(): void {
   initNotices();
+  followCells((cellId) => {
+    // A turn finished: the agent may have (re)titled the conversation.
+    const found = findCell(getS(), cellId);
+    if (found && !found.cell.name) refreshSessionTitles(found.project.path, 3000);
+  });
+  // A Codex turn end the tracker committed (notify followed by quiet) names the thread the cell is really on.
+  terminals.onCodexBind((cellId, thread) => {
+    const found = findCell(getS(), cellId);
+    if (!found || getProfile(getS(), found.cell.profileId).cli !== 'codex') return;
+    const current = found.cell.session;
+    // Never downgrade: the same thread stays as it is unless this report confirms it.
+    if (current?.cli === 'codex' && current.id.toLowerCase() === thread.id && (current.confirmed || !thread.confirmed)) return;
+    update((s) => updateCell(s, cellId, { session: { cli: 'codex', id: thread.id, confirmed: thread.confirmed } }));
+  });
+  followDetachedStatuses();
   terminals.setWindowsBuild(window.mc.windowsBuild);
   window.mc.on('state:changed', (change) => useStore.getState().applyChange(change));
   // A cell that disappears from the state (closed by main, MCP, a resync) loses its terminal, whichever way the state arrived.
@@ -205,11 +223,6 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initMcpDialogs);
   bootStep(initConsentQueue);
   bootStep(initMcpApp);
-  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
-  window.mc.on('cell:stopped', cellStopped);
-  window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
-  // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
-  initLoginResume();
   window.mc.on('cell:session', (cellId, session) => {
     update((s) => updateCell(s, cellId, { session }));
     // A different conversation: its title may not be indexed yet.
@@ -237,59 +250,11 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
     resetStarted();
   });
 
-  terminals.onStatus((cellId, status, prev, cause, reason, hooked, info) => {
-    if (isAuxPtyId(cellId)) return; // login and install windows are not cells
-    const ended = terminals.detail(cellId);
-    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error);
-    setUi((ui) => {
-      const { [cellId]: previous, ...rest } = ui.failures;
-      const failures = status === 'waiting' && reason === 'error' ? { ...rest, [cellId]: info?.error ?? 'unknown' } : previous === undefined ? ui.failures : rest;
-      return { statuses: { ...ui.statuses, [cellId]: status }, failures };
-    });
-    if (status !== 'waiting') return;
-    // A turn ended: the Files tree and the Git views of its project (or worktree) are read again, debounced (turnRefresh).
-    if (prev === 'working') noteAgentTurnEnd(cellId);
-    alertForStatus(cellId, status, prev, cause, reason, hooked, info);
-    if (!hooked) bindCodexSession(cellId); // a cell whose notify hook works is bound by its committed turn ends instead
-    // A turn finished: the agent may have (re)titled the conversation.
-    const found = findCell(getS(), cellId);
-    if (found && !found.cell.name) refreshSessionTitles(found.project.path, 3000);
-  });
-  // A Codex turn end the tracker committed (notify followed by quiet) names the thread the cell is really on.
-  terminals.onCodexBind((cellId, thread) => {
-    const found = findCell(getS(), cellId);
-    if (!found || getProfile(getS(), found.cell.profileId).cli !== 'codex') return;
-    const current = found.cell.session;
-    // Never downgrade: the same thread stays as it is unless this report confirms it.
-    if (current?.cli === 'codex' && current.id.toLowerCase() === thread.id && (current.confirmed || !thread.confirmed)) return;
-    update((s) => updateCell(s, cellId, { session: { cli: 'codex', id: thread.id, confirmed: thread.confirmed } }));
-  });
-  // The short reason of a status ("czeka na zgodę: Bash", "praca: Edit") for the cell card.
-  terminals.onDetail((cellId, detail) => {
-    if (isAuxPtyId(cellId)) return;
-    // 1.1.4: a CLI that ended right after starting leaves the status idle (no status change to report): main hears the end here.
-    if (detail?.kind === 'cli-exited') window.mc.reportCellStatus(cellId, terminals.status(cellId), undefined, false, true, detail.code);
-    setUi((ui) => {
-      if (detail) return { statusDetails: { ...ui.statusDetails, [cellId]: detail } };
-      if (!(cellId in ui.statusDetails)) return {};
-      const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
-      return { statusDetails };
-    });
-  });
-  terminals.onExit((cellId) => {
-    if (isAuxPtyId(cellId)) return; // login and install windows are not cells
-    // Shell exited (e.g. user typed `exit`) - keep the cell, offer a restart from its header.
-    setUi((ui) => {
-      const { [cellId]: _f, ...failures } = ui.failures;
-      return { statuses: { ...ui.statuses, [cellId]: 'exited' }, failures };
-    });
-  });
   // Restore background cells with unfinished assigned work, without changing the user's selection.
   for (const task of state.automation.tasks) {
     if (!['completed', 'cancelled'].includes(task.status)) bootStep(() => ensureStarted(task.cellId));
   }
   bootStep(initBackgroundLoader);
-  bootStep(initQuitGuard);
   // Tabs in their own window (1.0.6): their cells' terminals leave this window and come back with them.
   bootStep(initDetachFollow);
   // 1.0.9: queued prompts of agent cells go out when their agent finished its turn.
@@ -299,16 +264,6 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   // 1.0.9: what the cells wait for (the "Czeka na Ciebie" list), this window's and the detached windows'.
   bootStep(initWaitTracking);
   bootStep(initTurnTracking);
-}
-
-/**
- * A Codex cell just finished a turn. Cells with a working notify hook are bound exactly by the hook (main process); this
- * heuristic (the freshest unclaimed session file of the folder) only serves cells whose hook never reported.
- */
-function bindCodexSession(cellId: string): void {
-  const found = findCell(getS(), cellId);
-  if (!found || found.cell.session || getProfile(getS(), found.cell.profileId).cli !== 'codex') return;
-  void window.mc.bindCodexSession(cellId, cellCwd(found.project, found.cell));
 }
 
 // Parts without props, created once: when the app re-renders (a side panel edge dragged, a view switched) React skips them;

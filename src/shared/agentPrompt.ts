@@ -36,7 +36,7 @@ export function agentTargets(s: Pick<AppState, 'projects' | 'profiles'>): AgentT
 /**
  * Where a cell stands for a prompt sent now.
  * - `ready`: the agent is idle at its prompt (no turn yet, or the turn ended) and its prompt line is empty: it gets the prompt now.
- * - `working`: it runs a turn (or a prompt was just sent and its turn has not started).
+ * - `working`: it runs a turn (or a prompt was just sent and its turn has not started, or nobody knows yet what it does).
  * - `permission` / `question`: it waits for the user's answer.
  * - `queued`: its own prompt queue holds prompts (they go first; sending past them would mix the order).
  * - `typing`: the user typed into its prompt line after the last turn end (the prompt would join their text).
@@ -59,6 +59,12 @@ export interface TargetSignal {
   reason?: StatusReason;
   failure?: string;
   detail?: StatusDetail;
+  /** 1.3.0: the CLI ended and its shell is there, whatever ran in it since (StatusTracker.cliGone). */
+  ended?: boolean;
+  /** 1.3.0: the window took the terminal over and does not know yet what its CLI does. */
+  unknown?: boolean;
+  /** 1.3.0: a dialog of the CLI is on the screen: the Enter of a prompt would answer it. */
+  asks?: boolean;
   /** The user typed into the terminal after the last turn end. */
   typed: boolean;
   /** The cell's prompt queue holds prompts. */
@@ -72,7 +78,7 @@ export interface TargetSignal {
 export function targetState(sig: TargetSignal): TargetState {
   const { status, detail } = sig;
   if (!sig.started) return 'notStarted';
-  if (status === 'exited' || detail?.kind === 'cli-exited') return 'exited';
+  if (status === 'exited' || sig.ended || detail?.kind === 'cli-exited') return 'exited';
   if (status === 'working' || sig.sent) return 'working';
   if (status === 'waiting') {
     if (sig.failure === 'usage-limit') return 'limit';
@@ -80,6 +86,8 @@ export function targetState(sig: TargetSignal): TargetState {
     if (detail?.kind === 'question' || detail?.kind === 'elicitation' || detail?.kind === 'input' || sig.reason === 'attention') return 'question';
     if (detail?.kind === 'exit-code') return 'exited';
   }
+  if (sig.asks) return 'question';
+  if (sig.unknown) return 'working';
   if (sig.queued) return 'queued';
   if (sig.typed) return 'typing';
   if (sig.noPaste) return 'paste';

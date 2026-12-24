@@ -34,6 +34,9 @@ const CODEX_WORKING = /^\s*(?:[^\w\s›»]\s+)?\S.*\((?:\d+h )?(?:\d+m )?\d+s �
 const CLAUDE_WORKING = /^[·✢✳✶✻✽*]\s.*…\s*\((?:\d|esc\b)/;
 const INTERRUPT_HINT = /\besc to interrupt\b/i;
 
+/** Claude Code after a usage limit, at its prompt line: a prompt is what it waits for (loginResume.ts). */
+const CONTINUE_HINT = /\bEnter to continue after reset\b/i;
+
 const asksBelow = (rows: readonly string[]): boolean => dialogOnScreen(rows) || rows.some((row) => DIALOG_KEYS.test(row));
 
 /**
@@ -58,14 +61,30 @@ function codexLine(screen: PromptScreen): PromptLine {
   return more ? 'text' : 'empty';
 }
 
-/** Claude Code draws its own cursor: its prompt line is the last row with its sign. */
-function claudeLine({ rows }: PromptScreen): PromptLine {
+/** The rows of Claude Code from its last sign of a prompt line on, all of them without one (`null`). */
+function claudeRows(rows: readonly string[]): { plain: string[]; at: number | null } {
   const plain = rows.map((row) => row.replace(/^[\s│┃|]+|[\s│┃|]+$/g, ''));
   let at = plain.length - 1;
   while (at >= 0 && !/^[❯>](?:\s|$)/.test(plain[at])) at--;
-  if (at < 0 || asksBelow(plain.slice(at))) return null;
+  return { plain, at: at < 0 ? null : at };
+}
+
+/** Its rows from the prompt line on hold a dialog; its hint after a usage limit belongs to the prompt line. */
+const claudeAsks = (rows: readonly string[]): boolean => asksBelow(rows.filter((row) => !CONTINUE_HINT.test(row)));
+
+/** Claude Code draws its own cursor: its prompt line is the last row with its sign. */
+function claudeLine({ rows }: PromptScreen): PromptLine {
+  const { plain, at } = claudeRows(rows);
+  if (at === null || claudeAsks(plain.slice(at))) return null;
   if (plain.slice(at + 1).some((row) => INTERRUPT_HINT.test(row)) || plain.slice(0, at).some((row) => CLAUDE_WORKING.test(row))) return null;
   return plain[at].length === 1 ? 'empty' : 'text';
+}
+
+/** A dialog of the CLI takes the keys: an Enter would answer it, mostly with yes. */
+export function asksOnScreen(codex: boolean, screen: PromptScreen): boolean {
+  if (codex) return codexShows(screen) === 'asks';
+  const { plain, at } = claudeRows(screen.rows);
+  return claudeAsks(plain.slice(at ?? 0));
 }
 
 export const promptLine = (codex: boolean, screen: PromptScreen): PromptLine => (codex ? codexLine(screen) : claudeLine(screen));

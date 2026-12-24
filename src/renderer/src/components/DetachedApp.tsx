@@ -6,12 +6,10 @@
 // unsaved values; this window reports its unsaved database work to the main window's quit question.
 import { useEffect, useState, type DragEvent } from 'react';
 import { cleanWork, DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS, findDetached, viewOverlay } from '../../../shared/detached';
-import { activeProject, activeTab, cellCwd, findCell, getProfile, updateCell } from '../../../shared/state';
+import { activeProject, activeTab, updateCell } from '../../../shared/state';
 import { describeLayout } from '../../../shared/layout';
-import { isAuxPtyId } from '../../../shared/cliInstall';
 import { ptyHostRestartToast } from '../../../shared/ssh';
-import { addAgent, applyCliStatus, cellStopped, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart } from '../actions';
-import { alertForStatus } from '../alerts';
+import { addAgent, applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart, takeOverRunning } from '../actions';
 import { adoptDocuments, portableDoc, reopenTarget, tabHandoff } from '../detach';
 import { activateFile, draftStorageKey, isFileDirty, useFileStore, watchFilesOnDisk } from '../files';
 import { databaseWork, dbTabBusy, initDbTabs } from '../db/tabs';
@@ -25,15 +23,14 @@ import { initNotices, showNotices } from '../notices';
 import { useShortcuts, shortcutText, titleWithShortcut } from '../shortcuts';
 import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh, sshHostMenuItems } from '../ssh';
-import { goOnAfterStart, initPromptQueue } from '../promptQueue';
+import { initPromptQueue } from '../promptQueue';
 import { initAgentPrompt } from '../agentPrompt';
-import { handleCellHook, initLoginResume } from '../loginResume';
+import { followCells } from '../statusFollow';
 import { useSshStore } from '../sshStore';
 import { getS, setStateOverlay, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { isPermissionAnswer } from '../../../shared/permissionAction';
 import { profileOptionLabel } from '../cliUi';
-import { noteAgentTurnEnd } from '../turnRefresh';
 import { initWaitTracking, revealCell } from '../waiting';
 import { initTurnTracking } from '../turnTimer';
 import { detachedId, thisDetached } from '../windowRole';
@@ -91,6 +88,7 @@ async function boot(): Promise<void> {
   if (booted) return;
   booted = true;
   initNotices();
+  followCells();
   terminals.setWindowsBuild(window.mc.windowsBuild);
   window.mc.on('state:changed', (change) => useStore.getState().applyChange(change));
   // A cell removed from this grid (closed here, by MCP or in the main window) loses its terminal.
@@ -114,6 +112,7 @@ async function boot(): Promise<void> {
   useStore.getState().init(snapshot);
   terminals.setScrollback(getS().settings.scrollbackLines);
   useStore.subscribe((st, prev) => { if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines); });
+  takeOverRunning();
   await initSsh().catch((error) => reportError('boot', error));
   // 1.0.9: this window serves the prompt queues of the cells it holds.
   initPromptQueue();
@@ -122,11 +121,6 @@ async function boot(): Promise<void> {
   // Once more, as the main window does: one that came while the listener was still being registered said nothing.
   showNotices();
   window.mc.on('mcp:info', (info) => setUi({ mcpInfo: info }));
-  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
-  window.mc.on('cell:stopped', cellStopped);
-  window.mc.on('cell:hook', (cellId, event, info) => handleCellHook(cellId, event, info));
-  // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
-  initLoginResume();
   window.mc.on('cell:session', (cellId, session) => useStore.getState().update((s) => updateCell(s, cellId, { session })));
   window.mc.on('cell:spawnError', (cellId, message) => setUi((ui) => ({ cellErrors: { ...ui.cellErrors, [cellId]: message } })));
   // 1.0.9: Zezwól / Odrzuć from a permission notification; a stale one (the cell changed since) only shows the cell.
@@ -135,38 +129,6 @@ async function boot(): Promise<void> {
   window.mc.on('automation:start-cells', (ids) => ids.forEach((id) => ensureStarted(id)));
   window.mc.on('ptyhost:crashed', (resumes) => { toast(tr(ptyHostRestartToast(resumes !== false)), 'error'); resetStarted(); });
   window.mc.on('ptyhost:fatal', () => { toast(tr('Proces terminali wielokrotnie się wysypał.'), 'error'); resetStarted(); });
-  terminals.onStatus((cellId, status, prev, cause, reason, hooked, info) => {
-    if (isAuxPtyId(cellId)) return;
-    // Main relays the status to the main window too (its badges and its quit question count this grid's agents).
-    const ended = terminals.detail(cellId);
-    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error);
-    setUi((ui) => {
-      const { [cellId]: previous, ...rest } = ui.failures;
-      const failures = status === 'waiting' && reason === 'error' ? { ...rest, [cellId]: info?.error ?? 'unknown' } : previous === undefined ? ui.failures : rest;
-      return { statuses: { ...ui.statuses, [cellId]: status }, failures };
-    });
-    if (status !== 'waiting') return;
-    if (prev === 'working') noteAgentTurnEnd(cellId);
-    alertForStatus(cellId, status, prev, cause, reason, hooked, info);
-    const found = findCell(getS(), cellId);
-    if (!hooked && found && !found.cell.session && getProfile(getS(), found.cell.profileId).cli === 'codex') void window.mc.bindCodexSession(cellId, cellCwd(found.project, found.cell));
-  });
-  // The short reason of a status ("czeka na zgodę: Bash", "praca: Edit") for the cell card.
-  terminals.onDetail((cellId, detail) => {
-    if (isAuxPtyId(cellId)) return;
-    // 1.1.4: a CLI that ended right after starting leaves the status idle (no status change to report): main hears the end here.
-    if (detail?.kind === 'cli-exited') window.mc.reportCellStatus(cellId, terminals.status(cellId), undefined, false, true, detail.code);
-    setUi((ui) => {
-      if (detail) return { statusDetails: { ...ui.statusDetails, [cellId]: detail } };
-      if (!(cellId in ui.statusDetails)) return {};
-      const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
-      return { statusDetails };
-    });
-  });
-  terminals.onExit((cellId) => {
-    if (isAuxPtyId(cellId)) return;
-    setUi((ui) => { const { [cellId]: _f, ...failures } = ui.failures; return { statuses: { ...ui.statuses, [cellId]: 'exited' }, failures }; });
-  });
   const entry = thisDetached();
   if (entry?.target.kind === 'file') {
     // 1.0.8: database, Redis and remote file tabs: their sessions, ports and prompts work here as in the main window.
