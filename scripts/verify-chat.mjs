@@ -97,6 +97,12 @@ function assertCompleted(model) {
 /** Runs in the page: the agent writes its answer. */
 const isWriting = (m) => m.working && m.entries.some((e) => e.kind === 'item' && e.item.kind === 'agentMessage' && e.streaming && e.item.text !== '');
 
+/** Opens the steps of the last finished turn, which are one row. */
+async function openSteps(ui, model) {
+  const { turnId } = lastTurn(model);
+  await ui.click(`${tid(`chat-row-work:${turnId}`)} ${tid('chat-work-toggle')}[aria-expanded="false"]`);
+}
+
 /** Waits until the settings on disk pass `ready` (an expression of `settings`): a restart brings back what is saved. */
 const saved = (page, ready, label) => waitFor(page, `window.mc.loadSnapshot().then(({ state: { settings } }) => ${ready})`, 10000, label);
 
@@ -144,8 +150,10 @@ async function toolCalls(run) {
   await ui.openAgentMode();
   const model = await ui.turns(await ui.newThread('look around'), 1);
   assertCompleted(model);
-  await ui.see(rowOf('steps'), 'the row of steps');
   const [command] = items(model, 'command');
+  assert(!(await ui.has(tid(`chat-row-${command.id}`))), 'the steps of the finished turn are not folded');
+  await openSteps(ui, model);
+  await ui.see(rowOf('steps'), 'the row of steps');
   assert(command?.exitCode === 0, `the command is ${js(command)}`);
   const card = await ui.text(tid(`chat-row-${command.id}`));
   assert(card?.includes(command.command) && card.includes('Exit code 0'), `the command card says ${js(card)}`);
@@ -158,6 +166,7 @@ async function fileEdit(run) {
   assertCompleted(model);
   const [change] = items(model, 'fileChange');
   assert(change?.changes[0]?.path.endsWith('hello.txt'), `the file change is ${js(change)}`);
+  await openSteps(ui, model);
   const card = tid(`chat-row-${change.id}`);
   await ui.see(card, 'the file change card');
   assert(!(await ui.has(tid('git-diff-line'))), 'a diff is open before anybody asked');
@@ -188,6 +197,7 @@ async function approval(run) {
   assertCompleted(model);
   assert(outcome(model, second)?.kind === 'deny' && outcome(model, second).by === 'user', `Escape gave ${js(outcome(model, second))}`);
   assert(lastAnswer(model) === 'I left the build folder in place.', `the agent went on with ${js(lastAnswer(model))}`);
+  await openSteps(ui, model);
   const row = tid(`chat-row-approval:${second}`);
   await ui.see(row, 'the row of the denied request');
   assert((await ui.text(row)).includes('Denied'), `the row of the denied request says ${js(await ui.text(row))}`);

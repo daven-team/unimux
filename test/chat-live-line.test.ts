@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+// The last line of the chat: what the agent does now.
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyEvents, applyPage, createThreadModel, type ThreadModel } from '../src/renderer/src/agent/threadModel';
+import { liveState } from '../src/renderer/src/agent/liveState';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { ChatItem, ItemBody, ThreadEvent } from '../src/shared/chatEvents';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+const turn = 't1:1';
+const item = (id: string, body: ItemBody, endedAt: number | null = null, startedAt = 1000): ChatItem => ({ id, turnId: turn, startedAt, endedAt, ...body }) as ChatItem;
+const command = (line: string): ItemBody => ({ kind: 'command', command: line, cwd: '', exitCode: null, outputTail: '', durationMs: null });
+const started = (id: string, body: ItemBody, at?: number): ThreadEvent => ({ type: 'itemStarted', item: item(id, body, null, at) });
+const ended = (id: string, body: ItemBody, endedAt = 2000): ThreadEvent => ({ type: 'itemCompleted', item: item(id, body, endedAt) });
+const begin: ThreadEvent = { type: 'turnStarted', turnId: turn, origin: 'user' };
+const end: ThreadEvent = { type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5 };
+const retry: ThreadEvent = { type: 'activity', activity: { kind: 'retry', attempt: 2, max: 5 } };
+const compacting: ThreadEvent = { type: 'activity', activity: { kind: 'compacting' } };
+const none: ThreadEvent = { type: 'activity', activity: { kind: 'none' } };
+const plan: ItemBody = { kind: 'plan', steps: [{ text: 'Read', status: 'done' }, { text: 'Write the page', status: 'inProgress' }] };
+const request: ThreadEvent = { type: 'approval', request: { requestId: 'q', kind: 'command', summary: '', details: null, options: [] } };
+const after = (...events: ThreadEvent[]): ThreadModel => applyEvents(createThreadModel('t1'), events, { visible: true });
+const kind = (...events: ThreadEvent[]) => liveState(after(...events))?.kind ?? null;
+
+describe('what the agent does now', () => {
+  it('is one thing, the most important first', () => {
+    const all = [begin, ended('p', plan), started('c', command('npm test')), retry, request];
+    expect(kind(...all)).toBe('waiting');
+    expect(kind(...all, { type: 'approvalDone', requestId: 'q', decision: { optionId: 'a', kind: 'allowOnce', by: 'user' } })).toBe('retry');
+    expect(kind(begin, started('c', command('npm test')), compacting)).toBe('compacting');
+    expect(kind(begin, ended('p', plan), started('c', command('npm test')))).toBe('step');
+    expect(liveState(after(begin, ended('p', plan)))).toMatchObject({ kind: 'plan', text: 'Write the page', since: 2000 });
+    expect(kind(begin, started('a', { kind: 'agentMessage', text: 'H' }))).toBe('writing');
+    expect(kind(begin)).toBe('thinking');
+    expect(kind(begin, end)).toBeNull();
+    expect(kind()).toBeNull();
+  });
+
+  it('names the newest step, and a subagent only while nothing else runs', () => {
+    const sub: ItemBody = { kind: 'subagent', name: 'Rev', description: '', status: 'running' };
+    expect(liveState(after(begin, started('s', sub, 10), started('c', command('npm test'), 20), started('d', command('git log'), 30)))).toMatchObject({ label: { params: { name: 'git' } }, since: 30 });
+    expect(liveState(after(begin, started('c', command('npm test'), 20), started('s', sub, 30)))).toMatchObject({ label: { key: 'Uruchamia testy' } });
+    expect(liveState(after(begin, started('s', sub, 10)))).toMatchObject({ label: { key: 'Czeka na subagenta: {name}' } });
+  });
+
+  it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {
+    expect(kind(begin, retry, none)).toBe('thinking');
+    expect(kind(begin, retry, started('c', command('ls -la')))).toBe('step');
+    expect(after(begin, retry, end).activity).toBeNull();
+    expect(after(begin, compacting, { type: 'sessionEnded', reason: 'crashed' }).activity).toBeNull();
+  });
+
+  it('is told by the newest page, whatever was held before', () => {
+    const page = (events: ThreadEvent[]) => ({ threadId: 't1', events: events.map((event, seq) => ({ seq, at: 7000, event })), cursor: null, hasOlder: false });
+    const m = applyPage(createThreadModel('t1'), page([begin, compacting]), 'tail');
+    expect(m.activity).toEqual({ kind: 'compacting', at: 7000 });
+    expect(applyPage(m, page([begin]), 'tail').activity).toBeNull();
+  });
+});
+
+const src = '../src/renderer/src/';
+let h: any; let LiveLine: any; let useAgentUi: any; let setAppMode: any;
+let mounted: Mounted;
+let seq = 0;
+let nextThread = 0;
+let thread = '';
+const q = (id: string) => mounted.container.querySelector(`[data-testid="${id}"]`);
+const text = () => q('chat-live-text')?.textContent;
+const said = () => mounted.container.querySelector('[role="status"]')!.textContent;
+const stream = (...events: ThreadEvent[]) => act(async () => {
+  chatWire().push({ seq: ++seq, threads: [{ threadId: thread, events }] });
+  await vi.advanceTimersByTimeAsync(20);
+});
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+describe('the live line', () => {
+  beforeAll(async () => {
+    Object.assign(window, { mc: { platform: 'win32', on: () => () => {}, applyStateEdit: () => new Promise(() => {}), chat: { visible: vi.fn(), read: async () => ({ ok: true, page: { threadId: thread, events: [], cursor: null, hasOlder: false } }) } } });
+    h = (await import('react')).createElement;
+    ({ LiveLine } = await import(/* @vite-ignore */ `${src}agent/LiveLine`));
+    ({ useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`));
+    ({ setAppMode } = await import(/* @vite-ignore */ `${src}shell/appModeActions`));
+  });
+  beforeEach(async () => {
+    thread = `live${++nextThread}`;
+    vi.useFakeTimers({ now: 1_000_000 });
+    setAppMode('agent');
+    useAgentUi.setState({ visibleThreadId: thread, isChatCovered: false });
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(LiveLine, { threadId: thread }));
+  });
+  afterEach(async () => {
+    await mounted.unmount();
+    vi.useRealTimers();
+  });
+
+  it('comes after a moment, keeps its height until then, and goes with the turn', async () => {
+    expect(q('chat-live')).toBeNull();
+    await stream(begin);
+    expect(q('chat-live')).not.toBeNull();
+    await wait(600);
+    expect(text()).toBeUndefined();
+    await wait(100);
+    expect(text()).toBe('Thinking');
+    expect(await vi.waitFor(() => axeViolations(mounted.container))).toEqual([]);
+    await stream(end);
+    expect(q('chat-live')).toBeNull();
+  });
+
+  it('does not blink with short steps, and still goes on when all are short', async () => {
+    await stream(begin);
+    await wait(700);
+    await stream(started('a', command('git status')));
+    await wait(300);
+    await stream(ended('a', command('git status')));
+    await wait(1000);
+    expect(text()).toBe('Thinking');
+    const seen = new Set<string | undefined>();
+    for (let i = 0; i < 12; i++) {
+      await stream(started(`b${i}`, command(`tool${i} x`)));
+      await wait(400);
+      await stream(ended(`b${i}`, command(`tool${i} x`)));
+      seen.add(text());
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it('has a clock from the fifth second on, whose timer stops while nobody sees it', async () => {
+    await stream(begin, started('c', command('npm test'), 1_000_000));
+    await wait(4000);
+    expect([text(), q('chat-live-clock')]).toEqual(['Running tests', null]);
+    await wait(2000);
+    expect(q('chat-live-clock')!.textContent).toBe('6 s');
+    await act(async () => { useAgentUi.setState({ visibleThreadId: 'another' }); });
+    expect(vi.getTimerCount()).toBe(0);
+    await wait(60_000);
+    expect(q('chat-live-clock')!.textContent).toBe('6 s');
+    await act(async () => { useAgentUi.setState({ visibleThreadId: thread }); });
+    expect(q('chat-live-clock')!.textContent).toMatch(/^1 min/);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('tells of a retry with the time that is left, and a screen reader only of another kind of work', async () => {
+    await stream(begin, started('a', command('git status'), 1_000_000));
+    await wait(700);
+    expect(said()).toBe('Running git');
+    await stream(ended('a', command('git status')), started('b', command('npm test'), 1_000_000));
+    await wait(700);
+    expect([text(), said()]).toEqual(['Running tests', 'Running git']);
+    await stream({ type: 'activity', activity: { kind: 'retry', attempt: 2, max: 5, nextAt: Date.now() + 10_000 } });
+    await wait(700);
+    expect(text()).toBe('The provider did not answer, trying again (2 of 5)');
+    expect(said()).toBe(text());
+    expect(q('chat-live-clock')!.textContent).toMatch(/^in \d s$/);
+    expect(q('chat-live')!.getAttribute('aria-live')).toBe('off');
+  });
+});

@@ -46,18 +46,34 @@ export function anchorAt(rows: readonly ChatRow[], heights: readonly number[], s
 
 /**
  * The index of `row` in changed rows, -1 when it is gone. A group of steps is named after its first entry, so one that got
- * older entries is found by its last entry.
+ * older entries is found by its last entry, and one that was folded by the row that has it now.
  */
 export function findRow(rows: readonly ChatRow[], row: ChatRow): number {
   const index = rows.findIndex((r) => r.key === row.key);
   if (index >= 0) return index;
   const last = row.entryIds[row.entryIds.length - 1];
-  return rows.findIndex((r) => r.entryIds.includes(last));
+  const own = rows.findIndex((r) => r.kind !== 'work' && r.entryIds.includes(last));
+  return own >= 0 ? own : rows.findIndex((r) => r.entryIds.includes(last));
 }
 
-/** How many messages follow the row that was the last one before; the footer of a turn is none. */
+/** How many new messages follow the row that was the last one before; the footer of a turn is none, and so are its folded steps. */
 export function appendedRows(before: readonly ChatRow[], after: readonly ChatRow[]): number {
   if (before.length === 0) return 0;
   const last = findRow(after, before[before.length - 1]);
-  return last < 0 ? 0 : after.slice(last + 1).filter((row) => row.kind !== 'turnFooter').length;
+  if (last < 0) return 0;
+  const known = new Set(before.flatMap((row) => row.entryIds));
+  return after.slice(last + 1).filter((row) => row.kind !== 'turnFooter' && row.kind !== 'work' && !row.entryIds.some((id) => known.has(id))).length;
+}
+
+/**
+ * The turns that would take a row away from the user who reads at `anchor`: their steps were rows of their own in `before`, stand
+ * in view, and are folded in `after`. `heights`: of `before`.
+ */
+export function foldedInView(before: readonly ChatRow[], after: readonly ChatRow[], heights: readonly number[], anchor: ScrollAnchor, height: number): string[] {
+  const at = findRow(before, anchor.row);
+  if (at < 0) return [];
+  const known = new Set(before.map((row) => row.key));
+  const seen = new Set<string>();
+  for (let i = at, top = -anchor.offset; i < before.length && top < height; top += heights[i++]) before[i].entryIds.forEach((id) => seen.add(id));
+  return after.flatMap(({ key, work, entryIds }) => (work && !work.isOpen && !known.has(key) && entryIds.some((id) => seen.has(id)) ? [work.turnId] : []));
 }

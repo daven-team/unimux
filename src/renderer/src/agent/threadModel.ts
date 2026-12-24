@@ -5,7 +5,7 @@
 import type { Attachment, PersistedEvent, ThreadPage } from '../../../shared/chat';
 import type { ChatMedia } from '../../../shared/chatMedia';
 import type {
-  AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
+  Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
 import type { ChatFailure } from './chatErrors';
@@ -34,6 +34,9 @@ export type Entry =
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
 
+/** What the provider does between its items, since `at`. */
+export type LiveActivity = Exclude<Activity, { kind: 'none' }> & { at: number };
+
 export interface ThreadModel {
   threadId: string;
   /** The newest page was read: without entries the thread really has none. */
@@ -48,6 +51,7 @@ export interface ThreadModel {
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
+  activity: LiveActivity | null;
   /** Streamed text was dropped while the thread was in the background: read the newest page before showing it. */
   stale: boolean;
   hasOlder: boolean;
@@ -65,7 +69,9 @@ export interface ThreadModel {
 
 export type RowKind =
   | 'user' | 'assistant' | 'steps' | 'command' | 'fileChange' | 'toolCall' | 'webSearch' | 'plan' | 'subagent' | 'media' | 'approval'
-  | 'question' | 'turnFooter' | 'error' | 'notice';
+  | 'question' | 'turnFooter' | 'error' | 'notice'
+  /** The one row of the steps of a finished turn (`Folding`). */
+  | 'work';
 
 /** One row of the list; `version` differs whenever the entries behind the same `key` do. */
 export interface ChatRow {
@@ -77,7 +83,25 @@ export interface ChatRow {
   media?: readonly ChatMedia[];
   /** The first thing of the agent after a message of the user: its name stands above it. */
   isReply?: boolean;
+  /** Of a `work` row: whose steps it has, and whether they stand in the list. */
+  work?: { turnId: string; isOpen: boolean };
+  /** The user opened the row of the turn to see its steps: a group of them is open too. */
+  isUnfolded?: boolean;
+  /** The footer of a turn whose `work` row says how long it took. */
+  hasWork?: boolean;
 }
+
+/** `open` by a click, `kept` because the user was reading there as the turn ended. */
+export type FoldState = 'open' | 'kept' | 'folded';
+
+/** Which finished turns show their steps. Immutable: another choice is another object. */
+export interface Folding {
+  isOpenByDefault: boolean;
+  /** By turn. */
+  chosen: ReadonlyMap<string, FoldState>;
+}
+
+export const isUnfolded = ({ isOpenByDefault, chosen }: Folding, turnId: string): boolean => (chosen.has(turnId) ? chosen.get(turnId) !== 'folded' : isOpenByDefault);
 
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
 interface Memory {
@@ -203,6 +227,9 @@ function addUsage(first: UsageInfo | undefined, last: UsageInfo): UsageInfo {
   return sum;
 }
 
+/** The provider goes on, or stopped. */
+const ENDS_ACTIVITY: ReadonlySet<ThreadEvent['type']> = new Set(['turnStarted', 'itemStarted', 'itemCompleted', 'turnEnded', 'sessionEnded']);
+
 /** A mutable copy of a model that events are folded into. */
 class Draft {
   readonly version: number;
@@ -221,6 +248,7 @@ class Draft {
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
+  activity: LiveActivity | null;
   stale: boolean;
   changed = false;
   private rowsChanged = false;
@@ -241,6 +269,7 @@ class Draft {
     this.caps = base.caps;
     this.model = base.model;
     this.working = base.working;
+    this.activity = base.activity;
     this.stale = base.stale;
   }
 
@@ -256,6 +285,7 @@ class Draft {
       caps: this.caps,
       model: this.model,
       working: this.working,
+      activity: this.activity,
       stale: this.stale,
       version: this.version,
       memory: { ...this.base.memory, usage, outcomes, spanning, byEnd, notices, openTurn, isAutomatic },
@@ -264,6 +294,7 @@ class Draft {
 
   /** `at` is the time of the event; `visible`: this window gets the streaming deltas of the thread. */
   fold(e: ThreadEvent, at: number, visible: boolean): void {
+    if (ENDS_ACTIVITY.has(e.type)) this.activity = null;
     switch (e.type) {
       case 'sessionReady':
         this.caps = e.capabilities;
@@ -331,6 +362,9 @@ class Draft {
         break;
       case 'starting':
         this.starting = e.message;
+        break;
+      case 'activity':
+        this.activity = e.activity.kind === 'none' ? null : { ...e.activity, at };
         break;
       case 'notice': {
         const last = this.entries.get(this.order[this.order.length - 1]);
@@ -432,7 +466,7 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, stale: false, hasOlder: false,
+    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, activity: null, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
@@ -489,8 +523,9 @@ const foldPage = (draft: Draft, events: readonly PersistedEvent[]): void => {
 /** The newest page folded on its own, with the session state it leaves. */
 function newestDraft(m: Model, { events }: ThreadPage): Draft {
   const draft = pageDraft(m);
-  // The page has the message that waits for its session, if one does.
+  // The page has the message that waits for its session, if one does, and what the provider does right now.
   draft.starting = null;
+  draft.activity = null;
   if (!events.some(({ event: { type } }) => type === 'turnStarted' || type === 'turnEnded' || type === 'sessionEnded')) {
     // A page without a turn boundary lies inside one turn, and the newest page inside a running one.
     draft.openTurn = m.memory.openTurn;
@@ -522,6 +557,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     caps: draft.caps,
     model: draft.model,
     working: draft.working,
+    activity: draft.activity,
     stale: false,
     hasOlder: page.hasOlder,
     cursor,
@@ -668,6 +704,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     caps: draft.caps,
     model: draft.model,
     working: draft.working,
+    activity: draft.activity,
     hasNewer: false,
     readFailure: null,
     version,
@@ -775,15 +812,84 @@ function lateMedia(m: ThreadModel): LateMedia {
   return { ofMessage, drawn };
 }
 
-/** The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. */
-const rowsCache = new WeakMap<Model['entries'], readonly ChatRow[]>();
+/** The entry is a step of the work, and nothing of it is still going on. */
+function isStep(entry: Entry): boolean {
+  if (entry.kind !== 'item') return false;
+  const { item } = entry;
+  switch (item.kind) {
+    case 'reasoning': case 'toolCall': case 'webSearch': case 'command': case 'fileChange': return true;
+    case 'subagent': return item.status !== 'running';
+    default: return false;
+  }
+}
 
-/** The rows of a model: reasoning, tool calls and web searches in a row of one turn share one `steps` row. */
-export function rowsOf(m: ThreadModel): readonly ChatRow[] {
+/** An answered request; a question stays in sight, as the user told the agent something there. */
+const isAnswered = (entry: Entry): boolean => entry.kind === 'approval' && entry.outcome !== null && entry.request.kind !== 'question';
+
+/**
+ * The steps of the finished turns by their keys, each with its turn. A failed or stopped turn keeps its steps in sight until
+ * something follows it.
+ */
+function foldedSteps(m: ThreadModel): Map<string, string> {
+  const ends = new Map<string, number>();
+  let last = -1;
+  m.order.forEach((key, i) => {
+    const entry = m.entries.get(key);
+    if (entry?.kind === 'turnEnd') ends.set(entry.turnId, i);
+    if (entry && entry.kind !== 'notice') last = i;
+  });
+  const isFolded = (turnId: string): boolean => {
+    const at = ends.get(turnId);
+    const end = at !== undefined && m.entries.get(m.order[at]);
+    return !!end && end.kind === 'turnEnd' && (end.status.status === 'completed' || at !== last || m.hasNewer);
+  };
+  const steps = new Map<string, string>();
+  // A request names no turn: it belongs to the steps around it.
+  let turnId: string | null = null;
+  let hasStep = false;
+  let waiting: string[] = [];
+  for (const key of m.order) {
+    const entry = m.entries.get(key);
+    if (!entry) continue;
+    if (entry.kind === 'turnEnd' || entry.kind === 'user') {
+      turnId = null;
+      waiting = [];
+    } else if (entry.kind === 'item' && entry.item.turnId !== turnId) {
+      if (turnId !== null) waiting = [];
+      turnId = entry.item.turnId;
+      hasStep = false;
+    }
+    if (turnId !== null && !isFolded(turnId)) continue;
+    if (turnId !== null && isStep(entry)) {
+      for (const early of waiting) steps.set(early, turnId);
+      waiting = [];
+      hasStep = true;
+      steps.set(key, turnId);
+    } else if (isAnswered(entry)) {
+      if (turnId !== null && hasStep) steps.set(key, turnId);
+      else waiting.push(key);
+    }
+  }
+  return steps;
+}
+
+/**
+ * The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. With the folding
+ * they were made for.
+ */
+const rowsCache = new WeakMap<Model['entries'], { folding: Folding | undefined; rows: readonly ChatRow[] }>();
+
+/**
+ * The rows of a model: reasoning, tool calls and web searches in a row of one turn share one `steps` row. With a `folding` all
+ * steps of a finished turn have one `work` row where the first of them stands, and rows of their own only while it is open.
+ */
+export function rowsOf(m: ThreadModel, folding?: Folding): readonly ChatRow[] {
   const cached = rowsCache.get(m.entries);
-  if (cached) return cached;
+  if (cached && cached.folding === folding) return cached.rows;
   const rows: ChatRow[] = [];
   const { ofMessage, drawn } = lateMedia(m);
+  const steps = folding ? foldedSteps(m) : new Map<string, string>();
+  const works = new Map<string, { newest: number; row: ChatRow & { entryIds: string[]; work: { turnId: string; isOpen: boolean } } }>();
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
   let isAsked = false;
   const add = (row: ChatRow): void => {
@@ -795,6 +901,22 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
     }
     rows.push(row);
   };
+  /** Counts a step to the row of its turn; answers whether it has a row of its own too. */
+  const addToWork = (turnId: string, key: string, version: number, media: readonly ChatMedia[]): boolean => {
+    let work = works.get(turnId);
+    if (!work) {
+      work = { newest: 0, row: { key: `work:${turnId}`, kind: 'work', entryIds: [], version: 0, work: { turnId, isOpen: isUnfolded(folding!, turnId) } } };
+      works.set(turnId, work);
+      add(work.row);
+    }
+    const { row } = work;
+    const { isOpen } = row.work;
+    row.entryIds.push(key);
+    work.newest = Math.max(work.newest, version);
+    if (media.length > 0 && !isOpen) row.media = [...row.media ?? [], ...media];
+    row.version = (work.newest * 1000 + row.entryIds.length) * 2 + Number(isOpen);
+    return isOpen;
+  };
   for (const key of m.order) {
     const entry = m.entries.get(key);
     if (!entry || drawn.has(key)) continue;
@@ -803,9 +925,15 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
     // As for the steps below, the count is part of it.
     const version = late ? Math.max(ownVersion, late.version) * 1000 + late.media.length : ownVersion;
     const media = [...mediaOf(entry), ...late?.media ?? []];
+    const turnId = steps.get(key);
+    if (turnId !== undefined && !addToWork(turnId, key, version, media)) {
+      group = null;
+      continue;
+    }
     if (entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
       if (group === null || group.turnId !== entry.item.turnId) {
         group = { turnId: entry.item.turnId, newest: 0, row: { key: `steps:${key}`, kind: 'steps', entryIds: [], version: 0 } };
+        if (turnId !== undefined && folding!.chosen.get(turnId) === 'open') group.row.isUnfolded = true;
         add(group.row);
       }
       group.row.entryIds.push(key);
@@ -816,12 +944,17 @@ export function rowsOf(m: ThreadModel): readonly ChatRow[] {
       continue;
     }
     group = null;
-    add({ key, kind: rowKind(entry), entryIds: [key], version, ...(media.length > 0 && { media }) });
+    const work = entry.kind === 'turnEnd' ? works.get(entry.turnId) : undefined;
+    if (work) {
+      // The row says how long the turn took.
+      addToWork(work.row.work.turnId, key, version, []);
+    }
+    add({ key, kind: rowKind(entry), entryIds: [key], version: folding ? version * 2 + Number(!!work) : version, ...(media.length > 0 && { media }), ...(work && { hasWork: true }) });
     if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
       rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
     }
   }
-  rowsCache.set(m.entries, rows);
+  rowsCache.set(m.entries, { folding, rows });
   return rows;
 }
 

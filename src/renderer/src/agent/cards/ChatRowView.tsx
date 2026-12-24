@@ -22,6 +22,7 @@ import { SubagentCard } from './SubagentCard';
 import { RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
+import { WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -49,13 +50,14 @@ function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: Cha
 
 function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
+  if (row.work) return <WorkRow {...row.work} entries={entries} />;
   switch (entry?.kind) {
     case 'user': return <UserMessageRow entry={entry} />;
     case 'item':
       return row.kind === 'steps'
-        ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded} cwd={cwd} />
+        ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded ?? row.isUnfolded} cwd={cwd} />
         : <ItemCard row={row} entry={entry} expanded={expanded} cwd={cwd} />;
-    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} />;
+    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} hasWork={row.hasWork} />;
     case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;
     default: return null;
@@ -99,7 +101,8 @@ function Speaker({ threadId }: { threadId: string }) {
 
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries } = props;
-  const [itemId] = row.entryIds;
+  // The row of a turn has the first of its steps too.
+  const itemId = row.work ? row.key : row.entryIds[0];
   return (
     <RowThread value={threadId}>
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>

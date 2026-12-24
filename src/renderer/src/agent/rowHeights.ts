@@ -4,7 +4,7 @@ import { filesHeight, isPicture, MEDIA_GAP, mediaHeight, PICTURE_LEAST, pictureH
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
-  user: 56, assistant: 96, steps: 36, command: 120, fileChange: 96, approval: 28, question: 28, turnFooter: 28,
+  user: 56, assistant: 96, work: 36, steps: 36, command: 120, fileChange: 96, approval: 28, question: 28, turnFooter: 28,
 };
 const OTHER_ESTIMATE = 48;
 

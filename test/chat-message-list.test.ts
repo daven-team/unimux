@@ -39,7 +39,8 @@ beforeAll(async () => {
   define('clientHeight', (el) => (isScroll(el) ? viewport : 0));
   define('clientWidth', () => width);
   define('scrollHeight', (el) => (isScroll(el) ? Math.max(viewport, PADDING + total(el.firstElementChild!)) : 0));
-  define('scrollTop', topOf, (el, value) => tops.set(el, value));
+  // As in a browser, a position past the end is the end, also once the list is longer.
+  define('scrollTop', topOf, (el, value) => { tops.set(el, value); tops.set(el, topOf(el)); });
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     if (isScroll(this)) return new DOMRect(0, 0, width, viewport);
     if (this.classList.contains('chat-list__rows')) return new DOMRect(0, PADDING - topOf(this.parentElement!), width, total(this));
@@ -330,5 +331,72 @@ describe('MessageList', () => {
     );
     expect(starting()).toBeNull();
     expect(drawn()).toEqual(['a0', 'a1', 'a2', 't:2:0']);
+  });
+
+  describe('a turn that ends', () => {
+    /** Of its own in every test: what was opened stays so. */
+    const turn = () => `${thread}:9`;
+    const command = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn(), startedAt: 1, endedAt: 2, kind: 'command', command: id, cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } });
+    const end = (): ThreadEvent => ({ type: 'turnEnded', turnId: turn(), status: { status: 'completed' }, durationMs: 5 });
+    const answer = (): ThreadEvent => ({ type: 'itemCompleted', item: { id: 'answer', turnId: turn(), startedAt: 1, endedAt: 2, kind: 'agentMessage', text: 'done' } });
+    const run = async (threadRow = renderRow) => {
+      read.mockResolvedValueOnce(pageOf(thread, ids('a', 30), 1, null));
+      await chatWire().setVisible(thread);
+      mounted = await mount(h(MessageList, { threadId: thread, renderRow: threadRow }));
+      await stream(...ids('c', 40).map(command), answer());
+    };
+
+    it('folds its steps while the list is at its end', async () => {
+      await run();
+      await stream(end());
+      expect(drawn().slice(-3)).toEqual([`work:${turn()}`, 'answer', `turn:${turn()}`]);
+      expect(atEnd()).toBe(true);
+      expect(button()).toBeNull();
+    });
+
+    it('takes nothing away from the user who reads its steps', async () => {
+      await run();
+      await scrollTo(4530);
+      const before = { ...reading(), drawn: drawn() };
+      expect(before.key).toMatch(/^c/);
+      await stream(end());
+      expect({ ...reading(), drawn: drawn() }).toEqual(before);
+      await stream(message('b0'));
+      expect(reading()).toMatchObject({ key: before.key, top: before.top });
+      expect(button()?.textContent).toContain('1');
+    });
+
+    it('folds under a user who reads older messages, and calls nothing of it new', async () => {
+      await run();
+      await scrollTo(1030);
+      const before = reading();
+      await stream(end());
+      expect(reading()).toEqual(before);
+      expect(button()).toBeNull();
+      await scrollTo(box().scrollHeight);
+      expect(drawn()).toEqual(expect.arrayContaining([`work:${turn()}`, 'answer']));
+      expect(drawn()).not.toContain('c39');
+    });
+
+    it('keeps the row where it was clicked, and follows the end again once it is closed', async () => {
+      const { setTurnOpen } = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
+      const folds = vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.work
+        ? h('button', { className: 'chat-work__toggle', onClick: () => setTurnOpen(turn(), !row.work!.isOpen) }, row.key) : row.key));
+      const toggle = () => act(async () => { (mounted.container.querySelector('.chat-work__toggle') as HTMLElement).click(); });
+      await act(async () => { setTurnOpen(turn(), false); });
+      await run(folds as never);
+      await stream(end());
+      const place = at(`work:${turn()}`);
+      await toggle();
+      expect(at(`work:${turn()}`)).toBe(place);
+      expect(drawn()).toContain('c0');
+      expect(atEnd()).toBe(false);
+      await toggle();
+      expect(drawn()).not.toContain('c0');
+      expect(atEnd()).toBe(true);
+      await stream(message('b0'));
+      expect(atEnd()).toBe(true);
+      expect(button()).toBeNull();
+    });
   });
 });
