@@ -309,6 +309,66 @@ it('follows the waits also when the backend does not say what it kept', async ()
   expect(page.getUi().waits.cl.kind).toBe('done');
 });
 
+describe('continue after another login', () => {
+  const HINT = ['❯ continue', '──────', '  Press Enter to continue after reset'];
+  const usage = (email: string, usedPercent = 20) => says('usage:state', { providers: [{
+    accountId: 'claude:main', provider: 'claude', status: 'ok', active: true, source: 'live', fetchedAt: Date.now(), email,
+    windows: [{ id: '5h', usedPercent, resetsAt: Date.now() / 1000 + 3600 }],
+  }] });
+  let submit: any;
+  beforeEach(() => { submit = vi.spyOn(page.terminals, 'submit').mockImplementation(() => undefined); });
+
+  it('goes out once the new login has room, under the hint of Claude Code', async () => {
+    vi.mocked(page.terminals.paste).mockRestore(); // the real one counts as typing
+    signals = { cl: { up: true } };
+    await boot({ cl: { items: [] } });
+    says('cell:hook', 'cl', 'fail', { error: 'rate_limit' });
+    await shows('cl', ...HINT);
+    usage('a@x.io', 100);
+    says('cell:hook', 'cl', 'notify', { need: 'input', loginChanged: true });
+    await run(1000);
+    expect([submit.mock.calls, page.getUi().statusDetails.cl]).toEqual([[], { kind: 'input' }]);
+    usage('b@x.io');
+    await run(1000);
+    expect(submit.mock.calls).toEqual([['cl']]);
+  });
+
+  it('reaches a cell that stopped before the reload, also when the first try came too early', async () => {
+    signals = { cl: { up: true, hooked: true, status: 'waiting', reason: 'error', error: 'rate_limit' } };
+    await boot({ cl: { items: [] } });
+    usage('a@x.io', 100);
+    await run(100);
+    // Its history is not drawn yet.
+    usage('b@x.io');
+    await run(1000);
+    expect(pasted).toEqual([]);
+    await shows('cl', ...HINT);
+    usage('b@x.io');
+    await run(1000);
+    expect([pasted, submit.mock.calls]).toEqual([[['cl', 'continue']], [['cl']]]);
+    usage('b@x.io');
+    await run(1000);
+    expect(pasted.length).toBe(1);
+  });
+
+  it('presses Esc at the limit menu once for a switch', async () => {
+    const pressKey = vi.spyOn(page.terminals, 'pressKey');
+    signals = { cl: { up: true, hooked: true, status: 'waiting', reason: 'error', error: 'rate_limit' } };
+    await boot({ cl: { items: [] } });
+    await shows('cl', 'What do you want to do?', '❯ 1. Stop and wait for limit to reset', '  2. Wait here, then continue');
+    usage('a@x.io', 100);
+    usage('b@x.io');
+    await run(5000);
+    usage('b@x.io');
+    await run(5000);
+    expect([pressKey.mock.calls, pasted]).toEqual([[['cl', 'Escape']], []]);
+    await shows('cl', '❯ ');
+    usage('b@x.io');
+    await run(1000);
+    expect([pressKey.mock.calls.length, pasted]).toEqual([1, [['cl', 'continue']]]);
+  });
+});
+
 it('follows the cells before the first of them shows, in both kinds of windows', () => {
   const read = (file: string) => readFileSync(resolve('src/renderer/src', file), 'utf8');
   for (const file of ['App.tsx', 'components/DetachedApp.tsx']) {

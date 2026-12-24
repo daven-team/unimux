@@ -40,6 +40,8 @@ let switchSeq = 0;
 let switchUntil = -Infinity;
 /** The switch each cell was last resumed for: one `continue` per cell and switch. */
 const resumedFor = new Map<string, number>();
+/** The switch for which Esc was pressed in each cell: never twice, a second one at the prompt line opens Claude Code's rewind. */
+const escapedFor = new Map<string, number>();
 /** Cells in the middle of an Esc / paste / Enter sequence. */
 const inFlight = new Set<string>();
 
@@ -95,15 +97,24 @@ function announce(cellId: string): void {
 }
 
 /**
- * Pastes `continue` and presses Enter. Claude Code may hold its own `continue` prefill in the empty prompt (its "Press Enter
- * to continue after reset"): the paste then reads `continuecontinue`, so the extra word is deleted before Enter. Whatever
- * the user types meanwhile stops it before Enter.
+ * Pastes `continue`; submitContinue follows. False: nothing may be typed now (typingBlocked), so this was no try and the next
+ * usage update may come back to it.
  */
-async function sendContinue(cellId: string): Promise<void> {
+function pasteContinue(cellId: string): boolean {
+  if (!deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false)) return false;
   pending.delete(cellId);
   sentAt.set(cellId, Date.now());
+  return true;
+}
+
+/**
+ * Presses Enter after the paste of `continue`. Claude Code may hold its own `continue` prefill in the empty prompt (its "Press
+ * Enter to continue after reset"): the paste then reads `continuecontinue`, so the extra word is deleted before Enter.
+ * Whatever the user types meanwhile stops it before Enter.
+ */
+async function submitContinue(cellId: string): Promise<void> {
+  // Right after the paste, which counts as typing in the terminal like the keys of the user.
   const before = terminals.typedAt(cellId);
-  if (!deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false)) return;
   await sleep(LIMIT_PASTE_SETTLE_MS);
   if (!terminals.has(cellId) || terminals.typedAt(cellId) > before) return;
   const screen = terminals.screen(cellId);
@@ -117,9 +128,11 @@ async function sendContinue(cellId: string): Promise<void> {
   announce(cellId);
 }
 
-function send(cellId: string): void {
+function send(cellId: string): boolean {
+  if (!pasteContinue(cellId)) return false;
   inFlight.add(cellId);
-  void sendContinue(cellId).catch(() => undefined).finally(() => inFlight.delete(cellId));
+  void submitContinue(cellId).catch(() => undefined).finally(() => inFlight.delete(cellId));
+  return true;
 }
 
 /** Decides right when the notification comes, before it is applied: true when `continue` went out. */
@@ -127,8 +140,8 @@ function tryNow(cellId: string): boolean {
   const now = Date.now();
   if (inFlight.has(cellId) || now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return false;
   const verdict = loginResumeVerdict({ enabled: loginResumeOn(getS().settings), state: stateHere(cellId, LOGIN_RESUME_PROMPT), providers, nowMs: now });
-  if (verdict === 'send') { send(cellId); return true; }
-  if (verdict === 'limit' || verdict === 'signedOut') pending.set(cellId, now + LOGIN_RESUME_RETRY_MS);
+  if (verdict === 'send' && send(cellId)) return true;
+  if (verdict === 'send' || verdict === 'limit' || verdict === 'signedOut') pending.set(cellId, now + LOGIN_RESUME_RETRY_MS);
   return false;
 }
 
@@ -183,29 +196,31 @@ function resumeLimitStop(cellId: string): void {
     if (!terminals.has(cellId) || !isClaudeCell(cellId)) return;
     if (now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return;
     const verdict = limitVerdict(cellId);
-    if (verdict !== 'menu' && verdict !== 'send') return;
-    resumedFor.set(cellId, switchSeq);
-    inFlight.add(cellId);
-    void resumeAtLimit(cellId, verdict === 'menu').catch(() => undefined).finally(() => inFlight.delete(cellId));
+    if (verdict === 'send') {
+      if (send(cellId)) resumedFor.set(cellId, switchSeq);
+    } else if (verdict === 'menu' && escapedFor.get(cellId) !== switchSeq) {
+      escapedFor.set(cellId, switchSeq);
+      inFlight.add(cellId);
+      void leaveMenu(cellId, switchSeq).catch(() => undefined).finally(() => inFlight.delete(cellId));
+    }
   } catch { /* the cell stays as it is: the user resumes it */ }
 }
 
-/** Esc closes the limit menu (once, never twice: a second Esc at the prompt opens Claude Code's rewind), then `continue`. */
-async function resumeAtLimit(cellId: string, menu: boolean): Promise<void> {
-  if (menu) {
-    if (!terminals.pressKey(cellId, 'Escape')) return;
-    const deadline = Date.now() + LIMIT_MENU_CLOSE_MS;
-    for (;;) {
-      await sleep(100);
-      if (!terminals.has(cellId)) return;
-      const screen = terminals.screen(cellId);
-      if (screen && !dialogOnScreen(screen)) break;
-      if (Date.now() > deadline) return;
-    }
-    // The menu is gone: the cell must still wait at the limit with nothing typed and no other dialog.
-    if (limitVerdict(cellId) !== 'send') return;
+/** Esc closes the limit menu, then `continue`. When that cannot go yet, a later try finds the cell at its prompt line. */
+async function leaveMenu(cellId: string, forSwitch: number): Promise<void> {
+  if (!terminals.pressKey(cellId, 'Escape')) return;
+  const deadline = Date.now() + LIMIT_MENU_CLOSE_MS;
+  for (;;) {
+    await sleep(100);
+    if (!terminals.has(cellId)) return;
+    const screen = terminals.screen(cellId);
+    if (screen && !dialogOnScreen(screen)) break;
+    if (Date.now() > deadline) return;
   }
-  await sendContinue(cellId);
+  // The menu is gone: the cell must still wait at the limit with nothing typed and no other dialog.
+  if (limitVerdict(cellId) !== 'send' || !pasteContinue(cellId)) return;
+  resumedFor.set(cellId, forSwitch);
+  await submitContinue(cellId);
 }
 
 /** The `cell:hook` handler of a window (the main one and every detached one). */

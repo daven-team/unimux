@@ -69,10 +69,13 @@ function claudeRows(rows: readonly string[]): { plain: string[]; at: number | nu
   return { plain, at: at < 0 ? null : at };
 }
 
+/** Its rows from the prompt line on hold a dialog; its hint after a usage limit belongs to the prompt line. */
+const claudeAsks = (rows: readonly string[]): boolean => asksBelow(rows.filter((row) => !CONTINUE_HINT.test(row)));
+
 /** Claude Code draws its own cursor: its prompt line is the last row with its sign. */
 function claudeLine({ rows }: PromptScreen): PromptLine {
   const { plain, at } = claudeRows(rows);
-  if (at === null || asksBelow(plain.slice(at))) return null;
+  if (at === null || claudeAsks(plain.slice(at))) return null;
   if (plain.slice(at + 1).some((row) => INTERRUPT_HINT.test(row)) || plain.slice(0, at).some((row) => CLAUDE_WORKING.test(row))) return null;
   return plain[at].length === 1 ? 'empty' : 'text';
 }
@@ -81,7 +84,7 @@ function claudeLine({ rows }: PromptScreen): PromptLine {
 export function asksOnScreen(codex: boolean, screen: PromptScreen): boolean {
   if (codex) return codexShows(screen) === 'asks';
   const { plain, at } = claudeRows(screen.rows);
-  return asksBelow(plain.slice(at ?? 0).filter((row) => !CONTINUE_HINT.test(row)));
+  return claudeAsks(plain.slice(at ?? 0));
 }
 
 export const promptLine = (codex: boolean, screen: PromptScreen): PromptLine => (codex ? codexLine(screen) : claudeLine(screen));

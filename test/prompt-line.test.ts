@@ -76,6 +76,9 @@ describe('Claude Code', () => {
     expect(claude(line(''))).toBe('empty');
     expect(claude(line('Try "refactor foo.ts"', '  ⏵⏵ bypass permissions on (shift+tab to cycle)'))).toBe('text');
     expect(claude('╭──────╮\n│ >    │\n╰──────╯')).toBe('empty');
+    // Its hint after a usage limit is no dialog, a dialog above the hint is one.
+    expect(claude(line('continue', '  Press Enter to continue after reset'))).toBe('text');
+    expect(claude(line('', '  Enter to confirm · Esc to cancel\n  Press Enter to continue after reset'))).toBeNull();
   });
   it('works', () => {
     expect(claude(line('', '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt'))).toBeNull();
