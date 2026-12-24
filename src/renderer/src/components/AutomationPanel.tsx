@@ -435,8 +435,8 @@ function TasksView({ ctx, tasks, selectedId, select, composing, setComposing }: 
   const list = useRef<HTMLDivElement>(null);
   const onKeys = (e: KeyboardEvent<HTMLElement>) => rowKeys(e, list.current);
   const toggle = (id: TaskGroupId) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  return <div className="team-body">
-    <div className="team-list-col">
+  return <div data-testid="team-body" className="team-body">
+    <div data-testid="team-box" className="team-list-col">
       {composing && <TaskComposer ctx={ctx} close={() => setComposing(false)} created={() => setComposing(false)} />}
       {!shown.length && !composing && <PanelEmpty className="team-empty">
         <p>{tr(filterId ? 'Ten agent nie ma zadań.' : 'Brak zadań. Przydziel pierwsze zadanie agentowi.')}</p>
@@ -456,7 +456,7 @@ function TasksView({ ctx, tasks, selectedId, select, composing, setComposing }: 
         </div>)}
       </div>}
     </div>
-    <div className="team-detail-col">
+    <div data-testid="team-box" className="team-detail-col">
       {selected ? <TaskDetail ctx={ctx} task={selected} tasks={tasks} select={select} />
         : <PanelEmpty className="team-empty"><p>{tr('Wybierz zadanie, aby zobaczyć treść, wynik i akcje.')}</p>
           <p>{tr('Zakończone zadania i przeczytane wiadomości starsze niż 7 dni są usuwane automatycznie.')}</p></PanelEmpty>}
@@ -585,8 +585,8 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
   // the log, and with them the field to write in out of view.
   useEffect(() => { for (const box of [log.current, log.current?.parentElement]) if (box) box.scrollTop = box.scrollHeight; }, [thread, shown.length]);
   const preview = (m: AgentMessage) => `${name(m.fromCellId)} → ${name(m.toCellId)}: ${m.text}`;
-  return <div className="team-body is-messages">
-    <div className="team-list-col">
+  return <div data-testid="team-body" className="team-body is-messages">
+    <div data-testid="team-box" className="team-list-col">
       <PanelList ariaLabel={tr('Wiadomości')} onKeyDown={(e) => rowKeys(e, e.currentTarget)}>
         <Item testId="team-thread-all" className="team-row" selected={thread === null} onClick={() => setThread(null)}
           media={<Icon name="threads" size={12} />} title={tr('Wszystkie wiadomości')} meta={messages.length > 0 ? <Badge>{messages.length}</Badge> : undefined} />
@@ -598,7 +598,7 @@ function MessagesView({ ctx, messages, thread, setThread }: { ctx: Ctx; messages
         {!threads.length && <PanelEmpty className="team-empty"><p>{tr('Brak wiadomości')}</p></PanelEmpty>}
       </PanelList>
     </div>
-    <div className="team-detail-col team-thread">
+    <div data-testid="team-box" className="team-detail-col team-thread">
       <div className="team-thread-head">
         {thread ? <><Mark agent={markOf(thread)} /><strong><Name>{name(thread)}</Name></strong>{agentOf.get(thread) && <span className="team-note">{agentOf.get(thread)!.grid.name}</span>}</> : <strong>{tr('Wszystkie wiadomości')}</strong>}
         <span className="team-grow" />
@@ -663,7 +663,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
   const { tr, busy, filterId } = ctx;
   const shown = filterId ? ctx.agents.filter((a) => a.cell.id === filterId) : ctx.agents;
   if (!ctx.agents.length) return <PanelEmpty className="team-empty"><p>{tr('Brak agentów')}</p><p>{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')}</p></PanelEmpty>;
-  return <div className="team-scroll">
+  return <div data-testid="team-box" className="team-scroll">
     <p className="team-note team-hint">{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')} {tr('Po zmianie roli uruchom agenta ponownie, aby włączyć MCP.')}</p>
     <PanelList className="team-agents" ariaLabel={tr('Agenci')}>
       {shown.map(({ cell, grid, name, cli }) => {
@@ -717,7 +717,7 @@ function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
     return <><Mark agent={ctx.markOf(cellId)} /><Name>{thread ? thread.title || tr('Nowy wątek') : name(cellId)}</Name></>;
   };
   if (!shown.length) return <PanelEmpty className="team-empty"><p>{tr('Brak aktywności')}</p></PanelEmpty>;
-  return <div className="team-scroll"><ol className="team-events">
+  return <div data-testid="team-box" className="team-scroll"><ol className="team-events">
     {shown.map((e) => <li key={e.id} className="team-event">
       <time className="team-age">{clock(e.createdAt, language)}</time>
       <span className="team-who">{who(e.cellId)}</span>

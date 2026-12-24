@@ -1000,7 +1000,7 @@ export const SURFACES = [
           panel.querySelector('[data-testid="team-tab-' + id + '"]').click();
           await frames();
           // The views have scroll boxes of their own, which hide what is too wide from the panel.
-          for (const box of [panel, ...panel.querySelectorAll('.team-body, .team-list-col, .team-detail-col, .team-scroll')]) {
+          for (const box of [panel, ...panel.querySelectorAll('[data-testid="team-body"], [data-testid="team-box"]')]) {
             if (box.scrollWidth > box.clientWidth + 1) out.push('the view ' + id + ' is wider than its box: ' + box.className);
           }
           out.push(...cutOff(panel).map((line) => id + ': ' + line));
@@ -1010,7 +1010,7 @@ export const SURFACES = [
         panel.style.cssText += ';flex:none;width:514px;height:239px';
         const replyInView = (when) => {
           const reply = panel.querySelector(${js(tid('team-reply'))}).getBoundingClientRect();
-          const body = panel.querySelector('.team-body').getBoundingClientRect();
+          const body = panel.querySelector('[data-testid="team-body"]').getBoundingClientRect();
           if (reply.top < body.top - 1 || reply.bottom > body.bottom + 1) out.push('low panel, ' + when + ': the field to write in is out of view');
         };
         panel.querySelector(${js(tid('team-tab-messages'))}).click();

@@ -33,6 +33,7 @@ const EXACT = {
   'mcp:app-ready': 'M3', 'mcp:app-action:done': 'M3', 'mcp:confirm:answer': 'M3', 'mcp:secret:answer': 'M3',
   // terminals
   'cell:spawn': 'P4', 'cell:kill': 'P3', 'cell:killAndWait': 'P3', 'cell:alive': 'P3', 'cell:runtime': 'W7',
+  'cell:draft': 'W7', 'cell:signals': 'W7',
   // files
   'fs:listProjectDirectory': 'G5', 'fs:listProjectDirectories': 'G5', 'fs:listProjectDirectoryBatch': 'G5',
   'fs:readProjectFile': 'G5', 'fs:statProjectFile': 'G5', 'fs:writeProjectFile': 'G5',
