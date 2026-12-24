@@ -27,23 +27,33 @@ export function tabTarget(key: string, index: number, count: number): number | n
 
 /**
  * A row of tabs (role="tablist" of role="tab" buttons) with an accent underline on the chosen one. One tab stop, on the
- * chosen tab; Left and Right move and activate, Home and End jump to the ends. The chosen tab scrolls into view. A string or
- * number badge is drawn as a Badge, any other node as given.
+ * chosen tab; Left and Right move and activate, Home and End jump to the ends. The chosen tab scrolls into view, also when the
+ * row gets narrower or the tabs before it wider. A string or number badge is drawn as a Badge, any other node as given.
  */
 export function Tabs({ value, tabs, onChange, ariaLabel, testId, className }: TabsProps) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = tabs.findIndex((t) => t.id === value);
   const tabStop = selected >= 0 ? selected : 0;
+  const ids = tabs.map((t) => t.id).join('\n');
   useLayoutEffect(() => {
     const tab = buttons.current[selected];
     const row = tab?.parentElement;
     if (!tab || !row) return;
     // Not scrollIntoView, which also scrolls the page around the row.
-    const at = tab.getBoundingClientRect();
-    const view = row.getBoundingClientRect();
-    if (at.left < view.left) row.scrollLeft -= view.left - at.left;
-    else if (at.right > view.right) row.scrollLeft += Math.min(at.right - view.right, at.left - view.left);
-  }, [selected]);
+    const show = () => {
+      const at = tab.getBoundingClientRect();
+      const view = row.getBoundingClientRect();
+      if (at.left < view.left) row.scrollLeft -= view.left - at.left;
+      else if (at.right > view.right) row.scrollLeft += Math.min(at.right - view.right, at.left - view.left);
+    };
+    show();
+    if (typeof ResizeObserver === 'undefined') return;
+    // Only on a change of a size, not on each render: the user can scroll the row away from the chosen tab.
+    const observer = new ResizeObserver(show);
+    observer.observe(row);
+    for (const each of row.children) observer.observe(each);
+    return () => observer.disconnect();
+  }, [selected, ids]);
   const choose = (index: number) => {
     const tab = tabs[index];
     if (!tab) return;
