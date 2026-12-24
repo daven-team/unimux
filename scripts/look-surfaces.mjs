@@ -994,7 +994,8 @@ export const SURFACES = [
         const chosen = panel.querySelector(${js(tid('team-task-look-t2'))});
         if (chosen.getAttribute('aria-current') !== 'true' || getComputedStyle(chosen).backgroundColor !== token('--accent-soft')) out.push('the open task is not on --accent-soft');
         const head = panel.querySelector(${js(tid('team-head'))}).getBoundingClientRect();
-        if (head.height > 38) out.push('the head is ' + head.height + 'px high');
+        // Below 880px the tabs have a line of their own.
+        if (head.height > (head.width > 880 ? 38 : 72)) out.push('the head is ' + head.height + 'px high');
         // Every view: nothing leaves the panel, and no text loses the lower part of its letters.
         for (const id of ['tasks', 'messages', 'agents', 'activity']) {
           panel.querySelector('[data-testid="team-tab-' + id + '"]').click();
