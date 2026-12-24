@@ -15,12 +15,13 @@ import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { archiveThread, branchThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
-import { draftKey, useComposerContent } from './composerContent';
+import { draftKey, isEmptyContent, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
-import { hasMessages, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
+import { hasMessages, hasUnimuxTools, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices } from './headerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { deleteMedia } from './mediaSpace';
 import { ThreadCost } from './ThreadCost';
+import { REQUESTS, seedRequest } from './chatRequests';
 import type { ThreadModel } from './threadModel';
 import { useThreadTitle } from './threadMarks';
 import { useThreadValue } from './threadStore';
@@ -259,6 +260,11 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         onClick={(e) => openMenuAt(e.currentTarget, [
           { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
           { id: 'branch', label: tr('Rozgałęź'), icon: 'branch', disabled: !canBranch, testId: 'chat-branch', onSelect: () => void branchThread(thread.id) },
+          // The request goes into the composer: never over what the user began there.
+          ...(hasUnimuxTools(thread.provider) ? REQUESTS : []).map(({ id, label, icon, text }) => ({
+            id, label: tr(label), icon, disabled: !canBranch || thread.archived || !isEmptyContent(thread.id), testId: `chat-${id}`,
+            onSelect: () => seedRequest(thread.id, tr(text)),
+          })),
           {
             id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
             onSelect: () => void archiveThread(thread.id, !thread.archived),
