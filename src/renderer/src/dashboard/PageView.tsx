@@ -86,7 +86,7 @@ export function PageView({ page, projectName, readOnly = false }: { page: Page; 
   return (
     <section className={page.kind === 'html' ? 'dash-page dash-page--html' : 'dash-page'} aria-label={page.title} data-testid={`dashboard-page-${page.id}`}>
       <div className="dash-page-meta">
-        <span className="dash-owner">
+        <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: owner.label })}>
           {owner.provider ? <ProviderIcon provider={owner.provider} size={12} /> : null}
           <span className="dash-owner-name">{tr('Strona od {owner}', { owner: owner.label })}</span>
         </span>

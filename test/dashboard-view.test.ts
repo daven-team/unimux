@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_SPANS, decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type UserChange } from '../src/shared/dashboard';
+import { CARD_SPANS, decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type Page, type UserChange } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
@@ -344,6 +344,9 @@ describe('owners', () => {
     expect(nameOf('r', [{ id: 'q', name: 'Other' }, { id: 'r', name: 'Daily report' }])).toEqual({ label: 'Daily report', provider: 'codex' });
     expect(nameOf('r', [])).toEqual({ label: 'Report tue', provider: 'codex' });
     expect(nameOf('gone', [])).toEqual({ label: en('Usunięte zadanie'), provider: null });
+    // In cells it has no threads: the profile tells the provider.
+    const inCells = { id: 'cells', name: 'Daily report', target: { kind: 'cell', projectId: 'p', profileId: 'codex', cellMode: 'new' } };
+    expect(nameOf('cells', [inCells])).toEqual({ label: 'Daily report', provider: 'codex' });
   });
   it('reads the routines only while one of them owns a card, and again when they change', async () => {
     const list = vi.fn(async () => [{ id: 'r', name: list.mock.calls.length > 1 ? 'Renamed' : 'Daily report' }]);
@@ -366,12 +369,14 @@ describe('owners', () => {
 describe('the project of a card', () => {
   const projects = [{ id: 'p', name: 'Shop' }, { id: 'q', name: 'Blog' }, { id: 'z', name: 'Empty' }];
   const cardOf = (id: string, projectId?: string) => ({ ...rich().cards[0], id, projectId, refresh: undefined }) as Card;
-  const shown = async (cards: Card[]) => {
+  const pageOf = (id: string, projectId: string, main = false): Page =>
+    ({ id, ownerKind: 'cell', ownerId: 'gone', title: id, kind: 'markdown', content: 'x', projectId, main, rev: 1, updatedAt: 1 });
+  const shown = async (cards: Card[], pages: Page[] = []) => {
     const { useStore } = await import(/* @vite-ignore */ base + 'store');
     const before = useStore.getState().s;
     await act(async () => { useStore.setState({ s: { ...before, projects: projects.map((p) => ({ ...p, path: '/', tabs: [] })) } }); });
-    mounted = await mount(h(view.DashboardBody, { dashboard: { ...emptyDashboard(), cards } }));
-    const names = [...mounted.container.querySelectorAll('.dash-slot')].map((slot) => slot.querySelector('.dash-project')?.textContent ?? null);
+    mounted = await mount(h(view.DashboardBody, { dashboard: { ...emptyDashboard(), cards, pages } }));
+    const names = [...mounted.container.querySelectorAll('.dash-slot, .dash-page-meta')].map((slot) => slot.querySelector('.dash-project')?.textContent ?? null);
     await act(async () => { useStore.setState({ s: before }); });
     return names;
   };
@@ -380,6 +385,19 @@ describe('the project of a card', () => {
   });
   it('is not named when there is only one', async () => {
     expect(await shown([cardOf('a', 'p'), cardOf('b', 'p'), cardOf('c')])).toEqual([null, null, null]);
+  });
+  it('is named in the head of a page too', async () => {
+    // The main page opens first.
+    expect(await shown([], [pageOf('a', 'p'), pageOf('b', 'q', true)])).toEqual(['Blog']);
+    await mounted!.unmount();
+    expect(await shown([], [pageOf('a', 'q'), pageOf('b', 'q', true)])).toEqual([null]);
+  });
+  it('gives way before the owner of a page, whose whole name is in a tooltip', () => {
+    const m = new DOMParser().parseFromString(html(h(view.PageView, { page: pageOf('a', 'p'), projectName: 'Shop' })), 'text/html');
+    expect(m.querySelector<HTMLElement>('.dash-page-meta > .dash-owner')!.title).toBe(en('Dodane przez {owner}', { owner: en('Zamknięta komórka') }));
+    const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
+    const shrink = (name: string) => Number(new RegExp(`\\.dash-page-meta > \\${name} \\{ flex-shrink: (\\d+)`).exec(css)![1]);
+    expect(shrink('.dash-project')).toBeGreaterThan(20 * shrink('.dash-owner'));
   });
 });
 
