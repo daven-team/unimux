@@ -2,7 +2,8 @@
 import { GO_ON_TEXT, type UserInput } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Language } from '../../../shared/languages';
-import type { LimitWindow } from '../../../shared/usage';
+import { limitWindowsOf, type LimitWindow, type UsageState } from '../../../shared/usage';
+import { ringAccount } from '../../../shared/usageRings';
 import type { ThreadModel } from './threadModel';
 
 /** `again`: the agent did nothing yet, so its message goes out once more. `goOn`: what it did stands, and it goes on from there. */
@@ -59,14 +60,28 @@ export const nextStepOf = (m: ThreadModel, turnId: string): NextStep | null => n
 export function queueWait(m: ThreadModel): MessageKey | null {
   if (m.working || m.starting) return null;
   const end = m.entries.get(m.order[lastEnd(m)]);
-  if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Ostatnia tura się nie udała, wiadomości czekają na Ciebie';
-  if (end?.kind === 'turnEnd' && end.status.status === 'interrupted' && !end.isCutOff) return 'Zatrzymano, wiadomości czekają na Ciebie';
-  return 'Wiadomości czekają na Ciebie';
+  if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Ostatnia tura się nie udała, kolejka czeka na Ciebie';
+  if (end?.kind === 'turnEnd' && end.status.status === 'interrupted' && !end.isCutOff) return 'Zatrzymano, kolejka czeka na Ciebie';
+  return 'Kolejka czeka na Ciebie';
 }
 
-/** When a provider answers again: every window that is used up has to start anew. `null` when it did not say. */
-export function limitResetText(windows: readonly LimitWindow[], now: number, language: Language): string | null {
-  const resets = windows.filter(({ usedPercent, resetsAt }) => usedPercent >= 100 && resetsAt * 1000 > now).map(({ resetsAt }) => resetsAt * 1000);
+/** The windows of the account that the chats of a provider use. */
+export function accountWindows({ providers }: UsageState, provider: string): LimitWindow[] {
+  const account = ringAccount(providers.filter((card) => card.provider === provider && (card.active || !card.managed)));
+  return account ? limitWindowsOf(account) : [];
+}
+
+/** The windows that count one model only. */
+const WINDOW_MODEL: Partial<Record<LimitWindow['kind'], string>> = { '7d-opus': 'opus', '7d-sonnet': 'sonnet' };
+
+/** When a provider answers `model` again: every window that is used up has to start anew. `null` when it did not say. */
+export function limitResetText(windows: readonly LimitWindow[], now: number, language: Language, model: string | null = null): string | null {
+  const full = windows.filter(({ usedPercent, resetsAt }) => usedPercent >= 100 && resetsAt * 1000 > now);
+  const family = /opus|sonnet|haiku|fable|mythos/i.exec(model ?? '')?.[0].toLowerCase();
+  const isGeneralFull = full.some(({ kind }) => !WINDOW_MODEL[kind]);
+  // Of an unknown model the window of one model is only a guess: it counts when nothing else explains the limit.
+  const counts = ({ kind }: LimitWindow): boolean => !WINDOW_MODEL[kind] || (family ? WINDOW_MODEL[kind] === family : !isGeneralFull);
+  const resets = full.filter(counts).map(({ resetsAt }) => resetsAt * 1000);
   if (resets.length === 0) return null;
   const at = new Date(Math.max(...resets));
   const clock = { hour: '2-digit', minute: '2-digit' } as const;

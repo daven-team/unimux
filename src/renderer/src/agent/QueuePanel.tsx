@@ -51,6 +51,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const [editing, setEditing] = useState<{ item: QueuedMessage; text: string } | null>(null);
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
+  /** What is edited, and what stood behind it, waits even when nothing else keeps the queue. */
+  const reason = editing && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
   const next = items.find(({ unseen }) => !unseen?.length);
   /** The changes go to the service one after another: a message is let go only with its new text. */
   const calls = useRef<Promise<unknown>>(Promise.resolve());
@@ -121,7 +123,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     <section className="chat-queue" aria-label={title} data-testid="chat-queue">
       <div className="chat-queue__head">
         <div className="chat-queue__title">{title}</div>
-        <div className="chat-queue__wait" role="status" data-testid="chat-queue-wait">{next && !editing && wait && tr(wait)}</div>
+        <div className="chat-queue__wait" role="status" data-testid="chat-queue-wait">{next && reason && tr(reason)}</div>
         {next && !editing && wait && (
           <Button
             size="sm" icon="play" testId="chat-queue-resume"

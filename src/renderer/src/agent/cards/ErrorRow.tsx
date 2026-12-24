@@ -6,8 +6,10 @@ import { useProviderLimits } from '../../shell/extraLimits';
 import { toast, useStore } from '../../store';
 import { Button } from '../../ui/Button';
 import { Callout } from '../../ui/Callout';
+import { useUsage } from '../../usage';
+import { useWaitClock } from '../../waiting';
 import { failText } from '../chatText';
-import { limitResetText } from '../nextStep';
+import { accountWindows, limitResetText } from '../nextStep';
 import { useThread } from '../threadIndex';
 import { NextStepButton, useNextStep } from './NextStepButton';
 import type { TurnEndEntry } from './TurnFooter';
@@ -30,15 +32,19 @@ function SignInButton({ provider }: { provider: ProviderId }) {
     : <Button size="sm" testId="chat-sign-in" onClick={() => openSettings('providers', { provider })}>{tr('Otwórz ustawienia dostawcy')}</Button>;
 }
 
-function ResetTime({ provider }: { provider: ProviderId }) {
+/** From what the chats of this run reported and from the account: a session knows only the windows it heard of. */
+function ResetTime({ provider, model }: { provider: ProviderId; model: string | null }) {
   const { tr, language } = useI18n();
-  const time = limitResetText(useProviderLimits()[provider] ?? [], Date.now(), language);
+  const now = useWaitClock(true);
+  const windows = [...useProviderLimits()[provider] ?? [], ...accountWindows(useUsage(), provider)];
+  const time = limitResetText(windows, now, language, model);
   return time && <div data-testid="chat-limit-reset">{tr('Limit odnowi się: {time}', { time })}</div>;
 }
 
-export function ErrorRow({ entry: { status, turnId }, threadId }: { entry: TurnEndEntry; threadId: string }) {
+export function ErrorRow({ entry: { status, turnId, usage }, threadId }: { entry: TurnEndEntry; threadId: string }) {
   const { tr } = useI18n();
-  const provider = useThread(threadId)?.provider;
+  const thread = useThread(threadId);
+  const provider = thread?.provider;
   const step = useNextStep(threadId, turnId);
   if (status.status !== 'failed') return null;
   return (
@@ -53,7 +59,7 @@ export function ErrorRow({ entry: { status, turnId }, threadId }: { entry: TurnE
       )}
     >
       {status.message ? <div className="chat-error__message">{status.message}</div> : null}
-      {step && status.kind === 'limit' && provider && <ResetTime provider={provider} />}
+      {step && status.kind === 'limit' && provider && <ResetTime provider={provider} model={thread.model ?? usage?.model ?? null} />}
     </Callout>
   );
 }

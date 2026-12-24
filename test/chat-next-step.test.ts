@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { limitResetText, nextInput, nextStepOf, queueWait } from '../src/renderer/src/agent/nextStep';
+import { accountWindows, limitResetText, nextInput, nextStepOf, queueWait } from '../src/renderer/src/agent/nextStep';
 import { applyEvents, createThreadModel, rowsOf, type ThreadModel } from '../src/renderer/src/agent/threadModel';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ChatThread, ThreadPage } from '../src/shared/chat';
 import type { ChatItem, FailKind, ThreadEvent, TurnStatus } from '../src/shared/chatEvents';
+import type { LimitWindow, ProviderUsage } from '../src/shared/usage';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 const failed = (kind: FailKind = 'provider'): TurnStatus => ({ status: 'failed', kind, message: 'overloaded' });
@@ -88,19 +89,36 @@ describe('what the user can do after a turn', () => {
 
   it('says why the queue stands still', () => {
     expect(queueWait(model(begin(1)))).toBeNull();
-    expect(queueWait(model(begin(1), end(1, interrupted)))).toBe('Zatrzymano, wiadomości czekają na Ciebie');
-    expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, wiadomości czekają na Ciebie');
-    expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Wiadomości czekają na Ciebie');
-    expect(queueWait(model())).toBe('Wiadomości czekają na Ciebie');
+    expect(queueWait(model(begin(1), end(1, interrupted)))).toBe('Zatrzymano, kolejka czeka na Ciebie');
+    expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, kolejka czeka na Ciebie');
+    expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Kolejka czeka na Ciebie');
+    expect(queueWait(model())).toBe('Kolejka czeka na Ciebie');
   });
 
   it('tells when the limit is over: once every full window starts anew', () => {
     const now = new Date(2026, 11, 24, 12, 0).getTime();
     const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 30).getTime() / 1000;
-    const window = (kind: '5h' | '7d', usedPercent: number, resetsAt: number) => ({ kind, usedPercent, resetsAt });
+    const window = (kind: LimitWindow['kind'], usedPercent: number, resetsAt: number) => ({ kind, usedPercent, resetsAt });
     expect(limitResetText([window('5h', 100, at(24, 15)), window('7d', 60, at(28, 9))], now, 'pl')).toBe('15:30');
     expect(limitResetText([window('5h', 100, at(24, 15)), window('7d', 100, at(28, 9))], now, 'pl')).toMatch(/28.*09:30/);
     expect(limitResetText([window('5h', 90, at(24, 15)), window('7d', 100, at(24, 9))], now, 'pl')).toBeNull();
+    // The week of one model says nothing about another one.
+    const both = [window('5h', 100, at(24, 15)), window('7d-opus', 100, at(28, 9))];
+    for (const model of [null, 'default', 'claude-sonnet-5', 'haiku']) expect(limitResetText(both, now, 'pl', model)).toBe('15:30');
+    expect(limitResetText(both, now, 'pl', 'claude-opus-5')).toMatch(/28.*09:30/);
+    expect(limitResetText(both.slice(1), now, 'pl', null)).toMatch(/28.*09:30/);
+    expect(limitResetText(both.slice(1), now, 'pl', 'sonnet')).toBeNull();
+  });
+
+  it('knows the limits of the account the chats use, not of a saved one', () => {
+    const card = (accountId: string, more: Partial<ProviderUsage>): ProviderUsage => ({
+      accountId, provider: 'claude', status: 'ok', windows: [{ id: '5h', usedPercent: 10, resetsAt: 1 }], fetchedAt: 1, source: 'live', ...more,
+    });
+    const full = { windows: [{ id: '5h' as const, usedPercent: 100, resetsAt: 9 }] };
+    const saved = card('claude:x', { managed: true, ...full });
+    expect(accountWindows({ providers: [saved] }, 'claude')).toEqual([]);
+    expect(accountWindows({ providers: [saved, card('claude:main', {})] }, 'claude')).toMatchObject([{ kind: '5h', usedPercent: 10 }]);
+    expect(accountWindows({ providers: [card('codex:main', { provider: 'codex' }), card('claude:main', full)] }, 'claude')).toMatchObject([{ kind: '5h', usedPercent: 100 }]);
   });
 });
 
@@ -112,6 +130,7 @@ let t = '';
 let count = 0;
 let seq = 0;
 const goOn = vi.fn();
+let usage: { providers: Partial<ProviderUsage>[] } = { providers: [] };
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
 
@@ -120,6 +139,7 @@ beforeAll(async () => {
     mc: {
       platform: 'win32', features: async () => ({ agentMode: true }), clipboardWrite: vi.fn(), applyStateEdit: () => new Promise(() => undefined),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
+      getUsage: async () => usage,
       chat: { goOn, visible: vi.fn(), read: vi.fn(), list: async () => [], diagnostics: vi.fn(), limits: async () => ({}), media: { keepDrafts: vi.fn() } },
     },
   });
@@ -190,6 +210,35 @@ describe('the buttons after a turn', () => {
     expect(q('chat-limit-reset').textContent).toMatch(/^The limit resets: .*\d/);
     await act(async () => limits.setProviderLimits('claude', []));
     expect(q('chat-limit-reset')).toBeNull();
+  });
+
+  it('a limit still says so after a restart, when no chat has reported it yet', async () => {
+    const card = (usedPercent: number) => ({ accountId: 'claude:main', provider: 'claude' as const, status: 'ok' as const, source: 'live' as const, fetchedAt: 1, windows: [{ id: '5h' as const, usedPercent, resetsAt: Date.now() / 1000 + 3600 }] });
+    usage = { providers: [card(100)] };
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    await vi.waitFor(() => expect(q('chat-limit-reset')).not.toBeNull());
+    // Another chat reported only the week, which has room.
+    await act(async () => limits.setProviderLimits('claude', [{ kind: '7d', usedPercent: 80, resetsAt: Date.now() / 1000 + 86_400 }]));
+    expect(q('chat-limit-reset')).not.toBeNull();
+    await act(async () => { listeners['usage:state']({ providers: [card(3)] }); limits.setProviderLimits('claude', []); });
+    expect(q('chat-limit-reset')).toBeNull();
+    usage = { providers: [] };
+  });
+
+  it('the time of a limit goes once it has passed', async () => {
+    vi.useFakeTimers();
+    try {
+      await act(async () => limits.setProviderLimits('claude', [{ kind: '5h', usedPercent: 100, resetsAt: Date.now() / 1000 + 90 }]));
+      await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(q('chat-limit-reset')).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(q('chat-limit-reset')).toBeNull();
+      expect(q(`chat-next-${t}:1`)).not.toBeNull();
+      await act(async () => limits.setProviderLimits('claude', []));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a click while the first one is on its way sends nothing more, and a refusal shows', async () => {

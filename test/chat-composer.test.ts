@@ -716,11 +716,28 @@ describe('queue', () => {
       await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
       expect(q('chat-queue-resume')).toBeNull(); // the next turn may begin in a moment
       await passed();
-      expect(q('chat-queue-wait').textContent).toBe('Stopped, the messages wait for you');
+      expect(q('chat-queue-wait').textContent).toBe('Stopped, the queue waits for you');
       await click(q('chat-queue-resume'));
       expect(sendQueued.mock.calls).toEqual([[threadId, 'a']]);
       await push({ type: 'turnStarted', turnId: `${threadId}:2`, origin: 'queue' }, { type: 'queueChanged', items: [message('b')] });
       expect([q('chat-queue-resume'), q('chat-queue-wait').textContent]).toEqual([null, '']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that it waits for an edit once no turn runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await work();
+      await queued('a', 'b');
+      await click(q('chat-queue-edit-a'));
+      const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
+      await passed();
+      expect(q('chat-queue-wait').textContent).toBe('');
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+      await passed();
+      expect([q('chat-queue-wait').textContent, q('chat-queue-resume')]).toEqual(['The queue waits until you finish editing', null]);
     } finally {
       vi.useRealTimers();
     }
