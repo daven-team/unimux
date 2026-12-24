@@ -15,7 +15,7 @@ use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use crate::adapter::{ChatError, ChatErrorCode};
 use crate::settings::clamp;
-use crate::store::{keep_aside, retry_transient};
+use crate::store::{has_kept_copy, keep_aside, retry_transient};
 
 /// The `version` of `channels.json` this build writes and reads.
 const CHANNELS_VERSION: u64 = 1;
@@ -284,6 +284,8 @@ pub struct ChannelStore {
     channels: Mutex<Vec<ConductorChannel>>,
     /// Why the file must stay as it is.
     read_only: Option<String>,
+    damaged_copy: Option<PathBuf>,
+    is_sound: bool,
 }
 
 impl ChannelStore {
@@ -291,8 +293,19 @@ impl ChannelStore {
     /// never written. A damaged one is kept aside as `channels.json.unreadable-<ms>`, and one that can be neither read nor
     /// kept aside is not written either.
     pub fn open(path: PathBuf) -> ChannelStore {
-        let (channels, read_only) = read_list(&path, "channels", CHANNELS_VERSION, normalize_channel);
-        ChannelStore { path, channels: Mutex::new(channels), read_only }
+        let Read { items, read_only, damaged_copy } = read_list(&path, "channels", CHANNELS_VERSION, normalize_channel);
+        let is_sound = read_only.is_none() && !has_kept_copy(&path);
+        ChannelStore { path, channels: Mutex::new(items), read_only, damaged_copy, is_sound }
+    }
+
+    /// Whether a channel that is not here was removed: the file was read whole, and no copy of a damaged one lies beside it.
+    pub fn is_sound(&self) -> bool {
+        self.is_sound
+    }
+
+    /// The copy of the file when this start found it damaged.
+    pub fn damaged_copy(&self) -> Option<&Path> {
+        self.damaged_copy.as_deref()
     }
 
     pub fn list(&self, project_id: Option<&str>) -> Vec<ConductorChannel> {
@@ -349,9 +362,9 @@ impl RequestStore {
     /// version are left alone: none is given.
     pub fn open(path: PathBuf) -> (RequestStore, Vec<ConductorRequest>) {
         let parse = |v: &Value| ConductorRequest::deserialize(v).ok();
-        let (requests, reason) = read_list(&path, "requests", REQUESTS_VERSION, parse);
-        let read_only = reason.is_some();
-        (RequestStore { path, read_only }, if read_only { Vec::new() } else { requests })
+        let Read { items, read_only, .. } = read_list(&path, "requests", REQUESTS_VERSION, parse);
+        let read_only = read_only.is_some();
+        (RequestStore { path, read_only }, if read_only { Vec::new() } else { items })
     }
 
     /// Blocks on the disk. Does nothing for a file that must stay as it is.
@@ -378,29 +391,40 @@ fn write_list<T: Serialize>(path: &Path, key: &str, version: u64, items: &[T]) -
     atomic_write(path, &file, &AtomicWriteOptions::default())
 }
 
-/// The items of a file of [`write_list`] and why it must not be written.
-fn read_list<T>(path: &Path, key: &str, version: u64, parse: impl Fn(&Value) -> Option<T>) -> (Vec<T>, Option<String>) {
+/// What [`read_list`] found.
+struct Read<T> {
+    items: Vec<T>,
+    /// Why the file must not be written.
+    read_only: Option<String>,
+    damaged_copy: Option<PathBuf>,
+}
+
+/// The items of a file of [`write_list`].
+fn read_list<T>(path: &Path, key: &str, version: u64, parse: impl Fn(&Value) -> Option<T>) -> Read<T> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let of = |items, read_only| Read { items, read_only, damaged_copy: None };
     let unreadable = || Some(format!("{name} cannot be read, so it is not changed"));
     let raw = match retry_transient(|| std::fs::read(path)) {
         Ok(raw) => raw,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Vec::new(), None),
-        Err(_) => return (Vec::new(), unreadable()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return of(Vec::new(), None),
+        Err(_) => return of(Vec::new(), unreadable()),
     };
     let file: Value = serde_json::from_slice(&raw).unwrap_or_default();
     let entries = file.get(key).and_then(Value::as_array);
     let items: Vec<T> = entries.into_iter().flatten().filter_map(parse).collect();
     let saved_by = file.get("version").and_then(Value::as_u64);
     if saved_by.is_some_and(|v| v > version) {
-        return (items, Some(format!("{name} was saved by a newer unimux")));
+        return of(items, Some(format!("{name} was saved by a newer unimux")));
     }
     let known = saved_by == Some(version) && entries.is_some();
     if known && entries.map(Vec::len) == Some(items.len()) {
-        return (items, None);
+        return of(items, None);
     }
     // With some items read the file stays in place next to its copy.
-    let kept = keep_aside(path, !items.is_empty());
-    (items, kept.err().and_then(|_| unreadable()))
+    match keep_aside(path, !items.is_empty()) {
+        Ok(copy) => Read { items, read_only: None, damaged_copy: Some(copy) },
+        Err(_) => of(items, unreadable()),
+    }
 }
 
 #[cfg(test)]
@@ -591,13 +615,20 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("channels.json");
             std::fs::write(&path, body).unwrap();
-            let store = ChannelStore::open(path);
+            let store = ChannelStore::open(path.clone());
             assert_eq!(store.list(None).len(), left, "{body}");
+            assert!(!store.is_sound());
             store.save(ConductorChannel { id: "new".into(), ..ch() }).unwrap();
             let files = std::fs::read_dir(dir.path()).unwrap().map(|f| f.unwrap().path());
             let aside: Vec<_> = files.filter(|p| p.to_string_lossy().contains("channels.json.unreadable-")).collect();
             assert_eq!(aside.len(), 1, "{body}");
             assert_eq!(std::fs::read_to_string(&aside[0]).unwrap(), body);
+            assert_eq!(store.damaged_copy(), Some(aside[0].as_path()));
+            // Read whole now, but the channels that were lost are still not removed ones.
+            let next = ChannelStore::open(path.clone());
+            assert!(!next.is_sound() && next.damaged_copy().is_none());
+            std::fs::remove_file(&aside[0]).unwrap();
+            assert!(ChannelStore::open(path).is_sound());
         }
     }
 

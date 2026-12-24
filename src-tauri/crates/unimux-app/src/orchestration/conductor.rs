@@ -166,6 +166,10 @@ impl Team {
 pub trait ConductorPorts: Send + Sync {
     fn channel(&self, id: &str) -> Option<ConductorChannel>;
     fn channels(&self) -> Vec<ConductorChannel>;
+    /// Whether a channel that is not there was removed ([`unimux_chat::ChannelStore::is_sound`]).
+    fn channels_are_sound(&self) -> bool {
+        true
+    }
     /// What the window calls the members whose names are not in their refs: the built-in agents.
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
     /// The threads of a channel that are not archived, the last used first.
@@ -905,6 +909,8 @@ impl Conductor {
             let mut request = before.clone();
             let mut digest = None;
             match self.ports.channel(&request.channel_id) {
+                // One that was lost with a damaged file may come back with it.
+                None if !self.ports.channels_are_sound() => continue,
                 None => request.done = true,
                 Some(channel) if request.held => request = self.hold(&channel, request).await,
                 Some(channel) => {
@@ -1232,6 +1238,10 @@ impl ConductorPorts for AppPorts {
 
     fn channels(&self) -> Vec<ConductorChannel> {
         self.ctx.upgrade().map(|ctx| channel_store(&ctx).list(None)).unwrap_or_default()
+    }
+
+    fn channels_are_sound(&self) -> bool {
+        self.ctx.upgrade().is_some_and(|ctx| channel_store(&ctx).is_sound())
     }
 
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {

@@ -44,7 +44,7 @@ use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, Po
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
-use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
+use crate::store::{ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
     ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -667,7 +667,9 @@ impl Shared {
             if archived {
                 self.forget_session(&thread.id);
                 self.index.schedule_save();
-                worktrees.extend((thread.worktree.is_some() || thread.worktree_due.is_some()).then(|| thread.id.clone()));
+                // A thread that was lost with a damaged index may work in its worktree too.
+                let has_worktree = thread.worktree.is_some() || thread.worktree_due.is_some();
+                worktrees.extend((has_worktree && self.index.is_sound()).then(|| thread.id.clone()));
             }
         }
         if let Some(shared) = self.me.upgrade().filter(|_| !worktrees.is_empty()) {
@@ -1040,13 +1042,26 @@ impl ChatService {
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
     /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
-    /// `bridge` files of archived and unknown threads. Needs a tokio runtime.
+    /// `bridge` files of archived and unknown threads, and the queues and branch files of unknown ones when the index is sound
+    /// ([`ChatService::index_is_sound`]). Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
         self.shared.archive_idle();
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
-        cleanup_orphans(&self.shared.dirs, &index.ids(), &archived);
+        cleanup_orphans(&self.shared.dirs, &index.ids(), index.is_sound(), &archived);
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
+    }
+
+    /// Whether a thread this service does not know is really gone. Every clean-up of what is kept for threads (queues, branch
+    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged, now or at an earlier start, and an
+    /// unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
+    pub fn index_is_sound(&self) -> bool {
+        self.shared.index.is_sound()
+    }
+
+    /// What of `threads.json` could not be read at this start.
+    pub fn index_damage(&self) -> Option<&IndexDamage> {
+        self.shared.index.damage()
     }
 
     /// Whether the user has to trust the folder of the project before an agent of `provider` may start there, as

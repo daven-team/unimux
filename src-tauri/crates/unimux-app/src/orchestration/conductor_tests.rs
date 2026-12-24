@@ -118,6 +118,8 @@ struct FakePorts {
     bare: Mutex<Vec<String>>,
     /// How often the windows were told that the requests changed.
     changes: Mutex<u32>,
+    /// The file of the channels was damaged.
+    lost_channels: Mutex<bool>,
 }
 
 impl FakePorts {
@@ -144,6 +146,9 @@ impl ConductorPorts for FakePorts {
     }
     fn channels(&self) -> Vec<ConductorChannel> {
         vec![self.channel.lock().clone()]
+    }
+    fn channels_are_sound(&self) -> bool {
+        !*self.lost_channels.lock()
     }
     fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
         [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
@@ -246,6 +251,7 @@ impl Harness {
             lost: Mutex::default(),
             bare: Mutex::default(),
             changes: Mutex::default(),
+            lost_channels: Mutex::default(),
         };
         Harness::over(Arc::new(ports), Arc::new(tempfile::tempdir().unwrap()))
     }
@@ -513,6 +519,22 @@ async fn an_agent_of_another_channel_goes_by_its_name() {
     t.member_completes("project:p:ala", "A is done").await;
     let digest = t.ports.lead_turns().pop().unwrap();
     assert!(digest.contains("### ala\n") && !digest.contains("t-ala"), "{digest}");
+}
+
+#[tokio::test]
+async fn a_request_of_a_channel_lost_with_a_damaged_file_waits_for_it() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.hand_out("@a @b go").await;
+    let id = std::mem::replace(&mut t.ports.channel.lock().id, "another".into());
+    *t.ports.lost_channels.lock() = true;
+    t.conductor.tasks_changed().await;
+    assert!(t.conductor.requests.lock().iter().any(|r| r.channel_id == id && !r.done));
+    // The user put the file back.
+    *t.ports.lost_channels.lock() = false;
+    t.ports.channel.lock().id = id;
+    t.member_turn_ends("unimux:a", Some("A is done")).await;
+    t.member_turn_ends("unimux:b", Some("B is done")).await;
+    assert_eq!(t.ports.lead_turns().len(), 1);
 }
 
 #[tokio::test]
