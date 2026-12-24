@@ -42,6 +42,26 @@ describe('lists', () => {
     expect([onClick.mock.calls.length, button.tabIndex]).toEqual([0, 0]);
     expect(await axeViolations(list.container)).toEqual([]);
   });
+  it('the chosen tab scrolls into a narrow row', async () => {
+    // jsdom has no layout: three tabs of 100 px in a row of 150 px.
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isTab = this.getAttribute('role') === 'tab';
+      const left = isTab ? [...this.parentElement!.children].indexOf(this) * 100 - this.parentElement!.scrollLeft : 0;
+      return { left, right: left + (isTab ? 100 : 150) } as DOMRect;
+    });
+    try {
+      const row = (value: string) => h(ui.Tabs, { value, onChange: () => undefined, ariaLabel: 'Widok', tabs: ['a', 'b', 'c'].map((id) => ({ id, label: id })) });
+      const { container, rerender } = await mount(row('a'));
+      const list = container.querySelector('[role="tablist"]')!;
+      expect(list.scrollLeft).toBe(0);
+      await rerender(row('b'));
+      expect(list.scrollLeft).toBe(50);
+      await rerender(row('c'));
+      expect(list.scrollLeft).toBe(150);
+      await rerender(row('a'));
+      expect(list.scrollLeft).toBe(0);
+    } finally { box.mockRestore(); }
+  });
   it('Tabs move with arrows', async () => {
     const onChange = vi.fn();
     const { container } = await mount(h(ui.Tabs, { value: 'a', onChange, ariaLabel: 'Widok', tabs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', badge: '3' }] }));
