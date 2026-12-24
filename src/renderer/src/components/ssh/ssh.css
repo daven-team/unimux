@@ -9,6 +9,8 @@
 .ssh-row { display: flex; align-items: flex-start; gap: var(--space-4); }
 .ssh-row > .grow { flex: 1; min-width: 0; }
 .ssh-row-wrap { flex-wrap: wrap; }
+/* Fields side by side stay level when the label of one wraps. */
+.ssh-row-level { align-items: flex-end; }
 .ui-input.ssh-mono-input { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 /* ── the card over an SSH cell (SshCellCard, SshConnectCard: sshConnect.css) and the questions in it ── */

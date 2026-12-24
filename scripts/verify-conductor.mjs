@@ -108,7 +108,8 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await line('Passing on to: reviewer');
   const [first] = await requests(channel.id);
   assert.deepEqual([first.routedTo, first.queued, first.byLead, first.done], [[refOf('reviewer')], [], false, false]);
-  const reviewer = await memberThread('reviewer');
+  // The thread shows at once; Git makes its worktree afterwards.
+  const reviewer = await until(async () => { const t = await memberThread('reviewer'); return t?.worktree && t; }, 'the worktree of reviewer');
   const task = (await until(tasks, 'a task')).find((t) => t.id === first.tasks[refOf('reviewer')]);
   assert.equal(task?.cellId, `thread:${reviewer.id}`);
   await ui.model(lead, 'the routing line in the chat of the lead', (m) => JSON.stringify(m.entries).includes('Przekazuj'));

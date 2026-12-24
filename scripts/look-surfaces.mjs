@@ -48,7 +48,7 @@ export function seedState(ctx) {
       { id: 'look-claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' },
     ],
     snippets: [], presets: [],
-    settings: { language: 'en', fontSize: 12, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'shell', backgroundLoad: 'off' },
+    settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 12, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'shell', backgroundLoad: 'off' },
     sidebarCollapsed: false, snippetsOpen: false,
   };
 }
@@ -925,7 +925,7 @@ export const SURFACES = [
         if (!document.querySelector(${js(tid('waiting-filter'))})) out.push('the filter of the muted cells is missing');
         const badge = document.querySelector(${js(tid('rail-badge'))});
         if (badge.textContent !== '2') out.push('the rail badge says ' + badge.textContent + ', not 2');
-        const b = badge.getBoundingClientRect(), tile = badge.parentElement.getBoundingClientRect();
+        const b = badge.getBoundingClientRect(), tile = badge.closest('.rail-tile').getBoundingClientRect();
         if (b.right > tile.right + 0.5 || b.top < tile.top - 0.5) out.push('the rail badge leaves its tile');
         out.push(...cutOff(document.querySelector(${js(tid('waiting-panel'))})));
         return out;

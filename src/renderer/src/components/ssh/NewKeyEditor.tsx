@@ -143,7 +143,7 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
           <Field label={tr('Komentarz')}><Input value={comment} maxLength={200} placeholder="unimux@..." onChange={setComment} /></Field>
         </div>
         <div className="ssh-section">
-          <div className="ssh-row">
+          <div className="ssh-row ssh-row-level">
             <Field className="grow" label={tr('Hasło klucza')}><Input type="password" autoComplete="off" value={passphrase} maxLength={1024} onChange={setPassphrase} /></Field>
             <Field className="grow" label={tr('Powtórz hasło klucza')}><Input type="password" autoComplete="off" value={repeat} maxLength={1024} onChange={setRepeat} /></Field>
           </div>

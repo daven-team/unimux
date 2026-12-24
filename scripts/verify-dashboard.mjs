@@ -170,7 +170,7 @@ async function run() {
   assert.equal(asked.script, COUNT_3);
   assert.equal(await ev(shows(7)), true, 'the value changed before the consent');
   await answer('consent-allow', 'Zezwól');
-  assert.deepEqual(await first.answered, { ok: true, consent: 'allowed' });
+  assert.deepEqual(await first.answered, { ok: true, consent: 'allowed', firstRun: 'ok' });
   ok('the question shows the command, the program and the script; allowed');
 
   await until(shows(3), 'the value of the script', 10000);
@@ -194,7 +194,7 @@ async function run() {
   // The denied refresh is gone, so its agent asks for it once more; now the new script may run.
   const second = await askForRefresh(cardId);
   await answer('consent-allow', 'Zezwól');
-  assert.deepEqual(await second.answered, { ok: true, consent: 'allowed' });
+  assert.deepEqual(await second.answered, { ok: true, consent: 'allowed', firstRun: 'ok' });
   await until(shows(4), 'the value of the changed script', 10000);
   await press('titlebar-settings');
   await press('settings-section-dashboard');

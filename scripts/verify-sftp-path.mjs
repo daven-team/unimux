@@ -25,7 +25,7 @@ const host = testHost(server.port, { label: 'vps-key' });
 const projectId = '7a3a5d30-2f45-4d61-9d6b-1b0f6a3c1b01';
 mkdirSync(join(root, 'project'), { recursive: true });
 writeState(root, {
-  version: 1, settings: { language: 'pl' }, sshHosts: [host], activeProjectId: projectId, sftp: { localPath: local, remotePaths: {} },
+  version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, sshHosts: [host], activeProjectId: projectId, sftp: { localPath: local, remotePaths: {} },
   projects: [{ id: projectId, name: 'sftp-path', path: join(root, 'project'), color: '#3b82f6', activeTabId: null, archive: [], tabs: [] }],
 });
 

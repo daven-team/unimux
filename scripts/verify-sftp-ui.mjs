@@ -56,7 +56,7 @@ const cellId = '7a3a5d30-2f45-4d61-9d6b-1b0f6a3c1a02';
 const tabId = '7a3a5d30-2f45-4d61-9d6b-1b0f6a3c1a03';
 mkdirSync(join(root, 'project'), { recursive: true });
 writeState(root, {
-  version: 1, settings: { language: 'pl' }, sshHosts: [keyHost, pwHost], activeProjectId: projectId, sftp: { localPath: local, remotePaths: {} },
+  version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, sshHosts: [keyHost, pwHost], activeProjectId: projectId, sftp: { localPath: local, remotePaths: {} },
   projects: [{ id: projectId, name: 'sftp-check', path: join(root, 'project'), color: '#3b82f6', activeTabId: tabId, archive: [],
     tabs: [{ id: tabId, name: 'SSH', color: '#60a5fa', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [{ id: cellId, profileId: 'shell', ssh: { hostId: keyHost.id } }] }] }],
 });
