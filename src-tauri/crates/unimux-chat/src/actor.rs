@@ -539,8 +539,8 @@ struct Actor {
     dying: bool,
     turn: Option<OpenTurn>,
     last_turn: Option<TurnId>,
-    /// The pictures of the finished steps of this turn, by item.
-    shown_pictures: HashMap<ItemId, Vec<ChatMedia>>,
+    /// The pictures of the finished steps of this turn and the notes about those that are missing, by item.
+    shown_pictures: HashMap<ItemId, (Vec<ChatMedia>, Vec<Note>)>,
     turn_seq: u32,
     /// The last turn that reported usage and its number of `usage` events.
     usage_count: Option<(TurnId, u32)>,
@@ -2550,21 +2550,10 @@ impl Actor {
         let is_made = media.iter().any(|m| m.origin == MediaOrigin::Generated);
         let mut own = item.clone();
         let (left, has_notes) = match &mut item.body {
-            ItemBody::Command { output_tail, media: shown, .. } => {
-                self.add_notes(output_tail, notes);
+            ItemBody::ToolCall { .. } if is_made => (media, true),
+            ItemBody::Command { media: shown, .. } | ItemBody::ToolCall { media: shown, .. } => {
                 *shown = media;
                 (Vec::new(), true)
-            }
-            ItemBody::ToolCall { result_summary, media: shown, .. } => {
-                let mut text = result_summary.take().unwrap_or_default();
-                self.add_notes(&mut text, notes);
-                *result_summary = Some(text).filter(|text| !text.is_empty());
-                if !is_made {
-                    *shown = media;
-                    (Vec::new(), true)
-                } else {
-                    (media, true)
-                }
             }
             _ => (media, false),
         };
@@ -2572,7 +2561,7 @@ impl Actor {
             // Ids of the provider are no `local:` ones, but the new item gets one of the thread.
             own.id = ItemId(format!("local:{}:media", own.id.0));
             own.started_at = own.ended_at.unwrap_or(own.started_at);
-            self.on_adapter_event(event);
+            self.show_item(event, if has_notes { notes } else { &[] });
         }
         for note in notes.iter().filter(|_| !has_notes) {
             let (key, count) = note.message();
@@ -2598,15 +2587,35 @@ impl Actor {
         }
     }
 
-    /// An agent may tell more about a call that ended: its item comes again, and its pictures only came with the first end.
-    fn keep_shown_pictures(&mut self, event: &mut ThreadEvent) {
+    /// Writes the notes about the pictures of a step into its result. An agent may tell more about a call that ended: its item
+    /// comes again, while its pictures and notes only came with the first end, so they stay with it.
+    fn keep_shown_pictures(&mut self, event: &mut ThreadEvent, notes: &[Note]) {
         let ThreadEvent::ItemCompleted { item } = event else { return };
         let (ItemBody::Command { media, .. } | ItemBody::ToolCall { media, .. }) = &mut item.body else { return };
-        if !media.is_empty() {
-            self.shown_pictures.insert(item.id.clone(), media.clone());
+        let mut notes = notes.to_vec();
+        if !media.is_empty() || !notes.is_empty() {
+            self.shown_pictures.insert(item.id.clone(), (media.clone(), notes.clone()));
         } else if let Some(shown) = self.shown_pictures.get(&item.id) {
-            media.clone_from(shown);
+            (*media, notes) = shown.clone();
         }
+        if notes.is_empty() {
+            return;
+        }
+        match &mut item.body {
+            ItemBody::Command { output_tail, .. } => self.add_notes(output_tail, &notes),
+            ItemBody::ToolCall { result_summary, .. } => self.add_notes(result_summary.get_or_insert_default(), &notes),
+            _ => {}
+        }
+    }
+
+    /// Shows an event of the provider that changes nothing in the thread but its rows.
+    fn show_item(&mut self, mut event: ThreadEvent, notes: &[Note]) {
+        if matches!(event, ThreadEvent::ItemCompleted { .. }) {
+            self.branch_taken();
+        }
+        self.stamp(&mut event);
+        self.keep_shown_pictures(&mut event, notes);
+        self.emit(event);
     }
 
     fn on_adapter_event(&mut self, event: ThreadEvent) {
@@ -2672,14 +2681,7 @@ impl Actor {
                     self.emit(ThreadEvent::TitleChanged { title, source });
                 }
             }
-            mut other => {
-                if matches!(other, ThreadEvent::ItemCompleted { .. }) {
-                    self.branch_taken();
-                }
-                self.stamp(&mut other);
-                self.keep_shown_pictures(&mut other);
-                self.emit(other);
-            }
+            other => self.show_item(other, &[]),
         }
     }
 

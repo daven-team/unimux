@@ -2641,13 +2641,16 @@ async fn pictures_are_kept_before_their_event_and_nothing_overtakes_it() {
         vec![
             ScriptStep::EmitWith(tool_call_local("a", Some("done")), found),
             ScriptStep::Emit(agent_message_local("b", "text")),
-            // More about the same call: the pictures stay in it.
+            // More about the same call: the pictures and the note stay in it.
             ScriptStep::Emit(tool_call_local("a", Some("done, really"))),
+            // Only a note is there to stay.
+            ScriptStep::EmitWith(tool_call_local("c", None), Note::NoPicture(4).into()),
+            ScriptStep::Emit(tool_call_local("c", None)),
         ],
     )
     .await;
     let kinds: Vec<&str> = items.iter().map(|item| item.body.kind_name()).collect();
-    assert_eq!(kinds, ["toolCall", "agentMessage", "toolCall"]);
+    assert_eq!(kinds, ["toolCall", "agentMessage", "toolCall", "toolCall", "toolCall"]);
     let shown = |at: usize| match &items[at].body {
         ItemBody::ToolCall { result_summary, media, .. } => (result_summary.clone().unwrap(), media.clone()),
         other => panic!("a tool call: {other:?}"),
@@ -2659,7 +2662,9 @@ async fn pictures_are_kept_before_their_event_and_nothing_overtakes_it() {
     for media in &media {
         assert!(h.svc.media().get(&MediaOwner::from(&t), &media.id).is_some_and(|kept| kept.path.is_some()));
     }
-    assert_eq!(shown(2), ("done, really".into(), media));
+    assert_eq!(shown(2), (text.replace("done", "done, really"), media));
+    assert!(shown(3).0.contains('4'), "{items:?}");
+    assert_eq!(shown(4), shown(3));
     let log = std::fs::read_to_string(h.svc.shared.dirs.log(&t)).unwrap();
     assert!(!log.contains(&crate::content::tests::encoded(&crate::content::tests::png())[..20]));
 }
