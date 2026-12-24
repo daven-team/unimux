@@ -270,8 +270,10 @@ pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str, project_id: Option
         instructions: parts.instructions,
         skills: parts.skills,
         skills_block: parts.skills_block,
+        skill_files: parts.skill_files,
         mcp_servers: parts.mcp_servers,
         agents_json: parts.agents_json,
+        subagents_without_skills: parts.subagents_without_skills,
         strict_mcp: parts.strict_mcp,
     })
 }

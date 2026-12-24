@@ -570,8 +570,10 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
         instructions: "Work.".into(),
         skills: Vec::new(),
         skills_block: None,
+        skill_files: Vec::new(),
         mcp_servers: Vec::new(),
         agents_json: None,
+        subagents_without_skills: Vec::new(),
         strict_mcp: false,
     };
     let deps = FakeDeps::default().with_project_root("p", "C:/work/p");

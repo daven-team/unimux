@@ -42,7 +42,7 @@ export interface AgentDefinition {
 
 export type ProblemCode =
   | 'invalidFrontmatter' | 'nameMismatch' | 'nameFormat' | 'descriptionLength' | 'unknownProvider' | 'unknownSkill' | 'unknownMcpServer'
-  | 'unknownSubagent' | 'badPermission' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName';
+  | 'unknownSubagent' | 'badPermission' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName' | 'leadsOutside';
 
 export interface CatalogProblem {
   code: ProblemCode;

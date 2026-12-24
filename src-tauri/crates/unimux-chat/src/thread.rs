@@ -1,5 +1,7 @@
 //! Thread index and wire types (contract 5.3), serde camelCase mirrors of `src/shared/chat.ts`. Optional fields (`?` in
 //! the contract) are skipped when absent; `T | null` fields serialize as `null`.
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
@@ -243,8 +245,14 @@ pub struct AgentLaunchSpec {
     /// this anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills_block: Option<String>,
+    /// The files that block names. The agent may read them and what is next to them; the renderer has no use for them.
+    #[serde(skip)]
+    pub skill_files: Vec<PathBuf>,
     pub mcp_servers: Vec<String>,
     pub agents_json: Option<serde_json::Value>,
+    /// The subagents of `agents_json` that are not told about their skills, because the command line would be too long.
+    #[serde(skip)]
+    pub subagents_without_skills: Vec<String>,
     /// Only the servers of `mcp_servers`, none of the CLI's own.
     #[serde(default)]
     pub strict_mcp: bool,

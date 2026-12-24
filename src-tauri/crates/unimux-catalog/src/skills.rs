@@ -118,7 +118,8 @@ impl CatalogStore {
             list.extend(files.iter().filter_map(|file| {
                 let data = read_file(&file.path, MAX_SKILL_FILE).transpose()?;
                 let copies = view.mirrors_of(project, &claude, file, &targets, &lock);
-                Some(skill_entry(project, &claude, file, data, &users, copies).0)
+                let is_outside = view.leads_outside(project, &claude, file);
+                Some(skill_entry(project, &claude, file, data, &users, copies, is_outside).0)
             }));
         }
         list
@@ -221,6 +222,14 @@ impl CatalogStore {
     }
 }
 
+/// What an agent is told about its skills.
+#[derive(Default)]
+pub(crate) struct SkillsTold {
+    pub(crate) block: Option<String>,
+    /// The `SKILL.md` files the block names.
+    pub(crate) files: Vec<PathBuf>,
+}
+
 /// An agent that names skills.
 struct SkillUser {
     agent_ref: String,
@@ -255,52 +264,82 @@ impl View {
             None => self.project_claude_dirs().collect(),
         };
         let dirs = self.roots.user_claude_dir.iter().cloned().chain(projects);
-        dirs.flat_map(|claude| skill_files(&claude)).map(|file| file.name).collect()
+        dirs.flat_map(|claude| skill_files(&claude)).map(|file| file.name).filter(|name| is_kebab_name(name)).collect()
     }
 
-    /// What an agent on `provider` is told about the skills chosen for it. `None` when none of them is there and turned on.
+    /// What an agent on `provider` is told about the skills chosen for it; nothing when none of them is there and turned on.
     /// `by_name`: the agent can load a skill its CLI knows. Nothing here may say that it sees no other skills: the CLIs read
-    /// their folders themselves.
-    pub(crate) fn skills_block(&self, names: &[String], project: Option<&str>, provider: &str, by_name: bool) -> Option<String> {
+    /// their folders themselves. Nor that the user chose one of a project: the choice is a name, and whatever project the
+    /// agent runs in may have a skill of that name.
+    pub(crate) fn skills_told(&self, names: &[String], project: Option<&str>, provider: &str, by_name: bool) -> SkillsTold {
         let mut seen: Vec<&str> = Vec::new();
-        let mut lines = Vec::new();
+        let mut told = SkillsTold::default();
+        let (mut own, mut of_project) = (Vec::new(), Vec::new());
+        let mut is_file_given = false;
         for name in names.iter().filter(|name| is_kebab_name(name)) {
-            if !seen.contains(&name.as_str()) {
-                seen.push(name);
-                lines.extend(self.skill_line(name, project, provider, by_name));
+            if seen.contains(&name.as_str()) {
+                continue;
+            }
+            seen.push(name);
+            if let Some((line, file)) = self.skill_line(name, None, provider, by_name) {
+                is_file_given |= file.is_some();
+                told.files.extend(file);
+                own.push(line);
+            } else if let Some((line, file)) = project.and_then(|p| self.skill_line(name, Some(p), provider, by_name)) {
+                told.files.extend(file);
+                of_project.push(line);
             }
         }
-        if lines.is_empty() {
-            return None;
+        let mut block = String::new();
+        if !own.is_empty() {
+            block.push_str("The user chose these skills for you. Use one whenever it fits the task.");
+            if is_file_given {
+                block.push_str(" If a skill is not in your own list of skills, read the file given with it and follow it.");
+            }
+            block.push_str(&format!("\n{}\n", own.join("\n")));
         }
-        let mut intro = "The user chose these skills for you. Use one whenever it fits the task.".to_owned();
-        if lines.iter().any(|(_, has_path)| *has_path) {
-            intro.push_str(" If a skill is not in your own list of skills, read the file given with it and follow it.");
+        if !of_project.is_empty() {
+            let intro = "These skills are files of this project, not of the user. When one fits the task, read its file.";
+            block.push_str(&format!("{intro}\n{}\n", of_project.join("\n")));
         }
-        let lines: Vec<String> = lines.into_iter().map(|(line, _)| line).collect();
-        Some(format!("## Your skills\n{intro}\n{}\n", lines.join("\n")))
+        told.block = Some(block).filter(|block| !block.is_empty()).map(|block| format!("## Your skills\n{block}"));
+        told
     }
 
-    /// The line of one skill and whether it names the file. Of two equal names the user's comes first, as in Claude Code.
-    fn skill_line(&self, name: &str, project: Option<&str>, provider: &str, by_name: bool) -> Option<(String, bool)> {
-        [None].into_iter().chain(project.map(Some)).find_map(|scope| {
-            let claude = self.claude_dir(scope)?;
-            let file = skill_file(&claude, true, name)?;
-            let Ok(Some(FileData::Bytes(bytes))) = read_file(&file.path, MAX_SKILL_FILE) else { return None };
-            let keys = frontmatter::split(std::str::from_utf8(&bytes).ok()?).ok()?.keys;
-            let description = keys.get("description").and_then(|d| d.as_str()).unwrap_or_default();
-            let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
-            let description: String = description.chars().filter(|c| !c.is_control()).take(MAX_DESCRIPTION).collect();
-            // Claude Code keeps such a skill for the user alone, but here the user chose it for the agent.
-            let hidden = keys.get("disable-model-invocation").and_then(|v| v.as_bool()) == Some(true);
-            // The working folder of a session may be a worktree without the skills folder of the project.
-            let known = by_name && !hidden && scope.is_none() && self.is_read_by(&claude, name, provider);
-            let colon = if description.is_empty() { "" } else { ": " };
-            // Every program takes these slashes, and the plain text cmd gets has no others.
-            let file = file.path.display().to_string().replace(if cfg!(windows) { '\\' } else { '/' }, "/");
-            let path = if known { String::new() } else { format!(" (file: {file})") };
-            Some((format!("- {name}{colon}{description}{path}"), !known))
-        })
+    /// The line of one skill of the user (`None`) or of a project, and its file when the line names it. A file that cannot be
+    /// read here is named too: the agent may well understand it.
+    fn skill_line(&self, name: &str, scope: Option<&str>, provider: &str, by_name: bool) -> Option<(String, Option<PathBuf>)> {
+        let claude = self.claude_dir(scope)?;
+        let file = skill_file(&claude, true, name)?;
+        if self.leads_outside(scope, &claude, &file) {
+            return None;
+        }
+        let keys = match read_file(&file.path, MAX_SKILL_FILE) {
+            Ok(None) => return None,
+            Ok(Some(FileData::Bytes(bytes))) => {
+                std::str::from_utf8(&bytes).ok().and_then(|text| frontmatter::split(text).ok()).map(|file| file.keys)
+            }
+            _ => None,
+        };
+        let key = |name: &str| keys.as_ref().and_then(|keys| keys.get(name));
+        let description = key("description").and_then(|d| d.as_str()).unwrap_or_default();
+        let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
+        let description: String = description.chars().filter(|c| !c.is_control()).take(MAX_DESCRIPTION).collect();
+        // Claude Code keeps such a skill for the user alone, but here the user chose it for the agent.
+        let hidden = key("disable-model-invocation").and_then(|v| v.as_bool()) == Some(true);
+        // The working folder of a session may be a worktree without the skills folder of the project.
+        let known = by_name && keys.is_some() && !hidden && scope.is_none() && self.is_read_by(&claude, name, provider);
+        let colon = if description.is_empty() { "" } else { ": " };
+        // Every program takes these slashes, and the plain text cmd gets has no others.
+        let shown = file.path.display().to_string().replace(if cfg!(windows) { '\\' } else { '/' }, "/");
+        let path = if known { String::new() } else { format!(" (file: {shown})") };
+        Some((format!("- {name}{colon}{description}{path}"), (!known).then_some(file.path)))
+    }
+
+    /// Whether links lead the file of a project's skill out of the project: what is there is not of the project, so no agent
+    /// is told of it.
+    fn leads_outside(&self, project: Option<&str>, claude: &Path, file: &SkillFile) -> bool {
+        project.is_some() && self.check_inside(project, claude, &file.path).is_err()
     }
 
     /// The agents of every scope and project: a skill of the user serves them all.
@@ -333,7 +372,8 @@ impl View {
         let data = read_file(&file.path, MAX_SKILL_FILE).map_err(|e| CatalogError::io(&file.path, &e))?.ok_or_else(missing)?;
         let targets = self.mirror_targets(project.as_deref(), &claude);
         let copies = self.mirrors_of(project.as_deref(), &claude, &file, &targets, &self.mirror_lock());
-        Ok(skill_entry(project.as_deref(), &claude, &file, Ok(data), &self.skill_users(), copies))
+        let is_outside = self.leads_outside(project.as_deref(), &claude, &file);
+        Ok(skill_entry(project.as_deref(), &claude, &file, Ok(data), &self.skill_users(), copies, is_outside))
     }
 
     /// Refuses a path that links lead out of its scope. The files of a project may come from someone else's commit, so there
@@ -427,6 +467,7 @@ fn skill_entry(
     data: io::Result<FileData>,
     users: &[SkillUser],
     (readers, mirrors): (Vec<String>, Vec<MirrorState>),
+    is_outside: bool,
 ) -> (SkillEntry, Option<String>) {
     let broken = |detail: String| (None, String::new(), vec![CatalogProblem::new(ProblemCode::InvalidFrontmatter, None, detail)]);
     let (hash, (text, description, mut problems)) = match data {
@@ -458,7 +499,12 @@ fn skill_entry(
     };
     let users: Vec<&SkillUser> = users.iter().filter(used).collect();
     let read_by: Vec<String> = file.enabled.then(|| "claude".to_owned()).into_iter().chain(readers).collect();
-    let mut not_read: Vec<&str> = users.iter().map(|user| user.provider.as_str()).collect();
+    if is_outside {
+        problems.push(CatalogProblem::new(ProblemCode::LeadsOutside, None, file.path.display().to_string()));
+    }
+    // The agent gets the file instead, but only of a skill it is told about.
+    let is_told = file.enabled && !is_outside && is_kebab_name(&file.name);
+    let mut not_read: Vec<&str> = users.iter().filter(|_| is_told).map(|user| user.provider.as_str()).collect();
     not_read.retain(|provider| !read_by.iter().any(|reader| reader == provider));
     not_read.sort_unstable();
     not_read.dedup();
@@ -677,7 +723,7 @@ mod tests {
             write(&tmp, &format!("claude/skills/{name}/SKILL.md"), text(name));
         }
         s.set_skill_enabled("user:off", false).unwrap();
-        write(&tmp, "claude/skills/broken/SKILL.md", "no frontmatter");
+        write(&tmp, "claude/skills/broken/SKILL.md", "# Broken\nNo frontmatter.");
         write(&tmp, "proj/.claude/skills/deploy/SKILL.md", "---\nname: deploy\ndescription: |\n  Ships\n  it.\n---\nShip.\n");
         write(&tmp, "proj/.claude/skills/lint/SKILL.md", text("lint").replace("Skill lint", "Of the project"));
         let skills = "skills: [lint, off, gone, broken, deploy, lint, ../x]";
@@ -685,25 +731,34 @@ mod tests {
             write(&tmp, &format!("data/agents/{provider}.md"), agent(provider, &format!("{{ provider: {provider}, {skills} }}")));
         }
 
-        let deploy = slashes(tmp.path().join("proj").join(".claude/skills/deploy/SKILL.md"));
+        let deploy = tmp.path().join("proj").join(".claude/skills/deploy/SKILL.md");
+        let broken_file = tmp.path().join("claude/skills/broken/SKILL.md");
+        let broken = format!("- broken (file: {})\n", slashes(broken_file.clone()));
         let intro = "## Your skills\nThe user chose these skills for you. Use one whenever it fits the task.";
         let read_file = "If a skill is not in your own list of skills, read the file given with it and follow it.";
         assert_eq!(
             told(&s, "unimux:claude", Some("p1")).unwrap(),
-            format!("{intro} {read_file}\n- lint: Skill lint.\n- deploy: Ships it. (file: {deploy})\n"),
+            format!(
+                "{intro} {read_file}\n- lint: Skill lint.\n{broken}These skills are files of this project, not of the user. When one \
+                 fits the task, read its file.\n- deploy: Ships it. (file: {})\n",
+                slashes(deploy.clone())
+            ),
             "a worktree may not have the skill of a project, so its file is named"
         );
+        let files = |project| s.launch_parts("unimux:claude", project, &LaunchDefaults::default()).unwrap().skill_files;
+        assert_eq!(files(Some("p1")), [broken_file.clone(), deploy]);
         assert_eq!(
             told(&s, "unimux:claude", None).unwrap(),
-            format!("{intro}\n- lint: Skill lint.\n"),
+            format!("{intro} {read_file}\n- lint: Skill lint.\n{broken}"),
             "no skill of any project"
         );
+        assert_eq!(files(None), [broken_file]);
         assert_eq!(told(&s, "unimux:claude", Some("p2")), told(&s, "unimux:claude", None));
 
         // A CLI that has no copy of the skill gets the file.
         let lint = format!("- lint: Skill lint. (file: {})\n", slashes(tmp.path().join("claude/skills/lint/SKILL.md")));
         for agent in ["unimux:codex", "unimux:cursor"] {
-            assert_eq!(told(&s, agent, None).unwrap(), format!("{intro} {read_file}\n{lint}"));
+            assert_eq!(told(&s, agent, None).unwrap(), format!("{intro} {read_file}\n{lint}{broken}"));
         }
         write(&tmp, "codex/lint/SKILL.md", text("lint"));
         assert_eq!(told(&s, "unimux:codex", None), told(&s, "unimux:claude", None));
@@ -711,6 +766,11 @@ mod tests {
         // An agent of a project has the skills of that project, wherever it runs.
         write(&tmp, "proj/.claude/agents/p.md", agent("p", "{ skills: [deploy] }"));
         assert!(told(&s, "project:p1:p", Some("p2")).unwrap().contains("- deploy: "));
+        write(&tmp, "data/agents/one.md", agent("one", "{ skills: [lint] }"));
+        assert_eq!(told(&s, "unimux:one", None).unwrap(), format!("{intro}\n- lint: Skill lint.\n"));
+        // Of a project alone: nobody says that the user chose it.
+        write(&tmp, "data/agents/ship.md", agent("ship", "{ skills: [deploy] }"));
+        assert!(!told(&s, "unimux:ship", Some("p1")).unwrap().contains("user chose"));
         write(&tmp, "data/agents/none.md", agent("none", "{ skills: [off, gone] }"));
         assert_eq!(told(&s, "unimux:none", None), None);
         assert_eq!(told(&s, "unimux:none", Some("p1")), None);
@@ -721,7 +781,23 @@ mod tests {
             "claude/skills/lint/SKILL.md",
             text("lint").replace("\n---\nDo", "\ndisable-model-invocation: true\n---\nDo"),
         );
-        assert!(told(&s, "unimux:claude", None).unwrap().ends_with(&lint));
+        assert!(told(&s, "unimux:one", None).unwrap().ends_with(&lint));
+    }
+
+    #[test]
+    fn a_skill_that_links_lead_out_of_the_project_is_not_told() {
+        let (tmp, s) = store();
+        let outside = tmp.path().join("elsewhere");
+        write(&tmp, "elsewhere/deploy/SKILL.md", text("deploy"));
+        link(&outside, &tmp.path().join("proj/.claude/skills"));
+        write(&tmp, "data/agents/a.md", agent("a", "{ provider: gemini, skills: [deploy] }"));
+        assert_eq!(told(&s, "unimux:a", Some("p1")), None);
+        let codes = |entry: &SkillEntry| entry.problems.iter().map(|p| p.code).collect::<Vec<_>>();
+        assert_eq!(codes(&s.list_skills(Some("p1"))[0]), [ProblemCode::LeadsOutside]);
+        assert_eq!(codes(&s.read_skill("project:p1:deploy").unwrap().0), [ProblemCode::LeadsOutside]);
+        // The user may keep the own skills wherever.
+        link(&outside, &tmp.path().join("claude/skills"));
+        assert!(told(&s, "unimux:a", Some("p1")).unwrap().contains("The user chose these skills"));
     }
 
     #[test]
@@ -738,12 +814,26 @@ mod tests {
         assert!(prompt("free").starts_with("Check.\n\n## Your skills\n") && prompt("free").ends_with("\n- lint: Skill lint.\n"));
         let file = slashes(tmp.path().join("claude/skills/lint/SKILL.md"));
         assert!(prompt("bound").ends_with(&format!("(file: {file})\n")), "its tools cannot load a skill: {}", prompt("bound"));
+        for tools in ["Write, Skill", "[Skill]"] {
+            let denied = agent("bound", "{ skills: [lint] }").replace("\nunimux", &format!("\ndisallowedTools: {tools}\nunimux"));
+            write(&tmp, "data/agents/bound.md", denied);
+            let parts = s.launch_parts("unimux:lead", None, &LaunchDefaults::default()).unwrap();
+            let prompt = parts.agents_json.unwrap()["bound"]["prompt"].as_str().unwrap().to_owned();
+            assert!(prompt.ends_with(&format!("(file: {file})\n")), "{tools}: {prompt}");
+        }
+        assert!(parts.subagents_without_skills.is_empty());
 
-        // Long instructions leave no room on the command line: the subagents come without the list.
-        let long = "x".repeat(23_900);
+        // Long instructions leave no room on the command line of Windows: a subagent comes without the list, the other keeps it.
+        write(&tmp, "claude/skills/lint/SKILL.md", text("lint").replace("Skill lint.", &"y".repeat(900)));
+        let long = "x".repeat(28_500);
         write(&tmp, "data/agents/free.md", agent("free", "{ skills: [lint] }") + &long);
         let parts = s.launch_parts("unimux:lead", None, &LaunchDefaults::default()).unwrap();
-        assert_eq!(parts.agents_json.unwrap()["free"]["prompt"], long);
+        let has_list = |name: &str| parts.agents_json.as_ref().unwrap()[name]["prompt"].as_str().unwrap().contains("- lint");
+        if cfg!(windows) {
+            assert_eq!((parts.subagents_without_skills.len(), has_list("free") != has_list("bound")), (1, true));
+        } else {
+            assert_eq!((parts.subagents_without_skills.len(), has_list("free") && has_list("bound")), (0, true));
+        }
     }
 
     #[test]
@@ -843,8 +933,7 @@ mod tests {
         let gemini = CatalogProblem::new(ProblemCode::NotReadByProvider, None, "gemini");
         assert!(all.iter().all(|e| e.problems == [gemini.clone()]), "{all:?}");
         s.set_skill_enabled("user:lint", false).unwrap();
-        let details: Vec<String> = s.list_skills(None).remove(0).problems.into_iter().map(|p| p.detail).collect();
-        assert_eq!(details, ["claude", "gemini"]);
+        assert_eq!(s.list_skills(None).remove(0).problems, [], "the agents are not told about it at all");
     }
 
     #[test]

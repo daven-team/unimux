@@ -420,8 +420,10 @@ impl ChatDeps for FakeDeps {
             instructions: String::new(),
             skills: Vec::new(),
             skills_block: None,
+            skill_files: Vec::new(),
             mcp_servers: Vec::new(),
             agents_json: None,
+            subagents_without_skills: Vec::new(),
             strict_mcp: false,
         })
     }

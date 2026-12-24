@@ -254,7 +254,7 @@ describe('agent editor', () => {
     await open({ agentRef: 'unimux:reviewer' });
     const hint = () => q('agent-editor-skills').querySelector('.ui-field__hint')!;
     expect(hint().textContent).toBe('The agent gets the list of them when a new conversation starts and uses them when they fit the task. It may see other skills too. '
-      + 'Disabled, so the agent does not get them: off. From another project, so the agent gets them only there: of-project-b.');
+      + 'Disabled, so the agent does not get them: off. Not available here: of-project-b. The agent gets them in projects that have skills with these names.');
     expect(q('agent-editor-skills-add').getAttribute('aria-describedby')).toContain(hint().id);
     for (const name of ['off', 'of-project-b']) await click(q('agent-editor-skills').querySelector(`[aria-label="Remove: ${name}"]`)!);
     expect(hint().textContent).toMatch(/other skills too\.$/);

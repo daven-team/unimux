@@ -253,11 +253,13 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   // An agent outside the projects may name a skill of any of them, and the list has only this project's: the catalog knows them all.
   const unknownSkills = source?.problems.filter((p) => p.code === 'unknownSkill').map((p) => p.detail) ?? [];
   for (const name of source?.def.unimux?.skills ?? []) if (!unknownSkills.includes(name)) skillNames.add(name);
-  const { off, elsewhere } = skillNotes(form.skills.filter((name) => skillNames.has(name)), skills);
+  const { off, elsewhere, onlyHere, outside } = skillNotes(form.skills.filter((name) => skillNames.has(name)), skills, form.scope === 'project');
   const skillsHint = [
     tr('Agent dostaje ich listę na początku nowej rozmowy i używa ich, gdy pasują do zadania. Może widzieć też inne umiejętności.'),
     ...(off.length > 0 ? [tr('Wyłączone, więc agent ich nie dostaje: {names}.', { names: off.join(', ') })] : []),
-    ...(elsewhere.length > 0 ? [tr('Z innego projektu, więc agent dostaje je tylko tam: {names}.', { names: elsewhere.join(', ') })] : []),
+    ...(outside.length > 0 ? [tr('Link prowadzi poza projekt, więc agent ich nie dostaje: {names}.', { names: outside.join(', ') })] : []),
+    ...(onlyHere.length > 0 ? [tr('Z plików tego projektu: {names}. W innym projekcie agent dostaje umiejętność o tej samej nazwie, jeśli projekt ją ma.', { names: onlyHere.join(', ') })] : []),
+    ...(elsewhere.length > 0 ? [tr('Tu ich nie ma: {names}. Agent dostaje je w projektach, które mają umiejętności o tych nazwach.', { names: elsewhere.join(', ') })] : []),
   ].join(' ');
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
   const subagents = [...new Set(entries
@@ -435,7 +437,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           {(isClaude || form.subagents.length > 0) && (
             <NameList
               label={tr('Subagenci')}
-              hint={tr('Agenci, których ten agent może sam uruchamiać.')}
+              hint={tr('Agenci, których ten agent może sam uruchamiać: tylko w trybie Agent z Claude Code, nie w komórkach.')}
               names={form.subagents}
               options={subagents}
               none={tr('Nie ma jeszcze innych agentów.')}

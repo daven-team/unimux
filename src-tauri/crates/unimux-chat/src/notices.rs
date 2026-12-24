@@ -97,6 +97,12 @@ pub const MCP_SERVER_TAKEN: &str =
     "Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server, `{provider}`.
 pub const MCP_SERVER_HTTP: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
+/// In `src/shared/agentDefMessages.ts`, and the next one. Also for the cells.
+pub const SKILLS_BESIDE_CODEX: &str =
+    "Agent nie dostał listy swoich umiejętności, bo zastąpiłaby ona developer_instructions z konfiguracji Codexa.";
+/// `{names}` of the subagents.
+pub const SUBAGENT_SKILLS_TOO_LONG: &str =
+    "Subagenci nie dostali listy swoich umiejętności, bo z instrukcjami jest za długa dla wiersza polecenia: {names}.";
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 

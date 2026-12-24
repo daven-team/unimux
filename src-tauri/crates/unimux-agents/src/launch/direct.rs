@@ -25,7 +25,7 @@ use super::{
 use crate::hooks::codex::codex_hook_overrides;
 
 /// The longest command line CreateProcess takes (32767 with the terminating NUL), with room to spare.
-const MAX_LINE: usize = 32_000;
+pub const MAX_LINE: usize = 32_000;
 /// The longest line cmd.exe takes (8191).
 pub const MAX_CMD_LINE: usize = 8_000;
 
@@ -168,6 +168,14 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
         out.push(prompt_value(p, shell));
     }
     Some(out)
+}
+
+/// How long the arguments of the launch line are for Windows, quoted, in UTF-16 units; those of the profile count as typed. 0 for
+/// a line that is not built.
+pub fn args_len(profile: &Profile, opts: &LaunchOptions) -> usize {
+    let bare = Profile { cli: profile.cli.clone(), args: String::new() };
+    let Some(args) = cli_args(&bare, opts) else { return 0 };
+    args.iter().map(|arg| quote_arg(arg).encode_utf16().count() + 1).sum::<usize>() + profile.args.encode_utf16().count()
 }
 
 /// The program the cell's shell would run for the CLI's name.

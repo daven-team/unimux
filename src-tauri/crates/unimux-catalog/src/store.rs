@@ -29,8 +29,8 @@ const _: () = assert!(UNIMUX_FIELDS_IN_FRONTMATTER);
 /// `AgentEntry.hash` of a built-in agent.
 const BUILTIN_HASH: &str = "builtin";
 const DEFAULT_PROVIDER: &str = "claude";
-/// The longest `--agents` JSON with the skills of the subagents: Windows takes 32,767 characters for a whole command line.
-const SUBAGENTS_MAX: usize = 24_000;
+/// The longest `--agents` argument with the skills of the subagents: Windows takes 32,767 characters for a whole command line.
+const SUBAGENTS_MAX: Option<usize> = if cfg!(windows) { Some(30_000) } else { None };
 /// The folders are looked at for outside edits at most this often.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 
@@ -199,9 +199,13 @@ pub struct LaunchParts {
     pub skills: Vec<String>,
     /// What the agent is told about its skills, apart from its own instructions; `None` when there is nothing to tell.
     pub skills_block: Option<String>,
+    /// The `SKILL.md` files the block names; some are outside the folder the agent works in.
+    pub skill_files: Vec<PathBuf>,
     pub mcp_servers: Vec<String>,
     /// The subagents, as Claude's `--agents` JSON.
     pub agents_json: Option<Value>,
+    /// The subagents that are not told about their skills: the command line would be too long.
+    pub subagents_without_skills: Vec<String>,
     pub strict_mcp: bool,
 }
 
@@ -408,7 +412,7 @@ impl CatalogStore {
     /// Claude's `--agents` JSON for a session in `project_id`. Built-in, missing and broken agents are left out; of two equal
     /// names the first counts.
     pub fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> Value {
-        self.view().agents_json(refs, project_id)
+        self.view().agents_json(refs, project_id).0
     }
 
     /// Resolves a definition against the user's defaults for a session in `project_id`.
@@ -444,8 +448,8 @@ impl CatalogStore {
         }
         let subagents: Vec<String> =
             u.subagents.iter().filter_map(|name| view.find_near(entry.scope, entry.project_id.as_deref(), name)).collect();
-        let agents_json = view.agents_json(&subagents, project_id);
-        let skills_block = view.skills_block(&u.skills, entry.project_id.as_deref().or(project_id), &provider, true);
+        let (agents_json, subagents_without_skills) = view.agents_json(&subagents, project_id);
+        let told = view.skills_told(&u.skills, entry.project_id.as_deref().or(project_id), &provider, true);
         Ok(LaunchParts {
             agent_ref: entry.agent_ref,
             provider,
@@ -453,9 +457,11 @@ impl CatalogStore {
             permission,
             instructions: entry.def.instructions,
             skills: u.skills,
-            skills_block,
+            skills_block: told.block,
+            skill_files: told.files,
             mcp_servers: u.mcp_servers,
             agents_json: Some(agents_json).filter(|json| json.as_object().is_some_and(|map| !map.is_empty())),
+            subagents_without_skills,
             strict_mcp: u.strict_mcp.unwrap_or(false),
         })
     }
@@ -550,44 +556,94 @@ impl View {
         }
     }
 
-    /// The blocks about the skills are left out where they would make the command line too long: the subagents start then.
-    fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> Value {
-        let agents = self.subagents(refs, project_id, true);
-        if agents.to_string().encode_utf16().count() > SUBAGENTS_MAX { self.subagents(refs, project_id, false) } else { agents }
+    /// The `--agents` JSON and the subagents it does not tell about their skills: where the command line would be too long, the
+    /// longest blocks go first, so the session still starts.
+    fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> (Value, Vec<String>) {
+        let mut subagents = self.subagents(refs, project_id);
+        let mut left_out = Vec::new();
+        loop {
+            let agents: Map<String, Value> = subagents.iter().map(|s| (s.name.clone(), s.json())).collect();
+            let agents = Value::Object(agents);
+            if SUBAGENTS_MAX.is_none_or(|max| quoted_len(&agents.to_string()) <= max) {
+                return (agents, left_out);
+            }
+            let longest = subagents.iter_mut().filter(|s| s.block.is_some()).max_by_key(|s| s.block.as_ref().map(String::len));
+            let Some(longest) = longest else { return (agents, left_out) };
+            longest.block = None;
+            left_out.push(longest.name.clone());
+        }
     }
 
-    fn subagents(&self, refs: &[String], project_id: Option<&str>, with_blocks: bool) -> Value {
-        let mut agents = Map::new();
+    fn subagents(&self, refs: &[String], project_id: Option<&str>) -> Vec<Subagent> {
+        let mut agents: Vec<Subagent> = Vec::new();
         for entry in refs.iter().filter_map(|r| self.read(r).ok()) {
             let Some((scope, _, name)) = parse_agent_ref(&entry.agent_ref) else { continue };
-            if scope == AgentScope::Builtin || !is_readable(&entry) || agents.contains_key(&name) {
+            if scope == AgentScope::Builtin || !is_readable(&entry) || agents.iter().any(|a| a.name == name) {
                 continue;
             }
             let def = entry.def;
-            let mut agent = Map::new();
-            agent.insert("description".into(), def.description.into());
+            let mut fields = Map::new();
+            fields.insert("description".into(), def.description.into());
+            // Dropping this one would give the subagent more than its file allows.
+            let disallowed: Option<Value> = match def.extra.get("disallowedTools") {
+                Some(Value::String(tools)) => Some(split_commas(tools).into()),
+                Some(tools @ Value::Array(_)) => Some(tools.clone()),
+                _ => None,
+            };
             let project = entry.project_id.as_deref().or(project_id);
             let skills = def.unimux.as_ref().map_or(&[][..], |u| &u.skills);
             // Without this tool a subagent cannot load a skill by its name.
-            let by_name = def.tools.as_ref().is_none_or(|tools| tools.iter().any(|tool| tool == "Skill"));
-            let block = with_blocks.then(|| self.skills_block(skills, project, DEFAULT_PROVIDER, by_name)).flatten();
-            agent.insert("prompt".into(), with_skills(&def.instructions, block.as_deref()).into());
+            let by_name = def.tools.as_ref().is_none_or(|tools| tools.iter().any(|tool| tool == "Skill"))
+                && !disallowed.iter().filter_map(Value::as_array).flatten().any(|tool| tool == "Skill");
+            let block = self.skills_told(skills, project, DEFAULT_PROVIDER, by_name).block;
             if let Some(tools) = def.tools {
-                agent.insert("tools".into(), tools.into());
+                fields.insert("tools".into(), tools.into());
             }
-            // Dropping this one would give the subagent more than its file allows.
-            match def.extra.get("disallowedTools") {
-                Some(Value::String(tools)) => agent.insert("disallowedTools".into(), split_commas(tools).into()),
-                Some(tools @ Value::Array(_)) => agent.insert("disallowedTools".into(), tools.clone()),
-                _ => None,
-            };
+            if let Some(tools) = disallowed {
+                fields.insert("disallowedTools".into(), tools);
+            }
             if let Some(model) = def.model {
-                agent.insert("model".into(), model.into());
+                fields.insert("model".into(), model.into());
             }
-            agents.insert(name, agent.into());
+            agents.push(Subagent { name, instructions: def.instructions, block, fields });
         }
-        agents.into()
+        agents
     }
+}
+
+struct Subagent {
+    name: String,
+    instructions: String,
+    /// What it is told about its skills.
+    block: Option<String>,
+    /// The others for Claude.
+    fields: Map<String, Value>,
+}
+
+impl Subagent {
+    fn json(&self) -> Value {
+        let mut agent = self.fields.clone();
+        agent.insert("prompt".into(), with_skills(&self.instructions, self.block.as_deref()).into());
+        agent.into()
+    }
+}
+
+/// How long `arg` is on a Windows command line, in UTF-16 units: each quote in it gets a backslash, and so does every
+/// backslash before one.
+fn quoted_len(arg: &str) -> usize {
+    let (mut len, mut backslashes) = (2, 0);
+    for c in arg.chars() {
+        len += c.len_utf16();
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                len += backslashes + 1;
+                backslashes = 0;
+            }
+            _ => backslashes = 0,
+        }
+    }
+    len
 }
 
 /// The prompt of a subagent: its instructions, then the block about its skills.
@@ -1156,6 +1212,14 @@ mod tests {
         s.set_context(CatalogContext::default());
         assert!(at(&s, 24), "new roots or context show at once");
         assert!(!s.refresh_if_changed());
+    }
+
+    #[test]
+    fn the_length_of_an_argument_counts_what_quoting_adds() {
+        assert_eq!(quoted_len("a b"), 5);
+        assert_eq!(quoted_len(r#"{"a":"x\ny"}"#), 2 + 12 + 4);
+        assert_eq!(quoted_len(r#"\\""#), 2 + 3 + 3);
+        assert_eq!(quoted_len("\u{1f600}"), 4);
     }
 
     #[test]

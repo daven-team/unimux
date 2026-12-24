@@ -27,7 +27,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use unimux_agents::launch::user_mcp;
+use unimux_agents::launch::{beside_codex_instructions, user_mcp};
 use unimux_core::usage::{TurnActivity, UsageObservation};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::AgentTransport;
@@ -1487,8 +1487,24 @@ impl Actor {
             let refused = self.refuse(ChatErrorCode::Refused, message, notices::AGENT_UNREADABLE, &[]);
             return Err(refused.with_key(notices::AGENT_UNREADABLE));
         }
-        let (instructions, strict_mcp, agents_json) =
-            agent.map_or_else(Default::default, |a| (a.told(), a.strict_mcp, a.agents_json));
+        let client = client_kind(transport);
+        let mut not_told = Vec::new();
+        let mut instructions = agent.as_ref().map(|a| a.told()).unwrap_or_default();
+        if client == McpClientKind::Codex
+            && let Some(agent) = agent.as_ref().filter(|a| a.instructions.trim().is_empty())
+            && let Some(block) = &agent.skills_block
+        {
+            // Only what the user wrote for the agent replaces the instructions of the user's own config.
+            instructions = beside_codex_instructions(block, &env, Path::new(&thread.cwd)).unwrap_or_else(|| {
+                not_told.push((notices::SKILLS_BESIDE_CODEX, None));
+                String::new()
+            });
+        }
+        let (skill_files, strict_mcp, agents_json, untold) =
+            agent.map_or_else(Default::default, |a| (a.skill_files, a.strict_mcp, a.agents_json, a.subagents_without_skills));
+        if client == McpClientKind::Claude && !untold.is_empty() {
+            not_told.push((notices::SUBAGENT_SKILLS_TOO_LONG, Some(("names", untold.join(", ")))));
+        }
         let fork = self.fork_source(&thread);
         // A session the branch had without an answer holds nothing.
         let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());
@@ -1515,7 +1531,9 @@ impl Actor {
             let message = format!("{} live sessions are running", e.message);
             return Err(self.refuse(ChatErrorCode::CapReached, message, notices::CAP_REACHED, &[("count", e.message)]));
         }
-        let client = client_kind(transport);
+        for (key, param) in not_told {
+            self.notice_with(NoticeLevel::Warning, key, param.as_slice());
+        }
         let mut mcp = deps.issue_mcp_for(&self.thread, client, thread.automation.as_ref());
         let user_servers = deps.mcp_servers_for(&thread.project_id, &thread.agent_ref, client);
         let mut user_servers = user_mcp::from_grant_json(&user_servers);
@@ -1556,6 +1574,7 @@ impl Actor {
             project_root: deps.project_root(&thread.project_id).unwrap_or_else(|| PathBuf::from(&thread.cwd)),
             cwd: PathBuf::from(&thread.cwd),
             extra_roots: Vec::new(),
+            skill_files,
             model: thread.model.clone(),
             permission: thread.permission,
             fork: fork.is_some(),

@@ -15,6 +15,7 @@ pub mod team;
 pub mod user_mcp;
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use unimux_core::utf16::{is_js_space_char, js_trim};
 
@@ -699,6 +700,29 @@ pub fn codex_config_sets_instructions(text: &str) -> bool {
         let rest = top[p..].trim_start_matches(is_js_space_char);
         rest.strip_prefix("developer_instructions").is_some_and(|r| r.trim_start_matches(is_js_space_char).starts_with('='))
     })
+}
+
+/// `text`, which unimux wrote, as the `developer_instructions` of a Codex that starts in `cwd` with `env` on top of unimux's own
+/// environment. They replace those of the user's own config, so these stand before it. None when they cannot: the config is not
+/// readable, or the project sets its own (Codex reads those only when it trusts the project).
+pub fn beside_codex_instructions(text: &str, env: &[(String, String)], cwd: &Path) -> Option<String> {
+    let given = env.iter().rfind(|(name, value)| name.eq_ignore_ascii_case("CODEX_HOME") && !value.is_empty());
+    let home = given.map_or_else(unimux_core::home::codex_dir, |(_, dir)| dir.into());
+    let read = |dir: &Path| std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+    // Codex looks from the folder up to the root of its repository.
+    let above = cwd.ancestors().position(|dir| dir.join(".git").exists()).unwrap_or(0);
+    let mut projects = cwd.ancestors().take(above + 1).map(|dir| dir.join(".codex")).filter(|dir| *dir != home);
+    if projects.any(|dir| codex_config_sets_instructions(read(&dir).trim_start_matches('\u{feff}'))) {
+        return None;
+    }
+    let config = read(&home);
+    let config = config.trim_start_matches('\u{feff}');
+    if !codex_config_sets_instructions(config) {
+        return Some(text.to_string());
+    }
+    let config = config.parse::<toml::Table>().ok()?;
+    let own = config.get("developer_instructions")?.as_str()?.trim();
+    Some(if own.is_empty() { text.to_string() } else { format!("{own}\n\n{text}") })
 }
 
 #[cfg(test)]

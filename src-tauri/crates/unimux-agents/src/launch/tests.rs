@@ -347,3 +347,28 @@ fn a_saved_line_is_typed_as_one_short_line() {
     assert_eq!(saved_line("D:\\p\\c1.txt", Shell::Pwsh).unwrap(), ps);
     assert_eq!(saved_line("D:\\p\\c1.txt", Shell::Cmd), None);
 }
+
+#[test]
+fn generated_instructions_stand_behind_those_of_the_users_codex_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, repo) = (dir.path().join("home"), dir.path().join("repo"));
+    let cwd = repo.join("sub");
+    for made in [&home, &cwd, &repo.join(".git"), &repo.join(".codex")] {
+        std::fs::create_dir_all(made).unwrap();
+    }
+    let env = [("CODEX_HOME".to_string(), home.to_string_lossy().into_owned())];
+    let told = || beside_codex_instructions("skills", &env, &cwd);
+    assert_eq!(told().as_deref(), Some("skills"));
+    let config = |text: &str| std::fs::write(home.join("config.toml"), text).unwrap();
+    config("model = \"x\"\ndeveloper_instructions = \"\"\"\nHouse \\\"rules\\\".\n\"\"\"\n");
+    assert_eq!(told().as_deref(), Some("House \"rules\".\n\nskills"));
+    config("developer_instructions = \"x\"\nbroken = \n");
+    assert_eq!(told(), None);
+    config("");
+    // Only up to the root of the repository.
+    std::fs::create_dir_all(dir.path().join(".codex")).unwrap();
+    std::fs::write(dir.path().join(".codex/config.toml"), "developer_instructions = 'y'").unwrap();
+    assert_eq!(told().as_deref(), Some("skills"));
+    std::fs::write(repo.join(".codex/config.toml"), "developer_instructions = 'y'").unwrap();
+    assert_eq!(told(), None);
+}

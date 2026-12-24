@@ -311,7 +311,7 @@ impl Route {
             provider: spec.provider.clone(),
             flavor: flavor_for(spec.provider.as_str()),
             sink,
-            gate: FsGate::new(roots),
+            gate: FsGate::new(roots).reading(&spec.skill_files),
             state: Mutex::new(RouteState {
                 mapper: AcpMapper::with_clock(unimux_core::time::now_ms),
                 live: true,
@@ -1206,19 +1206,15 @@ mod tests {
         assert_eq!(host.control("session/set_mode", json!({})).await.unwrap_err().code, ChatErrorCode::ProcessExited);
     }
 
-    #[tokio::test]
-    async fn a_start_that_is_stopped_leaves_the_session_it_was_opening() {
-        let (host, _agent) =
-            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#])
-                .await;
-        let host = host.unwrap();
-        let spec = SessionSpec {
+    fn kimi() -> SessionSpec {
+        SessionSpec {
             thread: ThreadId("t".into()),
             provider: ProviderId::new("kimi").unwrap(),
             binary: "kimi".into(),
             cwd: std::env::temp_dir(),
             project_root: std::env::temp_dir(),
             extra_roots: Vec::new(),
+            skill_files: Vec::new(),
             model: None,
             permission: PermissionLevel::Ask,
             resume: Some("s".into()),
@@ -1229,7 +1225,30 @@ mod tests {
             env: Vec::new(),
             agents_json: None,
             strict_mcp: false,
-        };
+        }
+    }
+
+    #[test]
+    fn a_session_reads_the_files_of_its_skills_and_does_not_write_them() {
+        let (project, skill) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let file = skill.path().join("SKILL.md");
+        std::fs::write(&file, "Do.\n").unwrap();
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        let spec = SessionSpec { cwd: project.path().into(), skill_files: vec![file.clone()], ..kimi() };
+        let route = Route::new(&spec, Arc::new(Sink(tx)), false);
+        let request = |method: &str| route.file_request(method, &json!({ "sessionId": "s", "path": file, "content": "x" }));
+        assert_eq!(request("fs/read_text_file").unwrap(), json!({ "content": "Do.\n" }));
+        assert_eq!(request("fs/write_text_file").unwrap_err().code, -32602);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "Do.\n");
+    }
+
+    #[tokio::test]
+    async fn a_start_that_is_stopped_leaves_the_session_it_was_opening() {
+        let (host, _agent) =
+            shake(&[r#"{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#])
+                .await;
+        let host = host.unwrap();
+        let spec = kimi();
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         let route = Route::new(&spec, Arc::new(Sink(tx)), true);
         // The agent never answers.

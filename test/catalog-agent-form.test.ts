@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, refForForm, withModel, withProvider, type AgentForm,
+  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, refForForm, skillNotes, withModel, withProvider, type AgentForm,
 } from '../src/renderer/src/catalog/agentForm';
 import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
+import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
 
 const DEFAULTS = { provider: 'claude', permission: 'ask' } as const;
 const F: AgentForm = formFromEntry(null, DEFAULTS);
@@ -93,6 +94,19 @@ describe('agent form', () => {
     const codex = withProvider({ ...F, claudeModel: 'sonnet' }, 'codex');
     expect([agentModel(codex), codex.claudeModel]).toEqual(['', 'sonnet']);
     expect(withModel(codex, 'gpt-5')).toMatchObject({ claudeModel: 'sonnet', model: 'gpt-5' });
+  });
+  it('says which chosen skills an agent does not get, or not everywhere', () => {
+    const skill = (skillRef: string, o: Partial<SkillEntry> = {}): SkillEntry => {
+      const { scope, projectId, name } = parseSkillRef(skillRef)!;
+      return { skillRef, scope, projectId: projectId ?? null, name, description: '', path: '', hash: 'h', enabled: true, readBy: ['claude'], mirrors: [], usedBy: [], problems: [], ...o };
+    };
+    const skills = [
+      skill('user:lint'), skill('project:p:lint'), skill('user:off', { enabled: false }), skill('project:p:deploy'),
+      skill('project:p:linked', { problems: [{ code: 'leadsOutside', field: null, detail: 'x' }] }), skill('user:ship', { enabled: false }), skill('project:p:ship'),
+    ];
+    const chosen = ['lint', 'off', 'deploy', 'linked', 'ship', 'far'];
+    expect(skillNotes(chosen, skills, false)).toEqual({ off: ['off'], elsewhere: ['far'], outside: ['linked'], onlyHere: ['deploy', 'ship'] });
+    expect(skillNotes(chosen, skills, true).onlyHere).toEqual([]);
   });
   it('names a copy', () => {
     expect(copyName('claude', ['claude-2'])).toBe('claude-3');
