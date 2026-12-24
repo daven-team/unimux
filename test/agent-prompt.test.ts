@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   agentTargets, cleanAgentPromptAnswer, cleanAgentPromptRequest, initialSelection, planCounts, quickSelect, summarizeOutcomes,
@@ -148,4 +149,9 @@ describe('agent prompt: shortcut', () => {
       }
     }
   });
+});
+
+it('the last column of an agent row grows with its text', () => {
+  const css = readFileSync('src/renderer/src/components/agentPrompt.css', 'utf8');
+  expect(/\n\.agent-prompt-row \{([^}]*)\}/.exec(css)![1]).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(84px, max-content)');
 });

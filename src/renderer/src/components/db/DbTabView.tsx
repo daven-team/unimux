@@ -263,13 +263,15 @@ function DbTableView({ id }: { id: string }) {
           {st.filter && <Button variant="ghost" size="sm" onClick={() => { setFilter(''); void loadPage(id, { filter: '', offset: 0 }); }}>{tr('Wyczyść')}</Button>}
         </form>
         <span className="db-sep" />
-        <Select className="db-pagesize" value={String(st.pageSize)} aria-label={tr('Wierszy na stronę')} onChange={(e) => void loadPage(id, { pageSize: Number(e.target.value), offset: 0 })}>
-          {DB_LIMITS.pageSizes.map((n) => <option key={n} value={String(n)}>{n}</option>)}
-        </Select>
-        <IconButton size="sm" icon="arrow-left" label={tr('Pierwsza strona')} disabled={st.offset === 0 || st.loading} onClick={() => void loadPage(id, { offset: 0 })} />
-        <IconButton size="sm" icon="chevron-left" label={tr('Poprzednia strona')} disabled={st.offset === 0 || st.loading} data-action="prev-page" onClick={() => void loadPage(id, { offset: Math.max(0, st.offset - st.pageSize) })} />
-        <span className="db-pageinfo" data-testid="db-field-pageinfo" data-field="pageinfo">{st.rows.length ? `${nf.format(from)}-${nf.format(to)}` : '0'}</span>
-        <IconButton size="sm" icon="chevron-right" label={tr('Następna strona')} disabled={!st.hasMore || st.loading} data-action="next-page" onClick={() => void loadPage(id, { offset: st.offset + st.pageSize })} />
+        <span className="db-pager">
+          <Select className="db-pagesize" value={String(st.pageSize)} aria-label={tr('Wierszy na stronę')} onChange={(e) => void loadPage(id, { pageSize: Number(e.target.value), offset: 0 })}>
+            {DB_LIMITS.pageSizes.map((n) => <option key={n} value={String(n)}>{n}</option>)}
+          </Select>
+          <IconButton size="sm" icon="arrow-left" label={tr('Pierwsza strona')} disabled={st.offset === 0 || st.loading} onClick={() => void loadPage(id, { offset: 0 })} />
+          <IconButton size="sm" icon="chevron-left" label={tr('Poprzednia strona')} disabled={st.offset === 0 || st.loading} data-action="prev-page" onClick={() => void loadPage(id, { offset: Math.max(0, st.offset - st.pageSize) })} />
+          <span className="db-pageinfo" data-testid="db-field-pageinfo" data-field="pageinfo">{st.rows.length ? `${nf.format(from)}-${nf.format(to)}` : '0'}</span>
+          <IconButton size="sm" icon="chevron-right" label={tr('Następna strona')} disabled={!st.hasMore || st.loading} data-action="next-page" onClick={() => void loadPage(id, { offset: st.offset + st.pageSize })} />
+        </span>
       </div>
       <div className="db-toolbar db-edit-bar">
         {readOnly ? <span className="db-note" data-testid="db-field-readonly-note" data-field="readonly-note">{readOnly}</span> : <>

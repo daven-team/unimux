@@ -6,15 +6,14 @@ import { chatAlertOf, decideChatAlert, type ChatAlert } from '../../../shared/ch
 import { raiseAgentAlert } from '../alerts';
 import { tr } from '../i18n';
 import { getS } from '../store';
-import { isChatInFront, useAgentUi } from './agentUi';
+import { isThreadInFront } from './agentUi';
 import { getThread, initThreadIndex } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
 const firstOfTurn = createTurnDedupe();
 
-const isLookingAt = (threadId: string): boolean =>
-  document.hasFocus() && isChatInFront() && useAgentUi.getState().visibleThreadId === threadId;
+const isLookingAt = (threadId: string): boolean => document.hasFocus() && isThreadInFront(threadId);
 
 /** A thread the index has not heard of: its first events can come before `chat:threads` tells about it. */
 async function findThread(threadId: string): Promise<ChatThread | undefined> {

@@ -3,6 +3,7 @@ import type { GitFileChange, GitOpResult, GitResult, GitStatus } from '../../../
 import { useI18n } from '../i18n';
 import { askChoice, toast } from '../store';
 import { openFile } from '../files';
+import { setCommitDraft, useCommitDraft } from '../git/commitDraft';
 import {
   baseName, buildChangeTree, commitPlan, CONFLICT_LETTER, dirName, groupChanges, hasCommittable, letterOf, newRequestId, sortChanges,
   type ChangeGroup, type ChangeNode, type ChangesSort, type ChangesView, type Letter,
@@ -52,7 +53,7 @@ const MESSAGE_ROWS = 6;
 export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, branch, commitSlot, onPush, open, onToggle }: Props) {
   const { tr } = useI18n();
   useShortcutText(); // the commit shortcut in the tooltips and the placeholder follows the settings
-  const [message, setMessage] = useState('');
+  const message = useCommitDraft(projectId);
   const messageBox = useRef<HTMLTextAreaElement>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [folded, setFolded] = useState<Set<ChangeGroup>>(new Set());
@@ -82,7 +83,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     }
     const ok = await run('Commit', () => window.mc.git.commit(projectId, { requestId: newRequestId(), message, ...opts }));
     if (!ok) return;
-    setMessage('');
+    setCommitDraft(projectId, '');
     if (andPush) await onPush?.();
   };
 
@@ -211,7 +212,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
             value={message}
             placeholder={titleWithShortcut(tr('Opis commita'), 'git.commit')}
             aria-label={tr('Opis commita')}
-            onChange={setMessage}
+            onChange={(next) => setCommitDraft(projectId, next)}
             onKeyDown={(e) => { if (matchesShortcut('git.commit', e)) { e.preventDefault(); void commitNow(); } }}
           />
           {/* The commit slot: the Commit button, or what the panel shows in its place (commitSlot). */}

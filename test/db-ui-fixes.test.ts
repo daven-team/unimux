@@ -1,5 +1,6 @@
 // Database UI fix round 1 (1.0.0): what a save leaves staged, the cell editor's commit, the transaction toggle, the row a
 // failed save names, and the query history's masking and size.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   addInsert, cellCommit, conflictRowIndex, EMPTY_STAGED, failedTarget, pruneHistory, pushHistory, redactSql, setInsertValue, stageCell, stagedCount,
@@ -85,4 +86,11 @@ describe('query history', () => {
     expect(pruned[C2].map((e) => e.at)).toEqual([3]);
     expect(pushHistory([], entry('y'.repeat(9000), 1))).toEqual([]);
   });
+});
+
+it('the page buttons of a table wrap together', () => {
+  const view = readFileSync('src/renderer/src/components/db/DbTabView.tsx', 'utf8');
+  const pager = view.slice(view.indexOf('<span className="db-pager">')).split('\n        </span>')[0];
+  for (const part of ['db-pagesize', "tr('Pierwsza strona')", 'prev-page', 'db-field-pageinfo', 'next-page']) expect(pager, part).toContain(part);
+  expect(readFileSync('src/renderer/src/components/db/db.css', 'utf8')).toMatch(/\n\.db-pager \{ display: inline-flex; flex: none;/);
 });

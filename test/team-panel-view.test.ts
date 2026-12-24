@@ -252,6 +252,8 @@ describe('AutomationPanel', () => {
     expect(rule(880, '.team-head > .ui-panel-header__actions')).toContain('display: contents');
     expect(rule(880, '.ui-tabs.team-tabs')).toContain('flex: 1 0 100%');
     expect(rule(520, '.ui-button.team-new')).toContain('order: 1');
+    // The filter gives way before the close button goes to a line of its own.
+    expect(rule(880, '.ui-select.team-filter')).toContain('flex: 1 1 72px');
     // The controls of an agent stand under its name, and a wide row of them wraps.
     expect(rule(700, '.team-agent > .ui-item-actions')).toContain('grid-column: 2 / -1');
     expect(css).toMatch(/\n\.team-agent > \.ui-item-actions \{ flex-wrap: wrap;/);

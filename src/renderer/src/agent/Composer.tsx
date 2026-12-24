@@ -28,6 +28,7 @@ import { setComposerField } from './composerField';
 import { agentTransportOf, attachmentsFromDrop, composerKey, pasteText, recalledText, sendModes } from './composerLogic';
 import { withFolderTrust } from './folderTrust';
 import { QueuePanel } from './QueuePanel';
+import { revealChat } from './rightPanelActions';
 import { SlashPrompts, slashPrompts } from './SlashPrompts';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -283,6 +284,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       insert(text: string, { send: now }: { send: boolean }) {
         if (now) void latestSend.current({ text, attachments: [] });
         else insertAtCaret(threadId, field, text);
+        // The Library may be in the panel over this chat: the user sees where the text went.
+        revealChat(() => field.current?.focus());
       },
     };
     setLibraryChatTarget(target);

@@ -1,5 +1,5 @@
 /** The panel beside a chat: what is known about its thread, and the files, repository and Library next to it. */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { FilesPanel } from '../components/FilesPanel';
@@ -8,11 +8,15 @@ import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { LibraryPanel } from '../library/LibraryPanel';
 import { useStore } from '../store';
+import { isCovering, PANE_CLOSE, useCoveringPane } from '../ui/coveringPane';
+import { IconButton } from '../ui/IconButton';
 import { Tabs, type TabDef } from '../ui/Tabs';
-import { useAgent, useAgentUi, useDraftPermission, type DraftThread, type RightPanelId } from './agentUi';
+import { useAgent, useAgentUi, useDraftPermission, useIsChatInFront, type DraftThread, type RightPanelId } from './agentUi';
 import { formatTokens } from './chatText';
 import { threadCostText } from './costText';
+import { focusComposer } from './focusComposer';
 import { PERMISSION_LABELS } from './headerLogic';
+import { closePanel } from './rightPanelActions';
 import { useThreadValue } from './threadStore';
 
 const loadGitPanel = () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel }));
@@ -59,6 +63,16 @@ function DraftDetails({ draft }: { draft: DraftThread }) {
   return <AgentDetails agentRef={draft.agentRef} permission={useDraftPermission(draft)} model={draft.model} />;
 }
 
+const setChatCovered = (isChatCovered: boolean): void => useAgentUi.setState({ isChatCovered });
+
+/** Whether the user is writing in the panel: a commit message, a prompt of the Library. */
+function isTypingIn(panel: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !!panel?.contains(active) && active!.closest('input, textarea, [contenteditable="true"]') !== null;
+}
+
+const focusSwitch = () => document.querySelector<HTMLElement>('[data-testid="chat-panel-toggle"]')?.focus();
+
 /** One of `thread` and `draft` is set. */
 export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft: DraftThread | null }) {
   const { tr } = useI18n();
@@ -68,6 +82,17 @@ export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft
   // The Library is one view: while its own column shows it (it also opens for a single item), it is not here.
   const isLibraryMoved = panel === 'library' && isColumnOpen;
   useEffect(() => { if (isLibraryMoved) useAgentUi.setState({ rightPanel: null }); }, [isLibraryMoved]);
+  const side = useRef<HTMLElement>(null);
+  useCoveringPane(side, panel === null || isLibraryMoved ? null : 'open', setChatCovered);
+  // Over the chat in a narrow view, the panel gives way to a chat that was opened, but never takes away the field the user is
+  // typing in. Behind another screen nothing tells whether it covers the chat, so this waits until the chat is back in front.
+  const isChatWanted = useAgentUi((ui) => ui.isChatWanted);
+  const isInFront = useIsChatInFront();
+  useLayoutEffect(() => {
+    if (!isChatWanted || !isInFront) return;
+    useAgentUi.setState({ isChatWanted: false });
+    if (isCovering(side.current) && !isTypingIn(side.current)) closePanel(focusComposer);
+  }, [isChatWanted, isInFront]);
   if (panel === null || isLibraryMoved) return null;
 
   const tabs: (TabDef & { id: RightPanelId })[] = [
@@ -77,12 +102,15 @@ export function RightPanel({ thread, draft }: { thread: ChatThread | null; draft
   ];
   if (libraryOn && !isColumnOpen) tabs.push({ id: 'library', label: tr('Biblioteka') });
   return (
-    <aside className="agent-side" data-testid="chat-right-panel" aria-label={tr('Szczegóły')}>
-      <Tabs ariaLabel={tr('Szczegóły')} value={panel} tabs={tabs} onChange={(id) => useAgentUi.setState({ rightPanel: id as RightPanelId })} />
+    <aside ref={side} className="agent-side" data-testid="chat-right-panel" aria-label={tr('Szczegóły')}>
+      <div className="agent-side__head">
+        <Tabs ariaLabel={tr('Szczegóły')} value={panel} tabs={tabs} onChange={(id) => useAgentUi.setState({ rightPanel: id as RightPanelId })} />
+        <IconButton {...PANE_CLOSE} icon="close" size="sm" label={tr('Zamknij szczegóły')} testId="chat-panel-close" onClick={() => closePanel(focusSwitch)} />
+      </div>
       {panel === 'details' && (thread ? <ThreadDetails thread={thread} /> : draft && <DraftDetails draft={draft} />)}
       {panel === 'files' && <FilesPanel />}
       {panel === 'git' && <LazyScreen load={loadGitPanel} panel />}
-      {panel === 'library' && <LibraryPanel onHide={() => useAgentUi.setState({ rightPanel: null })} />}
+      {panel === 'library' && <LibraryPanel onHide={() => closePanel(focusSwitch)} />}
     </aside>
   );
 }

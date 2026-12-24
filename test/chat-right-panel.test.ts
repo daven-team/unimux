@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 // The panel beside a chat (agent/RightPanel.tsx): "Hide the library" of its Library tab closes this panel, not the column.
+// In a narrow view the panel lies over the chat (agentMode.css), so it has a close button of its own.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { mount, type Mounted } from './helpers/dom';
@@ -10,7 +12,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${src}${file}`);
-let h: any; let store: any; let ui: any; let RightPanel: any; let ContextMenuHost: any;
+let h: any; let store: any; let ui: any; let RightPanel: any; let ContextMenuHost: any; let field: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -23,11 +25,14 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await load('store');
   ui = await load('agent/agentUi');
+  field = await load('agent/composerField');
   ({ RightPanel } = await load('agent/RightPanel'));
   ({ ContextMenuHost } = await load('ui/ContextMenu'));
 }, 60000);
 
-afterEach(async () => { await mounted?.unmount(); mounted = null; });
+const nextFrame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
+// The focus of a closed panel moves in the next frame: not in the next test.
+afterEach(async () => { await mounted?.unmount(); mounted = null; document.head.querySelector('style[data-narrow]')?.remove(); await nextFrame(); });
 
 it('hides the Library of the side panel and leaves its column closed', async () => {
   store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, notesOpen: false, settings: { ...st.s.settings, language: 'pl' } } }));
@@ -42,4 +47,55 @@ it('hides the Library of the side panel and leaves its column closed', async () 
   expect(store.getS().libraryOpen).toBe(false);
   expect(ui.useAgentUi.getState().rightPanel).toBeNull();
   expect(document.querySelector('[data-testid="chat-right-panel"]')).toBeNull();
+});
+
+const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+/** jsdom has no container queries: this is what the narrow rule of agentMode.css does. */
+function narrow(): void {
+  const style = document.head.appendChild(document.createElement('style'));
+  style.dataset.narrow = '';
+  style.textContent = '.covered { visibility: hidden; }';
+}
+const draftOf = (agentRef: string) => ({ agentRef, projectId: 'p', model: null, permission: 'ask' });
+/** The chat (its switch and its text field) with the panel after it, as in AgentMain. */
+const chatWith = (draft: object, isOpen = true) => h('div', null,
+  h('section', { className: isOpen ? 'covered' : '' }, h('button', { 'data-testid': 'chat-panel-toggle' }), h('textarea', { ref: field.setComposerField })),
+  h(RightPanel, { thread: null, draft }));
+
+for (const libraryOpen of [false, true]) {
+  it(`has a close button that gives the focus back to the switch, ${libraryOpen ? 'with' : 'without'} the Library column`, async () => {
+    store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen } }));
+    ui.useAgentUi.setState({ rightPanel: 'details' });
+    mounted = await mount(chatWith(draftOf('builtin:claude')));
+    // Beside the chat it leaves the focus alone.
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { get('chat-panel-close')!.click(); });
+    await nextFrame();
+    expect(ui.useAgentUi.getState().rightPanel).toBeNull();
+    expect(get('chat-right-panel')).toBeNull();
+    expect(document.activeElement).toBe(get('chat-panel-toggle'));
+  });
+}
+
+it('takes the focus when it opens over the chat', async () => {
+  narrow();
+  store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false } }));
+  ui.useAgentUi.setState({ rightPanel: null });
+  mounted = await mount(chatWith(draftOf('builtin:claude'), false));
+  get('chat-panel-toggle')!.focus();
+  await mounted.rerender(chatWith(draftOf('builtin:claude')));
+  await act(async () => { ui.useAgentUi.setState({ rightPanel: 'details' }); });
+  expect(document.activeElement).toBe(get('chat-panel-close'));
+});
+
+it('has rules for a narrow view: the panel over the whole chat, a head that keeps its buttons', () => {
+  const css = readFileSync('src/renderer/src/agent/agentMode.css', 'utf8');
+  const block = (query: string) => css.slice(css.indexOf(`@container ${query}`)).split('\n}')[0];
+  const covering = block('agent-main (max-width: 680px)');
+  expect(covering).toContain('.chat-view:has(+ .agent-side) { visibility: hidden; }');
+  expect(covering).toContain('.chat-view + .agent-side { position: absolute; inset: 0;');
+  expect(css).toMatch(/\n\.agent-main \{ position: relative;[^}]*container: agent-main/);
+  expect(css).toMatch(/\n\.chat-head__agent \{ min-width: 0;[^}]*ellipsis/);
+  expect(block('chat-view (max-width: 560px)')).toContain('.chat-head > .ui-chip { display: none; }');
+  expect(block('chat-view (max-width: 360px)')).toContain('.chat-head .chat-head__cost { display: none; }');
 });
