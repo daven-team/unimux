@@ -60,7 +60,8 @@ pub struct ShowPlace {
 /// These hold keys wherever they are.
 const SECRET_FOLDERS: [&str; 3] = [".ssh", ".aws", ".gnupg"];
 const SECRET_STARTS: [&str; 5] = [".env", "id_", "credentials", ".credentials", ".git-credentials"];
-const SECRET_ENDS: [&str; 4] = [".pem", ".key", ".pfx", ".p12"];
+const SECRET_ENDS: [&str; 11] =
+    [".env", ".pem", ".key", ".pfx", ".p12", ".ppk", ".jks", ".keystore", ".kdbx", ".tfstate", ".tfstate.backup"];
 const SECRET_NAMES: [&str; 4] = [".npmrc", ".netrc", "_netrc", "auth.json"];
 
 impl ShowPlace {
@@ -92,15 +93,22 @@ impl ShowPlace {
             return false;
         }
         let parts = path.parent().into_iter().flat_map(Path::components);
-        let mut folders = parts.map(|part| part.as_os_str().to_string_lossy().to_lowercase());
-        folders.any(|folder| SECRET_FOLDERS.contains(&folder.as_str()))
+        let folders: Vec<String> = parts.map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
+        // The address of a remote may have a token in it.
+        let is_git_config = || folders.iter().any(|folder| folder == ".git") && name_of(path).starts_with("config");
+        folders.iter().any(|folder| SECRET_FOLDERS.contains(&folder.as_str()))
+            || is_git_config()
             || self.secret.iter().any(|folder| path.starts_with(folder))
             || (!is_picture && has_secret_name(path))
     }
 }
 
+fn name_of(path: &Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
 fn has_secret_name(path: &Path) -> bool {
-    let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let name = name_of(path);
     SECRET_NAMES.contains(&name.as_str())
         || SECRET_STARTS.iter().any(|start| name.starts_with(start))
         || SECRET_ENDS.iter().any(|end| name.ends_with(end))
@@ -215,10 +223,24 @@ mod tests {
             ".netrc",
             "credentials.json",
             "auth.json",
+            "prod.env",
+            "putty.ppk",
+            "a.jks",
+            "release.keystore",
+            "my.kdbx",
+            "terraform.tfstate",
+            "terraform.tfstate.backup",
         ] {
             assert_eq!(rig.consent("home/shop", &format!("home/shop/{name}"), b"x"), Consent::Secret, "{name}");
         }
         assert_eq!(rig.consent("home/shop", "home/shop/.ssh/config", b"x"), Consent::Secret);
+        std::fs::create_dir_all(rig.path("home/shop/.git/modules/lib")).unwrap();
+        for file in ["home/shop/.git/config", "home/shop/.git/modules/lib/config"] {
+            assert_eq!(rig.consent("home/shop", file, b"x"), Consent::Secret, "{file}");
+        }
+        for file in ["home/shop/.git/HEAD", "home/shop/config", "home/shop/environment.ts"] {
+            assert_eq!(rig.consent("home/shop", file, b"x"), Consent::NotNeeded, "{file}");
+        }
         assert_eq!(rig.consent("home/shop", "home/shop/id_card.png", PNG), Consent::NotNeeded);
         assert_eq!(rig.consent("home/shop", "home/shop/keys.md", b"x"), Consent::NotNeeded);
     }
