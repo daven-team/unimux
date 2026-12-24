@@ -151,7 +151,17 @@ pub fn parse_answer_text(decls: &[OutputDecl], text: &str) -> Result<BTreeMap<St
     // The text that goes on, and whether it began inside a code block.
     let mut open: Option<(&str, String, bool)> = None;
     let mut fence = None;
+    // The code block of a text that itself began inside one.
+    let mut nested = None;
     for line in text.lines() {
+        if let Some((_, value, true)) = &mut open
+            && (nested.is_some() || opens_named_code(line))
+        {
+            nested = fence_after(nested, line);
+            value.push('\n');
+            value.push_str(line);
+            continue;
+        }
         let was_fenced = fence.is_some();
         fence = fence_after(fence, line);
         if let Some((name, mut value, in_fence)) = open.take() {
@@ -170,6 +180,7 @@ pub fn parse_answer_text(decls: &[OutputDecl], text: &str) -> Result<BTreeMap<St
         match answer_line(decls, line) {
             Some((decl, value)) if decl.kind == OutputKind::Text => {
                 open = Some((&decl.name, value.into(), fence.is_some()));
+                nested = fence.and_then(|_| fence_after(None, value));
                 // `plan: ```` begins a code block too.
                 fence = fence.or_else(|| fence_after(None, value));
             }
@@ -210,6 +221,11 @@ fn fence_after(open: Option<usize>, line: &str) -> Option<usize> {
         None => (marks >= 3 && !rest.contains('`')).then_some(marks),
         Some(at_least) => (marks < at_least || !rest.is_empty()).then_some(at_least),
     }
+}
+
+/// "```yaml": inside another code block only the name tells an opening from the end of that block.
+fn opens_named_code(line: &str) -> bool {
+    fence_after(None, line).is_some() && !js_trim(line).ends_with('`')
 }
 
 /// The value without the code, bold or quotation marks around all of it.
@@ -368,6 +384,16 @@ mod tests {
         assert_eq!(read("plan: x\n```a``` it\nsteps: 1"), Ok(json!(["x\n```a``` it", 1, null])));
         assert_eq!(read("plan: ```\nx: 1\n```\nsteps: 1"), Ok(json!(["```\nx: 1\n```", 1, null])));
         assert!(read("plan:\nsteps: 1").is_err());
+        // A code block inside the one around the answers.
+        let nested = "Goal\n1. Config:\n```yaml\nsteps: many\n```\n2. Tests";
+        for text in [
+            format!("steps: 2\n```\nplan: {nested}\n```\nDone."),
+            format!("```text\nplan: {nested}\nsteps: 2\n```\nDone."),
+            format!("````\nplan: {nested}\nsteps: 2\n````\nDone."),
+        ] {
+            assert_eq!(read(&text), Ok(json!([nested, 2, null])), "{text}");
+        }
+        assert_eq!(read("```\nplan: ```\nx: 1\n```\nsteps: 1\n```\nDone."), Ok(json!(["```\nx: 1\n```", 1, null])));
     }
 
     #[test]
