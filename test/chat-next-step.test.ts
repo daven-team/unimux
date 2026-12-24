@@ -208,6 +208,23 @@ describe('the buttons after a turn', () => {
     expect(q(`chat-next-${t}:2`).textContent).toBe('Continue');
   });
 
+  it('offers the sign-in beside the words of a start that needs one, once', async () => {
+    const asks: ThreadEvent = { type: 'notice', level: 'error', key: 'Zaloguj się do {provider}, aby kontynuować.', params: { provider: 'Gemini' } };
+    const buttons = () => document.querySelectorAll('[data-testid="chat-sign-in"]');
+    // The second one is of a "Resume" while still signed out.
+    await show('gemini', () => [asks, queueOf('fix it'), asks]);
+    expect(buttons()).toHaveLength(1);
+    expect(mounted!.container.lastElementChild!.lastElementChild!.contains(buttons()[0])).toBe(true);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await push(...events(t).begin(1));
+    expect(buttons()).toHaveLength(0);
+    // The row of a turn that failed for the same reason has it already.
+    await mounted!.unmount();
+    await show('gemini', (e) => [e.begin(1), e.end(1, failed('auth')), asks]);
+    expect(buttons()).toHaveLength(1);
+    expect(q(`chat-next-${t}:1`).parentElement!.contains(buttons()[0])).toBe(true);
+  });
+
   it('opens the sign-in of the provider', async () => {
     await show('codex', (e) => [e.begin(1), e.end(1, failed('auth'))]);
     await click(q('chat-sign-in'));
@@ -276,5 +293,15 @@ describe('the buttons after a turn', () => {
     expect(goOn.mock.calls).toEqual([[t, `${t}:1`, { text: 'continue', attachments: [] }]]);
     await push(...events(t).begin(2, 'continue'));
     expect(q('chat-cut-off')).toBeNull();
+  });
+
+  it('says no time of a turn that a hard end of unimux cut off', async () => {
+    const cut = (durationMs: number) => (e: ReturnType<typeof events>) => [e.begin(1), e.did(1), { ...e.end(1, interrupted), durationMs } as ThreadEvent, ended('crashed')];
+    await show('claude', cut(0));
+    expect(mounted!.container.textContent).toContain('Interrupted');
+    expect(mounted!.container.textContent).not.toContain('Interrupted0 ms');
+    await mounted!.unmount();
+    await show('claude', cut(6000));
+    expect(mounted!.container.textContent).toContain('6 s');
   });
 });

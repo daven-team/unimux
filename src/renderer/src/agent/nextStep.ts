@@ -30,6 +30,27 @@ export function newestEnd(m: ThreadModel): string | null {
   return null;
 }
 
+/** The notice of a start without a sign-in (`SIGN_IN` in `notices.rs`). */
+const SIGN_IN: MessageKey = 'Zaloguj się do {provider}, aby kontynuować.';
+
+/** The id of the notice that offers the sign-in: the newest one, while nothing came after it. A turn that failed for the same
+ *  reason offers it itself. */
+export function signInNotice(m: ThreadModel): string | null {
+  if (m.working || m.starting || m.hasNewer) return null;
+  let found: string | null = null;
+  for (let i = m.order.length - 1; i >= 0; i--) {
+    const entry = m.entries.get(m.order[i]);
+    if (entry?.kind === 'notice') {
+      if (entry.key === SIGN_IN) found ??= entry.id;
+    } else if (entry?.kind === 'turnEnd') {
+      return entry.status.status === 'failed' && entry.status.kind === 'auth' ? null : found;
+    } else if (found === null || entry?.kind === 'user') {
+      return found;
+    }
+  }
+  return found;
+}
+
 /** What goes out when the user goes on after `turnId`; `null` when there is nothing to go on from. */
 export function nextInput(m: ThreadModel, turnId: string): { step: NextStep; input: UserInput } | null {
   const at = lastEnd(m);

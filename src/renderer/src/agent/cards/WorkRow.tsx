@@ -2,7 +2,7 @@
 import type { ApprovalRequest, ChatItem } from '../../../../shared/chatEvents';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
-import { formatDuration } from '../chatText';
+import { turnTime } from '../chatText';
 import type { Entry, WorkOf } from '../threadModel';
 import { setTurnOpen } from '../turnFolds';
 import { StepPictures } from './StepPictures';
@@ -59,6 +59,7 @@ export function WorkRow({ turnId, isOpen, isCut, entries }: WorkOf & { entries: 
   const { tr } = useI18n();
   const steps = entries.flatMap((e) => (e.kind === 'item' ? [e.item] : []));
   const end = entries.find((e) => e.kind === 'turnEnd');
+  const time = end?.kind === 'turnEnd' ? turnTime(end) : null;
   const refused = refusedSteps(entries);
   const failed = steps.filter((item) => hasFailed(item) && !refused.has(item)).length;
   return (
@@ -68,8 +69,8 @@ export function WorkRow({ turnId, isOpen, isCut, entries }: WorkOf & { entries: 
         className="chat-steps__toggle chat-work__toggle" variant="ghost" size="sm" icon={isOpen ? 'chevron-down' : 'chevron-right'}
         aria-expanded={isOpen} testId="chat-work-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
       >
-        {end?.kind === 'turnEnd' && tr('Zajęło {time}', { time: formatDuration(end.durationMs) })}
-        {!isCut && ` · ${tr('kroki: {count}', { count: steps.length })}`}
+        {time !== null ? tr('Zajęło {time}', { time }) : isCut && tr('Przerwano')}
+        {!isCut && `${time === null ? '' : ' · '}${tr('kroki: {count}', { count: steps.length })}`}
         {failed > 0 && <span className="chat-work__failed"> · {tr(isCut ? 'nieudane: co najmniej {count}' : 'nieudane: {count}', { count: failed })}</span>}
         {refused.size > 0 && ` · ${tr(isCut ? 'odrzucone: co najmniej {count}' : 'odrzucone: {count}', { count: refused.size })}`}
       </Button>
