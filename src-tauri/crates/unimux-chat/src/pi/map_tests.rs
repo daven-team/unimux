@@ -378,3 +378,30 @@ fn a_call_without_a_result_tells_that_a_line_was_dropped() {
     assert_eq!(turn(1), Note::NotReceived.into());
     assert_eq!(turn(1), Found::default());
 }
+
+#[test]
+fn retries_and_compaction_show_as_an_activity() {
+    let mut m = mapper(Path::new("/p"));
+    let activity = |activity| ThreadEvent::Activity { activity };
+    let retry = |attempt, max, delay: i64| activity(Activity::Retry { attempt, max: Some(max), next_at: Some(NOW + delay) });
+    let events = [
+        json!({ "type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "503" }),
+        json!({ "type": "auto_retry_end", "success": true, "attempt": 1 }),
+        json!({ "type": "compaction_start", "reason": "threshold" }),
+        json!({ "type": "summarization_retry_scheduled", "attempt": 2, "maxAttempts": 4, "delayMs": 500 }),
+        json!({ "type": "summarization_retry_attempt_start" }),
+        json!({ "type": "summarization_retry_finished" }),
+        json!({ "type": "compaction_end", "reason": "threshold" }),
+    ];
+    let expected = [
+        retry(1, 3, 2000),
+        activity(Activity::None),
+        activity(Activity::Compacting),
+        retry(2, 4, 500),
+        activity(Activity::Compacting),
+        activity(Activity::Compacting),
+        activity(Activity::None),
+    ];
+    assert_eq!(feed(&mut m, &events), expected);
+    assert!(m.unknown_counts().is_empty());
+}

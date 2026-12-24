@@ -440,6 +440,18 @@
     "message": null
   },
   {
+    "type": "activity",
+    "activity": { "kind": "retry", "attempt": 2, "max": 5, "nextAt": 1766300025000 }
+  },
+  {
+    "type": "activity",
+    "activity": { "kind": "compacting" }
+  },
+  {
+    "type": "activity",
+    "activity": { "kind": "none" }
+  },
+  {
     "type": "titleChanged",
     "title": "Fix the sort test",
     "source": "agent"

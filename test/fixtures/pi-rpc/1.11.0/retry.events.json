@@ -5,6 +5,15 @@
     "origin": "agent"
   },
   {
+    "type": "activity",
+    "activity": {
+      "kind": "retry",
+      "attempt": 1,
+      "max": 3,
+      "nextAt": 1800000002000
+    }
+  },
+  {
     "type": "itemStarted",
     "item": {
       "id": "local:2:0",
@@ -45,6 +54,12 @@
     },
     "reportedCostUsd": 0.0021,
     "source": "provider-event"
+  },
+  {
+    "type": "activity",
+    "activity": {
+      "kind": "none"
+    }
   },
   {
     "type": "turnEnded",

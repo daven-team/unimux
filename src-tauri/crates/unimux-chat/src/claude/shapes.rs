@@ -4,12 +4,13 @@
 //!
 //! Nothing here fails: a missing or odd field reads as absent, a frame without what it is for as [`Frame::Unknown`].
 use serde_json::Value;
+use unimux_core::time::now_ms;
 use unimux_core::usage::TokenCounts;
 
 use super::map::{ModelTotals, UsageTotals};
 use crate::content::{self, Content, Found};
 use crate::diff::Hunk;
-use crate::event::{LimitWindow, PlanStep, PlanStepStatus, WebSearchResult};
+use crate::event::{Activity, LimitWindow, PlanStep, PlanStepStatus, WebSearchResult};
 
 /// Frame types without anything for the chat.
 const QUIET_TYPES: &[&str] = &[
@@ -27,10 +28,8 @@ const QUIET_TYPES: &[&str] = &[
 
 /// `system` subtypes without anything for the chat.
 const QUIET_SYSTEM: &[&str] = &[
-    "api_retry",
     "background_tasks_changed",
     "commands_changed",
-    "compact_boundary",
     "control_request_progress",
     "elicitation_complete",
     "files_persisted",
@@ -48,7 +47,6 @@ const QUIET_SYSTEM: &[&str] = &[
     "plugin_install",
     "session_state_changed",
     "session_writes_lost",
-    "status",
     "task_progress",
     "task_started",
     "task_updated",
@@ -73,6 +71,8 @@ pub(super) enum Frame<'a> {
     Stream(StreamEvent<'a>),
     Assistant(Assistant<'a>),
     ToolResults(Vec<ToolResult<'a>>),
+    /// What the CLI does besides its messages.
+    Activity(Activity),
     RateLimit(&'a Value),
     Result(&'a Value),
     /// Known, and nothing for the chat.
@@ -137,6 +137,11 @@ fn number(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64))
 }
 
+/// The time `delay` milliseconds from now.
+fn in_ms(delay: u64) -> Option<i64> {
+    now_ms().checked_add(i64::try_from(delay).ok()?)
+}
+
 pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
     let Some(kind) = text(v, "type") else { return Frame::Unknown("no-type".into()) };
     let parent = v["parent_tool_use_id"].as_str();
@@ -189,6 +194,17 @@ fn system(v: &Value) -> Frame<'_> {
         ("init", Some(session_id), _) => Frame::Init { session_id, model: text(v, "model"), cwd: text(v, "cwd") },
         ("task_notification", _, Some(tool_use_id)) => Frame::TaskEnded { tool_use_id, failed: v["status"] != "completed" },
         ("task_notification", ..) => Frame::Quiet,
+        ("api_retry", ..) => {
+            let count = |key: &str| number(&v[key]).and_then(|n| u32::try_from(n).ok());
+            Frame::Activity(Activity::Retry {
+                attempt: count("attempt").unwrap_or(1),
+                max: count("max_retries"),
+                next_at: number(&v["retry_delay_ms"]).and_then(in_ms),
+            })
+        }
+        // `requesting` and `null` say that the CLI goes on.
+        ("status", ..) if v["status"] == "compacting" => Frame::Activity(Activity::Compacting),
+        ("status" | "compact_boundary", ..) => Frame::Activity(Activity::None),
         (quiet, ..) if QUIET_SYSTEM.contains(&quiet) => Frame::Quiet,
         (other, ..) => Frame::Unknown(format!("system/{other}")),
     }

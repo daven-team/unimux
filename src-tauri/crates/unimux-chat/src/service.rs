@@ -1848,7 +1848,7 @@ impl ChatService {
                 None => {
                     let (unflushed, standing, running) = (Vec::new(), Vec::new(), Vec::new());
                     let wire_seq = shared.wire.cut();
-                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, wire_seq }
+                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, activity: None, wire_seq }
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
@@ -1862,6 +1862,9 @@ impl ChatService {
             fold_standing(&mut page.events, tail.standing);
             fold_running(&mut page.events, tail.running, tail.next_seq);
             fold_starting(&mut page.events, tail.starting, tail.next_seq);
+            // After every item: the next one would end it.
+            let activity = |(at, activity)| PersistedEvent { seq: tail.next_seq, at, event: ThreadEvent::Activity { activity } };
+            page.events.extend(tail.activity.map(activity));
             page.wire_seq = Some(tail.wire_seq);
             return Ok(page);
         }

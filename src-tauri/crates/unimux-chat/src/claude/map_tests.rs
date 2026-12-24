@@ -774,3 +774,40 @@ fn a_cut_call_tells_that_its_result_may_have_been_dropped() {
     // Only in the turn that lost it.
     assert_eq!(turn(1), Found::default());
 }
+
+#[test]
+fn retries_and_compaction_show_until_the_cli_goes_on() {
+    let system = |subtype: &str, more: Value| {
+        let mut frame = json!({ "type": "system", "subtype": subtype, "session_id": "s1" });
+        frame.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        frame
+    };
+    let mut m = mapper();
+    // Every request has such a line.
+    assert_eq!(feed(&mut m, system("status", json!({ "status": "requesting" }))), []);
+    let before = now_ms();
+    let retry = feed(
+        &mut m,
+        system(
+            "api_retry",
+            json!({ "attempt": 2, "max_retries": 10, "retry_delay_ms": 5_000, "error_status": 529, "error": "overloaded" }),
+        ),
+    );
+    let [ThreadEvent::Activity { activity: Activity::Retry { attempt: 2, max: Some(10), next_at: Some(at) } }] = retry[..] else {
+        panic!("{retry:?}")
+    };
+    assert!((before + 5_000..=now_ms() + 5_000).contains(&at));
+    let none = [ThreadEvent::Activity { activity: Activity::None }];
+    assert_eq!(feed(&mut m, system("status", json!({ "status": "requesting" }))), none);
+
+    assert_eq!(
+        feed(&mut m, system("status", json!({ "status": "compacting" }))),
+        [ThreadEvent::Activity { activity: Activity::Compacting }]
+    );
+    assert_eq!(feed(&mut m, system("compact_boundary", json!({ "compact_metadata": { "trigger": "auto" } }))), none);
+    assert_eq!(feed(&mut m, system("status", json!({ "status": null }))), []);
+    // A frame without its numbers is no error.
+    let odd = feed(&mut m, system("api_retry", json!({})));
+    assert_eq!(odd, [ThreadEvent::Activity { activity: Activity::Retry { attempt: 1, max: None, next_at: None } }]);
+    assert!(m.unknown_counts().is_empty());
+}

@@ -44,8 +44,8 @@ use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
 use crate::content::{Found, Keeper, Note};
 use crate::event::{
-    ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, MediaOrigin, NoticeLevel, OptionKind,
-    QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    Activity, ApprovalOutcome, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody, MediaOrigin, NoticeLevel,
+    OptionKind, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -279,6 +279,8 @@ pub(crate) struct TailSnapshot {
     pub running: Vec<ChatItem>,
     /// The message whose session starts first.
     pub starting: Option<QueuedMessage>,
+    /// What the provider does between its items, and since when.
+    pub activity: Option<(i64, Activity)>,
     /// The last `ChatWireBatch` that brings something from before this point.
     pub wire_seq: u64,
 }
@@ -344,6 +346,7 @@ fn streamed(body: &mut ItemBody) -> Option<(StreamKind, &mut String)> {
 pub(crate) struct OpenStreams {
     items: Vec<OpenItem>,
     bytes: usize,
+    activity: Option<(i64, Activity)>,
 }
 
 impl OpenStreams {
@@ -379,6 +382,20 @@ impl OpenStreams {
             }
             _ => {}
         }
+    }
+
+    /// Keeps what the provider does until an item or the end of the turn follows.
+    fn note_activity(&mut self, event: &ThreadEvent, now: i64) {
+        self.activity = match event {
+            ThreadEvent::Activity { activity: Activity::None }
+            | ThreadEvent::ItemStarted { .. }
+            | ThreadEvent::ItemCompleted { .. }
+            | ThreadEvent::TurnStarted { .. }
+            | ThreadEvent::TurnEnded { .. }
+            | ThreadEvent::SessionEnded { .. } => None,
+            ThreadEvent::Activity { activity } => Some((now, activity.clone())),
+            _ => return,
+        };
     }
 
     /// An item starts, or starts again with its newest content.
@@ -881,6 +898,7 @@ impl Actor {
             standing,
             running: open.running(),
             starting: self.held.as_ref().filter(|_| self.shows_held).map(|m| m.message.clone()),
+            activity: open.activity.clone(),
             wire_seq: self.shared.wire.cut(),
         }
     }
@@ -3018,6 +3036,8 @@ impl Actor {
             ThreadEvent::ApprovalDone { .. } | ThreadEvent::QueueChanged { .. } | ThreadEvent::Starting { .. } => {
                 self.shared.diag(&self.thread, |d| d.dropped += 1);
             }
+            // Nobody waits for the thread between its turns.
+            ThreadEvent::Activity { .. } if self.turn.is_none() => {}
             ThreadEvent::SessionEnded { reason } => self.session_died(reason),
             ThreadEvent::Limits { provider, windows } => {
                 self.shared.set_limits(&provider, &windows);
@@ -3300,6 +3320,7 @@ impl Actor {
         // Under the stream lock, so `set_visible` sees either the catch-up with this text or this delta on the wire.
         let mut open = self.open.lock();
         open.on_event(&event);
+        open.note_activity(&event, now);
         self.shared.wire.push(&self.thread, event, None);
     }
 }

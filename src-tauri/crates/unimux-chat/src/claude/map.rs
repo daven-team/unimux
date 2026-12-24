@@ -119,6 +119,8 @@ pub struct ClaudeMapper {
     /// Set by a `result`: who starts the next turn when the actor did not.
     next_origin: Option<TurnOrigin>,
     limits: Vec<LimitWindow>,
+    /// The thread was told of an activity and not of its end.
+    is_active: bool,
     finds: Finds,
     dropped: DroppedLines,
     unknown: BTreeMap<String, u64>,
@@ -144,6 +146,7 @@ impl ClaudeMapper {
             api_error: None,
             next_origin: None,
             limits: Vec::new(),
+            is_active: false,
             finds: Finds::default(),
             dropped: DroppedLines::default(),
             unknown: BTreeMap::new(),
@@ -206,6 +209,12 @@ impl ClaudeMapper {
             Frame::Assistant(message) => self.on_assistant(message),
             Frame::ToolResults(results) => results.into_iter().filter_map(|r| self.on_tool_result(r)).collect(),
             Frame::TaskEnded { tool_use_id, failed } => self.on_task_ended(tool_use_id, failed),
+            Frame::Activity(activity) => {
+                let is_active = activity != Activity::None;
+                // Every request has a status line; only the end of something is worth an event.
+                let is_news = std::mem::replace(&mut self.is_active, is_active) || is_active;
+                is_news.then_some(ThreadEvent::Activity { activity }).into_iter().collect()
+            }
             Frame::RateLimit(info) => self.on_limit(info),
             Frame::Result(result) => self.on_result(result),
             Frame::Quiet => Vec::new(),

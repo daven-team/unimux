@@ -16,7 +16,7 @@ use super::patch;
 use crate::adapter::{AttachmentKind, ChatError, PermissionLevel, UserInput};
 use crate::content::{self, Finds, Found, NewPicture, Note, PictureSource};
 use crate::event::{
-    ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
+    Activity, ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
     SubagentStatus, ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
 };
 use crate::footprint;
@@ -84,6 +84,8 @@ const OUTPUT_TAIL: usize = 16 * 1024;
 const INPUT_SUMMARY_CHARS: usize = 500;
 const RESULT_SUMMARY_CHARS: usize = 2_000;
 const PLAN_ITEM: &str = "local:plan";
+/// The item type of a conversation that is made shorter.
+const COMPACTION: &str = "contextCompaction";
 
 /// An item that has started and not completed, with the text streamed so far.
 struct OpenItem {
@@ -150,6 +152,8 @@ pub struct CodexMapper {
     usage_is_history: bool,
     /// The last `error` notification of the turn, for a turn that fails without one of its own.
     last_error: Value,
+    /// The failed requests since the last item.
+    retries: u32,
     /// The primary and the secondary window; an update may leave one out.
     limits: [Option<LimitWindow>; 2],
     unknown: BTreeMap<String, u64>,
@@ -175,6 +179,7 @@ impl CodexMapper {
             usage_total: None,
             usage_is_history: false,
             last_error: Value::Null,
+            retries: 0,
             limits: [None, None],
             unknown: BTreeMap::new(),
         }
@@ -248,7 +253,7 @@ impl CodexMapper {
             "account/rateLimits/updated" => self.rate_limits(&params["rateLimits"]),
             "error" => {
                 self.last_error = params["error"].clone();
-                Vec::new()
+                self.retry(params)
             }
             "thread/started" => self.model_changed(&params["thread"]["model"]),
             "thread/settings/updated" => self.model_changed(&params["threadSettings"]["model"]),
@@ -293,6 +298,7 @@ impl CodexMapper {
         self.plan_since = None;
         self.usage_is_history = false;
         self.last_error = Value::Null;
+        self.retries = 0;
         // The actor has opened the turns it asked for and takes only one the provider started on its own from this event.
         vec![ThreadEvent::TurnStarted { turn_id: no_turn(), origin: TurnOrigin::Agent }]
     }
@@ -316,7 +322,25 @@ impl CodexMapper {
         events
     }
 
+    /// An error after which Codex sends the request again. Only its text has the count: `Reconnecting... 2/5`.
+    fn retry(&mut self, params: &Value) -> Vec<ThreadEvent> {
+        if params["willRetry"] != true {
+            return Vec::new();
+        }
+        self.retries += 1;
+        let counts = params["error"]["message"].as_str().and_then(|text| {
+            let (attempt, max) = text.rsplit(' ').next()?.split_once('/')?;
+            Some((attempt.parse::<u32>().ok()?, max.parse::<u32>().ok()?)).filter(|(attempt, max)| (1..=*max).contains(attempt))
+        });
+        let (attempt, max) = counts.map_or((self.retries, None), |(attempt, max)| (attempt, Some(max)));
+        vec![ThreadEvent::Activity { activity: Activity::Retry { attempt, max, next_at: None } }]
+    }
+
     fn item_started(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
+        self.retries = 0;
+        if item["type"] == COMPACTION {
+            return vec![ThreadEvent::Activity { activity: Activity::Compacting }];
+        }
         let at = at.as_i64().unwrap_or_else(self.clock);
         let Some((id, body, _)) = self.read_item(item, false) else { return self.agent_events(item, at) };
         let full = match &body {
@@ -330,6 +354,9 @@ impl CodexMapper {
     }
 
     fn item_completed(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
+        if item["type"] == COMPACTION {
+            return vec![ThreadEvent::Activity { activity: Activity::None }];
+        }
         let at = at.as_i64().unwrap_or_else(self.clock);
         let Some((id, mut body, found)) = self.read_item(item, true) else { return self.agent_events(item, at) };
         let open = self.open.iter().position(|o| o.item.id == id).map(|i| self.open.remove(i).item);
