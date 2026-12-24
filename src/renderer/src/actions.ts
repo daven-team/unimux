@@ -158,13 +158,33 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   // pty survived a renderer reload; its output is replayed
   if (aliveAtStart.delete(cellId)) {
     terminals.beginCodex(cellId, findCell(getS(), cellId)?.cell.session);
-    // Its CLI says nothing twice: what it said to the window before comes from the backend.
-    window.mc.cellSignals(cellId).then((known) => { if (known) terminals.takeOver(cellId, known); }, () => undefined);
+    // Its CLI says nothing twice: what it said to the window before, or to nobody, comes from the backend.
+    terminals.awaitSignals(cellId);
+    window.mc.cellSignals(cellId).catch(() => null).then((known) => {
+      terminals.takeOver(cellId, known);
+      followTaken(cellId);
+    });
     return Promise.resolve();
   }
   beforeSpawn?.(cellId);
   const cell = findCell(getS(), cellId)?.cell;
   return spawnCell(cellId, cell?.session ? 'resume' : 'new', { byItself: true });
+}
+
+/** What the store shows of a cell since the start of the page (statusFollow.ts) may be over by the time its terminal is taken over. */
+function followTaken(cellId: string): void {
+  if (!terminals.has(cellId)) return;
+  const status = terminals.status(cellId);
+  if (status === 'idle' && (getUi().statuses[cellId] ?? 'idle') !== 'idle') setUi((ui) => ({ ...withoutStatus(ui, cellId), statuses: { ...ui.statuses, [cellId]: status } }));
+}
+
+/**
+ * 1.3.0: the CLI in a cell said something and no window holds its terminal yet: a grid that was not opened since the page was
+ * loaded again. Its terminal is taken over now, so its status and its alerts come as before.
+ */
+export function takeOverSpeaking(cellId: string): void {
+  // Before the state of the page is there, the backend keeps what the CLI says.
+  if (aliveAtStart.has(cellId) && !terminals.has(cellId) && findCell(getS(), cellId)) ensureStarted(cellId);
 }
 
 /** "Stop all agents" ended the cell, maybe before it started: from now on only the user starts it. */
@@ -603,6 +623,13 @@ function killAndDispose(cellId: string): void {
   releaseCellTerminal(cellId);
 }
 
+function withoutStatus(ui: ReturnType<typeof getUi>, cellId: string) {
+  const { [cellId]: _s, ...statuses } = ui.statuses;
+  const { [cellId]: _f, ...failures } = ui.failures;
+  const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
+  return { statuses, failures, statusDetails };
+}
+
 export function releaseCellTerminal(cellId: string): void {
   terminals.dispose(cellId);
   started.delete(cellId);
@@ -611,13 +638,8 @@ export function releaseCellTerminal(cellId: string): void {
   forcedCells.delete(cellId);
   aliveAtStart.delete(cellId);
   setUi((ui) => {
-    const { [cellId]: _s, ...statuses } = ui.statuses;
-    const { [cellId]: _f, ...failures } = ui.failures;
-    const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
     return {
-      statuses,
-      failures,
-      statusDetails,
+      ...withoutStatus(ui, cellId),
       focusedCellId: ui.focusedCellId === cellId ? null : ui.focusedCellId,
       maximizedCellId: ui.maximizedCellId === cellId ? null : ui.maximizedCellId,
     };

@@ -142,6 +142,10 @@ export interface CellSignals {
   error?: string;
   /** Claude's last turn ended while background work still ran (stopbg): whether a workflow is part of it, and for how long. */
   background?: { workflow: boolean; forMs: number };
+  /** The CLI ended and its shell is back. */
+  ended?: boolean;
+  /** The hooks that came while no page followed the cell, oldest first. */
+  missed?: ReadonlyArray<{ event: HookEvent; info?: HookInfo }>;
 }
 
 export const ECHO_MS = 250;
@@ -315,6 +319,8 @@ export class StatusTracker {
   private compacting: 'manual' | 'auto' | null = null;
   /** The quiet "waiting" came from a precise signal (idle_prompt, the end of /compact): output never revives it. */
   private quietPrecise = false;
+  /** The status was taken over (see takeOver): it is as old as the last page. */
+  private taken = false;
   /** Set by the renderer: true while a full-screen program (or an agent typed by hand) runs in the shell, where marks say nothing. */
   interactiveGuard: (() => boolean) | null = null;
   /** Set by the renderer: what the screen of Codex shows (see promptLine.ts). */
@@ -374,8 +380,36 @@ export class StatusTracker {
     return this.prompted;
   }
 
+  /**
+   * The CLI said itself that it waits, in this page. Not so after silence, which is only a guess, and for a status that was
+   * taken over: whoever types something then looks at the screen first.
+   */
+  get isSure(): boolean {
+    return this.status === 'waiting' && !this.taken && (this.lastCause === 'hook' || this.quietPrecise);
+  }
+
+  /** Nothing but the word of an earlier page tells the status. */
+  get isTaken(): boolean {
+    return this.taken;
+  }
+
   /** The terminal of a running CLI was taken over from another window or an earlier page, which knew this of it. */
   takeOver(known: CellSignals, now: number): void {
+    this.restore(known, now);
+    this.taken = true;
+  }
+
+  /** What followed the takeover came late too, all of it at one moment. */
+  doubt(): void {
+    this.taken = true;
+  }
+
+  private restore(known: CellSignals, now: number): void {
+    if (known.ended && this.agentCell && this.status === 'idle') {
+      this.agentGone = true;
+      this.detail ??= { kind: 'cli-exited' };
+      return;
+    }
     // It said something meanwhile: that is newer.
     if (this.status !== 'idle' || this.agentGone || this.turnObserved) return;
     if (known.prompted && this.codexMode) this.promptGiven(known.resumed);
@@ -965,7 +999,7 @@ export class StatusTracker {
     this.lastExitCode = undefined;
     this.promptsSeen = 0;
     this.compacting = null;
-    this.quietPrecise = false;
+    this.quietPrecise = this.taken = false;
     this.armed = false;
     this.hooked = false;
     this.turnObserved = false;
@@ -1025,7 +1059,7 @@ export class StatusTracker {
           this.lastOutput = now;
           return this.status;
         }
-        if (kind === 'heuristic' && (shows === 'asks' || (shows === null && this.prompted))) {
+        if (shows === 'asks' || (kind === 'heuristic' && shows === null && this.prompted)) {
           this.lastStallKind = kind;
           this.asks();
           return this.status;
@@ -1055,6 +1089,7 @@ export class StatusTracker {
     }
     if (status === 'waiting' && reason !== 'attention') this.prompted = false;
     this.status = status;
+    this.taken = false;
     this.quietPrecise = false;
     this.lastCause = cause;
     if (status === 'waiting') {

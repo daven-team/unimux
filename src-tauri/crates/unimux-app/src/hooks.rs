@@ -21,7 +21,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use parking_lot::{Mutex, RwLock};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use unimux_agents::cell_files::{self, CellFileDirs, Kind, PromptFiles};
 use unimux_agents::hooks::claude::{ClaudeHookForm, claude_hook_form};
@@ -275,6 +275,9 @@ impl Hooks {
             self.codex_hooked.lock().insert(cell.clone());
         }
         for d in list {
+            if let ("cell:hook", [_, Value::String(event), info]) = (d.channel, d.args.as_slice()) {
+                ctx.cells.hook_sent(&d.cell, event, info);
+            }
             ctx.events.emit(Scope::Cell(d.cell), d.channel, d.args);
         }
     }

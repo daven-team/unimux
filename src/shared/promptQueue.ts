@@ -131,6 +131,12 @@ export interface QueueSignal {
   detail?: StatusDetail;
   /** Precise signals (Claude hooks, the Codex notify hook) drive the cell: its "waiting / done" is a real turn end. */
   hooked: boolean;
+  /** 1.3.0: the window took the terminal over and does not know yet what its CLI does. */
+  unknown?: boolean;
+  /** 1.3.0: a dialog of the CLI is on the screen: the Enter of a prompt would answer it. */
+  asks?: boolean;
+  /** 1.3.0: the CLI waits only as far as anybody can tell (silence, or the word of an earlier page), so its prompt line has to show. */
+  unsure?: boolean;
   /** 1.3.0: the prompt line the terminal has shown for PROMPT_LINE_MS; missing while there is none or a dialog is in front of it. */
   line?: PromptLine;
   /** 1.3.0: the turn that Codex was started with has not ended, as far as anybody knows (StatusTracker.givenTurn). */
@@ -156,7 +162,7 @@ export type QueueVerdict =
   | { kind: 'pause'; reason: QueuePause }
   | { kind: 'ready' };
 
-/** working = the agent runs a turn; start = the terminal has not started; first = no turn ended yet in this run (a prompt of
+/** working = the agent runs a turn; start = the terminal has not started, or nobody knows yet what its CLI does; first = no turn ended yet in this run (a prompt of
  * unimux: the prompt line does not show either); sent = a sent
  * prompt has not started its turn; unsure = the turn end is only a guess from the output (no hook), so it is not sent by itself. */
 export type QueueWait = 'working' | 'start' | 'first' | 'sent' | 'unsure';
@@ -164,17 +170,17 @@ export type QueueWait = 'working' | 'start' | 'first' | 'sent' | 'unsure';
 export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal): QueueVerdict {
   if (!queue?.items.length) return { kind: 'empty' };
   if (queue.paused) return { kind: 'paused', reason: queue.paused };
-  if (!signal.agent || !signal.started) return { kind: 'wait', why: 'start' };
+  if (!signal.agent || !signal.started || signal.unknown) return { kind: 'wait', why: 'start' };
   if (signal.sent) return signal.status === 'exited' ? { kind: 'pause', reason: 'exited' } : { kind: 'wait', why: 'sent' };
   const { status, reason, detail } = signal;
   if (status === 'exited' || detail?.kind === 'cli-exited') return { kind: 'pause', reason: 'exited' };
   if (status === 'working') return { kind: 'wait', why: 'working' };
   // A prompt of unimux may also reach an agent that sits at its first prompt (an AI team agent started without a task, a session
-  // that a restart resumed). Mostly no signal comes before the first turn, but its screen shows the prompt line. A prompt the
-  // user wrote still waits for a turn end.
+  // that a restart resumed). No signal says that it does, only its screen: without a prompt line there, a question may be open.
+  // A prompt the user wrote still waits for a turn end.
   const { auto } = queue.items[0];
   if (status === 'idle') {
-    const free = !signal.given && signal.line !== 'draft' && (signal.line === 'empty' || ((signal.line === 'text' || signal.hooked) && !signal.typed));
+    const free = !signal.given && !signal.asks && (signal.line === 'empty' || (signal.line === 'text' && !signal.typed));
     return auto && free ? { kind: 'ready' } : { kind: 'wait', why: 'first' };
   }
 
@@ -184,8 +190,10 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   if (detail?.kind === 'question' || detail?.kind === 'elicitation' || detail?.kind === 'input' || reason === 'attention') return { kind: 'pause', reason: 'question' };
   if (detail?.kind === 'interrupted') return { kind: 'pause', reason: 'interrupted' };
   if (detail?.kind === 'exit-code') return { kind: 'pause', reason: 'exited' };
+  if (signal.asks) return { kind: 'pause', reason: 'question' };
   if (signal.typed || signal.line === 'draft') return { kind: 'pause', reason: 'typing' };
   if (!signal.hooked && !(auto && signal.line === 'empty')) return { kind: 'wait', why: 'unsure' };
+  if (signal.unsure && !signal.line) return { kind: 'wait', why: 'unsure' };
   return { kind: 'ready' };
 }
 

@@ -25,6 +25,8 @@ export function stateHere(cellId: string, text: string): TargetState {
     reason: status === 'waiting' && failure !== undefined ? 'error' : undefined,
     failure,
     detail: ui.statusDetails[cellId],
+    unknown: terminals.isUnknown(cellId) || terminals.isStale(cellId),
+    asks: terminals.asks(cellId),
     typed: typedSinceSettled(cellId),
     queued: !!cell.promptQueue?.items.length,
     sent: promptPending(cellId),
@@ -40,8 +42,8 @@ export function runAgentPrompt(req: AgentPromptRequest): Record<string, AgentPro
     const state = stateHere(cellId, text);
     if (req.mode === 'probe') { out[cellId] = { state }; continue; }
     const action = targetAction(state, req.queueBusy);
-    if (action === 'send') deliverPrompt(cellId, text);
-    else if (action === 'queue') addToQueue(cellId, text);
+    if (action === 'send' && !deliverPrompt(cellId, text)) { out[cellId] = { state: 'question', result: 'skipped' }; continue; }
+    if (action === 'queue') addToQueue(cellId, text);
     out[cellId] = { state, result: action === 'send' ? 'sent' : action === 'queue' ? 'queued' : 'skipped' };
   }
   return out;

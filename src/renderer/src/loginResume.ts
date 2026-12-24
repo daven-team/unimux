@@ -103,7 +103,7 @@ async function sendContinue(cellId: string): Promise<void> {
   pending.delete(cellId);
   sentAt.set(cellId, Date.now());
   const before = terminals.typedAt(cellId);
-  deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false);
+  if (!deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false)) return;
   await sleep(LIMIT_PASTE_SETTLE_MS);
   if (!terminals.has(cellId) || terminals.typedAt(cellId) > before) return;
   const screen = terminals.screen(cellId);
@@ -112,6 +112,7 @@ async function sendContinue(cellId: string): Promise<void> {
     await sleep(60);
     if (!terminals.has(cellId) || terminals.typedAt(cellId) > before) return;
   }
+  if (terminals.asks(cellId)) return;
   terminals.submit(cellId);
   announce(cellId);
 }

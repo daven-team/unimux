@@ -1,7 +1,7 @@
 // 1.3.0: a prompt of a routine or a wait that stayed in the queue of a cell over a restart goes out once the resumed CLI sits at
 // its prompt. Driven by a real StatusTracker with what the CLIs send then: Claude Code only its SessionStart, Codex nothing.
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { codexShows, promptLine } from '../src/shared/promptLine';
+import { asksOnScreen, codexShows, promptLine } from '../src/shared/promptLine';
 import { StatusTracker } from '../src/shared/status';
 
 let tracker: StatusTracker;
@@ -20,12 +20,13 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => {
     has: () => true, givenTurn: () => tracker.givenTurn, hooked: () => tracker.isHooked, typedAt: () => typedAt,
     onStatus: (l: (typeof statusListeners)[number]) => { statusListeners.push(l); return () => undefined; },
     promptLine: () => (codex || tracker.isUp ? promptLine(codex, shown()) : null),
+    asks: () => asksOnScreen(codex, shown()), isSure: () => tracker.isSure,
     paste: (_cellId: string, text: string) => { pasted.push(text); },
   };
   return { terminals: new Proxy({}, { get: (_t, key) => known[key as string] ?? (() => undefined) }) };
 });
 
-vi.mock('../src/renderer/src/actions', () => ({ isStarted: () => true }));
+vi.mock('../src/renderer/src/actions', () => ({ isStarted: () => true, onCellStart: () => () => undefined }));
 
 let store: any;
 let queue: any;

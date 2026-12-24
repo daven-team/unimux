@@ -112,8 +112,9 @@ export interface McApi {
   /** How full the context window of the cell's conversation is (read now); null when unknown. Later changes come as cell:context. */
   contextUsage(cellId: string): Promise<ContextUsage | null>;
   aliveCells(): Promise<string[]>;
-  /** 1.3.0: what is known of the CLI that runs in a cell, for a window that takes its terminal over; null when none runs. */
-  cellSignals(cellId: string): Promise<CellSignals | null>;
+  /** 1.3.0: what is known of the CLI that runs in a cell, for a window that takes its terminal over; null when none runs.
+   * `look`: only to know it, the window does not take the terminal over now. */
+  cellSignals(cellId: string, look?: boolean): Promise<CellSignals | null>;
   /** The Monitor panel: one process sample (null for a refused sender). */
   monitorSample(): Promise<MonitorSample | null>;
   /** Kills one process of a cell's tree; false when it is not one (or is gone). */

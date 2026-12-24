@@ -11,7 +11,7 @@ import {
 import type { PromptLine } from '../../shared/promptLine';
 import type { AppState, Cell } from '../../shared/types';
 import { ActiveInterval } from '../../shared/activeInterval';
-import { isStarted } from './actions';
+import { isStarted, onCellStart } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, toast, update, useStore } from './store';
 import { terminals } from './terminals/TerminalManager';
@@ -71,6 +71,17 @@ function steadyLine(cellId: string): PromptLine {
   return now - since >= PROMPT_LINE_MS ? line : null;
 }
 
+/**
+ * 1.3.0: nothing may be typed into the cell now, whoever sends it: this window does not know yet what the CLI does, or the CLI
+ * asks the user something, and the Enter of a prompt would answer that. Every prompt passes here (deliverPrompt).
+ */
+export function typingBlocked(cellId: string): boolean {
+  if (terminals.isUnknown(cellId) || terminals.isStale(cellId) || terminals.asks(cellId)) return true;
+  const kind = getUi().statuses[cellId] === 'waiting' ? getUi().statusDetails[cellId]?.kind : undefined;
+  // "input" may be a notice above the prompt line ("send a prompt to continue").
+  return kind === 'permission' || kind === 'question' || kind === 'elicitation' || (kind === 'input' && !terminals.promptLine(cellId));
+}
+
 /** The decision for one cell as things stand now. */
 export function verdictFor(cellId: string): QueueVerdict {
   const s = getS();
@@ -79,7 +90,9 @@ export function verdictFor(cellId: string): QueueVerdict {
   const ui = getUi();
   const status = ui.statuses[cellId] ?? 'idle';
   const failure = ui.failures[cellId];
-  return queueVerdict(cell.promptQueue, {
+  const queue = cell.promptQueue;
+  const unsure = status === 'waiting' && !terminals.isSure(cellId);
+  return queueVerdict(queue, {
     agent: queueCapable(s, cell),
     started: terminals.has(cellId) && isStarted(cellId),
     status,
@@ -88,28 +101,34 @@ export function verdictFor(cellId: string): QueueVerdict {
     detail: ui.statusDetails[cellId],
     hooked: terminals.hooked(cellId),
     given: terminals.givenTurn(cellId),
-    line: cell.promptQueue?.items[0]?.auto && !cell.promptQueue.paused ? steadyLine(cellId) : null,
+    unknown: terminals.isUnknown(cellId),
+    asks: terminals.asks(cellId),
+    unsure,
+    line: queue && !queue.paused && (queue.items[0]?.auto || unsure) ? steadyLine(cellId) : null,
     typed: typedSinceSettled(cellId),
     sent: promptPending(cellId),
   });
 }
 
-/** Cells whose first prompt is one of unimux and waits for the prompt line. */
+/** Cells whose first prompt waits for the prompt line. */
 const lineWaits = new Set<string>();
 const lineTimer = new ActiveInterval(() => { for (const id of [...lineWaits]) evaluate(id); }, 500);
 
-function watchLine(cellId: string, waits: boolean): void {
-  if (waits && findCell(getS(), cellId)?.cell.promptQueue?.items[0]?.auto) lineWaits.add(cellId);
+function watchLine(cellId: string, verdict?: QueueVerdict): void {
+  const why = verdict?.kind === 'wait' ? verdict.why : undefined;
+  const auto = !!findCell(getS(), cellId)?.cell.promptQueue?.items[0]?.auto;
+  // A prompt of the user goes out after a turn only, and of that its CLI has to tell.
+  if (terminals.isUnknown(cellId) || (auto && why === 'first') || (why === 'unsure' && (auto || terminals.hooked(cellId)))) lineWaits.add(cellId);
   else lineWaits.delete(cellId);
   lineTimer.set(lineWaits.size > 0);
 }
 
 function evaluate(cellId: string): void {
   // Another window holds this cell's terminal (a detached grid): it serves the queue there.
-  if (!terminals.has(cellId)) { cancelCountdown(cellId); watchLine(cellId, false); return; }
+  if (!terminals.has(cellId)) { cancelCountdown(cellId); watchLine(cellId); return; }
   const verdict = verdictFor(cellId);
   // Nothing tells when the prompt line shows, so it is looked for.
-  watchLine(cellId, verdict.kind === 'wait' && (verdict.why === 'first' || verdict.why === 'unsure'));
+  watchLine(cellId, verdict);
   if (verdict.kind !== 'ready' && !lineWaits.has(cellId)) lineSince.delete(cellId);
   if (verdict.kind === 'pause') {
     cancelCountdown(cellId);
@@ -132,7 +151,7 @@ function evaluate(cellId: string): void {
 function send(cellId: string, itemId?: string): boolean {
   const cell = findCell(getS(), cellId)?.cell;
   const item = itemId ? cell?.promptQueue?.items.find((i) => i.id === itemId) : cell?.promptQueue?.items[0];
-  if (!cell || !item) return false;
+  if (!cell || !item || typingBlocked(cellId)) return false;
   // Without bracketed paste every line break would submit a line of its own: such a prompt is not sent.
   if (/[\r\n]/.test(item.text) && !terminals.bracketedPaste(cellId)) {
     editQueue(cellId, (q) => pauseQueue(q, 'paste'));
@@ -150,9 +169,10 @@ function send(cellId: string, itemId?: string): boolean {
  * Pastes a prompt into an agent cell and presses Enter, the way the queue does (also for "send one prompt to several agents",
  * renderer/agentPrompt.ts): a prompt sent at the end of a turn waits for its turn to start (else the queue pauses), and the paste
  * and its Enter do not count as the user typing. Without `submit` the caller presses Enter itself (terminals.submit) within a
- * second (renderer/loginResume.ts).
+ * second (renderer/loginResume.ts). False: nothing was typed (typingBlocked).
  */
-export function deliverPrompt(cellId: string, text: string, submit = true): void {
+export function deliverPrompt(cellId: string, text: string, submit = true): boolean {
+  if (typingBlocked(cellId)) return false;
   // Sent while the agent works ("send now"): it lands in the agent's own input queue, the running turn is not "its" turn.
   if (getUi().statuses[cellId] !== 'working') {
     setRuntime((r) => ({ sent: { ...r.sent, [cellId]: true } }));
@@ -168,6 +188,7 @@ export function deliverPrompt(cellId: string, text: string, submit = true): void
   terminals.paste(cellId, text, submit, { focus: false });
   // The paste and its Enter are our own keys, not the user typing.
   settledAt.set(cellId, performance.now() + 1000);
+  return true;
 }
 
 /** The user typed into the cell's terminal after its last turn end (or the last prompt sent to it). */
@@ -201,9 +222,10 @@ export function resumeCellQueue(cellId: string): void {
 /** The CLI of a cell was started again: prompts of unimux that only waited for that go on, a prompt of the user asks first. */
 export const goOnAfterStart = (cellId: string): void =>
   editQueue(cellId, (q) => (q?.paused === 'exited' && q.items.every((item) => item.keep) ? resumeQueue(q) : q));
-/** "Send now": the user's explicit choice, whatever the status says (the agent may take it into its own input queue). */
+/** "Send now": the user's explicit choice, also while the agent works (it takes it into its own input queue), but no answer to it. */
 export function sendQueuedNow(cellId: string, itemId?: string): void {
-  if (!terminals.has(cellId) || !isStarted(cellId)) return void toast(tr('Komórka nie jest uruchomiona'), 'error');
+  if (!terminals.has(cellId) || !isStarted(cellId) || terminals.isUnknown(cellId)) return void toast(tr('Komórka nie jest uruchomiona'), 'error');
+  if (typingBlocked(cellId)) return void toast(tr('Agent czeka na Twoją odpowiedź w terminalu. Prompt został w kolejce, wyślij go po odpowiedzi.'), 'error');
   if (!send(cellId, itemId)) toast(tr('Terminal nie przyjmuje wklejania wielu linii naraz, więc prompt nie został wysłany.'), 'error');
 }
 
@@ -236,12 +258,15 @@ export function initPromptQueue(): void {
   useStore.subscribe((st, prev) => {
     if (st.s.projects !== prev.s.projects) {
       const next = collect(st.s);
-      for (const id of queued) if (!next.includes(id)) { cancelCountdown(id); clearSent(id); watchLine(id, false); lineSince.delete(id); }
+      for (const id of queued) if (!next.includes(id)) { cancelCountdown(id); clearSent(id); watchLine(id); lineSince.delete(id); }
       queued = next;
       run();
     } else if (st.ui.statuses !== prev.ui.statuses || st.ui.statusDetails !== prev.ui.statusDetails || st.ui.failures !== prev.ui.failures) run();
   });
+  // What waited there when this window started, and in the cells it starts or takes over from now on: nothing else may change.
+  onCellStart(() => queueMicrotask(run));
   queued = collect(getS());
+  run();
   // Typing into the terminal after a turn end pauses a queue that is counting down (the prompt line holds the user's text).
   // Looked at every 250 ms while a countdown runs, no timer otherwise.
   const watch = new ActiveInterval(() => { for (const id of Object.keys(useQueueRuntime.getState().countdown)) evaluate(id); }, 250);

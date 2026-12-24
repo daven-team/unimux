@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+// 1.3.0: a page that is loaded again (also after a crash), a detached window and a grid that comes back find agents that work or
+// ask already. With the real terminals, store and prompt queue: the statuses stay, a waiting prompt goes out by itself once the
+// agent sits at its prompt line, and nothing is typed before the window knows what the CLI does or while the CLI asks something.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { DEFAULT_PROFILES } from '../src/shared/profiles';
+import { defaultState } from '../src/shared/state';
+import type { CellSignals } from '../src/shared/status';
+
+const base = '../src/renderer/src/';
+const LAYOUT = { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] };
+const WAIT = { id: 'w', text: 'wait "ci" woke up', auto: true, keep: true };
+const MINE = { id: 'u', text: 'my own' };
+
+let page: Record<string, any>;
+let signals: Record<string, CellSignals | null | Promise<CellSignals | null>>;
+let handlers: Map<string, Array<(...args: any[]) => void>>;
+let pasted: string[][];
+const setQuitGuard = vi.fn();
+const notify = vi.fn();
+
+/** A new page: every module starts anew, as after a reload. */
+async function load(): Promise<void> {
+  vi.resetModules();
+  handlers = new Map();
+  setQuitGuard.mockClear();
+  notify.mockClear();
+  const mc: Record<string, unknown> = {
+    platform: 'win32', setQuitGuard, notify, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    on: (channel: string, cb: () => void) => { handlers.set(channel, [...(handlers.get(channel) ?? []), cb]); return () => undefined; },
+    cellSignals: (id: string, look?: boolean) => Promise.resolve(signals[id] ?? null).then((known) => (look && known ? { ...known, missed: undefined } : known)),
+  };
+  vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  const names = ['store', 'actions', 'statusFollow', 'promptQueue', 'agentPrompt', 'closeGuard', 'terminals/TerminalManager'];
+  page = Object.assign({}, ...await Promise.all(names.map((name) => import(/* @vite-ignore */ `${base}${name}`))));
+  pasted = [];
+  vi.spyOn(page.terminals, 'paste').mockImplementation(((id: string, text: string) => { pasted.push([id, text]); }) as never);
+}
+
+/** The start of the page as the windows do it, up to the first cells: `queues` by cell id, the cells of `later` are not on screen. */
+async function boot(queues: Record<string, { cli?: string; items: object[] }>, later: string[] = []): Promise<void> {
+  const cells = Object.entries(queues).map(([id, { cli, items }]) => ({ id, profileId: cli ?? 'claude', ...(items.length ? { promptQueue: { items } } : {}) }));
+  const ids = cells.map((c) => c.id);
+  page.followCells();
+  page.setAliveAtStart(ids);
+  page.setUi(await page.knownStatuses(ids, () => true));
+  page.useStore.getState().init({ revision: 1, state: {
+    ...defaultState('win32'), profiles: DEFAULT_PROFILES, activeProjectId: 'p',
+    projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#3b82f6', archive: [], activeTabId: 't', tabs: [{ id: 't', name: 'T', layout: LAYOUT, cells }] }],
+  } });
+  for (const id of ids) if (!later.includes(id)) page.ensureStarted(id);
+}
+const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const shows = async (id: string, ...rows: string[]) => {
+  page.terminals.entries.get(id).term.write(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+  await run(20);
+};
+const queueOf = (id: string) => page.getS().projects[0].tabs[0].cells.find((c: { id: string }) => c.id === id).promptQueue;
+const says = (channel: string, ...args: unknown[]) => { for (const cb of handlers.get(channel) ?? []) cb(...args); };
+
+beforeEach(() => {
+  signals = {};
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+beforeEach(load, 60_000);
+beforeEach(() => { vi.useFakeTimers(); vi.spyOn(document, 'hasFocus').mockReturnValue(false); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+it('keeps the question of an agent, pauses its queue and types nothing into it', async () => {
+  const asked: CellSignals = { up: true, hooked: true, status: 'waiting', reason: 'attention' };
+  signals = { cl: asked, cx: asked };
+  await boot({ cl: { items: [WAIT] }, cx: { cli: 'codex', items: [WAIT] } });
+  await shows('cl', '$ rm x', '❯ 1. Yes, proceed', '  2. No');
+  await shows('cx', '$ rm x', '› 1. Yes, proceed', '  2. No');
+  page.initPromptQueue();
+  await run(20_000);
+  expect(page.getUi().statuses).toEqual({ cl: 'waiting', cx: 'waiting' });
+  expect([queueOf('cl').paused, queueOf('cx').paused, pasted]).toEqual(['question', 'question', []]);
+  // Not even by hand: the Enter would say yes.
+  page.sendQueuedNow('cl');
+  expect([pasted, queueOf('cl').items.length]).toEqual([[], 1]);
+  expect(page.runAgentPrompt({ mode: 'send', queueBusy: false, items: [{ cellId: 'cx', text: 'x' }] })).toEqual({ cx: { state: 'question', result: 'skipped' } });
+  expect(page.deliverPrompt('cl', 'x')).toBe(false);
+});
+
+it('hears a question that was put while no page was there, and tells the user', async () => {
+  signals = { cl: { up: true, hooked: true, status: 'working', missed: [{ event: 'busy', info: { tool: 'Bash' } }, { event: 'notify', info: { need: 'permission', tool: 'Bash', immediate: true } }] } };
+  await boot({ cl: { items: [WAIT] } });
+  page.initPromptQueue();
+  await run(5000);
+  expect([page.getUi().statuses.cl, page.getUi().statusDetails.cl, queueOf('cl').paused, pasted]).toEqual(['waiting', { kind: 'permission', tool: 'Bash' }, 'permission', []]);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('types nothing before it knows what the CLI does, and holds the hooks until then', async () => {
+  let answer: (known: CellSignals | null) => void = () => undefined;
+  await boot({ cl: { items: [WAIT] }, cx: { cli: 'codex', items: [WAIT] } }, ['cl', 'cx']);
+  // The answer for Codex never comes, though its prompt line shows.
+  signals = { cl: new Promise((done) => { answer = done; }), cx: new Promise(() => undefined) };
+  for (const id of ['cl', 'cx']) page.ensureStarted(id);
+  page.initPromptQueue();
+  await shows('cl', '❯ ');
+  await shows('cx', '› ');
+  await run(10_000);
+  expect(page.terminals.promptLine('cx')).toBe('empty');
+  expect(page.useQueueRuntime.getState().countdown).toEqual({});
+  expect([pasted, page.terminals.isUnknown('cl')]).toEqual([[], true]);
+  expect(page.runAgentPrompt({ mode: 'send', queueBusy: false, items: [{ cellId: 'cl', text: 'x' }] }).cl.state).toBe('working');
+  says('cell:hook', 'cl', 'notify', { need: 'permission' });
+  expect(page.getUi().statuses.cl).toBeUndefined();
+  answer({ up: true, hooked: true, status: 'working' });
+  await run(5000);
+  expect([page.getUi().statuses.cl, queueOf('cl').paused, pasted]).toEqual(['waiting', 'permission', []]);
+});
+
+it('leaves a running turn alone, asks before a quit, and sends the prompt after the turn', async () => {
+  signals = { cl: { up: true, hooked: true, status: 'working' }, cx: { hooked: true, status: 'working' } };
+  await boot({ cl: { items: [WAIT] }, cx: { cli: 'codex', items: [] } }, ['cx']);
+  page.initQuitGuard();
+  page.initPromptQueue();
+  await shows('cl', '✻ Pondering… (12s · esc to interrupt)', '❯ ');
+  await run(10_000);
+  expect([page.getUi().statuses, setQuitGuard.mock.calls, pasted]).toEqual([{ cl: 'working', cx: 'working' }, [[true]], []]);
+  await shows('cl', '❯ ');
+  says('cell:hook', 'cl', 'stop');
+  await run(3000);
+  expect(pasted).toEqual([['cl', WAIT.text]]);
+});
+
+it('takes over a cell of a grid that is not on screen as soon as its CLI says something', async () => {
+  signals = { cl: { up: true, hooked: true, status: 'working' } };
+  // Before the state is there, a cell cannot start.
+  page.followCells();
+  page.setAliveAtStart(['cl']);
+  says('cell:hook', 'cl', 'busy');
+  expect(page.isStarted('cl')).toBe(false);
+  await boot({ cl: { items: [] } }, ['cl']);
+  await run(1000);
+  expect([page.terminals.has('cl'), page.getUi().statuses.cl]).toEqual([false, 'working']);
+  signals = { cl: { up: true, hooked: true, status: 'working', missed: [{ event: 'stop' }] } };
+  says('cell:hook', 'cl', 'stop');
+  await run(2000);
+  expect([page.terminals.has('cl'), page.getUi().statuses.cl]).toEqual([true, 'waiting']);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('sends what waited in the queue when the window started, without any other change', async () => {
+  signals = { cl: { up: true }, cx: {}, fresh: { up: true } };
+  await boot({ cl: { items: [WAIT] }, cx: { cli: 'codex', items: [WAIT] }, fresh: { items: [WAIT] } }, ['fresh']);
+  page.initPromptQueue();
+  await run(3000);
+  await shows('cl', '❯ ');
+  await shows('cx', '› ');
+  expect(pasted).toEqual([]);
+  await run(6000);
+  expect(pasted.map(([id]) => id).sort()).toEqual(['cl', 'cx']);
+  // One whose cell starts only later.
+  page.ensureStarted('fresh');
+  await run(1000);
+  await shows('fresh', '❯ ');
+  await run(6000);
+  expect(pasted.at(-1)).toEqual(['fresh', WAIT.text]);
+});
+
+it('sends the next prompt of the user after a turn that ended before, once the prompt line shows', async () => {
+  signals = { cl: { up: true, hooked: true, status: 'waiting', reason: 'done' }, cx: { hooked: true, status: 'waiting', reason: 'done' } };
+  await boot({ cl: { items: [MINE] }, cx: { cli: 'codex', items: [MINE] } });
+  page.initPromptQueue();
+  // Its history is not drawn yet, so nobody can tell whether it asks something.
+  await run(200);
+  expect([page.terminals.isUnknown('cl'), page.deliverPrompt('cl', 'x')]).toEqual([false, false]);
+  expect(page.runAgentPrompt({ mode: 'probe', queueBusy: false, items: [{ cellId: 'cl', text: 'x' }] }).cl.state).toBe('working');
+  // Codex rings for an approval only once: no page heard it.
+  await shows('cx', 'Allow this command?', '› 1. Yes, proceed', '  2. No', '  Press enter to confirm or esc to cancel');
+  await run(5000);
+  expect([pasted, queueOf('cx').paused, queueOf('cl').paused]).toEqual([[], 'question', undefined]);
+  await shows('cl', '❯ ');
+  await run(5000);
+  expect(pasted).toEqual([['cl', MINE.text]]);
+});
+
+it('knows that the CLI ended and its shell is back', async () => {
+  signals = { cl: { ended: true } };
+  await boot({ cl: { items: [WAIT] } });
+  page.initPromptQueue();
+  await shows('cl', 'PS C:\\p> ');
+  await run(10_000);
+  expect([queueOf('cl').paused, pasted]).toEqual(['exited', []]);
+  expect(page.runAgentPrompt({ mode: 'probe', queueBusy: false, items: [{ cellId: 'cl', text: 'x' }] }).cl.state).toBe('exited');
+});
+
+it('forgets a status that was over before the terminal was taken over', async () => {
+  signals = { cl: { up: true, hooked: true, status: 'working' } };
+  await boot({ cl: { items: [] } }, ['cl']);
+  signals = { cl: { ended: true } };
+  page.ensureStarted('cl');
+  await run(100);
+  expect(page.getUi().statuses.cl).toBe('idle');
+});
+
+it('follows the cells before the first of them shows, in both kinds of windows', () => {
+  const read = (file: string) => readFileSync(resolve('src/renderer/src', file), 'utf8');
+  for (const file of ['App.tsx', 'components/DetachedApp.tsx']) {
+    const source = read(file);
+    const boots = source.slice(source.indexOf('async function boot'));
+    const early = file === 'App.tsx' ? boots.indexOf('listenEarly()') : boots.indexOf('followCells(');
+    expect(source).toContain('followCells(');
+    expect(early, file).toBeGreaterThan(0);
+    expect(early, file).toBeLessThan(boots.indexOf('.init(snapshot)'));
+  }
+  const listens = read('App.tsx');
+  expect(listens.slice(listens.indexOf('function listenEarly')).split('\n}')[0]).toMatch(/followCells\([\s\S]*followDetachedStatuses\(/);
+  expect(listens).toMatch(/await knownStatuses\([\s\S]*\.init\(snapshot\);[\s\S]*bootStep\(initQuitGuard\);[\s\S]*await bootRest/);
+});

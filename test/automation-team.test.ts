@@ -15,10 +15,13 @@ afterEach(() => { vi.useRealTimers(); refusal.value = null; });
 /** Lets queued microtasks and the promise chain of a wait run. */
 
 describe('inbox notices', () => {
-  it('lets a notice reach an agent idle at its first prompt once its hooks report or its prompt line shows, and drops stale notices at launch', () => {
+  it('lets a notice reach an agent idle at its first prompt once its prompt line shows, and drops stale notices at launch', () => {
     const signal: QueueSignal = { agent: true, started: true, status: 'idle', hooked: true, typed: false, sent: false };
     const notice = { items: [{ id: 'unimux-1', text: 'unimux: x: read_inbox', auto: true as const }] };
-    expect(queueVerdict(notice, signal)).toEqual({ kind: 'ready' });
+    // 1.3.0: that its hooks report says nothing of a question that may be open.
+    expect(queueVerdict(notice, signal)).toEqual({ kind: 'wait', why: 'first' });
+    expect(queueVerdict(notice, { ...signal, line: 'empty' })).toEqual({ kind: 'ready' });
+    expect(queueVerdict(notice, { ...signal, line: 'empty', asks: true })).toEqual({ kind: 'wait', why: 'first' });
     expect(queueVerdict(notice, { ...signal, hooked: false })).toEqual({ kind: 'wait', why: 'first' });
     expect(queueVerdict(notice, { ...signal, hooked: false, line: 'text' })).toEqual({ kind: 'ready' });
     expect(queueVerdict(notice, { ...signal, hooked: false, line: 'text', typed: true })).toEqual({ kind: 'wait', why: 'first' });

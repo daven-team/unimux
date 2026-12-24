@@ -163,8 +163,16 @@ export async function reopenTarget(target: DetachedTarget): Promise<void> {
   else await openLocalFile(r.path);
 }
 
+/** The statuses of the cells in detached windows, from the start of the page on (statusFollow.ts `knownStatuses` has the earlier ones). */
+export function followDetachedStatuses(): void {
+  window.mc.on('detach:status', (cellId: string, status: CellStatus) => {
+    if (cellShownHere(cellId)) return;
+    setUi((ui) => (ui.statuses[cellId] === status ? {} : { statuses: { ...ui.statuses, [cellId]: status } }));
+  });
+}
+
 let following = false;
-/** The main window follows the detached windows: their cells' terminals go and come back, their statuses keep arriving. */
+/** The main window follows the detached windows: their cells' terminals go and come back. */
 export function initDetachFollow(): void {
   if (following || detachedId !== null) return;
   following = true;
@@ -204,10 +212,6 @@ export function initDetachFollow(): void {
       // The detached window's own draft storage is not needed any more (its documents are here now).
       try { localStorage.removeItem(draftStorageKey(back.id)); } catch { /* nothing stored */ }
     })();
-  });
-  window.mc.on('detach:status', (cellId: string, status: CellStatus) => {
-    if (cellShownHere(cellId)) return;
-    setUi((ui) => (ui.statuses[cellId] === status ? {} : { statuses: { ...ui.statuses, [cellId]: status } }));
   });
   // 1.0.8: the unsaved database work of the detached windows counts in this window's quit question.
   window.mc.on('detach:work', (id, work) => setDetachedWork(id, work));

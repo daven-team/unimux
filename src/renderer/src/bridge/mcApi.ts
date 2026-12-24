@@ -64,7 +64,7 @@ export function createMcApi(t: McTransport): McApi {
     bindCodexSession: (cellId, cwd) => t.invoke('codex:bind', cellId, cwd),
     contextUsage: (cellId) => t.invoke('context:get', cellId),
     aliveCells: () => t.invoke('cell:alive'),
-    cellSignals: (cellId) => t.invoke('cell:signals', cellId),
+    cellSignals: (cellId, look) => (look ? t.invoke('cell:signals', cellId, true) : t.invoke('cell:signals', cellId)),
     monitorSample: () => t.invoke('monitor:sample'),
     monitorKill: (pid) => t.invoke('monitor:kill', pid),
     claimAppStart: () => t.invoke('app:claimStart'),
