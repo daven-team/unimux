@@ -133,7 +133,7 @@ describe('the palette in 1.3.0', () => {
   it('shows an agent with its name and face, and tells two of one name apart', async () => {
     const named = (ref: string, scope: string, icon?: string) => ({ ...entry(ref), agentRef: `${scope === 'project' ? 'project:p' : scope}:${ref}`, scope,
       projectId: scope === 'project' ? 'p' : null, def: { ...entry(ref).def, unimux: { provider: 'claude', displayName: 'Recenzent', icon } } });
-    catalog.mockResolvedValueOnce([named('tester', 'unimux', 'database'), named('rev-fast', 'project')]);
+    catalog.mockResolvedValueOnce([named('tester', 'unimux', 'database'), named('rev-fast', 'project')] as any);
     await open();
     await search('napraw logowanie');
     expect(row('Napraw logowanie').textContent).toContain('Recenzent (tester, unimux) · Alfa');
