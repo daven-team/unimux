@@ -65,6 +65,8 @@ pub struct ConsentSubject {
     /// The user allowed another content for the same subject before.
     pub changed: bool,
     pub owner_label: String,
+    /// The terminal cell whose agent asks: the user may have muted it.
+    pub cell: Option<String>,
     pub card: Option<ConsentCard>,
     pub script: ConsentScript,
 }
@@ -138,9 +140,9 @@ impl ConsentAsker {
 
     /// Asks the user and waits for the answer.
     pub async fn ask(&self, request: ConsentSubject, wait: Duration) -> ConsentAnswer {
-        let owner = request.owner_label.clone();
+        let (owner, cell) = (request.owner_label.clone(), request.cell.clone());
         let answer = self.question(request);
-        (self.attention)(Asking::New { cell: None, name: &owner });
+        (self.attention)(Asking::New { cell: cell.as_deref(), name: &owner });
         match tokio::time::timeout(wait, answer).await {
             Ok(Ok(true)) => ConsentAnswer::Allowed,
             Ok(Ok(false)) => ConsentAnswer::Denied,
@@ -355,6 +357,26 @@ pub(super) mod tests {
         lab.answer(&question, true).await;
         assert_eq!(faster.await.unwrap(), Ok(SetRefreshOutcome::Allowed));
         lab.rig.ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn the_question_of_a_muted_cell_brings_no_notification() {
+        for (muted, told) in [(false, 1), (true, 0)] {
+            let lab = lab();
+            let mute = |state: &Value| {
+                let mut state = state.clone();
+                state["projects"][0]["tabs"][0]["cells"][0]["muted"] = json!(muted);
+                Ok(state)
+            };
+            lab.rig.ctx.state.change(mute, None, false).unwrap();
+            let os = crate::commands::os::tests::recording(&lab.rig.ctx);
+            let running = lab.set(script(), LONG);
+            let question = lab.question(0).await;
+            lab.answer(&question, false).await;
+            running.await.unwrap().unwrap();
+            assert_eq!(os.told().len(), told, "muted: {muted}");
+            lab.rig.ctx.saver.stop();
+        }
     }
 
     #[tokio::test]
