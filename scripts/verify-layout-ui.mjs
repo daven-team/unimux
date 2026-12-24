@@ -8,7 +8,8 @@
 // - a long cell hint scrolls inside its box like a long error;
 // - a long cell error keeps its "Try again" button inside the cell (the error box is injected into a real cell with the markup
 //   of CellView, because a spawn error with a long message cannot be produced without a broken CLI);
-// - an error in a narrow cell can be read: the text has the width of the box, the button stands under it;
+// - an error in a narrow cell can be read: the text has the width of the box, the button stands under it; in the low cells of a
+//   grid of 4 rows at least one line of the text is left and the button stays inside the box;
 // - the sign-in terminal of the auth dialog fits a short window without scrolling the dialog (the dialog markup of AuthModal is
 //   injected, because a real sign-in would start a CLI).
 // VERIFY_TAG=before only takes screenshots and prints the measurements (for a build of the old code).
@@ -201,10 +202,13 @@ try {
     div.className = 'cell-hint';
     div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Close</span></button>';
     div.firstChild.textContent = Array.from({ length: 30 }, () => 'The terminal sent mouse events to the shell - the mode was reset.').join(' ');
-    cell.appendChild(div);
+    const layer = document.createElement('div');
+    layer.className = 'cell-notes';
+    layer.appendChild(div);
+    cell.querySelector('.cell-main').appendChild(layer);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
     const r = { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight, textInside: g.getBoundingClientRect().bottom <= e.bottom + 1 };
-    div.remove();
+    layer.remove();
     return r;
   })()`);
   console.log('long cell hint', JSON.stringify(hint));
@@ -221,7 +225,10 @@ try {
     div.dataset.testid = 'cell-error';
     div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Try again</span></button>';
     div.firstChild.textContent = Array.from({ length: 30 }, (_, i) => 'spawn failed: the command could not be started in C:\\\\some\\\\very\\\\long\\\\path\\\\number-' + i).join(' ');
-    cell.appendChild(div);
+    const layer = document.createElement('div');
+    layer.className = 'cell-notes';
+    layer.appendChild(div);
+    cell.querySelector('.cell-main').appendChild(layer);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
     return { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight };
   })()`);
@@ -230,28 +237,53 @@ try {
   expect(error.box[0] >= error.head && error.box[1] <= error.cell[1], 'the error box leaves the cell body', error);
   expect(error.button[0] >= error.box[0] && error.button[1] <= error.box[1], 'the Try again button is not visible', error);
   expect(error.textScrolls, 'the long text does not scroll inside the box', error);
-  await app.evaluate(`document.querySelectorAll(${js(tid('cell-error'))}).forEach((e) => e.remove()), true`);
+  await app.evaluate(`document.querySelectorAll('.cell-notes').forEach((e) => e.remove()), true`);
 
   // An error and a hint in the narrow cells of a small window, with the longest button text (Polish).
+  const note = (index, kind) => app.evaluate(`(() => {
+    const cell = document.querySelectorAll(${js(CELL)})[${index}];
+    const layer = document.createElement('div');
+    layer.className = 'cell-notes';
+    layer.innerHTML = '<div class="${kind}"><span class="cell-note-text">Folder nie istnieje: C:\\\\Users\\\\someone\\\\Projects\\\\gone</span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Spr\u00f3buj ponownie</span></button></div>';
+    cell.querySelector('.cell-main').appendChild(layer);
+    const div = layer.firstChild, text = div.firstChild;
+    const c = cell.getBoundingClientRect(), e = div.getBoundingClientRect(), t = text.getBoundingClientRect(), b = div.lastChild.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect();
+    const r = { cell: [Math.round(c.width), Math.round(c.height)], text: [Math.round(t.width), text.clientHeight], hidden: text.scrollHeight - text.clientHeight,
+      under: b.top >= t.bottom, buttonInside: b.left >= e.left && b.right <= e.right && b.top >= e.top && b.bottom <= e.bottom, boxInside: e.top >= h.bottom && e.bottom <= c.bottom };
+    layer.remove();
+    return r;
+  })()`);
   for (const [width, height] of [[800, 500], [900, 560]]) {
     await size(width, height);
     for (const kind of ['cell-error', 'cell-hint']) {
-      const narrow = await app.evaluate(`(() => {
-        const cell = document.querySelectorAll(${js(CELL)})[3];
-        const div = document.createElement('div');
-        div.className = ${js(kind)};
-        div.innerHTML = '<span class="cell-note-text">Folder nie istnieje: C:\\\\Users\\\\someone\\\\Projects\\\\gone</span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Spr\u00f3buj ponownie</span></button>';
-        cell.querySelector('.cell-main').appendChild(div);
-        const e = div.getBoundingClientRect(), t = div.firstChild.getBoundingClientRect(), b = div.lastChild.getBoundingClientRect();
-        const r = { cell: Math.round(cell.getBoundingClientRect().width), box: [Math.round(e.left), Math.round(e.right)], text: Math.round(t.width), textBottom: Math.round(t.bottom), button: [Math.round(b.left), Math.round(b.right), Math.round(b.top)], hidden: div.firstChild.scrollHeight - div.firstChild.clientHeight };
-        div.remove();
-        return r;
-      })()`);
+      const narrow = await note(3, kind);
       console.log(`narrow ${kind} at ${width}x${height}`, JSON.stringify(narrow));
-      expect(narrow.button[0] >= narrow.box[0] && narrow.button[1] <= narrow.box[1], `the button leaves the narrow ${kind}`, narrow);
-      expect(narrow.text >= 80 && narrow.textBottom <= narrow.button[2] && narrow.hidden <= 0, `the narrow ${kind} cannot be read`, narrow);
+      expect(narrow.buttonInside && narrow.boxInside, `the button leaves the narrow ${kind}`, narrow);
+      expect(narrow.text[0] >= 80 && narrow.under && narrow.hidden <= 0, `the narrow ${kind} cannot be read`, narrow);
     }
   }
+
+  // The same in the low cells of a grid of 4 rows: the first row has two or three cells, the other cells take the rest.
+  const setLayout = (layout) => app.evaluate(`window.__mc.useStore.setState((st) => ({ s: { ...st.s, projects: st.s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, layout: ${js(layout)} })) })) } })), true`);
+  const before = await app.evaluate('window.__mc.useStore.getState().s.projects[0].tabs[0].layout');
+  const area = (col, row, colSpan, rowSpan) => ({ col, row, colSpan, rowSpan });
+  for (const layout of [
+    { cols: 2, rows: 4, areas: [area(0, 0, 1, 1), area(1, 0, 1, 1), area(0, 1, 1, 3), area(1, 1, 1, 3)] },
+    { cols: 3, rows: 4, areas: [area(0, 0, 1, 1), area(1, 0, 1, 1), area(2, 0, 1, 1), area(0, 1, 3, 3)] },
+  ]) {
+    await setLayout(layout);
+    for (const [width, height] of [[800, 500], [900, 560]]) {
+      await size(width, height);
+      for (const kind of ['cell-error', 'cell-hint']) {
+        const low = await note(0, kind);
+        console.log(`low ${kind}, ${layout.cols} columns at ${width}x${height}`, JSON.stringify(low));
+        expect(low.cell[1] < 125, 'the cell of the 4-row grid is not low', low);
+        expect(low.buttonInside && low.boxInside, `the button leaves the low ${kind}`, low);
+        expect(low.text[0] >= 60 && low.text[1] >= 16, `the low ${kind} cannot be read`, low);
+      }
+    }
+  }
+  await setLayout(before);
 
   // V8: the auth dialog (injected with the markup of AuthModal) in a 500px-high window.
   await size(900, 500);
