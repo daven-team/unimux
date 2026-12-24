@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 /** A call of the tool that asks the user, in the steps of a turn: the questions and answers, no JSON. */
 import { beforeAll, expect, it } from 'vitest';
+import { mount } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const file = '../src/renderer/src/agent/cards/AnsweredQuestions';
+const storeFile = '../src/renderer/src/store';
+const toolCard = '../src/renderer/src/agent/cards/ToolCallCard';
 let questionsOfCall: any;
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined } });
+  Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined) } });
   ({ questionsOfCall } = await import(/* @vite-ignore */ file));
 });
 
@@ -26,6 +29,19 @@ it('has the questions alone while there is no answer', () => {
   }
 });
 
-it('leaves any other call and a cut input as they are', () => {
-  for (const other of [{ name: 'Read' }, { server: 'mine' }, { inputSummary: '{"questions":[{"quest...' }, { inputSummary: 'null' }, { inputSummary: '{"questions":[]}' }]) expect(questionsOfCall(call(other))).toBeNull();
+it('leaves any other call as it is', () => {
+  for (const other of [{ name: 'Read' }, { server: 'mine' }]) expect(questionsOfCall(call(other))).toBeNull();
+});
+
+it('shows the result and no JSON for a call of an older log whose input was cut', async () => {
+  const React = await import('react');
+  const { ToolCallCard } = await import(/* @vite-ignore */ toolCard);
+  const { update } = await import(/* @vite-ignore */ storeFile);
+  update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } }));
+  for (const inputSummary of ['{"questions":[{"quest...', 'null', '{"questions":[]}']) {
+    const item = { kind: 'toolCall', id: 'c', turnId: 't:1', startedAt: 1, endedAt: 2, isError: false, ...call({ inputSummary, resultSummary: 'You said: here' }) };
+    const mounted = await mount(React.createElement(ToolCallCard, { entry: { kind: 'item', item, streaming: false } }));
+    expect(mounted.container.textContent).toBe('Agent questionYou said: here');
+    await mounted.unmount();
+  }
 });
