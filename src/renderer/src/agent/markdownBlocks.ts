@@ -2,8 +2,14 @@
  * An assistant message as a list of top-level Markdown blocks. While it streams, only its last block still changes, so the
  * finished ones are parsed, sanitized and drawn once.
  */
-import { Lexer } from 'marked';
+import { Lexer, type Token, type Tokens } from 'marked';
 import { closeEmphasis } from './openEmphasis';
+
+/** `[label]: address`, with the label in the form in which `marked` compares labels. */
+interface Definition {
+  label: string;
+  raw: string;
+}
 
 export interface MdBlock {
   /** FNV-1a (32-bit hex) of `raw`. */
@@ -13,8 +19,8 @@ export interface MdBlock {
   open: boolean;
   /** A fenced block with a chart (docs/dashboard-charts.md). */
   chart: boolean;
-  /** The label that a definition (`[label]: address`) gives an address. */
-  defines?: string;
+  /** The definitions in this block, also those in a list or a quote. A definition of its own is a block that draws nothing. */
+  defines?: Definition[];
   /** The definitions from the whole message that this block names, as it is drawn alone. */
   refs?: string;
 }
@@ -28,6 +34,14 @@ function fnv1a(text: string): string {
 /** The line breaks `marked` works with. */
 const normalized = (text: string): string => text.replace(/\r\n|\r/g, '\n');
 
+/** The definitions in a token, in the order of the text; lists and quotes can hold them at any depth. */
+function definitionsIn(token: Token): Definition[] {
+  if (token.type === 'def') return [{ label: token.tag, raw: token.raw.trim() }];
+  if (token.type === 'list') return (token as Tokens.List).items.flatMap((item) => item.tokens.flatMap(definitionsIn));
+  if (token.type === 'blockquote') return (token as Tokens.Blockquote).tokens.flatMap(definitionsIn);
+  return [];
+}
+
 /** The blocks of a normalized text from `from` on, each with where it starts. */
 function lexBlocks(text: string, from: number, complete: boolean): { block: MdBlock; start: number }[] {
   const found: { block: MdBlock; start: number }[] = [];
@@ -37,7 +51,8 @@ function lexBlocks(text: string, from: number, complete: boolean): { block: MdBl
     const { raw, type } = token;
     if (type !== 'space') {
       const block: MdBlock = { hash: fnv1a(raw), raw, open: false, chart: type === 'code' && token.lang === 'chart' };
-      if (type === 'def') block.defines = token.tag;
+      const defines = definitionsIn(token);
+      if (defines.length > 0) block.defines = defines;
       found.push({ block, start });
     }
     start += raw.length;
@@ -47,7 +62,7 @@ function lexBlocks(text: string, from: number, complete: boolean): { block: MdBl
   return found;
 }
 
-/** What is added to a fence that nobody closed would be code. */
+/** Brackets in a fence are code. */
 const FENCED = /^ {0,3}(?:```|~~~)/;
 
 /** What stands in brackets, without brackets in it. */
@@ -57,11 +72,11 @@ const LABEL = /\[((?:\\.|[^\[\]\\])+)\]/g;
 function withRefs(blocks: MdBlock[]): MdBlock[] {
   const definitions = new Map<string, string>();
   // The first one counts, as in Markdown.
-  for (const { defines, raw } of blocks) if (defines && !definitions.has(defines)) definitions.set(defines, raw.trim());
+  for (const { label, raw } of blocks.flatMap(({ defines }) => defines ?? [])) if (!definitions.has(label)) definitions.set(label, raw);
   if (definitions.size === 0) return blocks;
   return blocks.map((block) => {
-    if (block.defines || !block.raw.includes('[') || FENCED.test(block.raw)) return block;
-    // The form in which `marked` compares labels.
+    const isDefinition = block.defines?.[0].raw === block.raw.trim();
+    if (isDefinition || !block.raw.includes('[') || FENCED.test(block.raw)) return block;
     const text = block.raw.toLowerCase().replace(/\s+/g, ' ');
     const named = new Set([...text.matchAll(LABEL)].flatMap(([, label]) => definitions.get(label) ?? []));
     return named.size > 0 ? { ...block, refs: [...named].join('\n') } : block;
@@ -113,7 +128,8 @@ export function createBlockRenderer(render: (raw: string, highlighted: boolean) 
   const kept = new Map<string, { raw: string; html: string }>();
   return {
     html(block, highlighted, kind = '') {
-      const complete = (text: string) => (block.refs ? `${text}\n\n${block.refs}` : text);
+      // Before the text: the first definition of a label counts, and the block can have a later one of its own.
+      const complete = (text: string) => (block.refs ? `${block.refs}\n\n${text}` : text);
       if (block.open) return render(complete(closeEmphasis(block.raw)), highlighted);
       const raw = complete(block.raw);
       const key = `${block.hash}${highlighted ? 'h' : 'p'}${kind}`;
