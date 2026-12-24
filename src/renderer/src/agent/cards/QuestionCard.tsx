@@ -32,6 +32,14 @@ const OWN_FIELD = 'chat-question__own';
 const CHOICE = 'input, [role="checkbox"]';
 const PICKED = 'input:checked, [aria-checked="true"]';
 
+interface ChoiceProps {
+  isPicked: boolean;
+  onPick: (isPicked: boolean) => void;
+  testId: string;
+  words: ReactNode;
+  about?: string;
+}
+
 function Question({ question, draft, onDraft }: QuestionProps) {
   const { tr } = useI18n();
   const name = useId();
@@ -50,7 +58,7 @@ function Question({ question, draft, onDraft }: QuestionProps) {
       </div>
     );
   }
-  const choice = (key: number, isPicked: boolean, onPick: (isPicked: boolean) => void, testId: string, words: ReactNode, about?: string) => {
+  const choice = (key: number, { isPicked, onPick, testId, words, about }: ChoiceProps) => {
     const named = { 'aria-labelledby': `${name}-${key}`, 'aria-describedby': about === undefined ? undefined : `${name}-${key}-about` };
     return (
       <label key={key} className="chat-question__choice">
@@ -72,12 +80,14 @@ function Question({ question, draft, onDraft }: QuestionProps) {
         {title}
         {multiSelect && <span className="chat-question__about">{tr('Możesz zaznaczyć kilka.')}</span>}
       </legend>
-      {choices.map((label, i) => choice(
-        i, draft.picked.includes(label), () => onDraft(picking(question, draft, label)), `question-choice-${id}-${i}`, visibleText(label),
-        Object.hasOwn(choiceDescriptions, label) ? choiceDescriptions[label] : undefined,
-      ))}
+      {choices.map((label, i) => choice(i, {
+        isPicked: draft.picked.includes(label), onPick: () => onDraft(picking(question, draft, label)), testId: `question-choice-${id}-${i}`,
+        words: visibleText(label), about: Object.hasOwn(choiceDescriptions, label) ? choiceDescriptions[label] : undefined,
+      }))}
       {takesOwn(question) && <>
-        {choice(choices.length, draft.isOwn, (isOwn) => onDraft(choosingOwn(question, draft, isOwn)), `question-other-${id}`, tr('Inna odpowiedź'))}
+        {choice(choices.length, {
+          isPicked: draft.isOwn, onPick: (isOwn) => onDraft(choosingOwn(question, draft, isOwn)), testId: `question-other-${id}`, words: tr('Inna odpowiedź'),
+        })}
         <Input {...own} aria-labelledby={`${name}-${choices.length}`} onChange={(words) => onDraft({ ...choosingOwn(question, draft, words.trim() !== '' || draft.isOwn), own: words })} />
       </>}
     </fieldset>
