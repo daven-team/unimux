@@ -1,5 +1,5 @@
 use super::super::header::tests::{gif_of, png_of};
-use super::super::{Roots, resolve_local};
+use super::super::{Roots, resolve_local, set_age};
 use super::*;
 use crate::adapter::{Attachment, AttachmentKind};
 use crate::event::ItemBody;
@@ -372,22 +372,6 @@ fn a_disk_without_marks_gets_the_file_all_the_same() {
     assert_eq!(left, ["data", "project", "saved.docx"]);
 }
 
-/// Makes the folder of an opened copy as old as one that is swept.
-fn age(copy: &str) {
-    let folder = Path::new(copy).parent().unwrap();
-    let mut options = std::fs::OpenOptions::new();
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS for a folder.
-        options.access_mode(0x100).custom_flags(0x0200_0000);
-    }
-    #[cfg(unix)]
-    options.read(true);
-    let old = std::time::SystemTime::now() - OPENED_FOR - Duration::from_secs(60);
-    options.open(folder).unwrap().set_modified(old).unwrap();
-}
-
 #[test]
 fn an_opened_copy_is_swept_but_never_the_work_of_the_user() {
     let rig = rig();
@@ -400,11 +384,26 @@ fn an_opened_copy_is_swept_but_never_the_work_of_the_user() {
     std::fs::write(Path::new(&beside).with_file_name("offer 2.docx"), "work").unwrap();
     set_read_only(Path::new(&over), false).unwrap();
     std::fs::write(&over, "work").unwrap();
-    [&seen, &beside, &over].into_iter().for_each(|copy| age(copy));
+    [&seen, &beside, &over].into_iter().for_each(|copy| set_age(Path::new(copy).parent().unwrap(), 8));
     let fresh = open();
     let is_there = |copy: &str| Path::new(copy).exists();
     assert_eq!([&seen, &beside, &over, &fresh].map(|copy| is_there(copy)), [false, true, true, true]);
     assert!(!Path::new(&seen).parent().unwrap().exists());
+}
+
+/// The original is as good as the copy that unimux took away, as long as it is the same.
+#[test]
+fn a_removed_file_opens_its_original() {
+    let rig = rig();
+    let path = rig.write("report.txt", b"numbers");
+    let media = rig.add("report.txt").unwrap();
+    rig.store.clear(Some(&rig.thread)).unwrap();
+    let target = || rig.store.open_target(&rig.owner, &media.id, &rig.place);
+    let original = shown_path(&std::fs::canonicalize(&path).unwrap());
+    assert_eq!(target().unwrap(), OpenTarget { path: original, is_copy: false });
+    std::fs::write(&path, b"NUMBERS").unwrap();
+    assert!(matches!(target(), Err(MediaError::Removed(Removal::User))));
+    assert!(!rig.store.dirs.media_open_dir().exists());
 }
 
 /// Only a file that lost its original has something to tell the user.

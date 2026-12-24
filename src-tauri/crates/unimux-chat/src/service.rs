@@ -67,6 +67,8 @@ pub(crate) const MIN_SECRET_CHARS: usize = 6;
 const SHUTDOWN_STOP_WAIT: Duration = Duration::from_millis(800);
 /// How often the threads not used for `archiveAfterDays` are archived while the app runs.
 const ARCHIVE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The first look at the pictures and files of the chats waits this long, so that it does not slow the start down.
+const MEDIA_SWEEP_AFTER: Duration = Duration::from_secs(2 * 60);
 
 const NO_WORKTREES: &str = "worktrees are not available";
 
@@ -979,6 +981,17 @@ async fn archive_daily(shared: Weak<Shared>) {
     }
 }
 
+/// Clears up the pictures and files of the chats once the start is over, and then every day.
+async fn sweep_media(media: Weak<MediaStore>) {
+    let mut wait = MEDIA_SWEEP_AFTER;
+    loop {
+        tokio::time::sleep(wait).await;
+        wait = ARCHIVE_EVERY;
+        let Some(media) = media.upgrade() else { return };
+        let _ = tokio::task::spawn_blocking(move || media.sweep()).await;
+    }
+}
+
 /// The decision for a call of the `approval` tool; `None` without a live session.
 async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Option<Value> {
     if !shared.live.lock().entries.contains_key(&thread) {
@@ -1079,7 +1092,7 @@ impl ChatService {
                 me: me.clone(),
                 deps,
                 data_dir,
-                media: Arc::new(MediaStore::new(&dirs)),
+                media: Arc::new(MediaStore::new(&dirs).with_threads(index.clone())),
                 dirs,
                 factory,
                 pools: Arc::new(HostPools::new()),
@@ -1112,7 +1125,8 @@ impl ChatService {
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
     /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
     /// `bridge` files of archived and unknown threads. When the index is sound ([`ChatService::index_is_sound`]), also the
-    /// queues and branch files of unknown ones, and the worktrees that waited for it. Needs a tokio runtime.
+    /// queues and branch files of unknown ones, and the worktrees that waited for it. The pictures and files of the chats are
+    /// swept later, in the background. Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
         self.shared.archive_idle();
@@ -1123,6 +1137,7 @@ impl ChatService {
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
+        tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
     }
 
     /// Whether a thread this service does not know is really gone. Every clean-up of what is kept for threads (queues, branch

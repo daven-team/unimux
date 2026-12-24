@@ -671,6 +671,35 @@ async fn with_a_damaged_index_a_lost_thread_keeps_its_pictures() {
     }
 }
 
+/// The start itself does not wait for the pictures and files; they are cleared up soon after it, and every day.
+#[tokio::test(start_paused = true)]
+async fn the_pictures_of_nobody_go_after_the_start_and_every_day() {
+    use crate::media::{MediaOwner, NewMedia};
+    use crate::store::ChatDirs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+    let deps = std::sync::Arc::new(FakeDeps::default());
+    let svc = crate::service::ChatService::with_factory(deps, dir.path().to_path_buf(), factory);
+    let folder = |id: &crate::ids::ThreadId| ChatDirs::in_data_dir(dir.path()).media_dir().join(&id.0);
+    let add_old = || {
+        let id = crate::ids::ThreadId::new();
+        let new = NewMedia::new("a.txt", crate::event::MediaOrigin::User);
+        svc.media().add_bytes(&MediaOwner::from(&id), b"x", new).unwrap();
+        crate::media::set_age(&folder(&id), 8);
+        id
+    };
+    let first = add_old();
+    svc.startup_sweep();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(folder(&first).exists());
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert!(!folder(&first).exists());
+    let next = add_old();
+    tokio::time::sleep(Duration::from_secs(25 * 60 * 60)).await;
+    assert!(!folder(&next).exists());
+}
+
 /// A thread that was lost with the index may work in the same worktree.
 #[tokio::test(start_paused = true)]
 async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays() {
