@@ -168,6 +168,10 @@ pub(crate) enum Cmd {
         caption: Option<String>,
         reply: Reply<Result<Vec<ChatMedia>, ChatError>>,
     },
+    /// See [`crate::service::ChatService::is_user_turn`].
+    IsUserTurn {
+        reply: Reply<bool>,
+    },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
         reply: Reply<TailSnapshot>,
@@ -469,6 +473,8 @@ struct Session {
 struct OpenTurn {
     id: TurnId,
     origin: TurnOrigin,
+    /// The user started it or wrote into it.
+    has_user: bool,
     started_ms: i64,
     /// The newest message of the agent, for the observers.
     last_text: Option<String>,
@@ -916,6 +922,9 @@ impl Actor {
             Cmd::ShowMedia { items, caption, reply } => {
                 let _ = reply.send(self.show_media(items, caption));
             }
+            Cmd::IsUserTurn { reply } => {
+                let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
+            }
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
@@ -1284,7 +1293,9 @@ impl Actor {
         }
         let message = self.held.take().unwrap_or_else(|| self.waiting(&input, origin));
         let UserInput { text, attachments } = input;
-        if let Some(item_id) = self.turn.as_mut().map(OpenTurn::next_id) {
+        if let Some(turn) = self.turn.as_mut() {
+            turn.has_user |= automation_origin(origin).is_none();
+            let item_id = turn.next_id();
             self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
         }
         match result {
@@ -2309,6 +2320,7 @@ impl Actor {
         self.turn = Some(OpenTurn {
             id: id.clone(),
             origin,
+            has_user: automation_origin(origin).is_none(),
             started_ms: self.now(),
             last_text: None,
             next_item: 1,

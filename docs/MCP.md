@@ -73,7 +73,8 @@ Wątek trybu Agent ma na liście także `chat`; wątek kanału Dyrygenta woła j
 Poproś agenta w trybie Agent o zrzut ekranu, wykres albo raport, a zobaczysz go w czacie. Agent woła `chat` `show`; unimux robi własną kopię pliku, więc oryginał można potem usunąć. PNG, JPG, GIF i WebP (do 20 MB) widać od razu, każdy inny plik (do 100 MB) to karta. Wywołanie pokazuje wszystkie pliki albo żaden, a ten sam plik w jednej turze pojawia się raz.
 
 - **Bez pytania:** pliki z folderu wątku, jego worktree i projektu, oraz obrazy z folderu tymczasowego systemu i obrazy, które wygenerował Codex. Gdy projektem jest cały folder domowy albo dysk, bez pytania przechodzą tylko obrazy.
-- **unimux pyta, za każdym razem i z pełną ścieżką:** pliki z innych miejsc oraz takie, które mogą zawierać hasła lub klucze (`.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, foldery `.ssh`, `.aws`, `.claude`, `.codex` i podobne), także w projekcie. Plik zmieniony w czasie pytania nie jest pokazywany. W harmonogramie i przepływie pracy nikt nie odpowie, więc taki plik jest odrzucany.
+- **unimux pyta, za każdym razem i z pełną ścieżką:** pliki z innych miejsc oraz takie, które mogą zawierać hasła lub klucze (`.env`, `*.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, magazyny kluczy, `.git/config`, foldery `.ssh`, `.aws`, `.claude`, `.codex` i podobne), także w projekcie. Plik zmieniony w czasie pytania nie jest pokazywany. Po 2 minutach bez odpowiedzi nic nie jest pokazywane, a agent dowiaduje się, że nikt nie odpowiedział, a nie że odmówiłeś. Gdy działa harmonogram lub przepływ pracy, nikt nie odpowie, więc taki plik jest wtedy odrzucany; gdy sam napiszesz w tym wątku, unimux zapyta.
+- **Gdy automatyzacja jest wstrzymana**, wszystko to działa jak zwykle.
 - **Nigdy:** dane samego unimux i pliki z innego komputera.
 
 Agent bez narzędzi unimux (Pi albo wyłączony przełącznik) dostaje wskazówkę, żeby wstawić obraz albo link do pliku w swojej odpowiedzi.

@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
-use unimux_chat::{AdapterCaps, ItemBody, SendMode, ThreadEvent, UserInput};
+use unimux_chat::{AdapterCaps, ItemBody, SendMode, ThreadEvent, TurnOrigin, TurnStatus, UserInput};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::AppActions;
 use unimux_mcp::apptools::find;
@@ -26,10 +26,10 @@ struct Lab {
     chat: Arc<ChatService>,
     /// `project`, the folder of the threads, and `other` next to it.
     files: tempfile::TempDir,
-    _factory: Arc<ScriptedFactory>,
+    factory: Arc<ScriptedFactory>,
 }
 
-/// Two threads whose agents work: the user's, and one of a routine.
+/// Two threads whose agents work: the user's, and one of a routine, each for a message of its own.
 async fn lab() -> Lab {
     let state = json!({ "version": 1,
         "projects": [{ "id": "p", "name": "Proj", "path": "/p", "tabs": [{ "id": "g", "name": "Team", "cells": [
@@ -62,7 +62,8 @@ async fn lab() -> Lab {
     assert!(ctx.chat.set(chat.clone()).is_ok());
     for id in [MINE, ROUTINE] {
         factory.push_turn(vec![ScriptStep::Hold]);
-        chat.send(&ThreadId(id.into()), UserInput { text: "go".into(), ..Default::default() }, SendMode::Queue).await.unwrap();
+        let origin = if id == ROUTINE { TurnOrigin::Routine } else { TurnOrigin::User };
+        chat.send_as(&ThreadId(id.into()), said("go"), SendMode::Queue, origin).await.unwrap();
     }
     for _ in 0..2000 {
         if factory.turns_taken() {
@@ -71,7 +72,11 @@ async fn lab() -> Lab {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     let (bridge, sent) = bridge_over(&ctx, &[]);
-    Lab { ctx, bridge, sent, chat, files, _factory: factory }
+    Lab { ctx, bridge, sent, chat, files, factory }
+}
+
+fn said(text: &str) -> UserInput {
+    UserInput { text: text.into(), ..Default::default() }
 }
 
 impl Lab {
@@ -98,8 +103,18 @@ impl Lab {
 
     /// Shows files that need a question: the question and the outcome after `allow`; `meanwhile` runs before the answer.
     async fn asked(&self, paths: Value, allow: bool, meanwhile: impl FnOnce()) -> (Value, Result<Value, OpError>) {
+        self.asked_as(MINE, paths, allow, meanwhile).await
+    }
+
+    async fn asked_as(
+        &self,
+        thread: &str,
+        paths: Value,
+        allow: bool,
+        meanwhile: impl FnOnce(),
+    ) -> (Value, Result<Value, OpError>) {
         self.sent.lock().clear();
-        let (bridge, call) = (self.bridge.clone(), self.call(&actor(MINE), json!({ "paths": paths })));
+        let (bridge, call) = (self.bridge.clone(), self.call(&actor(thread), json!({ "paths": paths })));
         let running = tokio::spawn(async move { bridge.run(call, find("chat", "show").unwrap()).await });
         let question = sent_event(&self.sent, "mcp:confirm").await;
         meanwhile();
@@ -234,6 +249,63 @@ async fn a_run_nobody_watches_is_refused_instead_of_asked() {
     assert_eq!(error(lab.show_as(&actor(ROUTINE), json!([other])).await), NOBODY_THERE);
     assert_eq!(names(&lab.show_as(&actor(ROUTINE), json!([own])).await.unwrap()), ["a.txt"]);
     assert!(!lab.was_asked());
+
+    // In the morning the user goes on in the thread of the run, and is there to answer.
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    for _ in [MINE, ROUTINE] {
+        lab.factory.release_hold(TurnStatus::Completed);
+    }
+    lab.chat.send(&ThreadId(ROUTINE.into()), said("give me that report"), SendMode::Queue).await.unwrap();
+    for _ in 0..2000 {
+        if lab.chat.is_user_turn(&ThreadId(ROUTINE.into())).await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let (_, result) = lab.asked_as(ROUTINE, json!([other]), true, || ()).await;
+    assert_eq!(names(&result.unwrap()), ["b.txt"]);
+}
+
+#[tokio::test]
+async fn a_question_nobody_answered_is_not_told_as_the_users_no() {
+    let lab = lab().await;
+    let other = lab.write("other/notes.txt", "x");
+    let (bridge, call) = (lab.bridge.clone(), lab.call(&actor(MINE), json!({ "paths": [other] })));
+    let running = tokio::spawn(async move { bridge.run(call, find("chat", "show").unwrap()).await });
+    sent_event(&lab.sent, "mcp:confirm").await;
+    // Nothing else is left to do, so the clock goes on to the end of the dialog by itself.
+    tokio::time::pause();
+    let told = error(running.await.unwrap());
+    assert_eq!(told, NOBODY_ANSWERED);
+    assert!(told.contains("not a decision of the user") && !told.contains("denied"), "{told}");
+    assert_eq!((lab.entries().await.len(), lab.kept()), (0, 0));
+}
+
+/// The pause is about the team; the user goes on in the chat and sees what the agent shows there.
+#[tokio::test]
+async fn files_show_through_the_tools_while_automation_is_paused() {
+    let lab = lab().await;
+    let paused = |state: &Value| {
+        let mut state = state.clone();
+        state["automation"]["paused"] = json!(true);
+        Ok(state)
+    };
+    lab.ctx.state.change(paused, None, false).unwrap();
+    let tools = unimux_mcp::apptools::AppTools::new(lab.bridge.clone());
+    let member = crate::mcp_app::tests::Member(Arc::clone(&lab.ctx));
+    let ctx = unimux_mcp::host::plain_ctx(&actor(MINE), false);
+    let (shot, other) = (lab.write("project/shot.png", png(1)), lab.write("other/notes.txt", "x"));
+    let show = |path: &PathBuf| json!({ "action": "show", "paths": [path] });
+    let shown = tools.call(&member, "chat", show(&shot), &ctx).await.unwrap();
+    assert_eq!(names(&shown), ["shot.png"]);
+    assert!(!lab.was_asked());
+    // One that needs the user asks as at any other time.
+    let answer = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    };
+    let (shown, ()) = tokio::join!(tools.call(&member, "chat", show(&other), &ctx), answer);
+    assert_eq!(names(&shown.unwrap()), ["notes.txt"]);
 }
 
 #[test]

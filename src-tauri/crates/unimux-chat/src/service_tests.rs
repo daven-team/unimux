@@ -625,6 +625,34 @@ async fn a_request_the_user_answered_the_second_time_did_not_run_out() {
     }
 }
 
+/// The user is in a turn the user began or wrote into, whoever started the thread.
+#[tokio::test(start_paused = true)]
+async fn the_turn_of_an_automation_is_the_users_once_the_user_writes_into_it() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    assert!(!h.svc.is_user_turn(&t).await, "no turn runs");
+    for (origin, is_user) in [
+        (TurnOrigin::User, true),
+        (TurnOrigin::Queue, true),
+        (TurnOrigin::Routine, false),
+        (TurnOrigin::Workflow, false),
+        (TurnOrigin::Wait, false),
+    ] {
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send_as(&t, input("go"), SendMode::Queue, origin).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.svc.is_user_turn(&t).await, is_user, "{origin:?}");
+        h.svc.send_as(&t, input("a step"), SendMode::Steer, TurnOrigin::Workflow).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.svc.is_user_turn(&t).await, is_user, "{origin:?}");
+        h.svc.send(&t, input("and show me"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert!(h.svc.is_user_turn(&t).await, "{origin:?}");
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn unknown_threads_and_sessions_held_by_a_cell_are_refused() {
     use crate::caps::SessionOwner;

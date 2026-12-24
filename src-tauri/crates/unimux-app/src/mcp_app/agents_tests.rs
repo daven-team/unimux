@@ -12,7 +12,7 @@ use unimux_mcp::apptools::{APP_ACTIONS, find, schema};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
-use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+use crate::mcp_app::tests::{Member, Sent, bridge_over, last, sent_event};
 
 /// Threads of the lab: the user's, one its agent started (depth 1), one that one started (depth 2).
 const MINE: &str = "11111111-1111-4111-8111-111111111111";
@@ -554,30 +554,6 @@ async fn an_agent_of_a_project_file_has_no_full_access() {
     crate::orchestration::conductor::tests::project_agents(&lab.ctx, "p");
     assert_eq!(launch_of(&lab.bridge, "project:p:free").await.unwrap().permission, PermissionLevel::Auto);
     assert_eq!(error(run(&lab, start_args("project:p:pi")).await), FULL_ACCESS);
-}
-
-/// The registry's view of the app: every cell is a member over the app's state.
-struct Member(Arc<crate::context::AppContext>);
-
-impl unimux_mcp::Automation for Member {
-    fn state(&self) -> Arc<Value> {
-        self.0.state.get()
-    }
-    fn role_of(&self, _cell: &str) -> Option<unimux_mcp::Role> {
-        Some(unimux_mcp::Role::Member)
-    }
-    fn prompts_shown(&self, _cell: &str) -> Arc<parking_lot::Mutex<std::collections::HashSet<String>>> {
-        Arc::default()
-    }
-    fn execute(
-        &self,
-        _op: &str,
-        _args: Value,
-        _actor: &str,
-        _cancel: Option<tokio_util::sync::CancellationToken>,
-    ) -> unimux_mcp::tools::BoxFuture<'static, Result<Value, OpError>> {
-        Box::pin(async { Err(OpError::message("no team operations here")) })
-    }
 }
 
 /// The pause refuses a start that comes through the tools of an agent too, and that refusal is in Activity; every other

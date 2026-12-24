@@ -183,7 +183,12 @@ impl AppBridge {
         if !asks(gate, &state) {
             return Ok(true);
         }
-        Ok(self.confirm_text(&call.cell, text.with_input(call.args.clone())).await)
+        Ok(self.user_says(call, text).await == Some(true))
+    }
+
+    /// The user's own answer to a question that the pause and the settings do not touch; `None` when nobody answered in time.
+    pub async fn user_says(&self, call: &AppCall, text: ConfirmText) -> Option<bool> {
+        self.confirm_text(&call.cell, text.with_input(call.args.clone())).await
     }
 
     /// Asks the user for a password, passphrase or host key decision for a cell's action: `prompt` has the shape of today's
@@ -211,7 +216,7 @@ impl AppBridge {
         m
     }
 
-    async fn confirm_text(&self, cell: &str, text: ConfirmText) -> bool {
+    async fn confirm_text(&self, cell: &str, text: ConfirmText) -> Option<bool> {
         let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
         request.insert("target".into(), json!(text.target));
@@ -299,9 +304,10 @@ impl AppActions for AppBridge {
         }
     }
 
-    /// The limits for agents starting agents refuse a start during the pause, and Activity says so.
+    /// The limits for agents starting agents refuse a start during the pause, and Activity says so. What an agent shows changes
+    /// nothing outside its own chat, where the user goes on during the pause, so it passes.
     fn checks_pause(&self, def: &'static ActionDef) -> bool {
-        (def.group, def.action) == ("agents", "start")
+        matches!((def.group, def.action), ("agents", "start") | ("chat", "show"))
     }
 
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
@@ -369,7 +375,7 @@ impl AppActions for AppBridge {
 
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, bool> {
         let (me, cell) = (self.arc(), cell.to_string());
-        Box::pin(async move { me.confirm_text(&cell, text).await })
+        Box::pin(async move { me.confirm_text(&cell, text).await == Some(true) })
     }
 
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {

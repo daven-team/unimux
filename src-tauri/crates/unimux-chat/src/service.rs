@@ -1779,6 +1779,12 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::ShowMedia { items, caption, reply }).await?
     }
 
+    /// Whether the user started the turn that runs in `thread` or wrote into it, and so is there. `false` for a turn of an
+    /// automation, also in a thread the user wrote in before, and while no turn runs.
+    pub async fn is_user_turn(&self, thread: &ThreadId) -> bool {
+        self.ask(thread, |reply| Cmd::IsUserTurn { reply }).await.unwrap_or(false)
+    }
+
     pub fn list(&self, filter: &ThreadFilter) -> Vec<ChatThread> {
         self.shared.index.list(filter)
     }

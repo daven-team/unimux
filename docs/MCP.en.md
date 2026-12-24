@@ -75,7 +75,8 @@ A thread of Agent mode has `chat` in its list too; a thread of a conductor chann
 Ask an agent in Agent mode for a screenshot, a plot or a report and you see it in the chat. The agent calls `chat` `show`; unimux keeps its own copy of the file, so the original may go afterwards. PNG, JPG, GIF and WebP (up to 20 MB) are drawn, every other file (up to 100 MB) is a card. A call shows all of its files or none, and the same file appears once per turn.
 
 - **Without a question:** files of the thread's folder, its worktree and its project, pictures from the temporary folder of the system and pictures Codex generated. When the project is the whole home folder or a drive, only pictures pass without a question.
-- **unimux asks, every time and with the full path:** files from anywhere else, and those that may hold passwords or keys (`.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, the folders `.ssh`, `.aws`, `.claude`, `.codex` and the like), inside the project too. A file that changes during the question is not shown. Nobody would answer in a routine or a workflow, so such a file is refused there.
+- **unimux asks, every time and with the full path:** files from anywhere else, and those that may hold passwords or keys (`.env`, `*.env`, `*.pem`, `*.key`, `id_*`, `credentials*`, key stores, `.git/config`, the folders `.ssh`, `.aws`, `.claude`, `.codex` and the like), inside the project too. A file that changes during the question is not shown. Without an answer for 2 minutes nothing is shown, and the agent hears that nobody answered, not that you refused. Nobody would answer while a routine or a workflow runs, so such a file is refused then; when you write in that thread yourself, unimux asks.
+- **While automation is paused** all of this works as usual.
 - **Never:** the data of unimux itself and files on another computer.
 
 An agent without the unimux tools (Pi, or with the switch off) is told to put the picture or a link to the file into its answer.

@@ -15,7 +15,7 @@ pub struct Facts {
     pub language: Option<&'static str>,
     /// The agent has the tools of unimux.
     pub has_tools: bool,
-    /// A routine or a workflow started the thread: nobody waits at the screen.
+    /// A routine or a workflow started the thread: nobody waits at the screen until the user writes there.
     pub is_run: bool,
 }
 
@@ -26,7 +26,8 @@ pub fn name_of(thread: &ChatThread) -> Option<String> {
     (scope != "builtin").then(|| name.to_string())
 }
 
-/// Whether a routine or a workflow runs the thread, so that nobody waits for a question. In a channel the user is there.
+/// Whether a routine or a workflow started the thread. It stays one of theirs when the user goes on in it, so whether somebody
+/// is there now depends on the turn (`ChatService::is_user_turn`). In a channel the user is there.
 pub fn is_run(thread: &ChatThread) -> bool {
     matches!(thread.automation, Some(AutomationOrigin::Routine { .. } | AutomationOrigin::Workflow { .. }))
 }
@@ -73,7 +74,8 @@ pub fn compose(facts: &Facts) -> String {
             .to_string(),
     );
     lines.push(if facts.is_run {
-        "This is an automatic run and nobody waits at the screen: do not ask, decide what is easy to undo yourself and say what you assumed.".to_string()
+        "An automatic run started this chat and nobody waits at the screen: do not ask, decide what is easy to undo yourself and say what you assumed. This holds until the user writes to you here; then the user is there and you may ask."
+            .to_string()
     } else {
         "Ask only when a decision is really missing. Otherwise do the work and say what you assumed.".to_string()
     });
@@ -99,6 +101,8 @@ mod tests {
         assert!(without.contains("![what it shows](<path>)") && !without.contains("unimux tool"), "{without}");
         assert!(!without.contains("You are \"") && !without.contains("language the user"), "{without}");
         assert!(without.contains("nobody waits") && !without.contains("Ask only"), "{without}");
+        // The text stays for the whole session, and the user may go on in the thread of a run.
+        assert!(without.contains("until the user writes to you here"), "{without}");
         for text in [&with, &without] {
             assert!(text.lines().count() <= 12 && text.len() < 2200, "{}", text.len());
         }
