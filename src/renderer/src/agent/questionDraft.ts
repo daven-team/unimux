@@ -1,5 +1,6 @@
 /** What the user picked and wrote so far for the questions of an agent, and the answers that come out of it. */
-import type { Answers, ApprovalQuestion } from '../../../shared/chatEvents';
+import type { Answers, ApprovalQuestion, ThreadEvent } from '../../../shared/chatEvents';
+import { chatWire } from './wire';
 
 export interface AnswerDraft {
   /** Labels of choices. */
@@ -76,8 +77,27 @@ export const draftKey = (threadId: string, questions: readonly ApprovalQuestion[
 
 export const draftFor = (key: string): QuestionsDraft => drafts.get(key) ?? NOTHING;
 
+/** The questions that wait from this event on. */
+function askedBy(event: ThreadEvent): readonly ApprovalQuestion[] | undefined {
+  if (event.type === 'approval') return event.request.questions;
+  return event.type === 'itemStarted' && event.item.kind === 'question' ? event.item.questions : undefined;
+}
+
+/** A question that is over takes its draft along, unless the agent asks the same right then. */
+function dropSettled(threadId: string, events: readonly ThreadEvent[]): void {
+  for (const event of events) {
+    if (event.type !== 'itemCompleted' || event.item.kind !== 'question') continue;
+    const key = draftKey(threadId, event.item.questions);
+    const isAskedAgain = events.some((e) => { const asked = askedBy(e); return asked !== undefined && draftKey(threadId, asked) === key; });
+    if (!isAskedAgain) drafts.delete(key);
+  }
+}
+let watching = false;
+
 export function keepDraft(key: string, questions: readonly ApprovalQuestion[], draft: QuestionsDraft): void {
   if (isSecretSet(questions)) return;
+  if (!watching) chatWire().onEvents(dropSettled);
+  watching = true;
   drafts.delete(key);
   drafts.set(key, draft);
   if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value!);

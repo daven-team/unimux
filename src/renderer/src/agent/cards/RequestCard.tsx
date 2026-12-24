@@ -9,13 +9,20 @@ import { toast } from '../../store';
 import { Button, type ButtonVariant } from '../../ui/Button';
 import { Kbd } from '../../ui/Kbd';
 import { approvalKeyAction, defaultAllow, defaultDeny } from '../approvalKeys';
-import { chatError } from '../chatCall';
+import { chatFailure } from '../chatCall';
+import { failureText, type ChatFailure } from '../chatErrors';
 import { composerField } from '../composerField';
 
 export interface RequestProps {
   request: ApprovalRequest;
   /** The folder of the thread; empty while it is not known. */
   cwd: string;
+}
+
+/** Why an answer did not go out. The service's own words only where its code says nothing. */
+function reasonOf(failure: ChatFailure): string {
+  const isVague = failure.code === 'failed' || failure.code === 'refused';
+  return isVague && !failure.key && failure.message ? errorText(failure.message) : say(failureText(failure));
 }
 
 /** Sends an answer to the service, true when it went out; its card stays until the service says it is settled. */
@@ -27,10 +34,10 @@ export function useSendAnswer(): { sending: boolean; send: (call: () => Promise<
     // Its buttons are about to be disabled and would lose the focus.
     card?.focus();
     setSending(true);
-    const error = await chatError(call);
+    const failure = await chatFailure(call);
     setSending(false);
-    if (error !== null) {
-      toast(say('Nie udało się przekazać odpowiedzi agentowi: {error}', { error: errorText(error) }), 'error');
+    if (failure !== null) {
+      toast(say('Nie udało się przekazać odpowiedzi agentowi: {error}', { error: reasonOf(failure) }), 'error');
       return false;
     }
     // Back to writing, unless the next request or the user took the focus meanwhile.

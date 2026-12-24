@@ -3,6 +3,7 @@ import type { AlertItem } from '../../../shared/alertBurst';
 import { createAlertSoundThrottle, createTurnDedupe } from '../../../shared/alerts';
 import type { ChatThread } from '../../../shared/chat';
 import { chatAlertOf, decideChatAlert, type ChatAlert } from '../../../shared/chatAlerts';
+import type { ThreadEvent } from '../../../shared/chatEvents';
 import { raiseAgentAlert } from '../alerts';
 import { tr } from '../i18n';
 import { getS } from '../store';
@@ -13,6 +14,21 @@ import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
 const firstOfTurn = createTurnDedupe();
+
+/** The turns that asked the open questions, by the id of the question. */
+const askedIn = new Map<string, string>();
+
+function noteQuestion(event: ThreadEvent): void {
+  if (event.type === 'itemStarted' && event.item.kind === 'question' && event.item.state === 'open') askedIn.set(event.item.id, event.item.turnId);
+  if (event.type === 'itemCompleted') askedIn.delete(event.item.id);
+}
+
+/** A finished turn that left a question open: the user heard that the agent needs them, and "finished" would say the opposite. */
+function isStillAsking(event: ThreadEvent): boolean {
+  if (event.type !== 'turnEnded' || event.status.status !== 'completed' || ![...askedIn.values()].includes(event.turnId)) return false;
+  const { notify, sound } = getS().settings.alerts.events.attention;
+  return notify || sound.kind !== 'off';
+}
 
 const isLookingAt = (threadId: string): boolean => document.hasFocus() && isThreadInFront(threadId);
 
@@ -60,7 +76,8 @@ async function install(): Promise<void> {
     // A question that stays open after its request ended alerted with the request.
     const isAskedAgain = events.some((event) => event.type === 'approvalDone');
     for (const event of events) {
-      if (isAskedAgain && event.type === 'itemStarted') continue;
+      noteQuestion(event);
+      if (isAskedAgain && event.type === 'itemStarted' || isStillAsking(event)) continue;
       const alert = chatAlertOf(event);
       if (alert) void alertFor(threadId, alert);
     }

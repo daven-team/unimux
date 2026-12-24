@@ -1,15 +1,17 @@
 /** Questions of an agent, one at a time: choices by click or digit, and a field for an answer of one's own. */
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
 import type { ProviderId } from '../../../../shared/providers';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Checkbox';
 import { Field } from '../../ui/Field';
 import { Input } from '../../ui/Input';
 import { Kbd } from '../../ui/Kbd';
 import { useAgent } from '../agentUi';
 import { questionDecision } from '../approvalKeys';
+import { withFolderTrust } from '../folderTrust';
 import {
   answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasChoices, isDone, keepDraft, NO_ANSWER, picking, takesOwn,
   type AnswerDraft, type QuestionsDraft,
@@ -27,6 +29,8 @@ interface QuestionProps {
 
 /** The field for the user's own words. */
 const OWN_FIELD = 'chat-question__own';
+const CHOICE = 'input, [role="checkbox"]';
+const PICKED = 'input:checked, [aria-checked="true"]';
 
 function Question({ question, draft, onDraft }: QuestionProps) {
   const { tr } = useI18n();
@@ -46,19 +50,21 @@ function Question({ question, draft, onDraft }: QuestionProps) {
       </div>
     );
   }
-  const choice = (key: number, isPicked: boolean, onPick: (isPicked: boolean) => void, testId: string, words: ReactNode, about?: string) => (
-    <label key={key} className="chat-question__choice">
-      <input
-        type={multiSelect ? 'checkbox' : 'radio'} name={name} checked={isPicked} data-testid={testId} onChange={(e) => onPick(e.target.checked)}
-        aria-labelledby={`${name}-${key}`} aria-describedby={about === undefined ? undefined : `${name}-${key}-about`}
-      />
-      <span className="chat-question__words">
-        <span id={`${name}-${key}`}>{words}</span>
-        {about !== undefined && <span id={`${name}-${key}-about`} className="chat-question__about">{visibleText(about)}</span>}
-      </span>
-      {key < 9 && <Kbd className="chat-question__digit" combo={String(key + 1)} aria-hidden="true" />}
-    </label>
-  );
+  const choice = (key: number, isPicked: boolean, onPick: (isPicked: boolean) => void, testId: string, words: ReactNode, about?: string) => {
+    const named = { 'aria-labelledby': `${name}-${key}`, 'aria-describedby': about === undefined ? undefined : `${name}-${key}-about` };
+    return (
+      <label key={key} className="chat-question__choice">
+        {multiSelect
+          ? <Checkbox {...named} checked={isPicked} testId={testId} onChange={onPick} />
+          : <input {...named} type="radio" name={name} checked={isPicked} data-testid={testId} onChange={(e) => onPick(e.target.checked)} />}
+        <span className="chat-question__words">
+          <span id={`${name}-${key}`}>{words}</span>
+          {about !== undefined && <span id={`${name}-${key}-about`} className="chat-question__about">{visibleText(about)}</span>}
+        </span>
+        {key < 9 && <Kbd className="chat-question__digit" combo={String(key + 1)} aria-hidden="true" />}
+      </label>
+    );
+  };
   return (
     <fieldset className="chat-question">
       <legend className="chat-question__text">
@@ -89,13 +95,15 @@ interface CardProps {
   /** True when the answers went out. */
   onAnswer: (answers: Answers) => Promise<boolean>;
   onPick: (optionId: string) => void;
+  /** Gets the key of the draft when the card goes away with the focus in it. */
+  lostFocus?: RefObject<string | null>;
   /** Below the question. */
   note?: string;
   /** Next to the button that sends. */
   children: ReactNode;
 }
 
-function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onPick, note, children }: CardProps) {
+function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onPick, lostFocus, note, children }: CardProps) {
   const { tr } = useI18n();
   const threadId = useRowThread();
   const thread = useThread(threadId);
@@ -116,8 +124,17 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
   useEffect(() => {
     if (shownStep.current === step) return;
     shownStep.current = step;
-    form.current?.querySelector<HTMLElement>('input:checked, input')?.focus();
+    const answer = question && draft.answers[question.id];
+    const isOwn = answer?.isOwn === true && answer.picked.length === 0;
+    const at = form.current?.querySelector<HTMLElement>(isOwn ? `.${OWN_FIELD}` : PICKED) ?? form.current?.querySelector<HTMLElement>(CHOICE);
+    at?.focus();
   }, [step]);
+
+  // An effect of the layout ends while the card is still in the document.
+  useLayoutEffect(() => {
+    const card = form.current?.closest('.chat-request');
+    return () => { if (lostFocus && card?.contains(document.activeElement)) lostFocus.current = key; };
+  }, [key, lostFocus]);
 
   function change(next: QuestionsDraft): void {
     setDraft(next);
@@ -134,7 +151,7 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
   function onKey(e: KeyboardEvent, card: HTMLElement): boolean {
     const target = e.target as Element;
     if (e.key === 'Enter') {
-      if (target.closest('button, a')) return false;
+      if (target.closest('button:not([role="checkbox"]), a')) return false;
       void goOn();
       return true;
     }
@@ -181,12 +198,15 @@ function QuestionsCard({ id, options, questions, summary, sending, onAnswer, onP
 }
 
 /** Questions the agent waits to have answered. */
-export function QuestionCard({ request }: RequestProps) {
+export function QuestionCard({ request, lostFocus }: RequestProps & Pick<CardProps, 'lostFocus'>) {
   const { sending, respond } = useRespond(request.requestId);
-  const pick = (optionId: string) => void respond({ optionId });
+  const threadId = useRowThread();
+  const questions = request.questions ?? [];
+  // Every option but the answer turns the questions down.
+  const pick = (optionId: string) => void respond({ optionId }).then((isOut) => { if (isOut) dropDraft(draftKey(threadId, questions)); });
   return (
     <QuestionsCard
-      id={request.requestId} options={request.options} questions={request.questions ?? []} summary={request.summary} sending={sending} onPick={pick}
+      id={request.requestId} options={request.options} questions={questions} summary={request.summary} sending={sending} onPick={pick} lostFocus={lostFocus}
       onAnswer={(answers) => respond(questionDecision(request, answers))}
     >
       {request.options.filter((o) => o.kind !== 'answer').map((o) => <OptionButton key={o.id} option={o} options={request.options} disabled={sending} onPick={pick} />)}
@@ -199,13 +219,15 @@ export function OpenQuestionCard({ item }: { item: OpenQuestion }) {
   const { tr } = useI18n();
   const threadId = useRowThread();
   const { sending, send } = useSendAnswer();
-  const answer = (answers: Answers | null) => send(() => window.mc.chat.answerQuestion(threadId, item.id, answers));
+  // The answer may have to start the agent, like any message.
+  const answer = (answers: Answers | null) => send(() => withFolderTrust(() => window.mc.chat.answerQuestion(threadId, item.id, answers)));
+  const dismiss = async () => { if (await answer(null)) dropDraft(draftKey(threadId, item.questions)); };
   return (
     <QuestionsCard
       id={item.id} options={[]} questions={item.questions} summary="" sending={sending} onAnswer={answer} onPick={() => undefined}
       note={tr('Agent nie czeka z pracą. Twoja odpowiedź trafi do niego jako następna wiadomość.')}
     >
-      <Button variant="ghost" disabled={sending} testId={`question-dismiss-${item.id}`} onClick={() => void answer(null)}>{tr('Zamknij bez odpowiedzi')}</Button>
+      <Button variant="ghost" disabled={sending} testId={`question-dismiss-${item.id}`} onClick={() => void dismiss()}>{tr('Zamknij bez odpowiedzi')}</Button>
     </QuestionsCard>
   );
 }

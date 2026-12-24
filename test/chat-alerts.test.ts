@@ -125,6 +125,26 @@ describe('the alerts of the chat stream', () => {
     stream('a', { type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'timeout' } } as never, question);
     expect(raised).not.toHaveBeenCalled();
   });
+  it('says once that the agent needs the user when its turn ends after the question', () => {
+    const question = (id: string, turnId: string, state = 'open') => ({ id, turnId, startedAt: 1, endedAt: null, kind: 'question', questions: [], state });
+    const asks = (id: string, turnId: string) => ({ type: 'itemStarted', item: question(id, turnId) }) as never;
+    const heard = () => raised.mock.calls.splice(0).map(([item]) => item.event);
+    stream('a', asks('q1', 'a:20'), done('a:20'));
+    expect(heard()).toEqual(['attention']);
+    // The agent writes a closing sentence first.
+    stream('a', asks('q2', 'a:21'));
+    stream('a', { type: 'textDelta', itemId: 'i', text: 'x' } as never);
+    stream('a', done('a:21'));
+    expect(heard()).toEqual(['attention']);
+    // A later turn finishes as ever, and so does one whose question was answered meanwhile.
+    stream('a', done('a:22'), asks('q3', 'a:23'));
+    stream('a', { type: 'itemCompleted', item: question('q3', 'a:23', 'answered') } as never, done('a:23'));
+    expect(heard()).toEqual(['done', 'attention', 'done']);
+    // Who wants no alert for questions still hears of the end.
+    app.alerts.events.attention = { notify: false, sound: { kind: 'off' } };
+    stream('a', asks('q4', 'a:24'), done('a:24'));
+    expect(heard()).toEqual(['done']);
+  });
   it('is silent only while the thread itself is in front of the user', () => {
     const notified = () => raised.mock.calls.splice(0).length > 0;
     app.focused = true;

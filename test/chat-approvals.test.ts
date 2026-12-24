@@ -194,7 +194,7 @@ describe('pending approval cards', () => {
     respond.mockResolvedValueOnce({ ok: false, code: 'unknownThread', message: 'gone' });
     await ask();
     await click(q('approval-option-once'));
-    expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The answer could not be sent to the agent: gone' });
+    expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The answer could not be sent to the agent: Thread not found' });
     respond.mockRejectedValueOnce(new Error('broken'));
     await click(q('approval-option-once'));
     expect(toastRows().at(-1).text).toContain('broken');
@@ -371,6 +371,13 @@ describe('pending approval cards', () => {
     expect(document.activeElement).toBe(q('question-own-why'));
     await click(q('question-back-r1'));
     expect((q('question-choice-db-1') as HTMLInputElement).checked).toBe(true);
+    // An arrow key moves on from the choice the user made.
+    expect(document.activeElement).toBe(q('question-choice-db-1'));
+    await typeInto(q('question-own-db') as HTMLInputElement, 'mysql');
+    await click(q('question-next-r1'));
+    await click(q('question-back-r1'));
+    expect(document.activeElement).toBe(q('question-own-db'));
+    await click(q('question-choice-db-1'));
     await click(q('question-next-r1'));
     expect(await axeViolations(mounted!.container)).toEqual([]);
     expect(respond).not.toHaveBeenCalled();
@@ -450,6 +457,23 @@ describe('pending approval cards', () => {
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: ['a, b', 'c', 'and mine'] } }]]);
   });
 
+  it('draws several choices as the checkboxes of the app: a click on the words picks, Enter goes on', async () => {
+    const some = { ...which, multiSelect: true, choiceDescriptions: { sqlite: 'One file' } };
+    await ask({ kind: 'question', summary: 'x', details: null, options: answering, questions: [some, { id: 'why', text: 'Why?' }] });
+    const box = q('question-choice-db-0');
+    expect(box.matches('.ui-checkbox__box[role="checkbox"]')).toBe(true);
+    const textOf = (attribute: string) => document.getElementById(box.getAttribute(attribute)!)!.textContent;
+    expect([textOf('aria-labelledby'), textOf('aria-describedby')]).toEqual(['sqlite', 'One file']);
+    await click(box.closest('label')!.querySelector('.chat-question__words')!);
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    box.focus();
+    await press(box, 'Enter');
+    expect(document.activeElement).toBe(q('question-own-why'));
+    await click(q('question-back-r1'));
+    expect(document.activeElement).toBe(q('question-choice-db-0'));
+    expect(q('question-choice-db-0').getAttribute('aria-checked')).toBe('true');
+  });
+
   it('takes an own answer instead of a choice, but none where the agent allows only its choices', async () => {
     await askQuestion(which);
     await click(q('question-choice-db-0'));
@@ -507,6 +531,79 @@ describe('pending approval cards', () => {
     await push({ type: 'itemCompleted', ...open('q1', 'closed') });
     await drawRows();
     expect(mounted!.container.querySelector('.chat-outcome')!.textContent).toBe('No answerWhich database?');
+  });
+
+  it('forgets what was typed for a question that is over', async () => {
+    const own = () => (q('question-own-db') as HTMLInputElement).value;
+    await push({ type: 'itemStarted', ...open('q1') });
+    await typeInto(q('question-own-db') as HTMLInputElement, 'thrown away');
+    await click(q('question-dismiss-q1'));
+    await push({ type: 'itemCompleted', ...open('q1', 'closed') });
+    await push({ type: 'itemStarted', ...open('q2') });
+    expect(own()).toBe('');
+    // An ordinary message closed it.
+    await typeInto(q('question-own-db') as HTMLInputElement, 'thrown away');
+    await push({ type: 'itemCompleted', ...open('q2', 'closed') });
+    await push({ type: 'itemStarted', ...open('q3') });
+    expect(own()).toBe('');
+    // The agent asks the same again: the new card goes on with the words.
+    await typeInto(q('question-own-db') as HTMLInputElement, 'half');
+    await push(
+      { type: 'approval', request: { requestId: 'r1', kind: 'question', summary: 'x', details: null, options: [...answering, { id: 'cancel', label: 'Anuluj', kind: 'cancel' }], questions: [which] } },
+      { type: 'itemCompleted', ...open('q3', 'closed') },
+    );
+    expect([card('q3'), own()]).toEqual([null, 'half']);
+    await click(q('approval-option-cancel'));
+    await done('r1', 'deny');
+    await askQuestion(which, 'r2');
+    expect(own()).toBe('');
+  });
+
+  it('takes the focus for an open question only from the card it follows', async () => {
+    composer.focus();
+    await push({ type: 'itemStarted', ...open('q1') });
+    expect(document.activeElement).toBe(composer);
+    composer.blur();
+    await push({ type: 'itemCompleted', ...open('q1', 'closed') });
+    await push({ type: 'itemStarted', ...open('q2') });
+    expect(document.activeElement).toBe(document.body);
+    // A request the agent waits for does take it, also behind an open question.
+    await askQuestion({ id: 'x', text: 'Go on?' }, 'r1');
+    expect(document.activeElement).toBe(card());
+    await done('r1', 'deny', 'timeout');
+    await push({ type: 'itemStarted', item: { ...open('q3').item, questions: [{ id: 'x', text: 'Go on?' }] } });
+    expect(document.activeElement).toBe(card('q3'));
+  });
+
+  it('asks about the folder before a late answer starts the agent there', async () => {
+    const trustFolder = vi.fn(async () => ({ ok: true as const }));
+    Object.assign(window.mc.chat, { trustFolder });
+    const { ConfirmHost } = await import(/* @vite-ignore */ `${src}ui/ConfirmDialog`);
+    const dialogs = await mount(React.createElement(ConfirmHost));
+    const confirm = (testId: string) => click(document.querySelector(`[data-testid="${testId}"]`)!);
+    const refused = { ok: false, code: 'folderUntrusted', message: 'x', folder: { path: 'C:\\p', files: [] } };
+    await push({ type: 'itemStarted', ...open('q1') });
+    await click(q('question-choice-db-0'));
+    answerQuestion.mockResolvedValueOnce(refused);
+    await click(q('question-submit-q1'));
+    await confirm('confirm-cancel');
+    expect(trustFolder).not.toHaveBeenCalled();
+    expect(toastRows().at(-1).text).toBe('The answer could not be sent to the agent: This folder is not trusted yet');
+    answerQuestion.mockReset().mockResolvedValueOnce(refused).mockResolvedValueOnce({ ok: true });
+    await click(q('question-submit-q1'));
+    await confirm('confirm-ok');
+    expect(trustFolder.mock.calls).toEqual([['C:\\p']]);
+    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', { db: 'sqlite' }], [threadId, 'q1', { db: 'sqlite' }]]);
+    await dialogs.unmount();
+  });
+
+  it('says in the language of the app why a late answer did not go out', async () => {
+    answerQuestion.mockResolvedValueOnce({ ok: false, code: 'notInstalled', message: 'claude is not installed' });
+    await push({ type: 'itemStarted', ...open('q1') });
+    await click(q('question-choice-db-0'));
+    await click(q('question-submit-q1'));
+    expect(toastRows().at(-1).text).toBe('The answer could not be sent to the agent: The provider is not installed');
+    expect(card('q1')).not.toBeNull();
   });
 
   it('says that a secret has to be asked for again', async () => {
