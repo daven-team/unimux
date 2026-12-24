@@ -88,13 +88,27 @@ describe('drafts of the composers', () => {
   });
 
   it('read what is damaged as nothing and keep the newest when there is too much', () => {
-    expect(drafts.parseDrafts('{')).toEqual({});
-    expect(drafts.parseDrafts('{"a":{"text":1},"b":null,"c":{"text":"x","attachments":[1]}}')).toEqual({ c: { text: 'x', attachments: [], at: 0 } });
+    expect(content.parseDrafts('{')).toEqual({});
+    expect(content.parseDrafts('{"a":{"text":1},"b":null,"c":{"text":"x","attachments":[1]}}')).toEqual({ c: { text: 'x', attachments: [], at: 0 } });
     const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`t${i}`, { text: 'x', attachments: [], at: i }]));
     const fit = drafts.fitDrafts(many);
     expect([Object.keys(fit).length, 't0' in fit]).toEqual([100, false]);
     const large = (at: number) => ({ text: 'x'.repeat(1_200_000), attachments: [], at });
     expect(Object.keys(drafts.fitDrafts({ old: large(1), new: large(2) }))).toEqual(['new']);
+  });
+
+  it('are there for whoever fills a composer before the chat is loaded', async () => {
+    const key = 'draft:builtin:claude:p';
+    localStorage.setItem(KEY, JSON.stringify({ [key]: { text: 'half a message', attachments: [picture], at: 1 } }));
+    vi.resetModules();
+    const { askForAgent } = await load('../starterGallery/galleryActions');
+    askForAgent('a tester', 'builtin:claude', 'p');
+    const { useAgentUi } = await load('agentUi');
+    expect(useAgentUi.getState().composerSeed).toEqual({ key, text: expect.stringMatching(/^half a message\n\n[^]*a tester/) });
+    // Written before the drafts are followed: it is saved all the same.
+    (await load('composerContent')).changeContent('t1', { text: 'early' });
+    await load('composerDrafts');
+    expect(saved()).toMatchObject({ [key]: { text: 'half a message', attachments: [picture] }, t1: { text: 'early' } });
   });
 
   it('take a text from elsewhere below what is written', () => {

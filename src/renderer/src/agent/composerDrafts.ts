@@ -1,44 +1,20 @@
 /** What is written in the composers survives a restart: it lies in the storage of the window. Of a picture only its name in the
  *  app (`Attachment.media`, `draft`) is saved. A message that the service has is not saved: it would come back after it was sent. */
-import type { Attachment } from '../../../shared/chat';
 import { getS, useStore } from '../store';
-import { useContents, type ComposerContent, type ComposerMessage } from './composerContent';
+import { DRAFTS_KEY, lastDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
 import { dropPictures } from './pictureCopy';
 import { useTrustQuestion } from './folderTrust';
 import { getThread } from './threadIndex';
 
-const KEY = 'unimux.composerDrafts';
 const DELAY_MS = 500;
 const FORGET_MS = 30_000;
 /** The oldest go first. */
 const MAX_DRAFTS = 100;
 const MAX_CHARS = 2_000_000;
 
-interface SavedDraft extends ComposerMessage {
-  at: number;
-}
-
-type Drafts = Readonly<Record<string, SavedDraft>>;
-
-let saved: Drafts = {};
-let shown: Readonly<Record<string, ComposerContent>> = {};
+let saved: Drafts = lastDrafts;
+let shown = useContents.getState();
 let timer: number | undefined;
-
-const isAttachment = (a: unknown): a is Attachment => typeof a === 'object' && a !== null && typeof (a as Attachment).path === 'string' && typeof (a as Attachment).kind === 'string';
-
-/** The saved drafts; what is no draft is left out. */
-export function parseDrafts(raw: string | null): Drafts {
-  let all: unknown;
-  try { all = JSON.parse(raw ?? '{}'); } catch { return {}; }
-  if (typeof all !== 'object' || all === null) return {};
-  return Object.fromEntries(Object.entries(all).flatMap(([key, value]: [string, unknown]) => {
-    if (typeof value !== 'object' || value === null) return [];
-    const { text, attachments, at } = value as Partial<SavedDraft>;
-    if (typeof text !== 'string') return [];
-    const kept = Array.isArray(attachments) ? attachments.filter(isAttachment) : [];
-    return text || kept.length > 0 ? [[key, { text, attachments: kept, at: typeof at === 'number' ? at : 0 }]] : [];
-  }));
-}
 
 /** The newest drafts that fit. */
 export function fitDrafts(drafts: Drafts): Drafts {
@@ -70,7 +46,7 @@ export function flushComposerDrafts(): void {
   const keys = Object.keys(next);
   if (keys.length === Object.keys(saved).length && keys.every((key) => next[key] === saved[key])) return;
   saved = next;
-  try { localStorage.setItem(KEY, JSON.stringify(fitDrafts(next))); } catch { /* full: the text stays in this run */ }
+  try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(fitDrafts(next))); } catch { /* full: the text stays in this run */ }
 }
 
 /** Forgets what is written for a thread or a project that is gone, with its pictures. */
@@ -83,16 +59,8 @@ export function forgetComposer(isGone: (key: string) => boolean): void {
   flushComposerDrafts();
 }
 
-/** Brings the drafts of the last run back and saves them from now on. */
-function restore(): void {
-  let raw: string | null = null;
-  try { raw = localStorage.getItem(KEY); } catch { /* nothing to bring back */ }
-  saved = parseDrafts(raw);
-  const contents = Object.fromEntries(Object.entries(saved).map(([key, { text, attachments }]) => [key, { text, attachments }]));
-  // What was put into a composer before this ran goes first.
-  const isWritten = ([, { text, attachments }]: [string, ComposerContent]): boolean => text !== '' || attachments.length > 0;
-  useContents.setState((now) => ({ ...now, ...contents, ...Object.fromEntries(Object.entries(now).filter(isWritten)) }));
-  shown = useContents.getState();
+/** Saves the drafts from now on, and what was written before this ran. */
+function follow(): void {
   useContents.subscribe((all) => {
     if (all === shown) return;
     shown = all;
@@ -114,4 +82,5 @@ function restore(): void {
   });
 }
 
-restore();
+follow();
+flushComposerDrafts();
