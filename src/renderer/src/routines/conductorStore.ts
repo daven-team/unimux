@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
-import { agentName, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
+import { agentName, threadIdOf, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import { findCell } from '../../../shared/state';
 import { useAgentDirectory } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
@@ -70,10 +70,21 @@ export function useRequests(channelId: string): readonly ConductorRequestView[] 
   return read.of === channelId ? read.requests : [];
 }
 
-/** What to call a member: its name in the list of agents, or the name of the terminal cell the lead gave a task. */
+const ALL_THREADS = { includeArchived: true };
+
+/**
+ * What to call a member: its name in the list of agents. The lead may also give a task to a thread of another channel, which
+ * goes by the name of its agent, and to a terminal cell.
+ */
 export function useMemberName(): (ref: string) => string {
   const agents = useAgentDirectory();
-  return (ref) => agents.find((a) => a.agentRef === ref)?.name ?? findCell(getS(), ref)?.cell.name ?? agentName(ref);
+  const threads = useThreads(ALL_THREADS);
+  return (ref) => {
+    const threadId = threadIdOf(ref);
+    const agentRef = threadId === null ? ref : threads.find((t) => t.id === threadId)?.agentRef;
+    if (agentRef === undefined) return tr('Agent niedostępny');
+    return agents.find((a) => a.agentRef === agentRef)?.name ?? findCell(getS(), ref)?.cell.name ?? agentName(agentRef);
+  };
 }
 
 export function routingLine(req: ConductorRequestView, name: (ref: string) => string): string {

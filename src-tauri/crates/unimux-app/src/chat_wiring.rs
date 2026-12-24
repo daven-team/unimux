@@ -54,8 +54,11 @@ const FAKE_ENV: [&str; 3] = ["UNIMUX_FAKE_SCENARIO", "UNIMUX_FAKE_SCENARIO_FILE"
 /// The chat service of this run, made on the first call. The caller checks `ctx.features.on(FeatureId::AgentMode)` first.
 /// Reads the thread index and tidies the chat folder, so not on the main thread.
 pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
-    ctx.chat
+    let mut is_new = false;
+    let chat = ctx
+        .chat
         .get_or_init(|| {
+            is_new = true;
             let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.observe(crate::routines::RunObserver::new(ctx));
@@ -67,7 +70,13 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             }
             chat
         })
-        .clone()
+        .clone();
+    // Closes what the last run left open, and starts nobody: the service is also made by a window that only looks. The
+    // conductor hears only of changes, and its tasks are changed through `ctx.chat`, which is set only now.
+    if let Some(conductor) = ctx.conductor.get().filter(|_| is_new).cloned() {
+        tokio::spawn(async move { conductor.tasks_changed().await });
+    }
+    chat
 }
 
 /// The quit's chat step.

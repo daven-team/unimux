@@ -142,6 +142,9 @@ impl ConductorPorts for FakePorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
         Some(self.channel.lock().clone()).filter(|c| c.id == id)
     }
+    fn channels(&self) -> Vec<ConductorChannel> {
+        vec![self.channel.lock().clone()]
+    }
     fn shown_names(&self, _: &ConductorChannel) -> BTreeMap<String, String> {
         [("builtin:copilot".to_string(), "GitHub Copilot".to_string())].into()
     }
@@ -256,6 +259,21 @@ impl Harness {
     /// A new conductor over the same data.
     async fn restart(&self) -> Harness {
         Harness::over(self.ports.clone(), self.dir.clone())
+    }
+
+    /// The same after a quit: a thread has neither a turn nor a queue then. The conductor looks at what is left.
+    async fn restart_at_rest(&self) -> Harness {
+        for thread in self.ports.threads.all.lock().iter() {
+            self.ports.lost.lock().insert(thread.agent_ref.clone(), None);
+        }
+        self.ports.threads.delivered.lock().clear();
+        let next = self.restart().await;
+        next.conductor.tasks_changed().await;
+        next
+    }
+
+    fn status_of(&self, member: &str) -> String {
+        self.task_of(member)["status"].as_str().unwrap().to_string()
     }
 
     fn lead(&self) -> ChatThread {
@@ -474,6 +492,27 @@ async fn the_agents_of_another_channel_keep_what_the_lead_gave_them() {
     t.member_completes("unimux:a", "A is done").await;
     let told = |other: &str| t.ports.threads.delivered.lock().iter().any(|(agent, _)| agent == other);
     assert!(told("unimux:x") && told("unimux:y"));
+}
+
+#[tokio::test]
+async fn an_agent_of_another_channel_goes_by_its_name() {
+    let t = Harness::channel(&["unimux:a"], 2).await;
+    for other in ["project:p:ala", "unimux:ola", "unimux:ula"] {
+        t.ports.threads.start(other);
+        t.ports.threads.change(other, |thread| thread.channel_id = Some("d".into()));
+    }
+    t.user_sends("split it").await;
+    t.lead_turn_creates_tasks(&["project:p:ala", "unimux:ola", "unimux:ula"]).await;
+    assert_eq!(t.ports.notices_on_lead(), [(ROUTED.to_string(), "ala, ola, ula".to_string())]);
+    assert_eq!(t.conductor.requests("c")[0].routed_to[0], t.actor("project:p:ala"), "the request keeps the thread");
+    t.member_is_lost("unimux:ola", None).await;
+    t.update(&t.actor("unimux:ula"), json!({ "taskId": t.task_of("unimux:ula")["id"], "status": "in_progress" })).await.unwrap();
+    t.member_is_lost("unimux:ula", None).await;
+    let lost = [(NOT_STARTED.to_string(), "ola".to_string()), (INTERRUPTED.to_string(), "ula".to_string())];
+    assert_eq!(t.ports.notices_on_lead()[1..], lost);
+    t.member_completes("project:p:ala", "A is done").await;
+    let digest = t.ports.lead_turns().pop().unwrap();
+    assert!(digest.contains("### ala\n") && !digest.contains("t-ala"), "{digest}");
 }
 
 #[tokio::test]
@@ -753,7 +792,8 @@ async fn requests_survive_a_restart() {
     let long = format!("@all {}", "long ".repeat(200));
     t.user_sends(&long).await;
     let t2 = t.restart().await; // new Conductor over the same data dir
-    t2.member_completes("unimux:a", "ok").await;
+    let req = t2.conductor.requests("c")[0].id.clone();
+    t2.conductor.reroute("c", &req, vec!["unimux:b".into()]).await.unwrap();
     assert_eq!(t2.assigned_members(), vec!["unimux:a", "unimux:b"]);
     assert_eq!(t2.task_of("unimux:b")["prompt"], t2.task_of("unimux:a")["prompt"], "the whole message, not its start");
 }
@@ -813,18 +853,149 @@ async fn a_turn_that_just_ended_closes_its_own_task() {
 }
 
 #[tokio::test]
-async fn a_restart_closes_what_was_in_progress() {
-    let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
+async fn a_restart_closes_what_was_in_progress_and_starts_nobody() {
+    let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:c"], 2).await;
     t.user_sends("@all go").await;
-    t.member_turn_starts("unimux:a");
-    let t2 = t.restart().await;
-    // After a restart a thread has neither a turn nor a queue.
-    t.ports.lost.lock().insert("unimux:a".into(), None);
+    let t2 = t.restart_at_rest().await;
+    // What was cancelled is a change of the state.
     t2.conductor.tasks_changed().await;
     let task = t2.task_of("unimux:a");
     assert_eq!((&task["status"], &task["blockedReason"]), (&json!("cancelled"), &json!("The turn was interrupted.")));
-    assert!(t2.ports.notices_on_lead().contains(&(INTERRUPTED.to_string(), "a".to_string())));
+    let told = [(INTERRUPTED, "a"), (INTERRUPTED, "b")];
+    let notices = t2.ports.notices_on_lead();
+    assert!(told.iter().all(|(key, name)| notices.contains(&(key.to_string(), name.to_string()))), "{notices:?}");
+    let request = t2.conductor.requests("c").remove(0);
+    assert!(!request.done && request.held && request.queued == ["unimux:c"], "{request:?}");
     assert_eq!(t2.assigned_members(), ["unimux:a", "unimux:b"]);
+    assert!(t2.ports.lead_turns().is_empty() && t2.ports.threads.delivered.lock().is_empty());
+
+    // It waits as well after another start, until the user writes in the channel.
+    let t3 = t2.restart_at_rest().await;
+    assert!(t3.conductor.requests("c")[0].held && t3.assigned_members().len() == 2);
+    t3.hand_out("@a again").await;
+    assert_eq!(t3.assigned_members(), ["unimux:a", "unimux:b", "unimux:a", "unimux:c"]);
+    assert!(!t3.conductor.requests("c")[0].held);
+    t3.member_completes("unimux:c", "ok").await;
+    assert!(t3.conductor.requests("c")[0].done && t3.ports.lead_turns().len() == 1);
+}
+
+/// The place an earlier run left is given out by any message of the user in the channel, also one to a member.
+#[tokio::test]
+async fn a_message_to_a_member_goes_on_with_what_waits() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 1).await;
+    t.user_sends("@all go").await;
+    let t2 = t.restart_at_rest().await;
+    t2.turn_ends("unimux:a", TurnOrigin::Conductor, TurnStatus::Completed, None).await;
+    assert_eq!(t2.assigned_members(), ["unimux:a"]);
+    t2.turn_ends("unimux:a", TurnOrigin::User, TurnStatus::Completed, None).await;
+    assert_eq!(t2.assigned_members(), ["unimux:a", "unimux:b"]);
+}
+
+/// Everybody was interrupted and nobody waits: the notices have said it, no agent is started for it.
+#[tokio::test]
+async fn a_request_nobody_answered_is_done_after_a_restart() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@all go").await;
+    let t2 = t.restart_at_rest().await;
+    let request = t2.conductor.requests("c").remove(0);
+    assert!(request.done && !request.held && !request.digest_sent, "{request:?}");
+    assert!(t2.ports.lead_turns().is_empty());
+}
+
+/// One answer came before the quit. The lead gets it when the user goes on, not when a window looks at the threads.
+#[tokio::test]
+async fn the_answers_of_an_earlier_run_wait_for_the_user() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
+    t.user_sends("@all go").await;
+    t.member_completes("unimux:a", "A is done").await;
+    let t2 = t.restart_at_rest().await;
+    t2.conductor.tasks_changed().await;
+    assert!(t2.ports.lead_turns().is_empty() && t2.conductor.requests("c")[0].held);
+    assert_eq!(t2.user_sends("and now?").await, SendDecision::Continue);
+    t2.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, Some("wait")).await;
+    let turns = t2.ports.lead_turns();
+    assert!(turns.len() == 1 && turns[0].contains("A is done"), "{turns:?}");
+    assert!(t2.conductor.requests("c")[0].done);
+}
+
+/// Unimux ended in the turn of the lead, so no request was saved, and a coordinator in a terminal cell gave a task too.
+#[tokio::test]
+async fn a_restart_closes_the_tasks_that_are_in_no_request() {
+    let t = Harness::channel(&["unimux:a", "unimux:b", "unimux:e"], 1).await;
+    t.user_sends("split it").await;
+    let first = t.lead_creates_task("unimux:a").await.unwrap();
+    // This one waits for a task that nobody will complete.
+    let then = json!({ "cellId": t.actor("unimux:b"), "title": "Then", "prompt": "go on", "dependsOn": [first["id"]] });
+    t.ports.execute("create_task", then, Some(t.actor(LEAD))).await.unwrap();
+    let edit = |state: &Value| {
+        let mut state = state.clone();
+        state["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator");
+        Ok(state)
+    };
+    t.ports.service.state.change(edit, None, false).unwrap();
+    let of_cell = json!({ "cellId": t.actor("unimux:e"), "title": "Part", "prompt": "do it" });
+    t.ports.execute("create_task", of_cell, Some("w1".into())).await.unwrap();
+    // A task of a terminal cell is not one of the conductor.
+    let own = json!({ "cellId": "w1", "title": "Own", "prompt": "mine" });
+    let own = t.ports.execute("create_task", own, None).await.unwrap();
+    t.update(&t.actor("unimux:a"), json!({ "taskId": first["id"], "status": "in_progress" })).await.unwrap();
+    assert!(t.conductor.requests("c").is_empty());
+
+    let t2 = t.restart_at_rest().await;
+    let status = ["unimux:a", "unimux:b", "unimux:e"].map(|m| t2.status_of(m));
+    assert_eq!(status, ["cancelled", "cancelled", "cancelled"]);
+    assert_eq!(t2.tasks().iter().find(|t| t["id"] == own["id"]).unwrap()["status"], "queued");
+    let mut notices = t2.ports.notices_on_lead();
+    notices.sort();
+    let none = |name: &str| (NOT_STARTED.to_string(), name.to_string());
+    assert_eq!(notices, [none("b"), none("e"), (INTERRUPTED.to_string(), "a".to_string())]);
+    t2.hand_out("@b go").await;
+    assert_eq!(t2.status_of("unimux:b"), "queued", "the place is free");
+    assert!(t2.conductor.requests("c")[0].queued.is_empty());
+}
+
+/// It waits for a terminal cell, which goes on.
+#[tokio::test]
+async fn a_restart_leaves_a_task_whose_turn_still_comes() {
+    let t = Harness::channel(&["unimux:a"], 1).await;
+    t.user_sends("split it").await;
+    let first = t.lead_creates_task_at("w1").await.unwrap();
+    let then = json!({ "cellId": t.actor("unimux:a"), "title": "Then", "prompt": "go on", "dependsOn": [first["id"]] });
+    t.ports.execute("create_task", then, Some(t.actor(LEAD))).await.unwrap();
+    t.lead_turn_creates_tasks(&[]).await;
+    let t2 = t.restart_at_rest().await;
+    assert_eq!((t2.status_of("unimux:a").as_str(), t2.conductor.requests("c")[0].done), ("queued", false));
+    t2.update("w1", json!({ "taskId": first["id"], "status": "completed", "result": { "summary": "ok" } })).await.unwrap();
+    assert_eq!(t2.ports.threads.delivered.lock().len(), 1);
+}
+
+/// Nothing changes the state, and no window asks for anything but the chat service.
+#[tokio::test]
+async fn what_the_last_run_left_open_is_settled_at_the_start() {
+    let task =
+        json!({ "id": "t1", "projectId": "p1", "cellId": "thread:gone", "title": "x", "prompt": "x", "status": "completed" });
+    let state = json!({ "version": 1, "settings": {}, "projects": [{ "id": "p1", "name": "P", "path": "", "tabs": [] }],
+        "automation": { "tasks": [task] } });
+    let ctx = crate::chat_wiring::tests::test_context_with(DevOverrides::default(), state);
+    crew_channel(&ctx, &["builtin:codex"]);
+    let request = ConductorRequest {
+        id: "r".into(),
+        channel_id: "ch".into(),
+        lead_thread_id: "lead".into(),
+        tasks: [("builtin:codex".to_string(), "t1".to_string())].into(),
+        ..Default::default()
+    };
+    let file = ChatDirs::in_data_dir(&ctx.data_dir).conductor_json();
+    RequestStore::open(file).0.save(&[request]).unwrap();
+    crate::chat_wiring::ensure_chat(&ctx);
+    let conductor = ctx.conductor.get().unwrap();
+    for _ in 0..100 {
+        if conductor.requests("ch")[0].done {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the request stays open");
 }
 
 #[tokio::test]

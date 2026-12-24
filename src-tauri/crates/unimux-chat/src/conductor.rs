@@ -73,6 +73,10 @@ pub struct ConductorRequest {
     pub done: bool,
     /// The lead got the results.
     pub digest_sent: bool,
+    /// Unimux was closed before it was done: what is left would start an agent, so it waits until the user goes on in the
+    /// channel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// Who gets a message of the user.

@@ -11,6 +11,7 @@
 .conductor-head__routing { display: flex; align-items: center; gap: var(--space-4); }
 .conductor-head__line { flex: 1; min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 
+.conductor-request__held { margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .conductor-request__members { display: flex; flex-direction: column; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
 .conductor-work { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .conductor-work__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }

@@ -2,15 +2,17 @@
 //! as tasks of the AI team service, or to the lead, whose own tasks are followed the same way. At most `maxParallel` members
 //! work at once and the others wait; a member that only answers has its task closed for it; when every member of a request
 //! is done, the lead gets their results in one turn. A task no turn will do any more (the session did not start, the thread
-//! was closed, unimux quit) is cancelled, so that nothing waits for it.
+//! was closed, unimux quit) is cancelled, so that nothing waits for it. What an earlier run left is closed before anything
+//! else, and nobody starts because of it (`close_leftovers`).
 //!
 //! [`Conductor`] sits on the two seams of the chat service (`SendInterceptor`, `ThreadObserver`) and reaches the app through
 //! [`ConductorPorts`]. One change at a time: `gate` is held over all of them, so nobody else edits `requests`. It is never
 //! held by what the team service or a thread waits for ([`Conductor::task_allowed`] and the observer only take the short
 //! locks).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use futures::FutureExt;
@@ -100,6 +102,8 @@ pub struct TeamTask {
     pub undelivered: bool,
     /// The user stopped the member before it began: it is not told again.
     pub stopped: bool,
+    /// The tasks that have to be completed first.
+    pub depends_on: Vec<String>,
 }
 
 impl TeamTask {
@@ -137,6 +141,7 @@ impl Team {
                 outcome: summary.or_else(|| text(t, "blockedReason")).or_else(|| text(t, "cancelReason")),
                 undelivered: model::text(t, "delivery") == Some("pending"),
                 stopped: model::text(t, "deliveryError") == Some(STOPPED_BEFORE_START),
+                depends_on: model::list(t, "dependsOn").iter().filter_map(|d| d.as_str().map(str::to_string)).collect(),
             }
         });
         Team { paused: model::paused(state), tasks: tasks.collect() }
@@ -145,11 +150,19 @@ impl Team {
     fn task(&self, id: &str) -> Option<&TeamTask> {
         self.tasks.iter().find(|t| t.id == id)
     }
+
+    /// Whether the member hears of `task` later on its own: it waits for tasks that can all still be completed.
+    fn waits(&self, task: &TeamTask) -> bool {
+        let status = |id: &String| self.task(id).map_or("cancelled", |t| t.status.as_str());
+        let mut before = task.depends_on.iter().map(status);
+        before.clone().any(|s| s != "completed") && before.all(|s| s != "cancelled")
+    }
 }
 
 /// The chat service, the team service and the app as the conductor needs them.
 pub trait ConductorPorts: Send + Sync {
     fn channel(&self, id: &str) -> Option<ConductorChannel>;
+    fn channels(&self) -> Vec<ConductorChannel>;
     /// What the window calls the members whose names are not in their refs: the built-in agents.
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
     /// The threads of a channel that are not archived, the last used first.
@@ -222,6 +235,14 @@ struct Runs {
     routes: HashMap<ThreadId, VecDeque<Route>>,
 }
 
+/// An open task to look at, and the lead thread that hears when nobody will do it.
+struct Open {
+    project: String,
+    lead: String,
+    member: String,
+    task: String,
+}
+
 pub struct Conductor {
     me: Weak<Conductor>,
     ports: Arc<dyn ConductorPorts>,
@@ -231,6 +252,9 @@ pub struct Conductor {
     /// Taken before `requests` where both are needed.
     runs: Mutex<Runs>,
     gate: tokio::sync::Mutex<()>,
+    created_at: i64,
+    /// What an earlier run left is closed.
+    tidied: AtomicBool,
 }
 
 /// `message` is shown as it is, so it is in the language of the app.
@@ -304,6 +328,8 @@ impl Conductor {
             requests: Mutex::new(requests),
             runs: Mutex::default(),
             gate: tokio::sync::Mutex::default(),
+            created_at: now_ms(),
+            tidied: AtomicBool::new(false),
         })
     }
 
@@ -317,6 +343,7 @@ impl Conductor {
     /// that has answered is not asked again. Refused, with everything as it was, when no member would work on it then.
     pub async fn reroute(&self, channel_id: &str, request_id: &str, member_refs: Vec<String>) -> Result<(), ChatError> {
         let _gate = self.gate.lock().await;
+        self.close_leftovers().await;
         let channel = self.ports.channel(channel_id).ok_or_else(|| refused(self.ports.tr(NO_CHANNEL)))?;
         let mut members: Vec<String> = Vec::new();
         for member in member_refs {
@@ -367,8 +394,10 @@ impl Conductor {
             }
         }
         self.tell_routing(&request.lead_thread_id, &going, &[]);
+        request.held = false;
         self.put(request);
         self.save().await;
+        self.release(channel_id).await;
         self.settle().await;
         Ok(())
     }
@@ -432,6 +461,7 @@ impl Conductor {
     async fn route(&self, thread: ChatThread, input: UserInput) -> SendDecision {
         let Some(channel) = self.led_channel(&thread) else { return SendDecision::Continue };
         let _gate = self.gate.lock().await;
+        self.close_leftovers().await;
         // The lead decides by what its members do: a lost task is no open one.
         self.drop_lost().await;
         let names = self.ports.shown_names(&channel);
@@ -486,12 +516,14 @@ impl Conductor {
             ..Default::default()
         };
         self.assign(&channel, &mut request, members, &[]).await;
-        if request.routed_to.is_empty() {
-            return;
+        if !request.routed_to.is_empty() {
+            self.tell_routing(&lead.0, &request.routed_to, &[]);
+            self.put(request);
+            self.save().await;
         }
-        self.tell_routing(&lead.0, &request.routed_to, &[]);
-        self.put(request);
-        self.save().await;
+        if self.release(&channel.id).await {
+            self.settle().await;
+        }
     }
 
     /// Gives `members` the task of `request`, as many as may work now; the others wait in `queued`. The members of `ignored`
@@ -595,7 +627,10 @@ impl Conductor {
             let lead = runs.leads.get_mut(&thread);
             (task, lead.and_then(|lead| Some((lead.since.take()?, lead.asked.clone(), lead.used))))
         };
-        if task.is_none() && led.is_none() {
+        // The user went on in the channel, in the thread of the lead or of a member.
+        let by_user = matches!(end.origin, TurnOrigin::User | TurnOrigin::Queue) && !closing;
+        let goes_on = by_user && self.requests(&channel.id).iter().any(|r| r.held);
+        if task.is_none() && led.is_none() && !goes_on {
             return None;
         }
         let answer = match &end.status {
@@ -612,6 +647,9 @@ impl Conductor {
                 }
                 if let Some((since, asked, used)) = led {
                     me.follow_lead(&channel, &thread, since, &asked, used).await;
+                }
+                if goes_on {
+                    me.release(&channel.id).await;
                 }
                 me.settle().await;
             }
@@ -652,7 +690,7 @@ impl Conductor {
             let member = member_of(channel, &threads, task);
             match &member {
                 Some(member) => members.push(member.clone()),
-                None => cells.push(task.cell_name.clone().unwrap_or_else(|| task.cell.clone())),
+                None => cells.push(self.name_of(&task.cell, task)),
             }
             let member = member.unwrap_or_else(|| task.cell.clone());
             let at = requests.iter().position(|r| !r.tasks.contains_key(&member)).unwrap_or_else(|| {
@@ -684,68 +722,180 @@ impl Conductor {
 
     // ---- the requests ----
 
+    /// The open tasks of the open requests.
+    fn open_tasks(&self) -> Vec<Open> {
+        let requests = self.requests.lock().clone();
+        let of = |request: ConductorRequest| {
+            let project = self.ports.channel(&request.channel_id)?.project_id;
+            let lead = request.lead_thread_id;
+            let open = move |(member, task)| Open { project: project.clone(), lead: lead.clone(), member, task };
+            Some(request.tasks.into_iter().map(open))
+        };
+        requests.into_iter().filter(|r| !r.done).filter_map(of).flatten().collect()
+    }
+
+    /// The open tasks of an earlier run for threads of channels that are in no request: unimux ended before the turn of the
+    /// lead did, or an agent in a terminal cell gave them.
+    fn stray_tasks(&self) -> Vec<Open> {
+        let known: HashSet<String> = self.requests.lock().iter().flat_map(|r| r.tasks.values().cloned()).collect();
+        let channels = self.ports.channels();
+        let projects: BTreeSet<&String> = channels.iter().map(|c| &c.project_id).collect();
+        let mut stray = Vec::new();
+        for project in projects {
+            for task in self.ports.team(project).tasks {
+                if !task.in_work() || known.contains(&task.id) || task.created_at > self.created_at {
+                    continue;
+                }
+                let thread = |actor: &str| self.ports.thread(&ThreadId(as_thread(actor)?.to_string()));
+                let channel = |t: ChatThread| channels.iter().find(|c| Some(&c.id) == t.channel_id.as_ref());
+                let Some(channel) = thread(&task.cell).and_then(channel) else { continue };
+                let from = task.from.as_deref().and_then(thread).filter(|t| !t.archived).map(|t| t.id);
+                let lead = || Some(thread_of_member(&self.ports.threads(channel), &channel.lead_agent_ref)?.id.clone());
+                let lead = from.or_else(lead).map(|id| id.0).unwrap_or_default();
+                stray.push(Open { project: project.clone(), lead, member: task.cell, task: task.id });
+            }
+        }
+        stray
+    }
+
     /// Cancels the open tasks no turn will do any more and says so in the thread of the lead: the session of the member did
     /// not start, its thread was closed with the notice still queued, or unimux quit before the turn ended.
     async fn drop_lost(&self) {
         if self.ports.closing() {
             return;
         }
-        let open: Vec<ConductorRequest> = self.requests.lock().iter().filter(|r| !r.done).cloned().collect();
-        for request in open {
-            let Some(channel) = self.ports.channel(&request.channel_id) else { continue };
-            for (member, id) in &request.tasks {
-                let team = self.ports.team(&channel.project_id);
-                let Some(task) = team.task(id).filter(|t| t.in_work()) else { continue };
-                let Some(thread) = as_thread(&task.cell).map(|t| ThreadId(t.to_string())) else { continue };
-                // `finish` closes what an archived thread leaves.
-                if !self.ports.thread(&thread).is_some_and(|t| !t.archived && at_rest(t.status)) {
-                    continue;
-                }
-                let begun = task.status == "in_progress";
-                let reason = if task.undelivered && task.stopped {
-                    None
-                } else if task.undelivered && !begun {
-                    if team.paused {
-                        continue;
-                    }
-                    // Only a task that waits for other ones stays untold without an error.
-                    let told = self.ports.execute("deliver_task", json!({ "taskId": id }), None).await;
-                    let error = told.ok().and_then(|t| model::text(&t, "deliveryError").map(str::to_string));
-                    let Some(error) = error else { continue };
-                    Some(error)
-                } else {
-                    let Withdrawal::Gone { reason } = self.ports.withdraw(&thread, id).await else { continue };
-                    // Its turn has just ended and closes it.
-                    if self.runs.lock().ending.contains(id) {
-                        continue;
-                    }
-                    reason
-                };
-                let outcome = match &reason {
-                    _ if begun => "The turn was interrupted.".to_string(),
-                    Some(reason) => format!("Not started: {reason}"),
-                    None => "Not started: the session was stopped.".to_string(),
-                };
-                if !self.cancel_task(id, Some(&outcome)).await {
-                    continue;
-                }
-                if begun {
-                    let params = BTreeMap::from([("name".to_string(), agent_name(member).to_string())]);
-                    self.ports.notice(&ThreadId(request.lead_thread_id.clone()), INTERRUPTED, params);
-                } else {
-                    let reason = reason.unwrap_or_else(|| self.ports.tr(NO_SESSION));
-                    self.not_started(&request.lead_thread_id, member, reason);
-                }
+        for open in self.open_tasks() {
+            self.close_lost(&open, false).await;
+        }
+    }
+
+    /// Cancels the task when no turn will do it any more; whether it did. A `leftover` that the member was not told about is
+    /// not told now, which would start its agent.
+    async fn close_lost(&self, open: &Open, leftover: bool) -> bool {
+        let id = &open.task;
+        let team = self.ports.team(&open.project);
+        let Some(task) = team.task(id).filter(|t| t.in_work()) else { return false };
+        let Some(thread) = as_thread(&task.cell).map(|t| ThreadId(t.to_string())) else { return false };
+        // `finish` closes what an archived thread leaves.
+        if !self.ports.thread(&thread).is_some_and(|t| !t.archived && at_rest(t.status)) {
+            return false;
+        }
+        let begun = task.status == "in_progress";
+        let reason = if task.undelivered && task.stopped {
+            None
+        } else if task.undelivered && !begun && leftover {
+            if team.waits(task) {
+                return false;
+            }
+            None
+        } else if task.undelivered && !begun {
+            if team.paused {
+                return false;
+            }
+            // Only a task that waits for other ones stays untold without an error.
+            let told = self.ports.execute("deliver_task", json!({ "taskId": id }), None).await;
+            let error = told.ok().and_then(|t| model::text(&t, "deliveryError").map(str::to_string));
+            let Some(error) = error else { return false };
+            Some(error)
+        } else {
+            let Withdrawal::Gone { reason } = self.ports.withdraw(&thread, id).await else { return false };
+            // Its turn has just ended and closes it.
+            if self.runs.lock().ending.contains(id) {
+                return false;
+            }
+            reason
+        };
+        let outcome = match &reason {
+            _ if begun => "The turn was interrupted.".to_string(),
+            Some(reason) => format!("Not started: {reason}"),
+            None => "Not started: the session was stopped.".to_string(),
+        };
+        if !self.cancel_task(id, Some(&outcome)).await {
+            return false;
+        }
+        let name = self.name_of(&open.member, task);
+        if begun {
+            let params = BTreeMap::from([("name".to_string(), name)]);
+            self.ports.notice(&ThreadId(open.lead.clone()), INTERRUPTED, params);
+        } else {
+            self.not_started(&open.lead, &name, reason.unwrap_or_else(|| self.ports.tr(NO_SESSION)));
+        }
+        true
+    }
+
+    /// Once, before anything else looks at the requests: closes what an earlier run left open. Nobody starts because of it,
+    /// so merely opening unimux or a list of threads costs nothing: members that still wait for a place and answers the lead
+    /// did not get are `held` until the user goes on in the channel.
+    async fn close_leftovers(&self) {
+        if self.ports.closing() || self.tidied.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let mut open = self.open_tasks();
+        open.extend(self.stray_tasks());
+        // Again while one closes: another task may have waited for it.
+        let mut closed = true;
+        while std::mem::take(&mut closed) {
+            for open in &open {
+                closed |= self.close_lost(open, true).await;
+            }
+        }
+        let requests: Vec<ConductorRequest> = self.requests.lock().iter().filter(|r| !r.done).cloned().collect();
+        for before in requests {
+            let Some(channel) = self.ports.channel(&before.channel_id) else { continue };
+            let request = self.hold(&channel, before.clone()).await;
+            if request != before {
+                self.put(request);
+                self.save().await;
             }
         }
     }
 
-    /// Goes through the open requests: lost tasks are closed, members that wait start when there is a place, and a request whose tasks are all
-    /// closed is done.
+    /// A request of an earlier run as far as it goes without starting an agent: done, `held`, or one whose tasks go on.
+    async fn hold(&self, channel: &ConductorChannel, mut request: ConductorRequest) -> ConductorRequest {
+        self.drop_removed(channel, &mut request).await;
+        request.held = !request.queued.is_empty();
+        if request.held {
+            return request;
+        }
+        let mut finished = request.clone();
+        if self.finish(channel, &mut finished).await.is_some() {
+            let team = self.ports.team(&channel.project_id);
+            if finished.tasks.values().any(|id| team.task(id).is_some_and(|t| t.status == "completed")) {
+                return ConductorRequest { held: true, ..request };
+            }
+            // Nobody answered, and the notices say why.
+            finished.digest_sent = false;
+        }
+        finished
+    }
+
+    /// The user goes on in the channel: `settle` may look at what an earlier run left there. Whether there was something.
+    async fn release(&self, channel_id: &str) -> bool {
+        let held: Vec<ConductorRequest> = self.requests(channel_id).into_iter().filter(|r| r.held).collect();
+        if held.is_empty() {
+            return false;
+        }
+        for request in held {
+            self.put(ConductorRequest { held: false, ..request });
+        }
+        self.save().await;
+        true
+    }
+
+    /// What to call whoever has `task`: its terminal cell, else the agent of its thread. A request knows a member of another
+    /// channel, which the lead may choose too, only by that thread.
+    fn name_of(&self, member: &str, task: &TeamTask) -> String {
+        let agent = || Some(self.ports.thread(&ThreadId(as_thread(&task.cell)?.to_string()))?.agent_ref);
+        task.cell_name.clone().unwrap_or_else(|| agent_name(agent().as_deref().unwrap_or(member)).to_string())
+    }
+
+    /// Goes through the open requests: lost tasks are closed, members that wait start when there is a place, and a request
+    /// whose tasks are all closed is done. Nobody starts for one that is held.
     async fn settle(&self) {
         if self.ports.closing() {
             return;
         }
+        self.close_leftovers().await;
         self.drop_lost().await;
         let open: Vec<ConductorRequest> = self.requests.lock().iter().filter(|r| !r.done).cloned().collect();
         for before in open {
@@ -753,6 +903,7 @@ impl Conductor {
             let mut digest = None;
             match self.ports.channel(&request.channel_id) {
                 None => request.done = true,
+                Some(channel) if request.held => request = self.hold(&channel, request).await,
                 Some(channel) => {
                     self.drop_removed(&channel, &mut request).await;
                     if !request.queued.is_empty() && !self.ports.team(&channel.project_id).paused {
@@ -843,7 +994,7 @@ impl Conductor {
         request.prompt.clear();
         let results = request.tasks.iter().filter_map(|(member, id)| {
             let task = team.task(id)?;
-            let name = task.cell_name.clone().unwrap_or_else(|| agent_name(member).to_string());
+            let name = self.name_of(member, task);
             let outcome = task.outcome.clone().unwrap_or_default();
             Some((name, if task.status == "completed" { outcome } else { format!("(no answer) {outcome}") }))
         });
@@ -1074,6 +1225,10 @@ async fn start_member(
 impl ConductorPorts for AppPorts {
     fn channel(&self, id: &str) -> Option<ConductorChannel> {
         channel_store(&*self.ctx.upgrade()?).get(id)
+    }
+
+    fn channels(&self) -> Vec<ConductorChannel> {
+        self.ctx.upgrade().map(|ctx| channel_store(&ctx).list(None)).unwrap_or_default()
     }
 
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {

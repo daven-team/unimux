@@ -1,6 +1,7 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
 import { create } from 'zustand';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
+import { agentName } from '../../../shared/conductor';
 import { foldText } from '../../../shared/noteTools';
 import type { ProviderId, ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -64,6 +65,9 @@ export const setNewAgentHandler = (fn: (() => void) | null): void => useDirector
 
 export const useAgentDirectory = (): AgentSummary[] => useDirectory((d) => d.all);
 export const findAgent = (agentRef: string): AgentSummary | undefined => useDirectory.getState().all.find((a) => a.agentRef === agentRef);
+/** The name of an agent, also of one that is gone and in CLI mode, which does not read the list. */
+export const nameOfAgent = (agentRef: string): string =>
+  findAgent(agentRef)?.name ?? PROVIDER_REGISTRY.find((p) => BUILTIN + p.id === agentRef)?.displayName ?? agentName(agentRef);
 export const useIsDirectoryRead = (): boolean => useDirectory((d) => d.builtin !== null);
 export const useNewAgentHandler = (): (() => void) | null => useDirectory((d) => d.newAgent);
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import type { AgentTask } from '../../../shared/automation';
 import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
-import type { ConductorChannel, ConductorRequestView } from '../../../shared/conductor';
+import { taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
@@ -189,7 +189,8 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
   const status = workStatus(request, member, task, thread);
   const waitsForUser = status === 'in_progress' && thread !== undefined && agentStatus([thread]) === 'needsYou';
   const badge = waitsForUser ? STATUS.needsYou : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
-  const outcome = task && (task.result?.summary ?? task.blockedReason ?? task.cancelReason);
+  const reason = task?.blockedReason ?? task?.cancelReason;
+  const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
   return (
     <li className="conductor-work">
       <div className="conductor-work__head">
@@ -208,9 +209,11 @@ function MemberWork({ member, task, channel, request, lead, threadOf }: RequestP
 
 function RequestCard(props: RequestProps) {
   const { request } = props;
+  const { tr } = useI18n();
   const tasks = useStore((st) => st.s.automation.tasks);
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
+      {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
       <ul className="conductor-request__members">
         {requestMembers(request).map((member) => (
           <MemberWork key={member} {...props} member={member} task={tasks.find((t) => t.id === request.tasks[member])} />

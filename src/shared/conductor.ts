@@ -1,6 +1,7 @@
 // Conductor channels ("Dyrygent", 1.3.0): a lead agent and its members work on one conversation. The mirror of Rust
 // `unimux_chat::conductor`, which routes the messages and keeps the channels.
 import { clampInt, isRecord } from './chat';
+import type { MessageKey, MessageParams } from './i18n';
 
 export interface ConductorChannel {
   id: string;
@@ -29,6 +30,8 @@ export interface ConductorRequestView {
   byLead: boolean;
   createdAt: number;
   done: boolean;
+  /** Unimux was closed before it was done; the rest goes on with the next message of the user in the channel. */
+  held?: boolean;
 }
 
 /** `[min, max, default]`, for the members `[min, max]`. */
@@ -62,4 +65,30 @@ export const memberWorktreesOn = (settings: { memberWorktrees?: boolean }): bool
 /** The name in an agent ref: `project:p1:code-reviewer` is `code-reviewer`. */
 export function agentName(agentRef: string): string {
   return agentRef.slice(agentRef.lastIndexOf(':') + 1);
+}
+
+/** The Agent mode thread behind an agent of the AI team (`thread:<id>`); null for a terminal cell and for the user. */
+export const threadIdOf = (actor?: string): string | null => (actor?.startsWith('thread:') ? actor.slice('thread:'.length) : null);
+
+/** What unimux itself writes as the reason of a cancelled task: in English, because the agents read it too. */
+export const TASK_REASONS: Readonly<Record<string, MessageKey>> = {
+  'The turn was interrupted.': 'Praca agenta została przerwana.',
+  'Not started: the session was stopped.': 'Nie uruchomiono: sesja agenta została zatrzymana.',
+  'Not started: the agent left the channel.': 'Nie uruchomiono: agent nie należy już do kanału.',
+  'Not started: the agent has no approvals, so it gets no text of another member.': 'Nie uruchomiono: ten agent działa bez pytania o zgodę, więc nie dostaje tekstu od innych członków kanału.',
+  // The provider gave no message.
+  'The turn failed:': 'Tura agenta nie powiodła się.',
+  'agent closed': 'Agent zamknięty',
+};
+/** The same with an explanation after it, which is often in the language of the app already. */
+export const TASK_REASON_STARTS: Readonly<Record<string, MessageKey>> = {
+  'Not started: ': 'Nie uruchomiono: {reason}',
+  'The turn failed: ': 'Tura agenta nie powiodła się: {reason}',
+};
+
+/** The reason of a blocked or cancelled task in the language of the window. What an agent wrote stays as it is. */
+export function taskReason(text: string, tr: (key: MessageKey, params?: MessageParams) => string): string {
+  if (Object.hasOwn(TASK_REASONS, text)) return tr(TASK_REASONS[text]);
+  const start = Object.keys(TASK_REASON_STARTS).find((s) => text.startsWith(s));
+  return start ? tr(TASK_REASON_STARTS[start], { reason: text.slice(start.length) }) : text;
 }
