@@ -34,7 +34,8 @@
 .markdown-preview pre { padding: var(--space-6) var(--space-7); overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); line-height: 1.65; overflow-wrap: normal; }
 .markdown-preview pre code { padding: 0; background: transparent; font-size: var(--text-sm); white-space: pre; }
 .markdown-preview table:where(:not(.dash-chart-slot *)) { --md-size: var(--text-md); display: block; width: max-content; max-width: 100%; overflow-x: auto; border-spacing: 0; border-collapse: collapse; font-size: var(--md-size); }
-.markdown-preview :is(th, td):where(:not(.dash-chart-slot *)) { padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); text-align: left; }
+/* `anywhere` would let a column shrink to a few letters: words stay whole, and the table scrolls when they do not fit. */
+.markdown-preview :is(th, td):where(:not(.dash-chart-slot *)) { padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); overflow-wrap: break-word; text-align: left; }
 .markdown-preview th:where(:not(.dash-chart-slot *)) { background: var(--surface-field); font-weight: var(--weight-semibold); }
 .markdown-preview tr:nth-child(even):where(:not(.dash-chart-slot *)) { background: var(--surface-hover); }
 .markdown-preview :is(th, td)[align=center] { text-align: center; }
