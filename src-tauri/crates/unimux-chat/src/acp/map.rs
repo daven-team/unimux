@@ -32,7 +32,17 @@ struct OpenText {
     /// The agent's `messageId`, when it sends one.
     message: Option<String>,
     text: String,
+    /// A picture came after the text so far.
+    has_gap: bool,
     started_at: i64,
+}
+
+impl OpenText {
+    /// Whether a chunk of `message` belongs to it.
+    fn goes_on_with(&self, reasoning: bool, message: Option<&str>) -> bool {
+        let is_same = || message.is_none() || self.message.is_none() || self.message.as_deref() == message;
+        self.reasoning == reasoning && is_same()
+    }
 }
 
 /// The parts of a call's output that can be shown.
@@ -412,7 +422,7 @@ impl AcpMapper {
 
     fn on_text(&mut self, update: &Value, reasoning: bool) -> Vec<ThreadEvent> {
         let Some(text) = update["content"]["text"].as_str() else {
-            let events = self.on_picture(&update["content"]);
+            let events = self.on_picture(update, reasoning);
             if events.is_empty() {
                 self.count("content-without-text");
             }
@@ -421,24 +431,22 @@ impl AcpMapper {
         if text.is_empty() {
             return Vec::new();
         }
-        let message = update["messageId"].as_str().map(str::to_string);
-        let mut events = Vec::new();
-        let continues = |open: &OpenText| {
-            open.reasoning == reasoning && (open.message == message || open.message.is_none() || message.is_none())
-        };
-        if !self.text.as_ref().is_some_and(continues) {
-            events.extend(self.close_text());
-        }
+        let message = update["messageId"].as_str();
+        let mut events: Vec<ThreadEvent> = self.close_other_text(reasoning, message).into_iter().collect();
         if self.text.is_none() {
             let (id, started_at) = (self.new_id("text"), (self.now)());
             // The thread shows the text of an item only when it knows its start.
             events
                 .push(ThreadEvent::ItemStarted { item: item(local(&id), started_at, None, text_body(reasoning, String::new())) });
-            self.text = Some(OpenText { id, reasoning, message, text: String::new(), started_at });
+            let message = message.map(str::to_string);
+            self.text = Some(OpenText { id, reasoning, message, text: String::new(), has_gap: false, started_at });
         }
         let open = self.text.as_mut().expect("opened above");
-        open.text.push_str(text);
-        let (item_id, text) = (local(&open.id), text.to_string());
+        let is_apart = open.text.is_empty() || open.text.ends_with('\n') || text.starts_with('\n');
+        let gap = if std::mem::take(&mut open.has_gap) && !is_apart { "\n\n" } else { "" };
+        let text = format!("{gap}{text}");
+        open.text.push_str(&text);
+        let item_id = local(&open.id);
         events.push(match reasoning {
             true => ThreadEvent::ReasoningDelta { item_id, text },
             false => ThreadEvent::TextDelta { item_id, text },
@@ -446,13 +454,17 @@ impl AcpMapper {
         events
     }
 
-    /// A picture in a message: an item of its own after the text so far.
-    fn on_picture(&mut self, content: &Value) -> Vec<ThreadEvent> {
-        let found = content::read(content).found;
+    /// A picture in a message: an item of its own after that of the message, whose text goes on. Who asked for the answer gets
+    /// the last message, so a picture must not cut it in two.
+    fn on_picture(&mut self, update: &Value, reasoning: bool) -> Vec<ThreadEvent> {
+        let found = content::read(&update["content"]).found;
         if found.is_empty() {
             return Vec::new();
         }
-        let mut events: Vec<ThreadEvent> = self.close_text().into_iter().collect();
+        let mut events: Vec<ThreadEvent> = self.close_other_text(reasoning, update["messageId"].as_str()).into_iter().collect();
+        if let Some(open) = &mut self.text {
+            open.has_gap = true;
+        }
         let (id, now) = (local(&self.new_id("picture")), (self.now)());
         self.finds.add(&id, found.called("image", MediaOrigin::Generated));
         let body = ItemBody::Media { items: Vec::new(), caption: None };
@@ -465,6 +477,12 @@ impl AcpMapper {
     pub fn begin_turn(&mut self) {
         self.text = None;
         self.dropped.turn_over();
+    }
+
+    /// Closes the open text unless a chunk of `message` goes on with it.
+    fn close_other_text(&mut self, reasoning: bool, message: Option<&str>) -> Option<ThreadEvent> {
+        let goes_on = self.text.as_ref().is_some_and(|open| open.goes_on_with(reasoning, message));
+        if goes_on { None } else { self.close_text() }
     }
 
     fn close_text(&mut self) -> Option<ThreadEvent> {
@@ -775,15 +793,38 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_in_a_message_is_an_item_after_the_text_before_it() {
+    fn a_picture_in_a_message_is_an_item_of_its_own_and_does_not_cut_the_text() {
         let chunk = |content: Value| json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+        let text = |text: &str| chunk(json!({ "type": "text", "text": text }));
+        let answer = |text: &str| ItemBody::AgentMessage { text: text.into(), media: Vec::new() };
         let mut m = AcpMapper::new();
-        assert!(found_in(&mut m, chunk(json!({ "type": "text", "text": "look" }))).is_empty());
+        m.begin_turn();
+        assert!(found_in(&mut m, text("Findings: A, B. Chart:")).is_empty());
         let got = found_in(&mut m, chunk(image()));
-        let kinds: Vec<&str> = got.iter().map(|(body, _)| body.kind_name()).collect();
-        assert_eq!(kinds, ["agentMessage", "media"]);
-        assert_eq!(seen(&got[1].1), (vec![("image", MediaOrigin::Generated)], &[][..]));
+        assert_eq!(got.iter().map(|(body, _)| body.kind_name()).collect::<Vec<_>>(), ["media"]);
+        assert_eq!(seen(&got[0].1), (vec![("image", MediaOrigin::Generated)], &[][..]));
+        // One that is only a note does not cut it either.
+        let got = found_in(&mut m, chunk(json!({ "type": "image", "data": "%%%" })));
+        assert_eq!(seen(&got[0].1), (Vec::new(), &[Note::NoPicture(1)][..]));
+        let events = update(&mut m, text("Done"));
+        assert!(matches!(&events[..], [ThreadEvent::TextDelta { text, .. }] if text == "\n\nDone"), "{events:?}");
+        assert!(found_in(&mut m, text(".")).is_empty());
+        let events = m.finish_turn();
+        assert_eq!(finds(&mut m, events), [(answer("Findings: A, B. Chart:\n\nDone."), Found::default())]);
         assert_eq!(m.counts().get("content-without-text"), None);
+
+        // Reasoning and another message are over.
+        m.begin_turn();
+        found_in(&mut m, json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": "hm" } }));
+        let got = found_in(&mut m, chunk(image()));
+        assert_eq!(got.iter().map(|(body, _)| body.kind_name()).collect::<Vec<_>>(), ["reasoning", "media"]);
+        let of = |mut chunk: Value, message: &str| {
+            chunk["messageId"] = message.into();
+            chunk
+        };
+        found_in(&mut m, of(text("one"), "1"));
+        let got = found_in(&mut m, of(chunk(image()), "2"));
+        assert_eq!(got.iter().map(|(body, _)| body.kind_name()).collect::<Vec<_>>(), ["agentMessage", "media"]);
     }
 
     #[test]
