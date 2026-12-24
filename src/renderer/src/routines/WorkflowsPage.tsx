@@ -170,25 +170,27 @@ export function WorkflowsPage() {
   const { tr } = useI18n();
   const areRoutinesOn = useRoutinesOn();
   const projectId = useStore((st) => st.s.activeProjectId);
-  const { data, failed, reload } = useRoutineData(async () => (projectId ? window.mc.workflows.list(projectId) : []), projectId ?? '');
+  const { data, failed, reload } = useRoutineData(async () => ({ projectId, workflows: projectId ? await window.mc.workflows.list(projectId) : [] }), projectId ?? '');
   const { data: allRuns } = useRoutineData(() => window.mc.workflows.runs(), '', 'workflows:run');
   const { data: routines } = useRoutineData(() => window.mc.routines.list(), '');
   const triggerText = useTriggerText(routines);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const wanted = useWantedRun();
-  const isGone = wanted?.runId !== undefined && allRuns !== null && !allRuns.some((run) => run.runId === wanted.runId);
+  // The answer for the last project stays until the one for this project is there.
+  const workflows = data?.projectId === projectId ? data.workflows : null;
+  const isRunGone = wanted?.runId !== undefined && allRuns !== null && !allRuns.some((run) => run.runId === wanted.runId);
+  const isWorkflowGone = wanted !== null && wanted.runId === undefined && wanted.projectId === projectId && workflows !== null
+    && !workflows.some((workflow) => workflow.id === wanted.workflowId);
   useEffect(() => {
     if (!wanted) return;
     setChosenId(wanted.workflowId);
-    if (!isGone) return;
-    toast(tr('Tego uruchomienia już nie ma.'), 'error');
+    if (!isRunGone && !isWorkflowGone) return;
+    toast(tr(isRunGone ? 'Tego uruchomienia już nie ma.' : 'Tego przepływu pracy już nie ma.'), 'error');
     forgetWanted();
-  }, [wanted, isGone, tr]);
+  }, [wanted, isRunGone, isWorkflowGone, tr]);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const closeDialog = () => setDialog(null);
 
-  // The answer for the last project stays until the one for this project is there.
-  const workflows = data?.filter((workflow) => workflow.projectId === projectId) ?? null;
   const runsOf = (id: string): WorkflowRunState[] => allRuns?.filter((run) => run.workflowId === id) ?? [];
   // Without a choice: the one that may wait for the user.
   const selected = workflows?.find((workflow) => workflow.id === chosenId) ?? workflows?.find((workflow) => runsOf(workflow.id).some(isOpenRun)) ?? workflows?.[0];

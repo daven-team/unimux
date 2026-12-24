@@ -415,7 +415,39 @@ describe('Workflows page', () => {
     expect(toasts.toastRows().at(-1).text).toBe('This run no longer exists.');
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'gone', workflowId: 'w' }); });
     expect(toasts.toastRows().at(-1).text).toBe(en('Projekt tego przepływu pracy już nie istnieje.'));
+    // A dialog that is open keeps the keyboard.
+    const dialog = await mount(h(ui.Dialog, { open: true, title: 'Form', onClose: () => undefined }, h('input', { 'data-testid': 'form-field' })));
+    $('form-field')!.focus();
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'old' }); });
+    expect($('workflow-pick-v')!.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe($('form-field'));
+    await dialog.unmount();
     forgetWanted();
+  });
+
+  it('tells of a wanted workflow that was removed, once the workflows of its project are there', async () => {
+    mc.features = async () => ({ agentMode: true });
+    await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
+    const { openNotice } = await import(/* @vite-ignore */ `${base}openNotice`);
+    store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'z', projects: [...st.s.projects, { ...st.s.projects[0], id: 'z', name: 'Other' }] } }));
+    await show([]);
+    let answer = (_list: Workflow[]) => {};
+    workflows.list.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v' }); });
+    // The list of the project before says nothing about it.
+    expect(toasts.toastRows()).toEqual([]);
+    await act(async () => { answer([workflow(), workflow({ id: 'v' })]); });
+    expect(document.activeElement).toBe($('workflow-pick-v'));
+    expect(toasts.toastRows()).toEqual([]);
+    workflows.list.mockResolvedValue([workflow()]);
+    await announce('routines:changed');
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v' }); });
+    expect(toasts.toastRows().map((row: any) => row.text)).toEqual(['This workflow no longer exists.']);
+    // It is asked for no more.
+    await mounted!.unmount();
+    toasts.clearToasts();
+    await show([workflow()]);
+    expect(toasts.toastRows()).toEqual([]);
   });
 
   it('approves without a note, and tells when the run does not wait any more', async () => {

@@ -5,6 +5,7 @@ import { switchProject } from '../actions';
 import { tr } from '../i18n';
 import { openRailPage } from '../shell/railPins';
 import { getS, toast } from '../store';
+import { hasModalLayer } from '../ui/layers';
 
 export interface WantedRun {
   projectId: string;
@@ -42,7 +43,7 @@ export function openWorkflowRun(run: WantedRun): void {
 
 /**
  * Brings the element of a wanted row into view, with the keyboard on the first match of `focus`. `isReady` says that the row
- * shows all of it already.
+ * shows all of it already. Behind an open dialog the keyboard stays in the dialog.
  */
 export function useBroughtUp(ref: RefObject<HTMLElement | null>, isWanted: boolean, focus: string, isReady = true): void {
   useEffect(() => {
@@ -50,7 +51,7 @@ export function useBroughtUp(ref: RefObject<HTMLElement | null>, isWanted: boole
     if (!isWanted || !isReady || !row) return;
     const target = row.querySelector<HTMLElement>(focus) ?? row;
     target.scrollIntoView({ block: 'nearest' });
-    target.focus({ preventScroll: true });
+    if (!hasModalLayer()) target.focus({ preventScroll: true });
     forgetWanted();
   }, [ref, isWanted, focus, isReady]);
 }
