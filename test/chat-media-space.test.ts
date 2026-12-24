@@ -18,7 +18,7 @@ let mounted: Mounted;
 const MB = 1024 * 1024;
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
-const takes = (bytes: number, lostBytes = 0) => ({ ok: true, usage: { bytes, lostBytes } });
+const takes = (bytes: number, lostBytes = 0, waitingBytes = 0) => ({ ok: true, usage: { bytes, waitingBytes, lostBytes } });
 const lastToast = () => toastRows().at(-1);
 const show = async (...nodes: any[]) => mounted.rerender(React.createElement('div', null, ...nodes, ...hosts()));
 const showRow = () => show(React.createElement(Section.Provider, { value: 'agentMode' }, React.createElement(Row)));
@@ -65,6 +65,8 @@ describe('the space in the settings', () => {
     await click(q('media-space-delete'));
     expect(q('dialog-confirm').textContent).toContain('Delete the pictures and files of all chats?');
     expect(q('dialog-confirm').textContent).toContain('300 MB');
+    expect(q('dialog-confirm').textContent).toContain('only in the chat, such as pasted ones, are lost');
+    expect(q('dialog-confirm').textContent).not.toContain('waiting to be sent');
     expect(document.activeElement).toBe(q('confirm-cancel'));
     await click(q('confirm-cancel'));
     expect(clear).not.toHaveBeenCalled();
@@ -78,6 +80,25 @@ describe('the space in the settings', () => {
     await click(q('media-space-delete'));
     expect(q('dialog-confirm')).toBeNull();
     expect(lastToast()).toMatchObject({ text: 'There are no pictures or files to delete here.' });
+  });
+
+  it('says that the files of waiting messages stay', async () => {
+    const stays = '2.0 MB belongs to messages that are waiting to be sent. Those files stay.';
+    usage.mockResolvedValue(takes(3 * MB, 0, 2 * MB));
+    await showRow();
+    expect(q('media-space-size').textContent).toBe('3.0 MB');
+    expect(q('media-space-waiting').textContent).toBe(stays);
+    await click(q('media-space-delete'));
+    expect(q('dialog-confirm').textContent).toContain('3.0 MB');
+    expect(q('dialog-confirm').textContent).toContain(stays);
+    // All of it began to wait while the question was open.
+    clear.mockImplementation(async () => { usage.mockResolvedValue(takes(0, 0, 2 * MB)); return { ok: true, freed: 0 }; });
+    await click(q('confirm-ok'));
+    const nothing = { text: `There are no pictures or files to delete here. ${stays}` };
+    expect(lastToast()).toMatchObject(nothing);
+    await click(q('media-space-delete'));
+    expect(q('dialog-confirm')).toBeNull();
+    expect(lastToast()).toMatchObject(nothing);
   });
 
   it('says what stays, what could not be deleted and that nobody can count', async () => {
@@ -155,5 +176,16 @@ describe('a picture that is gone', () => {
     await show();
     await show(shown('t4', 'a'));
     expect(notes()).toEqual(['Removed to free up space']);
+  });
+
+  it('hears of a removal after a question that failed, with the card still there', async () => {
+    removed.mockResolvedValueOnce({ ok: false, code: 'refused' });
+    await show(shown('t5', 'a'));
+    removed.mockRejectedValueOnce(new Error('locked'));
+    await act(async () => { listeners['chat:mediaRemoved']('t5'); });
+    expect(notes()).toEqual([]);
+    removed.mockResolvedValue({ ok: true, removed: { a: 'user' } });
+    await act(async () => { listeners['chat:mediaRemoved']('t5'); });
+    expect(notes()).toEqual(['Deleted from the chat']);
   });
 });

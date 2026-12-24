@@ -5,7 +5,7 @@ import { formatBytes } from '../../../shared/monitor';
 import { SettingRow } from '../components/SettingRow';
 import { useI18n } from '../i18n';
 import { Button } from '../ui';
-import { deleteMedia, mediaUsage } from './mediaSpace';
+import { deleteMedia, mediaUsage, waitingText } from './mediaSpace';
 
 export function MediaSpaceRow() {
   const { tr } = useI18n();
@@ -29,7 +29,8 @@ export function MediaSpaceRow() {
       title={tr('Obrazy i pliki czatów')}
       htmlFor="settings-agent-mode-mediaSpace"
       hint={<>
-        <div>{tr('unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy, które agenci tylko oglądali, znikają same.')}</div>
+        <div>{tr('unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.')}</div>
+        {!!usage?.waitingBytes && <div data-testid="media-space-waiting">{waitingText(usage)}</div>}
         {!!usage?.lostBytes && <div data-testid="media-space-lost">{tr('Dodatkowe {size} należy do czatów, których brakuje na uszkodzonej liście. Te pliki zostają.', { size: formatBytes(usage.lostBytes) })}</div>}
         {usage === null && <div role="alert">{tr('Nie udało się sprawdzić, ile miejsca zajmują obrazy i pliki.')}</div>}
       </>}

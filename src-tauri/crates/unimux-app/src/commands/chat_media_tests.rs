@@ -274,7 +274,7 @@ async fn the_user_sees_and_deletes_what_the_chats_keep() {
     let note = app.ask("chat:media:addPath", vec![app.owner(), json!(path)]).await["media"].clone();
     let size = PNG.len() + 5;
     let thread = || json!(app.thread);
-    let all = json!({ "ok": true, "usage": { "bytes": size, "lostBytes": 0 } });
+    let all = json!({ "ok": true, "usage": { "bytes": size, "waitingBytes": 0, "lostBytes": 0 } });
     assert_eq!(app.ask("chat:media:usage", vec![]).await, all);
     assert_eq!(app.ask("chat:media:usage", vec![thread()]).await, all);
     for channel in ["chat:media:usage", "chat:media:clear", "chat:media:removed"] {
@@ -309,8 +309,9 @@ fn a_file_without_room_is_refused_with_the_reason() {
     assert_eq!(key(MediaError::DiskFull), DISK_FULL);
     assert_eq!(key(MediaError::Io(std::io::ErrorKind::StorageFull.into())), DISK_FULL);
     assert_eq!(key(MediaError::Removed(Removal::Space)), REMOVED_FOR_SPACE);
-    // The text names the limit.
+    // The texts name the limits.
     assert!(NO_ROOM.contains(&format!("{} GB", unimux_chat::media::CHATS_BYTES >> 30)));
+    assert!(DISK_FULL.contains(&format!("{} GB", unimux_chat::media::DISK_FREE_BYTES >> 30)));
 }
 
 #[tokio::test]

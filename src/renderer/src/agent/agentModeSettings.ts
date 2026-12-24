@@ -10,7 +10,7 @@ export const AGENT_MODE_ROWS: readonly SettingsRowDef[] = [
   { id: 'idleStopMinutes', titleKey: 'Zatrzymuj bezczynne sesje po (min)', keywords: ['sesje'] },
   { id: 'approvalTimeoutMinutes', titleKey: 'Czas na odpowiedź na prośbę o zgodę (min)', keywords: ['uprawnienia'] },
   { id: 'archiveAfterDays', titleKey: 'Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)', keywords: ['archiwum'] },
-  { id: 'mediaSpace', titleKey: 'Obrazy i pliki czatów', descriptionKey: 'unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy, które agenci tylko oglądali, znikają same.' },
+  { id: 'mediaSpace', titleKey: 'Obrazy i pliki czatów', descriptionKey: 'unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.' },
   { id: 'claudeNotice', titleKey: 'Pokaż ponownie informację o Claude', keywords: ['Claude'] },
   { id: 'capsPerProject', titleKey: 'Najwięcej agentów w projekcie', keywords: ['Agenci uruchamiani przez agentów'] },
   { id: 'capsMaxDepth', titleKey: 'Najgłębsze zagnieżdżenie', keywords: ['Agenci uruchamiani przez agentów'] },

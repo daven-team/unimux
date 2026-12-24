@@ -49,6 +49,8 @@ export type MediaRemoval = 'space' | 'user';
 export interface MediaUsage {
   /** What `clear` deletes. */
   bytes: number;
+  /** Of messages that wait in a queue: it stays. */
+  waitingBytes: number;
   /** Of threads that a damaged list may have lost: it stays. */
   lostBytes: number;
 }
