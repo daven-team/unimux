@@ -925,7 +925,7 @@ export const SURFACES = [
         if (!document.querySelector(${js(tid('waiting-filter'))})) out.push('the filter of the muted cells is missing');
         const badge = document.querySelector(${js(tid('rail-badge'))});
         if (badge.textContent !== '2') out.push('the rail badge says ' + badge.textContent + ', not 2');
-        const b = badge.getBoundingClientRect(), tile = badge.closest('.rail-tile').getBoundingClientRect();
+        const b = badge.getBoundingClientRect(), tile = badge.closest(${js(tidStart('rail-tile-'))}).getBoundingClientRect();
         if (b.right > tile.right + 0.5 || b.top < tile.top - 0.5) out.push('the rail badge leaves its tile');
         out.push(...cutOff(document.querySelector(${js(tid('waiting-panel'))})));
         return out;

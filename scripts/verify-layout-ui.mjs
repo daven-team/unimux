@@ -205,7 +205,7 @@ try {
     const layer = document.createElement('div');
     layer.className = 'cell-notes';
     layer.appendChild(div);
-    cell.querySelector('.cell-main').appendChild(layer);
+    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
     const r = { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight, textInside: g.getBoundingClientRect().bottom <= e.bottom + 1 };
     layer.remove();
@@ -228,7 +228,7 @@ try {
     const layer = document.createElement('div');
     layer.className = 'cell-notes';
     layer.appendChild(div);
-    cell.querySelector('.cell-main').appendChild(layer);
+    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
     const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
     return { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight };
   })()`);
@@ -237,7 +237,7 @@ try {
   expect(error.box[0] >= error.head && error.box[1] <= error.cell[1], 'the error box leaves the cell body', error);
   expect(error.button[0] >= error.box[0] && error.button[1] <= error.box[1], 'the Try again button is not visible', error);
   expect(error.textScrolls, 'the long text does not scroll inside the box', error);
-  await app.evaluate(`document.querySelectorAll('.cell-notes').forEach((e) => e.remove()), true`);
+  await app.evaluate(`document.querySelectorAll(${js(tid('cell-error'))}).forEach((e) => e.parentElement.remove()), true`);
 
   // An error and a hint in the narrow cells of a small window, with the longest button text (Polish).
   const note = (index, kind) => app.evaluate(`(() => {
@@ -245,7 +245,7 @@ try {
     const layer = document.createElement('div');
     layer.className = 'cell-notes';
     layer.innerHTML = '<div class="${kind}"><span class="cell-note-text">Folder nie istnieje: C:\\\\Users\\\\someone\\\\Projects\\\\gone</span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Spr\u00f3buj ponownie</span></button></div>';
-    cell.querySelector('.cell-main').appendChild(layer);
+    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
     const div = layer.firstChild, text = div.firstChild;
     const c = cell.getBoundingClientRect(), e = div.getBoundingClientRect(), t = text.getBoundingClientRect(), b = div.lastChild.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect();
     const r = { cell: [Math.round(c.width), Math.round(c.height)], text: [Math.round(t.width), text.clientHeight], hidden: text.scrollHeight - text.clientHeight,
