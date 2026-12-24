@@ -268,7 +268,7 @@ async fn tell_owner(
                 }
             }
             // The text exists nowhere else once the wait counts as delivered.
-            queue(ctx, cell_id, &text, true).map_err(NotTold::Refused)
+            queue(ctx, cell_id, &text, &model::uid(), true).map_err(NotTold::Refused)
         }
         WaitOwner::Thread { thread_id } => {
             if !ctx.features.on(FeatureId::AgentMode) {

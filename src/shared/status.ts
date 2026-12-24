@@ -122,6 +122,28 @@ export interface HookInfo {
   trigger?: 'manual' | 'auto';
 }
 
+/**
+ * 1.3.0: what is known of a running agent CLI outside the window that shows it (`cell:signals`). A window that takes its
+ * terminal over, or a page that was loaded again, goes on from it: the CLI tells none of it twice.
+ */
+export interface CellSignals {
+  /** A hook of the CLI arrived, at the latest that of its start. */
+  up?: boolean;
+  /** It was started with a prompt, and that turn did not end. */
+  prompted?: boolean;
+  /** `prompted`: in a conversation that it resumed. */
+  resumed?: boolean;
+  /** The user typed something and did not press Enter. */
+  draft?: boolean;
+  /** The last report of its status, see StatusTracker. */
+  status?: CellStatus;
+  reason?: StatusReason;
+  hooked?: boolean;
+  error?: string;
+  /** Claude's last turn ended while background work still ran (stopbg): whether a workflow is part of it, and for how long. */
+  background?: { workflow: boolean; forMs: number };
+}
+
 export const ECHO_MS = 250;
 /** Quiet time after which a heuristic turn counts as done, unless the cell's provider sets its own (StatusTracker.setQuietMs). */
 export const DEFAULT_QUIET_MS = 2000;
@@ -285,12 +307,18 @@ export class StatusTracker {
   private lastInterruptKey = -Infinity;
   /** A hook or notify of the agent CLI arrived in this process: it runs. */
   private agentSeen = false;
+  /** 1.3.0: the CLI was started with a prompt on its command line, so its first turn begins without an Enter (see promptGiven). */
+  private prompted = false;
+  /** The conversation it was started in is resumed: Codex prints the failed turns of its history again, so a failure line may be old. */
+  private replays = false;
   /** A compaction runs (PreCompact without its PostCompact yet); /compact is manual. */
   private compacting: 'manual' | 'auto' | null = null;
   /** The quiet "waiting" came from a precise signal (idle_prompt, the end of /compact): output never revives it. */
   private quietPrecise = false;
   /** Set by the renderer: true while a full-screen program (or an agent typed by hand) runs in the shell, where marks say nothing. */
   interactiveGuard: (() => boolean) | null = null;
+  /** Set by the renderer: what the screen of Codex shows (see promptLine.ts). */
+  codexScreen: (() => 'busy' | 'line' | 'asks' | null) | null = null;
 
   /** How long output must stop before a heuristic turn counts as done (a provider TUI sets its own, see setQuietMs). */
   private quietMs: number;
@@ -317,6 +345,64 @@ export class StatusTracker {
   /** Precise signals drive this cell: Claude hooks, or Codex whose notify hook has reported. */
   get isHooked(): boolean {
     return this.hooked || this.codexNotified;
+  }
+
+  /**
+   * The agent CLI of this process said that it is up, at the latest with its SessionStart, and did not end. That hook also comes
+   * when the others are blocked, so it does not make the cell `isHooked`.
+   */
+  get isUp(): boolean {
+    return this.agentSeen && !this.agentGone;
+  }
+
+  /**
+   * 1.3.0: Codex was started with a prompt on its command line. Nothing reports the start of that turn, so it counts as begun:
+   * output that goes on, a failure line, an approval and the end of the turn are its own. The first output is still only the
+   * start of the CLI (or a question about the folder), so it does not mean "working" at once. `resumed`: the prompt goes on
+   * with a conversation.
+   */
+  promptGiven(resumed = false): void {
+    if (this.status !== 'idle' || this.agentGone) return;
+    this.prompted = true;
+    this.replays = resumed;
+    this.turnObserved = true;
+    this.turnSeq++;
+  }
+
+  /** The turn that Codex was started with goes on, as far as anybody knows. */
+  get givenTurn(): boolean {
+    return this.prompted;
+  }
+
+  /** The terminal of a running CLI was taken over from another window or an earlier page, which knew this of it. */
+  takeOver(known: CellSignals, now: number): void {
+    // It said something meanwhile: that is newer.
+    if (this.status !== 'idle' || this.agentGone || this.turnObserved) return;
+    if (known.prompted && this.codexMode) this.promptGiven(known.resumed);
+    if (known.up || known.hooked) this.agentSeen = true;
+    if (known.hooked) {
+      if (this.codexMode) this.codexNotified = true;
+      else this.hooked = true;
+      this.turnObserved = true;
+    }
+    this.lastOutput = this.activityStart = now;
+    const { status, reason } = known;
+    if (status !== 'working' && status !== 'waiting') return;
+    this.turnObserved = true;
+    if (status === 'working') {
+      if (known.background && this.hooked) {
+        this.background = true;
+        this.longBackground = known.background.workflow;
+        this.backgroundSince = now - known.background.forMs;
+        this.detail = { kind: 'background' };
+      }
+      return this.set('working', 'heuristic');
+    }
+    if (reason === 'attention') {
+      this.detail = { kind: 'input' };
+      this.waitingFromNotify = this.hooked;
+    }
+    this.set('waiting', known.hooked || reason === 'attention' || reason === 'error' ? 'hook' : 'heuristic', reason, known.error);
   }
 
   /**
@@ -350,6 +436,7 @@ export class StatusTracker {
     if (this.status === 'exited') return;
     this.lastInput = now;
     if (submitted) {
+      this.prompted = this.replays = false;
       this.armed = true;
       this.turnObserved = true;
       this.turnSeq++;
@@ -404,14 +491,23 @@ export class StatusTracker {
     if (this.status === 'exited') return;
     this.lastEnv = now;
     if (this.status !== 'working') {
-      this.lastOutput = -Infinity;
-      this.activityStart = -Infinity;
+      // How long a turn that was given to Codex is silent goes on counting.
+      this.lastOutput = this.activityStart = this.status === 'idle' && this.prompted ? now : -Infinity;
     }
   }
 
   /** A failure line appeared in the live output of a Codex turn (its usage limit): the next waiting is an error, not "done". */
-  failure(code: string): void {
+  failure(code: string, now = this.lastOutput): void {
     if (this.status === 'exited' || !this.turnObserved) return;
+    // The turn Codex was started with failed before its output went on for long enough to say "working".
+    if (this.prompted && this.status === 'idle') {
+      if (this.replays) {
+        this.pendingFailure = code; // it counts when nothing follows (see givenTurnQuiet)
+        return;
+      }
+      this.lastOutput = now;
+      this.set('working', 'heuristic');
+    }
     if (this.status === 'working' || this.armed) this.pendingFailure = code;
   }
 
@@ -447,6 +543,11 @@ export class StatusTracker {
     // Recover from a premature "waiting" (pause or notification mid-turn): an agent that keeps
     // redrawing for SUSTAIN_MS is clearly still working. Needs a turn started in this session.
     if (this.turnObserved && now - this.activityStart >= SUSTAIN_MS) {
+      // Codex that was started with a prompt but wants the user to sign in first draws an animation.
+      if (this.prompted && this.codexScreen?.() === 'asks') {
+        if (this.status !== 'waiting') this.asks();
+        return;
+      }
       // A Codex turn end that a notify (or a failure line) reported is reopened by sustained output too: a queued message,
       // or the failure line was only part of the turn. It is a new turn for the alerts.
       if (this.codexMode && this.status === 'waiting' && this.lastCause === 'hook' && this.lastReason !== 'attention') {
@@ -665,6 +766,7 @@ export class StatusTracker {
     // prompt that is redrawn on Enter (oh-my-posh) must not end it at the launch.
     const launched = this.agentLaunched || (!this.markedStart && this.promptsSeen >= 2 && (this.agentSeen || this.turnObserved));
     if (!launched) return;
+    this.prompted = false;
     const code = this.lastExitCode;
     // Ended while working with nobody touching the keyboard: a crash, worth an error. /exit, Ctrl-C twice or a finished
     // session are the user's own doing.
@@ -767,7 +869,8 @@ export class StatusTracker {
       // An approval can also come after a turn end that was committed a moment ago (a queued turn): it is "needs you" either way.
       const working = this.status === 'working';
       const finished = this.status === 'waiting' && this.lastReason !== 'attention';
-      if (!working && !finished) return 'ignored';
+      const first = this.status === 'idle' && this.prompted;
+      if (!working && !finished && !first) return 'ignored';
       this.armed = false;
       this.agentSeen = true;
       this.detail = { kind: 'input' };
@@ -777,6 +880,31 @@ export class StatusTracker {
     this.armed = false;
     this.set('waiting', 'heuristic');
     return 'applied';
+  }
+
+  /** The screen of Codex asks the user something it raises no notification for: its sign-in, the trust of the folder, an update. */
+  private asks(): void {
+    this.armed = false;
+    this.detail = { kind: 'input' };
+    this.set('waiting', 'hook', 'attention');
+  }
+
+  /**
+   * Nothing said "working" of the turn that Codex was started with, and its terminal is silent: Codex asks something, or the
+   * turn is over although its notify never came.
+   */
+  private givenTurnQuiet(now: number): void {
+    if (this.status !== 'idle' || !this.prompted || !this.codexMode || this.agentGone || this.lastOutput === -Infinity) return;
+    const quiet = now - this.lastOutput;
+    if (quiet < this.quietMs) return;
+    const shows = this.codexScreen?.();
+    if (shows === 'asks') return this.asks();
+    if (shows !== 'line' || quiet < STALL_MS) return;
+    const failure = this.pendingFailure;
+    this.pendingFailure = null;
+    this.lastStallKind = failure ? 'error' : 'plain';
+    if (failure) this.set('waiting', 'hook', 'error', failure);
+    else this.set('waiting', 'heuristic');
   }
 
   /** The process of the cell ended; `code` is its exit code (a non-zero one is shown and drawn as an error). */
@@ -832,7 +960,7 @@ export class StatusTracker {
     this.status = 'idle';
     this.detail = undefined;
     this.questionToolUse = this.lastPre = this.detailToolUse = undefined;
-    this.agentGone = this.marked = this.markedStart = this.atPrompt = this.commandRunning = this.agentLaunched = this.agentSeen = false;
+    this.agentGone = this.marked = this.markedStart = this.atPrompt = this.commandRunning = this.agentLaunched = this.agentSeen = this.prompted = this.replays = false;
     this.commandSince = this.lastInterruptKey = -Infinity;
     this.lastExitCode = undefined;
     this.promptsSeen = 0;
@@ -873,6 +1001,7 @@ export class StatusTracker {
       if (this.gapDone(now)) this.commitEnd();
       else if (now - this.pendingEnd.at > CODEX_WINDOW_MS + CODEX_GAP_MS) this.cancelPending();
     }
+    this.givenTurnQuiet(now);
     // A marked shell's command runs until its prompt is back, however quiet it is (a full-screen program is judged by output).
     if (this.status === 'working' && this.shellMode && this.commandRunning && !this.interactiveGuard?.()) return this.status;
     if (this.status === 'working') {
@@ -888,6 +1017,17 @@ export class StatusTracker {
         // WORKFLOW_STALL_MS of background mode; after that the net ends the run normally, a bg net with one alert).
         if ((kind === 'bg' || kind === 'workflow') && this.backgroundFor(now) < WORKFLOW_STALL_MS && this.bgGuard?.()) {
           this.lastOutput = now;
+          return this.status;
+        }
+        // Silence is no end of a Codex turn while the screen says that it goes on, nor when Codex asks something.
+        const shows = this.codexMode && !this.agentGone && (kind === 'heuristic' || kind === 'codex') ? this.codexScreen?.() : undefined;
+        if (shows === 'busy') {
+          this.lastOutput = now;
+          return this.status;
+        }
+        if (kind === 'heuristic' && (shows === 'asks' || (shows === null && this.prompted))) {
+          this.lastStallKind = kind;
+          this.asks();
           return this.status;
         }
         const failure = this.pendingFailure;
@@ -909,6 +1049,11 @@ export class StatusTracker {
   }
 
   private set(status: CellStatus, cause: StatusCause, reason: StatusReason = 'done', error?: string): void {
+    if (this.replays && status !== 'idle') {
+      this.replays = false; // the history is printed: a failure line in it was no failure of this turn
+      this.pendingFailure = null;
+    }
+    if (status === 'waiting' && reason !== 'attention') this.prompted = false;
     this.status = status;
     this.quietPrecise = false;
     this.lastCause = cause;

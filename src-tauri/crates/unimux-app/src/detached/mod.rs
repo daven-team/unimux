@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use unimux_core::js_json::stringify;
 use unimux_ipc::route::detached_label;
 use unimux_ipc::{Events, Scope};
+use unimux_platform::taskbar::is_cell_status;
 use unimux_state::StateController;
 use unimux_state::detached::{
     self as rules, Added, DEFAULT_SIZE, DisplayArea, Placement, Rect, clean_docs, clean_open_in_main, clean_target, clean_work,
@@ -413,7 +414,8 @@ impl DetachedService {
     /// `relayCellStatus`: a detached window reported a cell status (`cell:runtime`, P3); the main window learns it too.
     #[allow(dead_code, reason = "cell:runtime (P3 / W7) relays through it")]
     pub fn relay_cell_status(&self, label: &str, cell: &Value, status: &Value) {
-        if !cell.is_string() || !status.is_string() || self.window_of(label).is_none() {
+        // That the queue sent a prompt comes the same way and is no status (`PROMPT_SENT`): the main window keeps the one it has.
+        if !cell.is_string() || !status.as_str().is_some_and(is_cell_status) || self.window_of(label).is_none() {
             return;
         }
         self.events.emit(Scope::Main, "detach:status", vec![cell.clone(), status.clone()]);

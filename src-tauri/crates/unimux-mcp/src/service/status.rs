@@ -17,6 +17,8 @@ struct Inner {
     map: Map<String, Value>,
     since: HashMap<String, i64>,
     reports: HashMap<String, Report>,
+    /// The last prompt of its queue that was typed into the cell.
+    sent: HashMap<String, String>,
 }
 
 /// What the report behind a status said beyond it; a status set without one has none.
@@ -65,6 +67,16 @@ impl StatusMap {
         self.inner.lock().reports.get(cell).cloned()
     }
 
+    /// The queue of the cell typed the prompt with this id into its terminal.
+    pub fn set_prompt_sent(&self, cell: &str, item_id: &str) {
+        self.inner.lock().sent.insert(cell.to_string(), item_id.to_string());
+        self.tx.send_modify(|n| *n += 1);
+    }
+
+    pub fn is_prompt_sent(&self, cell: &str, item_id: &str) -> bool {
+        self.inner.lock().sent.get(cell).is_some_and(|sent| sent == item_id)
+    }
+
     fn put(&self, cell: &str, status: &str, report: Option<Report>) {
         let (changed, says_more) = {
             let mut inner = self.inner.lock();
@@ -94,6 +106,7 @@ impl StatusMap {
             let mut inner = self.inner.lock();
             inner.since.remove(cell);
             inner.reports.remove(cell);
+            inner.sent.remove(cell);
             inner.map.shift_remove(cell).is_some()
         };
         if deleted {

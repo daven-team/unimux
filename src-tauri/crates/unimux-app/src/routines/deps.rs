@@ -17,12 +17,14 @@ use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
-use unimux_routines::{CellMode, Routine, RoutineDeps, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger};
+use unimux_routines::{
+    CellMode, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger, WAITS_THERE,
+};
 
 use super::agreed;
 use super::scripts::{self, ScriptOwner};
 use super::starts::{self, CLOSING, CellPrompt, StartedRun};
-use super::workflows::{cell_turn, says_when_done};
+use super::workflows::{CellTurn, NOT_TAKEN, cell_turn, prompt_taken, says_when_done, waits_there};
 use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
 use crate::commands::os::language;
@@ -35,6 +37,9 @@ const SCHEDULE: &str = "Harmonogram";
 /// How often and how long a switch is tried again while something else changes the accounts.
 const SWITCH_AGAIN: Duration = Duration::from_secs(1);
 const SWITCH_TRIES: u32 = 10;
+
+/// How long the engine may take to note the answer of a start.
+const START_NOTED: Duration = Duration::from_millis(50);
 
 /// What the usage says about the main account of a provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,12 +201,22 @@ impl RoutineDeps for AppRoutineDeps {
                         name: &routine.name,
                         grid: starts::GRID_NAME,
                         prompt: &prompt,
-                        // The run counts as sent.
+                        id: &run.run_id,
+                        // Nobody sends it again after a restart.
                         keep: true,
                     };
-                    let sent = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
-                    follow_cell(&ctx, team, &sent, prompt, run, &profile_id);
-                    Ok(sent)
+                    let to = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
+                    let answer = format!("{WAITS_THERE}cell:{}", to.cell);
+                    let turn = CellTurn {
+                        cell: to.cell,
+                        id: run.run_id.clone(),
+                        prompt,
+                        is_new: to.is_new,
+                        keep: true,
+                        precise: says_when_done(&ctx.state.get(), &profile_id),
+                    };
+                    follow_cell(&ctx, team, turn, run);
+                    Ok(answer)
                 }
             }
         }
@@ -276,28 +291,65 @@ async fn start_next(ctx: &Weak<AppContext>, run: StartedRun) {
     }
 }
 
-/// The run of a routine in a cell is over for the engine once the prompt is sent. The workflows after it wait for the end of
-/// the turn, as the steps in a cell do.
-pub(super) fn follow_cell(
-    ctx: &Arc<AppContext>,
-    team: Arc<AutomationService>,
-    sent: &str,
-    prompt: String,
-    run: StartedRun,
-    profile: &str,
-) {
-    let precise = says_when_done(&ctx.state.get(), profile);
-    let cell = sent.strip_prefix("cell:").unwrap_or(sent).to_string();
+/// The run of a routine in a cell is over for the engine once the CLI has the prompt. The workflows after it wait for the end
+/// of the turn, as the steps in a cell do.
+pub(super) fn follow_cell(ctx: &Arc<AppContext>, team: Arc<AutomationService>, turn: CellTurn, run: StartedRun) {
     let ctx = Arc::downgrade(ctx);
     tauri::async_runtime::spawn(async move {
-        let exists = || {
-            let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
-            service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == run.routine.id))
-        };
-        if cell_turn(&ctx, &team, &cell, &prompt, precise, exists, |_| false, || ()).await == Some(true) {
+        let exists = || has_routine(&ctx, &run.routine.id);
+        let Some(service) = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned()) else { return };
+        if follow_prompt(&ctx, &service.engine, &team, &turn).await
+            && cell_turn(&ctx, &team, &turn, exists, |_| false, || ()).await == Some(true)
+        {
             start_next(&ctx, run).await;
         }
     });
+}
+
+/// Tells the engine what becomes of a prompt that waits in a cell. Answers whether the CLI has it.
+async fn follow_prompt(ctx: &Weak<AppContext>, engine: &RoutineEngine, team: &AutomationService, turn: &CellTurn) -> bool {
+    // The run goes away with its routine.
+    let Some(taken) = prompt_taken(ctx, team, turn, || engine.has_run(&turn.id)).await else { return false };
+    while !prompt_gone(engine, &turn.id, taken) {
+        tokio::time::sleep(START_NOTED).await;
+    }
+    taken
+}
+
+/// False while the engine does not know the cell of the run yet.
+fn prompt_gone(engine: &RoutineEngine, run_id: &str, taken: bool) -> bool {
+    blocking(|| engine.prompt_gone(run_id, if taken { Ok(()) } else { Err(NOT_TAKEN) }))
+}
+
+fn has_routine(ctx: &Weak<AppContext>, id: &str) -> bool {
+    let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
+    service.is_some_and(|service| service.engine.list().iter().any(|routine| routine.id == id))
+}
+
+/// Follows the prompts of routines that waited in a cell when unimux was closed. The workflows after them do not start, as
+/// after every run of an earlier process.
+pub(super) fn follow_again(ctx: &Arc<AppContext>, engine: &Arc<RoutineEngine>, team: &Arc<AutomationService>) {
+    for run in engine.in_cells() {
+        let Some(cell) = run.cell_id else { continue };
+        let state = ctx.state.get();
+        let found = model::find(&state, &cell).map(|(_, _, found)| found);
+        // The user may have given the routine another target or prompt since: the cell tells which CLI it is, the run its prompt.
+        let precise =
+            found.as_ref().and_then(|found| model::text(found, "profileId")).is_some_and(|id| says_when_done(&state, id));
+        let is_known = precise || run.waiting_prompt.is_some();
+        let of_routine = || engine.list().into_iter().find(|routine| routine.id == run.routine_id).map(|routine| routine.prompt);
+        let prompt = run.waiting_prompt.or_else(of_routine).unwrap_or_default();
+        // The CLI of a new cell did not start yet, or its prompt has another id in the queue.
+        let is_new = !precise || found.as_ref().is_some_and(|found| model::text(found, "startupPrompt").is_some());
+        let turn = CellTurn { cell, id: run.id, prompt, is_new, keep: true, precise };
+        let (ctx, engine, team) = (Arc::downgrade(ctx), engine.clone(), team.clone());
+        if !found.as_ref().is_some_and(|found| waits_there(found, &turn)) {
+            // It left the queue right before unimux was closed. Nobody knows that of a prompt that an earlier version did not note.
+            prompt_gone(&engine, &turn.id, found.is_some() && is_known);
+            continue;
+        }
+        tauri::async_runtime::spawn(async move { follow_prompt(&ctx, &engine, &team, &turn).await });
+    }
 }
 
 /// The title and the text of the notification for what the engine tells ("<name of the routine>: <message key>").

@@ -335,11 +335,15 @@ describe('H5 other flip-flop sources', () => {
 
   it('SessionStart on a fresh tracker does not mark it hooked', () => {
     const t = new StatusTracker(1000);
+    expect(t.isUp).toBe(false);
     t.hook('session', 0, { source: 'startup' });
     expect(t.isHooked).toBe(false);
+    expect(t.isUp).toBe(true);
     t.input(10, true);
     t.output(500);
     expect(t.tick(600)).toBe('working'); // the heuristic still works
+    t.reset();
+    expect(t.isUp).toBe(false);
   });
 
   it('an exited cell ignores every hook', () => {

@@ -15,11 +15,14 @@ afterEach(() => { vi.useRealTimers(); refusal.value = null; });
 /** Lets queued microtasks and the promise chain of a wait run. */
 
 describe('inbox notices', () => {
-  it('lets a notice reach an agent idle at its first prompt once its hooks report, and drops stale notices at launch', () => {
+  it('lets a notice reach an agent idle at its first prompt once its hooks report or its prompt line shows, and drops stale notices at launch', () => {
     const signal: QueueSignal = { agent: true, started: true, status: 'idle', hooked: true, typed: false, sent: false };
     const notice = { items: [{ id: 'unimux-1', text: 'unimux: x: read_inbox', auto: true as const }] };
     expect(queueVerdict(notice, signal)).toEqual({ kind: 'ready' });
     expect(queueVerdict(notice, { ...signal, hooked: false })).toEqual({ kind: 'wait', why: 'first' });
+    expect(queueVerdict(notice, { ...signal, hooked: false, line: 'text' })).toEqual({ kind: 'ready' });
+    expect(queueVerdict(notice, { ...signal, hooked: false, line: 'text', typed: true })).toEqual({ kind: 'wait', why: 'first' });
+    expect(queueVerdict(notice, { ...signal, hooked: false, line: 'empty', typed: true })).toEqual({ kind: 'ready' });
     expect(queueVerdict({ items: [{ id: 'u', text: 'my prompt' }] }, signal)).toEqual({ kind: 'wait', why: 'first' });
     expect(queueVerdict(notice, { ...signal, status: 'waiting', detail: { kind: 'permission' } } as QueueSignal)).toEqual({ kind: 'pause', reason: 'permission' });
     expect(normalizePromptQueue({ items: [...notice.items, { id: 'u', text: 'mine' }] }, true)).toEqual({ items: [{ id: 'u', text: 'mine' }], paused: 'restart' });

@@ -74,7 +74,7 @@ beforeEach(() => {
       ...st.s,
       activeProjectId: 'p',
       projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
-      profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888' }, { id: 'c1', name: 'Claude CLI', cli: 'claude', args: '', color: '#888' }],
+      profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888' }, { id: 'c1', name: 'Claude CLI', cli: 'claude', args: '', color: '#888' }, { id: 'g1', name: 'Gemini', cli: 'gemini', args: '', color: '#888' }],
       settings: { ...st.s.settings, language: 'en', routinesEnabled: undefined },
     },
   }));
@@ -404,6 +404,30 @@ describe('Workflows page', () => {
     expect($('workflow-run-status-paused')!.textContent).toBe('Waiting for the automation pause to end');
     await click('workflow-cancel-paused');
     expect(workflows.cancel).toHaveBeenCalledWith('paused');
+  });
+
+  it('says why a step in a cell does not go on', async () => {
+    const steps = [{ kind: 'prompt', id: 'c', title: '', target: { kind: 'cell', profileId: 'claude', cellMode: 'reuse' }, template: 'Go.', outputs: '' }] as unknown as Step[];
+    const log = [{ stepId: 'c', status: 'running' as const, startedAt: 3, notified: false }];
+    const { useStore } = await import(/* @vite-ignore */ `${base}store`);
+    const cell = (fields: object, status: string) => act(async () => useStore.setState((st: any) => {
+      const [project, ...others] = st.s.projects;
+      const tabs = [{ id: 'cells', name: 'T', layout: { cols: 1, rows: 1 }, cells: [{ id: 'k', profileId: 'c1', ...fields }] }];
+      return { s: { ...st.s, projects: [{ ...project, tabs }, ...others] }, ui: { ...st.ui, statuses: { k: status } } };
+    }));
+    await show([workflow()], [runOf({ steps, status: 'waitingTurn', currentStep: 'c', threadIds: { c: 'cell:k' }, log })]);
+    const note = () => $('workflow-run-cell-x-c')?.textContent;
+    await cell({ promptQueue: { items: [{ id: 'q', text: 'Go.', auto: true }] } }, 'working');
+    expect(note()).toBe(en('Polecenie czeka w komórce, aż agent będzie mógł je przyjąć.'));
+    await cell({ promptQueue: { items: [{ id: 'q', text: 'Go.', auto: true }], paused: 'typing' } }, 'waiting');
+    expect(note()).toBe('The queue of the cell is paused: you are typing in the terminal. Resume it in the cell to send the prompt.');
+    // The prompt a CLI without signals should start with waits for the user.
+    await cell({ profileId: 'g1', promptQueue: { items: [{ id: 'other', text: 'Go.' }] } }, 'idle');
+    expect(note()).toBe(en('Ten agent nie zgłasza, kiedy jest gotowy, więc polecenie czeka w kolejce komórki. Kliknij tam „Wyślij teraz”.'));
+    await cell({}, 'working');
+    expect(note()).toBeUndefined();
+    await cell({}, 'waiting');
+    expect(note()).toBe(en('Agent w komórce teraz nie pracuje. Jeśli o coś pyta, odpowiedz mu tam.'));
   });
 
   it('offers nothing in a run of a newer unimux', async () => {

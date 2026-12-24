@@ -120,6 +120,7 @@ impl Data {
             thread_id: None,
             cell_id: None,
             resume_at: None,
+            waiting_prompt: None,
             agreed: None,
         });
         let mut surplus = self.runs_of(routine_id).count().saturating_sub(KEPT_RUNS);
@@ -143,8 +144,9 @@ impl Data {
         run.map(|run| run.end(RunStatus::Skipped, Some(reason), now)).is_some()
     }
 
+    /// A prompt that waits in a cell holds no other run back: the cell may not be opened for days.
     pub fn busy(&self, routine_id: &str) -> bool {
-        self.runs_of(routine_id).any(RoutineRun::is_open)
+        self.runs_of(routine_id).any(|run| run.is_open() && !run.waits_in_cell())
     }
 
     pub fn capped(&self, routine: &Routine, now: i64) -> bool {
@@ -197,8 +199,13 @@ impl RoutineRun {
         self.is_open() && self.started_at.is_none()
     }
 
+    /// Its prompt is in the queue of a cell, or a new cell will start with it.
+    pub fn waits_in_cell(&self) -> bool {
+        self.status == RunStatus::Queued && self.cell_id.is_some()
+    }
+
     pub(crate) fn end(&mut self, status: RunStatus, reason: Option<&str>, now: i64) {
         (self.status, self.reason) = (status, reason.map(Into::into));
-        (self.ended_at, self.resume_at) = (Some(now), None);
+        (self.ended_at, self.resume_at, self.waiting_prompt) = (Some(now), None, None);
     }
 }

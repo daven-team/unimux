@@ -1,5 +1,5 @@
 import type { HookEvent, HookInfo } from '../../../shared/status';
-import type { CellStatus, StatusReason } from '../../../shared/status';
+import type { CellSignals, CellStatus, StatusReason } from '../../../shared/status';
 import type { CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
 import type { InstallOptions, InstallOptionsRefused, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
 import type { AgentRuntimeStatus, AutomationInput, AutomationOperation, McpInfo } from '../../../shared/automation';
@@ -112,6 +112,8 @@ export interface McApi {
   /** How full the context window of the cell's conversation is (read now); null when unknown. Later changes come as cell:context. */
   contextUsage(cellId: string): Promise<ContextUsage | null>;
   aliveCells(): Promise<string[]>;
+  /** 1.3.0: what is known of the CLI that runs in a cell, for a window that takes its terminal over; null when none runs. */
+  cellSignals(cellId: string): Promise<CellSignals | null>;
   /** The Monitor panel: one process sample (null for a refused sender). */
   monitorSample(): Promise<MonitorSample | null>;
   /** Kills one process of a cell's tree; false when it is not one (or is gone). */
@@ -122,6 +124,10 @@ export interface McApi {
   takeOpenFiles(): Promise<string[]>;
   /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
   reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
+  /** 1.3.0: the queue typed this prompt into the cell; that it left the queue alone may also mean that the user removed it. */
+  reportPromptSent(cellId: string, itemId: string): void;
+  /** 1.3.0: whether the user typed something into the cell without pressing Enter (`CellSignals.draft`). */
+  reportDraft(cellId: string, draft: boolean): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
   /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit' or 'cancel'. */
@@ -333,7 +339,8 @@ export interface McApi {
   on(channel: 'window:maximized', cb: (maximized: boolean) => void): () => void;
   /** 1.2.0 (W1, Windows): the pointer over the caption buttons (hovered / held button), from the native hit-test window. */
   on(channel: 'window:caption', cb: (state: CaptionPointer) => void): () => void;
-  on(channel: 'cell:restarted', cb: (cellId: string) => void): () => void;
+  /** `withPrompt`: the CLI was started with its prompt on the command line. */
+  on(channel: 'cell:restarted', cb: (cellId: string, withPrompt?: boolean) => void): () => void;
   /** 1.3.0: unimux stopped the terminal of a cell that stays in its grid (a killed terminal sends no exit of its own). */
   on(channel: 'cell:stopped', cb: (cellId: string) => void): () => void;
   on(channel: 'cell:hook', cb: (cellId: string, event: HookEvent, info?: HookInfo) => void): () => void;

@@ -3,6 +3,7 @@
 // persisted shape and its normalisation, the edits, and the decision whether a cell may receive the next prompt now.
 // The renderer runs it (src/renderer/src/promptQueue.ts) and the cell footer shows it (components/PromptQueueBar.tsx).
 import type { MessageKey } from './i18n';
+import type { PromptLine } from './promptLine';
 import type { CellStatus, StatusDetail, StatusReason } from './status';
 
 /** At most this many prompts wait in one cell and each is at most this long (a pasted file is fine, a book is not). */
@@ -10,6 +11,8 @@ export const QUEUE_MAX_ITEMS = 50;
 export const QUEUE_MAX_TEXT = 20_000;
 /** The visible countdown before a prompt goes out: the user sees it coming and may cancel it. */
 export const QUEUE_SEND_DELAY_MS = 1500;
+/** 1.3.0: the prompt line of an agent without a turn must show this long before a prompt goes out: it may still be starting. */
+export const PROMPT_LINE_MS = 2000;
 /** A sent prompt that did not start a turn within this time pauses the queue (the agent never took it). */
 export const QUEUE_NO_TURN_MS = 20_000;
 
@@ -128,6 +131,10 @@ export interface QueueSignal {
   detail?: StatusDetail;
   /** Precise signals (Claude hooks, the Codex notify hook) drive the cell: its "waiting / done" is a real turn end. */
   hooked: boolean;
+  /** 1.3.0: the prompt line the terminal has shown for PROMPT_LINE_MS; missing while there is none or a dialog is in front of it. */
+  line?: PromptLine;
+  /** 1.3.0: the turn that Codex was started with has not ended, as far as anybody knows (StatusTracker.givenTurn). */
+  given?: boolean;
   /** The user typed into the terminal after the last turn end (or after the last resume): the prompt line may hold their text. */
   typed: boolean;
   /** A prompt from the queue was sent and the turn it should start has not begun yet. */
@@ -149,7 +156,8 @@ export type QueueVerdict =
   | { kind: 'pause'; reason: QueuePause }
   | { kind: 'ready' };
 
-/** working = the agent runs a turn; start = the terminal has not started; first = no turn ended yet in this run; sent = a sent
+/** working = the agent runs a turn; start = the terminal has not started; first = no turn ended yet in this run (a prompt of
+ * unimux: the prompt line does not show either); sent = a sent
  * prompt has not started its turn; unsure = the turn end is only a guess from the output (no hook), so it is not sent by itself. */
 export type QueueWait = 'working' | 'start' | 'first' | 'sent' | 'unsure';
 
@@ -161,9 +169,14 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   const { status, reason, detail } = signal;
   if (status === 'exited' || detail?.kind === 'cli-exited') return { kind: 'pause', reason: 'exited' };
   if (status === 'working') return { kind: 'wait', why: 'working' };
-  // A unimux notice may also reach an agent that sits at its first prompt (an AI team agent started without a task), once
-  // precise signals (Claude's hooks) show its CLI is up; a prompt the user wrote still waits for a turn end.
-  if (status === 'idle') return queue.items[0].auto && signal.hooked && !signal.typed ? { kind: 'ready' } : { kind: 'wait', why: 'first' };
+  // A prompt of unimux may also reach an agent that sits at its first prompt (an AI team agent started without a task, a session
+  // that a restart resumed). Mostly no signal comes before the first turn, but its screen shows the prompt line. A prompt the
+  // user wrote still waits for a turn end.
+  const { auto } = queue.items[0];
+  if (status === 'idle') {
+    const free = !signal.given && signal.line !== 'draft' && (signal.line === 'empty' || ((signal.line === 'text' || signal.hooked) && !signal.typed));
+    return auto && free ? { kind: 'ready' } : { kind: 'wait', why: 'first' };
+  }
 
   // waiting: the turn ended, or the agent needs the user.
   if (reason === 'error' || signal.failure !== undefined) return { kind: 'pause', reason: signal.failure === 'usage-limit' ? 'limit' : 'error' };
@@ -171,8 +184,8 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   if (detail?.kind === 'question' || detail?.kind === 'elicitation' || detail?.kind === 'input' || reason === 'attention') return { kind: 'pause', reason: 'question' };
   if (detail?.kind === 'interrupted') return { kind: 'pause', reason: 'interrupted' };
   if (detail?.kind === 'exit-code') return { kind: 'pause', reason: 'exited' };
-  if (signal.typed) return { kind: 'pause', reason: 'typing' };
-  if (!signal.hooked) return { kind: 'wait', why: 'unsure' };
+  if (signal.typed || signal.line === 'draft') return { kind: 'pause', reason: 'typing' };
+  if (!signal.hooked && !(auto && signal.line === 'empty')) return { kind: 'wait', why: 'unsure' };
   return { kind: 'ready' };
 }
 

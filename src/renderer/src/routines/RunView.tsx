@@ -7,7 +7,7 @@ import { useStore } from '../store';
 import { Badge, Button, Callout, Card, Field, Icon, IconButton, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
 import { showRunThread } from './routineActions';
-import { isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
+import { cellWaitText, isOpenRun, outputText, runLook, runTime, STEP_LOOK, WORKFLOW_RUN_LOOK } from './runText';
 import { answerApproval, cancelRun } from './workflowActions';
 import { STEP_KINDS } from './workflowForm';
 
@@ -30,11 +30,33 @@ function shownSteps(steps: readonly Step[], run: WorkflowRunState, depth = 0): S
   });
 }
 
+/** The thread, or "cell:<id>", that did a prompt. */
+const workerOf = (run: WorkflowRunState, step: Step): string | undefined =>
+  (step.kind === 'prompt' ? run.threadIds[step.target.kind === 'agent' ? step.target.agentRef : step.id] : undefined);
+
+/** Why the prompt of the current step in a cell does not go on; a turn that works needs no word. */
+function CellNote({ run, step }: { run: WorkflowRunState; step: Step }) {
+  const { tr } = useI18n();
+  const worker = run.status === 'waitingTurn' && run.currentStep === step.id && !run.waitsFor ? workerOf(run, step) : undefined;
+  const cellId = worker?.startsWith(CELL) ? worker.slice(CELL.length) : '';
+  const state = useStore((st) => st.s);
+  const isWorking = useStore((st) => st.ui.statuses[cellId] === 'working');
+  const cell = cellId ? findCell(state, cellId)?.cell : undefined;
+  if (!cell) return null;
+  const waits = cellWaitText(state, cell, tr);
+  if (!waits && isWorking) return null;
+  return (
+    <div className="workflow-run-step__text" data-testid={`workflow-run-cell-${run.runId}-${step.id}`}>
+      {waits ?? tr('Agent w komórce teraz nie pracuje. Jeśli o coś pyta, odpowiedz mu tam.')}
+    </div>
+  );
+}
+
 /** The thread or the cell that did a prompt. */
 function WorkerButton({ run, step }: { run: WorkflowRunState; step: Step }) {
   const { tr } = useI18n();
   const state = useStore((st) => st.s);
-  const worker = step.kind === 'prompt' ? run.threadIds[step.target.kind === 'agent' ? step.target.agentRef : step.id] : undefined;
+  const worker = workerOf(run, step);
   if (!worker) return null;
   const testId = `workflow-thread-${run.runId}-${step.id}`;
   if (!worker.startsWith(CELL)) return <Button size="sm" variant="ghost" testId={testId} onClick={() => void showRunThread(worker)}>{tr('Pokaż wątek')}</Button>;
@@ -84,6 +106,7 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
       </div>
       {output && !waits && <div className="workflow-run-step__text">{output}</div>}
       {record?.folder && <div className="workflow-run-step__text" data-testid={`workflow-run-folder-${run.runId}-${step.id}`}>{tr('Skrypt działał w folderze {path}.', { path: record.folder })}</div>}
+      {!run.readOnly && <CellNote run={run} step={step} />}
       {/* A message key, what the user wrote, or what the system said. */}
       {record?.note && <div className="workflow-run-step__text">{errorText(record.note)}</div>}
       {waits && <Approval run={run} step={step} text={output || (step.kind === 'approval' ? step.text : '')} />}

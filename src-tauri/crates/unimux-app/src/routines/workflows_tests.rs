@@ -7,7 +7,7 @@ use unimux_ipc::Router;
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::Report;
 use unimux_providers::ProviderId;
-use unimux_routines::{RunState, Trigger, WaitsFor};
+use unimux_routines::{RoutineEngine, RunState, RunStatus, Trigger, WaitsFor};
 
 use super::*;
 use crate::dashboard::tests::{wait_for, watched};
@@ -678,11 +678,13 @@ async fn a_routine_in_a_cell_starts_the_workflow_when_the_cli_is_done() {
     let workflow = save_as(&lab.lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
     let runs = || lab.lab.service.workflows.runner.runs(None);
     lab.prompt_given();
+    // The app has no team in a test, so this run only gives its id.
+    assert!(lab.lab.service.engine.run_now(&routine.id).await.is_err());
+    let run_id = lab.lab.service.engine.history(&routine.id).remove(0).id;
 
     let follow = || {
-        let (team, sent) = (lab.team.clone(), format!("cell:{}", lab.cell));
-        let run = StartedRun { routine: routine.clone(), run_id: String::new(), agreed: None };
-        follow_cell(&lab.lab.ctx, team, &sent, "Run.".into(), run, "claude");
+        let run = StartedRun { routine: routine.clone(), run_id: run_id.clone(), agreed: None };
+        follow_cell(&lab.lab.ctx, lab.team.clone(), CellTurn { id: run_id.clone(), keep: true, ..lab.given(true) }, run);
     };
     follow();
     lab.status("working").await;
@@ -854,16 +856,49 @@ async fn cell_lab() -> CellLab {
         name: "Tests",
         grid: GRID_NAME,
         prompt: "Run.",
+        id: "sent",
         keep: false,
     };
-    let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().replace("cell:", "");
+    let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().cell;
     CellLab { lab, team, cell }
 }
 
 impl CellLab {
+    /// Of the prompt the cell was made for.
+    fn given(&self, precise: bool) -> CellTurn {
+        let (cell, id) = (self.cell.clone(), "sent".to_string());
+        CellTurn { cell, id, prompt: "Run.".into(), is_new: true, keep: false, precise }
+    }
+
     fn turn(&self, precise: bool) -> tokio::task::JoinHandle<Option<bool>> {
-        let (ctx, team, cell) = (Arc::downgrade(&self.lab.ctx), self.team.clone(), self.cell.clone());
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", precise, || true, |_| false, || ()).await })
+        self.turn_of(self.given(precise))
+    }
+
+    /// How a step in a cell ends: the CLI gets its prompt, then it works.
+    fn turn_of(&self, turn: CellTurn) -> tokio::task::JoinHandle<Option<bool>> {
+        let (ctx, team) = (Arc::downgrade(&self.lab.ctx), self.team.clone());
+        tokio::spawn(async move {
+            match prompt_taken(&ctx, &team, &turn, || true).await {
+                Some(true) => cell_turn(&ctx, &team, &turn, || true, |_| false, || ()).await,
+                never => never,
+            }
+        })
+    }
+
+    /// The CLI of the cell runs already and has these prompts in its queue.
+    fn queue(&self, ids: &[&str]) {
+        self.prompt_given();
+        let items: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "text": "Run.", "auto": true })).collect();
+        let edit = |state: &Value| {
+            let mut state = state.clone();
+            for cell in
+                state["projects"][0]["tabs"].as_array_mut().unwrap().iter_mut().flat_map(|t| t["cells"].as_array_mut().unwrap())
+            {
+                cell["promptQueue"] = json!({ "items": items });
+            }
+            Ok(state)
+        };
+        self.lab.ctx.state.change(edit, None, false).unwrap();
     }
 
     async fn status(&self, status: &str) {
@@ -909,10 +944,11 @@ async fn a_cell_that_the_pause_refused_is_no_failed_step() {
         name: "Two",
         grid: GRID_NAME,
         prompt: "Run.",
+        id: "sent",
         keep: false,
     };
     let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
-    assert_eq!(refused, Err(PAUSED.to_string()));
+    assert_eq!(refused.map(|to| to.cell), Err(PAUSED.to_string()));
     assert_eq!(of_the_runner("Other.".into()), "Other.");
 }
 
@@ -941,6 +977,167 @@ async fn a_cell_has_done_its_step_when_it_worked_and_is_ready() {
     lab.status("working").await;
     lab.status("needs_attention").await;
     assert_eq!(turn.await.unwrap(), Some(true));
+}
+
+/// 1.3.0: nothing says when Codex begins with the prompt it was started with, and a short turn is over before it shows as work.
+#[tokio::test]
+async fn a_new_cell_has_done_its_step_also_when_nobody_saw_it_work() {
+    let lab = cell_lab().await;
+    lab.status("unknown").await;
+    let turn = lab.turn(true);
+    lab.prompt_given();
+    tokio::time::sleep(PROMPT_CHECK * 2).await;
+    assert!(!turn.is_finished());
+    lab.status("ready").await;
+    assert_eq!(turn.await.unwrap(), Some(true));
+
+    lab.status("unknown").await;
+    let turn = lab.turn(true);
+    lab.report_error(Some("error"), false, Some("usage-limit")).await;
+    tokio::time::pause();
+    tokio::time::sleep(FAILED_TURN_GRACE * 2).await;
+    assert_eq!(turn.await.unwrap(), Some(false), "it stopped at the limit at once");
+}
+
+/// 1.3.0: a cell that is used again gets the prompt from its queue. The end of its last turn is not that of the step.
+#[tokio::test]
+async fn a_cell_that_is_used_again_does_the_step_once_its_queue_sent_the_prompt() {
+    let lab = cell_lab().await;
+    tokio::time::pause();
+    let used = || CellTurn { is_new: false, ..lab.given(true) };
+    for working_seen in [true, false] {
+        lab.status("ready").await;
+        lab.queue(&["sent"]);
+        let turn = lab.turn_of(used());
+        lab.status("working").await;
+        lab.status("ready").await;
+        tokio::time::sleep(NOT_TAKEN_AFTER * 100).await;
+        assert!(!turn.is_finished(), "its prompt still waits");
+        lab.team.statuses.set_prompt_sent(&lab.cell, "sent");
+        lab.queue(&[]);
+        tokio::time::sleep(PROMPT_CHECK * 3).await;
+        assert!(!turn.is_finished());
+        if working_seen {
+            lab.status("working").await;
+        } else {
+            // Over before anybody looks. The statuses have the time of the real clock.
+            std::thread::sleep(Duration::from_millis(5));
+            lab.team.statuses.set(&lab.cell, "working");
+        }
+        lab.status("ready").await;
+        assert_eq!(turn.await.unwrap(), Some(true));
+        lab.team.statuses.set_prompt_sent(&lab.cell, "another");
+    }
+}
+
+/// 1.3.0: a step whose prompt never gets to the CLI does not wait for ever, and is not taken for done.
+#[tokio::test]
+async fn a_prompt_that_the_cli_never_got_fails_its_step() {
+    let lab = cell_lab().await;
+    tokio::time::pause();
+    let used = || CellTurn { is_new: false, ..lab.given(true) };
+    // The user removed it while the CLI worked on something else.
+    lab.status("working").await;
+    lab.queue(&["other", "sent"]);
+    let turn = lab.turn_of(used());
+    lab.status("working").await;
+    lab.queue(&["other"]);
+    tokio::time::sleep(PROMPT_CHECK * 2).await;
+    lab.status("ready").await;
+    tokio::time::sleep(REMOVED_AFTER * 2).await;
+    assert_eq!(turn.await.unwrap(), Some(false));
+
+    // It was sent, but no turn began.
+    lab.queue(&["sent"]);
+    let turn = lab.turn_of(used());
+    lab.status("ready").await;
+    lab.team.statuses.set_prompt_sent(&lab.cell, "sent");
+    lab.queue(&[]);
+    tokio::time::sleep(NOT_TAKEN_AFTER / 2).await;
+    assert!(!turn.is_finished());
+    tokio::time::sleep(NOT_TAKEN_AFTER).await;
+    assert_eq!(turn.await.unwrap(), Some(false));
+
+    // The CLI ended: a prompt that is kept waits for the next start.
+    lab.queue(&["sent"]);
+    let (step, kept) = (lab.turn_of(used()), lab.turn_of(CellTurn { keep: true, ..used() }));
+    lab.status("exited").await;
+    assert_eq!(step.await.unwrap(), Some(false));
+    tokio::time::sleep(NOT_TAKEN_AFTER * 2).await;
+    assert!(!kept.is_finished());
+    kept.abort();
+}
+
+/// 1.3.0: the history says "Sent" only once the CLI has the prompt, also when unimux was closed meanwhile.
+#[tokio::test]
+async fn a_run_whose_prompt_waits_in_a_cell_is_sent_when_the_cli_has_it() {
+    let lab = cell_lab().await;
+    let (engine, _dir) = {
+        let target = json!({ "kind": "cell", "projectId": "p", "profileId": "claude", "cellMode": "reuse" });
+        let routine = saved(&lab.lab.service, target);
+        let run = |id: &str, cell: &str| json!({ "id": id, "routineId": routine.id, "dueAt": 1, "startedAt": 1, "status": "queued", "cellId": cell });
+        let runs = [run("sent", &lab.cell), run("late", &lab.cell), run("gone", "no-cell")];
+        let dir = tempfile::tempdir().unwrap();
+        let store = json!({ "version": 1, "routines": [routine], "runs": runs });
+        let file = dir.path().join("routines.json");
+        std::fs::write(&file, store.to_string()).unwrap();
+        let deps = Arc::new(crate::routines::deps::AppRoutineDeps::new(&lab.lab.ctx));
+        (RoutineEngine::new(unimux_routines::RoutineStore::open(file), deps), dir)
+    };
+    lab.status("unknown").await;
+    lab.queue(&["sent"]);
+    crate::routines::deps::follow_again(&lab.lab.ctx, &engine, &lab.team);
+    let states = || {
+        let runs = engine.in_cells().into_iter().map(|run| run.id).collect::<Vec<_>>();
+        let routine = engine.list().remove(0).id;
+        (runs, engine.history(&routine).into_iter().map(|run| (run.status, run.reason)).collect::<Vec<_>>())
+    };
+    let (waits, now) = states();
+    assert_eq!(waits, ["sent"]);
+    assert_eq!(now[1..], [(RunStatus::Sent, None), (RunStatus::Failed, Some(NOT_TAKEN.to_string()))]);
+    assert_eq!(now[0].0, RunStatus::Queued);
+
+    lab.team.statuses.set_prompt_sent(&lab.cell, "sent");
+    lab.queue(&[]);
+    lab.status("working").await;
+    wait_for("the end of the run", || states().0.is_empty().then_some(())).await;
+    assert_eq!(states().1[0], (RunStatus::Sent, None));
+}
+
+/// 1.3.0: the user may edit a routine, close unimux, and only then is the prompt sent that waited in the cell.
+#[tokio::test]
+async fn a_run_follows_the_prompt_it_put_in_a_cell_whatever_its_routine_became() {
+    for (cli, waiting, status) in
+        [("claude", Some("Run."), None), ("gemini", Some("Run."), None), ("gemini", None, Some(RunStatus::Failed))]
+    {
+        let lab = cell_lab().await;
+        let profiles = json!([{ "id": "claude", "name": "x", "cli": cli }]);
+        set(&lab.lab.ctx, "/profiles", profiles);
+        // One that a CLI without signals should start with has an id of its own.
+        lab.queue(&[if cli == "claude" { "sent" } else { "other" }]);
+        let routine = saved(&lab.lab.service, json!({ "kind": "agent", "agentRef": "builtin:claude", "projectId": "p" }));
+        let mut routine = serde_json::to_value(routine).unwrap();
+        routine["prompt"] = json!("Something else.");
+        let mut run = json!({ "id": "sent", "routineId": routine["id"], "dueAt": 1, "startedAt": 1, "status": "queued", "cellId": lab.cell });
+        if let Some(prompt) = waiting {
+            run["waitingPrompt"] = json!(prompt);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("routines.json");
+        std::fs::write(&file, json!({ "version": 1, "routines": [routine], "runs": [run] }).to_string()).unwrap();
+        let deps = Arc::new(crate::routines::deps::AppRoutineDeps::new(&lab.lab.ctx));
+        let engine = RoutineEngine::new(unimux_routines::RoutineStore::open(file), deps);
+        crate::routines::deps::follow_again(&lab.lab.ctx, &engine, &lab.team);
+        let run = || engine.history(routine["id"].as_str().unwrap()).remove(0);
+        assert_eq!(run().status, status.unwrap_or(RunStatus::Queued), "{cli} {waiting:?}");
+        if status.is_none() {
+            lab.team.statuses.set_prompt_sent(&lab.cell, "sent");
+            lab.queue(&[]);
+            lab.status("working").await;
+            wait_for("the end of the run", || engine.in_cells().is_empty().then_some(())).await;
+            assert_eq!((run().status, run().waiting_prompt), (RunStatus::Sent, None));
+        }
+    }
 }
 
 #[tokio::test]
@@ -993,13 +1190,13 @@ async fn a_cell_at_the_usage_limit_waits_until_it_goes_on_when_the_reset_is_know
     let known = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let reads = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let turn = || {
-        let (ctx, team, cell, known) = (Arc::downgrade(&lab.lab.ctx), lab.team.clone(), lab.cell.clone(), known.clone());
+        let (ctx, team, turn, known) = (Arc::downgrade(&lab.lab.ctx), lab.team.clone(), lab.given(true), known.clone());
         let at_limit = move |stands: bool| stands && known.load(std::sync::atomic::Ordering::SeqCst);
         let reads = reads.clone();
         let read = move || {
             reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         };
-        tokio::spawn(async move { cell_turn(&ctx, &team, &cell, "Run.", true, || true, at_limit, read).await })
+        tokio::spawn(async move { cell_turn(&ctx, &team, &turn, || true, at_limit, read).await })
     };
     let first = turn();
     lab.status("working").await;

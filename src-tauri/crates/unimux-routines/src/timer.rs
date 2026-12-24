@@ -20,6 +20,8 @@ use unimux_core::utf16::js_trim;
 const GRACE_MS: i64 = 2 * 60_000;
 /// A computer that wakes up, or a clock that was changed, is noticed after this time.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
+/// Before "cell:<id>" in an answer of [`RoutineDeps::start_turn`]: the prompt still waits there.
+pub const WAITS_THERE: &str = "waits:";
 /// Two readings of the same reset differ by less than this.
 pub const SAME_RESET_MS: i64 = 60_000;
 
@@ -43,7 +45,8 @@ pub trait RoutineDeps: Send + Sync {
         false
     }
     /// Starts a turn and answers the thread id, or "cell:<id>". `origin` is "routine:<routineId>:<runId>". The future must not
-    /// wait for the end of that turn: [`RoutineEngine::turn_finished`] tells it.
+    /// wait for the end of that turn: [`RoutineEngine::turn_finished`] tells it. Nor for a prompt that waits in a cell
+    /// ([`WAITS_THERE`]): [`RoutineEngine::prompt_gone`] tells what became of it.
     fn start_turn(&self, target: &RoutineTarget, prompt: String, origin: &str) -> BoxFuture<'static, Result<String, String>>;
     fn run_script(&self, script: &ScriptRef) -> BoxFuture<'static, ScriptOutcomeView>;
     /// Runs the check script of this routine: the user allows a script for its owner.
@@ -101,10 +104,11 @@ struct Job {
 }
 
 impl RoutineEngine {
-    /// Runs that the end of the last unimux process interrupted have failed; the ones that wait for a reset go on.
+    /// Runs that the end of the last unimux process interrupted have failed; the ones that wait for a reset or in a cell go on.
     pub fn new(mut store: RoutineStore, deps: Arc<dyn RoutineDeps>) -> Arc<RoutineEngine> {
         let now = deps.now_ms();
-        for run in store.data.runs.iter_mut().filter(|run| run.is_open() && run.status != RunStatus::WaitingForReset) {
+        let cut = |run: &RoutineRun| run.is_open() && run.status != RunStatus::WaitingForReset && !run.waits_in_cell();
+        for run in store.data.runs.iter_mut().filter(|run| cut(run)) {
             run.end(RunStatus::Failed, Some("interrupted"), now);
         }
         Arc::new(RoutineEngine {
@@ -245,6 +249,33 @@ impl RoutineEngine {
         if let Some((routine, run)) = completed {
             self.deps.completed(&routine, &run);
         }
+    }
+
+    /// The prompt that waited in a cell is there no more: the CLI has it, or never got it for this reason. False while the start
+    /// of the run is not noted yet: then it has to be told again.
+    pub fn prompt_gone(&self, run_id: &str, result: Result<(), &str>) -> bool {
+        let now = self.deps.now_ms();
+        let mut noted = true;
+        self.change(|state| {
+            let Some(run) = state.store.data.run(run_id).filter(|run| run.is_open()) else { return false };
+            noted = run.waits_in_cell();
+            match result {
+                _ if !noted => {}
+                Ok(()) => run.end(RunStatus::Sent, None, now),
+                Err(reason) => run.end(RunStatus::Failed, Some(reason), now),
+            }
+            noted
+        });
+        noted
+    }
+
+    pub fn has_run(&self, run_id: &str) -> bool {
+        self.state.lock().store.data.runs.iter().any(|run| run.id == run_id)
+    }
+
+    /// The runs whose prompt waits in a cell.
+    pub fn in_cells(&self) -> Vec<RoutineRun> {
+        self.state.lock().store.data.runs.iter().filter(|run| run.waits_in_cell()).cloned().collect()
     }
 
     /// The agent has nothing to tell; false when the run does not go on (any more) or its routine is not quiet.
@@ -404,7 +435,7 @@ impl RoutineEngine {
         let origin = format!("routine:{}:{}", routine.id, job.run_id);
         let started = self.deps.start_turn(&routine.target, routine.prompt.clone(), &origin).await;
         match started {
-            Ok(id) => self.turn_started(&job.run_id, id),
+            Ok(id) => self.turn_started(&job.run_id, id, routine.prompt),
             Err(_) if self.deps.closing() => {}
             Err(error) => {
                 self.state.lock().begun.remove(&job.run_id);
@@ -461,14 +492,15 @@ impl RoutineEngine {
         begun
     }
 
-    fn turn_started(&self, run_id: &str, id: String) {
+    fn turn_started(&self, run_id: &str, id: String, prompt: String) {
         let now = self.deps.now_ms();
         self.change(|state| {
             let data = &mut state.store.data;
             let Some(run) = data.run(run_id) else { return false };
             // The turn may have ended already.
             let starting = run.status == RunStatus::Queued;
-            let Some(cell_id) = id.strip_prefix("cell:") else {
+            let waits = id.strip_prefix(WAITS_THERE);
+            let Some(cell_id) = waits.unwrap_or(&id).strip_prefix("cell:") else {
                 run.thread_id = Some(id);
                 if starting {
                     run.status = RunStatus::Running;
@@ -477,8 +509,10 @@ impl RoutineEngine {
             };
             run.cell_id = Some(cell_id.into());
             state.begun.remove(run_id);
-            if starting {
+            if starting && waits.is_none() {
                 run.end(RunStatus::Sent, None, now);
+            } else if starting {
+                run.waiting_prompt = Some(prompt.clone());
             }
             let routine_id = run.routine_id.clone();
             if let Some(routine) = data.routines.iter_mut().find(|routine| routine.id == routine_id)

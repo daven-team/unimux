@@ -19,7 +19,7 @@ import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
 import { providerDisplayName, providerProgram, type ProviderId, type ProviderNameSource } from '../../shared/providers';
-import { addToQueue } from './promptQueue';
+import { addToQueue, goOnAfterStart } from './promptQueue';
 import type { ChatThread } from '../../shared/chat';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
@@ -158,6 +158,8 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   // pty survived a renderer reload; its output is replayed
   if (aliveAtStart.delete(cellId)) {
     terminals.beginCodex(cellId, findCell(getS(), cellId)?.cell.session);
+    // Its CLI says nothing twice: what it said to the window before comes from the backend.
+    window.mc.cellSignals(cellId).then((known) => { if (known) terminals.takeOver(cellId, known); }, () => undefined);
     return Promise.resolve();
   }
   beforeSpawn?.(cellId);
@@ -289,6 +291,9 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
     if (terminals.status(cellId) !== 'exited') terminals.ended(cellId, 0);
     return;
   }
+  // One of a conversation that did not begin yet starts it.
+  if (r.ok && r.startedWithPrompt) terminals.promptGiven(cellId, mode === 'resume' && cell.session?.confirmed === true);
+  if (r.ok) goOnAfterStart(cellId);
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
   // The instructions of its agent wait there too; a copy the last start left is not doubled.
   const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;

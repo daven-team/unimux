@@ -19,10 +19,12 @@ pub mod gates;
 pub mod ownership;
 pub mod startup;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
 
 use parking_lot::RwLock;
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 type CellFn = Arc<dyn Fn(&str) + Send + Sync>;
@@ -31,6 +33,9 @@ type SettledFn = Arc<dyn Fn() + Send + Sync>;
 type RuntimeFn = Arc<dyn Fn(&CellReport) + Send + Sync>;
 /// Runs a settled hook after the change that queued it (queueMicrotask): on the async runtime in the app, inline in tests.
 type Defer = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+
+/// 1.3.0: the "status" of a `cell:runtime` report that says which prompt the queue typed into the cell (its id is the reason).
+pub const PROMPT_SENT: &str = "prompt-sent";
 
 /// One `cell:runtime` report of a cell that exists and runs: what the observers hear.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +54,45 @@ pub struct CellReport {
     pub error: Option<String>,
 }
 
+/// 1.3.0: what is known of the CLI that runs in a cell (`CellSignals` of src/shared/status.ts). It says none of it twice, so a
+/// window that takes the terminal of the cell over, or a page that is loaded again, asks for it (`cell:signals`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellSignals {
+    /// A hook of the CLI arrived, at the latest that of its start.
+    up: bool,
+    /// It was started with a prompt, and that turn did not end.
+    prompted: bool,
+    /// `prompted`: in a conversation that it resumed.
+    resumed: bool,
+    /// The user typed something and did not press Enter.
+    draft: bool,
+    /// The last report of its status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    hooked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    /// Claude's last turn ended while background work still ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<Background>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Background {
+    /// A dynamic workflow is part of it: it may be silent for hours.
+    workflow: bool,
+    #[serde(rename = "forMs", serialize_with = "elapsed_ms")]
+    since: Instant,
+}
+
+fn elapsed_ms<S: Serializer>(since: &Instant, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u64(u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX))
+}
+
 #[derive(Default)]
 struct Registry {
     revoke: Vec<(&'static str, CellFn)>,
@@ -62,6 +106,7 @@ struct Registry {
 /// The cell bookkeeping of one run (`AppContext::cells`).
 pub struct Cells {
     alive: RwLock<HashSet<String>>,
+    signals: RwLock<HashMap<String, CellSignals>>,
     registry: RwLock<Registry>,
     pub gates: gates::Gates,
     defer: Defer,
@@ -77,7 +122,13 @@ impl Default for Cells {
 
 impl Cells {
     pub fn with_defer(defer: Defer) -> Self {
-        Self { alive: RwLock::new(HashSet::new()), registry: RwLock::new(Registry::default()), gates: Default::default(), defer }
+        Self {
+            alive: RwLock::new(HashSet::new()),
+            signals: RwLock::default(),
+            registry: RwLock::new(Registry::default()),
+            gates: Default::default(),
+            defer,
+        }
     }
 
     // ── registration (the domains) ───────────────────────────────────────────
@@ -129,6 +180,66 @@ impl Cells {
         } else {
             set.remove(cell);
         }
+    }
+
+    // ── what is known of the CLIs in them (1.3.0) ────────────────────────────
+
+    /// A process of the cell is about to start. `prompted`: its CLI gets a prompt on the command line; `resumed`: in a
+    /// conversation that goes on.
+    pub fn cli_starts(&self, cell: &str, prompted: bool, resumed: bool) {
+        let new = CellSignals { prompted, resumed: prompted && resumed, ..CellSignals::default() };
+        self.signals.write().insert(cell.to_string(), new);
+    }
+
+    /// A hook of the CLI in the cell arrived. Which of them begin and end its background work: as `StatusTracker.hook`.
+    pub fn cli_hook(&self, cell: &str, event: &str, info: Option<&Value>) {
+        let mut signals = self.signals.write();
+        let known = signals.entry(cell.to_string()).or_default();
+        known.up = true;
+        match event {
+            "stopbg" => {
+                let workflow = info.and_then(|i| i.get("workflows")).and_then(Value::as_u64).is_some_and(|n| n > 0);
+                let since = known.background.as_ref().map_or_else(Instant::now, |b| b.since);
+                known.background = Some(Background { workflow, since });
+            }
+            "prompt" | "stop" | "fail" | "notify" | "session" => known.background = None,
+            _ => {}
+        }
+    }
+
+    /// Its shell is back.
+    pub fn cli_ended(&self, cell: &str) {
+        self.signals.write().remove(cell);
+    }
+
+    pub fn set_draft(&self, cell: &str, draft: bool) {
+        self.signals.write().entry(cell.to_string()).or_default().draft = draft;
+    }
+
+    pub fn signals(&self, cell: &str) -> Option<CellSignals> {
+        self.signals.read().get(cell).filter(|_| self.is_alive(cell)).cloned()
+    }
+
+    fn note_report(&self, report: &CellReport) {
+        if report.cli_ended {
+            return self.cli_ended(&report.cell);
+        }
+        if report.status == PROMPT_SENT {
+            return;
+        }
+        let mut signals = self.signals.write();
+        let known = signals.entry(report.cell.clone()).or_default();
+        if report.status == "waiting" && report.reason.as_deref() != Some("attention") {
+            known.prompted = false;
+            // What was typed before the end of a turn counts no more, as in the window. A window that took the terminal over
+            // repeats the last report: that is no end.
+            known.draft &= known.status.as_deref() == Some("waiting");
+        }
+        if report.status == "waiting" {
+            known.background = None; // also when nothing but silence ended it
+        }
+        known.status = Some(report.status.clone());
+        (known.reason, known.hooked, known.error) = (report.reason.clone(), report.hooked, report.error.clone());
     }
 
     /// The running cells are exactly `cells` (the check build's test bridge stands in for P3 with it).
@@ -200,6 +311,7 @@ impl Cells {
         for (_, hook) in always {
             hook(id);
         }
+        self.signals.write().remove(id);
         // A process that still runs keeps its hook settings and MCP config (Claude may read them again).
         if self.is_alive(id) {
             return;
@@ -211,6 +323,7 @@ impl Cells {
 
     /// The observers of a `cell:runtime` report; called for cells that exist and run only (`findCell && alive.has`).
     pub fn runtime_report(&self, report: &CellReport) {
+        self.note_report(report);
         let hooks = self.registry.read().runtime.clone();
         for (_, hook) in &hooks {
             hook(report);

@@ -139,6 +139,9 @@ pub struct RoutineRun {
     pub cell_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+    /// The prompt while it waits in a cell: the user may edit the routine meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_prompt: Option<String>,
     /// Only of a run that an agent started: what the user agreed to for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreed: Option<Vec<Agreed>>,
@@ -168,10 +171,11 @@ impl Agreed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RunStatus {
+    /// It starts, or its prompt waits in a cell until the CLI there can take it (with `cell_id`).
     Queued,
     WaitingForReset,
     Running,
-    /// The prompt went to a cell; its end is not tracked.
+    /// The CLI in a cell has the prompt; its end is not tracked.
     Sent,
     Completed,
     NoUpdate,
