@@ -297,7 +297,8 @@ class Draft {
 
   /** `at` is the time of the event; `visible`: this window gets the streaming deltas of the thread. */
   fold(e: ThreadEvent, at: number, visible: boolean): void {
-    if (ENDS_ACTIVITY.has(e.type)) this.activity = null;
+    // The user settles a question, and the provider still does what it did.
+    if (ENDS_ACTIVITY.has(e.type) && !('item' in e && e.item.kind === 'question')) this.activity = null;
     switch (e.type) {
       case 'sessionReady':
         this.caps = e.capabilities;
@@ -792,6 +793,9 @@ const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
   fileChange: 'fileChange', plan: 'plan', subagent: 'subagent', media: 'media', question: 'question',
 };
 
+/** Whether the agent holds a request until the user answers it. An open question holds nobody: the agent goes on without its answer. */
+export const isHeldByRequest = (m: ThreadModel): boolean => [...m.entries.values()].some((entry) => entry.kind === 'approval' && entry.outcome === null);
+
 /** The keys of the approvals and open questions that wait for an answer, also of those outside the held part. */
 export function pendingApprovalKeys(m: ThreadModel): string[] {
   return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));
@@ -870,7 +874,9 @@ function foldedSteps(m: ThreadModel): FoldedSteps {
     const entry = m.entries.get(key);
     if (entry?.kind === 'turnEnd') ends.set(entry.turnId, i);
     if (entry?.kind === 'user' && entry.id === `${entry.turnId}:0`) starts.set(entry.turnId!, i);
-    if (entry && entry.kind !== 'notice') last = i;
+    // What comes late still belongs to the turn that ended: a question that stays open, the pictures of its answer.
+    const isOfEnded = entry?.kind === 'item' && ends.has(entry.item.turnId);
+    if (entry && entry.kind !== 'notice' && !isOfEnded) last = i;
   });
   const isFolded = (turnId: string): boolean => {
     const at = ends.get(turnId);

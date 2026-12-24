@@ -5,8 +5,8 @@ use std::time::Duration;
 use super::tests::next_run;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, SendMode};
 use crate::event::{
-    Answer, ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, ChatItem, ItemBody, OptionKind, QuestionState,
-    ThreadEvent, TurnOrigin, TurnStatus,
+    Activity, Answer, ApprovalKind, ApprovalOption, ApprovalQuestion, ApprovalRequest, ChatItem, ItemBody, OptionKind,
+    QuestionState, ThreadEvent, TurnOrigin, TurnStatus,
 };
 use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices;
@@ -452,4 +452,20 @@ async fn a_secret_is_asked_again_and_its_answer_is_nowhere() {
     assert!(files.iter().any(|(_, text)| text.contains("Which key?")));
     assert!(files.iter().all(|(_, text)| !text.contains(MARKER)), "{:?}", files.iter().map(|f| &f.0).collect::<Vec<_>>());
     assert!(!h.svc.diagnostics(&t).unwrap().contains(MARKER));
+}
+
+/// What the user does with a question is no sign of the provider: a window that opens then still hears of the retry.
+#[tokio::test(start_paused = true)]
+async fn a_question_the_user_closes_does_not_end_what_the_provider_does() {
+    let h = harness(AdapterCaps::all());
+    let t = with_open_question(&h).await;
+    let item = open_one(&h, &t).await;
+    let retry = ThreadEvent::Activity { activity: Activity::Retry { attempt: 2, max: None, next_at: None } };
+    h.factory.push_turn(vec![ScriptStep::Emit(retry.clone()), ScriptStep::Hold]);
+    h.svc.send_as(&t, input("a routine"), SendMode::Queue, TurnOrigin::Routine).await.unwrap();
+    h.settle().await;
+    h.svc.answer_question(&t, item, None).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t).open_questions, 0);
+    assert_eq!(h.svc.read(&t, None).await.unwrap().events.pop().unwrap().event, retry);
 }

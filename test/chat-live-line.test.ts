@@ -63,6 +63,16 @@ describe('what the agent does now', () => {
     expect(kind(begin, sub, end, { ...begin, turnId: next } as ThreadEvent, inNext(writes), inNext(nested))).toBe('writing');
   });
 
+  it('goes on beside an open question, which holds nobody', () => {
+    const asks = (state: 'open' | 'closed', endedAt: number | null = null): ThreadEvent => ({ type: endedAt ? 'itemCompleted' : 'itemStarted', item: item('ask', { kind: 'question', questions: [{ id: '1', text: 'Which?' }], state }, endedAt) });
+    expect(kind(begin, asks('open'), started('c', command('npm test')))).toBe('step');
+    expect(kind(begin, asks('open'))).toBe('thinking');
+    expect(kind(begin, asks('open'), request)).toBe('waiting');
+    // The user closes it while the provider tries again, and the clock of the agent goes on.
+    expect(kind(begin, asks('open'), retry, asks('closed', 9000))).toBe('retry');
+    expect(liveState(after(begin, ended('p', plan), asks('open'), asks('closed', 9000)))).toMatchObject({ kind: 'plan', since: 2000 });
+  });
+
   it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {
     expect(kind(begin, retry, none)).toBe('thinking');
     expect(kind(begin, retry, started('c', command('ls -la')))).toBe('step');

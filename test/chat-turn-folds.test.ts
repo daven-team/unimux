@@ -58,6 +58,17 @@ describe('the fold of a finished turn', () => {
     expect(kinds([...turn, { type: 'notice', level: 'info', key: 'x', params: {} }])).toBe(`user command turnFooter${error} notice`);
     expect(kinds([...turn, user(2)])).toBe(`user work turnFooter${error} user`);
   });
+  it('leaves such a turn open when only something of its own comes after its end: an open question, late pictures', () => {
+    const failed = [user(1), ...items(1, 'ca'), end(1, 'failed')];
+    const ask: ThreadEvent = { type: 'itemStarted', item: { id: 'ask', turnId: 't1:1', startedAt: 3, endedAt: null, kind: 'question', questions: [{ id: '1', text: 'Which?' }], state: 'open' } };
+    expect(kinds([...failed, ask])).toBe('user command assistant turnFooter error question');
+    expect(kinds([...failed, ...items(1, 'm')])).toBe('user command assistant turnFooter error media');
+    expect(kinds([...failed, ask, user(2)])).toBe('user work assistant turnFooter error question user');
+  });
+  it('never takes a question along that stays open, nor its pictures', () => {
+    const ask: ThreadEvent = { type: 'itemStarted', item: { id: 'ask', turnId: 't1:1', startedAt: 3, endedAt: null, kind: 'question', questions: [{ id: '1', text: 'Which?' }], state: 'open' } };
+    expect(kinds([user(1), ...items(1, 'cm'), ask, ...items(1, 'ca'), end(1)])).toBe('user work media question assistant turnFooter');
+  });
   it('shows the steps in their places while it is open, a group of them opened too when the user asked for it', () => {
     const events = [user(1), ...items(1, 'rcar'), end(1)];
     for (const fold of [folding({ 't1:1': 'open' }), folding({ 't1:1': 'kept' }), folding({}, true)]) expect(kinds(events, fold)).toBe('user work steps command assistant steps turnFooter');

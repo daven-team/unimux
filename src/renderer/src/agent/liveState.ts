@@ -2,7 +2,7 @@
 import type { ChatItem } from '../../../shared/chatEvents';
 import { shortText } from '../../../shared/secretMask';
 import { LABEL_CHARS, stepLabel, type StepLabel } from '../../../shared/stepLabel';
-import { pendingApprovalKeys, type ThreadModel } from './threadModel';
+import { isHeldByRequest, type ThreadModel } from './threadModel';
 
 /** `since`: when it began. Plain data, compared as JSON. */
 export type Live =
@@ -31,7 +31,7 @@ const hasSubagent = (m: ThreadModel): boolean => m.order.some((key) => {
 /** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks; a subagent and its calls count only when it does nothing itself. */
 export function liveState(m: ThreadModel): Live | null {
   if (!m.working || m.hasNewer) return null;
-  if (pendingApprovalKeys(m).length > 0) return { kind: 'waiting' };
+  if (isHeldByRequest(m)) return { kind: 'waiting' };
   if (m.activity) {
     const { at: since, ...activity } = m.activity;
     return activity.kind === 'retry' ? { kind: 'retry', attempt: activity.attempt, max: activity.max ?? null, nextAt: activity.nextAt ?? null, since } : { kind: 'compacting', since };
@@ -50,6 +50,8 @@ export function liveState(m: ThreadModel): Live | null {
     if (entry?.kind === 'user') seen(entry.at);
     if (entry?.kind !== 'item') continue;
     const { item, streaming } = entry;
+    // The user settles it whenever they like.
+    if (item.kind === 'question') continue;
     seen(item.endedAt ?? item.startedAt);
     if (item.kind === 'plan' && !hasPlan) {
       hasPlan = true;

@@ -394,11 +394,14 @@ async fn threads_read_leaves_code_and_masks_secrets() {
     let code = "The primary key: id (uuid).\nconst key = row.id; if (code === \"ENOENT\") return;\ncode: ERR_MODULE_NOT_FOUND";
     let command =
         json!({ "command": "DB_PASSWORD=hunter2 npm test", "cwd": "/p", "exitCode": null, "outputTail": "", "durationMs": 5 });
-    let events = vec![user("Use postgres://me:hunter2@db.test/app"), item("command", command), agent(code)];
+    let asked = json!({ "questions": [{ "id": "1", "text": "Is `tool --password hunter` right?" }], "state": "closed" });
+    let events =
+        vec![user("Use postgres://me:hunter2@db.test/app"), item("command", command), item("question", asked), agent(code)];
     let lab = lab_with(ALL_ON, &lab_threads(), &[(MINE, events)]);
     let r = run(&lab, "threads", json!({ "action": "read", "threadId": MINE })).await.unwrap();
     let texts: Vec<_> = r["items"].as_array().unwrap().iter().map(|item| item["text"].as_str().unwrap()).collect();
-    assert_eq!(texts, ["Use postgres://***@db.test/app", "$ DB_PASSWORD=*** npm test", code]);
+    let question = "asked the user: Is `tool --password ***` right?";
+    assert_eq!(texts, ["Use postgres://***@db.test/app", "$ DB_PASSWORD=*** npm test", question, code]);
     let r = run(&lab, "threads", json!({ "action": "search", "query": "ERR_MODULE" })).await.unwrap();
     assert_eq!(r["results"][0]["excerpt"], code);
 }

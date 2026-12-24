@@ -410,6 +410,9 @@ impl OpenStreams {
     /// Keeps what the provider does until an item or the end of the turn follows.
     fn note_activity(&mut self, event: &ThreadEvent, now: i64) {
         self.activity = match event {
+            // The user settles a question, and the provider still does what it did.
+            ThreadEvent::ItemStarted { item: ChatItem { body: ItemBody::Question { .. }, .. } }
+            | ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::Question { .. }, .. } } => return,
             ThreadEvent::Activity { activity: Activity::None }
             | ThreadEvent::ItemStarted { .. }
             | ThreadEvent::ItemCompleted { .. }
