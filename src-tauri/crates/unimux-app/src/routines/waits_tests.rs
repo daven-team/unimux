@@ -215,6 +215,23 @@ async fn a_thread_without_a_free_session_gets_the_message_once_there_is_one() {
     wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
 }
 
+/// The user can put the damaged list back: the wait still has what it brought then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_is_kept_for_a_thread_that_was_lost_with_the_damaged_list() {
+    for is_damaged in [false, true] {
+        let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state());
+        let index = unimux_chat::store::ChatDirs::in_data_dir(&ctx.data_dir).threads_json();
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        std::fs::write(&index, if is_damaged { "{ half" } else { r#"{"version":1,"threads":[]}"# }).unwrap();
+        let deps = FakeDeps::default().with_project_root("p", "C:/work/p");
+        let lab = lab_over(ctx, deps, ScriptedFactory::new(AdapterCaps::all()));
+        assert_eq!(lab.chat.index_is_sound(), !is_damaged);
+        let owner = WaitOwner::Thread { thread_id: "lost".into() };
+        let told = tell_owner(&lab.ctx, None, &owner, "x".into(), false).await;
+        assert_eq!(matches!(told, Err(NotTold::Gone(_))), !is_damaged, "{told:?}");
+    }
+}
+
 /// The user ends the start of the agent while its program is looked for: the message is dropped, not sent again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_does_not_start_an_agent_again_that_the_user_stopped() {

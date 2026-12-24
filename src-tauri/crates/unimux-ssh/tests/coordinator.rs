@@ -37,10 +37,14 @@ struct Rec {
     host_down: AtomicBool,
 }
 
-struct StateOf(Mutex<Arc<Value>>);
+/// The state, and the ids a damaged one may have lost.
+struct StateOf(Mutex<Arc<Value>>, Mutex<Vec<String>>);
 impl CoordinatorState for StateOf {
     fn state(&self) -> Arc<Value> {
         self.0.lock().clone()
+    }
+    fn may_forget(&self, id: &str) -> bool {
+        !self.1.lock().iter().any(|lost| lost == id)
     }
 }
 
@@ -144,7 +148,7 @@ async fn setup(o: Opts) -> Fx {
         key_id = Some(key.meta.id);
     }
     let rec = Arc::new(Rec::default());
-    let st = Arc::new(StateOf(Mutex::new(Arc::new(state(key_id.as_deref(), o.identity)))));
+    let st = Arc::new(StateOf(Mutex::new(Arc::new(state(key_id.as_deref(), o.identity))), Mutex::default()));
     let checks = Arc::new(AtomicUsize::new(0));
     let c = checks.clone();
     let ids = Arc::new(AtomicUsize::new(0));
@@ -564,6 +568,14 @@ async fn passes_the_startup_command_and_prunes_passwords_of_deleted_hosts() {
     vault.lock().set_password(OTHER, "pw").unwrap();
     let mut s = (*f.state.state()).clone();
     s["sshHosts"].as_array_mut().unwrap().retain(|h| h["id"] != OTHER);
+    // A host that a damaged state may have lost keeps its password; the one that is gone shows that the clean-up ran.
+    const GONE: &str = "00000000-0000-4000-8000-0000000000ff";
+    vault.lock().set_password(GONE, "pw").unwrap();
+    f.state.1.lock().push(OTHER.into());
+    f.coord.state_changed(&s);
+    until(|| vault.lock().password(GONE).is_err()).await;
+    assert!(vault.lock().password(OTHER).is_ok());
+    f.state.1.lock().clear();
     f.coord.state_changed(&s);
     until(|| vault.lock().password(OTHER).is_err()).await;
     until(|| f.rec.vault_changes.load(Ordering::SeqCst) > 0).await;

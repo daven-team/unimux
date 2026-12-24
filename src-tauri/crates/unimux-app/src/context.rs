@@ -97,6 +97,8 @@ pub struct AppContext {
     pub timer: Arc<StartupTimer>,
     pub startup_log: Arc<StartupLog>,
     pub state: Arc<StateController>,
+    /// Which ids of the state are really gone: asked before anything stored under them is deleted.
+    pub saved_ids: Arc<crate::saved_data::SavedIds>,
     pub saver: Arc<Saver>,
     pub broadcaster: Arc<StateBroadcaster>,
     pub sink: Arc<TauriSink>,
@@ -208,12 +210,13 @@ impl AppContext {
             saver_hook.save(change.snapshot.state.clone());
             b.changed(change.snapshot, change.batch);
         });
+        let saved_ids = crate::saved_data::SavedIds::following(&controller);
         // A waiting batched state change leaves before any other event (stateBroadcast.ts flush).
         let b = broadcaster.clone();
         events.before_emit(move || b.flush());
         let safe_storage = Arc::new(safe_storage(&data_dir, &overrides, &crash, &timer, &startup_log));
         // 1.1.4 startSsh: the history keeps only hosts that are still saved (`state.sshHosts`).
-        let hosts_of = controller.clone();
+        let (hosts_of, ids) = (controller.clone(), saved_ids.clone());
         let ssh = unimux_ssh::stores::SshStores::new(
             &data_dir,
             safe_storage.clone(),
@@ -223,6 +226,7 @@ impl AppContext {
                     .get("sshHosts")
                     .and_then(Value::as_array)
                     .is_some_and(|hosts| hosts.iter().any(|h| h.get("id").and_then(Value::as_str) == Some(id)))
+                    || !ids.may_forget(id)
             }),
         );
         // After the saver and the broadcaster: its hook sees every change once they have it.
@@ -277,6 +281,7 @@ impl AppContext {
             timer,
             startup_log,
             state: controller,
+            saved_ids,
             saver,
             broadcaster,
             sink,

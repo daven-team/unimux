@@ -20,6 +20,7 @@ use unimux_oscrypt::SafeStorage;
 
 use crate::chat_wiring::AppChatDeps;
 use crate::context::AppContext;
+use crate::saved_data::SavedIds;
 use crate::vault::{SecretVault, Secrets, Unread, tell};
 
 /// Not in `<data>/mcp`: at its start 1.2.8 removes every `<name>.json` there that belongs to no cell, so the secrets would
@@ -125,10 +126,11 @@ impl McpServersService {
         self.vault.read_names(server_id)
     }
 
-    /// Removes the secrets of the servers that are no longer in `settings.mcpServers`.
-    pub fn prune(&self, state: &Value) {
+    /// Removes the secrets of the servers that are no longer in `settings.mcpServers`, except for one that a damaged state may
+    /// have lost.
+    pub fn prune(&self, state: &Value, ids: &SavedIds) {
         let known: Vec<String> = user_mcp::servers_of(state).into_iter().map(|s| s.id).collect();
-        for owner in self.vault.owners().into_iter().filter(|o| !known.contains(o)) {
+        for owner in self.vault.owners().into_iter().filter(|o| !known.contains(o) && ids.may_forget(o)) {
             for name in self.vault.names(&owner) {
                 // A vault of a newer version stays as it is.
                 let _ = self.vault.set(&owner, &name, None);
@@ -142,7 +144,7 @@ pub fn ensure(ctx: &Arc<AppContext>) -> Arc<McpServersService> {
     ctx.mcp_servers
         .get_or_init(|| {
             let service = McpServersService::open(ctx);
-            service.prune(&ctx.state.get());
+            service.prune(&ctx.state.get(), &ctx.saved_ids);
             service
         })
         .clone()
@@ -299,7 +301,11 @@ mod tests {
         assert_eq!(agent("project:p1:dev", "p1"), ["gh"]);
         assert!(agent("project:p1:dev", "p2").is_empty());
 
-        service.prune(&ctx.state.get());
+        let lost = SavedIds::default();
+        lost.set_may_lack();
+        service.prune(&ctx.state.get(), &lost);
+        assert_eq!(service.secret_names("gone").unwrap().len(), 1, "a damaged state may have lost the server");
+        service.prune(&ctx.state.get(), &ctx.saved_ids);
         assert!(service.secret_names("gone").unwrap().is_empty());
         assert_eq!(service.secret_names("s1").unwrap(), ["GH_TOKEN"]);
     }

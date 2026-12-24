@@ -67,6 +67,9 @@ impl DbStateAccess for AppState {
             .and_then(Value::as_array)
             .is_some_and(|hosts| hosts.iter().any(|h| h.get("id").and_then(Value::as_str) == Some(host_id)))
     }
+    fn may_forget(&self, connection_id: &str) -> bool {
+        self.0.saved_ids.may_forget(connection_id)
+    }
 }
 
 /// `db:session`, `db:prompt`, `db:hostCrashed`, `db:vault:changed` (broadcast to every app window).
@@ -112,6 +115,11 @@ fn read_ca() -> ReadCa {
             Some(String::from_utf8_lossy(&bytes).into_owned())
         })
     })
+}
+
+/// Its connection is there, or a damaged state may have lost it.
+pub(crate) fn keeps_history(ctx: &AppContext, id: &str) -> bool {
+    connection_exists(ctx, id) || !ctx.saved_ids.may_forget(id)
 }
 
 fn connection_exists(ctx: &AppContext, id: &str) -> bool {
@@ -302,7 +310,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
     let history = DbHistoryStore::new(
         db_dir.join("query_history.json"),
-        move |id| weak.upgrade().is_some_and(|c| connection_exists(&c, id)),
+        move |id| weak.upgrade().is_some_and(|c| keeps_history(&c, id)),
         timers,
         WRITE_DELAY_MS,
     );

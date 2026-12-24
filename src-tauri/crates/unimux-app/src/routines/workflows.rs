@@ -38,6 +38,7 @@ use crate::chat_wiring::{blocking, chat_if_running};
 use crate::context::AppContext;
 use crate::orchestration::conductor::asks_nobody;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
+use crate::saved_data::tell_partly;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego przepływu pracy.";
@@ -101,6 +102,7 @@ impl Workflows {
     /// Reads the workflows and their runs.
     pub fn new(ctx: &Arc<AppContext>) -> Workflows {
         let store = Arc::new(WorkflowStore::open(ctx.data_dir.join("automation").join("workflows.json")));
+        tell_partly(ctx, store.damaged_copy());
         if store.read_only() {
             ctx.crash.warn("workflows: the file was written by a newer version or cannot be read");
         }
