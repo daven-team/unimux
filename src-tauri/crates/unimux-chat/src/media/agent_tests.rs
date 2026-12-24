@@ -1,12 +1,19 @@
 //! What an agent gets of the pictures of a message: the reading of one, and the way of a message with one through a thread.
 use std::path::Path;
+use std::sync::Arc;
+
+use futures::FutureExt;
+use futures::future::BoxFuture;
 
 use super::super::header::tests::png_of;
 use super::super::{MediaOwner, NewMedia};
 use super::*;
 use crate::adapter::{AdapterCaps, SendMode};
 use crate::event::{MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::ids::MediaId;
+use crate::orchestration::{HandOut, SendDecision, SendInterceptor};
 use crate::testing::{Harness, ScriptStep, harness, input};
+use crate::thread::{ChatThread, StartThreadRequest, ThreadStatus};
 
 /// A picture of the thread that never was a file.
 fn pasted(h: &Harness, thread: &ThreadId, name: &str, width: u32) -> Attachment {
@@ -118,6 +125,112 @@ async fn a_message_with_a_picture_the_agent_cannot_see_waits_for_the_user() {
     let mut sent = h.calls()[3..].to_vec();
     sent.sort();
     assert_eq!(sent, ["send:queue:also", "send:queue:look"]);
+}
+
+fn id_of(picture: &Attachment) -> MediaId {
+    picture.media.as_ref().unwrap().id.clone()
+}
+
+#[tokio::test]
+async fn a_held_message_tells_the_user_until_it_is_changed() {
+    let h = blind();
+    let t = h.started_thread().await.id;
+    let picture = pasted(&h, &t, "shot.png", 3);
+    h.svc.send(&t, message("look", picture.clone()), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let thread = h.thread(&t);
+    assert_eq!((thread.needs_you, thread.status), (true, ThreadStatus::Idle));
+    let is_told = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == NO_PICTURES);
+    assert!(h.events(&t).iter().any(is_told));
+    let mut items = queue(&h, &t);
+    assert_eq!(items[0].unseen, [id_of(&picture)]);
+    items[0].attachments.clear();
+    h.svc.set_queue(&t, items).await.unwrap();
+    h.settle().await;
+    assert!(!h.thread(&t).needs_you);
+    assert_eq!(h.calls(), ["start", "send:queue:look"]);
+}
+
+#[tokio::test]
+async fn a_dropped_picture_whose_file_is_gone_is_named_as_unseen() {
+    let h = blind();
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("hello"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let file = h.dir.path().join("a.png");
+    std::fs::write(&file, b"x").unwrap();
+    let mut dropped = pasted(&h, &t, "a.png", 3);
+    dropped.media.as_mut().unwrap().source_path = Some(file.to_string_lossy().into_owned());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.send(&t, message("look", dropped.clone()), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(queue(&h, &t)[0].unseen.is_empty(), "its path is enough");
+    std::fs::remove_file(&file).unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(queue(&h, &t)[0].unseen, [id_of(&dropped)]);
+    assert!(h.thread(&t).needs_you);
+}
+
+/// Takes what begins with a mention out of the queue, and lets every message through before.
+struct Members(Arc<parking_lot::Mutex<Vec<UserInput>>>);
+
+impl SendInterceptor for Members {
+    fn intercept(&self, _: &ChatThread, _: &UserInput) -> BoxFuture<'static, SendDecision> {
+        std::future::ready(SendDecision::Continue).boxed()
+    }
+
+    fn hand_out(&self, _: &ChatThread, input: &UserInput) -> Option<HandOut> {
+        let (got, input) = (self.0.clone(), input.clone());
+        input.text.starts_with('@').then(|| {
+            Box::new(move || {
+                got.lock().push(input);
+                std::future::ready(()).boxed()
+            }) as HandOut
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_lead_that_sees_nothing_keeps_no_picture_from_a_member() {
+    for now in [false, true] {
+        let h = blind();
+        let got = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        h.svc.set_interceptor(Arc::new(Members(got.clone())));
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            provider: Some(crate::testing::pid("claude")),
+            channel_id: Some("c".into()),
+            ..Default::default()
+        };
+        let t = h.svc.start(request).await.unwrap().id;
+        h.svc.set_visible("main", Some(t.clone()));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send(&t, input("work"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let picture = pasted(&h, &t, "shot.png", 3);
+        h.svc.send(&t, message("for the lead", picture.clone()), SendMode::Queue).await.unwrap();
+        h.svc.send(&t, message("@member look", picture.clone()), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let items = queue(&h, &t);
+        assert_eq!((&items[0].unseen[..], &items[1].unseen[..]), (&[id_of(&picture)][..], &[][..]));
+        if now {
+            h.svc.send_queued(&t, items[1].id.clone()).await.unwrap();
+        } else {
+            h.factory.release_hold(TurnStatus::Completed);
+        }
+        h.settle().await;
+        let handed = got.lock().clone();
+        assert_eq!(
+            (handed.len(), handed[0].text.as_str(), id_of(&handed[0].attachments[0])),
+            (1, "@member look", id_of(&picture))
+        );
+        let left: Vec<String> = queue(&h, &t).into_iter().map(|m| m.text).collect();
+        assert_eq!(left, ["for the lead"], "now: {now}");
+        assert_eq!(h.calls(), ["start", "send:queue:work"]);
+    }
 }
 
 #[tokio::test]

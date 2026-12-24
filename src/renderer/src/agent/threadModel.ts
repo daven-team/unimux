@@ -75,7 +75,7 @@ export interface ChatRow {
 /** What the model remembers beyond the entries it holds, so events that belong together may arrive in different pages. */
 interface Memory {
   openTurn: string | null;
-  /** Whether an automation began the last turn. */
+  /** An automation began the turn, and its message comes next. */
   isAutomatic: boolean;
   /** Per turn, added up over every `usage` event counted so far. */
   usage: ReadonlyMap<string, UsageInfo>;
@@ -207,7 +207,7 @@ class Draft {
   byEnd: Set<string>;
   notices: number;
   openTurn: string | null;
-  /** Whether an automation began the last turn. */
+  /** An automation began the turn, and its message comes next. */
   isAutomatic: boolean;
   queue: readonly QueuedMessage[];
   starting: QueuedMessage | null;
@@ -273,6 +273,8 @@ class Draft {
         this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at, ...(this.isAutomatic && { isAutomatic: true as const }) });
         // Its turn begins; the service says so with the next event.
         if (this.starting?.text === e.text) this.starting = null;
+        // An automation writes only the message that begins its turn.
+        this.isAutomatic = false;
         break;
       }
       case 'textDelta':
@@ -311,6 +313,7 @@ class Draft {
       case 'turnEnded': {
         const { turnId, status, durationMs } = e;
         this.closeStreaming(turnId);
+        this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
         this.put(turnKey(turnId), { kind: 'turnEnd', turnId, status, durationMs, usage: this.usage.get(turnId) ?? null });
@@ -333,6 +336,7 @@ class Draft {
         // The service sends its own notice for the planned ends (idle, session limit, account change).
         this.closeStreaming(null);
         this.closeApprovals();
+        this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
         if (e.reason === 'crashed') this.addNotice('error', CRASHED_KEY, {});

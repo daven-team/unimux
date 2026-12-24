@@ -118,6 +118,8 @@ export interface QueuedMessage {
   text: string;
   attachments: Attachment[];
   createdAt: number;
+  /** The ids of the pictures that keep it in the queue: its agent sees none, and the user has not said what to do with them. */
+  unseen?: string[];
 }
 
 export type ThreadEvent =

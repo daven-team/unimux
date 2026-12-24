@@ -60,5 +60,6 @@ pub(crate) fn queued(message: &QueuedMessage) -> usize {
         .iter()
         .map(|a| size_of_val(a) + a.path.capacity() + a.media.iter().chain(&a.small).map(media).sum::<usize>())
         .sum();
-    size_of::<QueuedMessage>() + message.id.capacity() + message.text.capacity() + attachments
+    let unseen: usize = message.unseen.iter().map(|id| size_of_val(id) + id.0.capacity()).sum();
+    size_of::<QueuedMessage>() + message.id.capacity() + message.text.capacity() + attachments + unseen
 }

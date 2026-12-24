@@ -10,7 +10,6 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Spinner } from '../ui/Spinner';
 import { fileName } from './chatText';
-import { isPasted } from './composerLogic';
 import { ownerOf, pictureError, readPicture, saveToProject } from './pictureCopy';
 import './pictures.css';
 
@@ -100,18 +99,18 @@ export function PictureList({ attachments, adding, threadId, onRemove }: Picture
 }
 
 interface UnseenPicturesProps {
-  attachments: readonly Attachment[];
+  /** The pictures to decide about. */
+  unseen: readonly Attachment[];
   threadId: string | null;
   place: { thread: string } | { project: string };
   /** The message goes on without `gone`; `paths`: where they were saved. */
   onChoose: (gone: readonly Attachment[], paths: string[]) => void;
 }
 
-/** What to do with pasted pictures when the agent sees none. */
-export function UnseenPictures({ attachments, threadId, place, onChoose }: UnseenPicturesProps) {
+/** What to do with pictures that say nothing to the agent, which sees none. */
+export function UnseenPictures({ unseen, threadId, place, onChoose }: UnseenPicturesProps) {
   const { tr } = useI18n();
   const [isSaving, setIsSaving] = useState(false);
-  const unseen = attachments.filter(isPasted);
   if (unseen.length === 0) return null;
 
   async function save(): Promise<void> {
