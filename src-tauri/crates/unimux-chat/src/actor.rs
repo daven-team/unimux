@@ -37,7 +37,7 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, PermissionLevel, ProviderAdapter, SendMode, SessionSpec,
     UserInput,
 };
-use crate::answer_media::{copy_new_files, copy_pictures, named_files, picture_spans};
+use crate::answer_media::{Shown, copy_new_files, copy_pictures, named_files, picture_spans};
 use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::claude::approval::SessionAllowList;
@@ -67,7 +67,8 @@ const SENT_IDS: usize = 32;
 /// How long the conductor waits for the search for a program before it has its answer: an ordinary search ends in this time,
 /// and then the gates have passed too.
 const ANSWER_WITHIN: Duration = Duration::from_millis(500);
-/// How long a message waits for the copies of the pictures it names. Its text is on the screen already.
+/// How long a message waits for the copies of the pictures it names, and the end of a turn for those of its files. The text is
+/// on the screen already, and whatever the user asks for meanwhile ends the wait.
 const MEDIA_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) type Reply<T> = oneshot::Sender<T>;
@@ -219,6 +220,23 @@ pub(crate) enum Cmd {
     Footprint {
         reply: Reply<usize>,
     },
+}
+
+impl Cmd {
+    /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
+    fn has_time(&self) -> bool {
+        use Cmd::{ApprovalDone, Decided, Event, LateMedia, Notice, Stop, ToolApproval};
+        matches!(
+            self,
+            Event { .. }
+                | ApprovalDone { .. }
+                | Decided { .. }
+                | LateMedia { .. }
+                | Notice { .. }
+                | Stop { .. }
+                | ToolApproval { .. }
+        )
+    }
 }
 
 /// The answer to `Cmd::ToolApproval`.
@@ -474,8 +492,8 @@ struct OpenTurn {
     last_text: Option<String>,
     /// The agent handed files over, so none is looked for in its answer.
     has_handed_over: bool,
-    /// The originals of the pictures and files the turn shows.
-    shown_files: HashSet<String>,
+    /// The pictures and files the turn shows.
+    shown: Shown,
     next_item: u32,
     locals: HashMap<String, ItemId>,
 }
@@ -578,7 +596,7 @@ struct Actor {
     tool_requests: HashMap<RequestId, String>,
     /// The tools the user allowed for the live session.
     allowed_tools: SessionAllowList,
-    /// Commands that arrived while a session was starting and need the adapter.
+    /// Commands that arrived while a session was starting and need the adapter, or while a message waited for its pictures.
     deferred: VecDeque<Cmd>,
     pending_model: Option<Option<String>>,
     pending_permission: Option<PermissionLevel>,
@@ -1482,6 +1500,10 @@ impl Actor {
         if !self.pump || self.turn.is_some() || matches!(self.phase, Phase::Starting { .. }) {
             return false;
         }
+        // A stop or a change of the queue that came before the end of the turn was seen is not about the next one.
+        if self.deferred.iter().any(|cmd| !cmd.has_time()) {
+            return false;
+        }
         // One that was kept while its archived thread came back, or that the user changed in the queue.
         let first = self.next_at().map(|at| self.queue[at].id.clone());
         if first.is_some_and(|id| self.hand_out_queued(&id)) {
@@ -2251,7 +2273,7 @@ impl Actor {
             started_ms: self.now(),
             last_text: None,
             has_handed_over: false,
-            shown_files: HashSet::new(),
+            shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),
         });
@@ -2525,10 +2547,16 @@ impl Actor {
                 if !spans.is_empty()
                     && let Some(turn_id) = turn_id
                 {
+                    let mut coming = spans.clone();
                     let copy = move |store: &MediaStore, owner: &MediaOwner, place: &MediaPlace, found: &_| {
                         copy_pictures(store, owner, place, &spans, found);
                     };
-                    media.extend(self.copy_media(turn_id, copy).await);
+                    let (items, is_whole) = self.copy_media(turn_id, copy).await;
+                    coming.retain(|span| !is_whole && !items.iter().any(|m| m.src.as_ref() == Some(&span.raw)));
+                    if let Some(turn) = self.turn.as_mut() {
+                        turn.shown.coming.extend(coming.into_iter().map(|span| span.address));
+                    }
+                    media.extend(items);
                 }
             }
             ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. } => self.show_named_files().await,
@@ -2544,32 +2572,47 @@ impl Actor {
             return;
         }
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(u64::try_from(turn.started_ms).unwrap_or(0));
-        let (turn_id, shown) = (turn.id.clone(), turn.shown_files.clone());
+        let (turn_id, shown) = (turn.id.clone(), turn.shown.clone());
         let copy = move |store: &MediaStore, owner: &MediaOwner, place: &MediaPlace, found: &_| {
-            copy_new_files(store, owner, place, &names, since, &shown, found);
+            copy_new_files(store, owner, place, &names, since, shown, found);
         };
-        let items = self.copy_media(turn_id.clone(), copy).await;
+        let (items, _) = self.copy_media(turn_id.clone(), copy).await;
         self.show_media(turn_id, items);
     }
 
-    /// Runs `copy` beside the actor and answers what it found within [`MEDIA_WITHIN`]. The rest comes as [`Cmd::LateMedia`].
+    /// Runs `copy` beside the actor and answers what it found within [`MEDIA_WITHIN`], or until a command comes that should not
+    /// wait, and whether that is all. The rest comes as [`Cmd::LateMedia`].
     async fn copy_media(
         &mut self,
         turn_id: TurnId,
         copy: impl FnOnce(&MediaStore, &MediaOwner, &MediaPlace, &mpsc::UnboundedSender<ChatMedia>) + Send + 'static,
-    ) -> Vec<ChatMedia> {
-        let Some(thread) = self.shared.index.get(&self.thread) else { return Vec::new() };
+    ) -> (Vec<ChatMedia>, bool) {
+        let Some(thread) = self.shared.index.get(&self.thread) else { return (Vec::new(), true) };
+        // Nobody would hear of the copies any more.
+        if self.deferred.iter().any(|cmd| matches!(cmd, Cmd::Shutdown { .. })) {
+            return (Vec::new(), true);
+        }
         let (tx, mut rx) = mpsc::unbounded_channel();
         let shared = self.shared.clone();
         tokio::task::spawn_blocking(move || {
             copy(&shared.media, &MediaOwner::from(&thread.id), &shared.media_place(&thread), &tx);
         });
-        let until = Instant::now() + MEDIA_WITHIN;
+        let too_late = tokio::time::sleep(MEDIA_WITHIN);
+        tokio::pin!(too_late);
         let mut items = Vec::new();
-        while let Ok(next) = tokio::time::timeout_at(until, rx.recv()).await {
-            match next {
-                Some(media) => items.push(media),
-                None => return items,
+        while self.deferred.iter().all(Cmd::has_time) {
+            tokio::select! {
+                biased;
+                next = rx.recv() => match next {
+                    Some(media) => items.push(media),
+                    None => return (items, true),
+                },
+                () = &mut too_late => break,
+                Some(cmd) = self.rx.recv() => match cmd {
+                    // A window that opens the thread needs no end of the wait.
+                    Cmd::Tail { reply } => drop(reply.send(self.tail())),
+                    cmd => self.deferred.push_back(cmd),
+                },
             }
         }
         self.late_media += 1;
@@ -2581,12 +2624,16 @@ impl Actor {
             }
             let _ = actor.send(Cmd::LateMedia { turn_id, items });
         });
-        items
+        (items, false)
     }
 
     fn show_late_media(&mut self, turn_id: TurnId, items: Vec<ChatMedia>) {
         self.late_media -= 1;
         self.show_media(turn_id, items);
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            // The last thing this thread hears may have been that the app quits.
+            self.flush();
+        }
     }
 
     /// Shows pictures and files in a row of their own.
@@ -2892,7 +2939,7 @@ impl Actor {
             for media in item.body.media() {
                 turn.has_handed_over |= media.origin == MediaOrigin::HandedOver;
                 if matches!(media.origin, MediaOrigin::HandedOver | MediaOrigin::Generated | MediaOrigin::Answer) {
-                    turn.shown_files.extend(media.source_path.clone());
+                    turn.shown.files.extend(media.source_path.clone());
                 }
             }
         }

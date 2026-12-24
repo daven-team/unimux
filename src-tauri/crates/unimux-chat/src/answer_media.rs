@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::event::{ChatMedia, MediaOrigin};
-use crate::media::{MediaOwner, MediaPlace, MediaStore, NewMedia, Resolved, open_resolved, resolve_link, shown_path};
+use crate::media::{MediaOwner, MediaPlace, MediaStore, NewMedia, Resolved, Roots, open_resolved, resolve_link, shown_path};
 
 /// How many pictures of one answer are kept.
 const PICTURES_PER_ANSWER: usize = 10;
@@ -18,6 +18,9 @@ const PICTURES_PER_ANSWER: usize = 10;
 const FILES_PER_TURN: usize = 3;
 /// How many names of one answer are looked for.
 const NAMES_LOOKED_FOR: usize = 40;
+/// A longer span is no picture and no link (`SPAN_CHARS` of the window). Without an end to look for, a line full of open
+/// brackets would take seconds.
+const SPAN_BYTES: usize = 4096;
 /// Some disks count the time of a file in steps of two seconds.
 const CLOCK_STEP: Duration = Duration::from_secs(2);
 /// What people open, no source of a program: those are in the list of changes.
@@ -160,6 +163,7 @@ fn end_of_code(bytes: &[u8], run: usize) -> Option<usize> {
 /// `[label](address "title")` at the start of a line's rest: its length and the address. Unlike Markdown it takes spaces and
 /// backslashes in the address, as agents write paths.
 fn span(rest: &str) -> Option<(usize, &str)> {
+    let rest = &rest[..rest.floor_char_boundary(SPAN_BYTES)];
     let bytes = rest.as_bytes();
     let label = end_of_brackets(bytes, 1, b'[', b']', true)?;
     if bytes.get(label + 1) != Some(&b'(') {
@@ -181,6 +185,10 @@ fn span(rest: &str) -> Option<(usize, &str)> {
 
 /// Where the bracket ends that is open at `at`.
 fn end_of_brackets(bytes: &[u8], mut at: usize, open: u8, close: u8, has_escapes: bool) -> Option<usize> {
+    // Asked first, as it takes no time: a line may have thousands of open brackets.
+    if !bytes.get(at..)?.contains(&close) {
+        return None;
+    }
     let mut depth = 0;
     while let Some(&byte) = bytes.get(at) {
         match byte {
@@ -205,11 +213,19 @@ fn without_title(text: &str) -> &str {
 
 // ---- the files ----
 
-/// Whether a file lies where keys and sessions of the user are. Nobody asks here, so such a file is left alone.
-fn is_private(real: &Path) -> bool {
-    let part = |c: std::path::Component| c.as_os_str().to_string_lossy().to_lowercase();
-    let name = real.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    name.starts_with("credentials") || real.components().any(|c| PRIVATE_FOLDERS.contains(&part(c).as_str()))
+/// Whether a file lies where keys and sessions of the user are. Nobody asks here, so such a file is left alone. The folders
+/// above the one the user works in do not count, nor does the way to a worktree of Claude Code (`.claude/worktrees/<name>`).
+fn is_private(real: &Path, roots: &Roots) -> bool {
+    let below = roots.below(real).unwrap_or(real);
+    let parts: Vec<_> = below.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    let mut rest = parts.iter().map(String::as_str).collect::<Vec<_>>();
+    while let Some(at) = rest.iter().position(|part| PRIVATE_FOLDERS.contains(part)) {
+        match rest[at..] {
+            [".claude", "worktrees", _, _, ..] => drop(rest.drain(..at + 3)),
+            _ => return true,
+        }
+    }
+    rest.last().is_some_and(|name| name.starts_with("credentials"))
 }
 
 fn keep(store: &MediaStore, owner: &MediaOwner, real: &Path, new: NewMedia) -> Option<ChatMedia> {
@@ -228,7 +244,7 @@ pub(crate) fn copy_pictures(
 ) {
     for PictureSpan { raw, address } in spans {
         let Resolved::Inside(real) = resolve_link(address, &place.base, &place.roots).0 else { continue };
-        if is_private(&real) {
+        if is_private(&real, &place.roots) {
             continue;
         }
         let only_pictures = !real.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
@@ -239,6 +255,15 @@ pub(crate) fn copy_pictures(
     }
 }
 
+/// What a turn shows already.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Shown {
+    /// The originals of its pictures and files.
+    pub files: HashSet<String>,
+    /// The addresses of the pictures whose copies are still on their way.
+    pub coming: Vec<String>,
+}
+
 /// Copies the files of `names` that lie in the folders of the thread and were made or changed since the turn began, except
 /// those that are `shown` already.
 pub(crate) fn copy_new_files(
@@ -247,16 +272,25 @@ pub(crate) fn copy_new_files(
     place: &MediaPlace,
     names: &[String],
     since: SystemTime,
-    shown: &HashSet<String>,
+    shown: Shown,
     found: &UnboundedSender<ChatMedia>,
 ) {
     let since = since.checked_sub(CLOCK_STEP).unwrap_or(since);
-    let mut shown = shown.clone();
+    let Shown { files: mut shown, coming } = shown;
+    for address in coming {
+        if let Resolved::Inside(real) = resolve_link(&address, &place.base, &place.roots).0 {
+            shown.insert(shown_path(&real));
+        }
+    }
     let mut left = FILES_PER_TURN;
     for name in names {
         let Resolved::Inside(real) = resolve_link(name, &place.base, &place.roots).0 else { continue };
         // The name may be a link to another kind of file.
-        if left == 0 || is_private(&real) || !is_opened_by_people(&real.to_string_lossy()) || !shown.insert(shown_path(&real)) {
+        if left == 0
+            || is_private(&real, &place.roots)
+            || !is_opened_by_people(&real.to_string_lossy())
+            || !shown.insert(shown_path(&real))
+        {
             continue;
         }
         let Ok(about) = std::fs::symlink_metadata(&real) else { continue };
