@@ -7,6 +7,7 @@ import { tr } from '../i18n';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText } from './chatErrors';
 import { changeContent, contentOf } from './composerContent';
+import { readPicture } from './mediaThumb';
 
 /** The largest picture an agent takes (Rust `AGENT_PICTURE_BYTES`), and the longest side that still helps it. */
 export const AGENT_BYTES = 5 * 1024 * 1024;
@@ -67,12 +68,6 @@ const refuse = (key: MessageKey): never => { throw new ChatRequestError({ code: 
 
 /** Who has a picture: its draft, or the thread that a message comes back from. */
 export const ownerOf = ({ draft }: Attachment, threadId: string | null): MediaOwner => (draft === undefined ? { thread: threadId ?? '' } : { draft });
-
-/** The content of a picture that is kept. */
-export async function readPicture(owner: MediaOwner, media: ChatMedia): Promise<Blob> {
-  const { data } = await got(window.mc.chat.media.read(owner, media.id));
-  return new Blob([new Uint8Array(data)], { type: media.mime });
-}
 
 /** Deletes what the drafts of `attachments` have. */
 export function dropPictures(attachments: readonly Attachment[]): void {

@@ -55,7 +55,7 @@ interface PictureProps {
 }
 
 /** One picture: a click opens it in the viewer. */
-function Picture({ owner, items, at, more = 0, isAlone = false }: PictureProps) {
+export function MediaPicture({ owner, items, at, more = 0, isAlone = false }: PictureProps) {
   const { tr } = useI18n();
   const media = items[at];
   const isWaiting = !isDrawnAtOnce(media);
@@ -96,7 +96,7 @@ export function MediaThumbs({ owner, items, size = 'sm', max = TILES_SHOWN }: { 
   return (
     <div className={cx('chat-media__tiles', TILES[size])}>
       {shown.map((media, i) => (
-        <Picture key={media.id} owner={owner} items={pictures} at={i} more={i === max - 1 ? pictures.length - shown.length : 0} />
+        <MediaPicture key={media.id} owner={owner} items={pictures} at={i} more={i === max - 1 ? pictures.length - shown.length : 0} />
       ))}
     </div>
   );
@@ -139,7 +139,7 @@ export function MediaCard({ entry: { item } }: CardProps<'media'>) {
   const owner = { thread: threadId };
   return (
     <figure className="chat-media">
-      {pictures.length === 1 ? <Picture owner={owner} items={pictures} at={0} isAlone /> : <MediaThumbs owner={owner} items={pictures} size="lg" />}
+      {pictures.length === 1 ? <MediaPicture owner={owner} items={pictures} at={0} isAlone /> : <MediaThumbs owner={owner} items={pictures} size="lg" />}
       <MediaFiles threadId={threadId} items={item.items} />
       {item.caption && <figcaption dir="auto">{item.caption}</figcaption>}
     </figure>

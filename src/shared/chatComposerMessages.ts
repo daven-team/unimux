@@ -9,10 +9,8 @@ export const chatComposerMessages = {
 
   'Dodaj obraz lub plik': ['Add a picture or a file', 'Bild oder Datei hinzufügen', 'Añadir una imagen o un archivo', 'Ajouter une image ou un fichier', 'Adicionar uma imagem ou um ficheiro'],
   'Obraz {time}': ['Picture {time}', 'Bild {time}', 'Imagen {time}', 'Image {time}', 'Imagem {time}'],
-  'Powiększ obraz {name}': ['Enlarge the picture {name}', 'Bild {name} vergrößern', 'Ampliar la imagen {name}', 'Agrandir l\'image {name}', 'Ampliar a imagem {name}'],
   'Usuń obraz {name}': ['Remove the picture {name}', 'Bild {name} entfernen', 'Quitar la imagen {name}', 'Retirer l\'image {name}', 'Remover a imagem {name}'],
   'Dodaję obraz': ['Adding the picture', 'Bild wird hinzugefügt', 'Añadiendo la imagen', 'Ajout de l\'image', 'A adicionar a imagem'],
-  'Tego obrazu już nie ma.': ['This picture is no longer there.', 'Dieses Bild gibt es nicht mehr.', 'Esta imagen ya no existe.', 'Cette image n\'existe plus.', 'Esta imagem já não existe.'],
   'W jednej wiadomości może być najwyżej tyle obrazów: {count}.': ['One message can hold this many pictures at most: {count}.', 'So viele Bilder passen höchstens in eine Nachricht: {count}.', 'Un mensaje puede llevar como máximo estas imágenes: {count}.', 'Nombre maximal d\'images dans un message : {count}.', 'Número máximo de imagens numa mensagem: {count}.'],
   'Ten ruchomy obraz jest za duży dla agenta. Limit to 5 MB.': ['This moving picture is too large for the agent. The limit is 5 MB.', 'Dieses bewegte Bild ist zu groß für den Agenten. Die Grenze liegt bei 5 MB.', 'Esta imagen animada es demasiado grande para el agente. El límite es de 5 MB.', 'Cette image animée est trop grande pour l\'agent. La limite est de 5 Mo.', 'Esta imagem animada é demasiado grande para o agente. O limite é de 5 MB.'],
   'Ten agent dostanie obraz, jeśli umie odczytywać obrazy.': ['This agent gets the picture if it can read pictures.', 'Dieser Agent bekommt das Bild, wenn er Bilder lesen kann.', 'Este agente recibirá la imagen si puede leer imágenes.', 'Cet agent recevra l\'image s\'il sait lire les images.', 'Este agente recebe a imagem se conseguir ler imagens.'],

@@ -1,9 +1,6 @@
 /* The pictures of a message that is being written: small tiles above the buttons of the composer. */
 .chat-pictures { display: flex; flex-wrap: wrap; gap: var(--space-3); max-height: 30vh; margin: 0; padding: var(--space-2) var(--space-2) 0; overflow-y: auto; list-style: none; }
-.chat-picture { position: relative; display: flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; width: 64px; height: 64px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--text-secondary); }
-.chat-picture .chat-picture__open.ui-button { width: 100%; height: 100%; min-width: 0; padding: 0; border: 0; border-radius: inherit; overflow: hidden; }
-.chat-picture__open:not(:disabled) { cursor: zoom-in; }
-.chat-picture__open img { display: block; width: 62px; height: 62px; object-fit: cover; }
+.chat-picture { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 64px; color: var(--text-secondary); }
+.chat-picture__blank { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
 .chat-picture__remove.ui-icon-button { position: absolute; top: 2px; right: 2px; }
-.chat-picture__large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; object-fit: contain; }
 .chat-composer__hint { color: var(--text-secondary); font-size: var(--text-xs); }

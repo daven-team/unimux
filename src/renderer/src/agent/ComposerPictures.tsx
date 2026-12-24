@@ -1,40 +1,17 @@
 /** The pictures of a message that is being written, and the choices for those that the agent cannot see. */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
-import { Dialog } from '../ui/Dialog';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Spinner } from '../ui/Spinner';
 import { fileName } from './chatText';
-import { ownerOf, pictureError, readPicture, saveToProject } from './pictureCopy';
+import { MediaPicture } from './cards/MediaCard';
+import { ownerOf, pictureError, saveToProject } from './pictureCopy';
 import './pictures.css';
-
-type Preview = { url: string } | 'missing' | null;
-
-/** The content of a kept picture for an `img`; `null` while it is read. */
-function usePreview(attachment: Attachment, threadId: string | null): Preview {
-  const [preview, setPreview] = useState<Preview>(null);
-  const { media, draft } = attachment;
-  useEffect(() => {
-    if (!media) return undefined;
-    let url: string | null = null;
-    let isShown = true;
-    readPicture(ownerOf(attachment, threadId), media).then((blob) => {
-      if (!isShown) return;
-      url = URL.createObjectURL(blob);
-      setPreview({ url });
-    }, () => { if (isShown) setPreview('missing'); });
-    return () => {
-      isShown = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [media?.id, draft, threadId]);
-  return media ? preview : 'missing';
-}
 
 interface PictureProps {
   attachment: Attachment;
@@ -43,28 +20,17 @@ interface PictureProps {
   onRemove: () => void;
 }
 
+/** A tile as in the messages. A picture that unimux keeps no copy of is only a name. */
 function Picture({ attachment, threadId, testId, onRemove }: PictureProps) {
   const { tr } = useI18n();
-  const preview = usePreview(attachment, threadId);
-  const [isLarge, setIsLarge] = useState(false);
-  const name = attachment.media?.name ?? fileName(attachment.path);
-  const drawn = preview !== null && preview !== 'missing' ? preview.url : null;
+  const { media } = attachment;
+  const name = media?.name ?? fileName(attachment.path);
   return (
-    <li className="chat-picture" data-testid={testId}>
-      <Button
-        variant="ghost"
-        className="chat-picture__open"
-        aria-label={tr('Powiększ obraz {name}', { name })}
-        title={preview === 'missing' && attachment.media ? tr('Tego obrazu już nie ma.') : name}
-        disabled={drawn === null}
-        onClick={() => setIsLarge(true)}
-      >
-        {drawn !== null ? <img src={drawn} alt="" draggable={false} /> : preview === null ? <Spinner size={16} /> : <Icon name="capture" size={16} />}
-      </Button>
+    <li className="chat-picture chat-media__tiles--sm" data-testid={testId}>
+      {media
+        ? <MediaPicture owner={ownerOf(attachment, threadId)} items={[media]} at={0} />
+        : <span className="chat-picture__blank" title={name}><Icon name="capture" size={16} /><span className="sr-only">{name}</span></span>}
       <IconButton className="chat-picture__remove" icon="close" size="sm" variant="secondary" label={tr('Usuń obraz {name}', { name })} testId={`${testId}-remove`} onClick={onRemove} />
-      <Dialog open={isLarge && drawn !== null} onClose={() => setIsLarge(false)} title={name} size="xl" testId="chat-picture-large">
-        <img className="chat-picture__large" src={drawn ?? undefined} alt={name} />
-      </Dialog>
     </li>
   );
 }
@@ -92,7 +58,7 @@ export function PictureList({ attachments, adding, threadId, onRemove }: Picture
         />
       ))}
       {Array.from({ length: adding }, (_, i) => (
-        <li key={`adding-${i}`} className="chat-picture" data-testid="chat-attach-adding"><Spinner size={16} label={tr('Dodaję obraz')} /></li>
+        <li key={`adding-${i}`} className="chat-picture" data-testid="chat-attach-adding"><span className="chat-picture__blank"><Spinner size={16} label={tr('Dodaję obraz')} /></span></li>
       ))}
     </ul>
   );

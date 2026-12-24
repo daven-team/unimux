@@ -79,7 +79,7 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ConfirmHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
+let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
@@ -117,6 +117,7 @@ beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   ({ Composer } = await load('agent/Composer'));
   ({ ConfirmHost } = await load('ui/ConfirmDialog'));
+  ({ MediaViewerHost } = await load('agent/MediaViewer'));
   store = await load('store');
   chatTarget = await load('library/chatTarget');
   threadIndex = await load('agent/threadIndex');
@@ -140,7 +141,7 @@ const thread = (id: string) => ({
   id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:\\wt', worktree: { path: 'C:\\wt', branch: 'b' }, title: `Title ${id}`, provider: 'claude',
   model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false,
 });
-const element = (props: object) => React.createElement(Composer, { threadId: null, draft: null, onFirstSend, ...props });
+const element = (props: object) => React.createElement(React.Fragment, null, React.createElement(Composer, { threadId: null, draft: null, onFirstSend, ...props }), React.createElement(MediaViewerHost));
 async function show(id: string): Promise<void> {
   threadId = id;
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
@@ -366,8 +367,8 @@ describe('a pasted picture', () => {
     const [owner, bytes, name] = media.add.mock.calls[0];
     expect([[...bytes], name]).toEqual([[1, 2], expect.stringMatching(/^Picture \d\d\.\d\d\.\d\d\.png$/)]);
     await click(q('chat-attach-0').querySelector('button')!);
-    expect(document.querySelector('[data-testid="chat-picture-large"] img')).not.toBeNull();
-    await click(q('chat-picture-large-close'));
+    expect(document.querySelector('[data-testid="chat-viewer"] img')).not.toBeNull();
+    await click(q('chat-viewer-close'));
     await press(field(), 'Enter');
     expect(send).toHaveBeenCalledWith(threadId, input('see', [picture(name, owner)]), 'queue');
     expect(field().value).toBe('');
