@@ -70,6 +70,7 @@ describe('the alerts of the chat stream', () => {
   const src = '../src/renderer/src/';
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   const raised = vi.fn<(item: AlertItem, decision: AlertDecision) => void>();
+  const refreshed = vi.fn<(projectId: string, worktree?: string) => void>();
   const port: { onmessage?: (e: { data: ChatWireBatch }) => void } = {};
   const app = { focused: false, chatInFront: true, visibleThreadId: 'a' as string | null, alerts: defaultAlerts() as AlertSettings };
   const thread = (id: string, title = id) => ({ id, title, projectId: 'p1' }) as ChatThread;
@@ -91,12 +92,14 @@ describe('the alerts of the chat stream', () => {
     vi.doMock('../src/renderer/src/store', () => ({
       getS: () => ({ projects: [{ id: 'p1', name: 'Project X' }], settings: { alerts: app.alerts } }),
     }));
+    vi.doMock('../src/renderer/src/turnRefresh', () => ({ noteThreadTurnEnd: refreshed }));
     vi.doMock('../src/renderer/src/i18n', () => ({ tr: (key: string) => key }));
     const { installChatAlerts } = await load('agent/chatAlertHook');
     await Promise.all([installChatAlerts(), installChatAlerts()]);
   });
   beforeEach(() => {
     raised.mockClear();
+    refreshed.mockClear();
     Object.assign(app, { focused: false, chatInFront: true, visibleThreadId: 'a' });
   });
   afterEach(() => { app.alerts = defaultAlerts(); });
@@ -129,5 +132,17 @@ describe('the alerts of the chat stream', () => {
     stream('new', done('new:1'));
     await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1));
     expect(raised.mock.calls[0][0]).toMatchObject({ threadId: 'new', label: 'Nowy wątek' });
+  });
+  it('has the folder of the thread read again when its agent stops, also when nothing alerts', async () => {
+    app.focused = true;
+    stream('a', { type: 'textDelta', itemId: 'i', text: 'x' } as never);
+    stream('a', ended('a:9', { status: 'interrupted' }));
+    await vi.waitFor(() => expect(refreshed.mock.calls).toEqual([['p1', undefined]]));
+    const own = [{ ...thread('own'), worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } }];
+    // The alert asks for the thread too.
+    list.mockResolvedValueOnce(own).mockResolvedValueOnce(own);
+    stream('own', approval('command'));
+    await vi.waitFor(() => expect(refreshed.mock.lastCall).toEqual(['p1', 'C:/p-wt-chat-1']));
+    expect(refreshed).toHaveBeenCalledTimes(2);
   });
 });

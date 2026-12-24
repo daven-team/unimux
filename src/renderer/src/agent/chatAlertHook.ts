@@ -1,4 +1,4 @@
-/** Raises the alerts of chat threads from the `chat` stream, in either mode. Loaded by `chatBoot` with the first thread. */
+/** Raises the alerts of chat threads from the `chat` stream, in either mode, and has the views of their folders read again after a turn. Loaded by `chatBoot` with the first thread. */
 import type { AlertItem } from '../../../shared/alertBurst';
 import { createAlertSoundThrottle, createTurnDedupe } from '../../../shared/alerts';
 import type { ChatThread } from '../../../shared/chat';
@@ -6,6 +6,7 @@ import { chatAlertOf, decideChatAlert, type ChatAlert } from '../../../shared/ch
 import { raiseAgentAlert } from '../alerts';
 import { tr } from '../i18n';
 import { getS } from '../store';
+import { noteThreadTurnEnd } from '../turnRefresh';
 import { isThreadInFront } from './agentUi';
 import { getThread, initThreadIndex } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
@@ -39,6 +40,12 @@ async function alertFor(threadId: string, alert: ChatAlert): Promise<void> {
   if (thread) raiseAgentAlert(itemOf(thread, alert), decision);
 }
 
+/** The agent stopped: what it changed shows in the Files tree and the Git panel, as after a turn of a cell. */
+async function refreshFolderOf(threadId: string): Promise<void> {
+  const thread = getThread(threadId) ?? await findThread(threadId);
+  if (thread) noteThreadTurnEnd(thread.projectId, thread.worktree?.path);
+}
+
 let installed: Promise<void> | null = null;
 
 /** Starts the alerts of this window (once). */
@@ -54,6 +61,7 @@ async function install(): Promise<void> {
       const alert = chatAlertOf(event);
       if (alert) void alertFor(threadId, alert);
     }
+    if (events.some((event) => event.type === 'turnEnded' || event.type === 'approval')) void refreshFolderOf(threadId);
   });
   // Without the index every alert asks for its thread.
   await Promise.all([startChatWire(), initThreadIndex().catch(() => {})]);

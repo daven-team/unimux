@@ -10,27 +10,30 @@ import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let h: any; let store: any; let git: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any;
+let h: any; let store: any; let git: any; let turns: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any;
 let mounted: Mounted | null = null;
 const calls: unknown[][] = [];
 const ok = (data: unknown) => ({ ok: true, data });
 const change = (path: string, extra: object = {}) => ({ path, x: ' ', y: 'M', staged: false, unstaged: true, untracked: false, conflict: false, ...extra });
 const commit = (hash: string, parents: string[], refs: object[] = []) => ({ hash, short: hash.slice(0, 7), parents, author: 'Ada', at: 1700000000, subject: `Change ${hash}`, refs });
 const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
+let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
+let worktreesAnswer: ((prefer?: string) => Promise<unknown>) | null = null; let commitAnswer: Promise<unknown> | null = null; let statusReads = 0;
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
   const gitApi: Record<string, unknown> = {
     probe: async () => 'repo',
     trust: async () => ok(trust),
-    status: async () => ok(status),
-    worktrees: async () => ok([]),
+    status: async (_project: string, req: { worktree?: string }) => { statusOf = req.worktree; statusReads++; return ok(status); },
+    // As the app answers: the folder that was asked for is marked.
+    worktrees: async (_project: string, { prefer }: { prefer?: string }) => worktreesAnswer?.(prefer) ?? ok(worktrees.map((w) => ({ ...w, preferred: w.path === prefer }))),
     branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }]),
     log: async () => ok({ commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false }),
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
     diff: async () => ok(diff),
     clone: (...args: unknown[]) => { calls.push(['clone', ...args]); return cloneResult; },
-    commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return ok({ message: 'done' }); },
+    commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
   const answers: Record<string, unknown> = {
@@ -45,6 +48,8 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await import(/* @vite-ignore */ `${base}store`);
   git = await import(/* @vite-ignore */ `${base}git/gitProbe`);
+  turns = await import(/* @vite-ignore */ `${base}turnRefresh`);
+  inView = await import(/* @vite-ignore */ `${base}git/worktreeInView`);
   ({ GitPanel } = await import(/* @vite-ignore */ `${base}components/GitPanel`));
   ({ GitCloneDialog } = await import(/* @vite-ignore */ `${base}components/GitClone`));
   ({ default: GitDiffView } = await import(/* @vite-ignore */ `${base}components/GitDiffView`));
@@ -53,6 +58,9 @@ beforeAll(async () => {
 
 beforeEach(() => act(async () => {
   calls.length = 0;
+  worktrees = [];
+  worktreesAnswer = commitAnswer = null;
+  statusOf = undefined;
   localStorage.clear();
   trust = { state: 'safe', keys: [] };
   status = {
@@ -87,6 +95,119 @@ const openFromMenu = async (item: string) => {
 };
 
 describe('the Git panel', () => {
+  it('shows the worktree of the focused cell in CLI mode and the one of the chat in Agent mode', async () => {
+    const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+    const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+    worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree('C:/alpha-wt-cell'), worktree('C:/alpha-wt-chat')];
+    await act(async () => {
+      const cell = { id: 'c1', profileId: 'claude', worktree: { path: 'C:/alpha-wt-cell', branch: 'mc/cell' } };
+      store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [{ ...st.s.projects[0], tabs: [{ id: 't', name: 'Grid', cells: [cell] }] }] } }));
+      store.setUi({ focusedCellId: 'c1' });
+      inView.setChatWorktree('C:/alpha-wt-chat');
+    });
+    await setMode('cli');
+    await openPanel();
+    await until(() => statusOf === 'C:/alpha-wt-cell');
+    await setMode('agent');
+    await until(() => statusOf === 'C:/alpha-wt-chat');
+    // A chat that works in the project folder: not the worktree of a cell that nobody sees.
+    await act(async () => { inView.setChatWorktree(undefined); });
+    await until(() => statusOf === undefined);
+    await setMode('cli');
+    await until(() => statusOf === 'C:/alpha-wt-cell');
+    await act(async () => { store.setUi({ focusedCellId: null }); });
+  });
+
+  describe('beside a chat', () => {
+    const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+    const look = (path?: string) => act(async () => { inView.setChatWorktree(path); });
+    const message = () => tid('git-message') as HTMLTextAreaElement;
+    const wait = (ms: number) => act(() => new Promise<void>((done) => { setTimeout(done, ms); }));
+    const A = 'C:/alpha-wt-a'; const B = 'C:/alpha-wt-b';
+    beforeEach(async () => {
+      worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree(A), worktree(B)];
+      await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl', appMode: 'agent' } })); });
+      await look(A);
+    });
+    afterEach(async () => {
+      await look(undefined);
+      await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language: undefined, appMode: 'cli' } })); });
+    });
+
+    it('reads the changes again after a turn of the chat, and only of its folder', async () => {
+      await openPanel();
+      await until(() => statusOf === A && message());
+      await wait(50);
+      const before = statusReads;
+      turns.noteThreadTurnEnd('p', B);
+      await wait(1700);
+      expect(statusReads).toBe(before);
+      turns.noteThreadTurnEnd('p', A);
+      await wait(1700);
+      expect([statusOf, statusReads]).toEqual([A, before + 1]);
+    });
+
+    it('keeps the unfinished message of each chat, and a commit empties only its own', async () => {
+      await openPanel();
+      await until(() => statusOf === A && message());
+      await typeInto(message(), 'fix login');
+      await look(B);
+      await until(() => statusOf === B && message());
+      expect(message().value).toBe('');
+      await typeInto(message(), 'new colors');
+      await click(tid('git-submit')!);
+      await until(() => message()?.value === '');
+      expect(calls).toMatchObject([['commit', 'p', { message: 'new colors', worktree: B }]]);
+      await look(A);
+      await until(() => statusOf === A && message());
+      expect(message().value).toBe('fix login');
+      await typeInto(message(), '');
+    });
+
+    it('goes on with the chat in view when a commit of the one before it ends', async () => {
+      let end = (_: unknown): void => undefined;
+      commitAnswer = new Promise((done) => { end = done; });
+      await openPanel();
+      await until(() => statusOf === A && message());
+      await typeInto(message(), 'fix login');
+      await click(tid('git-submit')!);
+      await look(B);
+      await until(() => statusOf === B && message());
+      const before = statusReads;
+      await act(async () => { end(ok({ message: 'done' })); });
+      await until(() => statusReads > before);
+      expect(statusOf).toBe(B);
+    });
+
+    it('shows nothing of the chat before it until it is known where the new one works', async () => {
+      await openPanel();
+      await until(() => statusOf === A && message());
+      let answer = (_: unknown): void => undefined;
+      worktreesAnswer = () => new Promise((done) => { answer = done; });
+      await look(B);
+      expect(message()).toBeNull();
+      expect(tid('git-panel')!.textContent).toBe('Wczytywanie…');
+      await act(async () => { answer({ ok: false, code: 'timeout', error: 'Git is busy' }); });
+      expect(message()).toBeNull();
+      expect(tid('git-panel')!.textContent).toContain('Git is busy');
+      expect(await axeViolations(tid('git-panel')!)).toEqual([]);
+      worktreesAnswer = null;
+      await click(tid('git-panel')!.querySelector('button')!);
+      await until(() => statusOf === B && message());
+    });
+
+    it('keeps the shown worktree when a later read of the list fails', async () => {
+      await openPanel();
+      await until(() => statusOf === A && message());
+      worktreesAnswer = () => Promise.reject(new Error('Git is busy'));
+      status = { ...status, head: 'c4' };
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await wait(600);
+      expect(statusOf).toBe(A);
+      expect(message()).not.toBeNull();
+    });
+  });
+
   it('commits the staged file with the typed message', async () => {
     await openPanel();
     await until(() => tid('git-message') && tid('git-commit-c3'));

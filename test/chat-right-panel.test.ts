@@ -117,3 +117,16 @@ it('leads to the prompts of the gallery from an empty library, its menu and the 
   await follow('library-filter-prompts');
   expect(await follow('library-gallery')).toBe('gallery');
 });
+
+it('names the branch and the folder of an agent that works in a worktree of its own', async () => {
+  const thread = {
+    id: 't', projectId: 'p', title: 'T', agentRef: 'builtin:claude', provider: 'claude', model: null, permission: 'ask', cwd: 'C:/p', status: 'idle',
+    archived: false, createdAt: 1, updatedAt: 1, tokens: 0, unread: 0,
+  };
+  const rows = () => [...document.querySelectorAll('.chat-details > div')].map((el) => el.textContent);
+  ui.useAgentUi.setState({ rightPanel: 'details' });
+  mounted = await mount(h(RightPanel, { thread: { ...thread, cwd: 'C:/p-wt-chat-1', worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } }, draft: null }));
+  expect(rows()).toEqual(expect.arrayContaining(['Gałąźmc/chat-1', 'FolderC:/p-wt-chat-1']));
+  await mounted.rerender(h(RightPanel, { thread, draft: null }));
+  expect(rows().join()).not.toMatch(/Gałąź|Folder/);
+});

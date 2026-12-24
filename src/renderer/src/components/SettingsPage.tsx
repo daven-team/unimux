@@ -68,6 +68,25 @@ export function SettingsPage() {
   };
   const rowElement = (section: string, row: string) =>
     contentRef.current?.querySelector<HTMLElement>(`[data-settings-row="${CSS.escape(`${section}.${row}`)}"]`);
+  /** Takes the mark off the row opened last. */
+  const clearMatch = useRef<(() => void) | null>(null);
+  useEffect(() => () => { window.clearTimeout(targetTimer.current); clearMatch.current?.(); }, []);
+  /** Scrolls to a row that was opened by its name, marks it for a moment and gives its control the focus. */
+  const showRow = (row: HTMLElement) => {
+    row.scrollIntoView({ block: 'center' });
+    clearMatch.current?.();
+    row.setAttribute('data-search-match', '');
+    const timer = window.setTimeout(() => clearMatch.current?.(), MATCH_MS);
+    clearMatch.current = () => {
+      window.clearTimeout(timer);
+      row.removeAttribute('data-search-match');
+      clearMatch.current = null;
+    };
+    const id = row.querySelector<HTMLLabelElement>('label[for]')?.htmlFor;
+    if (id) document.getElementById(id)?.focus({ preventScroll: true });
+    // A click on a hit leaves no focus behind (the results are gone): the content takes it, so the keys scroll the section.
+    if (document.activeElement === document.body) contentRef.current?.focus({ preventScroll: true });
+  };
   // 1.1.2: "Ustawienia przełączania" of the limits panel opens a section here and scrolls to its row (and focuses it).
   const sectionRequest = useStore((st) => st.ui.settingsSection);
   useEffect(() => {
@@ -76,6 +95,14 @@ export function SettingsPage() {
     if (!sections.some((s) => s.id === section)) return;
     selectSection(section);
     if (!focus && !row) return;
+    if (row && !focus) {
+      whenRendered(() => rowElement(section, row), (target) => {
+        // The keyboard may still be in what Settings covered, say the terminal the command palette was opened from.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        showRow(target);
+      });
+      return () => window.clearTimeout(targetTimer.current);
+    }
     const control = () => (focus ? document.getElementById(focus) : null);
     whenRendered(() => control() ?? (row ? rowElement(section, row) : null), (target) => {
       target.scrollIntoView({ block: 'center' });
@@ -84,26 +111,9 @@ export function SettingsPage() {
     return () => window.clearTimeout(targetTimer.current);
   }, [sectionRequest?.seq]);
 
-  /** Takes the mark off the row opened last. */
-  const clearMatch = useRef<(() => void) | null>(null);
-  useEffect(() => () => { window.clearTimeout(targetTimer.current); clearMatch.current?.(); }, []);
   const openHit = (hit: SettingsHit) => {
     selectSection(hit.sectionId as SettingsSectionId);
-    whenRendered(() => rowElement(hit.sectionId, hit.rowId), (row) => {
-      row.scrollIntoView({ block: 'center' });
-      clearMatch.current?.();
-      row.setAttribute('data-search-match', '');
-      const timer = window.setTimeout(() => clearMatch.current?.(), MATCH_MS);
-      clearMatch.current = () => {
-        window.clearTimeout(timer);
-        row.removeAttribute('data-search-match');
-        clearMatch.current = null;
-      };
-      const id = row.querySelector<HTMLLabelElement>('label[for]')?.htmlFor;
-      if (id) document.getElementById(id)?.focus({ preventScroll: true });
-      // A click on a hit leaves no focus behind (the results are gone): the content takes it, so the keys scroll the section.
-      if (document.activeElement === document.body) contentRef.current?.focus({ preventScroll: true });
-    });
+    whenRendered(() => rowElement(hit.sectionId, hit.rowId), showRow);
   };
 
   return <div data-testid="settings-page" className="settings-page">

@@ -68,6 +68,9 @@ export const findAgent = (agentRef: string): AgentSummary | undefined => useDire
 /** The name of an agent, also of one that is gone and in CLI mode, which does not read the list. */
 export const nameOfAgent = (agentRef: string): string =>
   findAgent(agentRef)?.name ?? PROVIDER_REGISTRY.find((p) => BUILTIN + p.id === agentRef)?.displayName ?? agentName(agentRef);
+/** Every agent and whether the providers were read, outside React. */
+export const listAgents = (): readonly AgentSummary[] => useDirectory.getState().all;
+export const isDirectoryRead = (): boolean => useDirectory.getState().builtin !== null;
 export const useIsDirectoryRead = (): boolean => useDirectory((d) => d.builtin !== null);
 export const useNewAgentHandler = (): (() => void) | null => useDirectory((d) => d.newAgent);
 

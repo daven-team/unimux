@@ -218,3 +218,15 @@ describe('a covered chat', () => {
     expect(ui.isThreadInFront('a')).toBe(true);
   });
 });
+
+it('tells the Git panel in which worktree the agent of the shown chat works', async () => {
+  const { useWorktreeInView } = await load('git/worktreeInView');
+  const { noteThread } = await load('agent/threadIndex');
+  const Shown = () => h('i', { 'data-testid': 'in-view' }, useWorktreeInView() ?? 'project');
+  const view = await mount(h(Shown));
+  await run(() => { noteThread({ ...thread('own'), worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } }); ui.openThread('own'); });
+  expect(get('in-view')!.textContent).toBe('C:/p-wt-chat-1');
+  await run(() => ui.openThread('b'));
+  expect(get('in-view')!.textContent).toBe('project');
+  await view.unmount();
+});

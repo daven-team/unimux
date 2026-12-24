@@ -2,7 +2,7 @@
 // everyday actions (fetch, pull --ff-only, push with confirmation, stage, commit, switch branch). Nothing destructive lives here.
 // A repository whose own configuration can start programs stays read-only (history only) until the user trusts it.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { activeProject, findCell } from '../../../shared/state';
+import { activeProject } from '../../../shared/state';
 import {
   projectRelativePath, type GitBranch, type GitFileChange, type GitOpResult, type GitResult, type GitStatus, type GitTrustInfo, type GitWorktree,
 } from '../../../shared/git';
@@ -12,6 +12,7 @@ import { openDiffTab, openFile } from '../files';
 import { openBesideGrid } from '../splitView';
 import { locateInFiles } from '../explorer';
 import { useGitProbe } from '../git/gitProbe';
+import { useWorktreeInView } from '../git/worktreeInView';
 import { newRequestId, type ChangesSort, type ChangesView } from '../../../shared/gitUi';
 import { useGitRepo } from '../git/useGitRepo';
 import { Badge, Button, Callout, Icon, IconButton, openMenu, openMenuAt, RefreshIcon, useHoldBusy } from '../ui';
@@ -64,7 +65,8 @@ function TrustBanner({ keys, folded, onFold, onTrust }: { keys: string[]; folded
 
 function RepoView({ projectId, projectPath }: { projectId: string; projectPath: string }) {
   const { tr, errorText } = useI18n();
-  const [worktrees, setWorktrees] = useState<GitWorktree[]>([]);
+  /** The last answer about the worktrees, with the folder it was asked for: the one of another chat says nothing about this one. */
+  const [listed, setListed] = useState<{ of: string | undefined; list: GitWorktree[]; error?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -80,11 +82,12 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const [trustError, setTrustError] = useState<string | null>(null);
   const [folded, setFolded] = useState(false);
   const [readOnlyHead, setReadOnlyHead] = useState<{ name: string | null; hash: string } | null>(null);
-  const cellWorktree = useStore((st) => { const id = st.ui.focusedCellId; return id ? findCell(st.s, id)?.cell.worktree?.path : undefined; });
+  const inView = useWorktreeInView();
 
-  // The worktree to show: the one of the focused cell, else the project folder itself.
+  // The worktree to show: the one of the focused cell or of the chat on screen, else the project folder itself.
   // Folders are matched in main by canonical path (short names, links and letter case do not matter), the answer comes as flags.
-  const known = worktrees.find((w) => w.preferred && w.allowed);
+  const known = inView ? listed?.list.find((w) => w.preferred && w.allowed) : undefined;
+  const isKnown = !inView || listed?.of === inView;
   const worktree = known && !known.isProject ? known.path : undefined;
   const opts = worktree ? { worktree } : {};
 
@@ -113,9 +116,12 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   useEffect(() => {
     let cancelled = false;
-    window.mc.git.worktrees(projectId, cellWorktree ? { prefer: cellWorktree } : {}).then((r) => { if (!cancelled && r.ok) setWorktrees(r.data); }).catch(() => undefined);
+    // What was read before for the same folder stays.
+    const failed = (error: string): void => { if (!cancelled) setListed((now) => (now?.of === inView && !now?.error ? now : { of: inView, list: [], error })); };
+    window.mc.git.worktrees(projectId, inView ? { prefer: inView } : {})
+      .then((r) => { if (!r.ok) failed(r.error); else if (!cancelled) setListed({ of: inView, list: r.data }); }, (e: unknown) => failed(String(e)));
     return () => { cancelled = true; };
-  }, [projectId, cellWorktree, status?.branch, status?.head, trust?.state]);
+  }, [projectId, inView, status?.branch, status?.head, trust?.state, nonce]);
 
   // Read-only mode has no status: the branch comes from the branch list (which starts nothing).
   useEffect(() => {
@@ -310,7 +316,15 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       </div>
     );
   }
-  if (!trust) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
+  // Not known yet where the chat or cell in view works: nothing of the one before it, which could be changed by mistake.
+  if (inView && listed?.of === inView && listed.error) {
+    return (
+      <div data-testid="git-panel" className="sidebar-content git-panel">
+        <Callout tone="danger" className="git-callout" actions={<Button size="sm" onClick={() => setNonce((n) => n + 1)}>{tr('Spróbuj ponownie')}</Button>}>{errorText(listed.error)}</Callout>
+      </div>
+    );
+  }
+  if (!trust || !isKnown) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
 
   // ----- read-only: not trusted yet
   if (untrusted) {

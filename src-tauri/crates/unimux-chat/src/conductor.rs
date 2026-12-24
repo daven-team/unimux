@@ -666,6 +666,10 @@ mod tests {
             let d = members_digest("H", &results);
             assert!(d.len() <= 16 * 1024 && d.matches("### m").count() == 12, "{} bytes", d.len());
         }
+        // The branch beside a name counts too.
+        let named: Vec<_> = (0..12).map(|n| (format!("m{n} (branch mc/{})", "b".repeat(200)), "x".repeat(5000))).collect();
+        let d = members_digest("H", &named);
+        assert!(d.len() <= 16 * 1024 && d.matches(&"b".repeat(200)).count() == 12, "{} bytes", d.len());
         // Short results leave their room to a long one.
         let mut results: Vec<_> = (0..11).map(|n| (format!("m{n}"), "ok".to_string())).collect();
         results.push(("last".into(), "y".repeat(4000)));

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { ProviderView } from '../../../shared/providers';
 import { useCatalogFeed } from '../catalog/agentFeed';
+import { setChatWorktree } from '../git/worktreeInView';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
@@ -46,6 +47,8 @@ export function AgentMain() {
   useCatalogFeed(useProviderFeed());
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
+  const worktree = thread?.worktree?.path;
+  useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
     <div className="agent-main" data-testid="agent-main">
       {thread || draft ? (

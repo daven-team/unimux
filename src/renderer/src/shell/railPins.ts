@@ -7,6 +7,7 @@ import { tr } from '../i18n';
 import { openSidebarPanel, panelContext } from '../panelActions';
 import { SIDEBAR_PANELS } from '../panelRegistry';
 import { toast, update } from '../store';
+import { setAppMode } from './appModeActions';
 import { openRailView } from './railView';
 
 /** Pins or unpins a page in a mode (CLI Monitor and Waiting also write `settings.sidePanels`, which 1.2.8 reads). */
@@ -16,7 +17,7 @@ export function setRailPinned(mode: AppMode, id: string, pinned: boolean): void 
 
 /**
  * Opens a rail page whether or not it is pinned: a panel next to the rail (openSidebarPanel), a view in the main area (its
- * own `onActivate`, else openRailView). False when the page is unknown, has no registered entry or cannot open now.
+ * own `onActivate`, else openRailView). A page of the other mode only changes the mode first. False when the page is unknown, has no registered entry or cannot open now.
  */
 export function openRailPage(id: string): boolean {
   const page = RAIL_PAGES.find((p) => p.id === id);
@@ -30,6 +31,7 @@ export function openRailPage(id: string): boolean {
     if (reason) toast(tr(reason), 'error');
     return false;
   }
+  if (page.mode !== 'both') setAppMode(page.mode);
   if (entry.onActivate) entry.onActivate();
   else if (entry.view) openRailView(id);
   else return false;
