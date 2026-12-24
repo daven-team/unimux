@@ -315,6 +315,14 @@ describe('ThreadsBoard', () => {
     expect(q('board-entry-thread-bad').querySelector('.agent-mark--error')).not.toBeNull();
   });
 
+  it('says why a chat stands there with an error the user saw, or with a question of its running session', async () => {
+    await upsert(thread('out', { status: 'error', failure: 'auth' }), thread('old', { status: 'error' }), thread('asks', { status: 'needsYou', needsYou: true }));
+    expect(q('board-entry-thread-out').textContent).toContain('Sign-in to the provider required');
+    // An earlier build did not note why.
+    expect(q('board-entry-thread-old').textContent).toContain('Provider error');
+    expect(q('board-entry-thread-asks').textContent).toContain('The agent waits for your answer');
+  });
+
   it('has on its tile the count of its first column', async () => {
     const { BoardBadge } = await import(/* @vite-ignore */ `${src}agent/BoardBadge`);
     const tile = await mount(React.createElement(BoardBadge));

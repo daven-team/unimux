@@ -6,8 +6,9 @@ use super::tests::next_run;
 use crate::adapter::{AdapterCaps, SendMode};
 use crate::event::{ApprovalQuestion, FailKind, QueuedMessage, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::{ThreadId, TurnId};
+use crate::store::queue::SavedQueue;
 use crate::testing::{Harness, ScriptStep, harness, input};
-use crate::thread::Standstill;
+use crate::thread::{Standstill, ThreadStatus};
 
 fn sent(h: &Harness) -> Vec<String> {
     h.calls().iter().filter_map(|c| c.strip_prefix("send:queue:")).map(str::to_string).collect()
@@ -137,6 +138,65 @@ async fn what_the_user_does_while_the_turn_still_stops_counts() {
         assert_eq!((sent(&h), texts(&h, &t)), (["one", "three", "two"].map(String::from).to_vec(), vec![]), "steers: {steers}");
         assert!(!h.calls().iter().any(|call| call.starts_with("send:steer")), "it would end with the stopped turn");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_user_writes_while_a_stop_hangs_shows_at_once_and_is_on_disk() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.factory.delay_stop(Duration::from_secs(5));
+    let (svc, id) = (h.svc.clone(), t.clone());
+    let stop = tokio::spawn(async move { svc.stop_turn(&id).await });
+    h.settle().await;
+    say(&h, &t, "four").await;
+    h.settle().await;
+    assert!(!stop.is_finished());
+    assert_eq!(texts(&h, &t), ["two", "three", "four"]);
+    let saved = SavedQueue::load(&h.svc.shared.dirs, &t).unwrap();
+    assert!(saved.items.iter().any(|m| m.message.text == "four"), "a hard end now would lose it");
+    // "Send now" counts too, and so does the queue as the user leaves it.
+    let three = id_of(&h, &t, "three");
+    h.svc.send_queued(&t, three).await.unwrap();
+    h.settle().await;
+    assert_eq!(texts(&h, &t), ["three", "two", "four"]);
+    assert!(!stop.is_finished());
+    h.settle_for(Duration::from_secs(6)).await;
+    assert!(stop.await.unwrap().is_ok());
+    assert_eq!((sent(&h), texts(&h, &t)), (["one", "three", "two", "four"].map(String::from).to_vec(), vec![]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_pressed_again_while_the_turn_stops_keeps_what_was_written_since() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.factory.delay_stop(Duration::from_secs(5));
+    let again = async {
+        h.svc.send(&t, input("four"), SendMode::Queue).await.unwrap();
+        h.svc.stop_turn(&t).await
+    };
+    let done = tokio::join!(h.svc.stop_turn(&t), again);
+    assert!(done.0.is_ok() && done.1.is_ok());
+    h.settle_for(Duration::from_secs(600)).await;
+    assert_eq!((sent(&h), texts(&h, &t)), (vec!["one".to_string()], ["two", "three", "four"].map(String::from).to_vec()));
+    assert_eq!(h.calls().iter().filter(|call| *call == "interrupt").count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_index_says_why_the_status_is_an_error() {
+    let h = harness(AdapterCaps::all());
+    let auth = TurnStatus::Failed { kind: FailKind::Auth, message: "401".into() };
+    h.factory.push_turn(vec![ScriptStep::EndTurn(auth)]);
+    let t = h.started_thread().await.id;
+    // The user sees it fail.
+    h.svc.set_visible("main", Some(t.clone()));
+    say(&h, &t, "one").await;
+    h.settle().await;
+    let now = h.thread(&t);
+    assert_eq!((now.status, now.failure, now.unseen_failure), (ThreadStatus::Error, Some(FailKind::Auth), None));
+    say(&h, &t, "two").await;
+    h.settle().await;
+    let now = h.thread(&t);
+    assert_eq!((now.status, now.failure), (ThreadStatus::Idle, None));
 }
 
 #[tokio::test(start_paused = true)]

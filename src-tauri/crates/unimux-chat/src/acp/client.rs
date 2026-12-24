@@ -1081,11 +1081,11 @@ impl ProviderAdapter for AcpAdapter {
         self.session.as_ref().map_or(0, |s| s.route.state.lock().held.len())
     }
 
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
+        let asked = self.session().map(|session| (session.route.prompting.subscribe(), session.cancel()));
         Box::pin(async move {
-            let session = self.session()?;
-            let mut prompting = session.route.prompting.subscribe();
-            if !session.cancel() {
+            let (mut prompting, is_prompting) = asked?;
+            if !is_prompting {
                 return Ok(());
             }
             // The turn ends with the prompt's own answer; an agent that ignores the cancel loses its session.

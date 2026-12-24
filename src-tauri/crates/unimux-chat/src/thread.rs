@@ -73,6 +73,9 @@ pub struct ChatThread {
     /// Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen_failure: Option<FailKind>,
+    /// Why the status is `error`; `None` also when an earlier build set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailKind>,
     /// What keeps the thread from going on by itself, once it is at rest; gone once the next turn starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standstill: Option<Standstill>,
@@ -340,6 +343,7 @@ mod tests {
             needs_you: true,
             open_questions: 2,
             unseen_failure: Some(FailKind::ProcessExited),
+            failure: Some(FailKind::Auth),
             standstill: Some(Standstill::CutOff),
             cost_usd: None,
             cost_partial: false,
@@ -353,7 +357,7 @@ mod tests {
                 "title": "New chat", "titleSource": "auto", "provider": "claude", "model": null, "permission": "ask",
                 "status": "needsYou", "createdAt": 1, "updatedAt": 2, "archived": false,
                 "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2,
-                "unseenFailure": "process-exited", "standstill": "cut-off"
+                "unseenFailure": "process-exited", "failure": "auth", "standstill": "cut-off"
             })
         );
         assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);

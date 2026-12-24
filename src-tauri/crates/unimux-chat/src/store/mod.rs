@@ -264,6 +264,7 @@ pub(crate) mod test_support {
             needs_you: false,
             open_questions: 0,
             unseen_failure: None,
+            failure: None,
             standstill: None,
             cost_usd: None,
             cost_partial: false,

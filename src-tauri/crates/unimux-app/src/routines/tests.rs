@@ -398,7 +398,7 @@ impl ProviderAdapter for NoSession {
     fn send(&mut self, _: UserInput, _: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         unreachable!()
     }
-    fn interrupt(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
         unreachable!()
     }
     fn respond(&mut self, _: RequestId, _: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {

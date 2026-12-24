@@ -118,7 +118,9 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
   const shown = agentStatus([thread]);
   const { standstill } = thread;
-  const failed = shown === 'idle' || shown === 'error' ? thread.unseenFailure ?? held?.failed : undefined;
+  const known = thread.unseenFailure ?? (thread.status === 'error' ? thread.failure : undefined) ?? held?.failed;
+  // An error of an earlier build has no kind.
+  const failed = shown === 'error' ? known ?? 'provider' : shown === 'idle' ? known : undefined;
   const isLimited = held?.limited || standstill === 'limit';
   let wait: MessageKey | undefined;
   if (shown === 'idle' && standstill === 'cut-off') wait = CUT_OFF;
@@ -128,6 +130,7 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   if (question) reason = <Reason tone="attention">{question}</Reason>;
   else if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
   else if (thread.openQuestions) reason = <Reason tone="attention">{tr('Pytanie czeka na odpowiedź')}</Reason>;
+  else if (thread.status === 'needsYou') reason = <Reason tone="attention">{tr('Agent czeka na Twoją odpowiedź')}</Reason>;
   else if (wait) reason = <Reason tone="attention">{tr(wait)}</Reason>;
   else if (status === 'idle' && isLimited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
