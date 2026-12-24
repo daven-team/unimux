@@ -127,7 +127,7 @@ export interface LimitStopSignal {
   failure?: string;
   /** The user typed into the cell after its last turn end. */
   typed: boolean;
-  /** Its prompt queue holds prompts. */
+  /** Its prompt queue holds a prompt the user wrote. One of unimux (an event of a wait or a routine) goes out after `continue`. */
   queued: boolean;
   /** A prompt was sent and its turn has not started. */
   sent: boolean;
@@ -136,7 +136,7 @@ export interface LimitStopSignal {
 /**
  * What to do with a cell after the live login moved (`screen`: the rows of its terminal):
  * - `none`: its last turn did not stop at a limit (nothing to resume);
- * - `off`: the setting is off; `busy`: the user typed, a prompt is queued or on its way, or another dialog is open;
+ * - `off`: the setting is off; `busy`: the user typed, a prompt of theirs is queued or one is on its way, or another dialog is open;
  * - `limit` / `signedOut`: the live login has no room (yet);
  * - `menu`: Esc closes the limit menu, then `continue`; `send`: `continue` now.
  */

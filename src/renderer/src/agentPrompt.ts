@@ -11,8 +11,8 @@ import { addToQueue, deliverPrompt, promptPending, typedSinceSettled } from './p
 import { getS, getUi, setUi } from './store';
 import { terminals } from './terminals/TerminalManager';
 
-/** The state of one cell of this window for `text` (also renderer/loginResume.ts). */
-export function stateHere(cellId: string, text: string): TargetState {
+/** The state of one cell of this window for `text`; `queued`: renderer/loginResume.ts counts only prompts of the user. */
+export function stateHere(cellId: string, text: string, queued?: boolean): TargetState {
   const s = getS();
   const cell = findCell(s, cellId)?.cell;
   if (!cell || cell.ssh || getProfile(s, cell.profileId).cli === 'shell') return 'notStarted';
@@ -29,7 +29,7 @@ export function stateHere(cellId: string, text: string): TargetState {
     unknown: terminals.isUnknown(cellId) || terminals.isStale(cellId),
     asks: terminals.asks(cellId),
     typed: typedSinceSettled(cellId),
-    queued: !!cell.promptQueue?.items.length,
+    queued: queued ?? !!cell.promptQueue?.items.length,
     sent: promptPending(cellId),
     noPaste: /[\r\n]/.test(text) && !terminals.bracketedPaste(cellId),
   });

@@ -348,6 +348,27 @@ it('follows the waits also when the backend does not say what it kept', async ()
   expect(page.getUi().waits.cl.kind).toBe('done');
 });
 
+it('sends what waits in the queue after a restart, whatever the old CLI had asked', async () => {
+  const asked: CellSignals = { up: true, hooked: true, status: 'waiting', reason: 'attention' };
+  signals = { cl: asked, own: asked, held: asked };
+  await boot({ cl: { items: [WAIT] }, own: { items: [WAIT, MINE] }, held: { items: [WAIT] } });
+  page.initPromptQueue();
+  await run(1000);
+  page.pauseCellQueue('held');
+  expect(['cl', 'own', 'held'].map((id) => queueOf(id).paused)).toEqual(['question', 'question', 'user']);
+  for (const id of ['cl', 'own', 'held']) {
+    says('cell:restarted', id, false);
+    says('cell:hook', id, 'session', { source: 'resume' });
+    await shows(id, 'Do you trust the files in this folder?', '❯ 1. Yes, proceed', '  2. No, exit');
+  }
+  await run(10_000);
+  expect([queueOf('cl').paused, pasted]).toEqual([undefined, []]);
+  for (const id of ['cl', 'own', 'held']) await shows(id, '❯ ');
+  await run(10_000);
+  expect(pasted).toEqual([['cl', WAIT.text]]);
+  expect([queueOf('own').paused, queueOf('held').paused]).toEqual(['question', 'user']);
+});
+
 describe('continue after another login', () => {
   const HINT = ['❯ continue', '──────', '  Press Enter to continue after reset'];
   const usage = (email: string, usedPercent = 20) => says('usage:state', { providers: [{
@@ -388,6 +409,30 @@ describe('continue after another login', () => {
     usage('b@x.io');
     await run(1000);
     expect(pasted.length).toBe(1);
+  });
+
+  it('goes out before an event that waits, which follows the turn, but not before a prompt of the user', async () => {
+    const stopped: CellSignals = { up: true, hooked: true, status: 'waiting', reason: 'error', error: 'rate_limit' };
+    signals = { cl: stopped, told: stopped, own: stopped };
+    await boot({ cl: { items: [WAIT] }, told: { items: [WAIT] }, own: { items: [WAIT, MINE] } });
+    page.initPromptQueue();
+    for (const id of ['cl', 'told', 'own']) await shows(id, '❯ 1. Fix the tests', '  ⎿  You\'ve hit your session limit', '', '❯ ');
+    await run(1000);
+    expect(['cl', 'told', 'own'].map((id) => queueOf(id).paused)).toEqual(['limit', 'limit', 'limit']);
+    usage('a@x.io', 100);
+    // Claude Code says so itself: the same answer.
+    says('cell:hook', 'told', 'notify', { need: 'input', loginChanged: true });
+    usage('b@x.io');
+    await run(1000);
+    expect([...pasted].sort()).toEqual([['cl', 'continue'], ['told', 'continue']]);
+    pasted.length = 0;
+    for (const id of ['cl', 'told']) says('cell:hook', id, 'prompt');
+    await run(5000);
+    expect(pasted).toEqual([]);
+    for (const id of ['cl', 'told']) says('cell:hook', id, 'stop');
+    await run(3000);
+    expect([...pasted].sort()).toEqual([['cl', WAIT.text], ['told', WAIT.text]]);
+    expect([queueOf('cl'), queueOf('own').paused, submit.mock.calls.length]).toEqual([undefined, 'limit', 2]);
   });
 
   it('presses Esc at the limit menu once for a switch', async () => {

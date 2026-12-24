@@ -8,8 +8,8 @@
 // ever comes for them). When the live Claude login moves to another account (the switcher, "make main", anything that changes
 // the main card), every Claude cell of this window that waits with a limit failure gets `continue` once for that switch,
 // within LOGIN_RESUME_RETRY_MS of it (also a cell that stops at the limit a moment after the switch). A cell showing Claude
-// Code's limit menu gets Esc first and the prompt only once the menu is gone; a cell where the user typed, a prompt is queued
-// or another dialog is open is left alone.
+// Code's limit menu gets Esc first and the prompt only once the menu is gone; a cell where the user typed, a prompt of theirs
+// is queued or another dialog is open is left alone. A queued event of a wait or a routine follows the turn of `continue`.
 import { agentTargets } from '../../shared/agentPrompt';
 import { cellLabel } from '../../shared/agentWork';
 import {
@@ -23,7 +23,7 @@ import { isStarted } from './actions';
 import { stateHere } from './agentPrompt';
 import { profileName } from './cliUi';
 import { tr } from './i18n';
-import { deliverPrompt, promptPending, typedSinceSettled } from './promptQueue';
+import { deliverPrompt, goOnAfterContinue, promptPending, typedSinceSettled, userQueued } from './promptQueue';
 import { getS, getUi, toast } from './store';
 import { terminals } from './terminals/TerminalManager';
 
@@ -104,6 +104,7 @@ function pasteContinue(cellId: string): boolean {
   if (!deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false)) return false;
   pending.delete(cellId);
   sentAt.set(cellId, Date.now());
+  goOnAfterContinue(cellId);
   return true;
 }
 
@@ -139,7 +140,7 @@ function send(cellId: string): boolean {
 function tryNow(cellId: string): boolean {
   const now = Date.now();
   if (inFlight.has(cellId) || now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS) return false;
-  const verdict = loginResumeVerdict({ enabled: loginResumeOn(getS().settings), state: stateHere(cellId, LOGIN_RESUME_PROMPT), providers, nowMs: now });
+  const verdict = loginResumeVerdict({ enabled: loginResumeOn(getS().settings), state: stateHere(cellId, LOGIN_RESUME_PROMPT, userQueued(cellId)), providers, nowMs: now });
   if (verdict === 'send' && send(cellId)) return true;
   if (verdict === 'send' || verdict === 'limit' || verdict === 'signedOut') pending.set(cellId, now + LOGIN_RESUME_RETRY_MS);
   return false;
@@ -147,15 +148,14 @@ function tryNow(cellId: string): boolean {
 
 /**
  * A retry after a usage update. The notification made the cell "needs you", so the cell counts as ready when it still waits,
- * no other hook came since (`pending` is dropped on any), the user typed nothing and no prompt is queued or on its way.
+ * no other hook came since (`pending` is dropped on any), the user typed nothing, queued nothing and no prompt is on its way.
  */
 function retryPending(): void {
   const now = Date.now();
   for (const [cellId, until] of [...pending]) {
     if (now > until || !terminals.has(cellId) || !isClaudeCell(cellId)) { pending.delete(cellId); continue; }
     if (inFlight.has(cellId)) continue;
-    const waiting = getUi().statuses[cellId] === 'waiting' && !typedSinceSettled(cellId) && !promptPending(cellId)
-      && !findCell(getS(), cellId)?.cell.promptQueue?.items.length;
+    const waiting = getUi().statuses[cellId] === 'waiting' && !typedSinceSettled(cellId) && !promptPending(cellId) && !userQueued(cellId);
     if (!waiting) { pending.delete(cellId); continue; }
     const verdict = loginResumeVerdict({ enabled: loginResumeOn(getS().settings), state: 'ready', providers, nowMs: now });
     if (verdict === 'send') send(cellId);
@@ -172,7 +172,7 @@ function limitSignal(cellId: string): LimitStopSignal {
     status: ui.statuses[cellId] ?? 'idle',
     failure: ui.failures[cellId],
     typed: typedSinceSettled(cellId),
-    queued: !!findCell(getS(), cellId)?.cell.promptQueue?.items.length,
+    queued: userQueued(cellId),
     sent: promptPending(cellId),
   };
 }

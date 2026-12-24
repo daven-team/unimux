@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { findCell, getProfile, uid, updateCell } from '../../shared/state';
 import {
-  editQueued, enqueueAgentPrompt, enqueuePrompt, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
+  editQueued, enqueueAgentPrompt, enqueuePrompt, goOnWith, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
   PROMPT_LINE_MS, type PromptQueue, type QueuePause, type QueueVerdict,
 } from '../../shared/promptQueue';
 import type { PromptLine } from '../../shared/promptLine';
@@ -234,9 +234,15 @@ export function resumeCellQueue(cellId: string): void {
   clearSent(cellId);
   editQueue(cellId, resumeQueue);
 }
-/** The CLI of a cell was started again: prompts of unimux that only waited for that go on, a prompt of the user asks first. */
-export const goOnAfterStart = (cellId: string): void =>
-  editQueue(cellId, (q) => (q?.paused === 'exited' && q.items.every((item) => item.keep) ? resumeQueue(q) : q));
+/**
+ * The CLI of a cell was started again: prompts of unimux go on, whatever the old one asked or failed at ended with it. A prompt
+ * of the user asks first.
+ */
+export const goOnAfterStart = (cellId: string): void => editQueue(cellId, (q) => goOnWith(q, (item) => !!item.keep));
+/** `continue` went out to an agent that had stopped at the usage limit (renderer/loginResume.ts): prompts of unimux follow its turn. */
+export const goOnAfterContinue = (cellId: string): void => editQueue(cellId, (q) => goOnWith(q, (item) => !!item.auto));
+/** The queue holds a prompt the user wrote. */
+export const userQueued = (cellId: string): boolean => !!findCell(getS(), cellId)?.cell.promptQueue?.items.some((item) => !item.auto);
 /** "Send now": the user's explicit choice, also while the agent works (it takes it into its own input queue), but no answer to it. */
 export function sendQueuedNow(cellId: string, itemId?: string): void {
   const why = terminals.has(cellId) && isStarted(cellId) ? whyBlocked(cellId, true) : 'ended';
