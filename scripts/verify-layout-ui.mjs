@@ -8,6 +8,7 @@
 // - a long cell hint scrolls inside its box like a long error;
 // - a long cell error keeps its "Try again" button inside the cell (the error box is injected into a real cell with the markup
 //   of CellView, because a spawn error with a long message cannot be produced without a broken CLI);
+// - an error in a narrow cell can be read: the text has the width of the box, the button stands under it;
 // - the sign-in terminal of the auth dialog fits a short window without scrolling the dialog (the dialog markup of AuthModal is
 //   injected, because a real sign-in would start a CLI).
 // VERIFY_TAG=before only takes screenshots and prints the measurements (for a build of the old code).
@@ -32,7 +33,7 @@ function state(projectPath) {
   const projectId = randomUUID();
   const areas = [0, 1, 2, 3].map((i) => ({ col: i % 2, row: Math.floor(i / 2), colSpan: 1, rowSpan: 1 }));
   const tab = { id: randomUUID(), name: 'Grid', color: '#60a5fa', layout: { cols: 2, rows: 2, areas }, cells: areas.map(() => ({ id: randomUUID(), profileId: 'shell' })) };
-  return { version: 1, settings: { language: 'en' }, sshHosts: [], activeProjectId: projectId,
+  return { version: 1, settings: { language: 'en', agentModeIntroDismissed: true }, sshHosts: [], activeProjectId: projectId,
     projects: [{ id: projectId, name: 'layout-check', path: projectPath, color: '#3b82f6', tabs: [tab], archive: [], activeTabId: tab.id }] };
 }
 
@@ -230,6 +231,27 @@ try {
   expect(error.button[0] >= error.box[0] && error.button[1] <= error.box[1], 'the Try again button is not visible', error);
   expect(error.textScrolls, 'the long text does not scroll inside the box', error);
   await app.evaluate(`document.querySelectorAll(${js(tid('cell-error'))}).forEach((e) => e.remove()), true`);
+
+  // An error and a hint in the narrow cells of a small window, with the longest button text (Polish).
+  for (const [width, height] of [[800, 500], [900, 560]]) {
+    await size(width, height);
+    for (const kind of ['cell-error', 'cell-hint']) {
+      const narrow = await app.evaluate(`(() => {
+        const cell = document.querySelectorAll(${js(CELL)})[3];
+        const div = document.createElement('div');
+        div.className = ${js(kind)};
+        div.innerHTML = '<span class="cell-note-text">Folder nie istnieje: C:\\\\Users\\\\someone\\\\Projects\\\\gone</span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Spr\u00f3buj ponownie</span></button>';
+        cell.querySelector('.cell-main').appendChild(div);
+        const e = div.getBoundingClientRect(), t = div.firstChild.getBoundingClientRect(), b = div.lastChild.getBoundingClientRect();
+        const r = { cell: Math.round(cell.getBoundingClientRect().width), box: [Math.round(e.left), Math.round(e.right)], text: Math.round(t.width), textBottom: Math.round(t.bottom), button: [Math.round(b.left), Math.round(b.right), Math.round(b.top)], hidden: div.firstChild.scrollHeight - div.firstChild.clientHeight };
+        div.remove();
+        return r;
+      })()`);
+      console.log(`narrow ${kind} at ${width}x${height}`, JSON.stringify(narrow));
+      expect(narrow.button[0] >= narrow.box[0] && narrow.button[1] <= narrow.box[1], `the button leaves the narrow ${kind}`, narrow);
+      expect(narrow.text >= 80 && narrow.textBottom <= narrow.button[2] && narrow.hidden <= 0, `the narrow ${kind} cannot be read`, narrow);
+    }
+  }
 
   // V8: the auth dialog (injected with the markup of AuthModal) in a 500px-high window.
   await size(900, 500);

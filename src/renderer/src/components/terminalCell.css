@@ -209,18 +209,22 @@
 
 /* The mouse flood hint and a failed start, at the bottom of the body. A long text scrolls inside its box (never above the
    header), so the button stays visible in a small cell: the text is stretched to the box height and scrolls, the button
-   stays centred. */
+   stays centred beside it. In a narrow box it stands under the text, which then has the full width. */
 .terminal-cell .cell-error,
 .terminal-cell .cell-hint {
   position: absolute; left: var(--space-5); right: var(--space-5); bottom: var(--space-5); z-index: 1;
-  display: flex; align-items: stretch; gap: var(--space-5);
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; column-gap: var(--space-5); container-type: inline-size;
   max-height: calc(100% - var(--cell-body-top, var(--cell-head-height)) - var(--space-8));
   padding: var(--space-4) var(--space-5); border: 1px solid var(--status-danger); border-radius: var(--radius-sm);
   background: var(--surface-popover); color: var(--text-primary); font-size: var(--text-sm);
 }
 .terminal-cell .cell-hint { padding: var(--space-3) var(--space-5); border-color: var(--status-warning); }
-.terminal-cell .cell-error > button, .terminal-cell .cell-hint > button { align-self: center; flex: none; }
-.terminal-cell .cell-note-text { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: break-word; }
+.terminal-cell .cell-error > button, .terminal-cell .cell-hint > button { align-self: center; }
+.terminal-cell .cell-note-text { min-height: 0; overflow-y: auto; overflow-wrap: break-word; }
+@container (max-width: 250px) {
+  .terminal-cell .cell-note-text { grid-column: 1 / -1; }
+  .terminal-cell .cell-error > button, .terminal-cell .cell-hint > button { grid-area: 2 / 1 / 3 / -1; justify-self: end; max-width: 100%; margin-top: var(--space-3); }
+}
 
 /* Files, folders or a snippet dragged over the cell: what a drop inserts (blocked: the cell would refuse it). */
 .terminal-cell .cell-path-drop,
