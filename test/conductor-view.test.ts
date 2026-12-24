@@ -14,7 +14,7 @@ const listeners: Record<string, Array<(...args: any[]) => void>> = {};
 const emit = (channel: string, ...args: unknown[]) => act(async () => { for (const cb of listeners[channel] ?? []) cb(...args); });
 const ok = async (value: object = {}) => ({ ok: true, ...value });
 const chat = {
-  start: vi.fn(), send: vi.fn(), archive: vi.fn(), list: vi.fn(async () => []), visible: vi.fn(),
+  start: vi.fn(), send: vi.fn(), interrupt: vi.fn(), archive: vi.fn(), list: vi.fn(async () => []), visible: vi.fn(),
   channels: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), reroute: vi.fn(), requests: vi.fn() },
 };
 const mc = {
@@ -217,16 +217,58 @@ describe('the header of a channel', () => {
   it('shows a task as begun once its member works, in the colours of the list of agents', async () => {
     chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
     await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'needsYou' }), thread('test', 'unimux:tester', { status: 'idle' }));
-    await tasks({ id: 't1', status: 'queued' }, { id: 't2', status: 'queued' });
+    await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'queued' });
     await show(view.ConductorHeader, { thread: LEAD });
     const status = () => [q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent];
     expect(status()).toEqual(['Potrzebuje Ciebie', 'W kolejce']);
     await upsert(thread('test', 'unimux:tester', { status: 'working' }));
+    await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'in_progress' });
     expect(status()).toEqual(['Potrzebuje Ciebie', 'W trakcie']);
     const badges = [...q('conductor-members').querySelectorAll('[role="img"]')];
     expect(badges.map((el) => /ui-(?:tone|badge|chip)-+(accent|warning)/.exec(el.className)?.[1])).toEqual(['accent', 'warning']);
     const tone = (member: string) => /ui-chip--(\w+)/.exec(q(`conductor-task-unimux-${member}`).className)?.[1];
     expect([tone('reviewer'), tone('tester')], 'the task has the colour of the member that works on it').toEqual(['accent', 'warning']);
+  });
+
+  it('leaves a task that waits behind another one in the queue, as the AI team panel does', async () => {
+    const one = (id: string, task: string) => request({ id, routedTo: ['unimux:reviewer'], queued: [], tasks: { 'unimux:reviewer': task } });
+    chat.channels.requests.mockResolvedValue([one('a', 't1'), one('b', 't2')]);
+    const cellId = 'thread:rev';
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'working' }));
+    await tasks({ id: 't1', cellId, status: 'in_progress' }, { id: 't2', cellId, status: 'queued' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    const said = () => ['a', 'b'].map((id) => q(`conductor-request-${id}`).querySelector('[data-testid="conductor-task-unimux-reviewer"]')!.textContent);
+    expect(said()).toEqual(['W trakcie', 'W kolejce']);
+    await upsert(thread('rev', 'unimux:reviewer', { status: 'needsYou' }));
+    expect(said()).toEqual(['Potrzebuje Ciebie', 'W kolejce']);
+    // It works on something else, which the user wrote in its thread.
+    await upsert(thread('rev', 'unimux:reviewer', { status: 'working' }));
+    await tasks({ id: 't1', cellId, status: 'queued' }, { id: 't2', cellId, status: 'queued' });
+    expect(said()).toEqual(['W kolejce', 'W kolejce']);
+    expect(q('conductor-stop-unimux-reviewer')).toBeNull();
+  });
+
+  it('shows that a member starts, also while Git makes its folder, and stops it', async () => {
+    const one = (id: string, task: string) => request({ id, routedTo: ['unimux:reviewer'], queued: [], tasks: { 'unimux:reviewer': task } });
+    chat.channels.requests.mockResolvedValue([one('a', 't1'), one('b', 't2')]);
+    const cellId = 'thread:rev';
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'starting' }));
+    await tasks({ id: 't1', cellId, status: 'queued' }, { id: 't2', cellId, status: 'queued' });
+    await show(view.ConductorHeader, { thread: LEAD });
+    const card = (id: string) => q(`conductor-request-${id}`);
+    const said = () => ['a', 'b'].map((id) => card(id).querySelector('[data-testid="conductor-task-unimux-reviewer"]')!.textContent);
+    expect(said()).toEqual(['Uruchamianie', 'W kolejce']);
+    expect(await axeViolations(q('conductor-header-c'))).toEqual([]);
+    const stop = () => [...document.querySelectorAll<HTMLElement>('[data-testid="conductor-stop-unimux-reviewer"]')];
+    expect(stop().map((el) => [el.getAttribute('aria-label'), card('a').contains(el)])).toEqual([['Zatrzymaj: Reviewer', true]]);
+    chat.interrupt.mockResolvedValue({ ok: true });
+    await click(stop()[0]);
+    expect(chat.interrupt).toHaveBeenCalledWith('rev');
+    await upsert(thread('rev', 'unimux:reviewer', { status: 'working' }));
+    await tasks({ id: 't1', cellId, status: 'in_progress' }, { id: 't2', cellId, status: 'queued' });
+    expect([said(), stop().length]).toEqual([['W trakcie', 'W kolejce'], 1]);
+    await upsert(thread('rev', 'unimux:reviewer', { status: 'idle' }));
+    expect(stop()).toEqual([]);
   });
 
   it('keeps the answer of the last read when an earlier one comes later', async () => {

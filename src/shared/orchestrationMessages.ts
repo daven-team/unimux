@@ -300,6 +300,7 @@ export const orchestrationMessages = {
   'lista kanałów jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux': ['the list of channels is read-only: its file cannot be read or a newer unimux version wrote it', 'die Liste der Kanäle ist schreibgeschützt: Ihre Datei ist nicht lesbar oder wurde von einer neueren unimux-Version gespeichert', 'la lista de canales es de solo lectura: su archivo no se puede leer o lo guardó una versión más nueva de unimux', 'la liste des canaux est en lecture seule : son fichier est illisible ou a été enregistré par une version plus récente d’unimux', 'a lista de canais é somente leitura: o arquivo não pode ser lido ou foi salvo por uma versão mais nova do unimux'],
   // The conductor view: the channels, the dialog of one and the head of its chat.
   'Dyrygent': ['Conductor', 'Dirigent', 'Director', 'Chef d’orchestre', 'Maestro'],
+  'Zatrzymaj: {name}': ['Stop: {name}', 'Stoppen: {name}', 'Detener: {name}', 'Arrêter : {name}', 'Parar: {name}'],
   '+ Nowy kanał': ['+ New channel', '+ Neuer Kanal', '+ Nuevo canal', '+ Nouveau canal', '+ Novo canal'],
   'Nowy kanał': ['New channel', 'Neuer Kanal', 'Nuevo canal', 'Nouveau canal', 'Novo canal'],
   'Edytuj kanał': ['Edit channel', 'Kanal bearbeiten', 'Editar canal', 'Modifier le canal', 'Editar canal'],
