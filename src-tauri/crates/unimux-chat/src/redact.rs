@@ -9,9 +9,9 @@ use unimux_core::secrets::{has_key_start, is_p_option, is_secret_name, is_switch
 pub const MASK: &str = "***";
 
 /// `text` with every non-empty value of `secrets` (longest first) and every value after `Bearer ` or `token=` (ASCII case
-/// ignored, so `access_token=` too) replaced by `***`, with logins in addresses, the values of `-u` and `--password`, and keys
-/// known by their beginning. A value ends at whitespace, a quote, `,`, `&` or `;`. The rest of a message stays as it was
-/// written: it may be code, and `key: id` in it is no secret.
+/// ignored, so `access_token=` too) replaced by `***`, with logins in addresses, the values of `-u`, `--password` and
+/// `--password=`, and keys known by their beginning. A value ends at whitespace, a quote, `,`, `&` or `;`. The rest of a message
+/// stays as it was written: it may be code, and `key: id` in it is no secret.
 pub fn redact(text: &str, secrets: &[String]) -> String {
     let mut values: Vec<&str> = secrets.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
     values.sort_by_key(|s| std::cmp::Reverse(s.len()));
@@ -23,7 +23,7 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         }
     }
     let out = mask_after(&out, "bearer ");
-    mask_known(&mask_after(&out, "token="), false)
+    mask_named(&mask_known(&mask_after(&out, "token="), false), false)
 }
 
 /// A value in quotes, also without the closing one, or a word of a command.
@@ -33,10 +33,16 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(&pattern.replace("VALUE", VALUE)).expect("a valid pattern")
 }
 
+/// An option with its value, in a message and in a command. In a message the line ends both.
+fn option(pattern: &str) -> [Regex; 2] {
+    [r"[^\S\r\n]+", r"\s+"].map(|space| regex(&pattern.replace("SPACE", space)))
+}
+
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| regex(r#"://(?:[^\s"'/?#]*|[^\s"'/@:]*:([^\s"'@]*))@"#));
-static LOGIN: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])(-u|-U|--user|--userpwd|--proxy-user)(\s+|=|)VALUE"#));
-static PASSWORD: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])-p(\s+|=|)VALUE"#));
-static OPTION: LazyLock<Regex> = LazyLock::new(|| regex(r#"(^|[\s"'`(])(--?)([A-Za-z][A-Za-z0-9_.-]*)(\s+)VALUE"#));
+static LOGIN: LazyLock<[Regex; 2]> =
+    LazyLock::new(|| option(r#"(^|[\s"'`(])(-u|-U|--user|--userpwd|--proxy-user)(SPACE|=|)VALUE"#));
+static PASSWORD: LazyLock<[Regex; 2]> = LazyLock::new(|| option(r#"(^|[\s"'`(])-p(SPACE|=|)VALUE"#));
+static OPTION: LazyLock<[Regex; 2]> = LazyLock::new(|| option(r#"(^|[\s"'`(])(--?)([A-Za-z][A-Za-z0-9_.-]*)(SPACE)VALUE"#));
 /// The sign tells an assignment from `==`, `=>` and `::`. A value stands in the line of its name.
 static NAME: LazyLock<Regex> = LazyLock::new(|| regex(r#"([A-Za-z0-9_.-]+)\\?["']?[^\S\r\n]*([=:][=:>]*)[^\S\r\n]*\\?"#));
 static NAMED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
@@ -99,12 +105,16 @@ const OTHER_COMMANDS: [&str; 41] = [
 /// values of `-u`, `--user`, `-p` and `--password`, and keys known by their beginning. Mask before a text is cut: half a key
 /// has lost what tells it. `maskSecrets` of `src/shared/secretMask.ts` does the same (`test/fixtures/secret-masking.json`).
 pub fn mask(text: &str) -> String {
-    mask_keys(&mask_named(&mask_known(text, true)))
+    mask_keys(&mask_named(&mask_known(text, true), true))
 }
 
 /// Logins in addresses and in options, and keys known by their beginning. Unless `is_command`, `text` is prose or code: `-p` is
 /// a password only behind a command that takes one, and a plain word after `--password` is the next word of the sentence.
 fn mask_known(text: &str, is_command: bool) -> String {
+    let at = usize::from(is_command);
+    let is_prose = |space: &str, value: &str| {
+        !is_command && (is_placeholder(value) || space.starts_with(char::is_whitespace) && is_word(value))
+    };
     let text = ADDRESS.replace_all(text, |c: &Captures| {
         // `localhost:3000/@vite` has a port and no login.
         let is_port = c.get(1).is_some_and(|rest| {
@@ -113,28 +123,32 @@ fn mask_known(text: &str, is_command: bool) -> String {
         });
         if is_port || c[0].len() == "://@".len() { c[0].to_string() } else { format!("://{MASK}@") }
     });
-    let text = LOGIN.replace_all(&text, |c: &Captures| {
+    let text = LOGIN[at].replace_all(&text, |c: &Captures| {
         let value = &c[4];
         let is_login = value.contains(':') && !value.contains("://") && !is_path(value) && !is_number(value);
         // `-url=...` is another option, and only the short one stands without a space.
         let is_other = c[3].is_empty() && (!c[2].eq("-u") || value.split(':').next().is_some_and(|name| name.contains('=')));
-        if is_login && !is_other { format!("{}{}{}{}", &c[1], &c[2], &c[3], quoted(value)) } else { c[0].to_string() }
+        if is_login && !is_other && !is_prose(&c[3], value) {
+            format!("{}{}{}{}", &c[1], &c[2], &c[3], quoted(value))
+        } else {
+            c[0].to_string()
+        }
     });
-    let text = PASSWORD.replace_all(&text, |c: &Captures| {
+    let text = PASSWORD[at].replace_all(&text, |c: &Captures| {
         let value = &c[3];
         let is_other = match nearest_command(&text[..c.get(1).map_or(0, |m| m.end())]) {
             Some(is_login) => !is_login,
             None if !is_command => true,
             None => c[2].is_empty() && is_p_option(&format!("-p{value}")),
         };
-        let is_known = value.starts_with('-') || is_path(value) || is_number(value) || is_reference(value);
+        let is_known =
+            value.starts_with('-') || is_path(value) || is_number(value) || is_reference(value) || is_prose(&c[2], value);
         if is_other || is_known { c[0].to_string() } else { format!("{}-p{}{}", &c[1], &c[2], quoted(value)) }
     });
-    let text = OPTION.replace_all(&text, |c: &Captures| {
+    let text = OPTION[at].replace_all(&text, |c: &Captures| {
         let (name, value) = (&c[3], &c[5]);
-        let is_word =
-            !is_command && value.trim_end_matches(['.', ',', ':', ')', '?', '!']).bytes().all(|b| b.is_ascii_lowercase());
-        let is_secret = is_secret_name(name) && !is_switch(name) && !value.starts_with('-') && !is_plain(name, value) && !is_word;
+        let is_other = is_switch(name) || value.starts_with('-') || is_plain(name, value) || is_prose(&c[4], value);
+        let is_secret = is_secret_name(name) && !is_other;
         if is_secret { format!("{}{}{name}{}{}", &c[1], &c[2], &c[4], quoted(value)) } else { c[0].to_string() }
     });
     mask_keys(&text)
@@ -146,14 +160,21 @@ fn mask_keys(text: &str) -> String {
 }
 
 /// `name=value`, `name: value`, `"name":"value"`, `?name=value&`. What follows a name that is no secret may be such a name again.
-fn mask_named(text: &str) -> String {
+/// Unless `is_command` only `--name=value` counts, which is hardly ever prose.
+fn mask_named(text: &str, is_command: bool) -> String {
     let (mut out, mut from) = (String::with_capacity(text.len()), 0);
     for head in NAME.captures_iter(text) {
         let (all, name) = (head.get(0).expect("the whole match"), head[1].trim_start_matches('-'));
         if all.start() < from || !matches!(&head[2], "=" | ":" | ":=") || !is_secret_name(name) {
             continue;
         }
+        if !is_command && !(all.as_str().starts_with('-') && &head[2] == "=" && !all.as_str().contains(char::is_whitespace)) {
+            continue;
+        }
         let Some(tail) = NAMED_VALUE.captures(&text[all.end()..]) else { continue };
+        if !is_command && is_placeholder(&tail[2]) {
+            continue;
+        }
         if is_plain(name, &tail[2]) || all.as_str().contains(':') && is_path(&tail[2]) {
             continue;
         }
@@ -191,6 +212,18 @@ fn is_plain(name: &str, value: &str) -> bool {
         || is_exit_code
         || PLAIN_VALUES.contains(&word.to_ascii_lowercase().as_str())
         || is_reference(value)
+}
+
+/// A word of a sentence in any language: letters, of which only the first may be a capital.
+fn is_word(value: &str) -> bool {
+    let word = value.trim_start_matches(['<', '[', '(']).trim_end_matches(['.', ',', ':', '?', '!', '>', ']', ')']);
+    word.chars().enumerate().all(|(i, c)| c.is_alphabetic() && (i == 0 || !c.is_uppercase()))
+}
+
+/// What a help text writes for a value: `<key>`, `[KEY]`, `(optional)`.
+fn is_placeholder(value: &str) -> bool {
+    let value = unquoted(value).trim_end_matches(['.', ',', ':', '?', '!']);
+    [('<', '>'), ('[', ']'), ('(', ')')].iter().any(|(open, close)| value.starts_with(*open) && value.ends_with(*close))
 }
 
 fn is_reference(value: &str) -> bool {
@@ -283,6 +316,13 @@ mod tests {
             "Fixed the login token:\n- renewed on 401",
             "Set `password: string` in the form, and pass --password only once.",
             "Use -p for the port, --token is gone, see sk-learn and npm_config_cache.",
+            "Opcja --password została usunięta",
+            "opcja --token służy do logowania. Hasło --password Podaj sam.",
+            "Options:\n  --api-key\n  The key of the account",
+            "--api-key <key>  The key, --secret [KEY], --password=<your-password>",
+            "--token (optional), --api-key (default: none)",
+            "mysql -p asks for it, mysql -p\nhunter2 is the next line, and -u means: the user, curl -u <user>:<password>",
+            "Pass --token\n--api-key\nand --password=$PASSWORD or --no-auth",
         ] {
             assert_eq!(redact::redact(text, &[]), text);
         }
@@ -295,6 +335,11 @@ mod tests {
             ("in .env: postgres://me:pw@db.test/app", "in .env: postgres://***@db.test/app"),
             ("mysql -phunter2 app", "mysql -p*** app"),
             ("tool --password hunter2", "tool --password ***"),
+            ("mysql --password=hunter2 app", "mysql --password=*** app"),
+            ("tool --api-key=abc123", "tool --api-key=***"),
+            ("`tool --password=hunter --secret=\"two words\"`", "`tool --password=*** --secret=\"***\"`"),
+            ("--token\n--password hunter2", "--token\n--password ***"),
+            ("tool --password \"hunter\" --secret Hunter2x", "tool --password \"***\" --secret ***"),
             ("key: sk-ant-api03-AbCdEf0123456789", "key: ***"),
             ("Authorization: Bearer abc.def", "Authorization: Bearer ***"),
         ] {
