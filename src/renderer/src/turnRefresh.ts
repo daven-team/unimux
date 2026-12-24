@@ -24,6 +24,9 @@ export function noteAgentTurnEnd(cellId: string): void {
   refresher.note({ projectId: found.project.id, worktree: found.cell.worktree?.path });
 }
 
+/** A chat thread finished a turn: the same for the folder its agent works in. */
+export const noteThreadTurnEnd = (projectId: string, worktree: string | undefined): void => refresher.note({ projectId, worktree });
+
 /** Called with every refresh target while registered; returns the unsubscribe. */
 export function onTurnRefresh(listener: (target: RefreshTarget) => void): () => void {
   listeners.add(listener);
