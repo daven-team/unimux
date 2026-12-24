@@ -969,7 +969,11 @@ impl Actor {
             Cmd::SendQueued { id, before, reply } => {
                 self.note_before(before);
                 self.release_queue(TurnOrigin::User);
-                self.move_to_front(&id);
+                // One for others needs no session, only a thread that is back.
+                let is_back = self.shared.index.get(&self.thread).is_some_and(|t| !t.archived);
+                if !(is_back && self.hand_out_queued(&id)) {
+                    self.move_to_front(&id);
+                }
                 let _ = reply.send(Ok(()));
             }
             // The start reads both from the index after the search.
@@ -1043,6 +1047,14 @@ impl Actor {
         }
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             let _ = reply.send(Err(closing()));
+            return;
+        }
+        if origin == TurnOrigin::Conductor && self.waits_for_worktree() {
+            // Git may take long, and the conductor hands out nothing else until it has the answer. The message is on disk, the
+            // thread shows the start, and it says itself when that fails.
+            self.release_queue(origin);
+            self.enqueue(input, origin);
+            let _ = reply.send(Ok(()));
             return;
         }
         // No session: the gates answer the caller, the start itself runs while later messages queue up. `Ok` says that the
@@ -1222,6 +1234,18 @@ impl Actor {
             return;
         }
         self.shared.touch(&self.thread);
+        if self.way_to_others(id).is_some() {
+            if let Some(answer) = self.keeps_from_others().await {
+                let _ = reply.send(answer);
+                return;
+            }
+            // The user may have changed it meanwhile.
+            if self.hand_out_queued(id) || !self.move_to_front(id) {
+                self.release_queue(TurnOrigin::User);
+                let _ = reply.send(Ok(()));
+                return;
+            }
+        }
         if self.can_steer() && !self.queued_origins.contains_key(id) {
             self.parked.clear();
             let _ = reply.send(Ok(()));
@@ -1250,6 +1274,59 @@ impl Actor {
         }
         self.release_queue(TurnOrigin::User);
         let _ = reply.send(Ok(()));
+    }
+
+    /// What there is to do with the queued message `id` when it is for others ([`crate::orchestration::SendInterceptor::hand_out`]).
+    /// What an automation says is for this thread.
+    fn way_to_others(&self, id: &str) -> Option<BoxFuture<'static, ()>> {
+        let message = self.queue.iter().find(|m| m.id == id).filter(|_| !self.queued_origins.contains_key(id))?;
+        let input = UserInput { text: message.text.clone(), attachments: message.attachments.clone() };
+        self.shared.hand_out(&self.thread, &input)
+    }
+
+    /// Whether the queued message `id` was for others: they have it now, and the thread shows it.
+    fn hand_out_queued(&mut self, id: &str) -> bool {
+        let Some(work) = self.way_to_others(id) else { return false };
+        let Some(at) = self.queue.iter().position(|m| m.id == id) else { return false };
+        if let Some(message) = self.queue.remove(at) {
+            self.went_out(message.id);
+            self.record(UserInput { text: message.text, attachments: message.attachments });
+            self.emit_queue();
+            tokio::spawn(work);
+        }
+        true
+    }
+
+    /// Whether a queued message for others has to stay in the queue: the answer for whoever sends it. The folder has to be one
+    /// they may work in, and an archived thread comes back first.
+    async fn keeps_from_others(&mut self) -> Option<Result<(), ChatError>> {
+        if self.shared.shutting_down.load(Ordering::SeqCst) {
+            return Some(Ok(()));
+        }
+        let thread = self.shared.index.get(&self.thread)?;
+        if let Err(e) = self.shared.check_folder(&thread.provider, &thread.project_id, Path::new(&thread.cwd)) {
+            return Some(Err(e));
+        }
+        if self.adapter.is_some() || self.before.is_none() {
+            return None;
+        }
+        let back = self.wait_for_folder().await;
+        let kept = back.is_err() && self.stop_keeps_messages();
+        match back {
+            Err(e) if kept || self.stop_waits() => {
+                self.start_failed(&e);
+                Some(if kept { Ok(()) } else { Err(e) })
+            }
+            back => {
+                self.refresh_status();
+                back.err().map(Err)
+            }
+        }
+    }
+
+    /// Whether a start would have to wait for the worktree of the thread.
+    fn waits_for_worktree(&self) -> bool {
+        self.shared.index.get(&self.thread).is_some_and(|t| t.worktree_due.is_some() && !t.archived)
     }
 
     /// Starts a turn, first applying a model or permission change (a session that cannot switch is restarted with
@@ -1347,6 +1424,11 @@ impl Actor {
         }
         if !self.pump || self.turn.is_some() || matches!(self.phase, Phase::Starting { .. }) {
             return false;
+        }
+        // One that was kept while its archived thread came back, or that the user changed in the queue.
+        let first = self.next_at().map(|at| self.queue[at].id.clone());
+        if first.is_some_and(|id| self.hand_out_queued(&id)) {
+            return true;
         }
         let Some(next) = self.take_next() else { return false };
         let origin = self.queued_origins.remove(&next.id).unwrap_or(TurnOrigin::Queue);
@@ -2177,20 +2259,29 @@ impl Actor {
 
     /// Whether a queued message may go out.
     fn has_next(&self) -> bool {
-        self.queue.iter().any(|m| !self.parked.contains(&m.id))
+        self.next_at().is_some()
+    }
+
+    /// Where in the queue the first message stands that may go out.
+    fn next_at(&self) -> Option<usize> {
+        self.queue.iter().position(|m| !self.parked.contains(&m.id))
     }
 
     /// Takes the first message of the queue that may go out, to send it. On disk it stays until its turn starts.
     fn take_next(&mut self) -> Option<QueuedMessage> {
-        let at = self.queue.iter().position(|m| !self.parked.contains(&m.id))?;
-        let next = self.queue.remove(at)?;
+        let next = self.queue.remove(self.next_at()?)?;
         self.held = Some(WaitingMessage { message: next.clone(), origin: self.queued_origins.get(&next.id).copied() });
-        self.sent_ids.push_back(next.id.clone());
+        self.went_out(next.id.clone());
+        self.show_queue();
+        Some(next)
+    }
+
+    /// Remembers that the queued message `id` went out.
+    fn went_out(&mut self, id: String) {
+        self.sent_ids.push_back(id);
         if self.sent_ids.len() > SENT_IDS {
             self.sent_ids.pop_front();
         }
-        self.show_queue();
-        Some(next)
     }
 
     /// Whether the message is in the queue, now at its head.

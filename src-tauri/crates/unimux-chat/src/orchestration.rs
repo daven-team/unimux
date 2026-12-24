@@ -49,6 +49,12 @@ pub trait SendInterceptor: Send + Sync {
     /// A message that was [`SendDecision::Handled`] does not go anywhere after all: its archived thread did not come back, or
     /// the user stopped the wait for it.
     fn refused(&self, _thread: &ChatThread, _input: &UserInput) {}
+    /// Asked about a message of the user that waited in the queue of the thread, when it goes out: what there is to do when it
+    /// is for others, by now. The thread shows the message first. `None`: its own agent gets it. Asked on the task of the
+    /// thread, so an implementation must not block and must not ask the thread anything.
+    fn hand_out(&self, _thread: &ChatThread, _input: &UserInput) -> Option<BoxFuture<'static, ()>> {
+        None
+    }
     /// Whether a turn may still begin with `text`, which may have waited since the thread took it, also through a restart. A
     /// message that may not is gone. Asked on the task of the thread, so an implementation must not block.
     fn may_begin(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) -> bool {

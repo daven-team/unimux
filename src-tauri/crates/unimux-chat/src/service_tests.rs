@@ -1953,9 +1953,9 @@ async fn an_archived_thread_names_the_folder_that_stays_of_a_worktree_git_did_no
     assert_eq!((h.thread(&id).archived, h.thread(&id).worktree_due), (true, None));
 }
 
-/// Gives every message to others and keeps what became of it.
+/// Gives every message to others, from the queue only one that begins with a mention, and keeps what became of it.
 #[derive(Default)]
-struct ToOthers(parking_lot::Mutex<Vec<String>>);
+struct ToOthers(std::sync::Arc<parking_lot::Mutex<Vec<String>>>);
 
 impl crate::orchestration::SendInterceptor for ToOthers {
     fn intercept(
@@ -1973,6 +1973,139 @@ impl crate::orchestration::SendInterceptor for ToOthers {
 
     fn refused(&self, _: &ChatThread, input: &crate::adapter::UserInput) {
         self.0.lock().push(format!("refused {}", input.text));
+    }
+
+    fn hand_out(&self, _: &ChatThread, input: &crate::adapter::UserInput) -> Option<futures::future::BoxFuture<'static, ()>> {
+        let (told, line) = (self.0.clone(), format!("handed {}", input.text));
+        input.text.starts_with('@').then(|| async move { told.lock().push(line) }.boxed())
+    }
+}
+
+/// The app sends a waiting message of an archived helper so.
+async fn send_now(h: &Harness, t: &ThreadId, id: String) -> Result<(), ChatError> {
+    let (svc, of) = (h.svc.clone(), t.clone());
+    let before = async move { svc.bring_back_in_worktree(&of).await }.boxed();
+    h.svc.send_queued_after(t, id, before).await
+}
+
+/// It was kept in the queue because the user stopped the wait for the archived thread, or unimux quit.
+#[tokio::test(start_paused = true)]
+async fn a_kept_message_for_others_goes_to_them_and_not_to_the_agent_of_the_thread() {
+    for (quit, now) in [(false, true), (true, true), (false, false), (true, false)] {
+        let h = harness(AdapterCaps::all());
+        let request = StartThreadRequest { channel_id: Some("c".into()), ..in_worktree("first") };
+        let id = h.svc.start(request).await.unwrap().id;
+        h.settle().await;
+        h.svc.archive(&id, true).await.unwrap();
+        let others = std::sync::Arc::new(ToOthers::default());
+        h.svc.set_interceptor(others.clone());
+        h.deps.delay_creation(Duration::from_secs(60));
+        let sent = sent_back(&h, &id, "@a work");
+        h.settle_for(Duration::from_secs(1)).await;
+        let h = if quit { next_run(h, false).await } else { h };
+        if !quit {
+            h.svc.interrupt(&id).await.unwrap();
+        }
+        sent.await.unwrap().unwrap();
+        h.settle_for(Duration::from_secs(120)).await;
+        h.svc.set_interceptor(others.clone());
+        others.0.lock().clear();
+        let kept = read_queue(&h, &id).await;
+        assert_eq!(texts(&kept), ["@a work"]);
+        let calls = h.calls().len();
+
+        h.deps.fail_creation(Some("no space left"));
+        assert!(send_now(&h, &id, kept[0].id.clone()).await.is_err());
+        h.settle().await;
+        assert!(others.0.lock().is_empty() && texts(&read_queue(&h, &id).await) == ["@a work"], "it stays for the next try");
+        h.deps.fail_creation(None);
+        if now {
+            send_now(&h, &id, kept[0].id.clone()).await.unwrap();
+        } else {
+            // It goes out before the next message, which is for the lead.
+            h.svc.archive(&id, false).await.unwrap();
+            h.svc.send_as(&id, input("plain"), SendMode::Queue, TurnOrigin::User).await.unwrap();
+        }
+        h.settle().await;
+        assert_eq!(*others.0.lock(), ["handed @a work"], "quit: {quit}, now: {now}");
+        let shown = shown_messages(&h, &id);
+        assert_eq!(shown.iter().filter(|text| *text == "@a work").count(), 1, "{shown:?}");
+        let sent: Vec<String> = h.calls().split_off(calls).into_iter().filter(|c| c.starts_with("send")).collect();
+        assert_eq!(sent, if now { vec![] } else { vec!["send:queue:plain"] }, "quit: {quit}, now: {now}");
+        assert!(read_queue(&h, &id).await.is_empty() && saved_queue(&h, &id).is_empty());
+        assert!(!h.thread(&id).archived);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiting_message_the_user_gave_a_mention_goes_to_the_member() {
+    for now in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let request = StartThreadRequest { channel_id: Some("c".into()), worktree: false, ..in_worktree("one") };
+        let t = h.svc.start(request).await.unwrap().id;
+        h.svc.send(&t, input("fix it"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let others = std::sync::Arc::new(ToOthers::default());
+        h.svc.set_interceptor(others.clone());
+        let mut queue = shown_queue(&h, &t);
+        queue[0].text = "@a fix it".into();
+        h.svc.set_queue(&t, queue.clone()).await.unwrap();
+        if now {
+            h.svc.send_queued(&t, queue[0].id.clone()).await.unwrap();
+            h.settle().await;
+            assert_eq!(*others.0.lock(), ["handed @a fix it"], "the turn of the lead goes on meanwhile");
+        }
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(*others.0.lock(), ["handed @a fix it"]);
+        assert_eq!(h.calls(), ["start", "send:queue:one"]);
+        assert_eq!(shown_messages(&h, &t), ["one", "@a fix it"]);
+    }
+}
+
+/// A member of a channel: nobody waits for Git, and its thread shows the start from the task on.
+#[tokio::test(start_paused = true)]
+async fn a_thread_whose_worktree_comes_later_takes_a_task_at_once() {
+    for end in ["made", "failed", "stopped", "quit"] {
+        let h = harness(AdapterCaps::all());
+        h.deps.delay_creation(Duration::from_secs(60));
+        h.deps.fail_creation((end == "failed").then_some("no space left"));
+        let request = StartThreadRequest {
+            worktree: true,
+            worktree_later: true,
+            automation: Some(crate::orchestration::AutomationOrigin::Conductor { channel_id: "c".into() }),
+            origin: Some(TurnOrigin::Conductor),
+            initial_message: None,
+            ..in_worktree("")
+        };
+        let before = tokio::time::Instant::now();
+        let t = h.svc.start(request).await.unwrap();
+        assert!(t.worktree_due.is_some() && h.deps.creations.lock().is_empty(), "nothing needs it yet");
+        h.svc.send_as(&t.id, input("task"), SendMode::Queue, TurnOrigin::Conductor).await.unwrap();
+        assert_eq!(before.elapsed(), Duration::ZERO, "{end}");
+        let t = t.id;
+        h.settle_for(Duration::from_secs(1)).await;
+        assert_eq!((read_starting(&h, &t).await.as_deref(), h.thread(&t).status), (Some("task"), ThreadStatus::Starting));
+        assert_eq!(saved_queue(&h, &t), ["task"], "{end}");
+        let h = match end {
+            "stopped" => {
+                h.svc.interrupt(&t).await.unwrap();
+                h
+            }
+            "quit" => next_run(h, false).await,
+            _ => h,
+        };
+        h.settle_for(Duration::from_secs(120)).await;
+        let sent = h.calls().iter().any(|c| c == "send:queue:task");
+        assert_eq!(sent, end == "made", "{end}");
+        if end != "made" {
+            // Whoever gave the task hears that nobody does it.
+            let reason = (end == "failed").then(|| "no space left".to_string());
+            let withdrawn = h.svc.withdraw(&t, "task".into()).await.unwrap();
+            assert_eq!(withdrawn, crate::orchestration::Withdrawal::Gone { reason }, "{end}");
+        }
+        assert_eq!(saved_queue(&h, &t), Vec::<String>::new(), "{end}");
     }
 }
 

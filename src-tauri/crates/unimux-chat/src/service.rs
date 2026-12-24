@@ -839,6 +839,13 @@ impl Shared {
         interceptor.is_none_or(|interceptor| interceptor.may_begin(thread, origin, text))
     }
 
+    /// See [`SendInterceptor::hand_out`]; `None` outside a channel.
+    pub fn hand_out(&self, thread: &ThreadId, input: &UserInput) -> Option<BoxFuture<'static, ()>> {
+        let thread = self.index.get(thread).filter(|t| t.channel_id.is_some())?;
+        let interceptor = self.interceptor.lock().clone()?;
+        interceptor.hand_out(&thread, input)
+    }
+
     /// The state of `thread`'s session (`None`: no session any more).
     pub fn set_live_state(&self, thread: &ThreadId, state: Option<LiveState>) {
         self.live.lock().set_state(thread, state);
@@ -1185,6 +1192,7 @@ impl ChatService {
                 return Err(stopped);
             }
         } else if req.worktree
+            && !req.worktree_later
             && let Err(refused) = self.shared.make_due_worktree(&id).await.and_then(|()| place.check())
         {
             self.undo_start(&thread, made_in.as_deref()).await;
@@ -1524,7 +1532,8 @@ impl ChatService {
     }
 
     /// The user sends the message `id` of the queue now: into the running turn, or as the next one when it came from an
-    /// automation or the provider cannot steer. A thread at rest starts with it. The interceptor had it when it was queued.
+    /// automation or the provider cannot steer. A thread at rest starts with it. In a channel it goes to the members it is for,
+    /// as it would have when it was sent ([`SendInterceptor::hand_out`]).
     pub async fn send_queued(&self, thread: &ThreadId, id: String) -> Result<(), ChatError> {
         self.ask(thread, |reply| Cmd::SendQueued { id, before: None, reply }).await?
     }

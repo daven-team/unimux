@@ -185,6 +185,10 @@ pub struct StartThreadRequest {
     pub automation: Option<AutomationOrigin>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub worktree: bool,
+    /// Without a first message Git makes the worktree only when the first one comes, as a part of its start: the thread shows
+    /// that it starts then and can be stopped. Only the app itself asks for it.
+    #[serde(skip)]
+    pub worktree_later: bool,
     /// The agent that asks for the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<SpawnInfo>,
