@@ -36,7 +36,7 @@ mkdirSync(betaPath, { recursive: true });
 writeFileSync(join(alphaPath, 'notes.txt'), 'alpha notes\n');
 writeFileSync(join(betaPath, 'beta-only.txt'), 'beta\n');
 writeState(root, {
-  version: 1, settings: { language: 'en', backgroundLoad: 'visible', shell: 'cmd' }, activeProjectId: P.alpha,
+  version: 1, settings: { language: 'en', agentModeIntroDismissed: true, backgroundLoad: 'visible', shell: 'cmd' }, activeProjectId: P.alpha,
   profiles: [{ id: 'fake', name: 'Fake agent', cli: 'shell', args: '', color: '#8b5cf6' }],
   projects: [
     { id: P.alpha, name: 'Alpha', path: alphaPath, color: '#3b82f6', archive: [], activeTabId: T.alphaMain, tabs: [

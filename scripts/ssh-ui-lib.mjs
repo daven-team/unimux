@@ -41,11 +41,11 @@ const rowLayout = (n) => ({ cols: n, rows: 1, areas: Array.from({ length: n }, (
 /** UI language of the checks: Polish by default, SSH_CHECK_LANGUAGE=en for the English pass. */
 export const LANGUAGE = process.env.SSH_CHECK_LANGUAGE ?? 'pl';
 
-/** A minimal state.json: UI in LANGUAGE (no onboarding), one project, optional hosts and one tab of SSH cells (hostIds). */
+/** A minimal state.json: UI in LANGUAGE (no onboarding, no card about Agent mode over the pictures), one project, optional hosts and one tab of SSH cells (hostIds). */
 export function sshState({ projectPath, hosts = [], cells = [] }) {
   const projectId = randomUUID();
   const tabs = cells.length ? [{ id: randomUUID(), name: 'SSH', color: '#60a5fa', layout: rowLayout(cells.length), cells: cells.map((hostId) => ({ id: randomUUID(), profileId: 'shell', ssh: { hostId } })) }] : [];
-  return { version: 1, settings: { language: LANGUAGE }, sshHosts: hosts, activeProjectId: projectId,
+  return { version: 1, settings: { language: LANGUAGE, agentModeIntroDismissed: true }, sshHosts: hosts, activeProjectId: projectId,
     projects: [{ id: projectId, name: 'ssh-check', path: projectPath, color: '#3b82f6', tabs, archive: [], activeTabId: tabs[0]?.id ?? null }] };
 }
 
