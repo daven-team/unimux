@@ -35,6 +35,8 @@ export interface QueuedPrompt {
    * over a restart, as a prompt of the user does.
    */
   keep?: true;
+  /** 1.3.0: this many characters at the start are what the cell's agent is told; a new start brings them up to date. 0 once the user edited the text. */
+  agent?: number;
 }
 
 /** Persisted on the cell (`Cell.promptQueue`); absent when the cell has no queued prompt and is not paused. */
@@ -64,8 +66,10 @@ export function normalizePromptQueue(raw: unknown, launch = false): PromptQueue 
     const auto = item.auto === true;
     const keep = auto && item.keep === true;
     if (auto && launch && !keep) continue;
+    const text = item.text.slice(0, QUEUE_MAX_TEXT);
+    const agent = !auto && Number.isInteger(item.agent) && (item.agent as number) >= 0 && (item.agent as number) <= text.length ? { agent: item.agent as number } : {};
     seen.add(item.id);
-    items.push({ id: item.id, text: item.text.slice(0, QUEUE_MAX_TEXT), ...(auto ? { auto: true as const } : {}), ...(keep ? { keep: true as const } : {}) });
+    items.push({ id: item.id, text, ...(auto ? { auto: true as const } : {}), ...(keep ? { keep: true as const } : {}), ...agent });
   }
   if (!items.length) return undefined;
   const saved = QUEUE_PAUSES.includes(raw.paused as QueuePause) ? raw.paused as QueuePause : undefined;
@@ -89,7 +93,27 @@ export function enqueuePrompt(queue: PromptQueue | undefined, text: string, id: 
 export function editQueued(queue: PromptQueue | undefined, id: string, text: string): PromptQueue | undefined {
   if (!queue) return queue;
   if (!text.trim()) return removeQueued(queue, id);
-  return settle(queue.items.map((item) => (item.id === id ? { ...item, text: text.slice(0, QUEUE_MAX_TEXT) } : item)), queue.paused);
+  const edited = text.slice(0, QUEUE_MAX_TEXT);
+  return settle(queue.items.map((item) => (item.id === id ? { ...item, text: edited, ...(item.agent !== undefined ? { agent: 0 } : {}) } : item)), queue.paused);
+}
+
+/**
+ * The first prompt of a cell whose agent is told its instructions in it: `text` begins with `agent` characters of them, then
+ * comes the startup prompt, if any. One that the last start left is not doubled: it gets the instructions of now and keeps the
+ * rest, which exists nowhere else; one the user edited stays as it is.
+ */
+export function enqueueAgentPrompt(queue: PromptQueue | undefined, text: string, agent: number, id: string): PromptQueue | undefined {
+  const waiting = queue?.items.find((item) => item.agent !== undefined);
+  if (!queue || !waiting) {
+    const next = enqueuePrompt(queue, text, id);
+    return next && settle(next.items.map((item) => (item.id === id ? { ...item, agent } : item)), next.paused);
+  }
+  const startup = text.slice(agent);
+  const left = waiting.text.slice(waiting.agent);
+  const renewed = text.slice(0, agent) + (left || startup);
+  const isRenewed = waiting.agent !== 0 && renewed.length <= QUEUE_MAX_TEXT;
+  const next = isRenewed ? settle(queue.items.map((item) => (item === waiting ? { ...item, text: renewed, agent } : item)), queue.paused) : queue;
+  return left && startup && !left.endsWith(startup) ? enqueuePrompt(next, startup.trim(), id) : next;
 }
 
 export function removeQueued(queue: PromptQueue | undefined, id: string): PromptQueue | undefined {

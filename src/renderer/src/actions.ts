@@ -19,7 +19,7 @@ import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
 import { providerDisplayName, providerProgram, type ProviderId, type ProviderNameSource } from '../../shared/providers';
-import { addToQueue, goOnAfterStart } from './promptQueue';
+import { addAgentPrompt, addToQueue, goOnAfterStart } from './promptQueue';
 import type { ChatThread } from '../../shared/chat';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
@@ -297,7 +297,8 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
   // The instructions of its agent wait there too; a copy the last start left is not doubled.
   const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;
-  if (queued && !findCell(getS(), cellId)?.cell.promptQueue?.items.some((item) => item.text === queued)) addToQueue(cellId, queued);
+  if (queued && r.ok && r.queuedInstructions) addAgentPrompt(cellId, queued, r.queuedInstructions);
+  else if (queued && !findCell(getS(), cellId)?.cell.promptQueue?.items.some((item) => item.text === queued)) addToQueue(cellId, queued);
   // The startup prompt is a one-shot: once main started the CLI with it, later restarts must not send it again.
   if (r.ok && cell.startupPrompt && (r.startedWithPrompt || r.promptViaQueue || mode === 'new')) update((s) => updateCell(s, cellId, { startupPrompt: undefined }));
   if (r.ok && r.providerUnavailable) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  editQueued, enqueuePrompt, moveQueued, normalizePromptQueue, pauseQueue, promptPreview, QUEUE_MAX_ITEMS, QUEUE_MAX_TEXT, queueVerdict,
+  editQueued, enqueueAgentPrompt, enqueuePrompt, moveQueued, normalizePromptQueue, pauseQueue, promptPreview, QUEUE_MAX_ITEMS, QUEUE_MAX_TEXT, queueVerdict,
   removeQueued, resumeQueue, type PromptQueue, type QueueSignal,
 } from '../src/shared/promptQueue';
 import { defaultState, normalizeState } from '../src/shared/state';
@@ -136,5 +136,29 @@ describe('prompt queue: persistence', () => {
     const cells = loaded.projects[0].tabs[0].cells;
     expect(cells[0].promptQueue).toEqual({ items: [{ id: 'q1', text: 'next step' }], paused: 'restart' });
     expect('promptQueue' in cells[1]).toBe(false);
+  });
+});
+
+describe('the instructions of an agent that wait in the queue', () => {
+  const text = (queue: ReturnType<typeof enqueueAgentPrompt>) => queue?.items.map((item) => item.text);
+
+  it('are renewed by the next start and keep the startup prompt behind them', () => {
+    const queue = enqueuePrompt(enqueueAgentPrompt(undefined, 'Old.\n\nGo.', 4, 'a'), 'mine', 'b');
+    const next = enqueueAgentPrompt(queue, 'Newer.', 6, 'c');
+    expect(next).toEqual({ items: [{ id: 'a', text: 'Newer.\n\nGo.', agent: 6 }, { id: 'b', text: 'mine' }] });
+    expect(text(enqueueAgentPrompt(next, 'Newer.\n\nGo.', 6, 'c'))).toEqual(['Newer.\n\nGo.', 'mine']);
+    expect(text(enqueueAgentPrompt(next, 'Newer.\n\nAlso.', 6, 'c'))).toEqual(['Newer.\n\nGo.', 'mine', 'Also.']);
+    expect(text(enqueueAgentPrompt(enqueueAgentPrompt(undefined, 'Old.', 4, 'a'), 'New.\n\nGo.', 4, 'c'))).toEqual(['New.\n\nGo.']);
+  });
+
+  it('stay as the user edited them', () => {
+    const edited = editQueued(enqueueAgentPrompt(undefined, 'Old.\n\nGo.', 4, 'a'), 'a', 'My own.');
+    expect(text(enqueueAgentPrompt(edited, 'New.', 4, 'c'))).toEqual(['My own.']);
+  });
+
+  it('are known after a restart of the app', () => {
+    const queue = enqueueAgentPrompt(undefined, 'Old.\n\nGo.', 4, 'a')!;
+    expect(normalizePromptQueue(JSON.parse(JSON.stringify(queue)), true)).toEqual({ ...queue, paused: 'restart' });
+    for (const agent of [-1, 1.5, 99, '4']) expect(normalizePromptQueue({ items: [{ id: 'a', text: 'Old.', agent }] })).toEqual({ items: [{ id: 'a', text: 'Old.' }] });
   });
 });
