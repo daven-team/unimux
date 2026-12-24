@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_catalog::{
-    AgentDefinition, AgentEntry, AgentScope, CatalogProblem, CatalogStore, ProblemCode, agent_ref, render_agent,
+    AgentDefinition, AgentEntry, AgentScope, CatalogProblem, CatalogStore, ProblemCode, agent_ref, render_agent, shown_text,
 };
 use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
@@ -22,8 +22,8 @@ use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO, SPAWN_HIGHER_PERMISSION,
-    SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO,
+    SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
 };
 use unimux_mcp::service::model;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord};
@@ -196,11 +196,19 @@ fn entry_of(entry: Value) -> Result<AgentEntry, OpError> {
     serde_json::from_value(entry).map_err(|_| OpError::message("The agent could not be read."))
 }
 
-/// The agent's name, with the project of a project's agent (the user may have one of the same name).
+/// The agent as the window shows it, with the name of its file, which no agent can change, and the project of a project's
+/// agent (the user may have one of the same name).
 fn named(bridge: &AppBridge, entry: &AgentEntry) -> String {
     let state = bridge.state();
     let project = entry.project_id.as_deref().and_then(|id| project_of(&state, id)?.get("name")?.as_str());
-    project.map_or_else(|| entry.def.name.clone(), |project| format!("{} ({project})", entry.def.name))
+    with_file_name(entry.shown_name(), &entry.def.name, project)
+}
+
+fn with_file_name(shown: Option<String>, file: &str, project: Option<&str>) -> String {
+    let shown = shown.filter(|shown| shown != file);
+    let (name, file) = shown.as_deref().map_or((file, None), |shown| (shown, Some(file)));
+    let more: Vec<&str> = file.into_iter().chain(project).collect();
+    if more.is_empty() { name.to_string() } else { format!("{name} ({})", more.join(", ")) }
 }
 
 fn provider_of(def: &AgentDefinition) -> &str {
@@ -376,7 +384,8 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
     if privileged {
         let diff = CatalogStore::text_diff("", &render_agent(&def));
-        let question = ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, name).with_diff(diff);
+        let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
+        let question = ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, with_file_name(shown, name, None)).with_diff(diff);
         if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
             return Ok(json!({ "denied": true }));
         }
@@ -398,8 +407,15 @@ fn raises(old: &AgentDefinition, new: &AgentDefinition) -> bool {
     permission || tools || servers_of(new).iter().any(|s| !servers_of(old).contains(s)) || provider_of(old) != provider_of(new)
 }
 
-/// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, and any
-/// change of a file Claude Code reads too. The hash makes sure that nothing else was changed meanwhile.
+/// Whether the user would pick `new` for something else than `old`: by another name, or by a first task that a click sends.
+fn looks_different(old: &AgentDefinition, new: &AgentDefinition) -> bool {
+    let face = |def: &AgentDefinition| def.unimux.clone().map(|u| (u.display_name, u.starters)).unwrap_or_default();
+    face(old) != face(new)
+}
+
+/// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, the name
+/// and the first tasks the user sees, and any change of a file Claude Code reads too. The hash makes sure that nothing else
+/// was changed meanwhile.
 async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
     if call.args.as_object().is_none_or(|args| args.keys().all(|key| key == "action" || key == "agentRef")) {
         return Err(OpError::message(NOTHING));
@@ -419,8 +435,14 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
     check(bridge, agent, &def, &entry.problems).await?;
     let instructions = def.instructions != entry.def.instructions;
     let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
-    if instructions || raises(&entry.def, &def) || entry.scope != AgentScope::Unimux {
-        let key = if only { CONFIRM_AGENT_INSTRUCTIONS } else { CONFIRM_AGENT_PRIVILEGED };
+    let raises = raises(&entry.def, &def);
+    let face = looks_different(&entry.def, &def);
+    if instructions || raises || face || entry.scope != AgentScope::Unimux {
+        let key = match () {
+            () if only => CONFIRM_AGENT_INSTRUCTIONS,
+            () if face && !instructions && !raises => CONFIRM_AGENT_FACE,
+            () => CONFIRM_AGENT_PRIVILEGED,
+        };
         let question = ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def));
         if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
             return Ok(json!({ "denied": true }));

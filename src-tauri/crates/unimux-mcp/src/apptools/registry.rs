@@ -157,6 +157,9 @@ pub const MCP_SERVER_OFF: &str = "wyłączyć";
 pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP";
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
+/// `agents update` of the name the user sees or of the first tasks, when nothing of the above changes (asked with the diff,
+/// always): the user picks an agent by them.
+pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
 /// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission,
 /// `{reasons}` are some of the five below, in the user's language.
@@ -222,6 +225,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_MCP_SERVER_TOGGLE,
         CONFIRM_AGENT_PRIVILEGED,
         CONFIRM_AGENT_INSTRUCTIONS,
+        CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,

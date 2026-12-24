@@ -198,7 +198,8 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     }
 }
 
-/// The name the user reads, the job and the first tasks go into the file, and what the window would cut is refused.
+/// The name the user reads, the job and the first tasks go into the file, and what the window would cut is refused. The user
+/// picks an agent by its name and clicks its first tasks, so a change of them is asked for.
 #[tokio::test]
 async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
     let lab = lab();
@@ -213,8 +214,20 @@ async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
         args
     };
     for (action, name) in [("create", "tester"), ("update", "reviewer")] {
-        let saved = run(&lab, with(action, &face)).await.unwrap();
-        assert_eq!(saved["displayName"], "Code reviewer");
+        let saved = if action == "create" {
+            run(&lab, with(action, &face)).await
+        } else {
+            let before = text(&lab, name);
+            let (question, answer) = asked(&lab, "plain", with(action, &face), false).await;
+            assert_eq!(
+                (question["actionKey"].as_str(), question["target"].as_str()),
+                (Some(CONFIRM_AGENT_FACE), Some("reviewer"))
+            );
+            assert!(question["diff"].as_str().unwrap().contains("\n+  displayName: Code reviewer\n"), "{question}");
+            assert_eq!((answer, text(&lab, name)), (Ok(json!({ "denied": true })), before));
+            asked(&lab, "plain", with(action, &face), true).await.1
+        };
+        assert_eq!(saved.unwrap()["displayName"], "Code reviewer");
         let read = run(&lab, json!({ "action": "read", "agentRef": format!("unimux:{name}") })).await.unwrap();
         for (key, value) in [("title", &face["title"]), ("starters", &face["starters"]), ("icon", &face["icon"])] {
             assert_eq!(&read[key], value, "{name} {key}");
@@ -231,7 +244,19 @@ async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
         }
         assert_eq!(text(&lab, name), before);
     }
-    run(&lab, with("update", &json!({ "displayName": "", "starters": [] }))).await.unwrap();
+    // The picture, the colour and the job do not ask; the questions name the file too, which no agent can change.
+    lab.sent.lock().clear();
+    run(&lab, with("update", &json!({ "icon": "shield", "color": "#c9a94a", "title": "Finds problems" }))).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    for (more, key) in [
+        (json!({ "starters": ["Deploy it"] }), CONFIRM_AGENT_FACE),
+        (json!({ "displayName": "Tester", "permission": "auto" }), CONFIRM_AGENT_PRIVILEGED),
+        (json!({ "instructions": "Be brief." }), CONFIRM_AGENT_INSTRUCTIONS),
+    ] {
+        let (question, _) = asked(&lab, "plain", with("update", &more), false).await;
+        assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(key), Some("Code reviewer (reviewer)")));
+    }
+    asked(&lab, "plain", with("update", &json!({ "displayName": "", "starters": [] })), true).await.1.unwrap();
     let text = text(&lab, "reviewer");
     assert!(!text.contains("displayName") && !text.contains("starters") && text.contains("title: Finds"), "{text}");
 }

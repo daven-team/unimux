@@ -11,7 +11,7 @@ pub mod store;
 
 pub use agents::{
     AgentDefinition, AgentParseError, KnownNames, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, parse_agent, render_agent,
-    validate_agent,
+    shown_text, validate_agent,
 };
 pub use codex_skills::{CODEX_SKILL_LAYOUTS, CodexSkillLayout, CodexSkillsCtx, codex_skill_dirs};
 pub use frontmatter::{Frontmatter, MAX_AGENT_FILE, is_kebab_name};

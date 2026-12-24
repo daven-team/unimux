@@ -16,7 +16,7 @@ use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use crate::agents::{
     AgentDefinition, KnownNames, PERMISSIONS, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, read_agent_text, render_agent,
-    split_commas, validate_agent,
+    shown_text, split_commas, validate_agent,
 };
 use crate::codex_skills::CodexSkillsCtx;
 use crate::frontmatter::{MAX_AGENT_FILE, is_kebab_name};
@@ -58,6 +58,13 @@ pub struct AgentEntry {
     pub read_by_claude: bool,
     pub problems: Vec<CatalogProblem>,
     pub editable: bool,
+}
+
+impl AgentEntry {
+    /// What the window calls the agent when its file gives it a name for the user (`shownName` in agentNames.ts).
+    pub fn shown_name(&self) -> Option<String> {
+        shown_text(self.def.unimux.as_ref().filter(|_| is_readable(self))?.display_name.as_deref()?)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -220,6 +227,8 @@ struct State {
     seen: Option<(Instant, Signature)>,
     /// The lock file of the skill copies.
     mirror_lock: Option<Arc<Path>>,
+    /// Ref -> what the window calls the agent, for those whose file gives them another name.
+    names: BTreeMap<String, String>,
 }
 
 /// No lock is held while files are read: a slow network folder never blocks the other callers.
@@ -265,12 +274,18 @@ impl CatalogStore {
             View::of(&state)
         };
         let signature = view.signature();
+        let is_new = |state: &State| state.seen.as_ref().is_none_or(|(_, before)| *before != signature);
+        let changed = is_new(&self.state.read());
+        let names = changed.then(|| view.shown_names());
         let mut state = self.state.write();
         if !Arc::ptr_eq(&state.roots, &view.roots) || !Arc::ptr_eq(&state.context, &view.context) {
             // New roots or context came in meanwhile: the next call looks at those folders.
             return true;
         }
-        let changed = state.seen.as_ref().is_none_or(|(_, before)| *before != signature);
+        let changed = is_new(&state);
+        if let Some(names) = names {
+            state.names = names;
+        }
         state.seen = Some((now, signature));
         changed
     }
@@ -289,11 +304,30 @@ impl CatalogStore {
                 Some(file_entry(scope, project, &file.stem, &file.path, data, &known))
             }));
         }
+        self.remember(&list);
         list
     }
 
     pub fn read_agent(&self, agent_ref: &str) -> Result<AgentEntry, CatalogError> {
-        self.view().read(agent_ref)
+        let entry = self.view().read(agent_ref)?;
+        self.remember(std::slice::from_ref(&entry));
+        Ok(entry)
+    }
+
+    /// What the window calls an agent with another name than its ref says, as its file was last read: this reads nothing, so
+    /// the message of a user can wait for it.
+    pub fn shown_name(&self, agent_ref: &str) -> Option<String> {
+        self.state.read().names.get(agent_ref).cloned()
+    }
+
+    fn remember(&self, entries: &[AgentEntry]) {
+        let mut state = self.state.write();
+        for entry in entries {
+            match entry.shown_name() {
+                Some(name) => state.names.insert(entry.agent_ref.clone(), name),
+                None => state.names.remove(&entry.agent_ref),
+            };
+        }
     }
 
     /// Writes a definition. `expected_hash` is the hash of the entry it was edited from, `None` for a new agent.
@@ -347,7 +381,9 @@ impl CatalogStore {
         let target = if linked { fs::canonicalize(&path).map_err(|e| CatalogError::io(&path, &e))? } else { path.clone() };
         atomic_write(&target, text.as_bytes(), &AtomicWriteOptions::default()).map_err(|e| CatalogError::io(&target, &e))?;
         let known = view.known_names(scope, project);
-        Ok(file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known))
+        let entry = file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known);
+        self.remember(std::slice::from_ref(&entry));
+        Ok(entry)
     }
 
     /// Moves the file of an agent to the bin; without `bin` it is gone for good.
@@ -358,7 +394,9 @@ impl CatalogStore {
             return Err(read_only(agent_ref));
         };
         check_hash(agent_ref, &current.hash, expected_hash)?;
-        discard(path, bin, |path| fs::remove_file(path))
+        discard(path, bin, |path| fs::remove_file(path))?;
+        self.state.write().names.remove(agent_ref);
+        Ok(())
     }
 
     /// Copies an agent under a new name, also a built-in one. Full access that a project file asked for stays off in the copy,
@@ -424,6 +462,7 @@ impl CatalogStore {
     ) -> Result<LaunchParts, CatalogError> {
         let view = self.view();
         let entry = view.read(agent_ref)?;
+        self.remember(std::slice::from_ref(&entry));
         if !is_readable(&entry) {
             return Err(CatalogError::invalid(entry.problems));
         }
@@ -515,6 +554,21 @@ impl View {
         let projects = self.roots.projects.iter().map(|(_, root)| project_agents(root));
         let agents = dirs.chain(projects).flat_map(|dir| agent_files(&dir)).map(|f| (f.path, f.len, f.modified));
         agents.chain(self.skill_signature()).chain(self.mirror_signature()).collect()
+    }
+
+    /// The names for the user in the files of every folder.
+    fn shown_names(&self) -> BTreeMap<String, String> {
+        let projects = self.roots.projects.iter().map(|(id, _)| (AgentScope::Project, Some(id.as_str())));
+        let scopes = [(AgentScope::Unimux, None), (AgentScope::User, None)].into_iter().chain(projects);
+        let files = scopes.filter_map(|(scope, project)| Some((scope, project, agent_files(&self.dir(scope, project)?))));
+        let names = files.flat_map(|(scope, project, files)| {
+            files.into_iter().filter_map(move |file| {
+                let data = read_file(&file.path, MAX_AGENT_FILE).transpose()?;
+                let entry = file_entry(scope, project, &file.stem, &file.path, data, &KnownNames::default());
+                Some((entry.shown_name()?, entry.agent_ref))
+            })
+        });
+        names.map(|(name, agent)| (agent, name)).collect()
     }
 
     fn read(&self, agent_ref: &str) -> Result<AgentEntry, CatalogError> {
@@ -951,6 +1005,40 @@ mod tests {
         assert_ne!(second.hash, e.hash);
         assert_eq!(second.def.instructions, "New\ntext");
         assert_eq!(std::fs::read_dir(tmp.path().join("data/agents")).unwrap().count(), 1);
+    }
+
+    /// The names are there without a look at the disk, also of a project the window does not show, and follow every change.
+    #[test]
+    fn shown_names_are_kept_and_follow_the_files() {
+        let (tmp, s) = store();
+        let named =
+            |name: &str, shown: &str| format!("---\nname: {name}\ndescription: d\nunimux:\n  displayName: {shown}\n---\nx\n");
+        write(&tmp, "proj/.claude/agents/docs.md", named("docs", "Pisarz"));
+        write(&tmp, "data/agents/plain.md", text("plain"));
+        assert_eq!(s.shown_name("project:p1:docs"), None, "nothing was read yet");
+        s.refresh_if_changed();
+        assert_eq!((s.shown_name("project:p1:docs").as_deref(), s.shown_name("unimux:plain")), (Some("Pisarz"), None));
+        // Whatever a message waits for reads no file.
+        fs::remove_file(tmp.path().join("proj/.claude/agents/docs.md")).unwrap();
+        assert_eq!(s.shown_name("project:p1:docs").as_deref(), Some("Pisarz"));
+
+        let mut def = def("reviewer");
+        def.unimux = Some(UnimuxAgentFields { display_name: Some("  Code\n\u{202e}reviewer ".into()), ..Default::default() });
+        let saved = s.save_agent("unimux:reviewer", &def, None).unwrap();
+        assert_eq!(s.shown_name("unimux:reviewer").as_deref(), Some("Code reviewer"));
+        write(&tmp, "data/agents/reviewer.md", named("reviewer", &"x".repeat(70)));
+        s.list_agents(None);
+        assert_eq!(s.shown_name("unimux:reviewer").unwrap(), format!("{}\u{2026}", "x".repeat(59)));
+        write(&tmp, "data/agents/reviewer.md", text("reviewer"));
+        assert_ne!(s.read_agent("unimux:reviewer").unwrap().hash, saved.hash);
+        assert_eq!(s.shown_name("unimux:reviewer"), None);
+        write(&tmp, "data/agents/reviewer.md", named("reviewer", "Again"));
+        let hash = s.read_agent("unimux:reviewer").unwrap().hash;
+        s.delete_agent("unimux:reviewer", &hash, None).unwrap();
+        assert_eq!(s.shown_name("unimux:reviewer"), None);
+        // What was read of a broken file is never shown as its content.
+        write(&tmp, "data/agents/broken.md", "---\nunimux: [\n---\n");
+        assert_eq!(s.read_agent("unimux:broken").unwrap().shown_name(), None);
     }
 
     #[test]

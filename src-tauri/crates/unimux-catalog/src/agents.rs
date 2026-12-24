@@ -119,6 +119,26 @@ pub(crate) fn read_agent_text(text: &str, file_stem: &str) -> (AgentDefinition, 
     (def, keys.problems)
 }
 
+/// The longest name the window shows (`MAX_DISPLAY_NAME` in agentNames.ts).
+const MAX_SHOWN_NAME: usize = 60;
+
+/// A name of a file as the window shows it (`shortLine` in agentNames.ts): on one line, cut, and without characters that
+/// nobody sees or that turn the text around. None when nothing is left.
+pub fn shown_text(text: &str) -> Option<String> {
+    let hides = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{180e}' | '\u{200b}'..='\u{200f}')
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0001}'..='\u{e007f}')
+    };
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !hides(*c)).collect();
+    let line = line.trim();
+    if line.chars().count() <= MAX_SHOWN_NAME {
+        return Some(line.to_owned()).filter(|line| !line.is_empty());
+    }
+    let start: String = line.chars().take(MAX_SHOWN_NAME - 1).collect();
+    Some(format!("{}\u{2026}", start.trim_end()))
+}
+
 fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProblem>) {
     let mut keys = Fields { map, prefix: "unimux.", problems: Vec::new() };
     let fields = UnimuxAgentFields {
