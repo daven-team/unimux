@@ -12,6 +12,8 @@ import type { CellSignals } from '../src/shared/status';
 const base = '../src/renderer/src/';
 const LAYOUT = { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] };
 const WAIT = { id: 'w', text: 'wait "ci" woke up', auto: true, keep: true };
+/** An inbox notice to an agent of a team. */
+const NOTICE = { id: 'n', text: 'unimux: new task: read_inbox', auto: true };
 const MINE = { id: 'u', text: 'my own' };
 
 let page: Record<string, any>;
@@ -350,22 +352,28 @@ it('follows the waits also when the backend does not say what it kept', async ()
 
 it('sends what waits in the queue after a restart, whatever the old CLI had asked', async () => {
   const asked: CellSignals = { up: true, hooked: true, status: 'waiting', reason: 'attention' };
-  signals = { cl: asked, own: asked, held: asked };
-  await boot({ cl: { items: [WAIT] }, own: { items: [WAIT, MINE] }, held: { items: [WAIT] } });
+  const ids = ['cl', 'team', 'told', 'own', 'held'];
+  signals = Object.fromEntries(ids.map((id) => [id, asked]));
+  await boot({ cl: { items: [WAIT] }, team: { items: [WAIT, NOTICE] }, told: { items: [NOTICE] }, own: { items: [WAIT, NOTICE, MINE] }, held: { items: [WAIT, NOTICE] } });
   page.initPromptQueue();
   await run(1000);
   page.pauseCellQueue('held');
-  expect(['cl', 'own', 'held'].map((id) => queueOf(id).paused)).toEqual(['question', 'question', 'user']);
-  for (const id of ['cl', 'own', 'held']) {
+  expect(ids.map((id) => queueOf(id).paused)).toEqual(['question', 'question', 'question', 'question', 'user']);
+  for (const id of ids) {
     says('cell:restarted', id, false);
     says('cell:hook', id, 'session', { source: 'resume' });
     await shows(id, 'Do you trust the files in this folder?', '❯ 1. Yes, proceed', '  2. No, exit');
   }
   await run(10_000);
-  expect([queueOf('cl').paused, pasted]).toEqual([undefined, []]);
-  for (const id of ['cl', 'own', 'held']) await shows(id, '❯ ');
+  expect([ids.map((id) => queueOf(id).paused), pasted]).toEqual([[undefined, undefined, undefined, 'question', 'user'], []]);
+  for (const id of ids) await shows(id, '❯ ');
   await run(10_000);
-  expect(pasted).toEqual([['cl', WAIT.text]]);
+  expect([...pasted].sort()).toEqual([['cl', WAIT.text], ['team', WAIT.text], ['told', NOTICE.text]]);
+  pasted.length = 0;
+  says('cell:hook', 'team', 'prompt');
+  says('cell:hook', 'team', 'stop');
+  await run(3000);
+  expect(pasted).toEqual([['team', NOTICE.text]]);
   expect([queueOf('own').paused, queueOf('held').paused]).toEqual(['question', 'user']);
 });
 

@@ -7,7 +7,7 @@ import { cellCwd, findCell, getProfile } from '../../shared/state';
 import { cellStopped } from './actions';
 import { alertForStatus } from './alerts';
 import { handleCellHook, initLoginResume } from './loginResume';
-import { goOnAfterStart } from './promptQueue';
+import { goOnCellQueue } from './promptQueue';
 import { getS, setUi, type Ui } from './store';
 import { terminals } from './terminals/TerminalManager';
 import { noteAgentTurnEnd } from './turnRefresh';
@@ -65,7 +65,7 @@ export function followCells(waits: (cellId: string) => void = () => undefined): 
       return { statuses: { ...ui.statuses, [cellId]: 'exited' }, failures };
     });
   });
-  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
+  window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnCellQueue(cellId); });
   window.mc.on('cell:stopped', cellStopped);
   window.mc.on('cell:hook', handleCellHook);
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.

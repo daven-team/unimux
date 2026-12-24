@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { findCell, getProfile, uid, updateCell } from '../../shared/state';
 import {
-  editQueued, enqueueAgentPrompt, enqueuePrompt, goOnWith, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
+  editQueued, enqueueAgentPrompt, enqueuePrompt, goOnByItself, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
   PROMPT_LINE_MS, type PromptQueue, type QueuePause, type QueueVerdict,
 } from '../../shared/promptQueue';
 import type { PromptLine } from '../../shared/promptLine';
@@ -235,12 +235,10 @@ export function resumeCellQueue(cellId: string): void {
   editQueue(cellId, resumeQueue);
 }
 /**
- * The CLI of a cell was started again: prompts of unimux go on, whatever the old one asked or failed at ended with it. A prompt
- * of the user asks first.
+ * Prompts of unimux go on: the CLI of the cell was started again, so whatever the old one asked or failed at ended with it, or
+ * `continue` went out to an agent that had stopped at the usage limit (renderer/loginResume.ts). A prompt of the user asks first.
  */
-export const goOnAfterStart = (cellId: string): void => editQueue(cellId, (q) => goOnWith(q, (item) => !!item.keep));
-/** `continue` went out to an agent that had stopped at the usage limit (renderer/loginResume.ts): prompts of unimux follow its turn. */
-export const goOnAfterContinue = (cellId: string): void => editQueue(cellId, (q) => goOnWith(q, (item) => !!item.auto));
+export const goOnCellQueue = (cellId: string): void => editQueue(cellId, goOnByItself);
 /** The queue holds a prompt the user wrote. */
 export const userQueued = (cellId: string): boolean => !!findCell(getS(), cellId)?.cell.promptQueue?.items.some((item) => !item.auto);
 /** "Send now": the user's explicit choice, also while the agent works (it takes it into its own input queue), but no answer to it. */

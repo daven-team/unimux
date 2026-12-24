@@ -23,7 +23,7 @@ import { isStarted } from './actions';
 import { stateHere } from './agentPrompt';
 import { profileName } from './cliUi';
 import { tr } from './i18n';
-import { deliverPrompt, goOnAfterContinue, promptPending, typedSinceSettled, userQueued } from './promptQueue';
+import { deliverPrompt, goOnCellQueue, promptPending, typedSinceSettled, userQueued } from './promptQueue';
 import { getS, getUi, toast } from './store';
 import { terminals } from './terminals/TerminalManager';
 
@@ -104,7 +104,7 @@ function pasteContinue(cellId: string): boolean {
   if (!deliverPrompt(cellId, LOGIN_RESUME_PROMPT, false)) return false;
   pending.delete(cellId);
   sentAt.set(cellId, Date.now());
-  goOnAfterContinue(cellId);
+  goOnCellQueue(cellId);
   return true;
 }
 

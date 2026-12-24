@@ -145,9 +145,9 @@ export function resumeQueue(queue: PromptQueue | undefined): PromptQueue | undef
   return settle(queue.items, undefined);
 }
 
-/** The queue once the agent goes on: with nothing but prompts of unimux (`mine`) nobody resumes it, so only the user's own pause stays. */
-export function goOnWith(queue: PromptQueue | undefined, mine: (item: QueuedPrompt) => boolean): PromptQueue | undefined {
-  return queue?.paused !== 'user' && queue?.items.every(mine) ? resumeQueue(queue) : queue;
+/** The queue once the agent goes on: with nothing but prompts of unimux (`auto`) nobody resumes it, so only the user's own pause stays. */
+export function goOnByItself(queue: PromptQueue | undefined): PromptQueue | undefined {
+  return queue?.paused !== 'user' && queue?.items.every((item) => item.auto) ? resumeQueue(queue) : queue;
 }
 
 /** What a cell shows of itself to the queue, gathered by the renderer from its status tracker and the store. */

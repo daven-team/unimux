@@ -178,10 +178,10 @@ it('goes on after a restart of the CLI only with prompts of unimux', () => {
   for (const [item, then] of [[WAIT, undefined], [{ id: 'u', text: 'my own' }, 'exited']] as const) {
     open('claude', item);
     queue.pauseCellQueue('a', 'exited');
-    queue.goOnAfterStart('a');
+    queue.goOnCellQueue('a');
     expect(pausedAt()).toBe(then);
   }
   queue.pauseCellQueue('a', 'user');
-  queue.goOnAfterStart('a');
+  queue.goOnCellQueue('a');
   expect(pausedAt()).toBe('user');
 });
