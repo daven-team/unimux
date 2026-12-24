@@ -37,6 +37,8 @@
 .ui-menu__lead svg { width: var(--icon-md); height: var(--icon-md); }
 .ui-menu__item--danger .ui-menu__lead { color: inherit; }
 .ui-menu__label { flex: 1; min-width: 0; max-width: var(--menu-max-width); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-menu__description { display: block; padding-bottom: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); white-space: normal; }
+.ui-menu__item:has(.ui-menu__description) { padding-top: var(--space-2); }
 .ui-menu__swatch {
   display: inline-block; width: var(--swatch-size); height: var(--swatch-size); margin-right: var(--space-4);
   border-radius: var(--radius-pill); vertical-align: 0; box-shadow: inset 0 0 0 1px var(--surface-active);

@@ -138,6 +138,7 @@ describe('the skills page', () => {
 
   it('writes a new skill into the project', async () => {
     await click('skill-new');
+    expect(q('skill-editor').querySelector('.catalog-skill-editor__text > .ui-field__label')!.textContent).toBe(field('text').getAttribute('aria-label'));
     expect(await axeViolations(q('skill-editor'))).toEqual([]);
     await click('skill-editor-save');
     expect([api.save.mock.calls.length, document.activeElement]).toEqual([0, q('skill-editor-name')]);

@@ -194,6 +194,11 @@ export async function archiveThread(threadId: string, archived: boolean): Promis
   else if (archived) closeTab(threadId);
 }
 
+export async function renameThread(threadId: string, title: string): Promise<void> {
+  const failure = await chatFailure(() => window.mc.chat.rename(threadId, title));
+  if (failure) toast(tr(failureText(failure)), 'error');
+}
+
 /** One agent; for one that left the directory (its provider is turned off) what its thread still tells. */
 export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary {
   const known = useAgentDirectory().find((a) => a.agentRef === agentRef);

@@ -253,6 +253,34 @@ describe('the row', () => {
     await show([user(1), ...items(1, 'cc', { exitCode: null, isError: true }), ...items(2, ''), end(1)], 'work');
     expect(toggle().textContent).toBe('Worked for 2 min · steps: 2 · failed: 2');
   });
+  it('counts the steps the user refused apart from those that failed', async () => {
+    const answered = (id: string, kind: string, decision: object, details: object | null = null): ThreadEvent[] => [
+      { type: 'approval', request: { requestId: id, kind, summary: '', details, options: [] } } as unknown as ThreadEvent,
+      { type: 'approvalDone', requestId: id, decision: { optionId: 'x', kind: 'deny', by: 'user', ...decision } } as ThreadEvent,
+    ];
+    const rm = { command: 'rm -rf dist' };
+    const item = { id: 'rm', turnId: 't1:1', startedAt: 1, endedAt: null, ...bodies.c, ...rm, exitCode: null };
+    const begun = { type: 'itemStarted', item } as ThreadEvent;
+    const denied = { type: 'itemCompleted', item: { ...item, endedAt: 2, isError: true } } as ThreadEvent;
+    const count = async (...events: ThreadEvent[]) => {
+      await show([user(1), ...events, end(1)], 'work');
+      const text = toggle().textContent!.replace('Worked for 2 min · ', '');
+      // The red is for what failed.
+      expect(mounted.container.querySelector('.chat-work__failed')?.textContent ?? '').not.toContain('denied');
+      await mounted.unmount();
+      return text;
+    };
+    expect(await count(begun, ...answered('q', 'command', {}, rm), denied)).toBe('steps: 1 · denied: 1');
+    // A command that ran and failed stays a failure, whichever came first.
+    expect(await count(begun, ...items(1, 'c'), ...answered('q', 'command', { kind: 'cancel' }, rm), denied)).toBe('steps: 2 · failed: 1 · denied: 1');
+    // A change that was not applied (Codex), then a denied edit (Claude), each after a tool that failed on its own.
+    expect(await count(...items(1, 'kf'), ...answered('q', 'fileChange', {}))).toBe('steps: 2 · failed: 1 · denied: 1');
+    expect(await count(...items(1, 'kk'), ...answered('q', 'fileChange', {}), ...answered('r', 'tool', { kind: 'allowOnce' }))).toBe('steps: 2 · failed: 1 · denied: 1');
+    // Nobody refused what ran out of time, and more permissions are no step.
+    expect(await count(begun, ...answered('q', 'command', { by: 'timeout' }, rm), denied)).toBe('steps: 1 · failed: 1');
+    expect(await count(...items(1, 'k'), ...answered('q', 'permissions', {}))).toBe('steps: 1 · failed: 1');
+    mounted = await mount(h('div'));
+  });
   it('does not call the loaded steps all of them', async () => {
     const page = (events: ThreadEvent[], from: number, cursor: string | null) => ({ threadId: 't1', events: events.map((event, i) => ({ seq: from + i, at: 1, event })), cursor, hasOlder: cursor !== null });
     const all = [user(1), ...items(1, 'crra'), end(1)];

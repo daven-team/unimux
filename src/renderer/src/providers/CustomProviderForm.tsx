@@ -41,7 +41,7 @@ export function CustomProviderForm({ provider, onSaved, onClose }: { provider?: 
         <Field label={tr('Nazwa')} error={sent && !name.trim() ? tr('Podaj nazwę') : null}>
           <Input value={name} maxLength={80} testId="provider-form-name" onChange={setName} />
         </Field>
-        <Field label={tr('Polecenie')} hint={tr('Nazwa programu z PATH albo pełna ścieżka.')} error={sent && !command.trim() ? tr('Podaj polecenie') : null}>
+        <Field label={tr('Polecenie')} hint={tr('Nazwa programu, który uruchamiasz też w terminalu (jest w PATH), albo pełna ścieżka do niego.')} error={sent && !command.trim() ? tr('Podaj polecenie') : null}>
           <Input value={command} maxLength={1024} testId="provider-form-command" onChange={setCommand} />
         </Field>
         <Field label={tr('Argumenty')} hint={tr('Po jednym w wierszu.')}>

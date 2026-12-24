@@ -97,7 +97,6 @@ export const galleryMessages = {
   'Dodane umiejętności: {names}.': ['Skills added: {names}.', 'Hinzugefügte Skills: {names}.', 'Habilidades añadidas: {names}.', 'Compétences ajoutées : {names}.', 'Habilidades adicionadas: {names}.'],
   'Agent nie został dodany.': ['The agent was not added.', 'Der Agent wurde nicht hinzugefügt.', 'El agente no se añadió.', 'L\'agent n\'a pas été ajouté.', 'O agente não foi adicionado.'],
   'Rozpocznij rozmowę': ['Start a conversation', 'Gespräch beginnen', 'Iniciar una conversación', 'Commencer une conversation', 'Iniciar uma conversa'],
-  'Napisane po angielsku. Agent odpowiada w Twoim języku.': ['The agent answers in your language.', 'Auf Englisch geschrieben. Der Agent antwortet in deiner Sprache.', 'Escrito en inglés. El agente responde en tu idioma.', 'Écrit en anglais. L\'agent répond dans votre langue.', 'Escrito em inglês. O agente responde na sua língua.'],
   'Agent, który wykona kroki': ['Agent that does the steps', 'Agent, der die Schritte ausführt', 'Agente que hará los pasos', 'Agent qui fera les étapes', 'Agente que fará os passos'],
   'Pokaż przepływy pracy': ['Show the workflows', 'Workflows anzeigen', 'Mostrar los flujos de trabajo', 'Afficher les workflows', 'Mostrar os fluxos de trabalho'],
 

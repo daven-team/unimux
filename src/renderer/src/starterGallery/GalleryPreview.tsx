@@ -97,6 +97,17 @@ function MarkdownText({ text }: { text: string }) {
   return <div className="markdown-preview starter-preview__text" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** Above a text in English: whom it is for. The description is the part of it by which an agent knows when to use the item. */
+function ForAgents({ description }: { description: string }) {
+  const { tr } = useI18n();
+  return (
+    <>
+      <p className="starter-preview__muted">{tr('Po angielsku, bo czyta to agent. Tobie odpowiada w Twoim języku.')}</p>
+      <p className="starter-preview__description" lang="en">{description}</p>
+    </>
+  );
+}
+
 const SKILL_STATES: Record<NeededSkill, MessageKey> = {
   new: 'zostanie dodana razem z agentem',
   same: 'już ją masz',
@@ -216,10 +227,9 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
             </>
           ),
         }]),
-        { label: 'Opis', value: item.description },
       ]}
       textTitle="Instrukcje"
-      text={<><p className="starter-preview__muted">{tr('Napisane po angielsku. Agent odpowiada w Twoim języku.')}</p><MarkdownText text={item.instructions} /></>}
+      text={<><ForAgents description={item.description} /><MarkdownText text={item.instructions} /></>}
     >
       <Field label={tr('Nazwa')} error={nameError && tr(nameError)} hint={typed === null && name !== item.id ? tr('Nazwa {name} jest zajęta, więc ta jest inna.', { name: item.id }) : undefined}>
         <Input value={name} onChange={setTyped} disabled={isBusy} testId="gallery-name" />
@@ -283,10 +293,9 @@ function SkillPreview({ item, own, projectId, onClose, onEdit }: PreviewProps<St
       facts={[
         { label: 'Uprawnienia', value: tr('To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.') },
         ...(added ? [] : [{ label: 'Miejsce' as const, value: <><span className="starter-preview__path">{skillPath(own, scope, scope === 'project' ? projectPath : null, name)}</span><SkillCopies own={own} /></> }]),
-        { label: 'Opis', value: item.description },
       ]}
       textTitle="Zawartość SKILL.md"
-      text={<><p className="starter-preview__muted">{tr('Napisane po angielsku. Agent odpowiada w Twoim języku.')}</p><MarkdownText text={readStarterFile(item.text).body} /></>}
+      text={<><ForAgents description={item.description} /><MarkdownText text={readStarterFile(item.text).body} /></>}
       choice={projectPath !== '' && saved === null && (
         <SegmentedControl
           ariaLabel={tr('Miejsce')}

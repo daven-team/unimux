@@ -2,7 +2,7 @@
 import type { ModelInfo, PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
-import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
+import { PROVIDER_REGISTRY, type AgentTransport } from '../../../shared/providers.gen';
 import type { ThreadModel } from './threadModel';
 
 /** Without the models the provider hides and those the user hid (`ProviderPrefs.hiddenModels`). */
@@ -26,6 +26,31 @@ export const PERMISSION_LABELS: Record<PermissionLevel, MessageKey> = {
 
 export function permissionChoices(): { value: PermissionLevel; label: MessageKey }[] {
   return (['ask', 'auto', 'full'] as const).map((value) => ({ value, label: PERMISSION_LABELS[value] }));
+}
+
+/**
+ * What an agent of a provider with this `transport` may do at a level, in one line (its name goes in as `provider`): the modes of
+ * `claude/session.rs`, `policy_for` of `codex/map.rs`, `permission_for` of `policy.rs` (Pi asks nobody) and `mode_for` of `acp/flavor.rs`.
+ */
+export function permissionNote(transport: AgentTransport | null, level: PermissionLevel): MessageKey {
+  switch (transport) {
+    case 'claude-stream-json':
+      if (level === 'ask') return 'Pyta przed zmianą plików i przed większością poleceń.';
+      if (level === 'auto') return 'Zmienia pliki projektu bez pytania, pyta przed większością poleceń.';
+      break;
+    case 'codex-app-server':
+      if (level === 'ask') return 'Pracuje w folderze projektu bez pytania, pyta, zanim zmieni coś poza nim.';
+      if (level === 'auto') return 'Nigdy nie pyta. Twoich plików poza folderem projektu nie może zmienić.';
+      break;
+    case 'pi-rpc':
+      if (level !== 'full') return '{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.';
+      break;
+    default:
+      if (level === 'ask') return '{provider} pyta o zgodę według własnych zasad.';
+      if (level === 'auto') return '{provider} pyta rzadziej, jeśli ma taki tryb. Jeśli nie, pyta jak zwykle.';
+      return '{provider} pracuje bez pytania, także poza projektem, jeśli ma taki tryb. Jeśli nie, dalej pyta.';
+  }
+  return 'Zmienia pliki i uruchamia polecenia bez pytania, także poza projektem.';
 }
 
 /** Whether the agents of a provider get the unimux tools, with which they can create an agent or a skill. */

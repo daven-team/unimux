@@ -3,7 +3,7 @@
 // Up / Down (and Tab) move past disabled items and separators, Home / End jump to the ends, Enter / Space select and
 // close, Right opens a submenu and Left closes it, a letter jumps to the next item starting with it. Every open menu is
 // its own layer (layers.ts), so Esc closes only the top one: a submenu before its menu, a menu before the dialog under it.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { useLayer } from './layers';
 import { placePopover, type Placement } from './Popover';
@@ -47,6 +47,7 @@ type OpenSub = { index: number; anchor: DOMRect; focus: boolean };
 /** One menu. A floating one (with `anchor`) places itself; otherwise it lays out in place (inside a Popover, the gallery). */
 export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bottom-start', autoFocus = 'menu', onSide, inline = false, demoStates, contextTestIds = false, testId, className }: MenuProps) {
   const tr = useUiText();
+  const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -162,6 +163,8 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
         type="button"
         role={checkbox ? 'menuitemcheckbox' : 'menuitem'}
         aria-checked={checkbox ? item.checked : undefined}
+        aria-labelledby={item.description ? `${id}-${index}-label` : undefined}
+        aria-describedby={item.description ? `${id}-${index}-description` : undefined}
         aria-disabled={item.disabled || undefined}
         aria-haspopup={hasSub ? 'menu' : undefined}
         aria-expanded={hasSub ? open : undefined}
@@ -188,7 +191,8 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
         ) : null}
         <span className="ui-menu__label">
           {item.swatch ? <span className="ui-menu__swatch" style={{ background: item.swatch }} aria-hidden="true" /> : null}
-          {item.label}
+          {item.description ? <span id={`${id}-${index}-label`}>{item.label}</span> : item.label}
+          {item.description ? <span id={`${id}-${index}-description`} className="ui-menu__description">{item.description}</span> : null}
         </span>
         {item.shortcut ? <span className="ui-menu__shortcut" data-testid={contextTestIds ? 'context-menu-hint' : undefined}>{item.shortcut}</span> : null}
         {hasSub ? <span className="ui-menu__arrow" aria-hidden="true"><Icon name="chevron-right" size={12} /></span> : null}

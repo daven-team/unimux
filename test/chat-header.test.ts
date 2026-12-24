@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatErrorText, failureText, needsProviderSettings } from '../src/renderer/src/agent/chatErrors';
-import { claudeUsesApiKey, lastTurn, modelChoices, permissionChoices, shouldShowClaudeNotice, visibleModels } from '../src/renderer/src/agent/headerLogic';
+import { claudeUsesApiKey, lastTurn, modelChoices, permissionChoices, permissionNote, shouldShowClaudeNotice, visibleModels } from '../src/renderer/src/agent/headerLogic';
+import { agentTransportOf } from '../src/renderer/src/agent/composerLogic';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import { translate } from '../src/shared/i18n';
 import type { ThreadEvent } from '../src/shared/chatEvents';
@@ -23,6 +24,17 @@ describe('chat header', () => {
     expect(permissionChoices()).toEqual([
       { value: 'ask', label: 'Pytaj' }, { value: 'auto', label: 'Automatycznie w projekcie' }, { value: 'full', label: 'Pełny dostęp' },
     ]);
+  });
+  it('says of each level what it allows with the provider at hand', () => {
+    const notes = (provider: string) => permissionChoices().map(({ value }) => translate('en', permissionNote(agentTransportOf(provider), value), { provider: 'X' }));
+    const anything = 'Changes files and runs commands without asking, also outside the project.';
+    expect(notes('claude')).toEqual(['Asks before it changes files and before most commands.', 'Changes project files without asking, asks before most commands.', anything]);
+    // Codex never asks about its own folder, and above "Ask" about nothing.
+    expect(notes('codex')).toEqual([expect.stringMatching(/^Works in the project folder without asking, asks before/), expect.stringMatching(/^Never asks/), anything]);
+    // Pi has no such question at any level.
+    expect(notes('pi')).toEqual([...Array(2).fill('X does not ask for approval: this thread runs with full access.'), anything]);
+    // What the modes of the others allow is up to them.
+    for (const other of ['gemini', 'custom-mine']) expect(notes(other)).toEqual([expect.stringContaining('its own rules'), expect.stringContaining('if it has such a mode'), expect.stringContaining('if it has such a mode')]);
   });
   it('shows the Claude notice once, only for a subscription sign-in', () => {
     const base = { seen: undefined, provider: 'claude', sessionReady: true, usesApiKey: false };
@@ -168,6 +180,27 @@ describe('header of a thread', () => {
     expect(q('chat-model')).toBeNull();
     await show({ provider: 'gemini', agentRef: 'builtin:gemini', model: 'their-model' });
     expect(q('chat-model').textContent).toBe('their-model');
+  });
+
+  it('tells what the two buttons are, and what each choice means', async () => {
+    await show({ model: 'big' });
+    expect([q('chat-model').getAttribute('aria-label'), q('chat-model').title]).toEqual(['Model: Big', 'Model: Big']);
+    await click(q('chat-model'));
+    expect(q('select-popup').querySelector('.ui-select__heading')!.textContent).toBe('The model the agent uses');
+    expect(q('select-popup').getAttribute('aria-label')).toBe('The model the agent uses');
+    expect(await axeViolations(q('select-popup'))).toEqual([]);
+    await press(q('select-popup'), 'Escape');
+    await show();
+    expect(q('chat-model').title).toBe('Model: Default');
+    expect(q('chat-permission').getAttribute('aria-label')).toBe('Permissions: Ask');
+    expect(q('chat-permission').title).toBe('Permissions: Ask\nAsks before it changes files and before most commands.');
+    await click(q('chat-permission'));
+    expect(q('context-menu-header').textContent).toBe('What the agent may do without asking');
+    const auto = q('chat-permission-auto');
+    const named = (attribute: string) => document.getElementById(auto.getAttribute(attribute)!)!.textContent;
+    expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto in project', 'Changes project files without asking, asks before most commands.']);
+    expect(await axeViolations(q('context-menu'))).toEqual([]);
+    await press(document.activeElement!, 'Escape');
   });
 
   it('asks before full access', async () => {

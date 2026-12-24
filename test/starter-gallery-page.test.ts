@@ -140,7 +140,9 @@ describe('the gallery page', () => {
       const whole = plain(item.kind === 'agent' ? item.instructions : item.text.split('\n---\n').slice(1).join('\n---\n'));
       expect(plain(q('gallery-text').textContent!), item.id).toContain(whole.slice(-200));
       expect(plain(q('gallery-text').textContent!).length, item.id).toBeGreaterThan(whole.length * 0.95);
-      expect(document.querySelector('.starter-preview__facts')!.textContent).toContain(item.description);
+      // What the user reads first is in the language of the app; the English is for the agent, and says so.
+      expect(document.querySelector('.starter-preview__facts')!.textContent, item.id).not.toContain(item.description);
+      expect(q('gallery-text').textContent).toContain(`This is for the agent to read. It answers you in your language.${item.description}`);
       await click('gallery-close');
     }
     await show('prompts', 'handover');

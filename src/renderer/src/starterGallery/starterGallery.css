@@ -41,6 +41,7 @@
 .starter-preview .starter-preview__text { --md-size: var(--text-md); max-width: none; margin: 0; padding: 0; line-height: 1.6; }
 .starter-preview .starter-preview__text :is(h1, h2, h3, h4) { --md-size: var(--text-md); padding: 0; border: 0; }
 .starter-preview__skills .starter-preview__text { margin: var(--space-4) 0 var(--space-5); }
+.starter-preview__description { margin: 0 0 var(--space-5); overflow-wrap: anywhere; }
 .starter-preview__plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .starter-preview__input { display: block; }
 .starter-preview__steps { display: flex; flex-direction: column; gap: var(--space-6); margin: 0; padding-left: var(--space-7); }
