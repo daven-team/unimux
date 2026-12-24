@@ -1923,13 +1923,34 @@ async fn a_worktree_git_did_not_finish_never_becomes_the_one_of_the_thread() {
 
 #[tokio::test(start_paused = true)]
 async fn a_start_that_is_taken_back_tries_the_worktree_that_stayed_once_more() {
+    use crate::service::WorktreeRemoval;
+
+    for answer in [Err("a program holds it".to_string()), Ok(WorktreeRemoval::FolderStays)] {
+        let h = harness(AdapterCaps::all());
+        h.deps.fail_creation(Some("Git took too long"));
+        h.deps.set_removal(answer);
+        h.svc.start(in_worktree("work")).await.unwrap_err();
+        assert!(h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
+        let made = h.deps.creations.lock()[0].clone();
+        assert_eq!(*h.deps.removals.lock(), [made.clone(), made]);
+        assert_eq!(*h.deps.unfinished_removals.lock(), *h.deps.removals.lock());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_archived_thread_names_the_folder_that_stays_of_a_worktree_git_did_not_finish() {
     let h = harness(AdapterCaps::all());
+    let id = h.svc.start(in_worktree("first")).await.unwrap().id;
+    h.settle().await;
+    h.svc.archive(&id, true).await.unwrap();
+    h.settle().await;
+    assert!(h.deps.unfinished_removals.lock().is_empty(), "its agent worked there");
     h.deps.fail_creation(Some("Git took too long"));
-    h.deps.set_removal(Err("a program holds it".into()));
-    h.svc.start(in_worktree("work")).await.unwrap_err();
-    assert!(h.svc.list(&ThreadFilter { include_archived: true, ..Default::default() }).is_empty());
-    let made = h.deps.creations.lock()[0].clone();
-    assert_eq!(*h.deps.removals.lock(), [made.clone(), made]);
+    h.deps.set_removal(Ok(crate::service::WorktreeRemoval::FolderStays));
+    sent_back(&h, &id, "work").await.unwrap().unwrap_err();
+    h.settle().await;
+    assert_eq!(notice_keys(&h, &id), [crate::notices::WORKTREE_FOLDER]);
+    assert_eq!((h.thread(&id).archived, h.thread(&id).worktree_due), (true, None));
 }
 
 /// Gives every message to others and keeps what became of it.

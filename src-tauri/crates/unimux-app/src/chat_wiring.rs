@@ -451,7 +451,16 @@ impl ChatDeps for AppChatDeps {
         let (ctx, root, wt) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.clone());
         async move {
             let ctx = ctx.upgrade().ok_or("the app is closing")?;
-            crate::orchestration::worktrees::remove(&ctx, &root, wt).await
+            crate::orchestration::worktrees::remove(&ctx, &root, wt, false).await
+        }
+        .boxed()
+    }
+
+    fn remove_unfinished_worktree(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        let (ctx, root, wt) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.clone());
+        async move {
+            let ctx = ctx.upgrade().ok_or("the app is closing")?;
+            crate::orchestration::worktrees::remove(&ctx, &root, wt, true).await
         }
         .boxed()
     }

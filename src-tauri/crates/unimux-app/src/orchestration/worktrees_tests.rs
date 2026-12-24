@@ -113,6 +113,22 @@ async fn a_worktree_git_did_not_finish_goes_whatever_its_status_says() {
     assert!(!folder.exists());
 }
 
+/// Stopped by its time limit on macOS, git may have dropped the entry of the worktree and not yet all of its files.
+#[tokio::test]
+async fn the_files_git_left_of_a_worktree_no_thread_ever_had_go() {
+    let lab = tempfile::tempdir().unwrap();
+    let (ctx, root) = project(lab.path(), json!({}), json!([]));
+    commit(&root);
+    let deps = AppChatDeps::new(&ctx);
+    let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
+    let folder = PathBuf::from(&wt.path);
+    std::fs::remove_dir_all(root.join(".git").join("worktrees").join(folder.file_name().unwrap())).unwrap();
+    assert_eq!(deps.remove_unfinished_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+    assert!(!folder.exists());
+    // Else this name is taken.
+    git(&root, &["branch", &wt.branch]);
+}
+
 /// An agent may give its helpers worktrees of their own in a folder git ignores: the status of the member's does not name them.
 #[tokio::test]
 async fn a_worktree_with_another_one_in_an_ignored_folder_stays() {

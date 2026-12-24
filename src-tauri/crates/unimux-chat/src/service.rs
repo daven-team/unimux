@@ -159,6 +159,15 @@ pub trait ChatDeps: Send + Sync {
     fn remove_worktree(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         async { Err(NO_WORKTREES.to_string()) }.boxed()
     }
+    /// [`Self::remove_worktree`] for one that [`Self::create_worktree`] never gave back: nobody worked in it, so also files that
+    /// Git does not know any more go.
+    fn remove_unfinished_worktree(
+        &self,
+        project_root: &Path,
+        wt: &WorktreeRef,
+    ) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        self.remove_worktree(project_root, wt)
+    }
     /// Whether the folder of a worktree is none any more: deleted by hand, or left by a removal that stopped halfway.
     fn is_worktree_lost(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
         let lost = !Path::new(&wt.path).join(".git").exists();
@@ -451,11 +460,11 @@ impl Shared {
                 Ok(())
             }
             Err(e) => {
-                // A hook of the project may fail after Git made the folder. One that cannot be removed now is tried again.
+                // A hook of the project may fail after Git made the folder. One that cannot be removed now, or whose folder
+                // stays, is tried again.
                 let left = self.index.get(id).and_then(|t| t.worktree_due).and_then(|due| due.chosen);
                 if let Some(left) = left
-                    && let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) =
-                        self.deps.remove_worktree(&root, &left).await
+                    && self.deps.remove_unfinished_worktree(&root, &left).await == Ok(WorktreeRemoval::Removed)
                 {
                     self.index.update(id, note(None));
                 }
@@ -711,7 +720,7 @@ impl Shared {
     /// Removes a worktree that Git did not finish for the thread: nobody worked in it. Whether it is gone; the thread names one
     /// that stays.
     async fn remove_unfinished(&self, id: &ThreadId, root: &Path, left: WorktreeRef) -> bool {
-        let removed = self.deps.remove_worktree(root, &left).await;
+        let removed = self.deps.remove_unfinished_worktree(root, &left).await;
         if let Ok(WorktreeRemoval::Removed | WorktreeRemoval::FolderStays) = removed {
             self.tell_removal(id, left.path, removed);
             return true;
@@ -1194,9 +1203,10 @@ impl ChatService {
             Some(_) => Some(shared.git_of(&thread.id).await),
             None => None,
         };
-        let known = shared.index.get(&thread.id);
-        // Also one that Git did not finish and that could not be removed right away.
-        let worktree = known.and_then(|t| t.worktree.or_else(|| t.worktree_due.and_then(|due| due.chosen)));
+        let (made, unfinished) = match shared.index.get(&thread.id) {
+            Some(known) => (known.worktree, known.worktree_due.and_then(|due| due.chosen)),
+            None => (None, None),
+        };
         // An actor writes its log before it answers. One that starts again waits for `_git`, and answers all the same.
         if let Ok(false) = self.ask(&thread.id, |reply| Cmd::Discard { reply }).await {
             return false;
@@ -1207,9 +1217,12 @@ impl ChatService {
         for file in [shared.dirs.log(&thread.id), shared.dirs.queue(&thread.id)] {
             let _ = std::fs::remove_file(file);
         }
-        if let (Some(root), Some(worktree)) = (made_in, &worktree) {
-            // One that cannot be removed is still in the list of the project's worktrees.
+        // One that Git still knows and that cannot be removed is in the list of the project's worktrees.
+        if let (Some(root), Some(worktree)) = (made_in, &made) {
             let _ = shared.deps.remove_worktree(root, worktree).await;
+        } else if let (Some(root), Some(left)) = (made_in, &unfinished) {
+            // It could not be removed right away.
+            let _ = shared.deps.remove_unfinished_worktree(root, left).await;
         }
         true
     }

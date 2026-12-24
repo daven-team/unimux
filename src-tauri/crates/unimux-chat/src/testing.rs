@@ -120,6 +120,8 @@ pub struct FakeDeps {
     pub creations: Mutex<Vec<String>>,
     /// The worktrees it was asked to remove.
     pub removals: Mutex<Vec<String>>,
+    /// Those of `removals` that it never finished.
+    pub unfinished_removals: Mutex<Vec<String>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
     /// The automation behind every session that got an MCP grant, in order.
@@ -159,6 +161,7 @@ impl Default for FakeDeps {
             creation_error: Mutex::default(),
             creations: Mutex::default(),
             removals: Mutex::default(),
+            unfinished_removals: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
         }
@@ -479,6 +482,15 @@ impl ChatDeps for FakeDeps {
             tokio::time::sleep(delay).await;
             answer
         })
+    }
+
+    fn remove_unfinished_worktree(
+        &self,
+        project_root: &Path,
+        wt: &WorktreeRef,
+    ) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
+        self.unfinished_removals.lock().push(wt.path.clone());
+        self.remove_worktree(project_root, wt)
     }
 
     fn auto_continue_after_login_change(&self) -> bool {

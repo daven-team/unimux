@@ -985,10 +985,30 @@ impl Git {
                 let _ = self.wt_write(project_path, &args).await;
             }
         }
+        self.drop_spare_branch(project_path, wt).await;
+        Some(left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder))
+    }
+
+    /// Removes what is left of `wt` when git no longer knows it: told to stop while it made `wt`, git deletes the registration
+    /// first and then the files, and may be killed before it is through. `None` while git can still answer for the folder.
+    /// Only for a worktree the caller asked for and never got: the files of any other wreck may be work.
+    pub async fn remove_unfinished_wreck(&self, project_path: &str, wt: &Worktree) -> Option<WorktreeRemoveResult> {
+        if !Path::new(&wt.path).exists() || !self.is_lost_worktree(project_path, &wt.path).await {
+            return None;
+        }
+        let left = match self.finish_removal(project_path, &wt.path).await {
+            Ok(left) => left,
+            Err(error) => return Some(WorktreeRemoveResult::Failed(error)),
+        };
+        self.drop_spare_branch(project_path, wt).await;
+        Some(left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder))
+    }
+
+    /// Deletes the branch of an unfinished worktree, unless it has a commit that is nowhere else.
+    async fn drop_spare_branch(&self, project_path: &str, wt: &Worktree) {
         if owns_branch(wt) && self.is_branch_spare(project_path, &wt.branch).await {
             let _ = self.wt_write(project_path, &["branch", "-D", &wt.branch]).await;
         }
-        Some(left.map_or(WorktreeRemoveResult::Ok, WorktreeRemoveResult::Folder))
     }
 
     /// Whether every commit of `branch` is somewhere else too.

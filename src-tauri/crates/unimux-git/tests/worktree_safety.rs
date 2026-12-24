@@ -840,6 +840,36 @@ fn a_worktree_whose_repository_entry_is_gone_can_be_removed_or_left() {
     });
 }
 
+/// Git that is told to stop (macOS) drops its entry first and is killed among the files: they are nobody's work.
+#[test]
+fn what_git_left_of_a_worktree_it_never_finished_goes_with_its_branch() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let git = lab.git();
+    rt().block_on(async {
+        for has_link in [true, false] {
+            let wt = git.create_worktree(&s(&repo), "cut").await.unwrap();
+            let p = PathBuf::from(&wt.path);
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, None, "git knows it");
+            std::fs::remove_dir_all(repo.join(".git/worktrees/proj-wt-cut")).unwrap();
+            if !has_link {
+                std::fs::remove_file(p.join(".git")).unwrap();
+            }
+            assert_eq!(git.remove_unfinished_worktree(&s(&repo), &wt).await, None, "its lock is gone too");
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, Some(WorktreeRemoveResult::Ok));
+            assert!(!p.exists() && !lab.branch_exists(&repo, "mc/cut"), "link: {has_link}");
+            assert_eq!(git.remove_unfinished_wreck(&s(&repo), &wt).await, None);
+        }
+
+        // A repository of its own at that place is not what git left.
+        let other = Worktree { path: s(&lab.dir.join("proj-wt-other")), branch: "mc/other".into(), adopted: None };
+        std::fs::create_dir_all(&other.path).unwrap();
+        lab.sh(Path::new(&other.path), &["init", "-q", "."]);
+        assert_eq!(git.remove_unfinished_wreck(&s(&repo), &other).await, None);
+        assert!(Path::new(&other.path).join(".git").is_dir());
+    });
+}
+
 /// Commits of its branch are work: the thread keeps the worktree and its card.
 #[test]
 fn a_wreck_with_commits_of_its_own_is_not_left() {
