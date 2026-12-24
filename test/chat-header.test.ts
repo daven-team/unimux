@@ -208,6 +208,8 @@ describe('header of a thread', () => {
     await feed(ready());
     await pick('chat-permission', 'chat-permission-full');
     expect(q('dialog-confirm').textContent).toContain('without asking, also outside the project');
+    // A second Enter says no: the warning was not read yet.
+    expect(document.activeElement).toBe(q('confirm-cancel'));
     await click(q('confirm-cancel'));
     expect(setPermission).not.toHaveBeenCalled();
     await pick('chat-permission', 'chat-permission-full');

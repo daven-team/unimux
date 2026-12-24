@@ -85,6 +85,7 @@ export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolea
     message: say('Pełny dostęp pozwala agentowi uruchamiać polecenia i zmieniać pliki bez pytania, także poza projektem.'),
     confirmLabel: say('Włącz pełny dostęp'),
     tone: 'danger',
+    cautious: true,
   });
 }
 
