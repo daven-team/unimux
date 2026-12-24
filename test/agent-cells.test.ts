@@ -223,6 +223,19 @@ describe('the menu of a cell', () => {
     expect(await cells.cellAgents('p')).toEqual(agents);
   });
 
+  it('calls an agent by the name its file gives it, also when it does not start', async () => {
+    const named = (agentRef: string, displayName: string) => entry(agentRef, null, { def: { name: 'x', unimux: { provider: null, displayName } } as unknown as AgentDefinition });
+    list.mockResolvedValue([entry('builtin:codex', 'codex', { editable: false }), named('unimux:rev-fast', 'Reviewer'), named('unimux:rev-slow', 'reviewer'), named('user:qa', 'QA friend'), named('user:mine', 'Codex')]);
+    const agents = await cells.cellAgents('p');
+    expect(Object.fromEntries(agents.map((a: any) => [a.agentRef, [a.name, a.place]]))).toEqual({
+      'unimux:rev-fast': ['Reviewer', 'rev-fast, unimux'], 'unimux:rev-slow': ['reviewer', 'rev-slow, unimux'], 'user:qa': ['QA friend', undefined], 'user:mine': ['Codex', 'mine, Dla mnie'],
+    });
+    launchSpec.mockResolvedValue({ ok: false, code: 'invalid' });
+    expect(await start('user:qa', 'p')).toBe(false);
+    const { toastRows } = await import(/* @vite-ignore */ `${base}ui/Toast`);
+    expect(toastRows().at(-1).text).toContain('QA friend');
+  });
+
   it('is not there without agents, and lets a cell drop one whose file is gone', async () => {
     expect(cells.agentCellItems({ id: 'cell' }, 'p', [])).toEqual([]);
     seed({ agentRef: 'unimux:gone', session: { cli: 'claude', id: 'old' } });

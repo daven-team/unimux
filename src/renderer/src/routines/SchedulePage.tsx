@@ -1,11 +1,11 @@
 /** The Schedule page (rail page `schedule`, a lazy chunk): the routines with their next week, their runs, and the agents that wait. */
 import { useMemo, useState } from 'react';
-import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
 import type { Routine, RoutineRun, RoutineView } from '../../../shared/routines';
 import {
   describeSchedule, LOCAL_ZONE, MAX_NEXT_RUNS, RUN_STATUS_TEXT, runReason, runStatusTone, WEEK_DAYS, weekStrip, type DayColumn,
 } from '../../../shared/scheduleText';
 import { findCell } from '../../../shared/state';
+import { useAgentNames } from '../catalog/useAgentNames';
 import { useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
@@ -18,8 +18,6 @@ import { RoutineEditor } from './RoutineEditor';
 import { cellWaitText, runTime } from './runText';
 import { WaitsList } from './WaitsList';
 import './routines.css';
-
-const BUILTIN = 'builtin:';
 
 const clockTime = (at: number, language: string): string => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
 
@@ -119,24 +117,21 @@ function History({ routine }: { routine: RoutineView }) {
 // ---- the routines ----
 
 /** Whom a routine runs and where. */
-function useTargetText(): (target: Routine['target']) => string {
+function useTargetText(routines: readonly Routine[]): (target: Routine['target']) => string {
   const { tr } = useI18n();
+  const nameOf = useAgentNames(routines.flatMap(({ target }) => (target.kind === 'agent' ? target.agentRef : [])));
   const projects = useStore((st) => st.s.projects);
   const profiles = useStore((st) => st.s.profiles);
-  const settings = useStore((st) => st.s.settings);
   return (target) => {
     const project = projects.find((p) => p.id === target.projectId)?.name ?? tr('Usunięty projekt');
     if (target.kind === 'cell') return `${profiles.find((p) => p.id === target.profileId)?.name ?? tr('Usunięty profil')} \u00b7 ${project}`;
-    const { agentRef } = target;
-    const agent = agentRef.startsWith(BUILTIN) ? providerDisplayName(agentRef.slice(BUILTIN.length), settings as ProviderNameSource) : agentRef.slice(agentRef.lastIndexOf(':') + 1);
-    return `${agent} \u00b7 ${project}`;
+    return `${nameOf(target.agentRef)} \u00b7 ${project}`;
   };
 }
 
-function RoutineRow({ routine, isOn, onEdit }: { routine: RoutineView; isOn: boolean; onEdit: () => void }) {
+function RoutineRow({ routine, targetText, isOn, onEdit }: { routine: RoutineView; targetText: string; isOn: boolean; onEdit: () => void }) {
   const { tr, language } = useI18n();
   const confirm = useConfirm();
-  const targetText = useTargetText();
   const noteOf = useRunNote();
   const [isHistoryOpen, setHistoryOpen] = useState(false);
   const [isStarting, setStarting] = useState(false);
@@ -172,7 +167,7 @@ function RoutineRow({ routine, isOn, onEdit }: { routine: RoutineView; isOn: boo
       <div className="routine-row__main">
         <div className="routine-row__text">
           <span className="routine-row__name">{name}</span>
-          <span className="routine-row__line">{targetText(routine.target)}</span>
+          <span className="routine-row__line">{targetText}</span>
           <span className="routine-row__line">
             <span>{schedule}{hasZone && ` (${routine.timezone})`}</span>
             {/* Without the opt-in nothing is due, whatever the schedule says. */}
@@ -213,6 +208,7 @@ export function SchedulePage() {
   const now = useWaitClock(true);
   // The next runs are those of seven days from now: a new day needs new ones.
   const { data: routines, failed, reload } = useRoutineData(() => window.mc.routines.list(), new Date(now).toDateString());
+  const targetText = useTargetText(routines ?? []);
   const [editor, setEditor] = useState<{ routine: Routine | null; id: number } | null>(null);
   const open = (routine: Routine | null) => setEditor((last) => ({ routine, id: (last?.id ?? 0) + 1 }));
   const week = useMemo(() => (isOn ? routines?.filter((routine) => routine.nextRuns.length > 0) ?? [] : []), [isOn, routines]);
@@ -240,7 +236,7 @@ export function SchedulePage() {
         <section className="schedule-section" aria-labelledby="schedule-routines-title">
           <h2 id="schedule-routines-title" className="schedule-section__title">{tr('Zadania z harmonogramu')}</h2>
           <ul className="schedule-routines">
-            {routines.map((routine) => <RoutineRow key={routine.id} routine={routine} isOn={isOn} onEdit={() => open(routineOf(routine))} />)}
+            {routines.map((routine) => <RoutineRow key={routine.id} routine={routine} targetText={targetText(routine.target)} isOn={isOn} onEdit={() => open(routineOf(routine))} />)}
           </ul>
         </section>
       )}

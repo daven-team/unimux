@@ -4,7 +4,9 @@ import type { PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
-import { MAX_DISPLAY_NAME, MAX_STARTER, MAX_STARTERS, shortLine } from '../agent/agentFace';
+import { MAX_STARTER, MAX_STARTERS } from '../agent/agentFace';
+
+export { isReadable, shownName } from '../../../shared/agentNames';
 
 export type AgentFormScope = 'unimux' | 'user' | 'project';
 
@@ -80,13 +82,6 @@ function parseTools(text: string): string[] | null {
 
 /** The name an agent goes by; its file may say another one. */
 export const agentName = (entry: AgentEntry): string => entry.agentRef.slice(entry.agentRef.lastIndexOf(':') + 1);
-
-/** What the user calls it: the name its file gives it, else the one of the file. */
-export const shownName = (entry: AgentEntry): string =>
-  (isReadable(entry) && shortLine(entry.def.unimux?.displayName ?? '', MAX_DISPLAY_NAME)) || agentName(entry);
-
-/** Whether `entry.def` holds what the file says; otherwise nothing of it may be edited or copied. */
-export const isReadable = (entry: AgentEntry): boolean => !entry.problems.some((p) => p.code === 'invalidFrontmatter' || p.code === 'tooLarge');
 
 const starterLines = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter(Boolean);
 const startersText = (starters: readonly string[] | undefined): string => (starters ?? []).map((text) => text.replace(/\s+/g, ' ').trim()).join('\n');

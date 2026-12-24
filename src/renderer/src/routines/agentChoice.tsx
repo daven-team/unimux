@@ -1,9 +1,9 @@
 /** Whom a routine or a step of a workflow gives its prompt: the agents of a project and the CLI profiles. */
 import { useEffect, useMemo, useState } from 'react';
+import { agentLabel, namedAgent } from '../../../shared/agentNames';
 import type { AgentEntry } from '../../../shared/catalog';
-import { providerDisplayName, type ProviderNameSource } from '../../../shared/providers';
+import type { ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { agentName, shownName } from '../catalog/agentForm';
 import { useI18n } from '../i18n';
 import { getS, useStore } from '../store';
 import { Select } from '../ui';
@@ -49,18 +49,12 @@ interface ChoiceProps { value: string; onChange: (value: string) => void; testId
 export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & { agents: readonly AgentEntry[] | null }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
-  const label = (entry: AgentEntry): string => {
-    if (entry.scope === 'builtin') return providerDisplayName(agentName(entry), settings as ProviderNameSource);
-    const name = shownName(entry);
-    const isDouble = (agents ?? []).filter((other) => other.scope !== 'builtin' && shownName(other) === name).length > 1;
-    if (!isDouble) return name;
-    return `${name} (${entry.scope === 'unimux' ? 'unimux' : tr(entry.scope === 'user' ? 'Dla mnie' : 'Projekt')})`;
-  };
+  const named = agents?.map((entry) => namedAgent(entry, settings as ProviderNameSource)) ?? [];
   return (
     <Select value={value} testId={testId} onChange={(e) => onChange(e.target.value)}>
       {/* Not read yet, or its file is gone: the choice stays until the user makes another one. */}
       {!agents?.some((entry) => entry.agentRef === value) && <option value={value}>{value ? value.slice(value.lastIndexOf(':') + 1) : tr('Wybierz agenta')}</option>}
-      {agents?.map((entry) => <option key={entry.agentRef} value={entry.agentRef}>{label(entry)}</option>)}
+      {named.map((agent) => <option key={agent.agentRef} value={agent.agentRef}>{agentLabel(agent, named, tr)}</option>)}
     </Select>
   );
 }

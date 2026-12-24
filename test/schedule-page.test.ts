@@ -131,6 +131,31 @@ describe('Schedule page', () => {
     expect(await axeViolations(mounted!.container)).toEqual([]);
   });
 
+  it('names the agent of a routine as the user knows it, also in another project, and follows its file', async () => {
+    const list = vi.spyOn(mc.catalog as { list: (id?: string) => Promise<AgentEntry[]> }, 'list');
+    const own = (agentRef: string, displayName: string) => entry(agentRef, { scope: agentRef.split(':')[0], problems: [], editable: true, def: { name: 'x', unimux: { displayName } } });
+    let fast = 'Reviewer';
+    list.mockImplementation(async (id) => [...agents, own('unimux:rev-fast', fast), own('unimux:rev-slow', 'Reviewer'), ...(id === 'q' ? [own('project:q:qa', 'QA friend')] : [])]);
+    const of = (id: string, agentRef: string) => view(id, { target: { kind: 'agent', agentRef, projectId: 'p' } });
+    try {
+      await show([of('a', 'unimux:rev-fast'), of('b', 'project:q:qa'), of('c', 'builtin:codex'), of('d', 'user:gone')]);
+      const row = (id: string) => $(`routine-row-${id}`)!.textContent;
+      expect(row('a')).toContain('Reviewer (rev-fast, unimux) \u00b7 Shop');
+      expect(row('b')).toContain('QA friend \u00b7 Shop');
+      expect(row('c')).toContain('Codex \u00b7 Shop');
+      expect(row('d')).toContain('gone \u00b7 Shop');
+      fast = 'Quick one';
+      await act(async () => { for (const cb of listeners.get('catalog:changed') ?? []) cb(); });
+      expect(row('a')).toContain('Quick one \u00b7 Shop');
+      await click('routine-new');
+      await settle();
+      await click('routine-agent');
+      expect($('select-option-unimux:rev-slow')!.textContent).toBe('Reviewer');
+    } finally {
+      list.mockRestore();
+    }
+  });
+
   it('turns a routine off, runs it, and tells why it could not', async () => {
     await show([view('r')]);
     await click('routine-enable-r');

@@ -14,7 +14,7 @@ import { useConfirm } from '../ui/ConfirmDialog';
 import { IconButton } from '../ui/IconButton';
 import { userChange } from './dashboardStore';
 import { HtmlPageFrame } from './HtmlPageFrame';
-import { cardOwner, useOwnerThreads } from './owners';
+import { cardOwner, useOwnerNames, useOwnerThreads } from './owners';
 import { renderPageMarkdown } from './pageMarkdown';
 
 /** How often the age of the page is counted again. */
@@ -63,7 +63,8 @@ export function PageView({ page, readOnly = false }: { page: Page; readOnly?: bo
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const threads = useOwnerThreads([page]);
-  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr), [page, s, sessionTitles, threads, tr]);
+  const nameOf = useOwnerNames([page]);
+  const owner = useMemo(() => cardOwner(page, s, sessionTitles, threads, tr, nameOf), [page, s, sessionTitles, threads, tr, nameOf]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SettingRow, SettingsCard, SettingsGroup, settingsRowAttrs } from '../../components/SettingRow';
 import { refreshNow, useDashboard, userChange } from '../../dashboard/dashboardStore';
-import { cardOwner, useOwnerThreads } from '../../dashboard/owners';
+import { cardOwner, useOwnerNames, useOwnerThreads } from '../../dashboard/owners';
 import { commandText, failReason } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
@@ -127,10 +127,11 @@ export function DashboardSection() {
   const { scripts, failed } = useScripts();
   const readOnly = useDashboard()?.readOnly === true;
   const threads = useOwnerThreads(scripts ?? NONE);
+  const nameOf = useOwnerNames(scripts ?? NONE);
   // The owners are called what the cards of the Dashboard call them.
   const shown = useMemo(
-    () => scripts?.map((script) => ({ ...script, ownerLabel: cardOwner(script, s, sessionTitles, threads, tr).label })) ?? null,
-    [scripts, s, sessionTitles, threads, tr],
+    () => scripts?.map((script) => ({ ...script, ownerLabel: cardOwner(script, s, sessionTitles, threads, tr, nameOf).label })) ?? null,
+    [scripts, s, sessionTitles, threads, tr, nameOf],
   );
 
   return <>

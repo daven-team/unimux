@@ -15,6 +15,12 @@ describe('the face of an agent', () => {
     ['guide', '', 'agent'],
     ['helper', 'Pisze dokumentację projektu', 'note'],
     ['helper', '', 'agent'],
+    ['x', 'Znajduje błędy', 'search'],
+    ['x', 'Naprawia błąd w kodzie', 'search'],
+    ['x', 'Tłumaczy teksty', 'note'],
+    ['docker-helper', '', 'terminal'],
+    ['doctor', '', 'agent'],
+    ['docs-writer', '', 'note'],
   ])('fits the name first, then the description: %s, "%s"', (name, description, icon) => {
     expect(faceIcon(null, name, description)).toBe(icon);
   });

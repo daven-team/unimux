@@ -1,4 +1,5 @@
 /** What the list and the editor both do with an agent file: copies for Claude Code, and removing it. */
+import { shownName } from '../../../shared/agentNames';
 import { parseAgentRef, type AgentEntry, type AgentScope, type CatalogErrorCode, type CatalogResult } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
 import { tr } from '../i18n';
@@ -71,7 +72,7 @@ export async function removeAgent(agentRef: string, confirm: Confirm): Promise<b
     return false;
   }
   const { path, hash } = read.entry;
-  const name = parseAgentRef(agentRef)?.name ?? agentRef;
+  const name = shownName(read.entry);
   const isWanted = await confirm({
     title: tr('Usunąć agenta {name}?', { name }),
     message: tr('Plik {path} trafi do kosza.', { path: path ?? name }),

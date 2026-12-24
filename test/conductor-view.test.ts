@@ -97,6 +97,9 @@ describe('conductor view', () => {
     expect(canMention('user:code-reviewer', members, 'look')).toBe(false);
     expect(canMention('unimux:all', members, 'look')).toBe(false);
     expect(canMention('unimux:reviewer', members, ' @src/a.ts is wrong')).toBe(false);
+    // The shown name of another member wins over the name of a file.
+    directory.setCatalogAgents([{ ...agent('Reviewer'), agentRef: 'unimux:helper' }]);
+    expect(canMention('unimux:reviewer', [...members, 'unimux:helper'], 'look')).toBe(false);
   });
 });
 
@@ -146,6 +149,18 @@ describe('the channels of a project', () => {
     await mounted!.unmount();
     await show(dialog.ChannelDialog, { projectId: 'p', channel: { ...channel, leadAgentRef: 'unimux:small', memberAgentRefs: ['unimux:zeta'] }, onClose: vi.fn() });
     expect(await leads()).toEqual(['Small', 'Zeta']);
+  });
+
+  it('tells members of one name apart by their files, in the dialog and in the header', async () => {
+    directory.setCatalogAgents([agent('Lead'), { ...agent('Helper'), agentRef: 'unimux:reviewer' }, { ...agent('Helper'), agentRef: 'unimux:tester' }]);
+    await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose: vi.fn() });
+    expect(['reviewer', 'tester'].map((name) => q(`channel-member-unimux-${name}`).closest('label')?.textContent ?? q(`channel-member-unimux-${name}`).getAttribute('aria-label')))
+      .toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
+    await mounted!.unmount();
+    chat.channels.requests.mockResolvedValue([request()]);
+    await upsert(LEAD);
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-routing').textContent).toBe('Przekazuję do: Helper (reviewer, unimux), Helper (tester, unimux) (czeka)');
   });
 
   it('keeps the dialog open and says why a channel was not saved', async () => {

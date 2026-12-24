@@ -324,15 +324,15 @@ describe('owners', () => {
     settings: { shell: 'powershell' },
   };
   const thread = { id: 't1', title: 'Weekly report', agentRef: 'unimux:reporter', provider: 'gemini', updatedAt: 1 };
-  const ownerOf = (ownerKind: string, ownerId: string) => owners.cardOwner({ ownerKind, ownerId }, state, {}, [thread], (key: string) => en(key));
+  const ownerOf = (ownerKind: string, ownerId: string) => owners.cardOwner({ ownerKind, ownerId }, state, {}, [thread], (key: string) => en(key), (ref: string) => `name of ${ref}`);
 
   it('names cells, conversations and agents, and says when they are gone', () => {
     expect(ownerOf('cell', 'c1')).toEqual({ label: 'Builder', provider: 'codex' });
     expect(ownerOf('cell', 'gone')).toEqual({ label: en('Zamknięta komórka'), provider: null });
     expect(ownerOf('thread', 't1')).toEqual({ label: 'Weekly report', provider: 'gemini' });
     expect(ownerOf('thread', 'gone')).toEqual({ label: en('Nieznana rozmowa'), provider: null });
-    expect(ownerOf('agent', 'unimux:reporter')).toEqual({ label: 'reporter', provider: 'gemini' });
-    expect(ownerOf('agent', 'project:p:docs')).toEqual({ label: 'docs', provider: null });
+    expect(ownerOf('agent', 'unimux:reporter')).toEqual({ label: 'name of unimux:reporter', provider: 'gemini' });
+    expect(ownerOf('agent', 'project:p:docs')).toEqual({ label: 'name of project:p:docs', provider: null });
     expect(ownerOf('agent', 'builtin:claude')).toEqual({ label: 'Claude Code', provider: 'claude' });
   });
 });

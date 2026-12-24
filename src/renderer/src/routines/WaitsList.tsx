@@ -1,7 +1,7 @@
 /** The agents that a command from outside wakes (the waits of the unimux tools), for the Schedule page. */
 import { useEffect, useState } from 'react';
 import type { Wait } from '../../../shared/routines';
-import { cardOwner, useOwnerThreads } from '../dashboard/owners';
+import { cardOwner, useOwnerNames, useOwnerThreads } from '../dashboard/owners';
 import { tr as say, useI18n } from '../i18n';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -46,6 +46,7 @@ export function WaitsList({ projectId }: { projectId?: string }) {
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const waits = useOpenWaits(projectId);
   const threads = useOwnerThreads(waits?.map(ownerOf) ?? []);
+  const nameOf = useOwnerNames(waits?.map(ownerOf) ?? []);
   if (!waits) return null;
   if (waits.length === 0) return <EmptyState testId="waits-list" title={tr('Żaden agent nie czeka na zdarzenie')} />;
   return (
@@ -55,7 +56,7 @@ export function WaitsList({ projectId }: { projectId?: string }) {
           key={wait.id}
           testId={`wait-row-${wait.id}`}
           title={<span title={wait.name}>{wait.name}</span>}
-          description={cardOwner(ownerOf(wait), state, sessionTitles, threads, tr).label}
+          description={cardOwner(ownerOf(wait), state, sessionTitles, threads, tr, nameOf).label}
           meta={<span title={new Date(wait.timeoutAt).toLocaleString(language)}>{tr('Do {time}', { time: clock(wait.timeoutAt, language) })}</span>}
           actions={<Button size="sm" onClick={() => close(wait)}>{tr('Zamknij')}</Button>}
         />

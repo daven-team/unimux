@@ -1,10 +1,11 @@
 /** The conductor channels as the window knows them, and what the user does with them. */
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
+import { agentLabel } from '../../../shared/agentNames';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
 import { agentName, threadIdOf, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import { findCell } from '../../../shared/state';
-import { useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
+import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
@@ -83,7 +84,8 @@ export function useMemberName(): (ref: string) => string {
     const threadId = threadIdOf(ref);
     const agentRef = threadId === null ? ref : threads.find((t) => t.id === threadId)?.agentRef;
     if (agentRef === undefined) return tr('Agent niedostępny');
-    return agents.find((a) => a.agentRef === agentRef)?.name ?? findCell(getS(), ref)?.cell.name ?? agentName(agentRef);
+    const agent = agents.find((a) => a.agentRef === agentRef);
+    return (agent && agentLabel(agent, agents, tr)) ?? findCell(getS(), ref)?.cell.name ?? agentName(agentRef);
   };
 }
 
@@ -104,11 +106,13 @@ export const requestMembers = ({ routedTo, tasks }: ConductorRequestView): strin
 const mentionKey = (ref: string): string => agentName(ref).replace(/[-_\s]/g, '').toLowerCase();
 
 /**
- * Whether "@name: text" reaches just this member: not when the name is shared, means everyone, or the text goes on with a
- * mention of its own (Rust `route_message` ignores them all when one is unknown).
+ * Whether "@name: text" reaches just this member: not when the name is shared, also as the shown name of another one, means
+ * everyone, or the text goes on with a mention of its own (Rust `route_message` ignores them all when one is unknown).
  */
 export function canMention(ref: string, members: readonly string[], text: string): boolean {
   const key = mentionKey(ref);
+  const file = agentName(ref).toLowerCase();
+  if (members.some((m) => m !== ref && nameOfAgent(m).toLowerCase() === file)) return false;
   return key !== 'all' && key !== 'wszyscy' && !text.trimStart().startsWith('@') && members.filter((m) => mentionKey(m) === key).length === 1;
 }
 
