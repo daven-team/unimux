@@ -1043,7 +1043,7 @@ impl Actor {
                 if let Ok(vars) = self.wait_in_start(tokio::time::timeout(ANSWER_WITHIN, &mut search)).await? {
                     return Ok(vars);
                 }
-                self.answer_early(thread)?;
+                self.answer_early(thread).await?;
             }
             self.wait_in_start(search).await
         };
@@ -1054,11 +1054,11 @@ impl Actor {
 
     /// Tells the conductor that the thread has the message, before a wait that may take long: the message is on disk, the
     /// thread shows the start, and it says itself when that fails. What can be known by now comes first, as the answer.
-    fn answer_early(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
+    async fn answer_early(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
         if self.asker.is_none() {
             return Ok(());
         }
-        self.shared.check_folder_of(thread)?;
+        self.shared.check_folder_of(thread).await?;
         if let Some(max) = self.shared.is_full(&self.thread) {
             return Err(self.cap_reached(max));
         }
@@ -1477,7 +1477,7 @@ impl Actor {
             return Some(Ok(()));
         }
         let thread = self.shared.index.get(&self.thread)?;
-        if let Err(e) = self.shared.check_folder_of(&thread) {
+        if let Err(e) = self.shared.check_folder_of(&thread).await {
             return Some(Err(e));
         }
         if self.adapter.is_some() || self.before.is_none() {
@@ -1652,7 +1652,7 @@ impl Actor {
         if self.before.is_none() && (thread.worktree_due.is_none() || thread.archived) {
             return Ok(());
         }
-        self.answer_early(&thread)?;
+        self.answer_early(&thread).await?;
         let before = self.before.take();
         let phase = self.phase;
         self.phase = self.searching(&thread);

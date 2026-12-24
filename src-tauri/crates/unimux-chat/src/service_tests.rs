@@ -2596,7 +2596,9 @@ async fn a_kept_message_for_others_goes_to_them_and_not_to_the_agent_of_the_thre
 /// Right after a stop, or after the thread was archived: its folder is gone from the disk, and Git is not done.
 #[tokio::test(start_paused = true)]
 async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
-    for waits_in_queue in [true, false] {
+    use crate::service::WorktreeRemoval;
+
+    for (waits_in_queue, is_lost) in [(true, false), (false, false), (true, true), (false, true)] {
         let (h, trust, root, _store) = asking_harness();
         trust.trust(&root).unwrap();
         let request = StartThreadRequest { channel_id: Some("c".into()), initial_message: None, ..in_worktree("") };
@@ -2605,12 +2607,18 @@ async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
         std::fs::create_dir_all(&folder).unwrap();
         let others = std::sync::Arc::new(ToOthers::default());
         h.svc.set_interceptor(others.clone());
-        h.deps.delay_removal(Duration::from_secs(60));
+        if is_lost {
+            // The folder went without unimux: by hand, or it quit before Git was done.
+            h.deps.set_removal(Ok(WorktreeRemoval::KeptUnsafe));
+        } else {
+            h.deps.delay_removal(Duration::from_secs(60));
+        }
         let (svc, of) = (h.svc.clone(), id.clone());
         let archived = tokio::spawn(async move { svc.archive(&of, true).await });
         h.settle_for(Duration::from_secs(1)).await;
         std::fs::remove_dir(&folder).unwrap();
-        assert!(!archived.is_finished() && h.thread(&id).worktree.is_some());
+        assert!(archived.is_finished() == is_lost && h.thread(&id).worktree.is_some());
+        let told = notice_keys(&h, &id);
 
         if waits_in_queue {
             let work =
@@ -2624,7 +2632,7 @@ async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
         let said = if waits_in_queue { "handed @a work" } else { "handled @a work" };
         assert_eq!(*others.0.lock(), [said]);
         let thread = h.thread(&id);
-        assert_eq!((thread.archived, thread.worktree.is_some(), notice_keys(&h, &id)), (false, true, vec![]));
+        assert_eq!((thread.archived, thread.worktree.is_some(), notice_keys(&h, &id)), (false, true, told));
     }
 }
 
