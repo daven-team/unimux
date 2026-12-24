@@ -334,6 +334,31 @@ describe('the header of a channel', () => {
     expect(document.activeElement).toBe(q('conductor-fold'));
   });
 
+  it('moves the focus from an older request that is done and goes', async () => {
+    const one = (id: string, member: string, task: string, done = false) => request({ id, routedTo: [member], queued: [], tasks: { [member]: task }, done });
+    const newest = one('b', 'unimux:tester', 't2');
+    const older = [{ id: 't1', status: 'in_progress' }, { id: 't2', status: 'in_progress' }];
+    chat.channels.requests.mockResolvedValue([one('a', 'unimux:reviewer', 't1'), newest]);
+    await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'working' }), thread('test', 'unimux:tester', { status: 'working' }));
+    await tasks(...older);
+    await show(view.ConductorHeader, { thread: LEAD });
+    q('conductor-stop-unimux-reviewer').focus();
+    await tasks({ id: 't1', status: 'cancelled' }, older[1]!);
+    expect(document.activeElement).toBe(q('conductor-member-unimux-reviewer'));
+    chat.channels.requests.mockResolvedValue([one('a', 'unimux:reviewer', 't1', true), newest]);
+    await emit('chat:conductor', 'c');
+    expect(q('conductor-request-a')).toBeNull();
+    expect(document.activeElement).toBe(q('conductor-fold'));
+    // Whoever is in another card stays there.
+    chat.channels.requests.mockResolvedValue([one('a', 'unimux:reviewer', 't1'), newest]);
+    await emit('chat:conductor', 'c');
+    q('conductor-stop-unimux-tester').focus();
+    chat.channels.requests.mockResolvedValue([newest]);
+    await emit('chat:conductor', 'c');
+    expect(q('conductor-request-a')).toBeNull();
+    expect(document.activeElement).toBe(q('conductor-stop-unimux-tester'));
+  });
+
   it('shows the start on the task the member starts for, not on one it was not told about', async () => {
     const one = (id: string, task: string) => request({ id, routedTo: ['unimux:reviewer'], queued: [], tasks: { 'unimux:reviewer': task } });
     chat.channels.requests.mockResolvedValue([one('a', 't1'), one('b', 't2')]);
