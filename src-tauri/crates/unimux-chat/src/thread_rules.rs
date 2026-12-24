@@ -85,6 +85,14 @@ pub fn title_from_message(text: &str) -> String {
     format!("{}...", start.trim_end())
 }
 
+/// Whether an ACP agent or Pi may take `text` for a command of its own (`/init`, `/git:commit`, `$review`). It looks only at the
+/// start of a prompt, so nothing may stand before one. A path or a sum of money is no command.
+pub fn is_command(text: &str) -> bool {
+    let word = text.split_whitespace().next().unwrap_or_default();
+    let Some(name) = word.strip_prefix(['/', '$']) else { return false };
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.contains(['/', '\\'])
+}
+
 /// Whether a title from `incoming` may replace one from `current`: the user's word is final, a message only names a thread
 /// that has no title yet.
 pub fn next_title(current: TitleSource, incoming: TitleSource) -> bool {
@@ -133,6 +141,16 @@ mod tests {
         assert_eq!(check_open_limit(&open, "builtin:claude", true), Err(ChatErrorCode::Refused));
         assert_eq!(check_open_limit(&open[1..], "builtin:claude", true), Ok(()));
         assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()));
+    }
+
+    #[test]
+    fn a_command_is_told_from_a_path_and_a_sum() {
+        for command in ["/init", "/memory show", "/git:commit now", "$review it", " /help"] {
+            assert!(is_command(command), "{command}");
+        }
+        for text in ["", "/", "go /init", "/home/me/a.txt is broken", "$5 is too much", "$", "// a comment"] {
+            assert!(!is_command(text), "{text}");
+        }
     }
 
     #[test]

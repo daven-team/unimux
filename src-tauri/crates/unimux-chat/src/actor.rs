@@ -58,7 +58,7 @@ use crate::service::{
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
-use crate::thread_rules::{next_title, title_from_message};
+use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
 /// The open streaming text kept per thread for a window's catch-up.
@@ -2214,19 +2214,19 @@ impl Actor {
         self.hide_held();
         self.save_queue();
         self.name_after(&input.text);
-        let told = expired::with_word(&self.expired, &input.text);
-        let input = UserInput { text: told, ..input };
-        let input = match &self.branch {
-            Some(branch) if branch.fork_session.is_none() => {
-                UserInput { text: with_packet(&branch.packet, &input.text), ..input }
-            }
-            _ => input,
+        let packet = self.branch.as_ref().filter(|branch| branch.fork_session.is_none()).map(|branch| &branch.packet);
+        // A command keeps its place at the start; the next message tells.
+        let tells = packet.is_some() || !(is_command(&input.text) && self.client() == Some(McpClientKind::Acp));
+        let input = if tells { UserInput { text: expired::with_word(&self.expired, &input.text), ..input } } else { input };
+        let input = match packet {
+            Some(packet) => UserInput { text: with_packet(packet, &input.text), ..input },
+            None => input,
         };
         let result = match self.adapter.as_mut() {
             Some(adapter) => adapter.send(input, SendMode::Queue).await,
             None => Err(ChatError::new(ChatErrorCode::ProcessExited, "no provider session")),
         };
-        if result.is_ok() {
+        if result.is_ok() && tells {
             self.expired.clear();
         }
         if let Err(e) = result
@@ -2675,10 +2675,13 @@ impl Actor {
         }
     }
 
+    fn client(&self) -> Option<McpClientKind> {
+        self.shared.index.get(&self.thread).and_then(|t| client_of(self.shared.deps.as_ref(), &t.provider))
+    }
+
     fn open_approval(&mut self, request: ApprovalRequest) {
         let adapter_id = request.request_id.clone();
-        let client = self.shared.index.get(&self.thread).and_then(|t| client_of(self.shared.deps.as_ref(), &t.provider));
-        let untold = client.is_some_and(|client| !expired::is_told(client, &request)).then(|| request.summary.clone());
+        let untold = self.client().is_some_and(|client| !expired::is_told(client, &request)).then(|| request.summary.clone());
         let (id, decided) = self.ask_user(request);
         if let Some(summary) = untold {
             self.untold.insert(id, summary);
@@ -2726,7 +2729,14 @@ impl Actor {
             self.allowed_tools.allow(&tool);
         }
         let expired = outcome.by == ApprovedBy::Timeout;
-        self.expired.extend(self.untold.remove(&id).filter(|_| expired));
+        if let Some(summary) = self.untold.remove(&id) {
+            match outcome.by {
+                ApprovedBy::Timeout => self.expired.push(summary),
+                // The agent asked again and has the user's word now.
+                ApprovedBy::User => self.expired.retain(|earlier| *earlier != summary),
+                _ => {}
+            }
+        }
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
         if expired {
             self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);

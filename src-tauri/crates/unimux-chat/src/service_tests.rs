@@ -4,7 +4,9 @@ use std::time::Duration;
 use futures::FutureExt;
 
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, PermissionLevel, SendMode};
-use crate::event::{ChatItem, ChatMedia, ItemBody, MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{
+    ApprovalRequest, ChatItem, ChatMedia, ItemBody, MediaOrigin, QueuedMessage, ThreadEvent, TurnOrigin, TurnStatus,
+};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
 use crate::store::queue::SavedQueue;
@@ -566,6 +568,60 @@ async fn the_next_message_says_that_nobody_answered_where_the_refusal_could_not(
             // The user reads what the user wrote.
             assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "go on")));
         }
+    }
+}
+
+/// An agent finds its commands at the start of a prompt, so the word about the request waits for the next message.
+#[tokio::test(start_paused = true)]
+async fn a_command_goes_out_alone_and_the_message_after_it_says_that_nobody_answered() {
+    let h = harness(AdapterCaps::all());
+    let t = expired_thread(&h, "gemini").await;
+    for text in ["/memory show", "go on", "and more"] {
+        h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    }
+    let sent: Vec<String> = h.calls().into_iter().filter(|c| c.starts_with("send:queue:")).collect();
+    let [_, command, next, last] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!(command, "send:queue:/memory show");
+    assert!(next.contains("nobody answered in time") && next.ends_with("go on"), "{next}");
+    assert_eq!(last, "send:queue:and more");
+}
+
+/// The agent asked again in the same turn and the user was back: the command ran, so nobody says that it was declined.
+#[tokio::test(start_paused = true)]
+async fn a_request_the_user_answered_the_second_time_did_not_run_out() {
+    for (answer, stops) in [("allow", false), ("allow", true), ("deny", false)] {
+        let h = harness(AdapterCaps::all());
+        let other = ApprovalRequest { summary: "run rm".into(), ..command_request() };
+        let mut steps: Vec<_> = [command_request(), other, command_request()].map(ScriptStep::Approval).into();
+        steps.push(ScriptStep::EndTurn(TurnStatus::Completed));
+        h.factory.push_turn(steps);
+        let request = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("codex")), ..Default::default() };
+        let t = h.svc.start(request).await.unwrap().id;
+        h.svc.send(&t, input("wait"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        // The first two run out one after the other.
+        let minute = Duration::from_secs(60);
+        let expired = || h.events(&t).iter().filter(|e| e.type_name() == "approvalDone").count();
+        for _ in 0..200 {
+            if expired() == 2 {
+                break;
+            }
+            h.settle_for(minute).await;
+        }
+        assert_eq!(expired(), 2);
+        h.svc.respond(&h.pending_request(&t), ApprovalDecision { option_id: answer.into(), ..Default::default() }).await.unwrap();
+        h.settle().await;
+        if stops {
+            h.svc.close(&t).await.unwrap();
+            h.settle().await;
+        }
+        h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        h.svc.send(&t, input("go on"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let sent = h.calls().into_iter().rfind(|c| c.starts_with("send:queue:")).unwrap();
+        assert!(sent.contains(": run rm]") && !sent.contains("run ls"), "{answer} {stops}: {sent}");
     }
 }
 
