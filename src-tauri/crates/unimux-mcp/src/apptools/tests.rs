@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fake::FakeApp;
-use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys};
+use super::registry::{APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys};
 use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
@@ -408,15 +408,17 @@ fn routines_group_is_registered_with_its_confirm_key() {
     use super::{find, is_group};
     assert!(is_group("routines"));
     assert_eq!(schema::action_names("routines"), ["list", "create", "update", "delete", "runNow"]);
-    for action in ["create", "update", "delete"] {
+    for (action, question) in
+        [("create", CONFIRM_ROUTINE_CHANGE), ("update", CONFIRM_ROUTINE_CHANGE), ("delete", CONFIRM_ROUTINE_DELETE)]
+    {
         let def = find("routines", action).unwrap();
-        assert_eq!((def.gate, def.confirm), (Gate::AlwaysConfirm, Some(CONFIRM_ROUTINE_CHANGE)), "{action}");
+        assert_eq!((def.gate, def.confirm), (Gate::AlwaysConfirm, Some(question)), "{action}");
         // The script needs the consent the user gives in the editor.
         assert!(def.fields.iter().all(|(name, _, _)| *name != "checkScript"), "{action}");
     }
     assert_eq!(find("routines", "runNow").unwrap().gate, Gate::Write);
     assert_eq!(find("routines", "list").unwrap().gate, Gate::Read);
-    assert!(confirm_keys().contains(&CONFIRM_ROUTINE_CHANGE));
+    assert!([CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE].iter().all(|key| confirm_keys().contains(key)));
     // Every variant finds it behind the discovery tool: listed, it would not fit the token budget.
     assert!(catalog::variants().all(|variant| variant.deferred().contains(&"routines")));
 }
