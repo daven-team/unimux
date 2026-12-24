@@ -7,6 +7,7 @@ use crate::adapter::{AdapterCaps, SendMode};
 use crate::event::{ApprovalQuestion, FailKind, QueuedMessage, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::{ThreadId, TurnId};
 use crate::testing::{Harness, ScriptStep, harness, input};
+use crate::thread::Standstill;
 
 fn sent(h: &Harness) -> Vec<String> {
     h.calls().iter().filter_map(|c| c.strip_prefix("send:queue:")).map(str::to_string).collect()
@@ -411,9 +412,11 @@ async fn a_turn_the_end_of_unimux_cut_off_says_so_in_the_log_and_goes_on_in_the_
         assert_eq!((status, reason), (&TurnStatus::Interrupted, &SessionEndReason::Crashed), "crash: {crash}");
         h.settle().await;
         assert_eq!(sent(&h), ["one"], "nothing starts by itself");
+        assert_eq!(h.thread(&t).standstill, Some(Standstill::CutOff), "crash: {crash}");
         h.svc.go_on(&t, TurnId::of(&t, 1), input("continue")).await.unwrap();
         h.settle().await;
         assert_eq!(sent(&h), ["one", "continue", "two", "three"], "crash: {crash}");
+        assert_eq!(h.thread(&t).standstill, None, "crash: {crash}");
     }
 }
 
@@ -424,4 +427,65 @@ async fn a_quit_at_rest_cuts_nothing_off() {
     let h = next_run(h, false).await;
     let log = h.svc.read(&t, None).await.unwrap().events;
     assert!(log.iter().any(|e| e.event == ThreadEvent::SessionEnded { reason: SessionEndReason::Exit }));
+}
+
+/// The board and the count on its tile have it from the index, also of a thread whose messages no window reads.
+#[tokio::test(start_paused = true)]
+async fn the_index_says_that_the_queue_stands_still_until_the_user_lets_it_go() {
+    let failed = |kind| TurnStatus::Failed { kind, message: "x".into() };
+    let ends = [
+        (Some(TurnStatus::Completed), None),
+        (Some(failed(FailKind::Provider)), Some(Standstill::Queue)),
+        (Some(failed(FailKind::Limit)), Some(Standstill::Limit)),
+        // The user stops the turn.
+        (None, Some(Standstill::Queue)),
+    ];
+    for (end, stands) in ends {
+        let h = harness(AdapterCaps::all());
+        let t = at_work(&h).await;
+        assert_eq!(h.thread(&t).standstill, None, "the turn runs");
+        match end.clone() {
+            Some(status) => h.factory.release_hold(status),
+            None => h.svc.stop_turn(&t).await.unwrap(),
+        }
+        h.settle().await;
+        // The harness shows the thread, so the user saw how it ended.
+        let thread = h.thread(&t);
+        assert_eq!((thread.standstill, thread.unseen_failure), (stands, None), "{end:?}");
+        if stands.is_none() {
+            continue;
+        }
+        let h = next_run(h, false).await;
+        assert_eq!(h.thread(&t).standstill, stands, "{end:?}, in the next run");
+        h.svc.send_queued(&t, id_of_page(&h, &t, "two").await).await.unwrap();
+        h.settle().await;
+        assert_eq!((h.thread(&t).standstill, sent(&h)), (None, ["one", "two", "three"].map(String::from).to_vec()), "{end:?}");
+    }
+}
+
+/// `id_of` in a run that has not changed the queue yet.
+async fn id_of_page(h: &Harness, t: &ThreadId, text: &str) -> String {
+    let events = h.svc.read(t, None).await.unwrap().events;
+    let items =
+        events.into_iter().rev().find_map(|e| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None });
+    items.unwrap_or_default().into_iter().find(|m| m.text == text).unwrap().id
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_queue_that_only_waits_for_an_edit_does_not_stand_still_nor_does_one_the_user_emptied() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.svc.hold_queued(&t, Some(id_of(&h, &t, "two"))).await.unwrap();
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!((h.thread(&t).standstill, texts(&h, &t)), (None, vec!["two".to_string(), "three".into()]));
+
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.svc.stop_turn(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t).standstill, Some(Standstill::Queue));
+    h.svc.set_queue(&t, Vec::new()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.thread(&t).standstill, None);
 }

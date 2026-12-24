@@ -109,7 +109,7 @@ export type AgentStatus = 'needsYou' | 'working' | 'error' | 'idle';
 export function agentStatus(threads: readonly ChatThread[]): AgentStatus {
   if (threads.some((t) => t.needsYou || t.status === 'needsYou')) return 'needsYou';
   if (threads.some((t) => t.status === 'working' || t.status === 'starting' || t.status === 'resuming')) return 'working';
-  return threads.some((t) => t.status === 'error') ? 'error' : 'idle';
+  return threads.some((t) => t.status === 'error' || t.unseenFailure) ? 'error' : 'idle';
 }
 
 export interface ThreadGroups {

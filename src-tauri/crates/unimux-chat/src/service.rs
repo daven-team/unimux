@@ -1358,6 +1358,8 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             open_questions: 0,
+            unseen_failure: None,
+            standstill: None,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -1506,6 +1508,8 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             open_questions: 0,
+            unseen_failure: None,
+            standstill: None,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -1590,6 +1594,8 @@ impl ChatService {
             unread: 0,
             needs_you: false,
             open_questions: 0,
+            unseen_failure: None,
+            standstill: None,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -2020,7 +2026,7 @@ impl ChatService {
     }
 
     /// The thread window `label` shows (`None`: none). Its open streaming text goes first in the window's next batch and
-    /// its `unread` count resets.
+    /// its `unread` count and its unseen failure reset.
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>) {
         {
             let mut visible = self.shared.visible.lock();
@@ -2030,9 +2036,9 @@ impl ChatService {
             };
         }
         if let Some(t) = &thread
-            && self.shared.index.get(t).is_some_and(|t| t.unread > 0)
+            && self.shared.index.get(t).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some())
         {
-            self.shared.index.update(t, |t| t.unread = 0);
+            self.shared.index.update(t, |t| (t.unread, t.unseen_failure) = (0, None));
             self.shared.index.schedule_save();
         }
         let open = thread.as_ref().and_then(|t| self.shared.actors.lock().get(t).map(|h| h.open.clone()));

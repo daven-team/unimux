@@ -92,5 +92,8 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-outcome { display: flex; gap: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); }
 .chat-outcome__state { flex: none; color: var(--text-secondary); }
 .chat-outcome__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-notice { color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
+.chat-answers { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-answers__answer { color: var(--text-primary); white-space: pre-wrap; }
+.chat-notice-line { color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
 .chat-error__message { white-space: pre-wrap; }
+.chat-error__detail { color: var(--text-muted); font-size: var(--text-xs); white-space: pre-wrap; }

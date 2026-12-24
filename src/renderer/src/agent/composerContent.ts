@@ -31,6 +31,8 @@ export interface ComposerContent extends ComposerMessage {
   sending?: ComposerMessage;
   /** The first message of a draft is on its way: a second one would start a second thread. */
   starting?: boolean;
+  /** What was sent here from elsewhere while the message was `due` or `starting`: it comes behind it, or goes to its thread. */
+  later?: string;
   /** Why the last message did not go out. */
   failure?: ChatFailure;
 }
@@ -134,10 +136,23 @@ export function returnToContent(key: string, { text, attachments }: ComposerMess
   });
 }
 
+const joined = (before: string, text: string): string => (before && !before.endsWith('\n') ? `${before}\n${text}` : before + text);
+
 /** Adds a text at the end of what is written in a composer, in a line of its own. */
 export function appendToComposer(key: string, text: string): void {
-  const now = contentOf(key).text;
-  changeContent(key, { text: now && !now.endsWith('\n') ? `${now}\n${text}` : now + text });
+  changeContent(key, { text: joined(contentOf(key).text, text) });
+}
+
+/** Keeps a text until the message that is on its way from a composer is gone or stays. */
+export function addForLater(key: string, text: string): void {
+  changeContent(key, { later: joined(contentOf(key).later ?? '', text) });
+}
+
+/** What `addForLater` kept, which the composer has no more. */
+export function takeLater(key: string): string {
+  const { later = '' } = contentOf(key);
+  if (later) changeContent(key, { later: undefined });
+  return later;
 }
 
 /** The texts sent from a thread, the newest last. */

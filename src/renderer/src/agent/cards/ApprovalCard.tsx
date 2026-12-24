@@ -11,6 +11,7 @@ import { decisionWith, defaultDeny, planApproval, planDecision } from '../approv
 import { AssistantMarkdown } from '../AssistantMarkdown';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
+import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
 import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
 import { OptionButton, REASON_FIELD, RequestCard, useRespond, type RequestProps } from './RequestCard';
@@ -214,7 +215,9 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   return (
     <div className="chat-outcome">
       <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>
-      <span className="chat-outcome__what" title={what}>{what}</span>
+      {outcome.answers && request.questions
+        ? <AnsweredQuestions questions={answersTo(request.questions, outcome.answers)} />
+        : <span className="chat-outcome__what" title={what}>{what}</span>}
       {isUnanswered && request.questions?.some((q) => q.secret) && <span>{tr('Poproś agenta, żeby zapytał ponownie, jeśli nadal tego potrzebuje.')}</span>}
     </div>
   );

@@ -1,11 +1,13 @@
 /** The main area of Agent mode: the chat and the panel beside it. Reached only through `import()` (shell/AgentWorkspace.tsx). */
 import { useEffect, useState } from 'react';
 import type { ProviderView } from '../../../shared/providers';
+import { createProject } from '../actions';
 import { useCatalogFeed } from '../catalog/agentFeed';
 import { setChatWorktree } from '../git/worktreeInView';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
+import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
@@ -47,6 +49,7 @@ export function AgentMain() {
   useCatalogFeed(useProviderFeed());
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
+  const hasProject = useStore((st) => st.s.activeProjectId !== null);
   const worktree = thread?.worktree?.path;
   useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
@@ -56,7 +59,12 @@ export function AgentMain() {
           <ChatView thread={thread} draft={draft} />
           <RightPanel thread={thread} draft={draft} />
         </>
-      ) : <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />}
+      ) : hasProject
+        ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />
+        : (
+          <EmptyState icon="chat" title={tr('Najpierw dodaj projekt')} testId="agent-no-project"
+            actions={<Button variant="primary" icon="plus" testId="agent-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />
+        )}
     </div>
   );
 }

@@ -88,7 +88,8 @@ impl ApprovalBroker {
             let why = d.note.as_deref().map(str::trim).filter(|why| !why.is_empty());
             d.note = why.map(|why| format!("{DENIED} The user's reason: {why}"));
         }
-        let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User };
+        let answers = d.answers.clone().filter(|_| kind == OptionKind::Answer && !pending.request.has_secret());
+        let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User, answers };
         self.finish(id, pending, d, outcome);
         true
     }
@@ -144,7 +145,7 @@ impl ApprovalBroker {
         let note = note.map(str::to_string);
         let note = note.or_else(|| (by == ApprovedBy::Timeout).then(|| expired::note_for(&pending.request)));
         let decision = ApprovalDecision { option_id: option_id.clone(), note, ..Default::default() };
-        let outcome = ApprovalOutcome { option_id, kind, by };
+        let outcome = ApprovalOutcome { option_id, kind, by, answers: None };
         self.finish(id, pending, decision, outcome);
     }
 
@@ -195,8 +196,10 @@ impl Drop for WaitingRequest {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
-    use crate::event::{ApprovalKind, ApprovalOption};
+    use crate::event::{Answer, ApprovalKind, ApprovalOption, ApprovalQuestion};
 
     type Done = Arc<Mutex<Vec<(ThreadId, RequestId, ApprovalOutcome)>>>;
 
@@ -242,6 +245,24 @@ mod tests {
         assert_eq!(rx.await.unwrap().option_id, "allow");
         assert_eq!(done.lock()[0].2.by, ApprovedBy::User);
         assert!(b.pending(&t).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_outcome_says_what_was_answered_but_never_beside_a_secret() {
+        let (b, done) = broker();
+        for secret in [false, true] {
+            let question = |id: &str, secret| ApprovalQuestion {
+                secret,
+                ..ApprovalQuestion::with_options(id, id, &serde_json::Value::Null)
+            };
+            let mut request = request_with(vec![option("answer", OptionKind::Answer)]);
+            (request.kind, request.questions) =
+                (ApprovalKind::Question, Some(vec![question("db", false), question("key", secret)]));
+            let (id, _rx) = b.open(&ThreadId::new(), request, Duration::from_secs(60));
+            let answers = BTreeMap::from([("db".to_string(), Answer::One("sqlite".into()))]);
+            b.answer(&id, ApprovalDecision { answers: Some(answers.clone()), ..decision("answer") });
+            assert_eq!(done.lock().last().unwrap().2.answers, (!secret).then_some(answers));
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -320,7 +341,10 @@ mod tests {
         assert_eq!(d.option_id, "stop");
         let done = done.lock();
         assert_eq!((done[0].0.clone(), done[0].1.clone()), (t, id.clone()));
-        assert_eq!(done[0].2, ApprovalOutcome { option_id: "stop".into(), kind: OptionKind::Cancel, by: ApprovedBy::Closed });
+        assert_eq!(
+            done[0].2,
+            ApprovalOutcome { option_id: "stop".into(), kind: OptionKind::Cancel, by: ApprovedBy::Closed, answers: None }
+        );
         assert!(!b.answer(&id, decision("yes")));
         assert_eq!(b.thread_of(&id), None);
     }

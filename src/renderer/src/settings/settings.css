@@ -47,6 +47,7 @@
 .settings-group-head + .settings-group { margin-top: calc(-1 * var(--space-5)); }
 .settings-rows { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-6); }
 .settings-rows > * { margin: 0; padding: var(--space-4) 0; }
+.settings-rows > .ui-empty-state { margin-inline: auto; }
 .settings-rows > * + * { border-top: 1px solid var(--border-subtle); }
 .settings-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 

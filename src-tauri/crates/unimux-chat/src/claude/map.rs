@@ -364,7 +364,11 @@ impl ClaudeMapper {
         let call = |server: Option<&str>, name: &str| ItemBody::ToolCall {
             server: server.map(str::to_string),
             name: name.to_string(),
-            input_summary: if input.is_null() { String::new() } else { summary(&input.to_string()) },
+            input_summary: match name {
+                _ if input.is_null() => String::new(),
+                "AskUserQuestion" if server.is_none() => asked(input),
+                _ => summary(&input.to_string()),
+            },
             result_summary: None,
             is_error: false,
             action: None,
@@ -603,7 +607,24 @@ fn head(text: &str, cap: usize) -> &str {
 }
 
 pub(super) fn summary(text: &str) -> String {
-    let start = head(text, SUMMARY);
+    cut(text, SUMMARY)
+}
+
+/// The input of `AskUserQuestion` with the texts of its questions alone: the choices are long, and the card reads the questions
+/// from it as JSON, which a cut would break.
+fn asked(input: &Value) -> String {
+    let questions: Vec<&str> =
+        input["questions"].as_array().into_iter().flatten().filter_map(|q| q["question"].as_str()).collect();
+    if questions.is_empty() {
+        return summary(&input.to_string());
+    }
+    let cap = SUMMARY / questions.len();
+    let texts: Vec<Value> = questions.into_iter().map(|text| json!({ "question": cut(text, cap) })).collect();
+    json!({ "questions": texts }).to_string()
+}
+
+fn cut(text: &str, cap: usize) -> String {
+    let start = head(text, cap);
     if start.len() < text.len() { format!("{start}...") } else { start.to_string() }
 }
 

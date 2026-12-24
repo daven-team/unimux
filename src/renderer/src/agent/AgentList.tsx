@@ -4,7 +4,7 @@ import { agentMark } from '../../../shared/agentNames';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
-import { switchProject } from '../actions';
+import { createProject, switchProject } from '../actions';
 import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
@@ -259,7 +259,9 @@ export function AgentList() {
   const projectId = useStore((st) => st.s.activeProjectId);
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
-      {projectId === null ? <EmptyState title={tr('Najpierw dodaj projekt')} /> : <ProjectAgents projectId={projectId} />}
+      {projectId === null
+        ? <EmptyState title={tr('Najpierw dodaj projekt')} actions={<Button size="sm" icon="plus" testId="agent-list-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />
+        : <ProjectAgents projectId={projectId} />}
     </div>
   );
 }

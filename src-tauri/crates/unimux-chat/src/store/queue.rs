@@ -1,5 +1,6 @@
 //! The queue of a thread on disk, `<data>/chat/queues/<threadId>.json`, while something waits in it: the log is written with
 //! a delay, may be long and does not say who sent a message. An actor starts with what the file has.
+use std::collections::HashSet;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,7 @@ use crate::event::{NoticeLevel, QueuedMessage, ThreadEvent, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::notices::STEP_NOT_SENT;
 use crate::orchestration::AutomationOrigin;
-use crate::thread::ChatThread;
+use crate::thread::{ChatThread, Standstill};
 
 /// What the message of a wait starts with (`unimux-app/src/routines/waits.rs`).
 const WAIT_TEXT: &str = "unimux: wait \"";
@@ -55,6 +56,7 @@ pub(crate) fn recover_queues(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) 
         Ok(files) => files.flatten().filter_map(|f| f.file_name().to_str()?.strip_suffix(".json").map(str::to_string)).collect(),
         Err(_) => index.ids().into_iter().collect(),
     };
+    let mut waiting_threads = HashSet::new();
     for thread in ids.iter().filter_map(|id| index.get(&ThreadId(id.clone()))) {
         let id = &thread.id;
         let mut queue = SavedQueue::load(dirs, id).unwrap_or_else(|| queue_of_log(dirs, &thread));
@@ -73,9 +75,25 @@ pub(crate) fn recover_queues(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) 
         if log.flush().is_ok() {
             let _ = queue.save(dirs, id);
         }
+        if !queue.items.is_empty() {
+            waiting_threads.insert(id.0.clone());
+        }
     }
+    note_standstills(index, &waiting_threads);
     if !ids.is_empty() {
         let _ = ensure_private_dir(&dirs.queues_dir());
+    }
+}
+
+/// Brings the index in line with the queues: it is saved a little later than they are, and earlier builds did not have it.
+fn note_standstills(index: &ThreadIndex, waiting: &HashSet<String>) {
+    for id in index.ids() {
+        let (thread, stands) = (ThreadId(id.clone()), waiting.contains(&id).then_some(Standstill::Queue));
+        let known = index.get(&thread).map(|t| t.standstill);
+        if known.is_some_and(|known| known != stands && matches!(known, None | Some(Standstill::Queue))) {
+            index.update(&thread, |t| t.standstill = stands);
+            index.schedule_save();
+        }
     }
 }
 
@@ -133,11 +151,17 @@ mod tests {
         recover_queues(&dirs, &index, 9);
         assert_eq!(saved(&dirs, &mine), [("mine".into(), None), (wait.into(), Some(TurnOrigin::Wait))]);
         assert_eq!(saved(&dirs, &member), [("task".into(), Some(TurnOrigin::Conductor))]);
+        assert_eq!(index.get(&mine).unwrap().standstill, Some(Standstill::Queue));
 
         // From then on the files count.
         SavedQueue::default().save(&dirs, &mine).unwrap();
         recover_queues(&dirs, &index, 10);
         assert!(!dirs.queue(&mine).exists());
+        assert_eq!(index.get(&mine).unwrap().standstill, None);
+        // A limit says more than the queue behind it.
+        index.update(&member, |t| t.standstill = Some(Standstill::Limit));
+        recover_queues(&dirs, &index, 11);
+        assert_eq!(index.get(&member).unwrap().standstill, Some(Standstill::Limit));
     }
 
     #[cfg(windows)]

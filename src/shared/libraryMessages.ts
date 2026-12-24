@@ -13,6 +13,13 @@ export const libraryMessages = {
   'Edytuj prompt {name}': ['Edit prompt {name}', 'Prompt {name} bearbeiten', 'Editar el prompt {name}', 'Modifier le prompt {name}', 'Editar o prompt {name}'],
   'Prompt bez nazwy': ['Untitled prompt', 'Unbenannter Prompt', 'Prompt sin nombre', 'Prompt sans nom', 'Prompt sem nome'],
   'Pusty prompt': ['Empty prompt', 'Leerer Prompt', 'Prompt vacío', 'Prompt vide', 'Prompt vazio'],
+  'Klik: wyślij do czatu · Shift+klik: do wszystkich komórek': [
+    'Click: send to the chat · Shift+click: to all cells',
+    'Klick: an den Chat senden · Umschalt+Klick: an alle Zellen',
+    'Clic: enviar al chat · Mayús+clic: a todas las celdas',
+    'Clic : envoyer au chat · Maj+clic : à toutes les cellules',
+    'Clique: enviar ao chat · Shift+clique: para todas as células',
+  ],
   'Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę': [
     'Click: send to the active cell · Shift+click: to all cells · drag onto a cell',
     'Klick: an die aktive Zelle senden · Umschalt+Klick: an alle Zellen · auf eine Zelle ziehen',
@@ -62,6 +69,8 @@ export const libraryMessages = {
     'Este prompt é demasiado longo para uma nota ({limit} caracteres no máximo, etiquetas incluídas). Encurte-o e tente novamente.',
   ],
   'Shift+klik: do wszystkich komórek': ['Shift+click: to all cells', 'Umschalt+Klick: an alle Zellen', 'Mayús+clic: a todas las celdas', 'Maj+clic : à toutes les cellules', 'Shift+clique: para todas as células'],
+  // A prompt in the command palette in Agent mode.
+  'Enter: do czatu · Shift+Enter: do wszystkich komórek': ['Enter: to the chat · Shift+Enter: to all cells', 'Enter: in den Chat · Umschalt+Enter: in alle Zellen', 'Enter: al chat · Mayús+Enter: a todas las celdas', 'Entrée : vers le chat · Maj+Entrée : vers toutes les cellules', 'Enter: para o chat · Shift+Enter: para todas as células'],
   // The panel (LB-2.4).
   'Panel biblioteki': ['Library panel', 'Bibliotheksbereich', 'Panel de la biblioteca', 'Panneau de la bibliothèque', 'Painel da biblioteca'],
   'Szukaj w bibliotece': ['Search the library', 'Bibliothek durchsuchen', 'Buscar en la biblioteca', 'Rechercher dans la bibliothèque', 'Pesquisar na biblioteca'],

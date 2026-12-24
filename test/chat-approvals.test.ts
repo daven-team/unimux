@@ -420,6 +420,15 @@ describe('pending approval cards', () => {
     ]);
   });
 
+  it('says what was answered, not only what was asked', async () => {
+    const options = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
+    await ask({ kind: 'question', summary: 'Which?', options, questions: [{ id: 'a', text: 'Which?' }, { id: 'b', text: 'Where?' }, { id: 'c', text: 'Why?' }] });
+    await push({ type: 'approvalDone', requestId: 'r1', decision: { optionId: 'answer', kind: 'answer', by: 'user', answers: { a: 'CSV', b: ['here', 'there'] } } });
+    const [row] = rowsOf(chatWire().store(threadId).get());
+    await mounted!.rerender(React.createElement(ChatRowView, { threadId, row }));
+    expect([...mounted!.container.querySelectorAll('.chat-answers > div')].map((el) => el.textContent)).toEqual(['Which? CSV', 'Where? here, there', 'Why?']);
+  });
+
   const answering = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
   const which = { id: 'db', text: 'Which database?', choices: ['sqlite', 'postgres'] };
   const askQuestion = (question: object, requestId = 'r1') => ask({ requestId, kind: 'question', summary: 'x', details: null, options: answering, questions: [question as never] });

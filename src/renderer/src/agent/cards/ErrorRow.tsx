@@ -11,6 +11,7 @@ import { useWaitClock } from '../../waiting';
 import { failText } from '../chatText';
 import { accountWindows, limitResetText } from '../nextStep';
 import { useThread } from '../threadIndex';
+import { PROCESS_GONE } from '../threadModel';
 import { NextStepButton, useNextStep } from './NextStepButton';
 import type { TurnEndEntry } from './TurnFooter';
 
@@ -47,6 +48,7 @@ export function ErrorRow({ entry: { status, turnId, usage }, threadId }: { entry
   const provider = thread?.provider;
   const step = useNextStep(threadId, turnId);
   if (status.status !== 'failed') return null;
+  const isGone = status.kind === 'process-exited';
   return (
     <Callout
       tone="danger" title={tr(failText(status.kind))}
@@ -58,7 +60,8 @@ export function ErrorRow({ entry: { status, turnId, usage }, threadId }: { entry
         </>
       )}
     >
-      {status.message ? <div className="chat-error__message">{status.message}</div> : null}
+      {isGone && <div>{tr('Następna wiadomość wznowi rozmowę.')}</div>}
+      {status.message && status.message !== PROCESS_GONE ? <div className={isGone ? 'chat-error__detail' : 'chat-error__message'}>{status.message}</div> : null}
       {step && status.kind === 'limit' && provider && <ResetTime provider={provider} model={thread.model ?? usage?.model ?? null} />}
     </Callout>
   );

@@ -816,3 +816,29 @@ fn retries_and_compaction_show_until_the_cli_goes_on() {
     assert_eq!(odd, [ThreadEvent::Activity { activity: Activity::Retry { attempt: 1, max: None, next_at: None } }]);
     assert!(m.unknown_counts().is_empty());
 }
+
+/// The card reads the questions from the input, however long their choices are.
+#[test]
+fn a_call_that_asks_the_user_has_all_its_questions_and_no_choices() {
+    let questions = |text: &str| -> Vec<Value> {
+        let choice = |n| json!({ "label": format!("Choice {n}"), "description": "d".repeat(200) });
+        (0..4).map(|n| json!({ "question": format!("{n} {text}"), "header": "h", "options": [choice(1), choice(2), choice(3), choice(4)] })).collect()
+    };
+    let summary_of = |input: Value| {
+        let ev = mapper().on_line(&assistant_tool_use("t", "AskUserQuestion", input));
+        let ThreadEvent::ItemStarted { item } = &ev[0] else { panic!("{ev:?}") };
+        let ItemBody::ToolCall { input_summary, .. } = &item.body else { panic!("{item:?}") };
+        input_summary.clone()
+    };
+    let read = |summary: &str| -> Vec<String> {
+        let input: Value = serde_json::from_str(summary).unwrap();
+        input["questions"].as_array().unwrap().iter().map(|q| q["question"].as_str().unwrap().to_string()).collect()
+    };
+    let short = summary_of(json!({ "questions": questions("which \"one\"?") }));
+    assert_eq!(read(&short), ["0", "1", "2", "3"].map(|n| format!("{n} which \"one\"?")));
+    assert!(!short.contains("Choice"));
+    // Questions without an end are cut each for itself.
+    let long = summary_of(json!({ "questions": questions(&"q".repeat(5_000)) }));
+    assert!(long.len() < 3_000 && read(&long).iter().all(|text| text.ends_with("...")));
+    assert_eq!(summary_of(json!({ "questions": "none" })), r#"{"questions":"none"}"#);
+}

@@ -15,6 +15,8 @@ export const MAX_HELD_ITEMS = 300;
 /** Entries kept while the user browses older messages. */
 export const MAX_BROWSE_ITEMS = 900;
 
+/** The service ends a turn with this message when the process went away in the middle of it (`Actor::session_died`); right behind it comes `CRASHED_KEY`. */
+export const PROCESS_GONE = 'the provider process ended during the turn';
 /** The service sends this notice after a crash in the middle of a turn (`CRASHED` in `unimux_chat::notices`). */
 const CRASHED_KEY = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
 /** The same after a few crashes in a row (`CRASH_LOOP`). */
@@ -373,9 +375,8 @@ class Draft {
         this.activity = e.activity.kind === 'none' ? null : { ...e.activity, at };
         break;
       case 'notice': {
-        const last = this.entries.get(this.order[this.order.length - 1]);
-        // The service explains a crash right after the `sessionEnded` that already drew this notice.
-        if (e.key === CRASHED_KEY && last?.kind === 'notice' && last.key === CRASHED_KEY) return;
+        if (e.key === CRASHED_KEY && this.tellsCrash()) return;
+        const last = this.last();
         // The process crashed at rest, after a turn the user had stopped: unimux went on, and says so.
         if ((e.key === CRASHED_KEY || e.key === CRASH_LOOP_KEY) && last?.kind === 'turnEnd' && last.isCutOff) {
           const { isCutOff: _, ...end } = last;
@@ -400,11 +401,21 @@ class Draft {
     this.changed = true;
   }
 
+  private last(): Entry | undefined {
+    return this.entries.get(this.order[this.order.length - 1]);
+  }
+
+  /** Whether the last row tells of the crash already: the end of its turn (`ErrorRow`), or the notice of `sessionEnded`, which the service explains again. */
+  private tellsCrash(): boolean {
+    const last = this.last();
+    return last?.kind === 'notice' && last.key === CRASHED_KEY || last?.kind === 'turnEnd' && last.status.status === 'failed' && last.status.kind === 'process-exited';
+  }
+
   /** Right after a turn that was interrupted it is the end of unimux, which writes the two together. */
   private foldCrash(): void {
-    const last = this.entries.get(this.order[this.order.length - 1]);
+    const last = this.last();
     if (last?.kind === 'turnEnd' && last.status.status === 'interrupted') this.put(turnKey(last.turnId), { ...last, isCutOff: true });
-    else this.addNotice('error', CRASHED_KEY, {});
+    else if (!this.tellsCrash()) this.addNotice('error', CRASHED_KEY, {});
   }
 
   private foldEnd(item: ChatItem): void {

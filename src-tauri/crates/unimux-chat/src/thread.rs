@@ -7,7 +7,7 @@ use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
-use crate::event::{ThreadEvent, TitleSource, TurnOrigin};
+use crate::event::{FailKind, ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::orchestration::AutomationOrigin;
 
@@ -70,6 +70,12 @@ pub struct ChatThread {
     /// The questions the user has not answered and that no session waits for (`ItemBody::Question`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub open_questions: u32,
+    /// Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen_failure: Option<FailKind>,
+    /// What keeps the thread from going on by itself, once it is at rest; gone once the next turn starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standstill: Option<Standstill>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// Some turns had no price, so `cost_usd` is less than the thread cost.
@@ -77,6 +83,18 @@ pub struct ChatThread {
     pub cost_partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<TokenCounts>,
+}
+
+/// See [`ChatThread::standstill`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Standstill {
+    /// Messages wait in the queue until the user lets them go.
+    Queue,
+    /// The end of unimux cut the last turn off.
+    CutOff,
+    /// The last turn ended on a usage limit.
+    Limit,
 }
 
 /// The worktree a thread runs in.
@@ -321,6 +339,8 @@ mod tests {
             unread: 0,
             needs_you: true,
             open_questions: 2,
+            unseen_failure: Some(FailKind::ProcessExited),
+            standstill: Some(Standstill::CutOff),
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -332,7 +352,8 @@ mod tests {
                 "id": "3f2b8c1e-5d4a-4e6b-9c2d-1a7e8f9b0c3d", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "D:\\demo",
                 "title": "New chat", "titleSource": "auto", "provider": "claude", "model": null, "permission": "ask",
                 "status": "needsYou", "createdAt": 1, "updatedAt": 2, "archived": false,
-                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2
+                "spawn": { "byCellId": "c1", "depth": 1, "at": 3 }, "unread": 0, "needsYou": true, "openQuestions": 2,
+                "unseenFailure": "process-exited", "standstill": "cut-off"
             })
         );
         assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);

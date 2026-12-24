@@ -3,7 +3,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryPayload, nextLibraryView, promptVariables } from '../src/shared/library';
 
-vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => id === 'library', useFeature: (id: string) => id === 'library' }));
+const features = vi.hoisted(() => ({ on: ['library'] }));
+vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => features.on.includes(id), useFeature: (id: string) => features.on.includes(id) }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, paste: vi.fn() } }));
 vi.mock('../src/renderer/src/terminals/terminalFind', () => ({ focusedTerminalCell: () => null }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
@@ -129,6 +130,24 @@ describe('library UI state', () => {
     expect(insert.mock.calls).toEqual([['run tests', { send: true }], ['context', { send: false }]]);
     chatTarget.setLibraryChatTarget(null);
     expect(await send.sendLibraryItemToChat({ kind: 'note', note: { id: 'n', name: 'n', text: 'x', updatedAt: 0 } })).toBe(false);
+  });
+  it('sends a picked prompt to the chat in Agent mode only, and with Shift to the cells in both', async () => {
+    const insert = vi.fn();
+    chatTarget.setLibraryChatTarget({ threadId: 't', title: 'T', insert });
+    const snippet = { id: 'p', name: 'p', text: 'run tests', autoSend: false };
+    features.on = ['library', 'agentMode'];
+    const pick = async (appMode: string, isForAll: boolean) => {
+      store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } }));
+      send.sendPrompt(snippet, isForAll);
+      await new Promise((done) => { setTimeout(done, 0); });
+      return insert.mock.calls.length;
+    };
+    const toasts = toastUi.toastRows().length;
+    expect([await pick('agent', false), toastUi.toastRows().length]).toEqual([1, toasts]);
+    // Without a grid the cells answer with a toast.
+    expect([await pick('agent', true), toastUi.toastRows().length]).toEqual([1, toasts + 1]);
+    expect(await pick('cli', false)).toBe(1);
+    features.on = ['library'];
   });
   it('fills a prompt for the chat from the active project without a dialog when every value is given', async () => {
     const insert = vi.fn();

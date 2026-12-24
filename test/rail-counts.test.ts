@@ -11,6 +11,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
 const COUNT = 'Workflows waiting for your approval: 1';
+const ON_BOARD = 'Needs you: 1';
 const waiting = { runId: 'r', workflowId: 'w', projectId: 'p', status: 'waitingApproval', currentStep: 'q', startedAt: 1, log: [{ stepId: 'q', status: 'running', startedAt: 2, output: 'Publish?' }] };
 let h: any; let store: any; let Sidebar: any;
 let mounted: Mounted | null = null;
@@ -52,7 +53,7 @@ async function show(appMode: string, railPins?: object) {
 
 it('counts a waiting approval on a tile that is there with the default pins of Agent mode', async () => {
   await show('agent');
-  expect([countIn('rail-tile-threads'), countIn('rail-more')]).toEqual([COUNT, null]);
+  expect([countIn('rail-tile-threads'), countIn('rail-more')]).toEqual([ON_BOARD, null]);
   const tile = $('rail-tile-threads')!;
   expect(document.getElementById(tile.getAttribute('aria-describedby')!)!.contains(tile.querySelector('[data-testid="rail-badge"]'))).toBe(true);
   expect(await axeViolations(tile)).toEqual([]);
@@ -63,7 +64,7 @@ it('counts it on the "..." tile and in its rows while no tile shows it', async (
   expect([$('rail-tile-threads'), $('rail-tile-workflows')]).toEqual([null, null]);
   expect(countIn('rail-more')).toBe(COUNT);
   await act(async () => { $('rail-more')!.click(); });
-  expect([countIn('rail-more-threads'), countIn('rail-more-workflows'), countIn('rail-more-files')]).toEqual([COUNT, COUNT, null]);
+  expect([countIn('rail-more-threads'), countIn('rail-more-workflows'), countIn('rail-more-files')]).toEqual([ON_BOARD, COUNT, null]);
   await mounted!.unmount();
   await show('cli', { cli: { workflows: true } });
   expect([countIn('rail-tile-workflows'), countIn('rail-more')]).toEqual([COUNT, null]);

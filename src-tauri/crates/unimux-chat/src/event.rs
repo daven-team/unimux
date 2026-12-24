@@ -609,6 +609,9 @@ pub struct ApprovalOutcome {
     pub option_id: String,
     pub kind: OptionKind,
     pub by: ApprovedBy,
+    /// What the user answered to the questions of the request; absent when one of them is secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<BTreeMap<String, Answer>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

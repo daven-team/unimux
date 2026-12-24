@@ -79,7 +79,7 @@ describe('threads board', () => {
     const failed = { kind: 'error', error: 'server_error', since: 30 };
     const ids = idsOf(boardSections({
       now: 100,
-      threads: [thread('down', { status: 'error', updatedAt: 4 }), thread('failed', { updatedAt: 3 }), thread('again', { status: 'working' })],
+      threads: [thread('down', { status: 'error', updatedAt: 4 }), thread('failed', { updatedAt: 3, unseenFailure: 'provider' }), thread('again', { status: 'working' })],
       cells: [
         cell('err', { status: 'waiting', wait: failed, queued: 1, updatedAt: 9 }),
         cell('seenErr', { status: 'waiting', wait: { ...failed, seenAt: 31 }, queued: 1, updatedAt: 8 }),
@@ -91,6 +91,31 @@ describe('threads board', () => {
     expect(ids('working')).toEqual(['again']);
     expect(ids('waiting')).toEqual([]);
     expect(ids('done')).toEqual(['readErr']);
+  });
+
+  it('keeps a failure nobody saw under Needs you without its model, and lets one that was seen go', () => {
+    const ids = idsOf(boardSections({
+      now: 100,
+      threads: [thread('unseen', { status: 'stopped', unread: 1, unseenFailure: 'process-exited' }), thread('limit', { unseenFailure: 'limit' }), thread('seen', { status: 'stopped' })],
+      cells: [],
+      held: { seen: { queued: 0, limited: false, failed: 'process-exited' } },
+    }));
+    expect([ids('needsYou'), ids('waiting'), ids('unread'), ids('done')]).toEqual([['unseen'], ['limit'], [], ['seen']]);
+  });
+
+  it('knows from the index alone what stands still until the user goes on', () => {
+    const queue = { queued: 2, limited: false, failed: 'provider' as const };
+    const all = [
+      // Its turn failed, the user saw that, and messages wait.
+      thread('failed', { status: 'stopped', standstill: 'queue', updatedAt: 9 }), thread('cut', { status: 'stopped', standstill: 'cut-off', updatedAt: 8 }),
+      thread('limit', { standstill: 'limit' }), thread('between', { updatedAt: 1 }), thread('again', { status: 'working', standstill: 'queue' }),
+    ];
+    const of = (held?: object) => idsOf(boardSections({ now: 100, threads: all, cells: [], held: held as any }));
+    for (const ids of [of(), of({ failed: queue, limit: { queued: 1, limited: true } })]) {
+      expect([ids('needsYou'), ids('working'), ids('waiting')]).toEqual([['failed', 'cut'], ['again'], ['limit']]);
+    }
+    // The queue of a loaded chat that goes on by itself.
+    expect(of({ between: { queued: 1, limited: false } })('waiting')).toContain('between');
   });
 
   it('has the workflow runs that wait for a decision under Needs you, by when they began to wait', () => {
@@ -117,36 +142,15 @@ describe('threads board', () => {
   });
 });
 
-describe('what a chat leaves to the user', () => {
-  const turn = (n: number, status: object): any[] => [
-    { type: 'turnStarted', turnId: `a:${n}`, origin: 'user' }, { type: 'userMessage', itemId: `a:${n}:0`, text: 'go', attachments: [] }, { type: 'turnEnded', turnId: `a:${n}`, status, durationMs: 1 },
-  ];
+it('says why the queue of a loaded chat stands still', () => {
+  const turn = (status: object): any[] => [{ type: 'turnStarted', turnId: 'a:1', origin: 'user' }, { type: 'turnEnded', turnId: 'a:1', status, durationMs: 1 }];
   const queue = { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] };
-  const crashed = { type: 'sessionEnded', reason: 'crashed' };
-  const stopped = turn(1, { status: 'interrupted' });
-  const held = (...events: any[]) => heldState(applyEvents(createThreadModel('a'), events, { visible: true }));
-  const placeOf = (state: ReturnType<typeof held>, more = {}) => Object.entries(boardSections({ now: 1, threads: [thread('a', { unread: 1, ...more })], cells: [], held: { a: state } })).find(([, entries]) => entries.length > 0)![0];
-
-  it('is under Needs you: a queue that stands still, and work that the end of unimux cut off', () => {
-    const waits: [ReturnType<typeof held>, string][] = [
-      [held(...stopped, queue), 'Zatrzymano, kolejka czeka na Ciebie'],
-      [held(...turn(1, { status: 'completed' }), queue), 'Kolejka czeka na Ciebie'],
-      [held(...stopped, crashed), 'Praca została przerwana, gdy unimux się zamknął'],
-      [held(...stopped, crashed, queue), 'Praca została przerwana, gdy unimux się zamknął'],
-    ];
-    for (const [state, wait] of waits) expect([state.wait, placeOf(state)]).toEqual([wait, 'needsYou']);
-  });
-
-  it('is not there after a plain stop, while the agent works, and while a limit holds the queue', () => {
-    expect(placeOf(held(...stopped))).toBe('unread');
-    const next = [{ type: 'turnStarted', turnId: 'a:2', origin: 'user' }];
-    for (const state of [held(...stopped, queue, ...next), held(...stopped, crashed, ...next)]) {
-      expect(state.wait).toBeUndefined();
-      expect(placeOf(state, { status: 'working' })).toBe('working');
-    }
-    expect(held(...stopped, crashed, ...turn(2, { status: 'completed' })).wait).toBeUndefined();
-    expect(placeOf(held(...turn(1, { status: 'failed', kind: 'limit', message: '' }), queue))).toBe('waiting');
-  });
+  const wait = (...events: any[]) => heldState(applyEvents(createThreadModel('a'), events, { visible: true })).wait;
+  const stopped = turn({ status: 'interrupted' });
+  expect(wait(...stopped, queue)).toBe('Zatrzymano, kolejka czeka na Ciebie');
+  expect(wait(...turn({ status: 'completed' }), queue)).toBe('Kolejka czeka na Ciebie');
+  expect(wait(...stopped)).toBeUndefined();
+  expect(wait(...stopped, queue, { type: 'turnStarted', turnId: 'a:2', origin: 'user' })).toBeUndefined();
 });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -304,15 +308,44 @@ describe('ThreadsBoard', () => {
     expect(q('board-entry-thread-lim').textContent).toContain('Usage limit reached');
   });
 
-  it('says why a loaded thread stands under Needs you after its turn failed', async () => {
-    await act(async () => { await wire.chatWire().setVisible('bad'); });
-    await upsert(thread('bad'));
-    await act(async () => {
-      wire.chatWire().push({ seq: 1, threads: [{ threadId: 'bad', events: [{ type: 'turnStarted', turnId: 'bad:1', origin: 'user' }, { type: 'turnEnded', turnId: 'bad:1', status: { status: 'failed', kind: 'provider', message: '' }, durationMs: 1 }] }] });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+  it('says why a thread stands under Needs you after its turn failed where nobody saw it', async () => {
+    await upsert(thread('bad', { unseenFailure: 'provider' }));
     expect(entriesIn('needsYou')).toContain('thread-bad');
     expect(q('board-entry-thread-bad').textContent).toContain('Provider error');
+    expect(q('board-entry-thread-bad').querySelector('.agent-mark--error')).not.toBeNull();
+  });
+
+  it('has on its tile the count of its first column', async () => {
+    const { BoardBadge } = await import(/* @vite-ignore */ `${src}agent/BoardBadge`);
+    const tile = await mount(React.createElement(BoardBadge));
+    const label = () => tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label');
+    expect(label()).toBe('Needs you: 1');
+    await upsert(thread('ask', { needsYou: true }), thread('bad', { unseenFailure: 'provider' }), thread('new', { unread: 1 }), thread('lost', { projectId: 'gone', needsYou: true }));
+    expect(entriesIn('needsYou')).toHaveLength(3);
+    expect(label()).toBe('Needs you: 3');
+    await tile.unmount();
+  });
+
+  it('keeps a failed chat with a queue under Needs you after the user saw it, on the tile too', async () => {
+    const { BoardBadge } = await import(/* @vite-ignore */ `${src}agent/BoardBadge`);
+    const tile = await mount(React.createElement(BoardBadge));
+    const label = () => tile.container.querySelector('[data-testid="rail-badge"]')?.getAttribute('aria-label');
+    await upsert(thread('seen', { status: 'stopped', standstill: 'queue' }), thread('cut', { status: 'stopped', standstill: 'cut-off' }));
+    expect([entriesIn('needsYou').length, label()]).toEqual([3, 'Needs you: 3']);
+    expect(q('board-entry-thread-seen').textContent).toContain('The queue waits for you');
+    expect(q('board-entry-thread-cut').textContent).toContain('The work was cut off when unimux closed');
+    // With its messages loaded the row says more, and stays where it is.
+    await act(async () => { await wire.chatWire().setVisible('seen'); });
+    await act(async () => {
+      wire.chatWire().push({ seq: 1, threads: [{ threadId: 'seen', events: [
+        { type: 'turnStarted', turnId: 'seen:1', origin: 'user' }, { type: 'turnEnded', turnId: 'seen:1', status: { status: 'failed', kind: 'provider', message: '' }, durationMs: 1 },
+        { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] },
+      ] }] });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect([entriesIn('needsYou').length, label()]).toEqual([3, 'Needs you: 3']);
+    expect(q('board-entry-thread-seen').textContent).toContain('Provider error');
+    await tile.unmount();
   });
 
   it('counts the queue of a thread whose messages arrive after the board opened', async () => {
@@ -326,8 +359,9 @@ describe('ThreadsBoard', () => {
       answer({ ok: true, page: { threadId: 'late', events: [{ seq: 1, at: 1, event }], cursor: null, hasOlder: false, wireSeq: 0 } });
       await shown;
     });
+    expect(entriesIn('waiting')).toEqual(['thread-late']);
+    await upsert(thread('late', { unread: 1, standstill: 'queue' }));
     expect(entriesIn('needsYou')).toContain('thread-late');
-    expect(q('board-entry-thread-late').textContent).toContain('The queue waits for you');
     expect(q('board-entry-thread-late').querySelector('.agent-mark--needsYou')).not.toBeNull();
   });
 });

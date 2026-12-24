@@ -5,6 +5,7 @@ import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
 import { MAX_DROP_ITEMS } from '../../../shared/pathDrop';
 import { isFileDrag, readFileDrop, type FileDrop } from '../fileDrop';
+import { showTerminalTabs } from '../files';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getLibraryChatTarget, setLibraryChatTarget } from '../library/chatTarget';
 import { useAppMode } from '../shell/appModeActions';
@@ -19,7 +20,7 @@ import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { changeContent, contentOf, draftKey, isAdding, rememberSent, returnToContent, sendWhenAdded, sentTexts, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
+import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
@@ -53,12 +54,19 @@ function insertAtCaret(id: string, field: Field, inserted: string): void {
   writeText(id, field, field.current?.selectionStart ?? length, field.current?.selectionEnd ?? length, inserted);
 }
 
-/** The text prepared for a composer, which gets it no more. */
-function takeSeed(id: string): string | null {
+/** Like `insertAtCaret`, but a message that is on its way stays as it is: the text waits for what becomes of it. */
+function insertText(id: string, field: Field, text: string): void {
+  const { starting, due } = contentOf(id);
+  if (starting || due) addForLater(id, text);
+  else insertAtCaret(id, field, text);
+}
+
+/** The text prepared for a composer and what waits there for later; the composer gets them no more. */
+function takeSeed(id: string): string {
   const { composerSeed } = useAgentUi.getState();
-  if (composerSeed?.key !== id) return null;
-  useAgentUi.setState({ composerSeed: null });
-  return composerSeed.text;
+  const isMine = composerSeed?.key === id;
+  if (isMine) useAgentUi.setState({ composerSeed: null });
+  return [isMine ? composerSeed.text : '', takeLater(id)].filter(Boolean).join('\n');
 }
 
 /** What the user sent to a thread, the newest last: in this run, and before it as far as the thread is loaded. */
@@ -92,7 +100,7 @@ interface MessageBoxProps {
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, starting = false, due = false, adding = 0 } = content;
+  const { text, attachments, starting = false, due = false, adding = 0, later } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -126,6 +134,10 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     field.current?.focus();
     field.current?.setSelectionRange(seed.length, seed.length);
   }, [id, field, seed, isLocked, text]);
+  // What came while the message was on its way stands behind it once the message stays here after all.
+  useLayoutEffect(() => {
+    if (later && !isLocked && seed === null) appendToComposer(id, takeLater(id));
+  }, [id, seed, isLocked, later]);
 
   function send(): void {
     // What was pasted a moment ago is there before the next render.
@@ -349,6 +361,31 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
 const NOWHERE: ChatPlace = { projectId: '', cwd: '' };
 
+/** Makes a composer the place the Library sends to while Agent mode is shown; `take` gets the text and whether it goes out at once. */
+function useLibraryTarget(id: string, title: string, field: Field, take: (text: string, now: boolean) => void): void {
+  const latestTake = useRef(take);
+  latestTake.current = take;
+  // Agent mode stays mounted while the grid is shown.
+  const isShown = useAppMode() === 'agent';
+  useEffect(() => {
+    if (!isShown) return;
+    const target = {
+      threadId: id,
+      title,
+      insert(text: string, { send: now }: { send: boolean }) {
+        // A page or the panel with the Library may be over this chat: the user sees where the text went.
+        showTerminalTabs();
+        latestTake.current(text, now);
+        revealChat(() => field.current?.focus());
+      },
+    };
+    setLibraryChatTarget(target);
+    return () => {
+      if (getLibraryChatTarget() === target) setLibraryChatTarget(null);
+    };
+  }, [isShown, id, title, field]);
+}
+
 function ThreadComposer({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -394,28 +431,10 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     toast(say('Nie udało się zatrzymać agenta: {error}', { error: errorText(error) }), 'error');
   }
 
-  const latestSend = useRef(send);
-  latestSend.current = send;
-  // Agent mode stays mounted while the grid is shown.
-  const isShown = useAppMode() === 'agent';
-  const title = thread?.title ?? '';
-  useEffect(() => {
-    if (!isShown) return;
-    const target = {
-      threadId,
-      title,
-      insert(text: string, { send: now }: { send: boolean }) {
-        if (now) void latestSend.current({ text, attachments: [] });
-        else insertAtCaret(threadId, field, text);
-        // The Library may be in the panel over this chat: the user sees where the text went.
-        revealChat(() => field.current?.focus());
-      },
-    };
-    setLibraryChatTarget(target);
-    return () => {
-      if (getLibraryChatTarget() === target) setLibraryChatTarget(null);
-    };
-  }, [isShown, threadId, title]);
+  useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
+    if (now) void send({ text, attachments: [] });
+    else insertText(threadId, field, text);
+  });
 
   return (
     <div className="chat-dock">
@@ -464,7 +483,7 @@ interface DraftComposerProps {
 function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   const id = draftKey(draft);
   const { agentRef, projectId } = draft;
-  const { provider } = useAgent(agentRef);
+  const { provider, name } = useAgent(agentRef);
   const field = useRef<HTMLTextAreaElement>(null);
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
 
@@ -487,7 +506,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
-      if (seed !== null) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
+      if (seed) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
     };
     try {
       onOpen(await onFirstSend(input, onOpen));
@@ -502,6 +521,13 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       changeContent(id, { text, starting: false, failure: failureOf(e) });
     }
   }
+
+  useLibraryTarget(id, name, field, (text, now) => {
+    if (now && isEmptyContent(id)) {
+      changeContent(id, { text });
+      void start({ text, attachments: [] });
+    } else insertText(id, field, text);
+  });
 
   return (
     <div className="chat-dock">

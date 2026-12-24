@@ -62,7 +62,7 @@ use crate::service::{
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
-use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
+use crate::thread::{ChatThread, PersistedEvent, Standstill, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
@@ -1810,6 +1810,25 @@ impl Actor {
         {
             tokio::spawn(before);
         }
+        self.note_standstill();
+    }
+
+    /// Notes at rest whether the queue waits for the user. An edit ends by itself, so a queue that only waits for one does not
+    /// count; a turn that was cut off or ran into a limit stays the word about the thread until the next one.
+    fn note_standstill(&self) {
+        if self.turn.is_some() || matches!(self.phase, Phase::Searching { .. } | Phase::Starting { .. }) {
+            return;
+        }
+        let Some(before) = self.shared.index.get(&self.thread).map(|t| t.standstill) else { return };
+        if matches!(before, Some(Standstill::CutOff | Standstill::Limit)) {
+            return;
+        }
+        let may_go = |m: &QueuedMessage| !self.parked.contains_key(&m.id) && self.unseen_of(m).is_empty();
+        let stands = !self.queue.is_empty() && !(self.pump && self.queue.iter().any(may_go));
+        let now = stands.then_some(Standstill::Queue);
+        if now != before {
+            self.update_thread(|t| t.standstill = now);
+        }
     }
 
     /// Keeps what brings the thread back for the start that comes; a start that runs has its own.
@@ -2337,6 +2356,7 @@ impl Actor {
         if mid_turn {
             self.end_turn(TurnStatus::Failed {
                 kind: FailKind::ProcessExited,
+                // `PROCESS_GONE` in `threadModel.ts`.
                 message: "the provider process ended during the turn".into(),
             });
         }
@@ -2457,11 +2477,15 @@ impl Actor {
         self.pump = false;
         let live = self.adapter.is_some();
         // The log says of a turn that is cut off here what it says after a hard stop (`recover_open_turns`).
-        let reason = if self.turn.is_some() { SessionEndReason::Crashed } else { SessionEndReason::Exit };
+        let is_cut_off = live && self.turn.is_some();
+        let reason = if is_cut_off { SessionEndReason::Crashed } else { SessionEndReason::Exit };
         self.stop_session().await;
         self.end_turn(TurnStatus::Interrupted);
         if live {
             self.emit(ThreadEvent::SessionEnded { reason });
+        }
+        if is_cut_off {
+            self.update_thread(|t| t.standstill = Some(Standstill::CutOff));
         }
         self.just_ended = None;
         self.flush();
@@ -3593,6 +3617,25 @@ impl Actor {
                 if matches!(item.body, ItemBody::AgentMessage { .. }) && !self.shared.is_visible(&self.thread) =>
             {
                 self.update_thread(|t| t.unread += 1);
+            }
+            ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind, .. }, .. } => {
+                let unseen = (!self.shared.is_visible(&self.thread)).then_some(*kind);
+                let limit = (*kind == FailKind::Limit).then_some(Standstill::Limit);
+                if unseen.is_some() || limit.is_some() {
+                    self.update_thread(|t| (t.unseen_failure, t.standstill) = (unseen, limit));
+                }
+            }
+            ThreadEvent::TurnStarted { .. }
+                if self.shared.index.get(&self.thread).is_some_and(|t| t.unseen_failure.is_some() || t.standstill.is_some()) =>
+            {
+                self.update_thread(|t| (t.unseen_failure, t.standstill) = (None, None));
+            }
+            // A message to others: the user went on without the turn.
+            ThreadEvent::UserMessage { .. }
+                if self.turn.is_none()
+                    && self.shared.index.get(&self.thread).is_some_and(|t| t.standstill == Some(Standstill::CutOff)) =>
+            {
+                self.update_thread(|t| t.standstill = None);
             }
             ThreadEvent::SessionReady { .. } => self.ready = Some(event.clone()),
             ThreadEvent::Usage { tokens, cost_usd, .. } => self.update_thread(|t| {

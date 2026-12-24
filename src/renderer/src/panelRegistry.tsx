@@ -21,6 +21,7 @@ import { WaitingBadge, WaitingPanel } from './components/WaitingPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
+import { BoardBadge } from './agent/BoardBadge';
 import { ApprovalsBadge } from './routines/ApprovalsBadge';
 import { openSshView } from './ssh';
 import { Icon } from './ui/Icon';
@@ -119,7 +120,7 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
-  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, badge: BoardBadge, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'gallery', label: 'Galeria', icon: TGallery, view: GalleryLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },

@@ -73,3 +73,25 @@ export function outputText(output: unknown, tr: Tr): string {
   const answers = Object.entries(output).filter(([, value]) => value !== null);
   return answers.map(([name, value]) => `${name}: ${valueText(value, tr)}`).join('\n');
 }
+
+/** What an answer must be, in the words the agent reads (`expected` in `unimux-routines/src/outputs.rs`). */
+export const EXPECTED: Readonly<Record<string, MessageKey>> = {
+  'a text': 'tekst',
+  'a number': 'liczba',
+  'a whole number': 'liczba całkowita',
+  'yes or no': 'tak albo nie',
+  'a list: a, b, c (or [] for none)': 'lista: a, b, c (albo [], gdy nic nie ma)',
+};
+const ONE_OF = 'one of: ';
+
+/** Why the answers of a step were not taken, a line for each (`check_answer`), in the language of the user; any other line stays as it is. */
+export function answerProblems(note: string, tr: Tr): string {
+  return note.split('\n').map((line) => {
+    const [, name, missing, expected] = /^([^:]+): (missing, )?must be (.+)$/.exec(line) ?? [];
+    if (!name) return line;
+    const what = expected.startsWith(ONE_OF)
+      ? tr('jedno z: {options}', { options: expected.slice(ONE_OF.length) })
+      : Object.hasOwn(EXPECTED, expected) ? tr(EXPECTED[expected]) : expected;
+    return tr(missing ? '{name}: brak odpowiedzi (oczekiwano: {what})' : '{name}: zła odpowiedź (oczekiwano: {what})', { name, what });
+  }).join('\n');
+}

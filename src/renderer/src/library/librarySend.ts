@@ -4,6 +4,7 @@ import type { Snippet } from '../../../shared/types';
 import { sendSnippet } from '../actions';
 import { fillSnippetForChat } from '../snippetSend';
 import { tr } from '../i18n';
+import { getAppMode } from '../shell/appModeActions';
 import { toast } from '../store';
 import { getLibraryChatTarget } from './chatTarget';
 
@@ -14,6 +15,12 @@ const asSnippet = (item: LibraryItem): Snippet =>
 /** Pastes the item into the focused cell, one cell or every cell of the grid; `entered`: values typed in the editor. */
 export function sendLibraryItem(item: LibraryItem, target: 'focused' | 'all' | { cellId: string }, entered?: Record<string, string>): void {
   sendSnippet(asSnippet(item), target, item.kind === 'prompt' ? entered : undefined);
+}
+
+/** Sends a prompt the user picked: in Agent mode to the chat, in CLI mode to the active cell; `isForAll`: to every cell. */
+export function sendPrompt(snippet: Snippet, isForAll: boolean): void {
+  if (getAppMode() === 'agent' && !isForAll) void sendLibraryItemToChat({ kind: 'prompt', snippet });
+  else sendSnippet(snippet, isForAll ? 'all' : 'focused');
 }
 
 /**

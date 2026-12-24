@@ -94,7 +94,8 @@ describe('what the user can do after a turn', () => {
       expect([cutOff(crashed), notices(crashed)]).toEqual([[], [key]]);
     }
     const midTurn = model(begin(1), end(1, failed('process-exited')), ended('crashed'), crashNotice(CRASHED));
-    expect([cutOff(midTurn), notices(midTurn)]).toEqual([[], [CRASHED]]);
+    // The end of the turn tells of the crash.
+    expect([cutOff(midTurn), notices(midTurn)]).toEqual([[], []]);
   });
 
   it('says why the queue stands still', () => {
