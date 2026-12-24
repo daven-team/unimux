@@ -322,7 +322,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, text): (ThreadId, String) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(on_disk(move || {
             let place = at.chat.media_place(&thread).ok_or_else(|| unknown(&thread))?;
-            Ok(json!({ "target": link_target(resolve_link(&text, &place.base, &place.roots)) }))
+            Ok(json!({ "target": link_target(resolve_link(&text, &place.base, &place.roots), &place.roots) }))
         })
         .await)
     });
@@ -364,10 +364,10 @@ fn register_read(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
-fn link_target((found, line): (Resolved, Option<u32>)) -> Value {
+fn link_target((found, line): (Resolved, Option<u32>), roots: &Roots) -> Value {
     match found {
         Resolved::Inside(real) => {
-            let mut target = json!({ "kind": "inside", "path": shown_path(&real) });
+            let mut target = json!({ "kind": "inside", "path": roots.path_for_user(&real) });
             if let Some(line) = line {
                 target["line"] = json!(line);
             }

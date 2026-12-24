@@ -138,6 +138,19 @@ impl Roots {
         self.inside.iter().any(|root| real.starts_with(&root.real))
     }
 
+    /// What of a real path lies below the deepest root that holds it: the way there is the user's own.
+    pub fn below<'a>(&self, real: &'a Path) -> Option<&'a Path> {
+        let below = self.inside.iter().filter_map(|root| real.strip_prefix(&root.real).ok());
+        below.min_by_key(|rest| rest.components().count())
+    }
+
+    /// A real path as the user knows it: from the root as the project writes it, which may lead there by a link or by the letter
+    /// of a share. The last root that holds it counts.
+    pub fn path_for_user(&self, real: &Path) -> String {
+        let from_root = |root: &Root| Some(root.given.as_ref()?.path().join(real.strip_prefix(&root.real).ok()?));
+        shown_path(&self.inside.iter().rev().find_map(from_root).unwrap_or_else(|| real.to_path_buf()))
+    }
+
     /// Whether a path as [`shown_path`] writes it lies in a root: for a text about a file, not for a decision to read it.
     pub fn name_inside(&self, shown: &str) -> bool {
         self.inside.iter().any(|root| Path::new(shown).starts_with(shown_path(&root.real)))
@@ -204,8 +217,8 @@ fn split_line(text: &str) -> Option<(&str, u32)> {
     text.rsplit_once('-').filter(|(_, end)| is_end(end)).and_then(|(start, _)| place(start)).or_else(|| place(text))
 }
 
-/// [`resolve_local`] for the text of a link in a message, which may name a line and may be escaped as an address. The file
-/// with exactly that name wins.
+/// [`resolve_local`] for the text of a link in a message, which may name a line or a heading and may be escaped as an address.
+/// The file with exactly that name wins.
 pub fn resolve_link(text: &str, base: &Path, roots: &Roots) -> (Resolved, Option<u32>) {
     let whole = resolve_local(text, base, roots);
     let is_missing = |found: &Resolved| matches!(found, Resolved::Refused(RefuseReason::NotFound | RefuseReason::BadPath));
@@ -215,8 +228,11 @@ pub fn resolve_link(text: &str, base: &Path, roots: &Roots) -> (Resolved, Option
         let is_address = text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("file:"));
         return (whole, line.filter(|_| is_address));
     }
-    let mut candidates = vec![path.to_string()];
-    candidates.extend(unescape(path).ok().filter(|plain| plain != path));
+    // `README.md#setup`, `a.rs?plain=1`.
+    let file = &path[..path.find(['?', '#']).unwrap_or(path.len())];
+    let as_address = |text: &str| [Some(text.to_string()), unescape(text).ok()].into_iter().flatten().collect::<Vec<_>>();
+    let mut candidates = [as_address(path), as_address(file)].concat();
+    candidates.dedup();
     // The path of an address without its `file:`.
     candidates.iter_mut().for_each(|path| *path = without_slash(path, cfg!(windows)).to_string());
     let mut found: Vec<Resolved> = candidates.iter().map(|text| resolve_local(text, base, roots)).collect();

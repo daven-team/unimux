@@ -271,12 +271,12 @@ async fn a_link_leads_into_the_project_or_is_named_as_what_it_is() {
     let app = app().await;
     app.write("a.rs", b"x");
     std::fs::write(app.dir.path().join("b.rs"), "x").unwrap();
-    let real = |path: PathBuf| shown_path(&std::fs::canonicalize(path).unwrap());
     let resolve = |text: &str| app.ask("chat:link:resolve", vec![json!(app.thread), json!(text)]);
-    let inside = real(app.project.join("a.rs"));
+    // As the project writes it, so the window finds the project of the file.
+    let inside = app.project.join("a.rs");
     assert_eq!(resolve("a.rs:12").await["target"], json!({ "kind": "inside", "path": inside, "line": 12 }));
     assert_eq!(resolve("./a.rs").await["target"], json!({ "kind": "inside", "path": inside }));
-    let outside = real(app.dir.path().join("b.rs"));
+    let outside = shown_path(&std::fs::canonicalize(app.dir.path().join("b.rs")).unwrap());
     assert_eq!(resolve("../b.rs").await["target"], json!({ "kind": "outside", "path": outside }));
     assert_eq!(resolve("none.rs").await["target"], json!({ "kind": "refused", "reason": "notFound" }));
     assert_eq!(resolve(r"//host.invalid/s/a").await["target"], json!({ "kind": "refused", "reason": "network" }));
