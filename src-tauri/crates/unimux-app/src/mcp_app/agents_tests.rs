@@ -47,8 +47,11 @@ fn spec(name: &str) -> AgentLaunchSpec {
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),
+        skills_block: None,
+        skill_files: Vec::new(),
         mcp_servers: Vec::new(),
         agents_json: None,
+        subagents_without_skills: Vec::new(),
         strict_mcp: false,
     }
 }
@@ -175,7 +178,7 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     for (more, words) in [
         (json!({ "name": "other", "mcpServers": ["gone"] }), "Unknown MCP server: gone."),
         (json!({ "name": "other", "skills": ["gone"] }), "Unknown skill: gone."),
-        (json!({ "name": "other", "provider": "gone" }), "Unknown provider: gone."),
+        (json!({ "name": "other", "provider": "gone" }), "Unknown provider: gone. Providers turned on: claude"),
         (json!({ "name": "No Such" }), "no agent name"),
     ] {
         let error = error(run(&lab, create(more)).await);
@@ -295,8 +298,15 @@ async fn delete_is_refused_while_the_agent_works() {
     assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await, Err(OpError::message(WORKING)));
     run(&lab, json!({ "action": "stop", "threadId": thread["threadId"] })).await.unwrap();
     assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await.unwrap().target, "reviewer");
+    // The bin takes the file or it stays: an agent deletes nothing for good.
+    let bin = lab.ctx.data_dir.join("trash");
+    std::fs::write(&bin, "no folder").unwrap();
+    assert_eq!(run(&lab, delete.clone()).await, Err(OpError::message(NO_BIN)));
+    assert!(file(&lab, "reviewer").exists());
+    std::fs::remove_file(&bin).unwrap();
     assert_eq!(run(&lab, delete).await.unwrap()["deleted"], true);
     assert!(!file(&lab, "reviewer").exists());
+    assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 1);
 }
 
 #[tokio::test]
@@ -325,7 +335,11 @@ async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
     write(&lab, "reader", "---\nname: reader\ndescription: Reads.\ntools: Read, Grep\n---\nRead.\n");
     let writer = run(&lab, start_args("unimux:reviewer")).await.unwrap();
     let reader = run(&lab, start_args("unimux:reader")).await.unwrap();
-    let writer = started(&lab, &writer["threadId"]).await;
+    let id = writer["threadId"].clone();
+    let writer = started(&lab, &id).await;
+    let status = run(&lab, json!({ "action": "status", "threadId": id })).await.unwrap();
+    let place = writer.worktree.clone().unwrap();
+    assert_eq!((&status["worktree"], &status["branch"]), (&json!(place.path), &json!(place.branch)));
     assert_eq!(writer.worktree.map(|w| w.path), Some(writer.cwd));
     // Its list of tools does not limit a thread of its own.
     let reader = started(&lab, &reader["threadId"]).await;

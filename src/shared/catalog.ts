@@ -42,7 +42,7 @@ export interface AgentDefinition {
 
 export type ProblemCode =
   | 'invalidFrontmatter' | 'nameMismatch' | 'nameFormat' | 'descriptionLength' | 'unknownProvider' | 'unknownSkill' | 'unknownMcpServer'
-  | 'unknownSubagent' | 'badPermission' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName';
+  | 'unknownSubagent' | 'badPermission' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName' | 'leadsOutside';
 
 export interface CatalogProblem {
   code: ProblemCode;
@@ -76,14 +76,16 @@ export interface AgentLaunchSpec {
   permission: PermissionLevel;
   instructions: string;
   skills: string[];
+  /** What a session is told about the skills, after the instructions; left out when there is nothing to tell. */
+  skillsBlock?: string;
   mcpServers: string[];
   /** The subagents, as Claude's `--agents` JSON. */
   agentsJson: unknown | null;
   strictMcp: boolean;
 }
 
-export const CATALOG_ERROR_CODES = ['conflict', 'invalid', 'exists', 'notFound', 'readOnly', 'busy', 'io'] as const;
-/** `conflict`: the file changed since it was read; `busy`: another process holds it. */
+export const CATALOG_ERROR_CODES = ['conflict', 'invalid', 'exists', 'notFound', 'readOnly', 'busy', 'io', 'noBin'] as const;
+/** `conflict`: the file changed since it was read; `busy`: another process holds it; `noBin`: the bin did not take what was to be deleted. */
 export type CatalogErrorCode = (typeof CATALOG_ERROR_CODES)[number];
 
 export type CatalogResult<T> = ({ ok: true } & T) | { ok: false; code: CatalogErrorCode; problems?: CatalogProblem[] };
@@ -94,7 +96,8 @@ export interface CatalogApi {
   read(agentRef: string): Promise<CatalogResult<{ entry: AgentEntry }>>;
   /** `expectedHash` is the hash of the entry it was edited from, `null` for a new agent. */
   save(agentRef: string, def: AgentDefinition, expectedHash: string | null): Promise<CatalogResult<{ entry: AgentEntry }>>;
-  remove(agentRef: string, expectedHash: string): Promise<CatalogResult<{}>>;
+  /** Moves the file to the bin (`noBin` when that fails), or deletes it for good. */
+  remove(agentRef: string, expectedHash: string, isForGood: boolean): Promise<CatalogResult<{}>>;
   duplicate(agentRef: string, newName: string, scope: 'unimux' | 'user' | 'project', projectId?: string): Promise<CatalogResult<{ entry: AgentEntry }>>;
   launchSpec(agentRef: string, projectId: string): Promise<CatalogResult<{ spec: AgentLaunchSpec }>>;
 }

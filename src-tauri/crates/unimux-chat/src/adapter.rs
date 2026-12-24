@@ -102,6 +102,8 @@ pub struct SessionSpec {
     /// The project's folder: `cwd`, except for a thread in a worktree. Processes shared by a project run here.
     pub project_root: PathBuf,
     pub extra_roots: Vec<PathBuf>,
+    /// The `SKILL.md` files the instructions name: the agent may read them and what is next to them, but not write there.
+    pub skill_files: Vec<PathBuf>,
     pub model: Option<String>,
     pub permission: PermissionLevel,
     /// The provider session id to resume.
@@ -129,6 +131,7 @@ impl fmt::Debug for SessionSpec {
             .field("cwd", &self.cwd)
             .field("project_root", &self.project_root)
             .field("extra_roots", &self.extra_roots)
+            .field("skill_files", &self.skill_files)
             .field("model", &self.model)
             .field("permission", &self.permission)
             .field("resume", &self.resume)
@@ -357,6 +360,7 @@ mod tests {
             cwd: PathBuf::from("."),
             project_root: PathBuf::from("."),
             extra_roots: vec![],
+            skill_files: Vec::new(),
             model: None,
             permission: PermissionLevel::Ask,
             resume: None,

@@ -145,8 +145,11 @@ async fn an_adopted_session_keeps_the_agent_of_its_cell() {
         permission: PermissionLevel::Ask,
         instructions: "You review.".into(),
         skills: Vec::new(),
+        skills_block: None,
+        skill_files: Vec::new(),
         mcp_servers: Vec::new(),
         agents_json: None,
+        subagents_without_skills: Vec::new(),
         strict_mcp: true,
     };
     let h = Harness::with(FakeDeps::default().with_agent(agent("claude")).with_agent(agent("codex")));

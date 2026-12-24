@@ -35,7 +35,8 @@
 //! 1.3.0 (AD-1.5): a cell with a catalog agent (`agentRef`) starts its CLI with the agent's instructions: Claude and Codex on
 //! their line, another provider through its flag for a prompt file, else before the startup prompt in the prompt queue
 //! (`queuedPrompt`). Where the line is typed, the shell reads it from a file. An agent that cannot be read or whose
-//! instructions are too long starts nothing: it never runs without them unnoticed.
+//! instructions are too long starts nothing: it never runs without them unnoticed. What it is told about its skills comes
+//! after them; where that makes the text too long it is left out and the user hears so.
 //!
 //! A failure anywhere answers `{ok: false, error}` with the translated "Nie udało się uruchomić terminala: {error}" (the
 //! cell shows it), never a rejected call that leaves the cell blank with an MCP token issued.
@@ -55,6 +56,7 @@ use unimux_agents::hooks::claude::bypass_proxy_for_hooks;
 use unimux_agents::hooks::route::find_cell;
 use unimux_agents::launch::mcp_config::prepare_cell_mcp_full;
 use unimux_agents::launch::{self, LaunchOptions, Profile, PromptFile, Shell, team, user_mcp};
+use unimux_chat::notices::SKILLS_BESIDE_CODEX;
 use unimux_chat::{SessionClaims, SessionOwner};
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -222,8 +224,84 @@ fn project_of<'a>(state: &'a Value, cell: &str) -> &'a str {
     list(state, "projects").find(|p| holds(p)).and_then(|p| p["id"].as_str()).unwrap_or("")
 }
 
-/// The instructions of the cell's catalog agent and whether it uses only its own MCP servers; the error is what the cell shows.
-async fn agent_launch(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Result<(String, bool), String> {
+/// What the catalog agent of a cell gives its CLI.
+#[derive(Default)]
+struct CatalogAgent {
+    /// The instructions, with what there is about the skills.
+    told: String,
+    /// The instructions alone; they are never left out.
+    instructions: String,
+    /// It uses only its own MCP servers.
+    strict_mcp: bool,
+}
+
+impl CatalogAgent {
+    /// Without the list of the skills, because with it the text is too long for the cell; false when it has none.
+    fn drop_skills(&mut self, ctx: &AppContext, cell: &str) -> bool {
+        self.leave_out_skills(ctx, cell, SKILLS_LEFT_OUT)
+    }
+
+    /// Without the list of the skills; the cell shows `why`. False when it has none.
+    fn leave_out_skills(&mut self, ctx: &AppContext, cell: &str, why: &str) -> bool {
+        if self.told == self.instructions {
+            return false;
+        }
+        self.told.clone_from(&self.instructions);
+        ctx.cell_notice(Some(cell), &tr(ctx, why, &[]));
+        true
+    }
+
+    fn has_own_instructions(&self) -> bool {
+        !js_trim(&self.instructions).is_empty()
+    }
+
+    /// For a Codex cell. Only what the user wrote for the agent replaces the `developer_instructions` of the user's own config:
+    /// the list of the skills stands behind them, or is left out where they cannot come along.
+    fn keep_codex_config(&mut self, ctx: &AppContext, cell: &str, env: &[(String, String)], cwd: &str, shell: Shell) {
+        if self.has_own_instructions() || js_trim(&self.told).is_empty() {
+            return;
+        }
+        match launch::beside_codex_instructions(&self.told, env, Path::new(cwd)) {
+            // cmd takes plain words only: the user's text would change.
+            Some(told) if told != self.told && shell == Shell::Cmd => {
+                self.leave_out_skills(ctx, cell, SKILLS_BESIDE_CODEX);
+            }
+            Some(told) => {
+                self.told = told;
+                if self.told.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
+                    self.drop_skills(ctx, cell);
+                }
+            }
+            None => {
+                self.leave_out_skills(ctx, cell, SKILLS_BESIDE_CODEX);
+            }
+        }
+    }
+
+    /// The first prompt for the queue of a cell whose CLI takes no instructions of its own, if any. The skills alone are none:
+    /// it would be a turn that nobody asked for. The error is what the cell shows.
+    fn queued_prompt(&mut self, ctx: &AppContext, cell: &str, startup: Option<&str>) -> Result<Option<String>, String> {
+        let has_startup = startup.is_some_and(|t| !js_trim(t).is_empty());
+        if !self.has_own_instructions() && !has_startup {
+            self.leave_out_skills(ctx, cell, SKILLS_NEED_A_PROMPT);
+        }
+        let queued = |told: &str| (!js_trim(told).is_empty()).then(|| prompt_with_instructions(told, startup));
+        let too_long = |prompt: &Option<String>| prompt.as_ref().is_some_and(|t| t.encode_utf16().count() > QUEUE_MAX_TEXT);
+        let mut prompt = queued(&self.told);
+        if too_long(&prompt) && self.drop_skills(ctx, cell) {
+            prompt = queued(&self.told);
+        }
+        if too_long(&prompt) { Err(too_long_here(ctx, "20 000")) } else { Ok(prompt) }
+    }
+}
+
+const SKILLS_LEFT_OUT: &str =
+    "Agent nie dostał listy swoich umiejętności, bo razem z instrukcjami jest za długa dla tej komórki.";
+/// A CLI without a flag for instructions hears of the skills only in a prompt.
+const SKILLS_NEED_A_PROMPT: &str = "Agent nie dostał listy swoich umiejętności: ten dostawca dostaje ją w komórce tylko razem z instrukcjami agenta albo pierwszym promptem.";
+
+/// The error is what the cell shows.
+async fn agent_launch(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Result<CatalogAgent, String> {
     let project = project_of(&ctx.state.get(), cell).to_string();
     let read = {
         let (ctx, agent_ref) = (ctx.clone(), agent_ref.to_string());
@@ -236,13 +314,27 @@ async fn agent_launch(ctx: &Arc<AppContext>, cell: &str, agent_ref: &str) -> Res
     if spec.instructions.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
         return Err(tr(ctx, launch::AGENT_INSTRUCTIONS_TOO_LONG, &[]));
     }
-    Ok((spec.instructions, spec.strict_mcp))
+    let mut given = CatalogAgent { told: spec.told(), instructions: spec.instructions, strict_mcp: spec.strict_mcp };
+    if given.told.chars().count() > launch::AGENT_INSTRUCTIONS_MAX {
+        given.drop_skills(ctx, cell);
+    }
+    Ok(given)
 }
 
 /// The first prompt of a CLI that takes no instructions of its own: the agent's, then the startup prompt after a blank line.
 fn prompt_with_instructions(instructions: &str, prompt: Option<&str>) -> String {
     let parts = [Some(instructions), prompt].into_iter().flatten().map(str::trim).filter(|t| !t.is_empty());
     parts.collect::<Vec<_>>().join("\n\n")
+}
+
+/// Whether the start fails because `line`, typed into the shell, is too long: cmd takes only so much of it, and Windows only so
+/// much of what PowerShell makes of it.
+fn over_line(profile: &Profile, opts: &LaunchOptions, line: &str) -> bool {
+    match opts.shell {
+        Shell::Cmd => line.encode_utf16().count() > launch::direct::MAX_CMD_LINE,
+        Shell::Pwsh | Shell::Powershell => cfg!(windows) && launch::direct::args_len(profile, opts) > launch::direct::MAX_LINE,
+        Shell::Zsh | Shell::Bash => false,
+    }
 }
 
 /// The instructions fit a CLI cell, but not the way this one takes them.
@@ -442,12 +534,12 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
             }
         }
     }
-    let (instructions, strict_mcp) = match req.agent_ref.as_deref().filter(|_| profile_cli != "shell") {
+    let mut given = match req.agent_ref.as_deref().filter(|_| profile_cli != "shell") {
         Some(agent_ref) => match agent_launch(ctx, cell, agent_ref).await {
             Ok(launch) => launch,
             Err(error) => return Ok(refused(error)),
         },
-        None => (String::new(), false),
+        None => CatalogAgent::default(),
     };
     // The user's own MCP servers for the cell; their secrets are decrypted off the async threads too.
     let user_servers = match (is_claude, is_codex) {
@@ -506,11 +598,11 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // A provider beyond Claude and Codex takes the instructions from a file when its CLI has a flag for one; else they come
     // before the first prompt of a new conversation.
     let append_file = provider.is_some_and(|(_, d, _)| d.tui.as_ref().is_some_and(|t| t.append_prompt_flag.is_some()));
-    let queued_prompt = (provider.is_some() && !append_file && !resume && !js_trim(&instructions).is_empty())
-        .then(|| prompt_with_instructions(&instructions, startup_prompt));
-    if queued_prompt.as_ref().is_some_and(|t| t.encode_utf16().count() > QUEUE_MAX_TEXT) {
-        return Ok(refused(too_long_here(ctx, "20 000")));
-    }
+    let queue = provider.is_some() && !append_file && !resume;
+    let queued_prompt = match if queue { given.queued_prompt(ctx, cell, startup_prompt) } else { Ok(None) } {
+        Ok(prompt) => prompt,
+        Err(error) => return Ok(refused(error)),
+    };
 
     let state = ctx.state.get();
     let role_cell = if profile_cli != "shell" { find_cell(&state, cell) } else { None };
@@ -548,8 +640,8 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         files.push(file);
     }
     let mut append_prompt_file = None;
-    if append_file && !js_trim(&instructions).is_empty() {
-        let file = ctx.hooks.write_prompt(cell, &instructions).map_err(|e| e.to_string())?;
+    if append_file && !js_trim(&given.told).is_empty() {
+        let file = ctx.hooks.write_prompt(cell, &given.told).map_err(|e| e.to_string())?;
         append_prompt_file = Some(file.clone());
         files.push(file);
     }
@@ -579,26 +671,30 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         .map_err(|e| e.to_string())?;
     // Codex reports every finished turn (and its conversation id) to the hook server through a per-process `notify`.
     let codex_notify_url = if is_codex { Some(ctx.hooks.prepare_codex(cell)) } else { None };
+    let kind = ShellKind::parse(settings_shell(&state)).unwrap_or(ShellKind::Pwsh);
+    let shell = line_shell(kind, &env);
+    if is_codex {
+        given.keep_codex_config(ctx, cell, &env, &req.cwd, shell);
+    }
     // A coordinator gets its delegation rules as system instructions (none in "ask" mode); the user's own Codex
     // developer_instructions are never replaced by them. The instructions of an agent the user chose do replace those.
-    let has_instructions = provider.is_none() && !js_trim(&instructions).is_empty();
+    let has_instructions = provider.is_none() && !js_trim(&given.told).is_empty();
     let system_prompt = if has_unimux
         && role.as_deref() == Some("coordinator")
-        && !(is_codex && !has_instructions && user_codex_instructions(&env))
+        && !(is_codex && !given.has_own_instructions() && user_codex_instructions(&env))
     {
         launch::coordinator_system_rules(state.pointer("/settings/delegation"))
     } else {
         None
     };
-    let kind = ShellKind::parse(settings_shell(&state)).unwrap_or(ShellKind::Pwsh);
     let model = find_cell(&state, cell).and_then(|c| c.get("model")).and_then(Value::as_str).map(str::to_string);
     let exit_url = has_unimux.then(|| ctx.hooks.server.exit_url(cell));
-    let opts = LaunchOptions {
+    let mut opts = LaunchOptions {
         model,
         resume,
         session_id: req.session_id.clone(),
         claude_settings_path: settings_path,
-        shell: line_shell(kind, &env),
+        shell,
         codex_notify_url,
         mcp,
         initial_prompt: if resume { None } else { initial_prompt.clone() },
@@ -608,22 +704,30 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         descriptor: provider.map(|(_, d, _)| d.clone()),
         updates_by_unimux: provider.is_some_and(|(_, _, by_unimux)| by_unimux),
         extra_args,
-        agent_instructions: has_instructions.then(|| instructions.clone()),
+        agent_instructions: has_instructions.then(|| given.told.clone()),
         append_prompt_file,
-        strict_mcp,
+        strict_mcp: given.strict_mcp,
     };
-    let mut command = launch::build_launch_command(profile, &opts).map_err(str::to_string)?;
     // Windows: the CLI as the terminal's own process (no shell idles under it), the shell after it; the line stays the
     // fallback (launch::direct says when) and the way back for A/B (MC_AGENT_VIA_SHELL=1, check builds).
-    let agent = if command.is_some() && cfg!(windows) && !ctx.overrides.agent_via_shell {
+    let start = |opts: &LaunchOptions| -> Result<(Option<String>, Option<AgentLaunch>), String> {
+        let command = launch::build_launch_command(profile, opts).map_err(str::to_string)?;
+        if command.is_none() || !cfg!(windows) || ctx.overrides.agent_via_shell {
+            return Ok((command, None));
+        }
         let detected = match provider {
             Some((id, ..)) => detector.peek_provider(id.as_str()),
             None => cli.and_then(|id| detector.peek(id)),
         };
-        direct_agent(profile, &opts, &env, &req.cwd, detected.as_ref())
-    } else {
-        None
+        let agent = direct_agent(profile, opts, &env, &req.cwd, detected.as_ref());
+        Ok((command, agent))
     };
+    let (mut command, mut agent) = start(&opts)?;
+    let is_too_long = agent.is_none() && command.as_deref().is_some_and(|line| over_line(profile, &opts, line));
+    if has_instructions && is_too_long && given.drop_skills(ctx, cell) {
+        opts.agent_instructions = Some(given.told.clone());
+        (command, agent) = start(&opts)?;
+    }
     if has_instructions
         && agent.is_none()
         && let Some(line) = &command
@@ -708,6 +812,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         ctx.mark("first-spawn");
     }
     let mut answer = json!({ "ok": true, "startedWithPrompt": initial_prompt.is_some() });
+    // How much of the text is of the agent: the next start renews that part of a prompt that still waits.
+    if queued_prompt.is_some() && !js_trim(&given.told).is_empty() {
+        answer["queuedInstructions"] = json!(js_trim(&given.told).encode_utf16().count());
+    }
     if prompt_via_queue {
         answer["promptViaQueue"] = Value::Bool(true);
     }
@@ -802,6 +910,119 @@ mod tests {
         assert_eq!(prompt_with_instructions("Review.\n", Some("Start with src.")), "Review.\n\nStart with src.");
         assert_eq!(prompt_with_instructions("Review.\n", None), "Review.");
         assert_eq!(prompt_with_instructions("Review.", Some(" \n")), "Review.");
+    }
+
+    #[tokio::test]
+    async fn a_cell_is_told_the_skills_of_its_agent() {
+        let ctx = crate::chat_wiring::tests::test_context_with(
+            unimux_core::dev_overrides::DevOverrides::default(),
+            json!({ "version": 1, "projects": [], "settings": { "language": "en" } }),
+        );
+        let root = ctx.data_dir.join("p");
+        let write = |path: &str, text: &str| {
+            let path = ctx.data_dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let project = json!([{ "id": "p", "name": "P", "path": root, "tabs": [{ "id": "t", "cells": [{ "id": "c" }] }] }]);
+        let seed = |state: &Value| {
+            let mut next = state.clone();
+            next["projects"] = project.clone();
+            Ok(next)
+        };
+        ctx.state.change(seed, None, false).unwrap();
+        write("p/.claude/skills/deploy/SKILL.md", "---\nname: deploy\ndescription: Ships it.\n---\nShip.\n");
+        let agent = |body: &str| format!("---\nname: a\ndescription: d\nunimux: {{ skills: [deploy] }}\n---\n{body}\n");
+        write("agents/a.md", &agent("Work."));
+        let given = agent_launch(&ctx, "c", "unimux:a").await.unwrap();
+        assert!(given.told.starts_with("Work.\n\n## Your skills\n"), "{}", given.told);
+        assert!(given.told.contains("\n- deploy: Ships it. (file: "), "the skills of the project the cell is in");
+        assert!(ctx.take_notices("main", 9).is_empty());
+
+        // The skills are left out before a start is refused, and the user hears so.
+        let long = "x".repeat(launch::AGENT_INSTRUCTIONS_MAX - 10);
+        write("agents/a.md", &agent(&long));
+        let given = agent_launch(&ctx, "c", "unimux:a").await.unwrap();
+        assert_eq!(given.told, format!("{long}\n"));
+        let left_out =
+            "The agent did not get the list of its skills, because together with the instructions it is too long for this cell.";
+        assert_eq!(ctx.take_notices("main", 9), [left_out]);
+        write("agents/a.md", &agent(&format!("{long}{long}")));
+        assert!(agent_launch(&ctx, "c", "unimux:a").await.is_err());
+    }
+
+    fn with_skills(instructions: &str) -> CatalogAgent {
+        let told = format!("{instructions}\n\n## Your skills\n- lint").trim_start().to_string();
+        CatalogAgent { told, instructions: instructions.into(), strict_mcp: false }
+    }
+
+    fn english() -> crate::chat_wiring::tests::TestContext {
+        crate::chat_wiring::tests::test_context_with(
+            unimux_core::dev_overrides::DevOverrides::default(),
+            json!({ "version": 1, "projects": [], "settings": { "language": "en" } }),
+        )
+    }
+
+    #[test]
+    fn the_skills_alone_are_no_prompt() {
+        let ctx = english();
+        let mut given = with_skills("");
+        assert_eq!(given.queued_prompt(&ctx, "c", Some(" \n")), Ok(None));
+        let notices = ctx.take_notices("main", 9);
+        assert!(notices.len() == 1 && notices[0].contains("only together with the agent's instructions"), "{notices:?}");
+        let prompt = |instructions: &str, startup| with_skills(instructions).queued_prompt(&ctx, "c", startup).unwrap().unwrap();
+        assert_eq!(prompt("", Some("Go.")), "## Your skills\n- lint\n\nGo.");
+        assert_eq!(prompt("Work.", None), "Work.\n\n## Your skills\n- lint");
+        assert_eq!(CatalogAgent::default().queued_prompt(&ctx, "c", None), Ok(None));
+        assert!(ctx.take_notices("main", 9).is_empty());
+
+        // The list goes first where the prompt is too long, then the start is refused.
+        let long = "x".repeat(QUEUE_MAX_TEXT);
+        assert_eq!(prompt(&long, None), long);
+        assert_eq!(ctx.take_notices("main", 9).len(), 1);
+        assert!(with_skills(&long).queued_prompt(&ctx, "c", Some("Go.")).is_err());
+    }
+
+    #[test]
+    fn the_skills_never_replace_the_instructions_of_the_codex_config() {
+        let ctx = english();
+        let home = ctx.data_dir.join("codex");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("config.toml"), "developer_instructions = \"House rules.\"\n").unwrap();
+        let env = [("CODEX_HOME".to_string(), home.to_string_lossy().into_owned())];
+        let cwd = ctx.data_dir.to_string_lossy().into_owned();
+        let told = |mut given: CatalogAgent, shell| {
+            given.keep_codex_config(&ctx, "c", &env, &cwd, shell);
+            given.told
+        };
+        assert_eq!(told(with_skills(""), Shell::Pwsh), "House rules.\n\n## Your skills\n- lint");
+        assert_eq!(
+            told(with_skills("Work."), Shell::Pwsh),
+            "Work.\n\n## Your skills\n- lint",
+            "the user wrote those for the agent"
+        );
+        assert_eq!(told(CatalogAgent::default(), Shell::Pwsh), "");
+        assert!(ctx.take_notices("main", 9).is_empty());
+        assert_eq!(told(with_skills(""), Shell::Cmd), "", "cmd cannot take the user's text as it is");
+        assert_eq!(ctx.take_notices("main", 9).len(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_line_that_windows_cannot_start_is_too_long() {
+        let profile = Profile { cli: "claude".into(), args: "--verbose \"$x\"".into() };
+        let prompt = |len: usize| Some(PromptFile { file: "p".into(), text: "p ".repeat(len / 2) });
+        let opts = |shell, prompt_len: usize| LaunchOptions {
+            shell,
+            initial_prompt: prompt(prompt_len),
+            agent_instructions: Some("i ".repeat(11_000)),
+            ..Default::default()
+        };
+        // The prompt comes from a file, so the line itself stays short.
+        assert!(over_line(&profile, &opts(Shell::Pwsh, 11_000), "claude"));
+        assert!(!over_line(&profile, &opts(Shell::Pwsh, 9_000), "claude"));
+        assert!(over_line(&profile, &opts(Shell::Cmd, 0), &"x".repeat(launch::direct::MAX_CMD_LINE + 1)));
+        assert!(!over_line(&profile, &opts(Shell::Bash, 11_000), "claude"));
     }
 
     #[cfg(windows)]

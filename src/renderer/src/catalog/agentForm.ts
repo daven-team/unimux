@@ -3,6 +3,7 @@ import { parseAgentRef, type AgentDefinition, type AgentEntry, type UnimuxAgentF
 import type { PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
+import type { SkillEntry } from '../../../shared/skills';
 
 export type AgentFormScope = 'unimux' | 'user' | 'project';
 
@@ -183,4 +184,30 @@ export function copyName(name: string, takenNames: readonly string[]): string {
     const copy = `${base.slice(0, MAX_NAME - `-${n}`.length).replace(/-+$/, '')}-${n}`;
     if (!takenNames.includes(copy)) return copy;
   }
+}
+
+export interface SkillNotes {
+  /** Turned off. */
+  off: string[];
+  /** Not in the open project. */
+  elsewhere: string[];
+  /** Of the open project alone, for an agent that runs in others too: each of those has its own skill of that name, or none. */
+  onlyHere: string[];
+  /** Links lead them out of the project. */
+  outside: string[];
+}
+
+/** The chosen skills an agent does not get, or not everywhere. `isOfProject`: the agent belongs to the open project. */
+export function skillNotes(chosen: readonly string[], skills: readonly SkillEntry[], isOfProject: boolean): SkillNotes {
+  const notes: SkillNotes = { off: [], elsewhere: [], onlyHere: [], outside: [] };
+  for (const name of chosen) {
+    const here = skills.filter((skill) => skill.name === name);
+    // Of two equal names the user's comes first.
+    const used = here.find((skill) => skill.enabled && skill.scope === 'user') ?? here.find((skill) => skill.enabled);
+    if (!here.length) notes.elsewhere.push(name);
+    else if (!used) notes.off.push(name);
+    else if (used.problems.some((problem) => problem.code === 'leadsOutside')) notes.outside.push(name);
+    else if (used.scope === 'project' && !isOfProject) notes.onlyHere.push(name);
+  }
+  return notes;
 }

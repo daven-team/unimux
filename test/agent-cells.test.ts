@@ -141,13 +141,14 @@ describe('starting an agent', () => {
 
   it('queues the instructions a CLI cannot take, once', async () => {
     seed({ profileId: 'gemini-profile', agentRef: 'unimux:reviewer', startupPrompt: 'Start.' });
-    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.\n\nStart.' });
+    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.\n\nStart.', queuedInstructions: 7 });
     await act(async () => { await actions.spawnCell('cell', 'new'); });
     expect(grid()[0].promptQueue?.items.map((item) => item.text)).toEqual(['Review.\n\nStart.']);
     expect(grid()[0].startupPrompt).toBeUndefined();
-    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Review.' });
+    // They changed before the prompt went out: a skill was turned off.
+    spawnCell.mockResolvedValue({ ok: true, promptViaQueue: true, queuedPrompt: 'Look.', queuedInstructions: 5 });
     for (let i = 0; i < 2; i++) await act(async () => { await actions.spawnCell('cell', 'new'); });
-    expect(grid()[0].promptQueue?.items.map((item) => item.text)).toEqual(['Review.\n\nStart.', 'Review.']);
+    expect(grid()[0].promptQueue?.items.map((item) => item.text)).toEqual(['Look.\n\nStart.']);
   });
 });
 

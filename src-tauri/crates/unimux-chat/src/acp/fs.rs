@@ -1,4 +1,5 @@
 //! The file access of ACP agents: `fs/read_text_file` and `fs/write_text_file` answered inside the session's folders only.
+//! The folders of the agent's skills are read, too, but not written.
 //! Paths are compared after resolving symlinks and `..`; anything outside answers `-32602`.
 //!
 //! On Windows both sides stay in the `\\?\` form of `std::fs::canonicalize`: `dunce` strips that prefix only from paths that
@@ -18,6 +19,8 @@ const MAX_FILE: u64 = 16 * 1024 * 1024;
 pub struct FsGate {
     /// Canonical, the working folder first.
     roots: Vec<PathBuf>,
+    /// Canonical: what may be read besides, never written.
+    readable: Vec<PathBuf>,
 }
 
 /// `path` with every symlink and `..` resolved; its last parts may not exist yet. None when it cannot be resolved (a
@@ -35,20 +38,27 @@ fn canonical(path: &Path) -> Option<PathBuf> {
 impl FsGate {
     /// A gate for `roots` (the working folder first).
     pub fn new(roots: Vec<PathBuf>) -> FsGate {
-        FsGate { roots: roots.into_iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect() }
+        FsGate { roots: roots.into_iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect(), readable: Vec::new() }
     }
 
-    /// The real path behind `path` when it is inside a root.
-    fn resolve(&self, path: &str) -> Result<PathBuf, RpcError> {
+    /// Lets the agent read `files` and what is next to them, too. A file may be a link of its own.
+    pub fn reading(mut self, files: &[PathBuf]) -> FsGate {
+        let paths = files.iter().flat_map(|file| [Some(file.as_path()), file.parent()]).flatten();
+        self.readable.extend(paths.filter_map(|path| std::fs::canonicalize(path).ok()));
+        self
+    }
+
+    /// The real path behind `path` when it is inside a root or one of `more`.
+    fn resolve(&self, path: &str, more: &[PathBuf]) -> Result<PathBuf, RpcError> {
         let refused = || RpcError::invalid_params(format!("{path} is outside the project folder"));
         // ACP paths are absolute; a relative one is taken from the working folder.
         let asked = dunce::simplified(self.roots.first().ok_or_else(refused)?).join(path);
-        canonical(&asked).filter(|p| self.roots.iter().any(|root| p.starts_with(root))).ok_or_else(refused)
+        canonical(&asked).filter(|p| self.roots.iter().chain(more).any(|root| p.starts_with(root))).ok_or_else(refused)
     }
 
     /// The text of `path`, from the 1-based `line` on, at most `limit` lines.
     pub fn read(&self, path: &str, line: Option<u32>, limit: Option<u32>) -> Result<String, RpcError> {
-        let file = self.resolve(path)?;
+        let file = self.resolve(path, &self.readable)?;
         let size = file.metadata().map_err(|e| RpcError::io(path, &e))?.len();
         if size > MAX_FILE {
             return Err(RpcError::internal(format!("{path} is too large to read ({size} bytes)")));
@@ -64,7 +74,7 @@ impl FsGate {
 
     /// Writes `path` (with its missing folders) and returns the change against its previous content.
     pub fn write(&self, path: &str, content: &str) -> Result<FileChangeEntry, RpcError> {
-        let file = self.resolve(path)?;
+        let file = self.resolve(path, &[])?;
         let old = match file.metadata() {
             Ok(m) if m.is_dir() => return Err(RpcError::invalid_params(format!("{path} is a folder"))),
             Ok(m) if m.len() > MAX_FILE => None,
@@ -112,6 +122,26 @@ mod tests {
             std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();
             assert_eq!(gate.write(root.path().join("link/y.txt").to_str().unwrap(), "y").unwrap_err().code, -32602);
         }
+    }
+
+    #[test]
+    fn the_folder_of_a_skill_is_only_read() {
+        let root = tempfile::tempdir().unwrap();
+        let skills = tempfile::tempdir().unwrap();
+        let path = |name: &str| skills.path().join(name).to_str().unwrap().to_string();
+        for name in ["lint/rules", "other"] {
+            std::fs::create_dir_all(skills.path().join(name)).unwrap();
+        }
+        for name in ["lint/SKILL.md", "lint/rules/a.md", "other/SKILL.md"] {
+            std::fs::write(skills.path().join(name), "Do.\n").unwrap();
+        }
+        let gate = FsGate::new(vec![root.path().to_path_buf()]).reading(&[path("lint/SKILL.md").into()]);
+        // As the agent is told it.
+        assert_eq!(gate.read(&path("lint/SKILL.md").replace('\\', "/"), None, None).unwrap(), "Do.\n");
+        assert_eq!(gate.read(&path("lint/rules/a.md"), None, None).unwrap(), "Do.\n");
+        assert_eq!(gate.read(&path("other/SKILL.md"), None, None).unwrap_err().code, -32602);
+        assert_eq!(gate.write(&path("lint/SKILL.md"), "x").unwrap_err().code, -32602);
+        assert_eq!(gate.write(&path("lint/new.md"), "x").unwrap_err().code, -32602);
     }
 
     #[cfg(windows)]

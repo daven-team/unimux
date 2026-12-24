@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { findCell, getProfile, uid, updateCell } from '../../shared/state';
 import {
-  editQueued, enqueuePrompt, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
+  editQueued, enqueueAgentPrompt, enqueuePrompt, moveQueued, pauseQueue, queueVerdict, QUEUE_NO_TURN_MS, QUEUE_SEND_DELAY_MS, removeQueued, resumeQueue,
   PROMPT_LINE_MS, type PromptQueue, type QueuePause, type QueueVerdict,
 } from '../../shared/promptQueue';
 import type { PromptLine } from '../../shared/promptLine';
@@ -215,6 +215,8 @@ export function addToQueue(cellId: string, text: string): void {
   if (!text.trim()) return;
   editQueue(cellId, (q) => enqueuePrompt(q, text, uid()));
 }
+/** The first prompt of a cell that starts, with what its agent is told: `agent` characters at the start of `text`. */
+export const addAgentPrompt = (cellId: string, text: string, agent: number) => editQueue(cellId, (q) => enqueueAgentPrompt(q, text, agent, uid()));
 export const editQueuedPrompt = (cellId: string, id: string, text: string) => editQueue(cellId, (q) => editQueued(q, id, text));
 export const removeQueuedPrompt = (cellId: string, id: string) => editQueue(cellId, (q) => removeQueued(q, id));
 export const moveQueuedPrompt = (cellId: string, id: string, to: number) => editQueue(cellId, (q) => moveQueued(q, id, to));

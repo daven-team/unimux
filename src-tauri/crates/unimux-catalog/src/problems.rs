@@ -18,6 +18,8 @@ pub enum ProblemCode {
     NotReadByProvider,
     TooLarge,
     DuplicateName,
+    /// Links lead a skill of a project out of it.
+    LeadsOutside,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

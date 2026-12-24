@@ -121,7 +121,7 @@ const shot = async (name) => {
 let failed = false;
 try {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, extraEnv: { ...PATHS, PSExecutionPolicyPreference: 'Bypass', MC_FEATURES: 'agentMode=on' } });
+  child = launchApp({ dataDir, scratch, port, extraEnv: { ...PATHS, MC_TRASH_DIR: join(scratch, 'trash'), PSExecutionPolicyPreference: 'Bypass', MC_FEATURES: 'agentMode=on' } });
   page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable').catch(() => undefined);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });

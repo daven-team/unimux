@@ -491,6 +491,7 @@ mod tests {
             cwd: "/p".into(),
             project_root: "/p".into(),
             extra_roots: vec![],
+            skill_files: Vec::new(),
             model: None,
             permission: PermissionLevel::Ask,
             resume: None,

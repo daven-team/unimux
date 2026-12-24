@@ -365,6 +365,13 @@ impl View {
         (readers, mirrors)
     }
 
+    /// Whether the CLI of the provider loads an enabled skill of the user by itself; `claude` is the user's folder.
+    pub(crate) fn is_read_by(&self, claude: &Path, name: &str, provider: &str) -> bool {
+        let (natives, copies) = copies_of(&self.mirror_targets(None, claude), claude, name);
+        let mut copies = copies.iter().filter(|(reader, _)| reader == provider);
+        provider == CLAUDE || natives.iter().any(|p| p == provider) || copies.any(|(_, dir)| dir.join(SKILL_FILE).is_file())
+    }
+
     /// The `SKILL.md` files of the copies, so an edit made outside is noticed.
     pub(crate) fn mirror_signature(&self) -> impl Iterator<Item = (PathBuf, u64, Option<SystemTime>)> {
         let mut dirs: Vec<PathBuf> = Vec::new();

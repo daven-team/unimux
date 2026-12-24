@@ -49,13 +49,14 @@ export type { SessionInfo };
 /**
  * The answer of `spawnCell`. `cliMissing` = the profile's CLI (Claude, Codex or another provider) is not installed: nothing
  * was spawned. `promptViaQueue` = the CLI started without the startup prompt, which goes to the cell's prompt queue;
- * `queuedPrompt` = the text to queue instead: the instructions of the cell's agent, then the startup prompt.
+ * `queuedPrompt` = the text to queue instead: the instructions of the cell's agent (`queuedInstructions` characters), then
+ * the startup prompt.
  * `providerUnavailable` = the profile's provider is unknown, turned off or behind the feature switch: a plain shell started.
  * `versionBlocked` = the installed version is on the blocklist: the CLI started, the cell warns.
  * `stopped` = the user stopped all agents before this one started: nothing was spawned.
  */
 export type SpawnResult =
-  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; queuedPrompt?: string; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string }; stopped?: boolean }
+  | { ok: true; startedWithPrompt?: boolean; promptViaQueue?: boolean; queuedPrompt?: string; queuedInstructions?: number; providerUnavailable?: ProviderId; versionBlocked?: { version: string; reason: string }; stopped?: boolean }
   | { ok: false; error: string; cliMissing?: ProviderId; cliStatus?: CliStatus };
 
 export interface SpawnCellRequest {

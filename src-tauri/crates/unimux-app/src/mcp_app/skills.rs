@@ -24,6 +24,7 @@ const NO_PROJECT: &str = "You have no project. Use scope user, or ask the user t
 const NO_FOLDER: &str = "Your project has no folder on this computer. Use scope user.";
 const NOTHING: &str = "Give description, body or both.";
 const BROKEN: &str = "The SKILL.md of this skill is broken; the user can repair it on the Skills page of unimux.";
+const NO_BIN: &str = "The bin of the computer did not take the skill, so nothing was deleted. The user can delete it in unimux.";
 const CHANGED: &str = "The skill changed meanwhile. Read it again.";
 const DESCRIPTION: &str = "description must have 1 to 1024 characters.";
 const DESCRIPTION_MAX: usize = 1024;
@@ -114,6 +115,7 @@ fn checked(answer: Value, skill: &str) -> Result<Value, OpError> {
             OpError::message(problems.first().map_or(BROKEN.to_string(), problem))
         }
         "readOnly" => OpError::message(BROKEN),
+        "noBin" => OpError::message(NO_BIN),
         _ => OpError::message("The files of the skill could not be changed."),
     })
 }

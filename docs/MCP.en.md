@@ -80,7 +80,7 @@ Providers other than Claude Code and Codex get the unimux tools in Agent mode on
 
 ### Agents that start agents
 
-`agents` `start` opens an Agent mode thread with an agent and a prompt, `status` tells how it is doing and what it cost, and `stop` ends a thread that an agent started (never one of yours). **Settings > Agent mode > Agents started by agents** holds the limits, which count per project:
+`agents` `start` opens an Agent mode thread with an agent and a prompt, `status` tells how it is doing, what it cost and, when it has a worktree of its own, its branch and folder, and `stop` ends a thread that an agent started (never one of yours). **Settings > Agent mode > Agents started by agents** holds the limits, which count per project:
 
 | Limit | Default | Range |
 | --- | --- | --- |

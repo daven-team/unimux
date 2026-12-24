@@ -64,7 +64,7 @@ beforeEach(async () => {
   for (const f of Object.values(api)) f.mockReset().mockResolvedValue({ ok: true, entry: skill('user:lint') });
   skills = [
     skill('user:lint', { readBy: ['claude', 'codex', 'gemini'], usedBy: ['unimux:reviewer'], mirrors: [{ provider: 'codex', dir: 'C:\\a\\lint', status: 'modifiedLocally' }, { provider: 'gemini', dir: 'C:\\a\\lint', status: 'modifiedLocally' }] }),
-    skill('project:p:deploy', { enabled: false, readBy: [], problems: [{ code: 'notReadByProvider', field: null, detail: 'codex' }] }),
+    skill('project:p:deploy', { enabled: false, readBy: [] }),
   ];
   store.update((s: any) => ({
     ...s,
@@ -80,7 +80,11 @@ describe('the skills page', () => {
   it('shows who reads a skill, what is off and what is wrong, the project first', async () => {
     expect([...document.querySelectorAll('[data-testid^="skill-row-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['skill-row-project-p-deploy', 'skill-row-user-lint']);
     expect(q('skill-row-project-p-deploy').textContent).toContain('disabled');
-    expect(q('skill-problems-project-p-deploy').textContent).toBe('An agent with this skill runs on Codex, which does not read it.');
+    // Its agents are not told about it at all.
+    expect(q('skill-problems-project-p-deploy')).toBeNull();
+    skills = [...skills, skill('user:format', { problems: [{ code: 'notReadByProvider', field: null, detail: 'codex' }] })];
+    await changed();
+    expect(q('skill-problems-user-format').textContent).toBe('An agent with this skill runs on Codex. This provider does not read it by itself, so the agent gets the path to the file.');
     const lint = q('skill-row-user-lint').textContent!;
     expect(lint).toContain('read byClaude');
     expect(lint).toContain('Codex: changed locally');
@@ -186,13 +190,20 @@ describe('the skills page', () => {
     await click('skill-editor-cancel');
     await menuOf('user-lint');
     await click('skill-menu-remove');
-    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint will be deleted with all its files. Agents that use it: reviewer.');
+    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint goes to the trash with all its files. Agents that use it: reviewer.');
     await click('confirm-cancel');
     expect(api.remove).not.toHaveBeenCalled();
     await menuOf('user-lint');
     await click('skill-menu-remove');
+    api.remove.mockResolvedValue({ ok: false, code: 'noBin' });
     await click('confirm-ok');
-    expect(api.remove).toHaveBeenCalledWith('user:lint', 'lint#1');
+    expect(api.remove.mock.calls).toEqual([['user:lint', 'lint#1', false]]);
+    // The trash did not take it: nothing is deleted for good without another yes.
+    expect(q('dialog-confirm').textContent).toContain('Delete for good?');
+    expect(document.activeElement, 'an Enter meant for the first question says no').toBe(q('confirm-cancel'));
+    api.remove.mockResolvedValue({ ok: true });
+    await click('confirm-ok');
+    expect(api.remove.mock.calls.slice(1)).toEqual([['user:lint', 'lint#1', true]]);
   });
 
   it('is short in Settings and opens the page', async () => {

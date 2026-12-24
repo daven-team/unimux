@@ -202,6 +202,7 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         cwd: h.project(),
         project_root: h.project(),
         extra_roots: Vec::new(),
+        skill_files: Vec::new(),
         model: None,
         permission: PermissionLevel::Ask,
         resume: Some(old.clone()),

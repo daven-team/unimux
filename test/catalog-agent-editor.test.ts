@@ -169,8 +169,23 @@ describe('agents with files in the list', () => {
     expect(remove).not.toHaveBeenCalled();
     await menu('agent-item-unimux-reviewer');
     await click(q('agent-menu-remove'));
+    expect(q('dialog-confirm').textContent).toContain('The file C:\\unimux\\reviewer.md goes to the trash.');
     await click(q('confirm-ok'));
-    expect(remove).toHaveBeenCalledWith('unimux:reviewer', 'newer');
+    expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
+  });
+
+  it('deletes for good only when the trash did not take the file and the user agrees again', async () => {
+    remove.mockResolvedValue({ ok: false, code: 'noBin' });
+    const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await click(q('confirm-ok')); };
+    await ask();
+    expect(q('dialog-confirm').textContent).toContain('Could not move to the trash: C:\\unimux\\reviewer.md.');
+    await click(q('confirm-cancel'));
+    expect(remove).toHaveBeenCalledTimes(1);
+    await ask();
+    remove.mockResolvedValue({ ok: true });
+    await click(q('confirm-ok'));
+    expect(remove).toHaveBeenLastCalledWith('unimux:reviewer', 'unimux:reviewer#1', true);
+    expect(q('dialog-confirm')).toBeNull();
   });
 });
 
@@ -232,6 +247,17 @@ describe('agent editor', () => {
     await open({ agentRef: 'unimux:reviewer' });
     const marked = [...q('agent-editor-skills').querySelectorAll('[title^="Not found"]')].map((el) => el.getAttribute('title'));
     expect(marked).toEqual(['Not found: gone']);
+  });
+
+  it('says what the chosen skills mean, and which of them the agent does not get', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ skills: ['lint', 'off', 'of-project-b'] }) })];
+    await open({ agentRef: 'unimux:reviewer' });
+    const hint = () => q('agent-editor-skills').querySelector('.ui-field__hint')!;
+    expect(hint().textContent).toBe('The agent gets the list of them when a new conversation starts and uses them when they fit the task. It may see other skills too. '
+      + 'Disabled, so the agent does not get them: off. Not available here: of-project-b. The agent gets them in projects that have skills with these names.');
+    expect(q('agent-editor-skills-add').getAttribute('aria-describedby')).toContain(hint().id);
+    for (const name of ['off', 'of-project-b']) await click(q('agent-editor-skills').querySelector(`[aria-label="Remove: ${name}"]`)!);
+    expect(hint().textContent).toMatch(/other skills too\.$/);
   });
 
   it('follows the file while nothing was typed', async () => {

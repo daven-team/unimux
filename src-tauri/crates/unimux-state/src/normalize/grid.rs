@@ -296,6 +296,10 @@ pub fn normalize_prompt_queue(raw: Option<&Value>, launch: bool) -> Option<Value
         if keep {
             q.insert("keep".into(), Value::Bool(true));
         }
+        let agent = o.get("agent").and_then(Value::as_u64).filter(|n| !auto && *n <= js::len16(text).min(20_000) as u64);
+        if let Some(agent) = agent {
+            q.insert("agent".into(), Value::from(agent));
+        }
         items.push(Value::Object(q));
     }
     if items.is_empty() {
@@ -401,6 +405,18 @@ mod tests {
         let launched = normalize_prompt_queue(Some(&raw), true);
         assert_eq!(launched, Some(json!({ "items": [wait, mine], "paused": "restart" })));
         assert_eq!(normalize_prompt_queue(Some(&raw), false), Some(json!({ "items": [notice, wait, mine] })));
+    }
+
+    #[test]
+    fn a_prompt_keeps_how_much_of_it_the_agent_gave() {
+        let kept = |agent: Value| {
+            let raw = json!({ "items": [{ "id": "u", "text": "Work.\n\nGo.", "agent": agent }] });
+            normalize_prompt_queue(Some(&raw), true).unwrap()["items"][0].get("agent").cloned()
+        };
+        assert_eq!((kept(json!(0)), kept(json!(10))), (Some(json!(0)), Some(json!(10))));
+        for wrong in [json!(11), json!(-1), json!(1.5), json!("5"), Value::Null] {
+            assert_eq!(kept(wrong), None);
+        }
     }
 
     #[test]

@@ -1120,8 +1120,11 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
         permission: PermissionLevel::Auto,
         instructions: "You review.\n".into(),
         skills: Vec::new(),
+        skills_block: None,
+        skill_files: Vec::new(),
         mcp_servers: Vec::new(),
         agents_json: Some(serde_json::json!({ "helper": { "description": "d", "prompt": "p" } })),
+        subagents_without_skills: Vec::new(),
         strict_mcp: true,
     };
     let h = harness_deps(FakeDeps::default().with_agent(agent.clone()), AdapterCaps::all());
@@ -1141,6 +1144,86 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
     h.svc.start(request("builtin:claude")).await.unwrap();
     h.settle().await;
     assert!(!h.factory.specs()[1].strict_mcp);
+}
+
+/// What the agent is told about its skills follows its instructions in every session, so no packet of a branch repeats it.
+#[tokio::test(start_paused = true)]
+async fn the_skills_of_an_agent_follow_its_instructions() {
+    use crate::service::ChatDeps;
+
+    let deps = FakeDeps::default();
+    let mut agent = deps.agent_spec("builtin:claude", "p1").unwrap();
+    agent.agent_ref = "unimux:reviewer".into();
+    agent.instructions = "You review.\n".into();
+    agent.skills_block = Some("## Your skills\n- lint\n".into());
+    let h = harness_deps(deps.with_agent(agent.clone()), AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let done = ScriptStep::Emit(agent_message_local("m", "done"));
+    h.factory.push_turn(vec![done, ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        agent_ref: Some(agent.agent_ref.clone()),
+        initial_message: Some(input("go")),
+        ..Default::default()
+    };
+    let parent = h.svc.start(request).await.unwrap().id;
+    h.settle().await;
+    let branch = h.svc.branch(&parent, None).await.unwrap().id;
+    let packet = std::fs::read_to_string(h.dir.path().join(format!("chat/branches/{branch}.json"))).unwrap();
+    assert!(packet.contains("You review.") && !packet.contains("Your skills"), "{packet}");
+    h.svc.send(&branch, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let told: Vec<_> = h.factory.specs().into_iter().map(|spec| spec.instructions.unwrap()).collect();
+    assert_eq!(told, ["You review.\n\n## Your skills\n- lint\n"; 2]);
+
+    agent.instructions = "\n".into();
+    assert_eq!(agent.told(), "## Your skills\n- lint\n");
+}
+
+/// What unimux writes about the skills never takes the place of what the user wrote down for Codex.
+#[tokio::test(start_paused = true)]
+async fn the_skills_of_a_codex_agent_leave_the_users_own_instructions() {
+    use crate::notices::{SKILLS_BESIDE_CODEX, SUBAGENT_SKILLS_TOO_LONG};
+    use crate::service::ChatDeps;
+
+    let home = tempfile::tempdir().unwrap();
+    let config = |text: &str| std::fs::write(home.path().join("config.toml"), text).unwrap();
+    let deps = FakeDeps::default().with_env("CODEX_HOME", &home.path().to_string_lossy());
+    let codex = deps.agent_spec("builtin:codex", "p1").unwrap();
+    let skill = home.path().join("SKILL.md");
+    let agent = |name: &str, instructions: &str| AgentLaunchSpec {
+        agent_ref: format!("unimux:{name}"),
+        instructions: instructions.into(),
+        skills_block: Some("## Your skills\n".into()),
+        skill_files: vec![skill.clone()],
+        subagents_without_skills: vec!["helper".into(), "tester".into()],
+        ..codex.clone()
+    };
+    let claude = AgentLaunchSpec { provider: pid("claude"), ..agent("claude", "") };
+    let h = harness_deps(
+        deps.with_agent(agent("skills", "")).with_agent(agent("own", "Own.")).with_agent(claude),
+        AdapterCaps::all(),
+    );
+    let told = async |name: &str| {
+        let agent_ref = Some(format!("unimux:{name}"));
+        let request = StartThreadRequest { project_id: "p1".into(), agent_ref, ..Default::default() };
+        let t = h.svc.start(request).await.unwrap().id;
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let spec = h.factory.specs().pop().unwrap();
+        assert_eq!((spec.skill_files, spec.extra_roots.len()), (vec![skill.clone()], 0));
+        let notices = h.events(&t).into_iter().filter_map(|e| match e {
+            ThreadEvent::Notice { key, params, .. } => Some((key, params.get("names").cloned())),
+            _ => None,
+        });
+        (spec.instructions, notices.collect::<Vec<_>>())
+    };
+    config("developer_instructions = \"House rules.\"\n");
+    assert_eq!(told("skills").await, (Some("House rules.\n\n## Your skills\n".into()), vec![]));
+    assert_eq!(told("own").await, (Some("Own.\n\n## Your skills\n".into()), vec![]));
+    config("developer_instructions = 5\n");
+    assert_eq!(told("skills").await, (None, vec![(SKILLS_BESIDE_CODEX.to_string(), None)]));
+    let subagents = vec![(SUBAGENT_SKILLS_TOO_LONG.to_string(), Some("helper, tester".to_string()))];
+    assert_eq!(told("claude").await, (Some("## Your skills\n".into()), subagents));
 }
 
 #[tokio::test(start_paused = true)]

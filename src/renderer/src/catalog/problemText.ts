@@ -18,6 +18,7 @@ const PROBLEMS: Record<ProblemCode, MessageKey> = {
   notReadByProvider: 'Ten dostawca tego nie czyta: {detail}',
   tooLarge: 'Plik jest za duży ({detail} B)',
   duplicateName: 'Ta nazwa się powtarza: {detail}',
+  leadsOutside: 'Link w folderze projektu prowadzi poza projekt, więc unimux nie mówi agentom o tej umiejętności: {detail}',
 };
 
 export function problemText({ code, field, detail }: CatalogProblem): string {
@@ -33,4 +34,5 @@ export const ERRORS: Record<CatalogErrorCode, MessageKey> = {
   readOnly: 'Tego agenta nie można zmienić.',
   busy: 'Inny program używa tego pliku. Spróbuj ponownie.',
   io: 'Nie udało się odczytać ani zapisać pliku agenta.',
+  noBin: 'Nie udało się przenieść do kosza.',
 };

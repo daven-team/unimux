@@ -4629,10 +4629,15 @@
      "name": "expectedHash",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "isForGood",
+     "type": "boolean",
+     "optional": false
     }
    ],
    "returns": "Promise<CatalogResult<{}>>",
-   "call": "t.invoke('catalog:remove', agentRef, expectedHash)"
+   "call": "t.invoke('catalog:remove', agentRef, expectedHash, isForGood)"
   },
   {
    "path": "catalog.duplicate",
@@ -4774,10 +4779,15 @@
      "name": "expectedHash",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "isForGood",
+     "type": "boolean",
+     "optional": false
     }
    ],
    "returns": "Promise<CatalogResult<{}>>",
-   "call": "t.invoke('skills:remove', skillRef, expectedHash)"
+   "call": "t.invoke('skills:remove', skillRef, expectedHash, isForGood)"
   },
   {
    "path": "skills.overrideForProject",

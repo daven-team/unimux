@@ -9,5 +9,5 @@ describe('catalog refs', () => {
     expect(parseAgentRef('project:a:b:c')).toEqual({ scope: 'project', projectId: 'a:b', name: 'c' });
   });
   it('rejects bad refs', () => { for (const r of ['', 'unimux:', 'x:a', 'project:p1', 'project::a', 'unimux:Bad', 'unimux:../a', 'user:a:b', `user:${'a'.repeat(65)}`]) expect(parseAgentRef(r)).toBeNull(); });
-  it('error codes match Rust', () => expect(CATALOG_ERROR_CODES).toEqual(['conflict', 'invalid', 'exists', 'notFound', 'readOnly', 'busy', 'io']));
+  it('error codes match Rust', () => expect(CATALOG_ERROR_CODES).toEqual(['conflict', 'invalid', 'exists', 'notFound', 'readOnly', 'busy', 'io', 'noBin']));
 });

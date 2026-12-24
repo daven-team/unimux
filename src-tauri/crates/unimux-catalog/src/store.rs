@@ -29,6 +29,8 @@ const _: () = assert!(UNIMUX_FIELDS_IN_FRONTMATTER);
 /// `AgentEntry.hash` of a built-in agent.
 const BUILTIN_HASH: &str = "builtin";
 const DEFAULT_PROVIDER: &str = "claude";
+/// The longest `--agents` argument with the skills of the subagents: Windows takes 32,767 characters for a whole command line.
+const SUBAGENTS_MAX: Option<usize> = if cfg!(windows) { Some(30_000) } else { None };
 /// The folders are looked at for outside edits at most this often.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 
@@ -100,6 +102,19 @@ pub enum CatalogErrorCode {
     /// Another process holds the file.
     Busy,
     Io,
+    /// The bin did not take what was to be deleted, so it is still there.
+    NoBin,
+}
+
+/// Moves a file or folder to the bin of the system.
+pub type Bin<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+/// Deletes with `bin`, or with `for_good` when there is none.
+pub(crate) fn discard(path: &Path, bin: Option<Bin>, for_good: fn(&Path) -> io::Result<()>) -> Result<(), CatalogError> {
+    match bin {
+        Some(bin) => bin(path).map_err(|e| CatalogError::new(CatalogErrorCode::NoBin, format!("{}: {e}", path.display()))),
+        None => for_good(path).map_err(|e| CatalogError::io(path, &e)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -182,9 +197,15 @@ pub struct LaunchParts {
     pub permission: String,
     pub instructions: String,
     pub skills: Vec<String>,
+    /// What the agent is told about its skills, apart from its own instructions; `None` when there is nothing to tell.
+    pub skills_block: Option<String>,
+    /// The `SKILL.md` files the block names; some are outside the folder the agent works in.
+    pub skill_files: Vec<PathBuf>,
     pub mcp_servers: Vec<String>,
     /// The subagents, as Claude's `--agents` JSON.
     pub agents_json: Option<Value>,
+    /// The subagents that are not told about their skills: the command line would be too long.
+    pub subagents_without_skills: Vec<String>,
     pub strict_mcp: bool,
 }
 
@@ -329,14 +350,15 @@ impl CatalogStore {
         Ok(file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known))
     }
 
-    pub fn delete_agent(&self, agent_ref: &str, expected_hash: &str) -> Result<(), CatalogError> {
+    /// Moves the file of an agent to the bin; without `bin` it is gone for good.
+    pub fn delete_agent(&self, agent_ref: &str, expected_hash: &str, bin: Option<Bin>) -> Result<(), CatalogError> {
         let _one = self.writes.lock();
         let current = self.read_agent(agent_ref)?;
         let Some(path) = current.path.as_ref().filter(|_| !current.hash.is_empty()) else {
             return Err(read_only(agent_ref));
         };
         check_hash(agent_ref, &current.hash, expected_hash)?;
-        fs::remove_file(path).map_err(|e| CatalogError::io(path, &e))
+        discard(path, bin, |path| fs::remove_file(path))
     }
 
     /// Copies an agent under a new name, also a built-in one. Full access that a project file asked for stays off in the copy,
@@ -387,13 +409,19 @@ impl CatalogStore {
         similar::TextDiff::from_lines(old, new).unified_diff().context_radius(3).header("before", "after").to_string()
     }
 
-    /// Claude's `--agents` JSON. Built-in, missing and broken agents are left out; of two equal names the first counts.
-    pub fn agents_json(&self, refs: &[String]) -> Value {
-        self.view().agents_json(refs)
+    /// Claude's `--agents` JSON for a session in `project_id`. Built-in, missing and broken agents are left out; of two equal
+    /// names the first counts.
+    pub fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> Value {
+        self.view().agents_json(refs, project_id).0
     }
 
-    /// Resolves a definition against the user's defaults.
-    pub fn launch_parts(&self, agent_ref: &str, defaults: &LaunchDefaults) -> Result<LaunchParts, CatalogError> {
+    /// Resolves a definition against the user's defaults for a session in `project_id`.
+    pub fn launch_parts(
+        &self,
+        agent_ref: &str,
+        project_id: Option<&str>,
+        defaults: &LaunchDefaults,
+    ) -> Result<LaunchParts, CatalogError> {
         let view = self.view();
         let entry = view.read(agent_ref)?;
         if !is_readable(&entry) {
@@ -420,7 +448,8 @@ impl CatalogStore {
         }
         let subagents: Vec<String> =
             u.subagents.iter().filter_map(|name| view.find_near(entry.scope, entry.project_id.as_deref(), name)).collect();
-        let agents_json = view.agents_json(&subagents);
+        let (agents_json, subagents_without_skills) = view.agents_json(&subagents, project_id);
+        let told = view.skills_told(&u.skills, entry.project_id.as_deref().or(project_id), &provider, true);
         Ok(LaunchParts {
             agent_ref: entry.agent_ref,
             provider,
@@ -428,8 +457,11 @@ impl CatalogStore {
             permission,
             instructions: entry.def.instructions,
             skills: u.skills,
+            skills_block: told.block,
+            skill_files: told.files,
             mcp_servers: u.mcp_servers,
             agents_json: Some(agents_json).filter(|json| json.as_object().is_some_and(|map| !map.is_empty())),
+            subagents_without_skills,
             strict_mcp: u.strict_mcp.unwrap_or(false),
         })
     }
@@ -524,32 +556,102 @@ impl View {
         }
     }
 
-    fn agents_json(&self, refs: &[String]) -> Value {
-        let mut agents = Map::new();
+    /// The `--agents` JSON and the subagents it does not tell about their skills: where the command line would be too long, the
+    /// longest blocks go first, so the session still starts.
+    fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> (Value, Vec<String>) {
+        let mut subagents = self.subagents(refs, project_id);
+        let mut left_out = Vec::new();
+        loop {
+            let agents: Map<String, Value> = subagents.iter().map(|s| (s.name.clone(), s.json())).collect();
+            let agents = Value::Object(agents);
+            if SUBAGENTS_MAX.is_none_or(|max| quoted_len(&agents.to_string()) <= max) {
+                return (agents, left_out);
+            }
+            let longest = subagents.iter_mut().filter(|s| s.block.is_some()).max_by_key(|s| s.block.as_ref().map(String::len));
+            let Some(longest) = longest else { return (agents, left_out) };
+            longest.block = None;
+            left_out.push(longest.name.clone());
+        }
+    }
+
+    fn subagents(&self, refs: &[String], project_id: Option<&str>) -> Vec<Subagent> {
+        let mut agents: Vec<Subagent> = Vec::new();
         for entry in refs.iter().filter_map(|r| self.read(r).ok()) {
             let Some((scope, _, name)) = parse_agent_ref(&entry.agent_ref) else { continue };
-            if scope == AgentScope::Builtin || !is_readable(&entry) || agents.contains_key(&name) {
+            if scope == AgentScope::Builtin || !is_readable(&entry) || agents.iter().any(|a| a.name == name) {
                 continue;
             }
             let def = entry.def;
-            let mut agent = Map::new();
-            agent.insert("description".into(), def.description.into());
-            agent.insert("prompt".into(), def.instructions.into());
-            if let Some(tools) = def.tools {
-                agent.insert("tools".into(), tools.into());
-            }
+            let mut fields = Map::new();
+            fields.insert("description".into(), def.description.into());
             // Dropping this one would give the subagent more than its file allows.
-            match def.extra.get("disallowedTools") {
-                Some(Value::String(tools)) => agent.insert("disallowedTools".into(), split_commas(tools).into()),
-                Some(tools @ Value::Array(_)) => agent.insert("disallowedTools".into(), tools.clone()),
+            let disallowed: Option<Value> = match def.extra.get("disallowedTools") {
+                Some(Value::String(tools)) => Some(split_commas(tools).into()),
+                Some(tools @ Value::Array(_)) => Some(tools.clone()),
                 _ => None,
             };
-            if let Some(model) = def.model {
-                agent.insert("model".into(), model.into());
+            let project = entry.project_id.as_deref().or(project_id);
+            let skills = def.unimux.as_ref().map_or(&[][..], |u| &u.skills);
+            // Without this tool a subagent cannot load a skill by its name.
+            let by_name = def.tools.as_ref().is_none_or(|tools| tools.iter().any(|tool| tool == "Skill"))
+                && !disallowed.iter().filter_map(Value::as_array).flatten().any(|tool| tool == "Skill");
+            let block = self.skills_told(skills, project, DEFAULT_PROVIDER, by_name).block;
+            if let Some(tools) = def.tools {
+                fields.insert("tools".into(), tools.into());
             }
-            agents.insert(name, agent.into());
+            if let Some(tools) = disallowed {
+                fields.insert("disallowedTools".into(), tools);
+            }
+            if let Some(model) = def.model {
+                fields.insert("model".into(), model.into());
+            }
+            agents.push(Subagent { name, instructions: def.instructions, block, fields });
         }
-        agents.into()
+        agents
+    }
+}
+
+struct Subagent {
+    name: String,
+    instructions: String,
+    /// What it is told about its skills.
+    block: Option<String>,
+    /// The others for Claude.
+    fields: Map<String, Value>,
+}
+
+impl Subagent {
+    fn json(&self) -> Value {
+        let mut agent = self.fields.clone();
+        agent.insert("prompt".into(), with_skills(&self.instructions, self.block.as_deref()).into());
+        agent.into()
+    }
+}
+
+/// How long `arg` is on a Windows command line, in UTF-16 units: each quote in it gets a backslash, and so does every
+/// backslash before one.
+fn quoted_len(arg: &str) -> usize {
+    let (mut len, mut backslashes) = (2, 0);
+    for c in arg.chars() {
+        len += c.len_utf16();
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                len += backslashes + 1;
+                backslashes = 0;
+            }
+            _ => backslashes = 0,
+        }
+    }
+    len
+}
+
+/// The prompt of a subagent: its instructions, then the block about its skills.
+fn with_skills(instructions: &str, block: Option<&str>) -> String {
+    match block {
+        None => instructions.to_owned(),
+        Some(block) if instructions.trim().is_empty() => block.to_owned(),
+        Some(block) => format!("{}\n\n{block}", instructions.trim_end()),
     }
 }
 
@@ -970,7 +1072,7 @@ mod tests {
         assert_eq!(code("unimux:a", "a", None), CatalogErrorCode::Exists);
         assert_eq!(code("builtin:claude", "claude", None), CatalogErrorCode::ReadOnly);
         assert_eq!(code("builtin:claude", "claude", Some("builtin")), CatalogErrorCode::ReadOnly);
-        assert_eq!(s.delete_agent("builtin:claude", "builtin").unwrap_err().code, CatalogErrorCode::ReadOnly);
+        assert_eq!(s.delete_agent("builtin:claude", "builtin", None).unwrap_err().code, CatalogErrorCode::ReadOnly);
         assert_eq!(code("project:nope:a", "a", None), CatalogErrorCode::NotFound);
         assert_eq!(code("unimux:gone", "gone", Some("x")), CatalogErrorCode::NotFound);
     }
@@ -994,11 +1096,16 @@ mod tests {
     fn delete_needs_the_current_hash() {
         let (tmp, s) = store();
         let e = s.save_agent("user:a", &def("a"), None).unwrap();
-        assert_eq!(s.delete_agent("user:a", "wrong").unwrap_err().code, CatalogErrorCode::Conflict);
+        assert_eq!(s.delete_agent("user:a", "wrong", None).unwrap_err().code, CatalogErrorCode::Conflict);
         assert!(tmp.path().join("claude/agents/a.md").exists());
-        s.delete_agent("user:a", &e.hash).unwrap();
+        let refused = |_: &Path| Err("no bin".to_string());
+        assert_eq!(s.delete_agent("user:a", &e.hash, Some(&refused)).unwrap_err().code, CatalogErrorCode::NoBin);
+        assert!(tmp.path().join("claude/agents/a.md").exists(), "nothing is deleted for good unasked");
+        let bin = |from: &Path| fs::rename(from, tmp.path().join("bin.md")).map_err(|e| e.to_string());
+        s.delete_agent("user:a", &e.hash, Some(&bin)).unwrap();
+        assert!(tmp.path().join("bin.md").exists());
         assert!(!tmp.path().join("claude/agents/a.md").exists());
-        assert_eq!(s.delete_agent("user:a", &e.hash).unwrap_err().code, CatalogErrorCode::NotFound);
+        assert_eq!(s.delete_agent("user:a", &e.hash, None).unwrap_err().code, CatalogErrorCode::NotFound);
     }
 
     #[test]
@@ -1071,14 +1178,14 @@ mod tests {
         let big = &all[3];
         assert_eq!((big.def.instructions.as_str(), big.hash.as_str()), ("", ""));
         assert_eq!(s.save_agent("unimux:big", &def("big"), Some("")).unwrap_err().code, CatalogErrorCode::ReadOnly);
-        assert_eq!(s.delete_agent("unimux:big", "").unwrap_err().code, CatalogErrorCode::ReadOnly);
+        assert_eq!(s.delete_agent("unimux:big", "", None).unwrap_err().code, CatalogErrorCode::ReadOnly);
         let bin = &all[4];
         assert_eq!(s.save_agent("unimux:bin", &def("bin"), Some(&bin.hash)).unwrap_err().code, CatalogErrorCode::ReadOnly);
         for r in ["unimux:big", "unimux:bin"] {
-            assert_eq!(s.launch_parts(r, &LaunchDefaults::default()).unwrap_err().code, CatalogErrorCode::Invalid);
+            assert_eq!(s.launch_parts(r, None, &LaunchDefaults::default()).unwrap_err().code, CatalogErrorCode::Invalid);
             assert_eq!(s.duplicate_agent(r, "x", AgentScope::Unimux, None).unwrap_err().code, CatalogErrorCode::Invalid);
         }
-        s.delete_agent("unimux:bin", &bin.hash).unwrap();
+        s.delete_agent("unimux:bin", &bin.hash, None).unwrap();
     }
 
     #[test]
@@ -1108,11 +1215,19 @@ mod tests {
     }
 
     #[test]
+    fn the_length_of_an_argument_counts_what_quoting_adds() {
+        assert_eq!(quoted_len("a b"), 5);
+        assert_eq!(quoted_len(r#"{"a":"x\ny"}"#), 2 + 12 + 4);
+        assert_eq!(quoted_len(r#"\\""#), 2 + 3 + 3);
+        assert_eq!(quoted_len("\u{1f600}"), 4);
+    }
+
+    #[test]
     fn agents_json_has_claude_fields_only() {
         let (tmp, s) = store();
         write(&tmp, "data/agents/reviewer.md", REVIEWER);
         assert_eq!(
-            s.agents_json(&["unimux:reviewer".into()]),
+            s.agents_json(&["unimux:reviewer".into()], None),
             json!({ "reviewer": {
                 "description": "Reviews diffs for correctness and style before merge.", "prompt": "You review changes ...\n",
                 "tools": ["Read", "Grep", "Glob", "Bash"], "model": "sonnet" } })
@@ -1122,7 +1237,7 @@ mod tests {
         write(&tmp, "claude/agents/b.md", text("b").replace("\n---\nBody", "\ndisallowedTools: Write, Edit\n---\nBody"));
         write(&tmp, "claude/agents/broken.md", "no frontmatter");
         let refs = ["user:b", "unimux:reviewer", "user:reviewer", "user:broken", "user:gone", "builtin:claude"].map(String::from);
-        let json = s.agents_json(&refs);
+        let json = s.agents_json(&refs, None);
         assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["b", "reviewer"]);
         assert_eq!(
             json["b"],
@@ -1141,7 +1256,7 @@ mod tests {
         let agent = |name: &str, top: &str, unimux: &str| {
             text(name).replace("\n---\nBody", &format!("\n{top}unimux:\n  effort: low\n{unimux}---\nBody"))
         };
-        let parts = |r: &str| s.launch_parts(r, &defaults).unwrap();
+        let parts = |r: &str| s.launch_parts(r, None, &defaults).unwrap();
 
         write(&tmp, "proj/.claude/agents/p.md", agent("p", "", "  permission: full\n"));
         assert_eq!(parts("project:p1:p").permission, "ask");
@@ -1183,7 +1298,7 @@ mod tests {
         let b = parts("builtin:codex");
         assert_eq!((b.provider.as_str(), b.model.as_deref(), b.permission.as_str()), ("codex", Some("gpt-5"), "ask"));
         assert_eq!((b.instructions.as_str(), b.strict_mcp, b.agents_json), ("", false, None));
-        assert_eq!(s.launch_parts("unimux:gone", &defaults).unwrap_err().code, CatalogErrorCode::NotFound);
+        assert_eq!(s.launch_parts("unimux:gone", None, &defaults).unwrap_err().code, CatalogErrorCode::NotFound);
     }
 
     /// An unknown level never becomes more than "ask"; a project file cannot get around the cap by leaving the level out.
@@ -1194,7 +1309,7 @@ mod tests {
         write(&tmp, "data/agents/a.md", text("a").replace("\n---\nBody", "\nunimux:\n  permission: Ask\n---\nBody"));
         write(&tmp, "data/agents/b.md", text("b"));
         write(&tmp, "proj/.claude/agents/p.md", text("p"));
-        let permission = |r: &str| s.launch_parts(r, &defaults).unwrap().permission;
+        let permission = |r: &str| s.launch_parts(r, None, &defaults).unwrap().permission;
         assert_eq!(permission("unimux:a"), "ask");
         assert_eq!(codes(&s.read_agent("unimux:a").unwrap()), [ProblemCode::BadPermission]);
         assert_eq!(permission("unimux:b"), "full");
@@ -1212,7 +1327,7 @@ mod tests {
         }
         let got = |scope: &str, default: &str| {
             let defaults = LaunchDefaults { default_permission: default.into(), ..Default::default() };
-            ["ask", "auto", "full"].map(|name| s.launch_parts(&format!("{scope}:{name}"), &defaults).unwrap().permission)
+            ["ask", "auto", "full"].map(|name| s.launch_parts(&format!("{scope}:{name}"), None, &defaults).unwrap().permission)
         };
         assert_eq!(got("project:p1", "ask"), ["ask", "ask", "ask"]);
         assert_eq!(got("project:p1", "auto"), ["ask", "auto", "auto"]);

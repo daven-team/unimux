@@ -155,6 +155,7 @@ impl Harness {
             cwd: self.dir.path().join("project"),
             project_root: self.dir.path().join("project"),
             extra_roots: Vec::new(),
+            skill_files: Vec::new(),
             model: None,
             permission: PermissionLevel::Ask,
             resume: Some(self.provider_session(t)),

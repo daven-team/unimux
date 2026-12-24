@@ -705,7 +705,7 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
     }
     let lead = &channel.lead_agent_ref;
     let provider = lead.strip_prefix("builtin:").map(str::to_string);
-    let provider = provider.or_else(|| Some(resolve_launch(ctx, lead).ok()?.provider.as_str().to_string()));
+    let provider = provider.or_else(|| Some(resolve_launch(ctx, lead, None).ok()?.provider.as_str().to_string()));
     if provider.is_some_and(|provider| !has_team_tools(&state, &provider)) {
         return Err(refused(CANNOT_LEAD, &[("name", agent_name(lead))]));
     }
