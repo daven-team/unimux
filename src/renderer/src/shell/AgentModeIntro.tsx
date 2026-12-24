@@ -4,7 +4,7 @@
 // terminal keeps the keyboard, Esc included (it interrupts Claude).
 import { useI18n } from '../i18n';
 import { useFeature } from '../features';
-import { useStore } from '../store';
+import { setUi, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Popover } from '../ui/Popover';
@@ -30,6 +30,8 @@ export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
           <>
             <Button variant="primary" size="sm" testId="mode-intro-try" onClick={tryIt}>{tr('Wypróbuj')}</Button>
             <Button variant="ghost" size="sm" testId="mode-intro-later" onClick={dismissAgentModeIntro}>{tr('Nie teraz')}</Button>
+            {/* The window with the notes of every release lies over the card, which is still there afterwards. */}
+            <Button variant="ghost" size="sm" testId="mode-intro-news" onClick={() => setUi({ modal: { kind: 'changelog' } })}>{tr('Co nowego')}</Button>
           </>
         )}
       >
