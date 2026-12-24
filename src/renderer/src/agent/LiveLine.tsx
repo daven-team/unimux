@@ -97,6 +97,6 @@ function Line({ threadId }: { threadId: string }) {
 }
 
 export function LiveLine({ threadId }: { threadId: string }) {
-  const isWorking = useThreadValue(threadId, (m) => liveState(m) !== null);
+  const isWorking = useThreadValue(threadId, (m) => m.working && !m.hasNewer);
   return isWorking ? <Line threadId={threadId} /> : null;
 }
