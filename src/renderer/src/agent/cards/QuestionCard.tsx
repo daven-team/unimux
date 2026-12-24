@@ -1,5 +1,5 @@
 /** Questions of an agent, one at a time: choices by click or digit, and a field for an answer of one's own. */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import type { ProviderId } from '../../../../shared/providers';
@@ -60,6 +60,13 @@ function Question({ question, draft, onDraft }: QuestionProps) {
       </div>
     );
   }
+  // A radio button cannot be switched off by itself.
+  const canClear = optional && !multiSelect && (draft.picked.length > 0 || draft.isOwn);
+  function clear(e: MouseEvent<HTMLButtonElement>): void {
+    // The button goes away with the answer.
+    e.currentTarget.closest('fieldset')?.querySelector<HTMLElement>(CHOICE)?.focus();
+    onDraft(NO_ANSWER);
+  }
   const choice = (key: number, { isPicked, onPick, testId, words, about }: ChoiceProps) => {
     const named = { 'aria-labelledby': `${name}-${key}`, 'aria-describedby': about === undefined ? undefined : `${name}-${key}-about` };
     return (
@@ -81,7 +88,12 @@ function Question({ question, draft, onDraft }: QuestionProps) {
         {header && <span className="chat-question__header">{visibleText(header)}</span>}
         {title}
         {multiSelect && <span className="chat-question__about">{tr('Możesz zaznaczyć kilka.')}</span>}
-        {optional && <span className="chat-question__about">{tr('Możesz to pominąć.')}</span>}
+        {optional && (
+          <span className="chat-question__about">
+            {tr('Możesz to pominąć.')}
+            {canClear && <> <Button variant="link" size="sm" testId={`question-clear-${id}`} onClick={clear}>{tr('Wyczyść')}</Button></>}
+          </span>
+        )}
       </legend>
       {choices.map((label, i) => choice(i, {
         isPicked: draft.picked.includes(label), onPick: () => onDraft(picking(question, draft, label)), testId: `question-choice-${id}-${i}`,
@@ -127,8 +139,8 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
   const [draft, setDraft] = useState(() => draftFor(key));
   const form = useRef<HTMLFormElement>(null);
   const shownStep = useRef(draft.step);
-  /** When the user went on to this question, until they answer it. */
-  const wentOn = useRef(-Infinity);
+  /** When the user went on or back to this question, until they answer it. */
+  const turnedAt = useRef(-Infinity);
   const step = Math.min(draft.step, Math.max(questions.length - 1, 0));
   const question: ApprovalQuestion | undefined = questions[step];
   const isLast = step >= questions.length - 1;
@@ -161,16 +173,16 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
     keepDraft(key, questions, next);
   }
   function answerWith(q: ApprovalQuestion, answer: AnswerDraft): void {
-    wentOn.current = -Infinity;
+    turnedAt.current = -Infinity;
     change({ step, answers: { ...draft.answers, [q.id]: answer } });
   }
-  /** Whether a click or an Enter still belongs to the "Next" before: "Back" and "Send" stand in its place now. */
-  const isSecondOfTwo = () => performance.now() - wentOn.current < TWICE_MS;
+  /** Whether a click or an Enter still belongs to the "Next" or "Back" before: another button stands in its place now. */
+  const isSecondOfTwo = () => performance.now() - turnedAt.current < TWICE_MS;
 
   async function goOn(): Promise<void> {
     if (!isReady || sending || isSecondOfTwo()) return;
     if (!isLast) {
-      wentOn.current = performance.now();
+      turnedAt.current = performance.now();
       change({ ...draft, step: step + 1 });
     } else if (await onAnswer(answers)) {
       dropDraft(key);
@@ -178,7 +190,9 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
   }
 
   function goBack(): void {
-    if (!isSecondOfTwo()) change({ ...draft, step: step - 1 });
+    if (isSecondOfTwo()) return;
+    turnedAt.current = performance.now();
+    change({ ...draft, step: step - 1 });
   }
 
   function onKey(e: KeyboardEvent, card: HTMLElement): boolean {

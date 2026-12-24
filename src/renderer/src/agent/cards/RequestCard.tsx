@@ -1,5 +1,5 @@
 /** The frame of a request that waits for the user: its title, its keys and the way its answer goes out. */
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { ApprovalDecision, ChatResult } from '../../../../shared/chat';
 import type { ApprovalOption, ApprovalRequest } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
@@ -71,7 +71,12 @@ export function focusNewCard(card: HTMLElement): void {
   card.focus();
 }
 
-const isJustUp = (card: Element): boolean => performance.now() - (cameUp.get(card) ?? -Infinity) < TWICE_MS;
+/** Notes that a card came or went in the box of the requests: another button may stand under the pointer now. */
+export function cardsMoved(box: HTMLElement): void {
+  cameUp.set(box, performance.now());
+}
+
+const isJustUp = (el: Element | null): boolean => el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
 
 interface RequestCardProps {
   request: Pick<ApprovalRequest, 'requestId' | 'options'>;
@@ -125,8 +130,15 @@ export function RequestCard({ request: { requestId, options }, title, titleParam
     }
   }
 
+  /** The second click of two on a button of the card before must not answer this one, which the user has not seen yet. */
+  function onClickCapture(e: MouseEvent): void {
+    if (!(e.target as Element).closest('.chat-request__options') || !isJustUp(ref.current!.closest('.chat-pending'))) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   return (
-    <div ref={ref} className="chat-request" role="group" aria-label={tr(title, titleParams)} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown}>
+    <div ref={ref} className="chat-request" role="group" aria-label={tr(title, titleParams)} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
       <div className="chat-request__title" role="alert">{tr(title, titleParams)}</div>
       {children}
     </div>

@@ -1,8 +1,8 @@
 /** The requests of a thread that wait for the user, above its composer: they stay in view wherever the list is scrolled. */
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, type JSX } from 'react';
 import { ApprovalCard } from './cards/ApprovalCard';
 import { OpenQuestionCard, QuestionCard } from './cards/QuestionCard';
-import { focusNewCard } from './cards/RequestCard';
+import { cardsMoved, focusNewCard } from './cards/RequestCard';
 import { RowThread } from './cards/threadContext';
 import { shouldFocusApproval } from './approvalKeys';
 import { composerField } from './composerField';
@@ -33,6 +33,8 @@ export function PendingApprovals({ threadId }: { threadId: string }): JSX.Elemen
   // Nothing waits for the answer to an open question: it may stay for days and must not take what is written in the composer.
   const waiting = requests.findIndex((pending) => 'requestId' in pending);
   const first = waiting < 0 ? undefined : idOf(requests[waiting]);
+
+  useLayoutEffect(() => cardsMoved(box.current!), [requests.map(idOf).join(' ')]);
 
   useEffect(() => {
     const card = cardAt(waiting);

@@ -525,6 +525,48 @@ describe('pending approval cards', () => {
     expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'once' });
   });
 
+  it.each([
+    ['comes up', false],
+    ['waited below it', true],
+  ])('takes no second click of the answer before when the next request %s', async (_, isWaiting) => {
+    await askQuestion(which);
+    if (isWaiting) await ask({ requestId: 'r2', summary: 'rm -rf build' });
+    await click(q('question-choice-db-1'));
+    respond.mockImplementationOnce(async () => { await done('r1', 'answer'); return { ok: true }; });
+    await click(q('question-submit-r1'));
+    if (!isWaiting) await askNow({ requestId: 'r2', summary: 'rm -rf build' });
+    for (const id of ['once', 'always', 'no']) await clickAtOnce(q(`approval-option-${id}`));
+    expect(respond).toHaveBeenCalledTimes(1);
+    ahead += 500;
+    await clickAtOnce(q('approval-option-once'));
+    expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'once' });
+  });
+
+  it('takes no second click of a permission as the answer to the question after it', async () => {
+    await ask();
+    respond.mockImplementationOnce(async () => { await done('r1', 'allowOnce'); return { ok: true }; });
+    await click(q('approval-option-once'));
+    await push({ type: 'approval', request: { requestId: 'r2', kind: 'question', summary: 'x', details: null, options: answering, questions: [{ ...which, optional: true }] } });
+    // Only the answer waits: a choice can be changed.
+    await clickAtOnce(q('question-choice-db-0'));
+    await clickAtOnce(q('question-submit-r2'));
+    expect(isChecked('question-choice-db-0')).toBe(true);
+    expect(respond).toHaveBeenCalledTimes(1);
+    await click(q('question-submit-r2'));
+    expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'answer', answers: { db: 'sqlite' } });
+  });
+
+  it('goes one question back with a double click on "Back"', async () => {
+    await askTwo();
+    await click(q('question-choice-db-1'));
+    await click(q('question-next-r1'));
+    await click(q('question-back-r1'));
+    await clickAtOnce(q('question-next-r1'));
+    expect(card().textContent).toContain('Question 1 of 2');
+    await click(q('question-next-r1'));
+    expect(card().textContent).toContain('Question 2 of 2');
+  });
+
   it('goes one question further with a double click on "Next", and neither sends nor goes back', async () => {
     await askTwo();
     await click(q('question-choice-db-1'));
@@ -594,6 +636,30 @@ describe('pending approval cards', () => {
     await form('r2', [tags]);
     await click(q('question-submit-r2'));
     expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'answer', answers: {} });
+  });
+
+  it('takes the answer to an optional question with one choice back', async () => {
+    await askQuestion(which);
+    await click(q('question-choice-db-0'));
+    expect(q('question-clear-db')).toBeNull(); // it needs an answer
+    await done('r1', 'deny');
+    await askQuestion({ ...which, text: 'Which one?', optional: true }, 'r2');
+    expect(q('question-clear-db')).toBeNull();
+    await press(card('r2'), '1');
+    expect(isChecked('question-choice-db-0')).toBe(true);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click(q('question-clear-db'));
+    expect([isChecked('question-choice-db-0'), q('question-clear-db')]).toEqual([false, null]);
+    expect(document.activeElement).toBe(q('question-choice-db-0'));
+    await typeInto(q('question-own-db') as HTMLInputElement, 'mysql');
+    await click(q('question-clear-db'));
+    expect((q('question-own-db') as HTMLInputElement).value).toBe('');
+    // A choice can be picked again after it.
+    await click(q('question-choice-db-0'));
+    expect(isChecked('question-choice-db-0')).toBe(true);
+    await click(q('question-clear-db'));
+    await click(q('question-submit-r2'));
+    expect(respond.mock.calls).toEqual([['r2', { optionId: 'answer', answers: {} }]]);
   });
 
   const open = (id: string, state: 'open' | 'answered' | 'closed' = 'open') => ({

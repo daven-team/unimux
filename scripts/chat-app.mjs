@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { standInClis } from './app-env.mjs';
 import { seedState, seedTrust } from './chat-seed.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
-import { connectPage, freePort, launchApp, waitFor } from './tauri-app.mjs';
+import { connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -201,9 +201,14 @@ function uiOf(page) {
       await page.evaluate(`(${option}.click(), true)`);
       await waitFor(page, `${option}.getAttribute('aria-checked') === 'true'`, 5000, `the choice to ${mode}`);
     },
-    /** Waits for a request of the agent other than `after`, and gives its id. */
-    request: (after = null) => waitFor(page, `[...document.querySelectorAll(${js(tidStart('approval-card-'))})]
-      .map((card) => card.dataset.testid.slice('approval-card-'.length)).find((id) => id !== ${js(after)})`, 30000, 'a request of the agent'),
+    /** Waits for a request of the agent other than `after`, and gives its id once its buttons take a click. */
+    async request(after = null) {
+      const id = await waitFor(page, `[...document.querySelectorAll(${js(tidStart('approval-card-'))})]
+        .map((card) => card.dataset.testid.slice('approval-card-'.length)).find((id) => id !== ${js(after)})`, 30000, 'a request of the agent');
+      // A card that only just came up takes none for half a second (TWICE_MS in RequestCard.tsx).
+      await sleep(600);
+      return id;
+    },
 
     /**
      * What the window holds of `thread`: `{ entries, queue, working }`, once `ready(model, arg)` is true. `ready` runs in the
