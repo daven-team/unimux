@@ -186,13 +186,19 @@ describe('the skills page', () => {
     await click('skill-editor-cancel');
     await menuOf('user-lint');
     await click('skill-menu-remove');
-    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint will be deleted with all its files. Agents that use it: reviewer.');
+    expect(q('dialog-confirm').textContent).toContain('The folder C:\\user\\lint goes to the trash with all its files. Agents that use it: reviewer.');
     await click('confirm-cancel');
     expect(api.remove).not.toHaveBeenCalled();
     await menuOf('user-lint');
     await click('skill-menu-remove');
+    api.remove.mockResolvedValue({ ok: false, code: 'noBin' });
     await click('confirm-ok');
-    expect(api.remove).toHaveBeenCalledWith('user:lint', 'lint#1');
+    expect(api.remove.mock.calls).toEqual([['user:lint', 'lint#1', false]]);
+    // The trash did not take it: nothing is deleted for good without another yes.
+    expect(q('dialog-confirm').textContent).toContain('Delete for good?');
+    api.remove.mockResolvedValue({ ok: true });
+    await click('confirm-ok');
+    expect(api.remove.mock.calls.slice(1)).toEqual([['user:lint', 'lint#1', true]]);
   });
 
   it('is short in Settings and opens the page', async () => {

@@ -100,6 +100,19 @@ pub enum CatalogErrorCode {
     /// Another process holds the file.
     Busy,
     Io,
+    /// The bin did not take what was to be deleted, so it is still there.
+    NoBin,
+}
+
+/// Moves a file or folder to the bin of the system.
+pub type Bin<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+/// Deletes with `bin`, or with `for_good` when there is none.
+pub(crate) fn discard(path: &Path, bin: Option<Bin>, for_good: fn(&Path) -> io::Result<()>) -> Result<(), CatalogError> {
+    match bin {
+        Some(bin) => bin(path).map_err(|e| CatalogError::new(CatalogErrorCode::NoBin, format!("{}: {e}", path.display()))),
+        None => for_good(path).map_err(|e| CatalogError::io(path, &e)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -329,14 +342,15 @@ impl CatalogStore {
         Ok(file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known))
     }
 
-    pub fn delete_agent(&self, agent_ref: &str, expected_hash: &str) -> Result<(), CatalogError> {
+    /// Moves the file of an agent to the bin; without `bin` it is gone for good.
+    pub fn delete_agent(&self, agent_ref: &str, expected_hash: &str, bin: Option<Bin>) -> Result<(), CatalogError> {
         let _one = self.writes.lock();
         let current = self.read_agent(agent_ref)?;
         let Some(path) = current.path.as_ref().filter(|_| !current.hash.is_empty()) else {
             return Err(read_only(agent_ref));
         };
         check_hash(agent_ref, &current.hash, expected_hash)?;
-        fs::remove_file(path).map_err(|e| CatalogError::io(path, &e))
+        discard(path, bin, |path| fs::remove_file(path))
     }
 
     /// Copies an agent under a new name, also a built-in one. Full access that a project file asked for stays off in the copy,
@@ -970,7 +984,7 @@ mod tests {
         assert_eq!(code("unimux:a", "a", None), CatalogErrorCode::Exists);
         assert_eq!(code("builtin:claude", "claude", None), CatalogErrorCode::ReadOnly);
         assert_eq!(code("builtin:claude", "claude", Some("builtin")), CatalogErrorCode::ReadOnly);
-        assert_eq!(s.delete_agent("builtin:claude", "builtin").unwrap_err().code, CatalogErrorCode::ReadOnly);
+        assert_eq!(s.delete_agent("builtin:claude", "builtin", None).unwrap_err().code, CatalogErrorCode::ReadOnly);
         assert_eq!(code("project:nope:a", "a", None), CatalogErrorCode::NotFound);
         assert_eq!(code("unimux:gone", "gone", Some("x")), CatalogErrorCode::NotFound);
     }
@@ -994,11 +1008,16 @@ mod tests {
     fn delete_needs_the_current_hash() {
         let (tmp, s) = store();
         let e = s.save_agent("user:a", &def("a"), None).unwrap();
-        assert_eq!(s.delete_agent("user:a", "wrong").unwrap_err().code, CatalogErrorCode::Conflict);
+        assert_eq!(s.delete_agent("user:a", "wrong", None).unwrap_err().code, CatalogErrorCode::Conflict);
         assert!(tmp.path().join("claude/agents/a.md").exists());
-        s.delete_agent("user:a", &e.hash).unwrap();
+        let refused = |_: &Path| Err("no bin".to_string());
+        assert_eq!(s.delete_agent("user:a", &e.hash, Some(&refused)).unwrap_err().code, CatalogErrorCode::NoBin);
+        assert!(tmp.path().join("claude/agents/a.md").exists(), "nothing is deleted for good unasked");
+        let bin = |from: &Path| fs::rename(from, tmp.path().join("bin.md")).map_err(|e| e.to_string());
+        s.delete_agent("user:a", &e.hash, Some(&bin)).unwrap();
+        assert!(tmp.path().join("bin.md").exists());
         assert!(!tmp.path().join("claude/agents/a.md").exists());
-        assert_eq!(s.delete_agent("user:a", &e.hash).unwrap_err().code, CatalogErrorCode::NotFound);
+        assert_eq!(s.delete_agent("user:a", &e.hash, None).unwrap_err().code, CatalogErrorCode::NotFound);
     }
 
     #[test]
@@ -1071,14 +1090,14 @@ mod tests {
         let big = &all[3];
         assert_eq!((big.def.instructions.as_str(), big.hash.as_str()), ("", ""));
         assert_eq!(s.save_agent("unimux:big", &def("big"), Some("")).unwrap_err().code, CatalogErrorCode::ReadOnly);
-        assert_eq!(s.delete_agent("unimux:big", "").unwrap_err().code, CatalogErrorCode::ReadOnly);
+        assert_eq!(s.delete_agent("unimux:big", "", None).unwrap_err().code, CatalogErrorCode::ReadOnly);
         let bin = &all[4];
         assert_eq!(s.save_agent("unimux:bin", &def("bin"), Some(&bin.hash)).unwrap_err().code, CatalogErrorCode::ReadOnly);
         for r in ["unimux:big", "unimux:bin"] {
             assert_eq!(s.launch_parts(r, &LaunchDefaults::default()).unwrap_err().code, CatalogErrorCode::Invalid);
             assert_eq!(s.duplicate_agent(r, "x", AgentScope::Unimux, None).unwrap_err().code, CatalogErrorCode::Invalid);
         }
-        s.delete_agent("unimux:bin", &bin.hash).unwrap();
+        s.delete_agent("unimux:bin", &bin.hash, None).unwrap();
     }
 
     #[test]

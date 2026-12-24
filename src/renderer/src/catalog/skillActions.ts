@@ -7,7 +7,7 @@ import type { SkillEntry } from '../../../shared/skills';
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
-import { request } from './agentActions';
+import { moveToBin } from './agentActions';
 import { ERRORS, problemText } from './problemText';
 
 export const SKILL_ERRORS: Record<CatalogErrorCode, MessageKey> = {
@@ -57,21 +57,21 @@ export function useSkills(projectId: string | null): { skills: SkillEntry[] | nu
   return { skills, failed: state.failed, reload };
 }
 
-/** Deletes the folder of a skill, once the user agreed; whether it is gone. */
+/** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. */
 export async function removeSkill(skill: SkillEntry, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
   const folder = skill.path.replace(/[\\/][^\\/]*$/, '');
   const agents = skill.usedBy.map((ref) => parseAgentRef(ref)?.name ?? ref);
   const isWanted = await confirm({
     title: tr('Usunąć umiejętność {name}?', { name: skill.name }),
     message: [
-      tr('Folder {path} zostanie usunięty ze wszystkimi plikami.', { path: folder }),
+      tr('Folder {path} trafi do kosza ze wszystkimi plikami.', { path: folder }),
       ...(agents.length > 0 ? [tr('Korzystają z niej agenci: {agents}.', { agents: [...new Set(agents)].join(', ') })] : []),
     ].join(' '),
     confirmLabel: tr('Usuń'),
     tone: 'danger',
   });
   if (!isWanted) return false;
-  const result = await request(() => window.mc.skills.remove(skill.skillRef, skill.hash));
-  if (!result.ok) saySkillError(result.code);
-  return result.ok;
+  const result = await moveToBin(folder, confirm, (isForGood) => window.mc.skills.remove(skill.skillRef, skill.hash, isForGood));
+  if (result && !result.ok) saySkillError(result.code);
+  return result?.ok ?? false;
 }

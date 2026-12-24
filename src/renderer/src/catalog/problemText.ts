@@ -33,4 +33,5 @@ export const ERRORS: Record<CatalogErrorCode, MessageKey> = {
   readOnly: 'Tego agenta nie można zmienić.',
   busy: 'Inny program używa tego pliku. Spróbuj ponownie.',
   io: 'Nie udało się odczytać ani zapisać pliku agenta.',
+  noBin: 'Nie udało się przenieść do kosza.',
 };

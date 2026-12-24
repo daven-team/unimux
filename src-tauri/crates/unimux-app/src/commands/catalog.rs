@@ -4,11 +4,12 @@
 //! AD-2.3: the skills (`src/shared/skills.ts`), the same way but for `skills:list`; the copies for the other CLIs follow every
 //! change. `catalog:changed` and `skills:changed` go to every window after a change here and after one found on disk.
 
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use unimux_catalog::{AgentDefinition, AgentEntry, AgentScope, CatalogError, CatalogStore, SkillEntry};
+use unimux_catalog::{AgentDefinition, AgentEntry, AgentScope, Bin, CatalogError, CatalogStore, SkillEntry};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
 use crate::catalog_wiring::{emit_changed, ensure_catalog, follow_changes, lock_file, refresh, resolve_launch, sync_skills};
@@ -47,6 +48,17 @@ fn change(ctx: &Arc<AppContext>, f: impl FnOnce(&CatalogStore) -> Result<Value, 
         emit_changed(ctx);
     }
     answer(result)
+}
+
+/// Deletes with `delete`: to the bin of the system, or for good once the user agreed to that.
+fn with_bin<T>(
+    ctx: &AppContext,
+    for_good: bool,
+    delete: impl FnOnce(Option<Bin>) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    let trash = super::files::trash_fn(ctx);
+    let bin = move |path: &Path| trash(path.to_str().ok_or("not a readable path")?).map_err(|e| e.message);
+    delete(if for_good { None } else { Some(&bin) })
 }
 
 /// [`change`] of a skill: its copies for the other CLIs follow, and the entry `f` made says how they are.
@@ -106,8 +118,12 @@ fn register_skills(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         Ok(move |ctx: &Arc<AppContext>| change_skill(ctx, |store| store.set_skill_enabled(&skill, enabled).map(|()| None)))
     });
     serve(r, ctx, "skills:remove", |call| {
-        let (skill, hash): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
-        Ok(move |ctx: &Arc<AppContext>| change_skill(ctx, |store| store.delete_skill(&skill, &hash).map(|()| None)))
+        let (skill, hash, for_good): (String, String, Option<bool>) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+        Ok(move |ctx: &Arc<AppContext>| {
+            change_skill(ctx, |store| {
+                with_bin(ctx, for_good == Some(true), |bin| store.delete_skill(&skill, &hash, bin)).map(|()| None)
+            })
+        })
     });
     serve(r, ctx, "skills:override", |call| {
         let (skill, project): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
@@ -162,8 +178,13 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("catalog:remove", move |call| {
         let weak = weak.clone();
         async move {
-            let (agent, hash): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
-            run(&weak, &call, move |ctx| change(ctx, |store| store.delete_agent(&agent, &hash).map(|()| json!({})))).await
+            let (agent, hash, for_good): (String, String, Option<bool>) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let delete = move |ctx: &Arc<AppContext>| {
+                change(ctx, |store| {
+                    with_bin(ctx, for_good == Some(true), |bin| store.delete_agent(&agent, &hash, bin)).map(|()| json!({}))
+                })
+            };
+            run(&weak, &call, delete).await
         }
     });
 

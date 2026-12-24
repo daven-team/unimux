@@ -169,8 +169,23 @@ describe('agents with files in the list', () => {
     expect(remove).not.toHaveBeenCalled();
     await menu('agent-item-unimux-reviewer');
     await click(q('agent-menu-remove'));
+    expect(q('dialog-confirm').textContent).toContain('The file C:\\unimux\\reviewer.md goes to the trash.');
     await click(q('confirm-ok'));
-    expect(remove).toHaveBeenCalledWith('unimux:reviewer', 'newer');
+    expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
+  });
+
+  it('deletes for good only when the trash did not take the file and the user agrees again', async () => {
+    remove.mockResolvedValue({ ok: false, code: 'noBin' });
+    const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await click(q('confirm-ok')); };
+    await ask();
+    expect(q('dialog-confirm').textContent).toContain('Could not move to the trash: C:\\unimux\\reviewer.md.');
+    await click(q('confirm-cancel'));
+    expect(remove).toHaveBeenCalledTimes(1);
+    await ask();
+    remove.mockResolvedValue({ ok: true });
+    await click(q('confirm-ok'));
+    expect(remove).toHaveBeenLastCalledWith('unimux:reviewer', 'unimux:reviewer#1', true);
+    expect(q('dialog-confirm')).toBeNull();
   });
 });
 

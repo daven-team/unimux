@@ -123,6 +123,33 @@ async fn agent_spec_comes_from_the_catalog() {
 }
 
 #[tokio::test]
+async fn what_is_deleted_goes_to_the_bin_or_stays() {
+    let ctx = context(json!({}));
+    let r = router(&ctx);
+    let agent = invoke(&r, "catalog:save", vec![json!("unimux:r"), definition("r"), Value::Null]).await;
+    let made = invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "one"), Value::Null]).await;
+    let (file, folder) = (ctx.data_dir.join("agents/r.md"), ctx.data_dir.join("zażółć gęślą/.claude/skills/deploy"));
+    let agent = vec![json!("unimux:r"), agent["entry"]["hash"].clone()];
+    let made = vec![json!("project:p1:deploy"), made["entry"]["hash"].clone()];
+    let for_good = |args: &[Value]| [args, &[json!(true)]].concat();
+
+    // A file where the folder of the bin should be: the bin takes nothing.
+    let bin = ctx.data_dir.join("trash");
+    std::fs::write(&bin, "").unwrap();
+    for (channel, args) in [("catalog:remove", &agent), ("skills:remove", &made)] {
+        assert_eq!(invoke(&r, channel, args.clone()).await, json!({ "ok": false, "code": "noBin" }));
+    }
+    assert!(file.is_file() && folder.join("SKILL.md").is_file());
+    std::fs::remove_file(&bin).unwrap();
+    assert_eq!(invoke(&r, "catalog:remove", agent).await, json!({ "ok": true }));
+    assert_eq!(invoke(&r, "skills:remove", for_good(&made)).await, json!({ "ok": true }));
+    assert!(!file.exists() && !folder.exists());
+    let kept: Vec<_> = std::fs::read_dir(&bin).unwrap().flatten().collect();
+    assert_eq!(kept.len(), 1, "the skill was deleted for good");
+    assert!(read(kept[0].path()).contains("You review changes."));
+}
+
+#[tokio::test]
 async fn an_agent_of_an_unknown_provider_does_not_start() {
     let ctx = context(json!({}));
     let r = router(&ctx);

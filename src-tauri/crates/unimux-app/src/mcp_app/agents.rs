@@ -49,6 +49,7 @@ const USER_ONLY: &str = "Only the user can stop this thread.";
 /// The user confirms a folder only with a message of their own.
 const FOLDER_UNTRUSTED: &str = "The user does not trust the folder of this project yet, so no agent was started. Ask the user to open a chat in this project in Agent mode, send a message and confirm the folder.";
 const CHANGED: &str = "The provider, model or permission of the agent changed while the user was asked. Start it again.";
+const NO_BIN: &str = "The bin of the computer did not take the file, so nothing was deleted. The user can delete it in unimux.";
 const GONE: &str = "unimux does not know the agent that asks.";
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
@@ -146,6 +147,7 @@ fn checked(bridge: &AppBridge, answer: Value, agent: &str) -> Result<Value, OpEr
             OpError::message(problems.first().map_or(BROKEN.to_string(), |p| problem(bridge, p)))
         }
         "readOnly" => OpError::message(BROKEN),
+        "noBin" => OpError::message(NO_BIN),
         _ => OpError::message("The file of the agent could not be changed."),
     })
 }

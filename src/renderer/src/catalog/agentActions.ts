@@ -46,7 +46,23 @@ export async function copyAgent(agentRef: string, scope: CopyScope, projectId: s
   return result.entry;
 }
 
-/** Deletes the file of an agent, once the user agreed; whether it is gone. */
+/**
+ * Moves something to the bin with `remove`. When the bin does not take it, the user decides whether it is deleted for good;
+ * `null` when it stays.
+ */
+export async function moveToBin(path: string, confirm: Confirm, remove: (isForGood: boolean) => Promise<CatalogResult<{}>>): Promise<CatalogResult<{}> | null> {
+  const result = await request(() => remove(false));
+  if (result.ok || result.code !== 'noBin') return result;
+  const isWanted = await confirm({
+    title: tr('Usunąć na stałe?'),
+    message: tr('Nie udało się przenieść do kosza: {path}. Usuniętego na stałe nie da się odzyskać.', { path }),
+    confirmLabel: tr('Usuń na stałe'),
+    tone: 'danger',
+  });
+  return isWanted ? request(() => remove(true)) : null;
+}
+
+/** Moves the file of an agent to the bin, once the user agreed; whether it is gone. */
 export async function removeAgent(agentRef: string, confirm: Confirm): Promise<boolean> {
   const read = await request(() => window.mc.catalog.read(agentRef));
   if (!read.ok) {
@@ -57,14 +73,14 @@ export async function removeAgent(agentRef: string, confirm: Confirm): Promise<b
   const name = parseAgentRef(agentRef)?.name ?? agentRef;
   const isWanted = await confirm({
     title: tr('Usunąć agenta {name}?', { name }),
-    message: tr('Plik {path} zostanie usunięty.', { path: path ?? name }),
+    message: tr('Plik {path} trafi do kosza.', { path: path ?? name }),
     confirmLabel: tr('Usuń'),
     tone: 'danger',
   });
   if (!isWanted) return false;
-  const result = await request(() => window.mc.catalog.remove(agentRef, hash));
-  if (!result.ok) say(result.code);
-  return result.ok;
+  const result = await moveToBin(path ?? name, confirm, (isForGood) => window.mc.catalog.remove(agentRef, hash, isForGood));
+  if (result && !result.ok) say(result.code);
+  return result?.ok ?? false;
 }
 
 export interface AgentMenuActions {

@@ -34,7 +34,9 @@ pub(crate) fn test_context_with(overrides: DevOverrides, state: Value) -> TestCo
 }
 
 /// Like the app itself, also with its own trust in folders.
-pub(crate) fn context_in(dir: &Path, overrides: DevOverrides, state: Value) -> Arc<AppContext> {
+pub(crate) fn context_in(dir: &Path, mut overrides: DevOverrides, state: Value) -> Arc<AppContext> {
+    // Never the bin of whoever runs the tests.
+    overrides.trash_dir.get_or_insert_with(|| dir.join("trash"));
     AppContext::new(
         dir.to_path_buf(),
         overrides,

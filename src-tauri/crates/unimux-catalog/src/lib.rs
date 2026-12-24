@@ -19,7 +19,7 @@ pub use mirror::{PROJECT_SKILL_WINS, SkillTarget};
 pub use problems::{CatalogProblem, ProblemCode};
 pub use skills::{DISABLED_DIR, MAX_SKILL_FILE, MirrorState, MirrorStatus, SkillEntry, SkillScope, parse_skill_ref, skill_ref};
 pub use store::{
-    AgentEntry, AgentScope, BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogRoots, CatalogStore,
+    AgentEntry, AgentScope, Bin, BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogRoots, CatalogStore,
     LaunchDefaults, LaunchParts, agent_ref, parse_agent_ref,
 };
 

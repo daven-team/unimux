@@ -45,8 +45,8 @@ export interface SkillsApi {
   /** `expectedHash` is the hash of the entry it was edited from, `null` for a new skill. */
   save(skillRef: string, text: string, expectedHash: string | null): Promise<CatalogResult<{ entry: SkillEntry }>>;
   setEnabled(skillRef: string, enabled: boolean): Promise<CatalogResult<{}>>;
-  /** Removes the folder of the skill with everything in it. */
-  remove(skillRef: string, expectedHash: string): Promise<CatalogResult<{}>>;
+  /** Moves the folder of the skill with everything in it to the bin (`noBin` when that fails), or deletes it for good. */
+  remove(skillRef: string, expectedHash: string, isForGood: boolean): Promise<CatalogResult<{}>>;
   /** Copies a skill of the user into the project, under a name of its own. */
   overrideForProject(skillRef: string, projectId: string): Promise<CatalogResult<{ entry: SkillEntry }>>;
   /** Creates a skill in the same scope that builds on this one. */

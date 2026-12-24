@@ -13,8 +13,8 @@ use crate::agents::{Fields, read_agent_text};
 use crate::frontmatter::{self, MAX_AGENT_FILE, is_kebab_name};
 use crate::problems::{CatalogProblem, ProblemCode};
 use crate::store::{
-    AgentScope, CatalogError, CatalogErrorCode, CatalogStore, FileData, View, agent_files, agent_ref, check_hash, hash_of,
-    parse_agent_ref, provider_or_default, read_file, read_only, too_large,
+    AgentScope, Bin, CatalogError, CatalogErrorCode, CatalogStore, FileData, View, agent_files, agent_ref, check_hash, discard,
+    hash_of, parse_agent_ref, provider_or_default, read_file, read_only, too_large,
 };
 
 /// The largest `SKILL.md` that is read (1 MB); a bigger one is listed with a problem.
@@ -197,8 +197,9 @@ impl CatalogStore {
         fs::rename(&from, &to).map_err(|e| CatalogError::io(&from, &e))
     }
 
-    /// Removes the whole folder of a skill. A folder that is a link is refused: what it leads to belongs to someone else.
-    pub fn delete_skill(&self, skill_ref: &str, expected_hash: &str) -> Result<(), CatalogError> {
+    /// Moves the whole folder of a skill to the bin; without `bin` it is gone for good. A folder that is a link is refused:
+    /// what it leads to belongs to someone else.
+    pub fn delete_skill(&self, skill_ref: &str, expected_hash: &str, bin: Option<Bin>) -> Result<(), CatalogError> {
         let _one = self.writes.lock();
         let view = self.view();
         let (current, _) = view.skill(skill_ref)?;
@@ -214,7 +215,7 @@ impl CatalogStore {
             return Err(CatalogError::new(CatalogErrorCode::Io, format!("{} is a link", folder.display())));
         }
         view.check_inside(project, &claude, &folder)?;
-        fs::remove_dir_all(&folder).map_err(|e| CatalogError::io(&folder, &e))
+        discard(&folder, bin, |folder| fs::remove_dir_all(folder))
     }
 }
 
@@ -609,14 +610,20 @@ mod tests {
         let (tmp, s) = store();
         let e = s.save_skill("user:x", SKILL_X, None).unwrap();
         write(&tmp, "claude/skills/x/scripts/run.sh", "x");
-        assert_eq!(code(s.delete_skill("user:x", "wrong")), CatalogErrorCode::Conflict);
+        assert_eq!(code(s.delete_skill("user:x", "wrong", None)), CatalogErrorCode::Conflict);
         assert!(tmp.path().join("claude/skills/x/scripts/run.sh").exists());
-        s.delete_skill("user:x", &e.hash).unwrap();
+        let refused = |_: &Path| Err("no bin".to_string());
+        assert_eq!(code(s.delete_skill("user:x", &e.hash, Some(&refused))), CatalogErrorCode::NoBin);
+        assert!(tmp.path().join("claude/skills/x/scripts/run.sh").exists(), "nothing is deleted for good unasked");
+        let bin = |from: &Path| fs::rename(from, tmp.path().join("bin")).map_err(|e| e.to_string());
+        assert_eq!(code(s.delete_skill("user:x", "wrong", Some(&bin))), CatalogErrorCode::Conflict);
+        s.delete_skill("user:x", &e.hash, Some(&bin)).unwrap();
+        assert!(tmp.path().join("bin/scripts/run.sh").exists());
         assert!(!tmp.path().join("claude/skills/x").exists());
-        assert_eq!(code(s.delete_skill("user:x", &e.hash)), CatalogErrorCode::NotFound);
+        assert_eq!(code(s.delete_skill("user:x", &e.hash, None)), CatalogErrorCode::NotFound);
         s.save_skill("user:x", SKILL_X, None).unwrap();
         s.set_skill_enabled("user:x", false).unwrap();
-        s.delete_skill("user:x", &e.hash).unwrap();
+        s.delete_skill("user:x", &e.hash, None).unwrap();
         assert!(s.list_skills(None).is_empty());
     }
 
@@ -626,11 +633,13 @@ mod tests {
         write(&tmp, "outside/x/SKILL.md", SKILL_X);
         write(&tmp, "outside/x/keep.txt", "x");
         let outside = tmp.path().join("outside/x");
+        let bin = |_: &Path| -> Result<(), String> { panic!("a link is no folder of ours") };
         for (r, dir) in [("project:p1:x", "proj/.claude/skills/x"), ("user:x", "claude/skills/x")] {
             link(&outside, &tmp.path().join(dir));
             // Claude Code follows such a link too, so the skill is listed.
             let (e, _) = s.read_skill(r).unwrap();
-            assert_eq!(code(s.delete_skill(r, &e.hash)), CatalogErrorCode::Io);
+            assert_eq!(code(s.delete_skill(r, &e.hash, None)), CatalogErrorCode::Io);
+            assert_eq!(code(s.delete_skill(r, &e.hash, Some(&bin))), CatalogErrorCode::Io);
             assert_eq!(code(s.save_skill(r, &(text("x") + "more"), Some(&e.hash))), CatalogErrorCode::Io);
             // Only the link moves.
             s.set_skill_enabled(r, false).unwrap();
@@ -651,11 +660,11 @@ mod tests {
         let hash = s.read_skill("user:x").unwrap().0.hash;
         s.save_skill("user:new", &text("new"), None).unwrap();
         assert!(tmp.path().join("dotfiles/new/SKILL.md").exists());
-        s.delete_skill("user:x", &hash).unwrap();
+        s.delete_skill("user:x", &hash, None).unwrap();
         assert!(!tmp.path().join("dotfiles/x").exists());
 
         assert_eq!(code(s.save_skill("project:p1:new", &text("new"), None)), CatalogErrorCode::Io);
-        assert_eq!(code(s.delete_skill("project:p1:x", &hash)), CatalogErrorCode::Io);
+        assert_eq!(code(s.delete_skill("project:p1:x", &hash, None)), CatalogErrorCode::Io);
         assert_eq!(code(s.set_skill_enabled("project:p1:x", false)), CatalogErrorCode::Io);
         assert!(tmp.path().join("elsewhere/x/SKILL.md").exists());
         assert!(!tmp.path().join("elsewhere/new").exists());
@@ -672,7 +681,7 @@ mod tests {
         assert_eq!(code(s.read_skill("user:big")), CatalogErrorCode::Invalid);
         assert_eq!(code(s.read_skill("user:bin")), CatalogErrorCode::Invalid);
         assert_eq!(code(s.save_skill("user:big", &text("big"), Some(""))), CatalogErrorCode::ReadOnly);
-        assert_eq!(code(s.delete_skill("user:big", "")), CatalogErrorCode::ReadOnly);
+        assert_eq!(code(s.delete_skill("user:big", "", None)), CatalogErrorCode::ReadOnly);
         let huge = text("x") + &"x".repeat(MAX_SKILL_FILE as usize);
         assert_eq!(s.save_skill("user:x", &huge, None).unwrap_err().problems[0].code, ProblemCode::TooLarge);
     }

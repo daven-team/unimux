@@ -295,8 +295,15 @@ async fn delete_is_refused_while_the_agent_works() {
     assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await, Err(OpError::message(WORKING)));
     run(&lab, json!({ "action": "stop", "threadId": thread["threadId"] })).await.unwrap();
     assert_eq!(lab.bridge.describe(&call_of("plain", &delete), def, text()).await.unwrap().target, "reviewer");
+    // The bin takes the file or it stays: an agent deletes nothing for good.
+    let bin = lab.ctx.data_dir.join("trash");
+    std::fs::write(&bin, "no folder").unwrap();
+    assert_eq!(run(&lab, delete.clone()).await, Err(OpError::message(NO_BIN)));
+    assert!(file(&lab, "reviewer").exists());
+    std::fs::remove_file(&bin).unwrap();
     assert_eq!(run(&lab, delete).await.unwrap()["deleted"], true);
     assert!(!file(&lab, "reviewer").exists());
+    assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 1);
 }
 
 #[tokio::test]

@@ -32,7 +32,11 @@ export const agentDefMessages = {
   'Dla mnie': ['For me', 'Für mich', 'Para mí', 'Pour moi', 'Para mim'],
   'Zapisano: {path}': ['Saved: {path}', 'Gespeichert: {path}', 'Guardado: {path}', 'Enregistré : {path}', 'Guardado: {path}'],
   'Usunąć agenta {name}?': ['Delete the agent {name}?', 'Agent {name} löschen?', '¿Eliminar el agente {name}?', 'Supprimer l\'agent {name} ?', 'Eliminar o agente {name}?'],
-  'Plik {path} zostanie usunięty.': ['The file {path} will be deleted.', 'Die Datei {path} wird gelöscht.', 'Se eliminará el archivo {path}.', 'Le fichier {path} sera supprimé.', 'O ficheiro {path} será eliminado.'],
+  'Plik {path} trafi do kosza.': ['The file {path} goes to the trash.', 'Die Datei {path} kommt in den Papierkorb.', 'El archivo {path} irá a la papelera.', 'Le fichier {path} ira à la corbeille.', 'O ficheiro {path} vai para o lixo.'],
+  'Usunąć na stałe?': ['Delete for good?', 'Endgültig löschen?', '¿Eliminar definitivamente?', 'Supprimer définitivement ?', 'Eliminar definitivamente?'],
+  'Nie udało się przenieść do kosza: {path}. Usuniętego na stałe nie da się odzyskać.': ['Could not move to the trash: {path}. What is deleted for good cannot be restored.', 'Konnte nicht in den Papierkorb verschoben werden: {path}. Endgültig Gelöschtes lässt sich nicht wiederherstellen.', 'No se pudo mover a la papelera: {path}. Lo que se elimina definitivamente no se puede recuperar.', 'Impossible de mettre à la corbeille : {path}. Ce qui est supprimé définitivement ne peut pas être récupéré.', 'Não foi possível mover para o lixo: {path}. O que é eliminado definitivamente não pode ser recuperado.'],
+  'Usuń na stałe': ['Delete for good', 'Endgültig löschen', 'Eliminar definitivamente', 'Supprimer définitivement', 'Eliminar definitivamente'],
+  'Nie udało się przenieść do kosza.': ['Could not move to the trash.', 'Konnte nicht in den Papierkorb verschoben werden.', 'No se pudo mover a la papelera.', 'Impossible de mettre à la corbeille.', 'Não foi possível mover para o lixo.'],
 
   // What is wrong with a file or a change.
   'Nazwa: małe litery, cyfry i myślniki (do 64 znaków)': ['Name: lowercase letters, digits and hyphens (up to 64 characters)', 'Name: Kleinbuchstaben, Ziffern und Bindestriche (bis zu 64 Zeichen)', 'Nombre: letras minúsculas, cifras y guiones (hasta 64 caracteres)', 'Nom : lettres minuscules, chiffres et tirets (64 caractères au plus)', 'Nome: letras minúsculas, algarismos e hífenes (até 64 caracteres)'],
