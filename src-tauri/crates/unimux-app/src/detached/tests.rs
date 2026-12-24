@@ -297,6 +297,37 @@ fn the_close_button_attaches_back_after_the_window_answers_or_the_timeout() {
     assert!(r.routes.lock().contains(&"c1->main".to_string()));
 }
 
+/// A notice waits for a window nobody sees (minimized): the window that gets its cell asks for it.
+#[test]
+fn a_window_that_gets_a_cell_is_told_to_ask_for_its_notices() {
+    let r = rig();
+    let (a, b) = (detach_grid(&r, "ta"), detach_grid(&r, "tb"));
+    for id in [&a, &b] {
+        wait_for("the window", || r.host.open.lock().contains(id));
+    }
+    let asked = |label: &str| events_of(&r).contains(&format!("{label} app:notice []"));
+    let (window_a, window_b) = (format!("detached-{a}"), format!("detached-{b}"));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!asked("main") && !asked(&window_a) && !asked(&window_b), "a page that starts asks by itself");
+    // A cell moved from one of them to the other.
+    let _ = r.state.change(
+        |s| {
+            let mut s = s.clone();
+            let cell = s["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap().remove(0);
+            s["projects"][0]["tabs"][1]["cells"].as_array_mut().unwrap().push(cell);
+            Ok(s)
+        },
+        None,
+        false,
+    );
+    wait_for("the notice of the moved cell", || asked(&window_b));
+    assert!(!asked("main") && !asked(&window_a));
+    // The grid comes back to the main window.
+    assert!(r.svc.attach(&b, None));
+    wait_for("the notices of the grid", || asked("main"));
+    assert_eq!(r.svc.cell_window("c1"), "main");
+}
+
 #[test]
 fn stay_keeps_a_closing_window_until_it_attaches_itself() {
     let r = rig();
