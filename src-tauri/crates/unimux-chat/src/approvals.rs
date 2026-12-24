@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::adapter::ApprovalDecision;
+use crate::claude::approval::DENIED;
 use crate::event::{ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
 use crate::expired;
 use crate::ids::{RequestId, ThreadId};
@@ -71,8 +72,9 @@ impl ApprovalBroker {
     }
 
     /// The user's answer (`chat:respond`), the only way to settle a request with `by: user`. `false` when the id is
-    /// unknown or the request was already settled.
-    pub fn answer(&self, id: &RequestId, d: ApprovalDecision) -> bool {
+    /// unknown or the request was already settled. The reason of a denial goes to the agent behind the fact that the user
+    /// denied: alone it would read like the output of what was asked.
+    pub fn answer(&self, id: &RequestId, mut d: ApprovalDecision) -> bool {
         let Some(pending) = self.take(id) else {
             return false;
         };
@@ -82,6 +84,10 @@ impl ApprovalBroker {
             } else {
                 OptionKind::Deny
             });
+        if matches!(kind, OptionKind::Deny | OptionKind::Cancel) {
+            let why = d.note.as_deref().map(str::trim).filter(|why| !why.is_empty());
+            d.note = why.map(|why| format!("{DENIED} The user's reason: {why}"));
+        }
         let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User };
         self.finish(id, pending, d, outcome);
         true
@@ -261,6 +267,22 @@ mod tests {
         assert!(command.contains("Nobody answered") && command.contains("not a decision of the user"), "{command}");
         assert!(question.contains("Nobody answered") && question.contains("easy to undo"), "{question}");
         assert_eq!(denied.await.unwrap().note, None);
+    }
+
+    #[tokio::test]
+    async fn the_reason_of_a_denial_stands_behind_the_fact_that_the_user_denied() {
+        let (b, _) = broker();
+        for kind in [ApprovalKind::Command, ApprovalKind::Plan] {
+            let note_of = async |option: &str, note: &str| {
+                let (id, rx) = b.open(&ThreadId::new(), ApprovalRequest { kind, ..request() }, Duration::from_secs(60));
+                b.answer(&id, ApprovalDecision { note: Some(note.into()), ..decision(option) });
+                rx.await.unwrap().note
+            };
+            let told = note_of("deny", " use pnpm\n").await.unwrap();
+            assert_eq!(told, "The user denied this. The user's reason: use pnpm");
+            assert_eq!(note_of("deny", "  ").await, None);
+            assert_eq!(note_of("allow", "fine").await.as_deref(), Some("fine"));
+        }
     }
 
     #[tokio::test(start_paused = true)]
