@@ -12,7 +12,7 @@ const EXACT = {
   // OS integration
   'attention:flash': 'W4', 'notify': 'W4', 'notify:show': 'W4', 'dialog:pickFolder': 'W4', 'dialog:openFile': 'W4',
   'clipboard:read': 'W4', 'clipboard:write': 'W4', 'clipboard:writeSecret': 'W4',
-  'shell:openExternal': 'W4', 'shell:openInEditor': 'W4', 'shell:openPath': 'W4', 'shell:revealPath': 'W4',
+  'shell:openExternal': 'W4', 'shell:openDataFolder': 'W4', 'shell:openInEditor': 'W4', 'shell:openPath': 'W4', 'shell:revealPath': 'W4',
   'sound:beep': 'W4', 'sound:load': 'W4', 'sound:pick': 'W4',
   'alerts:testLimit': 'A5',
   // accounts

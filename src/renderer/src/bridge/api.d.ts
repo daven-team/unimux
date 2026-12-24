@@ -44,6 +44,8 @@ export type DetachResult = { ok: true; id: string } | { ok: false; error: string
 import type { AppState, CellSession, Profile, ProjectDirectory, ProjectFilePreview, SessionInfo, UpdateState, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../../shared/types';
 
 export type { SessionInfo };
+/** A notice of the app; `savedData`: some of it was damaged, so the notice stays until the user closes it. */
+export type AppNotice = { text: string; savedData?: boolean };
 
 // ---- providers (1.3.0) ----
 /**
@@ -125,7 +127,7 @@ export interface McApi {
   /** Files the OS asked to open (Explorer's "Open with", Finder), each returned once; only the main window gets them. */
   takeOpenFiles(): Promise<string[]>;
   /** The oldest `max` notices of the app that no page has shown yet, already translated, each returned once: those about the cells of this window, and in the main window all others too. */
-  takeNotices(max: number): Promise<string[]>;
+  takeNotices(max: number): Promise<AppNotice[]>;
   /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
   reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
   /** 1.3.0: the queue typed this prompt into the cell; that it left the queue alone may also mean that the user removed it. */
@@ -226,6 +228,8 @@ export interface McApi {
   openPath(path: string): void;
   revealPath(path: string): void;
   openInEditor(path: string): void;
+  /** The folder with everything unimux saves, in Explorer / Finder. */
+  openDataFolder(): void;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): void;
   /** A copied private key: main clears the clipboard after a minute (or on quit) if it still holds this text. False when refused. */

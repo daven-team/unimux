@@ -81,6 +81,15 @@ async fn a_worktree_goes_without_what_it_links_to_and_stays_with_work_or_a_cell_
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptInUse));
     assert!(used.is_dir());
 
+    // A cell that only a kept copy of the damaged state still has.
+    let wt = deps.create_worktree(&root, "of-a-lost-cell", Box::new(|_| ())).await.unwrap();
+    let copy = ctx.data_dir.join("state.json.bak-2026");
+    std::fs::write(&copy, json!({ "dir": Path::new(&wt.path).join("src") }).to_string()).unwrap();
+    ctx.saved_ids.set_may_lack();
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::KeptInUse));
+    std::fs::remove_file(&copy).unwrap();
+    assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
+
     let wt = deps.create_worktree(&root, "member", Box::new(|_| ())).await.unwrap();
     let folder = PathBuf::from(&wt.path);
     let link = folder.join("node_modules");
@@ -95,6 +104,19 @@ async fn a_worktree_goes_without_what_it_links_to_and_stays_with_work_or_a_cell_
     assert_eq!(deps.remove_worktree(&root, &wt).await, Ok(WorktreeRemoval::Removed));
     assert!(!folder.exists());
     assert!(modules.join("pkg").is_dir(), "the linked folder survives");
+}
+
+/// Else an agent could remove the worktree of a thread that is only missing.
+#[tokio::test]
+async fn the_threads_are_not_known_after_a_start_with_a_damaged_list() {
+    for is_damaged in [false, true] {
+        let ctx = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+        let index = ChatDirs::in_data_dir(&ctx.data_dir).threads_json();
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        std::fs::write(&index, if is_damaged { "{ half" } else { r#"{"version":1,"threads":[]}"# }).unwrap();
+        crate::chat_wiring::ensure_chat(&ctx);
+        assert_eq!(user_of(&ctx, "C:/wt").await.is_err(), is_damaged);
+    }
 }
 
 /// Git holds this lock while it makes a worktree. One that was cut in the middle keeps it, and its missing files are no work.

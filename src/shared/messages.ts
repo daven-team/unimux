@@ -62,6 +62,7 @@ import { menuBarMessages } from './menuBarMessages';
 import { mcpAppMessages } from './mcpAppMessages';
 import { shellMessages } from './shellMessages';
 import { designMessages } from './designMessages';
+import { savedDataMessages } from './savedDataMessages';
 import { providerMessages } from './providerMessages';
 import { agentModeChatMessages } from './agentModeChatMessages';
 import { chatMediaMessages } from './chatMediaMessages';
@@ -147,6 +148,7 @@ export const messages = {
   ...libraryMessages,
   ...dashboardMessages,
   ...settingsSearchMessages,
+  ...savedDataMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],

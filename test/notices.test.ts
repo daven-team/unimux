@@ -8,13 +8,15 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
 
 // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the import.
 const base = '../src/renderer/src/';
-let waiting: string[] = [];
+let waiting: (string | { text: string; savedData?: boolean })[] = [];
 let signal = new Map<string, (arg?: unknown) => void>();
-const takeNotices = vi.fn(async (max: number) => waiting.splice(0, max));
+const takeNotices = vi.fn(async (max: number) => waiting.splice(0, max).map((notice) => (typeof notice === 'string' ? { text: notice } : notice)));
+const openDataFolder = vi.fn();
 const on = vi.fn((channel: string, cb: () => void) => { signal.set(channel, cb); return () => undefined; });
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
-type Page = { initNotices(): void; showNotices(): void; rows(): string[]; seen: Set<string>; toast(text: string): void };
+type Row = { text: string; tone: string; action?: { label: string; onClick(): void }; sticky?: boolean; id: number };
+type Page = { sticky(): Row | undefined; close(): void; initNotices(): void; showNotices(): void; rows(): string[]; seen: Set<string>; toast(text: string): void };
 
 /** A page of its own: the modules start over. `seen` are the texts that stood on the screen. */
 async function page(): Promise<Page> {
@@ -26,7 +28,8 @@ async function page(): Promise<Page> {
   const rows = () => ui.toastRows().map((r: { text: string }) => r.text) as string[];
   // As React draws: after the changes of one tick, so a toast that comes and goes in it is never seen.
   ui.subscribeToasts(() => setTimeout(() => rows().forEach((text) => seen.add(text)), 0));
-  return { ...notices, rows, seen, toast: (text) => ui.toast({ tone: 'neutral', text }) };
+  const sticky = () => ui.toastRows().find((r: Row) => r.sticky);
+  return { ...notices, sticky, close: () => ui.dismissToast(sticky().id), rows, seen, toast: (text) => ui.toast({ tone: 'neutral', text }) };
 }
 
 describe('notices of the backend', () => {
@@ -34,7 +37,7 @@ describe('notices of the backend', () => {
     vi.useFakeTimers();
     waiting = [];
     for (const mock of [takeNotices, on]) mock.mockClear();
-    vi.stubGlobal('mc', { on, takeNotices });
+    vi.stubGlobal('mc', { on, takeNotices, openDataFolder });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -82,6 +85,27 @@ describe('notices of the backend', () => {
     initNotices();
     await settle();
     expect(rows()).toEqual(['c', 'while it reloaded']);
+  });
+
+  it('one about damaged saved data stays until it is closed, one at a time, and opens the data folder', async () => {
+    waiting = [{ text: 'state', savedData: true }, { text: 'threads', savedData: true }, 'a', 'b', 'c'];
+    const { initNotices, rows, seen, sticky, close, toast } = await page();
+    initNotices();
+    await settle();
+    for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(8100);
+    expect([...seen]).toEqual(expect.arrayContaining(['a', 'b', 'c']));
+    expect(rows()).toEqual(['state']);
+    expect(sticky()!.tone).toBe('warning');
+    for (const text of ['x', 'y', 'z']) toast(text);
+    expect(rows()).toEqual(['state', 'y', 'z']);
+    sticky()!.action!.onClick();
+    expect(openDataFolder).toHaveBeenCalledOnce();
+    close();
+    await settle();
+    expect(sticky()!.text).toBe('threads');
+    close();
+    await settle();
+    expect(sticky()).toBeUndefined();
   });
 
   it('waits while nobody sees the window', async () => {

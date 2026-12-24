@@ -45,7 +45,7 @@ use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, Po
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
-use crate::store::{ChatDirs, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
+use crate::store::{ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
     ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -560,6 +560,7 @@ impl Shared {
         let now = self.deps.now_ms();
         self.index.update(thread, |t| {
             t.archived = false;
+            t.worktree_waits = false;
             t.updated_at = now;
         });
         self.index.schedule_save();
@@ -687,6 +688,11 @@ impl Shared {
                 worktrees.extend((thread.worktree.is_some() || thread.worktree_due.is_some()).then(|| thread.id.clone()));
             }
         }
+        self.remove_worktrees(worktrees);
+    }
+
+    /// [`Shared::remove_worktree`] of each, in the background.
+    fn remove_worktrees(&self, worktrees: Vec<ThreadId>) {
         if let Some(shared) = self.me.upgrade().filter(|_| !worktrees.is_empty()) {
             tokio::spawn(async move {
                 for thread in worktrees {
@@ -699,8 +705,23 @@ impl Shared {
     /// Removes the worktree of an archived thread, unless an open thread works in it too. One that stays is named in a notice.
     async fn remove_worktree(&self, id: &ThreadId) {
         let _git = self.git_of(id).await;
-        if let Some(root) = self.index.get(id).and_then(|t| self.deps.project_root(&t.project_id)) {
-            self.drop_worktree(id, &root).await;
+        let Some(thread) = self.index.get(id).filter(|t| t.archived) else { return };
+        // A branch of the thread may have been lost with a damaged index, and works in the same folder. Nobody worked in a
+        // worktree that is still due.
+        if let Some(worktree) = thread.worktree.filter(|_| !self.index.is_sound()) {
+            if !thread.worktree_waits {
+                self.index.update(id, |t| t.worktree_waits = true);
+                self.index.schedule_save();
+                let (key, params) = (notices::WORKTREE_LATER, BTreeMap::from([("path".to_string(), worktree.path)]));
+                let _ = self.dispatch(id, Cmd::Notice { level: NoticeLevel::Warning, key: key.into(), params });
+            }
+            return;
+        }
+        let Some(root) = self.deps.project_root(&thread.project_id) else { return };
+        self.drop_worktree(id, &root).await;
+        if thread.worktree_waits {
+            self.index.update(id, |t| t.worktree_waits = false);
+            self.index.schedule_save();
         }
     }
 
@@ -1090,13 +1111,30 @@ impl ChatService {
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
     /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
-    /// `bridge` files of archived and unknown threads. Needs a tokio runtime.
+    /// `bridge` files of archived and unknown threads. When the index is sound ([`ChatService::index_is_sound`]), also the
+    /// queues and branch files of unknown ones, and the worktrees that waited for it. Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
         self.shared.archive_idle();
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
-        cleanup_orphans(&self.shared.dirs, &index.ids(), &archived);
+        cleanup_orphans(&self.shared.dirs, &index.ids(), index.is_sound(), &archived);
+        if index.is_sound() {
+            let waiting = index.all().into_iter().filter(|t| t.archived && t.worktree_waits);
+            self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
+        }
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
+    }
+
+    /// Whether a thread this service does not know is really gone. Every clean-up of what is kept for threads (queues, branch
+    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged, now or at an earlier start, and an
+    /// unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
+    pub fn index_is_sound(&self) -> bool {
+        self.shared.index.is_sound()
+    }
+
+    /// What of `threads.json` could not be read at this start.
+    pub fn index_damage(&self) -> Option<&IndexDamage> {
+        self.shared.index.damage()
     }
 
     /// Whether the user has to trust the folder of the project before an agent of `provider` may start there, as
@@ -1201,6 +1239,7 @@ impl ChatService {
             worktree,
             // Git makes it after the thread is known and has its message: that may take long, and unimux may quit meanwhile.
             worktree_due: req.worktree.then(DueWorktree::default),
+            worktree_waits: false,
             title,
             title_source,
             provider,
@@ -1358,6 +1397,7 @@ impl ChatService {
             parent_thread_id: Some(parent.id.0),
             branch_from_item_id: Some(item.0),
             worktree_due: None,
+            worktree_waits: false,
             channel_id: None,
             spawn: None,
             automation: None,
@@ -1429,6 +1469,7 @@ impl ChatService {
             cwd: req.cwd.to_string_lossy().into_owned(),
             worktree: None,
             worktree_due: None,
+            worktree_waits: false,
             title_source: if title.is_some() { TitleSource::User } else { TitleSource::Auto },
             title: title.unwrap_or_default(),
             permission: policy::permission_for(self.transport(&req.provider), permission),

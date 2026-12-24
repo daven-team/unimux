@@ -19,6 +19,8 @@ use unimux_state::broadcast::StateBroadcaster;
 use unimux_state::store::Saver;
 use unimux_state::{Normalizer, Platform, StateController, StateNormalizer};
 
+use crate::notices::Notice;
+
 /// Origins the app windows load from: production (WebView2 `http://tauri.localhost`, WKWebView `tauri://localhost`) and the
 /// Vite dev server of `npm run tauri dev`.
 pub fn app_origins() -> Vec<String> {
@@ -97,6 +99,8 @@ pub struct AppContext {
     pub timer: Arc<StartupTimer>,
     pub startup_log: Arc<StartupLog>,
     pub state: Arc<StateController>,
+    /// Which ids of the state are really gone: asked before anything stored under them is deleted.
+    pub saved_ids: Arc<crate::saved_data::SavedIds>,
     pub saver: Arc<Saver>,
     pub broadcaster: Arc<StateBroadcaster>,
     pub sink: Arc<TauriSink>,
@@ -210,12 +214,13 @@ impl AppContext {
             saver_hook.save(change.snapshot.state.clone());
             b.changed(change.snapshot, change.batch);
         });
+        let saved_ids = crate::saved_data::SavedIds::following(&controller);
         // A waiting batched state change leaves before any other event (stateBroadcast.ts flush).
         let b = broadcaster.clone();
         events.before_emit(move || b.flush());
         let safe_storage = Arc::new(safe_storage(&data_dir, &overrides, &crash, &timer, &startup_log));
         // 1.1.4 startSsh: the history keeps only hosts that are still saved (`state.sshHosts`).
-        let hosts_of = controller.clone();
+        let (hosts_of, ids) = (controller.clone(), saved_ids.clone());
         let ssh = unimux_ssh::stores::SshStores::new(
             &data_dir,
             safe_storage.clone(),
@@ -225,6 +230,7 @@ impl AppContext {
                     .get("sshHosts")
                     .and_then(Value::as_array)
                     .is_some_and(|hosts| hosts.iter().any(|h| h.get("id").and_then(Value::as_str) == Some(id)))
+                    || !ids.may_forget(id)
             }),
         );
         // After the saver and the broadcaster: its hook sees every change once they have it.
@@ -279,6 +285,7 @@ impl AppContext {
             timer,
             startup_log,
             state: controller,
+            saved_ids,
             saver,
             broadcaster,
             sink,
@@ -392,12 +399,27 @@ impl AppContext {
 
     /// [`Self::app_notice`] about a cell: the window that shows the cell takes it.
     pub fn cell_notice(&self, cell: Option<&str>, text: &str) {
-        self.notices.push(cell, text);
+        self.push_notice(cell, Notice { text: text.into(), saved_data: false });
+    }
+
+    /// [`Self::app_notice`] about damaged saved data: it stays on the screen until the user closes it.
+    pub fn saved_data_notice(&self, text: &str) {
+        self.push_notice(None, Notice { text: text.into(), saved_data: true });
+    }
+
+    fn push_notice(&self, cell: Option<&str>, notice: Notice) {
+        self.notices.push(cell, notice);
         self.events.emit(notice_scope(cell), "app:notice", vec![]);
     }
 
-    /// The oldest `max` notices that wait for the window; each is handed over once.
+    /// The texts of [`Self::hand_over_notices`].
+    #[cfg(test)]
     pub fn take_notices(&self, label: &str, max: usize) -> Vec<String> {
+        self.hand_over_notices(label, max).into_iter().map(|notice| notice.text).collect()
+    }
+
+    /// The oldest `max` notices that wait for the window; each is handed over once.
+    pub fn hand_over_notices(&self, label: &str, max: usize) -> Vec<Notice> {
         self.notices.take(max, |cell| self.events.targets(&notice_scope(cell)).iter().any(|l| l == label))
     }
 }

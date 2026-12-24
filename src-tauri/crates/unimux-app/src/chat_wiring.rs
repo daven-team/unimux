@@ -63,6 +63,7 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.observe(crate::routines::RunObserver::new(ctx));
             chat.startup_sweep();
+            crate::saved_data::tell_threads(ctx, &chat);
             register_shutdown(ctx, &chat);
             crate::commands::chat::connect(ctx, &chat);
             if let Some(os) = ctx.os.get() {

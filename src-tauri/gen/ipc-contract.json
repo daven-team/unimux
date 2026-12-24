@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 362,
+  "methods": 363,
   "invokeMethods": 312,
-  "sendMethods": 47,
+  "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 328,
+  "channels": 329,
   "invokeChannels": 282,
-  "sendChannels": 46,
+  "sendChannels": 47,
   "events": 64
  },
  "ports": [
@@ -1859,6 +1859,13 @@
     "sftp.writeFile"
    ]
   },
+  "shell:openDataFolder": {
+   "kind": "send",
+   "domain": "os",
+   "methods": [
+    "openDataFolder"
+   ]
+  },
   "shell:openExternal": {
    "kind": "send",
    "domain": "os",
@@ -3468,7 +3475,7 @@
      "optional": false
     }
    ],
-   "returns": "Promise<string[]>",
+   "returns": "Promise<AppNotice[]>",
    "call": "t.invoke('app:takeNotices', max)"
   },
   {
@@ -8389,6 +8396,15 @@
    ],
    "returns": "void",
    "call": "t.send('shell:openInEditor', path)"
+  },
+  {
+   "path": "openDataFolder",
+   "kind": "send",
+   "channel": "shell:openDataFolder",
+   "domain": "os",
+   "params": [],
+   "returns": "void",
+   "call": "t.send('shell:openDataFolder')"
   },
   {
    "path": "clipboardRead",

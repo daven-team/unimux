@@ -117,6 +117,9 @@ impl CoordinatorState for AppState {
     fn state(&self) -> Arc<Value> {
         self.0.upgrade().map(|c| c.state.get()).unwrap_or_else(|| Arc::new(json!({})))
     }
+    fn may_forget(&self, id: &str) -> bool {
+        self.0.upgrade().is_some_and(|c| c.saved_ids.may_forget(id))
+    }
 }
 
 /// The coordinator of `ctx`, created on first use (ssh::register runs before the domains that use it).

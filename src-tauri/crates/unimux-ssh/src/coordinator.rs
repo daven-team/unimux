@@ -45,6 +45,11 @@ pub const MAX_PASSPHRASE_TRIES: usize = 3;
 /// The app state as the coordinator reads it.
 pub trait CoordinatorState: Send + Sync {
     fn state(&self) -> Arc<Value>;
+    /// Whether the password of a host or an identity that is not in the state may go: the state can lack one the user never
+    /// removed.
+    fn may_forget(&self, _id: &str) -> bool {
+        true
+    }
 }
 
 /// The owners of SSH connections: a command for a cell goes to the SSH cells, `sftp:` ids to the SFTP sessions, `db:` ids
@@ -865,13 +870,13 @@ impl SshCoordinator {
                 .unwrap_or_default()
         };
         let (hosts, identities) = (ids("sshHosts"), ids("sshIdentities"));
-        let (stores, events) = (self.deps.stores.clone(), self.deps.events.clone());
+        let (stores, events, saved) = (self.deps.stores.clone(), self.deps.events.clone(), self.deps.state.clone());
         self.spawn(async move {
             let vault = stores.vault().await;
             let (a, b) = blocking(move || {
                 let mut v = vault.lock();
-                let a = v.prune_passwords(&|id| hosts.contains(id)).unwrap_or(false);
-                let b = v.prune_identity_passwords(&|id| identities.contains(id)).unwrap_or(false);
+                let a = v.prune_passwords(&|id| hosts.contains(id) || !saved.may_forget(id)).unwrap_or(false);
+                let b = v.prune_identity_passwords(&|id| identities.contains(id) || !saved.may_forget(id)).unwrap_or(false);
                 (a, b)
             })
             .await;

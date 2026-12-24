@@ -1,7 +1,7 @@
 //! Waits: an agent asks to be woken by an outside command (`--notify <wait id>`), whose output reaches it as data.
 
 use crate::model::Agreed;
-use crate::store::{read_list, read_versioned};
+use crate::store::{Opened, open_file, read_list};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -90,13 +90,20 @@ pub struct WaitStore {
     path: PathBuf,
     /// The file of a newer version: its waits are listed and never change.
     read_only: bool,
+    damaged_copy: Option<PathBuf>,
     waits: Mutex<Vec<Stored>>,
 }
 
 impl WaitStore {
     pub fn open(path: PathBuf) -> WaitStore {
-        let (raw, read_only) = read_versioned(&path, FILE_VERSION);
-        WaitStore { path, read_only, waits: Mutex::new(read_list(&raw["waits"])) }
+        let decode = |raw: &serde_json::Value, is_broken: &mut bool| read_list(&raw["waits"], is_broken);
+        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, decode);
+        WaitStore { path, read_only, damaged_copy, waits: Mutex::new(data) }
+    }
+
+    /// The copy of the file when this start found it damaged.
+    pub fn damaged_copy(&self) -> Option<&Path> {
+        self.damaged_copy.as_deref()
     }
 
     pub fn create(

@@ -40,6 +40,7 @@ use crate::orchestration::conductor::{
 };
 use crate::orchestration::stop_all::stop_all;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree, open_threads};
+use crate::saved_data::tell_partly;
 
 /// `chat:threads` leaves at most once per this long.
 const THREADS_EVERY: Duration = Duration::from_millis(100);
@@ -589,7 +590,11 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 
 /// The conductor channels of this run; the first call reads the file.
 pub fn channel_store(ctx: &AppContext) -> &ChannelStore {
-    ctx.channels.get_or_init(|| ChannelStore::open(ChatDirs::in_data_dir(&ctx.data_dir).channels_json()))
+    ctx.channels.get_or_init(|| {
+        let store = ChannelStore::open(ChatDirs::in_data_dir(&ctx.data_dir).channels_json());
+        tell_partly(ctx, store.damaged_copy());
+        store
+    })
 }
 
 fn register_conductor(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {

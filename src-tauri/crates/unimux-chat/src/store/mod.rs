@@ -136,10 +136,15 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
 /// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). An archived branch
 /// keeps its `branches/` file: it holds the conversation the branch starts with. A thread archived for its age keeps its
-/// queue. Returns the number of files removed.
-pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &HashSet<String>) -> usize {
+/// queue. Without `known_is_sound` ([`ThreadIndex::is_sound`]) an unknown thread keeps both: they exist nowhere else, while
+/// the other files are written again at every start of a session. Returns the number of files removed.
+pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, known_is_sound: bool, archived: &HashSet<String>) -> usize {
     let mut removed = 0;
     for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR] {
+        let is_only_copy = sub == BRANCHES_DIR || sub == QUEUES_DIR;
+        if is_only_copy && !known_is_sound {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(dirs.root.join(sub)) else { continue };
         for entry in entries.flatten() {
             if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
@@ -148,7 +153,7 @@ pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, archived: &Hash
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let id = name.split('.').next().unwrap_or_default();
-            let unused = !known.contains(id) || (archived.contains(id) && sub != BRANCHES_DIR && sub != QUEUES_DIR);
+            let unused = !known.contains(id) || (archived.contains(id) && !is_only_copy);
             if unused && std::fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
@@ -202,6 +207,7 @@ pub(crate) mod test_support {
             cwd: "/work".into(),
             worktree: None,
             worktree_due: None,
+            worktree_waits: false,
             title: id.into(),
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),
@@ -289,8 +295,10 @@ mod tests {
             std::fs::write(f, b"x").unwrap();
         }
         let known = HashSet::from([t.0.clone()]);
-        assert_eq!(cleanup_orphans(&dirs, &known, &HashSet::new()), 3);
-        assert_eq!(cleanup_orphans(&dirs, &known, &known), 2);
+        assert_eq!(cleanup_orphans(&dirs, &known, false, &HashSet::new()), 1, "only the token");
+        assert!(dirs.branch(&gone).exists() && dirs.queue(&gone).exists());
+        assert_eq!(cleanup_orphans(&dirs, &known, true, &HashSet::new()), 2);
+        assert_eq!(cleanup_orphans(&dirs, &known, true, &known), 2);
         assert!(dirs.queue(&t).exists());
         assert!(dirs.branch(&t).exists(), "an archived branch may still get its first message");
     }

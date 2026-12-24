@@ -37,6 +37,10 @@ pub trait DbStateAccess: Send + Sync {
     /// A main-side state edit (StateController.change).
     fn change(&self, f: Box<dyn FnOnce(&Value) -> Value + Send>);
     fn ssh_host_exists(&self, host_id: &str) -> bool;
+    /// Whether the password of a connection that is not in the state may go: the state can lack one the user never removed.
+    fn may_forget(&self, _connection_id: &str) -> bool {
+        true
+    }
 }
 
 /// `db:session`, `db:prompt`, `db:hostCrashed`, `db:vault:changed` (the app sends the vault info with the last one).
@@ -377,7 +381,7 @@ impl DbService {
     /// After every state change (with the new state): passwords of deleted connections go.
     pub fn state_changed(&self, state: &Value) {
         let ids: HashSet<String> = connections(state).iter().map(|c| str_field(c, "id").to_string()).collect();
-        if let Ok(true) = self.deps.vault.prune(&|id| ids.contains(id)) {
+        if let Ok(true) = self.deps.vault.prune(&|id| ids.contains(id) || !self.deps.state.may_forget(id)) {
             self.deps.events.vault_changed();
         }
     }

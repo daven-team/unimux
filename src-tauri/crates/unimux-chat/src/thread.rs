@@ -36,6 +36,10 @@ pub struct ChatThread {
     /// It is to work in a git worktree of its own that is not made yet: no session starts before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_due: Option<DueWorktree>,
+    /// It was archived while the index was not sound ([`crate::ChatService::index_is_sound`]), so its worktree stayed: the
+    /// first start with a sound one tries to remove it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_waits: bool,
     pub title: String,
     pub title_source: TitleSource,
     pub provider: ProviderId,
@@ -291,6 +295,7 @@ mod tests {
             cwd: "D:\\demo".into(),
             worktree: None,
             worktree_due: None,
+            worktree_waits: false,
             title: "New chat".into(),
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),

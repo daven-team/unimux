@@ -58,6 +58,8 @@ export interface ChatThread {
   worktree?: { path: string; branch: string };
   /** It is to work in a git worktree of its own that is not made yet; `chosen`: where Git makes it. */
   worktreeDue?: { chosen?: { path: string; branch: string } };
+  /** It was archived while threads may have been missing, so its worktree stayed: it goes at a later start. */
+  worktreeWaits?: boolean;
   title: string;
   titleSource: TitleSource;
   provider: ProviderId;

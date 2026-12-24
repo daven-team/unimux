@@ -39,6 +39,7 @@ mod port_message;
 mod providers;
 mod pty_transport;
 mod routines;
+mod saved_data;
 #[cfg(feature = "test-bridge")]
 mod spike_pty;
 #[cfg(feature = "test-bridge")]
@@ -72,7 +73,7 @@ use unimux_core::startup_timing::{StartupLog, StartupTimer};
 use unimux_ipc::{Call, Contract, RouterBuilder, SendQueue};
 use unimux_platform::instance::{Acquire, acquire};
 use unimux_state::normalize::unless_restoring;
-use unimux_state::store::{LoadOptions, load_state};
+use unimux_state::store::{LoadOptions, load_saved_state};
 use unimux_state::{Normalizer, Platform, StateNormalizer};
 
 use crate::context::AppContext;
@@ -216,13 +217,16 @@ fn main() {
     // The state is Rust's from the first wave: a locked state.json stops the start (nothing is overwritten).
     let crash_for_load = crash.clone();
     let log = move |m: &str| crash_for_load.warn(m);
-    let state = match load_state(&data_dir, Platform::current(), &StateNormalizer, &LoadOptions { log: &log, seams: None }) {
-        Ok(state) => unless_restoring(state),
+    let options = LoadOptions { log: &log, seams: None };
+    let saved = match load_saved_state(&data_dir, Platform::current(), &StateNormalizer, &options) {
+        Ok(saved) => saved,
         Err(e) => startup::startup_failed(&e.to_string(), Some(&e.path)),
     };
     timer.mark("state-loaded");
 
-    let ctx = AppContext::new(data_dir.clone(), overrides, crash.clone(), timer.clone(), startup_log, state);
+    let (state, found) = saved_data::Found::split(saved);
+    let ctx = AppContext::new(data_dir.clone(), overrides, crash.clone(), timer.clone(), startup_log, unless_restoring(state));
+    saved_data::state_loaded(&ctx, &found);
     // Held for the whole run; released before a relaunch (W6).
     ctx.lifecycle.keep_instance(instance);
     // Files on our own command line (Explorer's "Open with" / default app): they wait for the main window's renderer.

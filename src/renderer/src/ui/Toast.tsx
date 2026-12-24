@@ -1,19 +1,28 @@
 // Toasts: short notes at the bottom right that leave on their own. `toast()` may be called from anywhere (the store, IPC
 // handlers, actions); one <ToastHost /> per window (main.tsx) shows them. A burst stays readable: at most three are on
 // screen (a fourth drops the oldest) and a toast with the same tone and text as a shown one restarts that one's timer and
-// counts up (×N) instead of adding a row.
+// counts up (×N) instead of adding a row. A sticky toast stays until the user closes it.
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
+import { IconButton } from './IconButton';
+import { useUiText } from './text';
 import type { CommonProps, Tone } from './types';
 import { cx } from './cx';
 import './Toast.css';
 
 export type ToastAction = { label: string; onClick(): void };
 
-export type ToastOptions = { tone: Tone; text: string; action?: ToastAction; durationMs?: number };
+export type ToastOptions = {
+  tone: Tone;
+  text: string;
+  action?: ToastAction;
+  durationMs?: number;
+  /** It stays until its close button is used, also after its action, and no other toast drops it. */
+  sticky?: boolean;
+};
 
 /** One toast on screen. `count` is how many times it was asked for while shown; `seq` grows with every ask. */
-export type ToastRow = { id: number; tone: Tone; text: string; action?: ToastAction; count: number; seq: number };
+export type ToastRow = { id: number; tone: Tone; text: string; action?: ToastAction; sticky?: boolean; count: number; seq: number };
 
 /** How long a toast stays: 3 s, 6 s for danger (an error needs reading). */
 export const TOAST_DURATION_MS = 3000;
@@ -34,8 +43,10 @@ function publish(next: readonly ToastRow[]): void {
   for (const listener of listeners) listener();
 }
 
-function schedule(id: number, ms: number): void {
+function schedule(id: number, ms: number, sticky = false): void {
   clearTimeout(timers.get(id));
+  timers.delete(id);
+  if (sticky) return;
   timers.set(id, setTimeout(() => dismissToast(id), ms));
 }
 
@@ -46,27 +57,28 @@ export function dismissToast(id: number): void {
   if (rows.some((r) => r.id === id)) publish(rows.filter((r) => r.id !== id));
 }
 
-/** Shows a toast (contract 9.3). The same tone and text as a shown toast folds into it; a fourth toast drops the oldest. */
+/** Shows a toast (contract 9.3). The same tone and text as a shown toast folds into it; a fourth toast drops the oldest that is not sticky. */
 export function toast(o: ToastOptions): void {
   const ms = o.durationMs ?? (o.tone === 'danger' ? TOAST_DANGER_DURATION_MS : TOAST_DURATION_MS);
   const seq = nextSeq++;
   const same = rows.find((r) => r.tone === o.tone && r.text === o.text);
   if (same) {
-    publish(rows.map((r) => (r === same ? { ...r, action: o.action ?? r.action, count: r.count + 1, seq } : r)));
-    schedule(same.id, ms);
+    publish(rows.map((r) => (r === same ? { ...r, action: o.action ?? r.action, sticky: r.sticky || o.sticky, count: r.count + 1, seq } : r)));
+    schedule(same.id, ms, same.sticky || o.sticky);
     return;
   }
-  const row: ToastRow = { id: nextId++, tone: o.tone, text: o.text, action: o.action, count: 1, seq };
+  const row: ToastRow = { id: nextId++, tone: o.tone, text: o.text, action: o.action, sticky: o.sticky, count: 1, seq };
   let next = [...rows, row];
   while (next.length > MAX_TOASTS) {
     // The oldest is the one asked for least recently (a repeat counts as asked again).
-    const oldest = next.reduce((a, b) => (b.seq < a.seq ? b : a));
+    const passing = next.filter((r) => !r.sticky);
+    const oldest = (passing.length > 0 ? passing : next).reduce((a, b) => (b.seq < a.seq ? b : a));
     clearTimeout(timers.get(oldest.id));
     timers.delete(oldest.id);
     next = next.filter((r) => r !== oldest);
   }
   publish(next);
-  schedule(row.id, ms);
+  schedule(row.id, ms, row.sticky);
 }
 
 /** The toasts on screen, oldest first (for the host and the real-app scripts). */
@@ -107,18 +119,20 @@ export function ToastHost({ testId, className }: ToastHostProps) {
   if (!active || shown.length === 0) return null;
   return (
     <div className={cx('ui-toast-host', className)} data-testid={testId}>
-      {shown.map((t) => <ToastView key={t.id} row={t} onAction={() => { const { onClick } = t.action!; dismissToast(t.id); onClick(); }} />)}
+      {shown.map((t) => <ToastView key={t.id} row={t} onAction={() => { const { onClick } = t.action!; if (!t.sticky) dismissToast(t.id); onClick(); }} onClose={() => dismissToast(t.id)} />)}
     </div>
   );
 }
 
-/** One toast as drawn: its message, the ×N count of repeats and the action button (the host and the gallery use it). */
-export function ToastView({ row, onAction }: { row: Pick<ToastRow, 'tone' | 'text' | 'action' | 'count'>; onAction?: () => void }) {
+/** One toast as drawn: its message, the ×N count of repeats, the action button and the close button of a sticky one (the host and the gallery use it). */
+export function ToastView({ row, onAction, onClose }: { row: Pick<ToastRow, 'tone' | 'text' | 'action' | 'sticky' | 'count'>; onAction?: () => void; onClose?: () => void }) {
+  const tr = useUiText();
   return (
-    <div className={cx('ui-toast', `ui-toast--${row.tone}`)} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'}>
+    <div className={cx('ui-toast', `ui-toast--${row.tone}`, row.sticky && 'ui-toast--sticky')} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'}>
       <span className="ui-toast__text">{row.text}</span>
       {row.count > 1 ? <span className="ui-toast__count">×{row.count}</span> : null}
       {row.action ? <Button className="ui-toast__action" variant="link" size="sm" onClick={onAction ?? row.action.onClick}>{row.action.label}</Button> : null}
+      {row.sticky ? <IconButton className="ui-toast__close" icon="close" label={tr('Zamknij')} size="sm" testId="toast-close" onClick={onClose} /> : null}
     </div>
   );
 }

@@ -73,6 +73,10 @@ async fn prunes_the_vault_when_connections_disappear_from_the_state() {
     let t = setup(dir.path(), Options::default());
     let c = t.save(json!({}), set("x"));
     t.vault.set_password(HOST, "orphan").unwrap();
+    t.state.may_be_lost.lock().push(HOST.into());
+    t.service.state_changed(&t.current());
+    assert_eq!(t.vault.info().saved.len(), 2, "a damaged state may have lost the connection");
+    t.state.may_be_lost.lock().clear();
     t.service.state_changed(&t.current());
     assert_eq!(t.vault.info().saved, vec![c["id"].as_str().unwrap().to_string()]);
 }

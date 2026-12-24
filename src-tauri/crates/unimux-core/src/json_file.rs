@@ -86,9 +86,56 @@ pub fn backup_path_at(file: &Path, ms: i64) -> PathBuf {
     candidate
 }
 
+/// Copies a file of which only a part could be read to [`backup_path`]: the next write leaves out the rest. `None` when an
+/// earlier start made the same copy.
+pub fn copy_aside(file: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+    copy_aside_from(file, file, bytes)
+}
+
+/// [`copy_aside`] for `file` out of `source`, which holds `bytes`.
+pub fn copy_aside_from(file: &Path, source: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+    if backups_of(file).any(|copy| fs::read(copy).is_ok_and(|kept| kept == bytes)) {
+        return Ok(None);
+    }
+    let copy = backup_path(file);
+    fs::copy(source, &copy)?;
+    Ok(Some(copy))
+}
+
+/// Every copy of [`backup_path`] beside `file`.
+pub fn backups_of(file: &Path) -> impl Iterator<Item = PathBuf> {
+    let prefix = file.file_name().map(|name| format!("{}.bak-", name.to_string_lossy()));
+    let entries = file.parent().and_then(|dir| fs::read_dir(dir).ok()).into_iter().flatten().flatten();
+    let is_copy = move |name: &str| prefix.as_ref().is_some_and(|prefix| name.starts_with(prefix));
+    entries.filter(move |entry| is_copy(&entry.file_name().to_string_lossy())).map(|entry| entry.path())
+}
+
+/// The newest copy of [`backup_path`] beside `file`: something of the file could not be read once, and the copy still has it.
+pub fn newest_backup(file: &Path) -> Option<PathBuf> {
+    backups_of(file).max()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_backup_is_found_and_the_plain_bak_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("state.json");
+        std::fs::write(dir.path().join("state.json.bak"), "x").unwrap();
+        assert_eq!(newest_backup(&file), None);
+        let copies = [1_762_430_500_000, 1_762_430_400_123].map(|ms| backup_path_at(&file, ms));
+        for copy in &copies {
+            std::fs::write(copy, "x").unwrap();
+        }
+        assert_eq!(newest_backup(&file).as_ref(), Some(&copies[0]));
+
+        std::fs::write(&file, "half").unwrap();
+        let copy = copy_aside(&file, b"half").unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "half");
+        assert_eq!(copy_aside(&file, b"half").unwrap(), None, "a second start copies nothing");
+    }
 
     #[test]
     fn numbered_when_taken() {

@@ -45,6 +45,7 @@ use crate::commands::chat::channel_store;
 use crate::context::AppContext;
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 use crate::providers::descriptor_of;
+use crate::saved_data::tell_partly;
 
 /// The keys of `src/shared/orchestrationMessages.ts` used here.
 const ROUTED: &str = "Przekazuję do: {names}";
@@ -174,6 +175,14 @@ impl Team {
 pub trait ConductorPorts: Send + Sync {
     fn channel(&self, id: &str) -> Option<ConductorChannel>;
     fn channels(&self) -> Vec<ConductorChannel>;
+    /// Whether a channel that is not there was removed ([`unimux_chat::ChannelStore::is_sound`]).
+    fn channels_are_sound(&self) -> bool {
+        true
+    }
+    /// Whether a thread that is not there is gone ([`ChatService::index_is_sound`]).
+    fn threads_are_sound(&self) -> bool {
+        true
+    }
     /// What the window calls the members whose names are not in their refs: the built-in agents.
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String>;
     /// The threads of a channel that are not archived, the last used first.
@@ -328,6 +337,7 @@ impl Conductor {
     pub fn install(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) -> Arc<Conductor> {
         let ports = AppPorts { ctx: Arc::downgrade(ctx), chat: Arc::downgrade(chat) };
         let conductor = Conductor::new(Arc::new(ports), ChatDirs::in_data_dir(&ctx.data_dir).conductor_json());
+        tell_partly(ctx, conductor.store.damaged_copy());
         chat.set_interceptor(conductor.clone());
         chat.observe(conductor.clone());
         let _ = ctx.conductor.set(conductor.clone());
@@ -835,6 +845,22 @@ impl Conductor {
 
     // ---- the requests ----
 
+    /// Whether the channel or a thread of the request may come back with a damaged file: the request waits for it as it is.
+    fn waits_for_lost(&self, request: &ConductorRequest) -> bool {
+        if self.ports.channel(&request.channel_id).is_none() {
+            return !self.ports.channels_are_sound();
+        }
+        let is_missing = |id: &str| self.ports.thread(&ThreadId(id.to_string())).is_none();
+        let team = || self.ports.channel(&request.channel_id).map(|channel| self.ports.team(&channel.project_id));
+        let of_task = |team: &Team, id: &String| {
+            let task = team.task(id).filter(|task| !task.closed());
+            task.and_then(|task| as_thread(&task.cell)).is_some_and(is_missing)
+        };
+        !self.ports.threads_are_sound()
+            && (is_missing(&request.lead_thread_id)
+                || team().is_some_and(|team| request.tasks.values().any(|id| of_task(&team, id))))
+    }
+
     /// The open tasks of the open requests.
     fn open_tasks(&self) -> Vec<Open> {
         let requests = self.requests.lock().clone();
@@ -962,7 +988,8 @@ impl Conductor {
             }
         }
         for before in self.open_requests() {
-            let Some(channel) = self.ports.channel(&before.channel_id) else { continue };
+            let channel = self.ports.channel(&before.channel_id).filter(|_| !self.waits_for_lost(&before));
+            let Some(channel) = channel else { continue };
             let request = self.hold(&channel, before.clone()).await;
             if request != before {
                 self.put(request);
@@ -1053,6 +1080,9 @@ impl Conductor {
         self.close_leftovers().await;
         self.drop_lost().await;
         for before in self.open_requests() {
+            if self.waits_for_lost(&before) {
+                continue;
+            }
             let mut request = before.clone();
             let mut digest = None;
             match self.ports.channel(&request.channel_id) {
@@ -1392,6 +1422,14 @@ impl ConductorPorts for AppPorts {
 
     fn channels(&self) -> Vec<ConductorChannel> {
         self.ctx.upgrade().map(|ctx| channel_store(&ctx).list(None)).unwrap_or_default()
+    }
+
+    fn channels_are_sound(&self) -> bool {
+        self.ctx.upgrade().is_some_and(|ctx| channel_store(&ctx).is_sound())
+    }
+
+    fn threads_are_sound(&self) -> bool {
+        self.chat.upgrade().is_some_and(|chat| chat.index_is_sound())
     }
 
     fn shown_names(&self, channel: &ConductorChannel) -> BTreeMap<String, String> {

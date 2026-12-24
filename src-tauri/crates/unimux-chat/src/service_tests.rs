@@ -584,6 +584,122 @@ async fn the_startup_sweep_archives_old_threads_and_removes_files_nobody_needs()
     assert_eq!(seen, [("fresh", false, now - 86_400_000), ("old", true, now - 20 * 86_400_000)]);
 }
 
+/// What waits in the queue of a thread and the conversation a branch starts with exist nowhere else.
+#[tokio::test(start_paused = true)]
+async fn a_damaged_index_costs_no_thread_its_queue_or_branch_file() {
+    use crate::store::{ChatDirs, ThreadIndex, test_support::thread};
+
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = ChatDirs::in_data_dir(dir.path());
+    let start = || {
+        let deps = std::sync::Arc::new(FakeDeps::default());
+        let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+        let svc = crate::service::ChatService::with_factory(deps, dir.path().to_path_buf(), factory);
+        svc.startup_sweep();
+        svc
+    };
+    let id = crate::ids::ThreadId("lost".into());
+    let files = [dirs.queue(&id), dirs.branch(&id)];
+    let write = || {
+        for file in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"{}").unwrap();
+        }
+    };
+    let good = serde_json::to_value(thread("left")).unwrap();
+    let partial = serde_json::json!({ "version": 1, "threads": [good, { "id": "lost" }] }).to_string();
+    for (damaged, left) in [("\0\0\0".to_string(), 0), (partial, 1)] {
+        write();
+        std::fs::write(dirs.threads_json(), &damaged).unwrap();
+        let svc = start();
+        assert!(!svc.index_is_sound());
+        let damage = svc.index_damage().unwrap().clone();
+        let all = svc.list(&ThreadFilter { include_archived: true, ..Default::default() });
+        assert_eq!((all.len(), damage.partial), (left, left > 0));
+        assert_eq!(std::fs::read_to_string(&damage.kept).unwrap(), damaged);
+        assert!(files.iter().all(|f| f.exists()), "{damaged}");
+
+        // The next start reads a good index, which still does not know the thread.
+        ThreadIndex::load(&dirs).flush().unwrap();
+        let svc = start();
+        assert!(svc.index_damage().is_none() && !svc.index_is_sound());
+        assert!(files.iter().all(|f| f.exists()), "{damaged}");
+
+        // Without the copy nothing can come back.
+        std::fs::remove_file(&damage.kept).unwrap();
+        assert!(start().index_is_sound());
+        assert!(!files.iter().any(|f| f.exists()), "{damaged}");
+        std::fs::remove_file(dirs.root.join("threads.json.bak")).unwrap();
+    }
+}
+
+/// A thread that was lost with the index may work in the same worktree.
+#[tokio::test(start_paused = true)]
+async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays() {
+    use crate::store::{ChatDirs, ThreadIndex, test_support::thread};
+
+    for is_sound in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs::in_data_dir(dir.path());
+        let deps = std::sync::Arc::new(FakeDeps::default().with_settings(|s| s.archive_after_days = 14));
+        let index = ThreadIndex::load(&dirs);
+        let worktree = crate::thread::WorktreeRef { path: "/work-wt-a".into(), branch: "a".into() };
+        index.upsert(crate::thread::ChatThread { cwd: worktree.path.clone(), worktree: Some(worktree), ..thread("old") });
+        index.flush().unwrap();
+        if !is_sound {
+            std::fs::write(dirs.root.join("threads.json.unreadable-1"), "x").unwrap();
+        }
+        let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+        let svc = crate::service::ChatService::with_factory(deps, dir.path().to_path_buf(), factory);
+        svc.startup_sweep();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let old = svc.thread(&crate::ids::ThreadId("old".into())).unwrap();
+        assert_eq!((old.archived, old.worktree.is_none()), (true, is_sound));
+    }
+}
+
+/// By the user or by a routine: the thread says once why its worktree stays, and it goes when the copy of the damaged index is
+/// gone.
+#[tokio::test(start_paused = true)]
+async fn a_worktree_that_waits_for_a_sound_index_goes_at_a_later_start() {
+    use crate::store::{ChatDirs, ThreadIndex, test_support::thread};
+
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = ChatDirs::in_data_dir(dir.path());
+    let id = crate::ids::ThreadId("t".into());
+    let deps = std::sync::Arc::new(FakeDeps::default());
+    let worktree = crate::thread::WorktreeRef { path: "/work-wt-a".into(), branch: "a".into() };
+    let index = ThreadIndex::load(&dirs);
+    index.upsert(crate::thread::ChatThread { cwd: worktree.path.clone(), worktree: Some(worktree), ..thread("t") });
+    index.flush().unwrap();
+    let copy = dirs.root.join("threads.json.unreadable-1");
+    std::fs::write(&copy, "x").unwrap();
+    let start = async || {
+        let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
+        let svc = crate::service::ChatService::with_factory(deps.clone(), dir.path().to_path_buf(), factory);
+        svc.startup_sweep();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        svc
+    };
+    let svc = start().await;
+    for _ in 0..2 {
+        svc.archive(&id, true).await.unwrap();
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let events = svc.read(&id, None).await.unwrap().events;
+    let is_told = |e: &&crate::thread::PersistedEvent| matches!(&e.event, ThreadEvent::Notice { key, .. } if key == crate::notices::WORKTREE_LATER);
+    assert_eq!(events.iter().filter(is_told).count(), 1);
+    svc.shutdown(Duration::from_secs(1)).await;
+    let svc = start().await;
+    assert!(svc.thread(&id).unwrap().worktree.is_some() && deps.removals.lock().is_empty());
+    svc.shutdown(Duration::from_secs(1)).await;
+
+    std::fs::remove_file(&copy).unwrap();
+    let svc = start().await;
+    let kept = svc.thread(&id).unwrap();
+    assert_eq!((kept.worktree, kept.worktree_waits, deps.removals.lock().len()), (None, false, 1));
+}
+
 #[tokio::test(start_paused = true)]
 async fn archive_closes_the_thread_removes_its_files_and_revokes_its_token() {
     use crate::event::SessionEndReason;

@@ -27,6 +27,7 @@ use crate::chat_wiring::chat_if_running;
 use crate::context::AppContext;
 use crate::ledger_wiring::after_first_paint;
 use crate::lifecycle::wind_down::phase;
+use crate::saved_data::tell_partly;
 use deps::AppRoutineDeps;
 use scripts::{ScriptOwner, forget_consent};
 pub use starts::{cli_of, shown};
@@ -82,6 +83,7 @@ impl RoutineService {
         if store.read_only() {
             ctx.crash.warn("routines: the file was written by a newer version or cannot be read, so nothing runs");
         }
+        tell_partly(ctx, store.damaged_copy());
         let engine = RoutineEngine::new(store, deps.clone());
         engine.set_enabled(routines_on(&ctx.state.get()));
 

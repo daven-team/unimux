@@ -407,6 +407,7 @@ export function createMcApi(t: McTransport): McApi {
     openPath: (path) => t.send('shell:openPath', path),
     revealPath: (path) => t.send('shell:revealPath', path),
     openInEditor: (path) => t.send('shell:openInEditor', path),
+    openDataFolder: () => t.send('shell:openDataFolder'),
     // The clipboard lives in the app process (secrets stay out of the clipboard history there).
     clipboardRead: () => t.invoke('clipboard:read'),
     clipboardWrite: (text) => t.send('clipboard:write', text),

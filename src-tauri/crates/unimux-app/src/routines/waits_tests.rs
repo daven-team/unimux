@@ -215,6 +215,64 @@ async fn a_thread_without_a_free_session_gets_the_message_once_there_is_one() {
     wait_for("the end of the delivery", || (!left_open(&lab.ctx)).then_some(())).await;
 }
 
+/// The user can put the damaged list back: the wait still has what it brought then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_is_kept_for_a_thread_that_was_lost_with_the_damaged_list() {
+    for is_damaged in [false, true] {
+        let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state());
+        let index = unimux_chat::store::ChatDirs::in_data_dir(&ctx.data_dir).threads_json();
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        std::fs::write(&index, if is_damaged { "{ half" } else { r#"{"version":1,"threads":[]}"# }).unwrap();
+        let deps = FakeDeps::default().with_project_root("p", "C:/work/p");
+        let lab = lab_over(ctx, deps, ScriptedFactory::new(AdapterCaps::all()));
+        assert_eq!(lab.chat.index_is_sound(), !is_damaged);
+        let owner = WaitOwner::Thread { thread_id: "lost".into() };
+        let told = tell_owner(&lab.ctx, None, &owner, "x".into(), false).await;
+        assert!(matches!((&told, is_damaged), (Err(NotTold::Gone(_)), false) | (Err(NotTold::Lost(_)), true)), "{told:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_wait_is_kept_for_a_cell_that_was_lost_with_the_damaged_state() {
+    let ctx = context();
+    ctx.saved_ids.set_may_lack();
+    let archived = |s: &Value| {
+        let mut s = s.clone();
+        let grid = s["projects"][0]["tabs"][0].clone();
+        s["projects"][0]["archive"] = json!([{ "id": "old", "cells": [{ "id": "closed grid" }] }]);
+        s["projects"][0]["tabs"][0]["cells"] = json!([grid["cells"][0]]);
+        Ok(s)
+    };
+    ctx.state.change(archived, None, false).unwrap();
+    for (id, is_lost) in [("lost", true), ("plain", false), ("closed grid", false)] {
+        let told = tell_owner(&ctx, None, &cell(id), "x".into(), false).await;
+        assert!(matches!((&told, is_lost), (Err(NotTold::Gone(_)), false) | (Err(NotTold::Lost(_)), true)), "{id}: {told:?}");
+    }
+}
+
+/// Nothing can change before the next start, which looks again: the wait keeps what it brought, for some weeks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_of_a_lost_owner_is_tried_once_in_a_run_and_not_for_ever() {
+    let ctx = context();
+    ctx.saved_ids.set_may_lack();
+    let quick = |clock_offset_ms| Arc::new(Waits { again: Duration::from_millis(10), clock_offset_ms, ..Waits::new(&ctx) });
+    let waits = quick(0);
+    let made = waits.create("ci", 5, cell("lost"), "p", vec![]).unwrap();
+    waits.notified(&made.id, "payload".into());
+    wait_for("the end of the delivery", || (Arc::weak_count(&waits) == 0).then_some(())).await;
+    assert_eq!(waits.store.undelivered()[0].1, "payload");
+    drop(waits);
+
+    for (days, is_kept) in [(27, true), (29, false)] {
+        let waits = quick(days * 24 * 60 * 60_000);
+        for (wait, payload) in std::mem::take(&mut *waits.left.lock()) {
+            waits.wake(wait, payload);
+        }
+        wait_for("the end of the delivery", || (Arc::weak_count(&waits) == 0).then_some(())).await;
+        assert_eq!(left_open(&ctx), is_kept, "{days}");
+    }
+}
+
 /// The user ends the start of the agent while its program is looked for: the message is dropped, not sent again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_does_not_start_an_agent_again_that_the_user_stopped() {

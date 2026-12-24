@@ -44,6 +44,8 @@ impl SafeCipher for FakeCipher {
 pub struct FakeState {
     pub state: Mutex<Arc<Value>>,
     pub ssh_hosts: Vec<String>,
+    /// Connections a damaged state may have lost.
+    pub may_be_lost: Mutex<Vec<String>>,
 }
 
 impl DbStateAccess for FakeState {
@@ -57,6 +59,9 @@ impl DbStateAccess for FakeState {
     }
     fn ssh_host_exists(&self, host_id: &str) -> bool {
         self.ssh_hosts.iter().any(|h| h == host_id)
+    }
+    fn may_forget(&self, connection_id: &str) -> bool {
+        !self.may_be_lost.lock().iter().any(|id| id == connection_id)
     }
 }
 
@@ -183,7 +188,11 @@ pub fn setup(dir: &Path, opts: Options) -> Setup {
     let coordinator = Arc::new(FakeCoordinator::default());
     let events = Arc::new(Events::default());
     let timers = Arc::new(ManualTimers::default());
-    let state = Arc::new(FakeState { state: Mutex::new(Arc::new(json!({ "dbConnections": [] }))), ssh_hosts: opts.ssh_hosts });
+    let state = Arc::new(FakeState {
+        state: Mutex::new(Arc::new(json!({ "dbConnections": [] }))),
+        ssh_hosts: opts.ssh_hosts,
+        may_be_lost: Mutex::default(),
+    });
     let ca = opts.ca;
     let service = DbService::new(DbDeps {
         state: state.clone(),

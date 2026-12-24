@@ -105,6 +105,7 @@ async fn chain(s: &TestServer, connection: Value) -> (Chain, String) {
             "sshHosts": [{ "id": HOST_ID, "label": "vps", "address": "127.0.0.1", "port": s.port(), "username": "alice", "createdAt": 0, "updatedAt": 0 }],
         }))),
         ssh_hosts: vec![HOST_ID.to_string()],
+        may_be_lost: Mutex::default(),
     });
     let stores = SshStores::new(dir.path(), Arc::new(Cipher::with_gcm_key([7u8; 32])), Arc::new(|_: &str| true));
     stores.init().await;
