@@ -15,7 +15,7 @@ import type { DropEdge } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { shortcutText, useShortcutText } from '../shortcuts';
 import { useFeature } from '../features';
-import { getAppMode, useAppMode } from '../shell/appModeActions';
+import { useAppMode } from '../shell/appModeActions';
 import { openGallery } from '../starterGallery/openGallery';
 import { getS, update, useStore } from '../store';
 import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
@@ -37,7 +37,7 @@ import { cx } from '../ui/cx';
 import { LibraryCard, promptHint } from './LibraryCard';
 import { LibraryEditor } from './LibraryEditor';
 import { libraryMenuItems } from './libraryMenu';
-import { sendLibraryItem, sendLibraryItemToChat } from './librarySend';
+import { sendPrompt } from './librarySend';
 import {
   closeLibraryItem, createPrompt, openLibraryItem, setLibraryFilter, setLibraryQuery, setLibrarySort, showLibrary, useLibraryUi,
 } from './libraryUi';
@@ -184,8 +184,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
         const item = current();
         if (!item) return;
         if (item.kind !== 'prompt') openLibraryItem(id);
-        else if (getAppMode() === 'agent' && !shift) void sendLibraryItemToChat(item);
-        else sendLibraryItem(item, shift ? 'all' : 'focused');
+        else sendPrompt(item.snippet, shift);
       },
       onEdit: () => openLibraryItem(id),
       onTogglePin: () => update((s) => toggleLibraryPin(s, id)),

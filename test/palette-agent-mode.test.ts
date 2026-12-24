@@ -130,6 +130,28 @@ describe('the palette in 1.3.0', () => {
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'unimux:tester', projectId: 'p' } });
   });
 
+  it('sends a prompt of the Library to the chat in Agent mode, and says so', async () => {
+    const { setLibraryChatTarget } = await load('library/chatTarget');
+    const insert = vi.fn();
+    setLibraryChatTarget({ threadId: 't', title: 'T', insert });
+    const snippet = { id: 'sn', name: 'Przejrzyj zmiany', text: 'look\nat it', autoSend: false };
+    await open('agent');
+    await act(async () => { store.update((s: any) => ({ ...s, snippets: [snippet] })); });
+    await search('przejrzyj');
+    expect(row('Przejrzyj zmiany').textContent).toContain('Enter: do czatu');
+    await press(input(), 'Enter');
+    await settle();
+    expect(insert.mock.calls).toEqual([['look\nat it', { send: false }]]);
+    await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })); store.setUi({ palette: true }); });
+    await search('przejrzyj');
+    expect(row('Przejrzyj zmiany').textContent).toContain('Enter: aktywna');
+    await press(input(), 'Enter');
+    await settle();
+    expect(insert).toHaveBeenCalledOnce();
+    setLibraryChatTarget(null);
+    await act(async () => { store.update((s: any) => ({ ...s, snippets: [] })); });
+  });
+
   it('shows an agent with its name and face, and tells two of one name apart', async () => {
     const named = (ref: string, scope: string, icon?: string) => ({ ...entry(ref), agentRef: `${scope === 'project' ? 'project:p' : scope}:${ref}`, scope,
       projectId: scope === 'project' ? 'p' : null, def: { ...entry(ref).def, unimux: { provider: 'claude', displayName: 'Recenzent', icon } } });

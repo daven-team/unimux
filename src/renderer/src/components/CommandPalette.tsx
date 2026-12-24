@@ -14,7 +14,7 @@ import { cellCanExport, exportCellConversation } from '../convExport';
 import type { SessionInfo } from '../../../shared/types';
 import {
   addAgent, closeTab, createProject, createProjectFolder, focusCell, moveCellBy, quickTab, restartCell, restoreArchived, resumeSession, selectTab,
-  sendSnippet, switchProject, toggleMaximize,
+  switchProject, toggleMaximize,
 } from '../actions';
 import { openSidebarPanel } from '../panelActions';
 import { gridAgentActions } from '../gridActions';
@@ -29,6 +29,7 @@ import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { profileOptionLabel } from '../cliUi';
 import { statusLog, terminals } from '../terminals/TerminalManager';
 import { captureSelectionToNote, createNote, openNoteInPanel, openNoteTab } from '../notesUi';
+import { sendPrompt } from '../library/librarySend';
 import { createPrompt, showLibrary } from '../library/libraryUi';
 import { noteExcerpt } from '../../../shared/noteTools';
 import { cellOwners } from '../../../shared/detached';
@@ -133,6 +134,7 @@ function PaletteInner() {
   const cliStatus = useStore((st) => st.ui.cliStatus);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
   const { providers: usageCards } = useUsage();
+  const mode = useAppMode();
   const [q, setQ] = useState('');
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -275,7 +277,7 @@ function PaletteInner() {
           out.push({ id: `cell:${c.id}`, kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
-      out.push({ kind: tr('Prompt'), title: sn.name, desc: tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendSnippet(sn, shift ? 'all' : 'focused') });
+      out.push({ kind: tr('Prompt'), title: sn.name, desc: mode === 'agent' ? tr('Enter: do czatu · Shift+Enter: do wszystkich komórek') : tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendPrompt(sn, shift) });
     if (project) {
       // 1.1.1: grid templates; their folders are resolved against this project (a missing one falls back to its root).
       for (const pr of templatesFor(s.presets, project.id))
@@ -291,12 +293,11 @@ function PaletteInner() {
         out.push({ kind: x.cli, title: x.title, desc: tr("wznów w nowej zakładce · Shift: w nowej komórce"), run: (shift) => resumeSession(x, shift ? 'newCell' : 'newTab') });
     }
     return out;
-  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles]);
+  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, mode]);
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.
   const typed = q.trim() !== '';
-  const mode = useAppMode();
   const { more, sources } = useMore(typed || mode === 'agent', project?.id ?? null);
   const pages = useMemo(() => pageEntries(tr), [tr, mode, project?.id]);
   const threads = useMemo(() => more?.threadEntries(sources, s, tr), [more, sources, s, tr]);
