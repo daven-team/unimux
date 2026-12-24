@@ -53,6 +53,9 @@ function DashboardLazy() { return <LazyScreen load={loadDashboard} />; }
 // 1.3.0 (Agent mode): the skills, a view in the main area.
 const loadSkillsPage = () => import('./catalog/SkillsPage');
 function SkillsPageLazy() { return <LazyScreen load={loadSkillsPage} />; }
+// 1.3.0 (Agent mode): ready agents, skills, prompts and workflows, a view in the main area.
+const loadGallery = () => import('./starterGallery/GalleryPage');
+function GalleryLazy() { return <LazyScreen load={loadGallery} />; }
 // 1.3.0: the user's own MCP servers, a view in the main area.
 const loadMcpServers = () => import('./catalog/McpServersPage');
 function McpServersLazy() { return <LazyScreen load={loadMcpServers} />; }
@@ -65,6 +68,7 @@ function WorkflowsLazy() { return <LazyScreen load={loadWorkflows} />; }
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TSkills = () => <Icon name="skills" size={20} />;
+const TGallery = () => <Icon name="layout" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
 const TThreads = () => <Icon name="threads" size={20} />;
 const TMcpServers = () => <Icon name="server" size={20} />;
@@ -116,6 +120,7 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
   { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'gallery', label: 'Galeria', icon: TGallery, view: GalleryLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },
   { id: 'schedule', label: 'Harmonogram', icon: TSchedule, view: ScheduleLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'workflows', label: 'Przepływy pracy', icon: TWorkflows, view: WorkflowsLazy, available: (ctx) => ctx.features?.agentMode === true },

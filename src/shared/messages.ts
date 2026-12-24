@@ -73,6 +73,7 @@ import { libraryMessages } from './libraryMessages';
 import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
+/** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
   ...agentModeMessages,
@@ -399,4 +400,4 @@ export const messages = {
   'Pobieranie {version}… {percent}%': ['Downloading {version}… {percent}%', '{version} wird heruntergeladen… {percent}%', 'Descargando {version}… {percent}%', 'Téléchargement de {version}… {percent}%', 'A descarregar {version}… {percent}%'],
   'Otwórz stronę pobierania': ['Open download page', 'Downloadseite öffnen', 'Abrir página de descarga', 'Ouvrir la page de téléchargement', 'Abrir página de transferência'],
   'Nowa wersja {version} · pobierz': ['New version {version} · download', 'Neue Version {version} · herunterladen', 'Nueva versión {version} · descargar', 'Nouvelle version {version} · télécharger', 'Nova versão {version} · descarregar'],
-} as const satisfies Record<string, readonly [string, string, string, string, string]>;
+} satisfies Record<string, readonly [string, string, string, string, string]>;

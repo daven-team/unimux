@@ -14,6 +14,8 @@ import { PANEL_LIMITS } from '../../../shared/panels';
 import type { DropEdge } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { shortcutText, useShortcutText } from '../shortcuts';
+import { useFeature } from '../features';
+import { openGallery } from '../starterGallery/openGallery';
 import { getS, update, useStore } from '../store';
 import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
 import { SNIPPET_MIME } from '../components/CellView';
@@ -240,6 +242,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
     return made;
   };
 
+  const hasGallery = useFeature('agentMode');
   const hide = onHide ?? (() => showLibrary(null));
   const newItems = (): MenuItem[] => [
     { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
@@ -247,6 +250,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
     { id: 'meeting', label: tr('Spotkanie'), icon: 'people', onSelect: () => createNote('meeting') },
     { id: 'checklist', label: tr('Lista zadań'), icon: 'checklist', onSelect: () => createNote('checklist') },
     { id: 'prompt', label: tr('Nowy prompt'), icon: 'snippet', onSelect: () => { createPrompt(); } },
+    ...(hasGallery ? [{ id: 'gallery', label: tr('Prompty z galerii'), icon: 'layout' as const, testId: 'library-new-gallery', onSelect: () => openGallery('prompts') }] : []),
     ...(projectId ? [
       { separator: true } as const,
       { id: 'note-project', label: tr('Nowa notatka tylko w tym projekcie'), icon: 'note' as const, onSelect: () => createNote(null, projectId) },
@@ -321,6 +325,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
         actions={<>
           <Button testId="library-empty-note" size="sm" icon="note-blank" onClick={() => createNote()}>{tr('Nowa notatka')}</Button>
           <Button testId="library-empty-prompt" size="sm" icon="snippet" onClick={() => { createPrompt(); }}>{tr('Nowy prompt')}</Button>
+          {hasGallery && <Button testId="library-empty-gallery" size="sm" icon="layout" onClick={() => openGallery('prompts')}>{tr('Prompty z galerii')}</Button>}
         </>} />
     );
   } else {
@@ -392,6 +397,9 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
             </div>
           )}
         </PanelList>
+        {hasGallery && filter === 'prompts' && (
+          <div className="lib-gallery"><Button variant="link" size="sm" testId="library-gallery" onClick={() => openGallery('prompts')}>{tr('Prompty z galerii')}</Button></div>
+        )}
       </>
     );
   }

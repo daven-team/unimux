@@ -11,6 +11,7 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { ConductorChannelsSection } from '../routines/ConductorView';
 import { openSettings } from '../settings/openSettings';
+import { openGallery } from '../starterGallery/openGallery';
 import { useStore } from '../store';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -18,6 +19,7 @@ import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenu } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
@@ -197,6 +199,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
         <SearchField className="agent-list__search" testId="agent-search" value={query} onChange={setQuery} placeholder={tr('Szukaj agentów i wątków')} aria-label={tr('Szukaj agentów i wątków')} />
+        <IconButton icon="layout" size="sm" label={tr('Galeria')} testId="agent-gallery" onClick={() => openGallery('agents')} />
       </PanelToolbar>
       {results.length > 0 ? (
         <PanelList role="tree" ariaLabel={tr('Agenci')}>
@@ -224,6 +227,12 @@ function ProjectAgents({ projectId }: { projectId: string }) {
           {agents.length === 0 && isRead && (
             <EmptyState title={tr('Żaden dostawca nie jest włączony')} actions={<Button onClick={() => openSettings('providers')}>{tr('Ustawienia')}</Button>} />
           )}
+        </div>
+      )}
+      {isRead && !isSearch && agents.length > 0 && agents.every((agent) => agent.builtin) && (
+        <div className="agent-list__first" data-testid="agent-list-first">
+          <span>{tr('Nie masz jeszcze własnych agentów.')}</span>
+          <Button variant="link" size="sm" testId="agent-first-gallery" onClick={() => openGallery('agents')}>{tr('Wybierz gotowego z galerii')}</Button>
         </div>
       )}
       <ConductorChannelsSection projectId={projectId} />

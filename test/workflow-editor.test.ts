@@ -462,6 +462,11 @@ describe('Workflows page', () => {
   it('opens the editor and follows changes made elsewhere', async () => {
     await show([]);
     expect($('workflows-empty')).not.toBeNull();
+    for (const link of ['workflows-gallery', 'workflows-empty-gallery']) {
+      store.setUi({ railView: 'workflows' });
+      await click(link);
+      expect(store.getUi().railView).toBe('gallery');
+    }
     await click('workflow-new');
     expect($('workflow-editor')).not.toBeNull();
     await click('workflow-cancel-edit');

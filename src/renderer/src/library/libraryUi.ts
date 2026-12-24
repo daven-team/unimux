@@ -71,12 +71,16 @@ export function setLibrarySort(sort: NoteSort): void {
   try { localStorage.setItem(LIBRARY_SORT_KEY, sort); } catch { /* kept for this run */ }
 }
 
-/** A new empty prompt at the top of the prompts, opened in the column for naming; returns its id. */
-export function createPrompt(projectId?: string): string {
-  const snippet: Snippet = {
-    id: uid(), name: tr('Nowy prompt'), text: '', autoSend: false, ...(projectId ? { projectId } : {}), updatedAt: Date.now(),
-  };
+/** Puts a prompt at the top of the prompts; returns its id. */
+export function addPrompt(name: string, text: string, projectId?: string): string {
+  const snippet: Snippet = { id: uid(), name, text, autoSend: false, ...(projectId ? { projectId } : {}), updatedAt: Date.now() };
   update((s) => ({ ...s, snippets: [snippet, ...s.snippets] }));
-  openLibraryItem(snippet.id, { rename: true, fresh: true });
   return snippet.id;
+}
+
+/** A new empty prompt, opened in the column for naming; returns its id. */
+export function createPrompt(projectId?: string): string {
+  const id = addPrompt(tr('Nowy prompt'), '', projectId);
+  openLibraryItem(id, { rename: true, fresh: true });
+  return id;
 }
