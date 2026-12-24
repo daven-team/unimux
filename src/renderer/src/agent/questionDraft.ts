@@ -1,0 +1,106 @@
+/** What the user picked and wrote so far for the questions of an agent, and the answers that come out of it. */
+import type { Answers, ApprovalQuestion, ThreadEvent } from '../../../shared/chatEvents';
+import { chatWire } from './wire';
+
+export interface AnswerDraft {
+  /** Labels of choices. */
+  picked: readonly string[];
+  /** The user's own words. They stay while another choice is picked. */
+  own: string;
+  /** The own words count: always for a question without choices. */
+  isOwn: boolean;
+}
+
+export interface QuestionsDraft {
+  step: number;
+  answers: Readonly<Record<string, AnswerDraft>>;
+}
+
+export const NO_ANSWER: AnswerDraft = { picked: [], own: '', isOwn: false };
+const NOTHING: QuestionsDraft = { step: 0, answers: {} };
+
+export const hasChoices = (q: ApprovalQuestion): boolean => (q.choices?.length ?? 0) > 0;
+export const isSecretSet = (questions: readonly ApprovalQuestion[]): boolean => questions.some((q) => q.secret === true);
+/** An own answer next to the choices; a question without any takes nothing else. */
+export const takesOwn = (q: ApprovalQuestion): boolean => q.allowOther !== false;
+
+/** The draft after a click on a choice: one more or one less where several count, else the only one. */
+export function picking(q: ApprovalQuestion, draft: AnswerDraft, choice: string): AnswerDraft {
+  if (!q.multiSelect) return { ...draft, picked: [choice], isOwn: false };
+  const picked = draft.picked.includes(choice) ? draft.picked.filter((c) => c !== choice) : [...draft.picked, choice];
+  return { ...draft, picked };
+}
+
+/** The draft with the own answer switched on or off. */
+export function choosingOwn(q: ApprovalQuestion, draft: AnswerDraft, isOwn: boolean): AnswerDraft {
+  return { ...draft, isOwn, picked: isOwn && !q.multiSelect ? [] : draft.picked };
+}
+
+/** The answer to one question; `null` while it has none. Several choices stay a list, so a comma in one parts nothing. */
+export function answerOf(q: ApprovalQuestion, draft: AnswerDraft = NO_ANSWER): string | string[] | null {
+  // Spaces may belong to a password.
+  const own = q.secret ? draft.own : draft.own.trim();
+  if (!hasChoices(q)) return own || null;
+  // In the order of the choices, not of the clicks.
+  const picked = (q.choices ?? []).filter((choice) => draft.picked.includes(choice));
+  const given = draft.isOwn && own ? [...picked, own] : picked;
+  if (given.length === 0) return null;
+  return q.multiSelect ? given : given[given.length - 1];
+}
+
+/** Whether the user can go on from the question: one without choices may stay empty. */
+export const isDone = (q: ApprovalQuestion, draft?: AnswerDraft): boolean => !hasChoices(q) || answerOf(q, draft) !== null;
+
+export function answersOf(questions: readonly ApprovalQuestion[], { answers }: QuestionsDraft): Answers {
+  return Object.fromEntries(questions.flatMap((q) => {
+    const answer = answerOf(q, answers[q.id]);
+    return answer === null ? [] : [[q.id, answer]];
+  }));
+}
+
+/** The place of a digit in the question: a choice, or the own answer behind them. */
+export function digitPick(q: ApprovalQuestion, key: string): { choice: string } | 'own' | null {
+  if (!/^[1-9]$/.test(key) || !hasChoices(q)) return null;
+  const choices = q.choices ?? [];
+  const at = Number(key) - 1;
+  if (at < choices.length) return { choice: choices[at] };
+  return at === choices.length && takesOwn(q) ? 'own' : null;
+}
+
+/** Drafts of cards that are not on screen now. In memory only, and never one of a set that asks for a secret. */
+const drafts = new Map<string, QuestionsDraft>();
+const MAX_DRAFTS = 50;
+
+/** The same for a request and for the open question it turns into, so nothing typed is lost when the time is up. */
+export const draftKey = (threadId: string, questions: readonly ApprovalQuestion[]): string =>
+  JSON.stringify([threadId, ...questions.map((q) => [q.id, q.text])]);
+
+export const draftFor = (key: string): QuestionsDraft => drafts.get(key) ?? NOTHING;
+
+/** The questions that wait from this event on. */
+function askedBy(event: ThreadEvent): readonly ApprovalQuestion[] | undefined {
+  if (event.type === 'approval') return event.request.questions;
+  return event.type === 'itemStarted' && event.item.kind === 'question' ? event.item.questions : undefined;
+}
+
+/** A question that is over takes its draft along, unless the agent asks the same right then. */
+function dropSettled(threadId: string, events: readonly ThreadEvent[]): void {
+  for (const event of events) {
+    if (event.type !== 'itemCompleted' || event.item.kind !== 'question') continue;
+    const key = draftKey(threadId, event.item.questions);
+    const isAskedAgain = events.some((e) => { const asked = askedBy(e); return asked !== undefined && draftKey(threadId, asked) === key; });
+    if (!isAskedAgain) drafts.delete(key);
+  }
+}
+let watching = false;
+
+export function keepDraft(key: string, questions: readonly ApprovalQuestion[], draft: QuestionsDraft): void {
+  if (isSecretSet(questions)) return;
+  if (!watching) chatWire().onEvents(dropSettled);
+  watching = true;
+  drafts.delete(key);
+  drafts.set(key, draft);
+  if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value!);
+}
+
+export const dropDraft = (key: string): void => { drafts.delete(key); };

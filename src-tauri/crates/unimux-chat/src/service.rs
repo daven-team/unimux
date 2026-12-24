@@ -32,7 +32,8 @@ use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::codex::session as codex;
 use crate::event::{
-    ApprovalOutcome, ChatItem, ChatMedia, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent, TitleSource, TurnOrigin,
+    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
+    ThreadEvent, TitleSource, TurnOrigin,
 };
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
@@ -47,7 +48,9 @@ use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, Po
 use crate::redact::redact;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
-use crate::store::{ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, read_page, read_tail, recover_open_turns};
+use crate::store::{
+    ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, open_questions, read_page, read_tail, recover_open_turns,
+};
 use crate::thread::{
     AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
     ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -1055,7 +1058,7 @@ async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Opt
 }
 
 /// Runs a read of the store off the async workers.
-async fn read_store(read: impl FnOnce() -> std::io::Result<ThreadPage> + Send + 'static) -> Result<ThreadPage, ChatError> {
+async fn read_store<T: Send + 'static>(read: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> Result<T, ChatError> {
     let failed = |e: String| ChatError::new(ChatErrorCode::Failed, e);
     tokio::task::spawn_blocking(read).await.map_err(|e| failed(e.to_string()))?.map_err(|e| failed(e.to_string()))
 }
@@ -1092,6 +1095,27 @@ fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_s
             }
         }
     }
+}
+
+fn count_questions(items: &[ChatItem]) -> usize {
+    items.iter().filter(|item| matches!(item.body, ItemBody::Question { .. })).count()
+}
+
+/// How many questions `events` leave open.
+fn count_open(events: &[PersistedEvent]) -> usize {
+    let mut open = HashSet::new();
+    for PersistedEvent { event, .. } in events {
+        match event {
+            ThreadEvent::ItemStarted { item } if matches!(item.body, ItemBody::Question { .. }) => {
+                open.insert(&item.id);
+            }
+            ThreadEvent::ItemCompleted { item } => {
+                open.remove(&item.id);
+            }
+            _ => {}
+        }
+    }
+    open.len()
 }
 
 /// A message of the user for the thread itself.
@@ -1312,6 +1336,7 @@ impl ChatService {
             automation: req.automation.clone(),
             unread: 0,
             needs_you: false,
+            open_questions: 0,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -1460,6 +1485,7 @@ impl ChatService {
             automation: None,
             unread: 0,
             needs_you: false,
+            open_questions: 0,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -1543,6 +1569,7 @@ impl ChatService {
             automation: None,
             unread: 0,
             needs_you: false,
+            open_questions: 0,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
@@ -1748,7 +1775,7 @@ impl ChatService {
 
     /// Denies the pending approvals (`closed`) and stops the session.
     pub async fn close(&self, thread: &ThreadId) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Close { reply }).await
+        self.ask(thread, |reply| Cmd::Close { for_good: false, reply }).await
     }
 
     /// The model of the next turn (a session that cannot switch restarts with resume).
@@ -1797,6 +1824,26 @@ impl ChatService {
         caption: Option<String>,
     ) -> Result<Vec<ChatMedia>, ChatError> {
         self.ask(thread, |reply| Cmd::ShowMedia { items, caption, reply }).await?
+    }
+
+    /// Leaves `questions` of the agent open in `thread`: nobody waits, and the answer comes as the next message of the user.
+    /// Refused while one is open already.
+    pub async fn ask_later(&self, thread: &ThreadId, questions: Vec<ApprovalQuestion>) -> Result<(), ChatError> {
+        self.ask(thread, |reply| Cmd::AskLater { questions, reply }).await?
+    }
+
+    /// The user answers the open question `item` of `thread` ([`Self::ask_later`], or a request that ran out): the agent gets
+    /// question and answer as a message of the user. `None` closes the question without one. Refused for a question that is
+    /// no longer open.
+    pub async fn answer_question(
+        &self,
+        thread: &ThreadId,
+        item: ItemId,
+        answers: Option<BTreeMap<String, Answer>>,
+    ) -> Result<(), ChatError> {
+        // A message to an archived thread brings it back; this one goes to the agent itself, not to the others of a channel.
+        let before = answers.is_some().then(|| self.shared.prepared(thread, None)).flatten();
+        self.ask(thread, |reply| Cmd::AnswerQuestion { item, answers, before, reply }).await?
     }
 
     /// Whether the user started the turn that runs in `thread` or wrote into it, and so is there. `false` for a turn of an
@@ -1852,17 +1899,27 @@ impl ChatService {
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
+            let indexed = shared.index.get(thread).map_or(0, |t| t.open_questions as usize);
+            let known = if idle { indexed } else { count_questions(&tail.running) };
             let on_disk = tail.unflushed.first().map_or(tail.next_seq, |e| e.seq);
-            let mut page = read_store(move || read_tail(&dirs, &id, PAGE_EVENTS, on_disk)).await?;
+            let read = move || {
+                let questions = if idle && known > 0 { open_questions(&dirs, &id, known) } else { Vec::new() };
+                Ok((read_tail(&dirs, &id, PAGE_EVENTS, on_disk)?, questions))
+            };
+            let (mut page, questions) = read_store(read).await?;
             if idle && shared.next_actor.load(Ordering::Relaxed) != spawned {
                 // An actor started meanwhile, so the page may hold events newer than `wire_seq`.
                 continue;
             }
             page.events.extend(tail.unflushed);
             fold_standing(&mut page.events, tail.standing);
-            fold_running(&mut page.events, tail.running, tail.next_seq);
+            fold_running(&mut page.events, [tail.running, questions].concat(), tail.next_seq);
             fold_starting(&mut page.events, tail.starting, tail.next_seq);
             page.wire_seq = Some(tail.wire_seq);
+            let open = count_open(&page.events);
+            if open != known {
+                let _ = shared.dispatch(thread, Cmd::RecountQuestions { open });
+            }
             return Ok(page);
         }
     }
@@ -1882,7 +1939,7 @@ impl ChatService {
             self.shared.forget_due_worktree(thread).await;
             return self.shared.reopen(thread);
         }
-        self.close(thread).await?;
+        self.ask(thread, |reply| Cmd::Close { for_good: true, reply }).await?;
         self.shared.forget_session(thread);
         self.update_index(thread, |t| t.archived = true)?;
         self.shared.remove_worktree(thread).await;
@@ -2152,3 +2209,7 @@ impl ChatService {
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "service_question_tests.rs"]
+mod question_tests;

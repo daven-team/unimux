@@ -131,6 +131,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
         "sendQueued",
         "interrupt",
         "respond",
+        "question:answer",
         "close",
         "setModel",
         "setPermission",

@@ -78,7 +78,9 @@ export type ItemBody =
   | { kind: 'webSearch'; query: string; results: WebSearchResult[] | null }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'subagent'; name: string; description: string; status: SubagentStatus }
-  | { kind: 'media'; items: ChatMedia[]; caption?: string };
+  | { kind: 'media'; items: ChatMedia[]; caption?: string }
+  /** Questions the agent no longer waits for: the answer goes to it as the next message. Never secret ones. */
+  | { kind: 'question'; questions: ApprovalQuestion[]; state: QuestionState; answers?: Answers };
 
 export type ChatItem = { id: string; turnId: string; startedAt: number; endedAt: number | null } & ItemBody;
 
@@ -97,7 +99,19 @@ export interface ApprovalQuestion {
   choices?: string[];
   /** What a choice means, by its text; the choices without a description are left out. */
   choiceDescriptions?: Record<string, string>;
+  /** A word or two that name it. */
+  header?: string;
+  /** Whether several choices are an answer (absent: one). */
+  multiSelect?: boolean;
+  /** Whether the user can answer beside the choices (absent: yes). */
+  allowOther?: boolean;
+  /** The answer is a password or a key: nothing shows or keeps it. */
+  secret?: boolean;
 }
+/** The answers by the id of their question; a list for one that takes several choices. */
+export type Answers = Record<string, string | string[]>;
+/** `closed`: the user wrote something else, or said that it needs no answer. */
+export type QuestionState = 'open' | 'answered' | 'closed';
 export interface ApprovalRequest {
   requestId: string;
   kind: ApprovalKind;
@@ -177,7 +191,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
 /** Every event type, in the contract's order. */
 export const THREAD_EVENT_TYPES: readonly ThreadEventType[] = Object.keys(EVENT_FIELDS) as ThreadEventType[];
 
-export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent', 'media'];
+export const ITEM_KINDS: readonly ItemBody['kind'][] = ['agentMessage', 'reasoning', 'command', 'fileChange', 'toolCall', 'webSearch', 'plan', 'subagent', 'media', 'question'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::{ChatDirs, log_file_name, old_log_file_name, retry_transient};
-use crate::event::{ApprovalRequest, ApprovedBy, QueuedMessage, ThreadEvent};
+use crate::event::{ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ItemBody, QueuedMessage, ThreadEvent};
 use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices::SESSION_EXPIRED;
 use crate::thread::{PersistedEvent, ThreadPage};
@@ -359,6 +359,61 @@ pub(crate) fn expired_requests(dirs: &ChatDirs, thread: &ThreadId) -> Vec<Approv
     found
 }
 
+/// Lines without this are of no question: looking for it is much faster than reading the whole line.
+const QUESTION_MARK: &[u8] = b"\"question\"";
+
+/// The newest `at_most` `question` items of the thread that are still open, oldest first. Reads no further back than to them.
+pub(crate) fn open_questions(dirs: &ChatDirs, thread: &ThreadId, at_most: usize) -> Vec<ChatItem> {
+    let (mut settled, mut found) = (HashSet::new(), Vec::new());
+    'files: for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        loop {
+            if found.len() >= at_most {
+                break 'files;
+            }
+            let Ok(Some((_, line))) = lines.next_line() else { break };
+            if !line.windows(QUESTION_MARK.len()).any(|part| part == QUESTION_MARK) {
+                continue;
+            }
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::ItemCompleted { item }) if matches!(item.body, ItemBody::Question { .. }) => {
+                    settled.insert(item.id);
+                }
+                Some(ThreadEvent::ItemStarted { item })
+                    if matches!(item.body, ItemBody::Question { .. }) && settled.insert(item.id.clone()) =>
+                {
+                    found.push(item);
+                }
+                _ => {}
+            }
+        }
+    }
+    found.reverse();
+    found
+}
+
+/// The questions the agent waited for in the turn that ran last and that can stay open, oldest first.
+pub(crate) fn waiting_questions(dirs: &ChatDirs, thread: &ThreadId) -> Vec<Vec<ApprovalQuestion>> {
+    let (mut settled, mut found) = (HashSet::new(), Vec::new());
+    'files: for path in [dirs.log(thread), dirs.old_log(thread)] {
+        let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
+        while let Ok(Some((_, line))) = lines.next_line() {
+            match parse_line(&line).map(|e| e.event) {
+                Some(ThreadEvent::TurnStarted { .. }) => break 'files,
+                Some(ThreadEvent::ApprovalDone { request_id, .. }) => {
+                    settled.insert(request_id);
+                }
+                Some(ThreadEvent::Approval { request }) if !settled.contains(&request.request_id) => {
+                    found.extend(request.lasting_questions().map(<[_]>::to_vec));
+                }
+                _ => {}
+            }
+        }
+    }
+    found.reverse();
+    found
+}
+
 /// Whether the provider session of the thread got only commands from the user so far ([`is_command`]). `false` when it got
 /// nothing.
 pub(crate) fn only_commands(dirs: &ChatDirs, thread: &ThreadId) -> bool {
@@ -393,11 +448,12 @@ pub(crate) fn has_output(dirs: &ChatDirs, thread: &ThreadId) -> bool {
     false
 }
 
-/// The item an event brings whole: a message of the user or a finished item.
+/// The item an event brings whole: a message of the user or a finished item. Not a question: what became of it is told long
+/// after the turn, and its answer is a message.
 pub(crate) fn item_said(event: &ThreadEvent) -> Option<&ItemId> {
     match event {
         ThreadEvent::UserMessage { item_id, .. } => Some(item_id),
-        ThreadEvent::ItemCompleted { item } => Some(&item.id),
+        ThreadEvent::ItemCompleted { item } if !matches!(item.body, ItemBody::Question { .. }) => Some(&item.id),
         _ => None,
     }
 }

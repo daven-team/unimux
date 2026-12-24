@@ -24,7 +24,7 @@ pub struct ThreadFacts<'a> {
     /// It belongs to a routine or a workflow, which archive their own old threads.
     pub scheduled: bool,
     pub updated_at_ms: i64,
-    /// A turn runs, or the session starts or waits for the user.
+    /// A turn runs, the session starts or waits for the user, or a question to the user is open.
     pub busy: bool,
     pub title_source: TitleSource,
 }
@@ -38,7 +38,7 @@ impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
             started_by_agent: t.spawn.is_some(),
             scheduled: is_scheduled(t.automation.as_ref()),
             updated_at_ms: t.updated_at,
-            busy: is_live(t.status),
+            busy: is_live(t.status) || t.open_questions > 0,
             title_source: t.title_source,
         }
     }

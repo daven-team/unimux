@@ -193,6 +193,12 @@ describe('ThreadsBoard', () => {
     expect(await axeViolations(q('threads-board'))).toEqual([]);
   });
 
+  it('says that a question waits, also when the agent of the chat does not', async () => {
+    await upsert(thread('left', { needsYou: true, openQuestions: 1, updatedAt: Date.now() }));
+    expect(entriesIn('needsYou')).toEqual(['thread-left', 'cell-c1']);
+    expect(q('board-entry-thread-left').textContent).toContain('A question waits for your answer');
+  });
+
   it('lists a chat whose agent asks whether it may show a file from elsewhere, until the question is over', async () => {
     const { receiveDialog } = await import(/* @vite-ignore */ `${src}mcpDialogs`);
     await upsert(thread('show', { status: 'working', updatedAt: Date.now() }));

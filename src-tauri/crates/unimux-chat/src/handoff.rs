@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_providers::ProviderId;
 
-use crate::event::{FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
+use crate::event::{ApprovalQuestion, FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
 use crate::ids::{ItemId, ThreadId};
 use crate::media::Roots;
 use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
@@ -227,7 +227,14 @@ fn step_text(body: &ItemBody, roots: &Roots) -> Option<String> {
             });
             format!("showed the user {}", files.collect::<Vec<_>>().join(", "))
         }
+        // The answer is a message of the user.
+        ItemBody::Question { questions, .. } => format!("asked the user {}", question_texts(questions)),
     })
+}
+
+/// The questions one after the other.
+pub fn question_texts(questions: &[ApprovalQuestion]) -> String {
+    questions.iter().map(|question| question.text.as_str()).collect::<Vec<_>>().join(" / ")
 }
 
 /// The title as last changed, else the one the first message gave the thread.

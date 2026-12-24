@@ -24,6 +24,8 @@ export const FAIL_CODES: Record<FailKind, string> = {
 /** The alert of an event; `null` for one that needs nobody, like a turn the user stopped. */
 export function chatAlertOf(e: ThreadEvent): ChatAlert | null {
   if (e.type === 'approval') return { event: 'attention', turnId: null };
+  // The turn often ends right after it: `chatAlertHook` says no "finished" when this alert was just raised.
+  if (e.type === 'itemStarted' && e.item.kind === 'question' && e.item.state === 'open') return { event: 'attention', turnId: null };
   if (e.type !== 'turnEnded') return null;
   const { turnId, status, durationMs } = e;
   switch (status.status) {
@@ -37,7 +39,7 @@ export interface ChatAlertContext {
   event: AlertEventId;
   /** The thread is on the screen of a focused window: silent whatever `notifyWhenFocused` says. */
   looking: boolean;
-  /** This turn alerted already. */
+  /** This turn alerted already, or just told of a question it left open. */
   duplicate: boolean;
   now: Date;
   allowSound?: (nowMs: number, event: AlertEventId) => boolean;

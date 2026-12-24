@@ -9,7 +9,7 @@ import { branchThread, useAgent } from '../agentUi';
 import type { ChatRow, Entry } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
-import { OutcomeRow } from './ApprovalCard';
+import { OutcomeRow, QuestionRow } from './ApprovalCard';
 import { AssistantRow } from './AssistantRow';
 import { CommandCard } from './CommandCard';
 import { ErrorRow } from './ErrorRow';
@@ -43,6 +43,7 @@ function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: Cha
     case 'plan': return <PlanCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'subagent': return <SubagentCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'media': return <MediaCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
+    case 'question': return <QuestionRow item={item} />;
     default: return <StepsRow entries={[{ kind: 'item', item, streaming }]} expanded={expanded} cwd={cwd} />;
   }
 }

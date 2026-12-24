@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::*;
 use crate::adapter::{ApprovalDecision, Attachment};
 use crate::content::tests::{encoded, png, seen};
-use crate::event::{ApprovalKind, OptionKind};
+use crate::event::{Answer, ApprovalKind, OptionKind, QuestionState};
 use crate::notices;
 
 const NOW: i64 = 1_800_000_000_000;
@@ -69,7 +69,7 @@ fn decision(option: &str) -> ApprovalDecision {
 }
 
 fn answers(option: &str, answers: &[(&str, &str)]) -> ApprovalDecision {
-    let answers = answers.iter().map(|(id, text)| (id.to_string(), text.to_string())).collect();
+    let answers = answers.iter().map(|(id, text)| (id.to_string(), Answer::from(*text))).collect();
     ApprovalDecision { answers: Some(answers), ..decision(option) }
 }
 
@@ -414,6 +414,7 @@ fn questions_are_answered_by_their_ids() {
     );
     assert_eq!(serde_json::to_value(&questions[0]).unwrap()["choiceDescriptions"], json!({ "sqlite": "One file" }));
     assert_eq!((questions[1].text.as_str(), &questions[1].choices), ("Why?", &None));
+    assert_eq!((questions[0].header.as_deref(), questions[0].allow_other, questions[0].secret), (Some("Database"), true, false));
     let given = answers("answer", &[("db", "pg"), ("why", "a, b")]);
     let out = json!({ "answers": { "db": { "answers": ["pg"] }, "why": { "answers": ["a, b"] } } });
     assert_eq!(decision_result(USER_INPUT, &req, &given), out);
@@ -423,6 +424,68 @@ fn questions_are_answered_by_their_ids() {
     let answers = decision_result(USER_INPUT, &req, &late)["answers"].as_object().unwrap().clone();
     assert_eq!(answers.len(), req.questions.as_ref().unwrap().len());
     assert!(answers.values().all(|a| *a == json!({ "answers": ["nobody answered"] })), "{answers:?}");
+}
+
+#[test]
+fn a_message_with_questions_is_the_message_and_an_open_question_behind_it() {
+    let questions =
+        json!([{ "title": "Which one?", "options": ["a, b", "c"] }, { "title": " " }, { "title": "Why?", "options": null }]);
+    let message = |questions: Value| json!({ "type": "agentMessage", "id": "m", "text": "One thing.", "questions": questions });
+    let mut m = mapper();
+    let events = m.on_notification("item/completed", &completed(message(questions)));
+    let [ThreadEvent::ItemCompleted { item }, ThreadEvent::ItemStarted { item: asked }] = events.as_slice() else {
+        panic!("{events:?}")
+    };
+    assert!(matches!(&item.body, ItemBody::AgentMessage { text, .. } if text == "One thing."));
+    let ItemBody::Question { questions, state: QuestionState::Open, answers: None } = &asked.body else { panic!("{asked:?}") };
+    let read: Vec<_> = questions.iter().map(|q| (q.id.as_str(), q.text.as_str(), q.choices.clone(), q.allow_other)).collect();
+    let choices = Some(vec!["a, b".to_string(), "c".to_string()]);
+    assert_eq!(read, [("1", "Which one?", choices, true), ("3", "Why?", None, true)]);
+    for none in [Value::Null, json!([])] {
+        assert_eq!(m.on_notification("item/completed", &completed(message(none))).len(), 1);
+    }
+}
+
+#[test]
+fn a_question_says_whether_it_takes_an_own_answer_and_whether_it_is_secret() {
+    let ask = |more: Value| {
+        let mut question = json!({ "id": "q", "question": "Which key?", "options": [{ "label": "a, b" }] });
+        question.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        mapper().approval_for(USER_INPUT, &json!({ "itemId": "i", "questions": [question] })).unwrap()
+    };
+    let of = |more: Value| ask(more).questions.unwrap().remove(0);
+    assert_eq!((of(json!({})).allow_other, of(json!({ "isOther": false })).allow_other), (true, false));
+    assert_eq!((of(json!({})).secret, of(json!({ "isSecret": true })).secret), (false, true));
+    // Several answers go as a list, each one whole.
+    let both = Answer::Many(vec!["a, b".into(), "own".into()]);
+    let given = ApprovalDecision { answers: Some(BTreeMap::from([("q".to_string(), both)])), ..decision("answer") };
+    let out = json!({ "answers": { "q": { "answers": ["a, b", "own"] } } });
+    assert_eq!(decision_result(USER_INPUT, &ask(json!({})), &given), out);
+}
+
+#[test]
+fn a_form_takes_only_its_own_values_and_keeps_one_with_a_comma_whole() {
+    let fields = json!({ "force": { "type": "boolean" }, "size": { "type": "string", "enum": ["s", "m"] },
+        "tags": { "type": "array", "items": { "type": "string", "enum": ["a, b", "c"] } },
+        "names": { "type": "array", "items": { "type": "string" } }, "note": { "type": "string" } });
+    let form = json!({ "threadId": "t", "serverName": "docs", "mode": "form", "message": "Fill it in",
+        "requestedSchema": { "type": "object", "properties": fields } });
+    let req = mapper().approval_for(ELICITATION, &form).unwrap();
+    let asked: BTreeMap<&str, (bool, bool)> =
+        req.questions.iter().flatten().map(|q| (q.id.as_str(), (q.allow_other, q.multi_select))).collect();
+    let (only, any) = ((false, false), (true, false));
+    let expected = [("force", only), ("size", only), ("tags", (false, true)), ("names", any), ("note", any)];
+    assert_eq!(asked, BTreeMap::from(expected));
+    assert_eq!(req.lasting_questions(), None);
+    let content = |tags: Answer| {
+        let given = BTreeMap::from([("tags".to_string(), tags), ("names".to_string(), "x, y".into())]);
+        decision_result(ELICITATION, &req, &ApprovalDecision { answers: Some(given), ..decision("answer") })["content"].clone()
+    };
+    let several = content(Answer::Many(vec!["a, b".into(), "c".into()]));
+    assert_eq!(several, json!({ "tags": ["a, b", "c"], "names": ["x", "y"] }));
+    assert_eq!(content("a, b".into())["tags"], json!(["a, b"]));
+    // Nothing chosen leaves the field out.
+    assert_eq!(content(Answer::Many(Vec::new())), json!({ "names": ["x", "y"] }));
 }
 
 #[test]
@@ -438,7 +501,9 @@ fn elicitations_answer_in_the_types_of_the_form() {
         req.questions.iter().flatten().map(|q| (q.id.as_str(), q.choices.as_ref().map(Vec::len))).collect();
     let expected = [("count", None), ("force", Some(2)), ("size", Some(1)), ("tags", Some(2)), ("note", None)];
     assert_eq!(asked, BTreeMap::from(expected));
-    let given = answers("answer", &[("count", "3"), ("force", "true"), ("size", "s"), ("tags", "a, b"), ("note", "")]);
+    let mut given = answers("answer", &[("count", "3"), ("force", "true"), ("size", "s"), ("note", "")]);
+    let tags = Answer::Many(vec!["a".into(), "b".into()]);
+    given.answers.as_mut().unwrap().insert("tags".into(), tags);
     let content = json!({ "count": 3, "force": true, "size": "s", "tags": ["a", "b"] });
     assert_eq!(decision_result(ELICITATION, &req, &given), json!({ "action": "accept", "content": content }));
     assert_eq!(decision_result(ELICITATION, &req, &decision("deny")), json!({ "action": "decline" }));

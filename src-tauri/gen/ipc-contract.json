@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 368,
-  "invokeMethods": 317,
+  "methods": 369,
+  "invokeMethods": 318,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 334,
-  "invokeChannels": 287,
+  "channels": 335,
+  "invokeChannels": 288,
   "sendChannels": 47,
   "events": 66
  },
@@ -504,6 +504,13 @@
    "domain": "chat",
    "methods": [
     "chat.openInTerminal"
+   ]
+  },
+  "chat:question:answer": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.answerQuestion"
    ]
   },
   "chat:queue": {
@@ -3715,6 +3722,31 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:respond', requestId, decision)"
+  },
+  {
+   "path": "chat.answerQuestion",
+   "kind": "invoke",
+   "channel": "chat:question:answer",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "answers",
+     "type": "Answers | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:question:answer', threadId, itemId, answers)"
   },
   {
    "path": "chat.close",

@@ -7,7 +7,7 @@
 
 use super::{ActionDef, Field, FieldKind, Gate, Runs};
 
-use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Path, Ref, Short, Strings, Text};
+use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Path, Questions, Ref, Short, Strings, Text};
 
 /// One group tool: its name, what the agent reads in tools/list and one example for `help`.
 pub struct GroupDef {
@@ -104,7 +104,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: CHAT_GROUP,
-        intro: "Show the user a picture or hand over a file, right in this Agent mode chat.",
+        intro: "Show the user a picture, hand over a file or leave a question open, right in this Agent mode chat.",
         example: "{\"action\":\"show\",\"paths\":[\"out/report.pdf\"],\"caption\":\"The report for May\"}",
     },
 ];
@@ -825,6 +825,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     // ── chat (the core: ChatService): the caller's own thread; its handler asks about a file from elsewhere
     // (mcp_app/chat.rs), and automation_tools.rs keeps Claude from asking a second time ──
     once(CHAT_GROUP, "show", C, &[req("paths", Strings), opt("caption", Short)]),
+    once(CHAT_GROUP, "ask", C, &[req("questions", Questions)]),
 ];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
@@ -885,6 +886,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("waits", "waitId") => "from create or list",
         (CHAT_GROUP, "paths") => "1-10 files, absolute or relative to your folder",
         (CHAT_GROUP, "caption") => "one line below them",
+        (CHAT_GROUP, "questions") => "ask: 1-4",
         _ => return name_doc(name),
     })
 }
