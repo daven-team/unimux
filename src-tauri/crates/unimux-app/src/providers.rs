@@ -234,8 +234,9 @@ impl Detection {
     }
 }
 
-/// Whether the program of an endpoint was only too slow to tell its version: the next start may know it.
-fn is_version_late(s: &CliStatus) -> bool {
+/// Whether the program of an endpoint was only too slow to tell its version: the next start may know it. For the answer of
+/// `get_for_start` too, when the wait was over before the check: the cache then still has the version of before.
+pub(crate) fn is_version_late(s: &CliStatus) -> bool {
     follows_version(s.cli.as_str()) && s.version.is_none() && s.reason == Some(CliReason::Timeout)
 }
 
@@ -301,6 +302,8 @@ pub struct ProviderService {
     hidden_told: Mutex<BTreeSet<String>>,
     /// The endpoints with threads that started without a known version.
     guessed: Mutex<BTreeSet<String>>,
+    /// The endpoints whose last start of a thread did not wait for the end of the check.
+    late: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl ProviderService {
@@ -335,6 +338,7 @@ impl ProviderService {
             providers_on: ctx.features.on(FeatureId::Providers),
             hidden_told: Mutex::default(),
             guessed: Mutex::default(),
+            late: Arc::default(),
         });
         service.apply(Detection::of(&ctx.state.get(), service.providers_on));
         let weak = Arc::downgrade(&service);
@@ -419,9 +423,13 @@ impl ProviderService {
     /// The variables an agent of `id` needs below [`Self::spawn_env`] (`CliDetector::program_vars`), once the detection of
     /// its CLI has ended or taken too long.
     pub fn program_vars(&self, id: &ProviderId) -> BoxFuture<'static, Vec<(String, String)>> {
-        let (detector, id) = (self.detector.clone(), id.clone());
+        let (detector, late, id) = (self.detector.clone(), self.late.clone(), id.clone());
         async move {
-            detector.get_for_start(&id, CLI_WAIT_MS).await;
+            if is_version_late(&detector.get_for_start(&id, CLI_WAIT_MS).await) {
+                late.lock().insert(id.as_str().to_string());
+            } else {
+                late.lock().remove(id.as_str());
+            }
             let vars = detector.program_vars(Some(&id));
             tokio::time::timeout(Duration::from_millis(CLI_WAIT_MS), vars).await.unwrap_or_default()
         }
@@ -528,9 +536,9 @@ impl ProviderService {
         drop(self.restart_sessions(&wrong, RestartWhy::Program));
     }
 
-    /// [`is_version_late`] of the last detection.
+    /// [`is_version_late`] of the last detection, or of what the last start of a thread heard ([`Self::program_vars`]).
     pub fn version_is_late(&self, id: &ProviderId) -> bool {
-        self.status(id.as_str()).is_some_and(|s| is_version_late(&s))
+        self.late.lock().contains(id.as_str()) || self.status(id.as_str()).is_some_and(|s| is_version_late(&s))
     }
 
     fn env_with(&self, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {

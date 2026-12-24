@@ -447,3 +447,104 @@ fn an_endpoint_that_starts_without_a_known_version_says_so() {
     assert!(told.len() == 1 && told[0].contains("full path to the program in the provider's settings"), "{told:?}");
     assert!(anyway(false).is_empty());
 }
+
+/// OpenCode 1 was replaced and the check of the new file outlasts the wait of a start: the version of before says nothing.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_does_not_wait_for_the_check_takes_no_version_of_before() {
+    use crate::chat_wiring::{AppChatDeps, tests::test_context_with};
+    use crate::commands::pty::pty_provider::{ProviderLaunch, launch_plan, look_for_program};
+    use unimux_agents::cli::status::{Env, RegistryPath};
+    use unimux_agents::cli::{CliDeps, ExecRequest, ExecResult, Os};
+    use unimux_chat::ChatDeps;
+
+    /// One OpenCode, which prints a version after some seconds.
+    struct Program(Mutex<(&'static str, u64)>);
+    impl CliDeps for Program {
+        fn os(&self) -> Os {
+            Os::Mac
+        }
+        fn home(&self) -> String {
+            "/Users/a".into()
+        }
+        fn env(&self) -> Env {
+            Vec::new()
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+        fn is_file(&self, path: String) -> BoxFuture<'static, bool> {
+            async move { path == "/opt/opencode" }.boxed()
+        }
+        fn read_dir(&self, _path: String) -> BoxFuture<'static, Vec<String>> {
+            async { Vec::new() }.boxed()
+        }
+        fn read_file(&self, _path: String) -> BoxFuture<'static, Option<String>> {
+            async { None }.boxed()
+        }
+        fn file_stamp(&self, _path: String) -> BoxFuture<'static, Option<String>> {
+            let (version, _) = *self.0.lock();
+            async move { Some(version.to_string()) }.boxed()
+        }
+        fn versions_file(&self) -> Option<PathBuf> {
+            None
+        }
+        fn exec(&self, _request: ExecRequest) -> BoxFuture<'static, ExecResult> {
+            let (version, seconds) = *self.0.lock();
+            async move {
+                tokio::time::sleep(Duration::from_secs(seconds)).await;
+                ExecResult { ok: true, stdout: version.into(), timed_out: false }
+            }
+            .boxed()
+        }
+        fn has_registry(&self) -> bool {
+            false
+        }
+        fn read_windows_path(&self) -> BoxFuture<'static, Option<RegistryPath>> {
+            async { None }.boxed()
+        }
+        fn shell(&self) -> Option<String> {
+            None
+        }
+        fn probe_profile(&self) -> Option<String> {
+            None
+        }
+        fn first_paint(&self) -> BoxFuture<'static, ()> {
+            async {}.boxed()
+        }
+    }
+
+    let state = json!({ "version": 1, "projects": [], "settings": {
+        "providers": { "opencode": { "enabled": true, "binaryPath": "/opt/opencode" } },
+        "endpoints": [{ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] }],
+    } });
+    let ctx = test_context_with(Default::default(), state);
+    let program = Arc::new(Program(Mutex::new(("1.19.6", 0))));
+    assert!(ctx.cli_detector.set(CliDetector::new(program.clone())).is_ok());
+    let (id, threads) = (ProviderId::new("endpoint-lab").unwrap(), AppChatDeps::new(&ctx));
+    let cell = async || {
+        let plan = launch_plan(&ctx.state.get(), "endpoint-lab", true);
+        let Ok((ProviderLaunch::Provider { mut descriptor, .. }, unknown)) = look_for_program(&ctx, plan, false).await else {
+            panic!("found")
+        };
+        // It starts by the path it was found at.
+        descriptor.binary = "opencode".into();
+        (*descriptor, unknown)
+    };
+    let form = |version| descriptor_for(&ctx.state.get(), "endpoint-lab", version).unwrap();
+    assert_ne!(form(Some("1.19.6")), form(None));
+    assert_eq!(cell().await, (form(Some("1.19.6")), None));
+    threads.program_vars(&id).await;
+    assert!(!threads.version_is_late(&id));
+
+    *program.0.lock() = ("2.6.7", 60);
+    assert_eq!(cell().await, (form(None), Some(UnknownVersion::NotRead)));
+    threads.program_vars(&id).await;
+    assert_eq!(threads.provider_version(&id).as_deref(), Some("1.19.6"));
+    assert!(threads.version_is_late(&id), "the thread does not start");
+    // The check has ended.
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    program.0.lock().1 = 0;
+    threads.program_vars(&id).await;
+    assert_eq!((threads.version_is_late(&id), threads.provider_version(&id).as_deref()), (false, Some("2.6.7")));
+    assert_eq!(cell().await, (form(Some("2.6.7")), None));
+}
