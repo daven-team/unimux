@@ -46,6 +46,12 @@ describe('app languages', () => {
     }
   });
 
+  it('names Agent mode the same way in every German text', () => {
+    expect(translate('de', 'Tryb Agent')).toBe('Agentenmodus');
+    const others = (Object.keys(messages) as MessageKey[]).map((key) => translate('de', key)).filter((text) => /Agent(?:en)?[- ]Modus|Agent- und/.test(text));
+    expect(others).toEqual([]);
+  });
+
   it('translates UI messages and interpolates user content without changing it', () => {
     expect(translate('en', 'Ustawienia')).toBe('Settings');
     expect(translate('de', 'Wybierz język')).toBe('Sprache wählen');

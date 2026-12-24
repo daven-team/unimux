@@ -25,6 +25,10 @@
 
 .alert-quiet { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
 .alert-quiet > .ui-input { width: 100px; }
+/* Beside or under the text of a narrow row there is no room for one line: "from" and "to" with their times on a line each. */
+@container (max-width: 600px) {
+  .alert-quiet { display: grid; grid-template-columns: auto auto; }
+}
 
 /* A narrow card puts the sound and its test button on a row of their own under the event. */
 @container (max-width: 460px) {

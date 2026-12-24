@@ -122,7 +122,7 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
       {storage === 'unavailable' && <Callout tone="warning" testId="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
       {/* A draft or a running step belongs to its mode: the fieldset disables the choice until it is over. */}
       <fieldset className="ssh-key-modes" disabled={!!draft || busy}>
-        <SegmentedControl testId="ssh-segmented" ariaLabel={tr('Nowy klucz')} value={mode} options={modes.map(([value, text]) => ({ value, label: tr(text) }))}
+        <SegmentedControl wrap testId="ssh-segmented" ariaLabel={tr('Nowy klucz')} value={mode} options={modes.map(([value, text]) => ({ value, label: tr(text) }))}
           onChange={(m) => { if (m !== 'paste') setPrivateText(''); setMode(m); setError(null); }} />
       </fieldset>
       {error && <div className="ssh-error" role="alert">{error}</div>}

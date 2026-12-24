@@ -392,6 +392,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           <div className="catalog-editor__stack">
             <span className="ui-field__label">{tr('Uprawnienia')}</span>
             <SegmentedControl
+              wrap
               ariaLabel={tr('Uprawnienia')}
               value={form.permission}
               options={permissionOptions(form.scope, defaults.permission).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}

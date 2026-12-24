@@ -160,4 +160,34 @@ describe('Settings sections on the primitives', () => {
     expect(palette().textContent).toContain('F7');
     expect(palette().textContent).toContain('Własny');
   });
+
+  it('Skróty: the mode switch says who has its default key instead of a restore that does nothing', async () => {
+    const key = 'Ctrl+Shift+A';
+    const taken = 'Ten skrót jest już używany przez:';
+    await set({ shortcuts: { 'grid.new': key, 'mode.toggle': null } });
+    const box = await show('settings/sections/ShortcutsSection', 'ShortcutsSection', 'shortcuts');
+    const mode = () => box.querySelector<HTMLElement>('[data-shortcut="mode.toggle"]')!;
+    const restore = () => mode().querySelector<HTMLButtonElement>('[aria-label^="Domyślny"]')!;
+    expect(mode().textContent).toContain(`${taken} Nowy grid lub szablon`);
+    expect([...mode().querySelectorAll('.shortcut-note kbd')].map((k) => k.textContent)).toEqual(['Ctrl', 'Shift', 'A']);
+    expect(restore().disabled).toBe(true);
+    expect(await axeViolations(mode())).toEqual([]);
+    await set({ shortcuts: { 'modal.save': key, 'git.commit': key } });
+    expect(mode().textContent).toMatch(/używany przez: [^,]+, [^,]+/);
+    expect(restore().disabled).toBe(true);
+    // A key of its own does not help: the restore would drop F7 and give nothing back.
+    await set({ shortcuts: { 'grid.new': key, 'mode.toggle': 'F7' } });
+    expect([...mode().querySelectorAll('.shortcut-keys kbd')].map((k) => k.textContent)).toEqual(['F7']);
+    expect(mode().textContent).toContain(`${taken} Nowy grid lub szablon`);
+    expect(restore().disabled).toBe(true);
+    await set({ shortcuts: { 'mode.toggle': 'F7' } });
+    expect(mode().textContent).not.toContain(taken);
+    expect(restore().disabled).toBe(false);
+    await set({ shortcuts: { 'mode.toggle': null } });
+    expect(mode().textContent).not.toContain(taken);
+    await click(restore());
+    expect(settings().shortcuts ?? {}).toEqual({});
+    expect(mode().textContent).not.toContain('Brak skrótu');
+    expect(box.querySelector('[role=status]')!.textContent).toContain('Przywrócono domyślny skrót');
+  });
 });

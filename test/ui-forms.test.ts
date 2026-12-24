@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, blur, mount, press, typeInto } from './helpers/dom';
 
@@ -95,6 +96,17 @@ describe('form control details', () => {
   it('SegmentedControl wraps and jumps with Home and End', async () => {
     const { segmentTarget } = await import(/* @vite-ignore */ `${base}SegmentedControl`);
     expect([segmentTarget('ArrowLeft', 0, 3), segmentTarget('ArrowRight', 2, 3), segmentTarget('Home', 2, 3), segmentTarget('End', 0, 3), segmentTarget('a', 0, 3)]).toEqual([2, 0, 0, 2, null]);
+  });
+  it('SegmentedControl with `wrap` puts options that do not fit on another line, and the forms with long labels use it', async () => {
+    const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+    const { container } = await mount(h('div', null, h(ui.SegmentedControl, { value: 'a', onChange: () => {}, ariaLabel: 'Tryb', wrap: true, options }), h(ui.SegmentedControl, { value: 'a', onChange: () => {}, ariaLabel: 'Tryb 2', options })));
+    expect([...container.querySelectorAll('[role=radiogroup]')].map((el) => el.classList.contains('ui-segmented--wrap'))).toEqual([true, false]);
+    // jsdom has no layout: the rule itself.
+    const wrap = /\n\.ui-segmented--wrap \{([^}]*)\}/.exec(readFileSync('src/renderer/src/ui/SegmentedControl.css', 'utf8'))![1];
+    for (const part of ['flex-wrap: wrap', 'max-width: 100%', 'height: auto']) expect(wrap).toContain(part);
+    for (const file of ['components/ssh/NewKeyEditor', 'catalog/AgentEditor', 'settings/sections/AgentModeSection', 'routines/RoutineEditor']) {
+      expect(readFileSync(`src/renderer/src/${file}.tsx`, 'utf8'), file).toMatch(/<SegmentedControl\s+(?:[^>]*\s)?wrap\s/);
+    }
   });
   it('SegmentedControl turned off takes no press and no key', async () => {
     const onChange = vi.fn();
