@@ -93,7 +93,8 @@ export function PageView({ page, projectName, readOnly = false }: { page: Page; 
         </span>
         {projectName ? <ProjectName name={projectName} /> : null}
         <span className="dash-updated" title={new Date(page.updatedAt).toLocaleString(language)}>
-          {tr('Zaktualizowano {time}', { time: formatAgo(language, page.updatedAt, now) })}
+          <span className="dash-time-long">{tr('Zaktualizowano {time}', { time: formatAgo(language, page.updatedAt, now) })}</span>
+          <span className="dash-time-short">{formatAgo(language, page.updatedAt, now, 'short')}</span>
         </span>
         {readOnly ? null : (
           <div className="dash-page-actions">

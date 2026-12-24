@@ -10,7 +10,9 @@ import type { CommonProps, Tone } from './types';
 import { cx } from './cx';
 import './Toast.css';
 
-export type ToastAction = { label: string; onClick(): void };
+type UiText = ReturnType<typeof useUiText>;
+/** `label`: a function for a toast of the start, which comes before the language of the user is loaded. */
+export type ToastAction = { label: string | ((tr: UiText) => string); onClick(): void };
 
 export type ToastOptions = {
   tone: Tone;
@@ -132,7 +134,7 @@ export function ToastView({ row, onAction, onClose }: { row: Pick<ToastRow, 'ton
     <div className={cx('ui-toast', `ui-toast--${row.tone}`, row.sticky && 'ui-toast--sticky')} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'}>
       <span className="ui-toast__text">{row.text}</span>
       {row.count > 1 ? <span className="ui-toast__count">×{row.count}</span> : null}
-      {row.action ? <Button className="ui-toast__action" variant="link" size="sm" onClick={onAction ?? row.action.onClick}>{row.action.label}</Button> : null}
+      {row.action ? <Button className="ui-toast__action" variant="link" size="sm" onClick={onAction ?? row.action.onClick}>{typeof row.action.label === 'string' ? row.action.label : row.action.label(tr)}</Button> : null}
       {row.sticky ? <IconButton className="ui-toast__close" icon="close" label={tr('Zamknij')} size="sm" testId="toast-close" onClick={onClose} /> : null}
     </div>
   );

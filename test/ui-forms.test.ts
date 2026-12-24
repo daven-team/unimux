@@ -118,6 +118,25 @@ describe('form control details', () => {
       vi.stubGlobal('mc', { platform: 'win32' });
     }
   });
+  it('Textarea autoGrow scrolls when the room for it gets smaller with the same text', async () => {
+    let resized = () => undefined as void;
+    vi.stubGlobal('ResizeObserver', class { constructor(f: () => void) { resized = f; } observe() {} disconnect() {} });
+    let room = 1000;
+    const box = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return Math.min(room, parseFloat(this.style.height) || 0); });
+    const text = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    try {
+      const { container, unmount } = await mount(h(ui.Textarea, { value: 'text', onChange: () => {}, autoGrow: true, maxRows: 20, style: { lineHeight: '20px' } }));
+      const field = container.querySelector('textarea')!;
+      expect(field.style.overflowY).toBe('hidden');
+      room = 80;
+      resized();
+      expect(field.style.overflowY).toBe('auto');
+      room = 1000;
+      resized();
+      expect(field.style.overflowY).toBe('hidden');
+      await unmount();
+    } finally { box.mockRestore(); text.mockRestore(); vi.stubGlobal('ResizeObserver', undefined); }
+  });
   it('SegmentedControl wraps and jumps with Home and End', async () => {
     const { segmentTarget } = await import(/* @vite-ignore */ `${base}SegmentedControl`);
     expect([segmentTarget('ArrowLeft', 0, 3), segmentTarget('ArrowRight', 2, 3), segmentTarget('Home', 2, 3), segmentTarget('End', 0, 3), segmentTarget('a', 0, 3)]).toEqual([2, 0, 0, 2, null]);

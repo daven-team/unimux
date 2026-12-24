@@ -437,7 +437,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
         ? [{ id: 'fold', label: expanded.has(entry.path) ? tr("Zwiń folder") : tr("Rozwiń folder"), icon: 'folder', onSelect: () => toggleFolder(project.id, entry.path) }]
         : [
           { id: 'preview', label: tr("Podgląd pliku"), icon: 'eye', onSelect: () => void openFile(project.id, entry.path, 'preview') },
-          { id: 'beside', label: tr('Otwórz obok gridu'), icon: 'split', onSelect: () => { void openFile(project.id, entry.path, 'keep'); openBesideGrid(); } },
+          { id: 'beside', label: tr('Otwórz obok gridu'), icon: 'split', onSelect: () => { void openFile(project.id, entry.path, 'keep'); openBesideGrid(); focusFileEditor(documentId(project.id, entry.path)); } },
           { id: 'editor', label: tr("Otwórz w edytorze"), icon: 'code-editor', onSelect: () => window.mc.openInEditor(fullPath) },
         ];
       const single: MenuItem[] = [

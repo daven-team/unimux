@@ -3,6 +3,11 @@
 /* Room for the traffic lights of macOS. */
 html[data-platform="darwin"] .titlebar.language-titlebar { padding-left: calc(84px / var(--ui-zoom, 1)); }
 .language-setup { display: grid; place-items: center; padding: var(--space-8); overflow-y: auto; background: var(--surface-page); }
+/* A notice at the start (damaged data) stands under the card, not over its button. There is no status bar here to stay above. */
+:root:has(.language-setup) .ui-toast-host { bottom: var(--space-4); }
+@media (max-height: 640px) {
+  :root:has(.ui-toast--sticky) .language-setup { padding-block: var(--space-4) 120px; }
+}
 .language-card { width: 420px; max-width: 100%; }
 .language-card form { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); padding: var(--space-6) var(--space-4) var(--space-4); text-align: center; }
 .language-card h1 { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); }

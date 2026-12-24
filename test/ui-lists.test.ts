@@ -42,6 +42,44 @@ describe('lists', () => {
     expect([onClick.mock.calls.length, button.tabIndex]).toEqual([0, 0]);
     expect(await axeViolations(list.container)).toEqual([]);
   });
+  it('the chosen tab scrolls into a narrow row, also when the row gets narrower or the tabs wider', async () => {
+    let resized = () => undefined as void;
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(f: () => void) { resized = f; } observe(el: Element) { observed.push(el); } disconnect() { observed.length = 0; } });
+    let [tabWidth, rowWidth] = [100, 150];
+    // jsdom has no layout: three tabs of 100 px in a row of 150 px.
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isTab = this.getAttribute('role') === 'tab';
+      const left = isTab ? [...this.parentElement!.children].indexOf(this) * tabWidth - this.parentElement!.scrollLeft : 0;
+      return { left, right: left + (isTab ? tabWidth : rowWidth) } as DOMRect;
+    });
+    try {
+      const row = (value: string) => h(ui.Tabs, { value, onChange: () => undefined, ariaLabel: 'Widok', tabs: ['a', 'b', 'c'].map((id) => ({ id, label: id })) });
+      const { container, rerender } = await mount(row('a'));
+      const list = container.querySelector('[role="tablist"]')!;
+      expect(list.scrollLeft).toBe(0);
+      await rerender(row('b'));
+      expect(list.scrollLeft).toBe(50);
+      await rerender(row('c'));
+      expect(list.scrollLeft).toBe(150);
+      await rerender(row('a'));
+      expect(list.scrollLeft).toBe(0);
+      [rowWidth, list.scrollLeft] = [300, 0];
+      await rerender(row('b'));
+      expect(list.scrollLeft).toBe(0);
+      expect(observed).toEqual([list, ...list.children]);
+      rowWidth = 150;
+      resized();
+      expect(list.scrollLeft).toBe(50);
+      tabWidth = 120;
+      resized();
+      expect(list.scrollLeft).toBe(90);
+      // Another render leaves a row that the user scrolled where it is.
+      list.scrollLeft = 0;
+      await rerender(row('b'));
+      expect(list.scrollLeft).toBe(0);
+    } finally { box.mockRestore(); vi.stubGlobal('ResizeObserver', undefined); }
+  });
   it('Tabs move with arrows', async () => {
     const onChange = vi.fn();
     const { container } = await mount(h(ui.Tabs, { value: 'a', onChange, ariaLabel: 'Widok', tabs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', badge: '3' }] }));

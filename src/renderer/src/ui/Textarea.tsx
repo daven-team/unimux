@@ -30,10 +30,17 @@ export function autoGrowHeight(scrollHeight: number, lineHeight: number, chrome:
   return { height: Math.min(wanted, max), overflow: wanted > max };
 }
 
+/** Lets the field scroll when its text is longer than the most lines, or a low window gives it less than it asks for. */
+function setOverflow(el: HTMLTextAreaElement, { height, overflow }: { height: number; overflow: boolean }): void {
+  el.style.overflowY = overflow || el.offsetHeight < Math.floor(height) ? 'auto' : 'hidden';
+}
+
 /** A multi-line text field; `autoGrow` grows it with the text up to `maxRows` lines. */
 export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows = 8, placeholder, invalid, onKeyDown, id, testId, className, ref, ...rest }: TextareaProps) {
   const field = useFieldControl({ id, describedBy: rest['aria-describedby'], invalid });
   const own = useRef<HTMLTextAreaElement | null>(null);
+  /** The height autoGrow asked for, and whether the text is longer than that. */
+  const wanted = useRef({ height: 0, overflow: false });
   const fit = () => {
     const el = own.current;
     if (!autoGrow || !el) return;
@@ -43,27 +50,30 @@ export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows 
     const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
     const border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
     el.style.height = 'auto';
-    const { height, overflow } = autoGrowHeight(el.scrollHeight - padding, lineHeight, padding + border, rows, maxRows);
-    el.style.height = `${height}px`;
-    el.style.overflowY = overflow ? 'auto' : 'hidden';
+    wanted.current = autoGrowHeight(el.scrollHeight - padding, lineHeight, padding + border, rows, maxRows);
+    el.style.height = `${wanted.current.height}px`;
+    setOverflow(el, wanted.current);
   };
   useLayoutEffect(fit, [value, autoGrow, rows, maxRows]); // eslint-disable-line react-hooks/exhaustive-deps
   const latestFit = useRef(fit);
   useEffect(() => { latestFit.current = fit; });
-  // In another width the same text takes other lines.
+  // The room for the field changes without a change of its text too (a request above the composer, a lower window), and in
+  // another width the same text takes other lines.
   useEffect(() => {
     const el = own.current;
     if (!autoGrow || !el || typeof ResizeObserver === 'undefined') return;
     let width = el.offsetWidth;
     let frame = 0;
     const observer = new ResizeObserver(() => {
+      setOverflow(el, wanted.current);
       if (el.offsetWidth === width) return;
       width = el.offsetWidth;
       cancelAnimationFrame(frame);
       // Not in the callback itself: a new height there is an error of the observer. A hidden field has no lines to count.
       if (width > 0) frame = requestAnimationFrame(() => latestFit.current());
     });
-    observer.observe(el);
+    // The scroll bar takes width from the inner box only, so it does not set the observer off again.
+    observer.observe(el, { box: 'border-box' });
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
