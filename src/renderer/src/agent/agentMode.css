@@ -29,8 +29,15 @@
 @container chat-view (max-width: 560px) {
   .chat-head > .ui-chip { display: none; }
 }
-@container chat-view (max-width: 360px) {
+/* Hardly any room, as in a small window with the panels on both sides: the level the agent works with stays readable. The name
+   is on every answer, the title on the tab and the cost in the details; a title that is being written takes the place of both choices. */
+@container chat-view (max-width: 440px) {
+  .chat-head { gap: var(--space-2); }
+  .chat-head__agent { position: absolute; clip-path: inset(50%); }
   .chat-head .chat-head__cost { display: none; }
+  .chat-head .chat-head__model { min-width: 56px; }
+  .chat-head .chat-head__permission { flex-shrink: 0; max-width: 116px; }
+  .chat-head:has(.chat-head__rename) :is(.chat-head__model, .chat-head__permission) { display: none; }
 }
 .chat-view > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
 
@@ -61,6 +68,8 @@
 .agent-list__tools > .agent-list__project { flex: 1 1 100%; min-width: 0; }
 .agent-list__tools > .agent-list__search { flex: 1 1 0; min-width: 0; }
 .agent-list__first { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-4) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
+/* In a narrow list the link takes a second line. */
+.agent-list__first > .ui-button { max-width: 100%; text-align: left; white-space: normal; }
 .agent-list__mark { max-width: 112px; }
 .agent-list__none { flex: 1; min-height: 0; }
 .agent-list__chevron { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--space-7); margin-left: calc(-1 * var(--space-3)); }
