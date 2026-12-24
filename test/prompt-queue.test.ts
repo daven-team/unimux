@@ -36,7 +36,8 @@ describe('prompt queue: when to send', () => {
     expect(pause({ reason: 'attention', detail: { kind: 'question' } })).toEqual({ kind: 'pause', reason: 'question' });
     expect(pause({ reason: 'attention', detail: { kind: 'elicitation' } })).toEqual({ kind: 'pause', reason: 'question' });
     expect(pause({ reason: 'attention' })).toEqual({ kind: 'pause', reason: 'question' });
-    expect(pause({ reason: 'error', failure: 'rate_limit' })).toEqual({ kind: 'pause', reason: 'error' });
+    expect(pause({ reason: 'error', failure: 'server_error' })).toEqual({ kind: 'pause', reason: 'error' });
+    expect(pause({ reason: 'error', failure: 'rate_limit' })).toEqual({ kind: 'pause', reason: 'limit' });
     expect(pause({ failure: 'usage-limit' })).toEqual({ kind: 'pause', reason: 'limit' });
     expect(pause({ detail: { kind: 'interrupted' } })).toEqual({ kind: 'pause', reason: 'interrupted' });
     expect(pause({ status: 'exited' })).toEqual({ kind: 'pause', reason: 'exited' });

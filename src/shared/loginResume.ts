@@ -81,6 +81,8 @@ const MENU_TITLE = 'What do you want to do?';
 const LIMIT_OPTION = /^(?:[❯›>▶]\s*)?(?:\d+[.)]\s+)?(?:Stop and wait for limit|Wait here, then continue|Don[’']t continue automatically)/;
 /** The highlighted option of a numbered choice list (any dialog, a permission prompt, AskUserQuestion). */
 const HIGHLIGHTED_OPTION = /^[❯›>▶]\s*\d+[.)]\s+\S/;
+/** The prompt line, a prompt in the transcript or a highlighted option. */
+const PROMPT_SIGN = /^[❯›>▶](?:\s|\d|$)/;
 /** The key hints of a dialog's footer. */
 const DIALOG_HINT = /\besc to (?:cancel|close|go back)\b/i;
 
@@ -91,9 +93,15 @@ export function limitMenuOnScreen(screen: readonly string[]): boolean {
   return title >= 0 && rows.slice(title + 1).some((row) => LIMIT_OPTION.test(row));
 }
 
-/** The bottom of the screen shows some dialog or choice list (the limit menu included): nothing may be typed into it. */
+/**
+ * The bottom of the screen shows some dialog or choice list (the limit menu included): nothing may be typed into it. Its
+ * highlighted option is the last row with the sign: the prompts sent before, which may begin with a number too, stand above it
+ * or above the prompt line.
+ */
 export function dialogOnScreen(screen: readonly string[]): boolean {
-  return bottomRows(screen).some((row) => HIGHLIGHTED_OPTION.test(row) || DIALOG_HINT.test(row));
+  const rows = bottomRows(screen);
+  const last = rows.filter((row) => PROMPT_SIGN.test(row)).at(-1);
+  return HIGHLIGHTED_OPTION.test(last ?? '') || rows.some((row) => DIALOG_HINT.test(row));
 }
 
 /** The prompt line reads `continuecontinue`: the paste joined Claude Code's own prefilled `continue`. */
@@ -119,7 +127,7 @@ export interface LimitStopSignal {
   failure?: string;
   /** The user typed into the cell after its last turn end. */
   typed: boolean;
-  /** Its prompt queue holds prompts. */
+  /** Its prompt queue holds a prompt the user wrote. One of unimux (an event of a wait or a routine) goes out after `continue`. */
   queued: boolean;
   /** A prompt was sent and its turn has not started. */
   sent: boolean;
@@ -128,7 +136,7 @@ export interface LimitStopSignal {
 /**
  * What to do with a cell after the live login moved (`screen`: the rows of its terminal):
  * - `none`: its last turn did not stop at a limit (nothing to resume);
- * - `off`: the setting is off; `busy`: the user typed, a prompt is queued or on its way, or another dialog is open;
+ * - `off`: the setting is off; `busy`: the user typed, a prompt of theirs is queued or one is on its way, or another dialog is open;
  * - `limit` / `signedOut`: the live login has no room (yet);
  * - `menu`: Esc closes the limit menu, then `continue`; `send`: `continue` now.
  */

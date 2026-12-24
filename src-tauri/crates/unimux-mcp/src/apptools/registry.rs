@@ -179,8 +179,10 @@ pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
-/// `routines create`, `update` and `delete` (asked with what changes; `{target}` is the routine).
+/// `routines create` and `update` (asked with what changes; `{target}` is the routine).
 pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `routines delete` (always asked).
+pub const CONFIRM_ROUTINE_DELETE: &str = "usunąć harmonogram {target}";
 /// `routines update` when a workflow in which an agent has full access starts after the routine (`{workflows}` names them).
 pub const CONFIRM_ROUTINE_CHANGE_FULL: &str =
     "zmienić harmonogram {target}, po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
@@ -237,6 +239,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_ROUTINE_DELETE,
         CONFIRM_ROUTINE_CHANGE_FULL,
         CONFIRM_ROUTINE_PROFILE_FULL,
         CONFIRM_ROUTINE_BOTH_FULL,
@@ -802,7 +805,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         false,
         &["routineId"],
     )),
-    always(ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_CHANGE, false, &["routineId"])),
+    always(ask("routines", "delete", C, &[req("routineId", Id)], CONFIRM_ROUTINE_DELETE, false, &["routineId"])),
     write("routines", "runNow", C, &[req("routineId", Id)]),
     // ── workflows (the core: RoutineService.workflows): the caller's own project; only the user answers an approval;
     // `run` asks when an agent of a step has full access (mcp_app/workflows.rs) ──

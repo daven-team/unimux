@@ -19,7 +19,7 @@ import { snapshotCellRects } from './gridMotion';
 import { sessionSearchPaths } from '../../shared/sessionTrack';
 import { sshSpecName, sshStartEffects } from '../../shared/ssh';
 import { providerDisplayName, providerProgram, type ProviderId, type ProviderNameSource } from '../../shared/providers';
-import { addAgentPrompt, addToQueue, goOnAfterStart } from './promptQueue';
+import { addAgentPrompt, addToQueue, goOnCellQueue } from './promptQueue';
 import type { ChatThread } from '../../shared/chat';
 import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, WorktreeInspection, WorktreeInspectResult, WorktreeRemoveResult } from '../../shared/types';
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
@@ -342,7 +342,7 @@ export async function spawnCell(cellId: string, mode: 'new' | 'resume', opts: { 
   }
   // One of a conversation that did not begin yet starts it.
   if (r.ok && r.startedWithPrompt) terminals.promptGiven(cellId, mode === 'resume' && cell.session?.confirmed === true);
-  if (r.ok) goOnAfterStart(cellId);
+  if (r.ok) goOnCellQueue(cellId);
   // 1.3.0: a provider beyond Claude and Codex started without the prompt: it waits in the cell's prompt queue instead.
   // The instructions of its agent wait there too; a copy the last start left is not doubled.
   const queued = r.ok && r.promptViaQueue ? r.queuedPrompt ?? cell.startupPrompt : undefined;

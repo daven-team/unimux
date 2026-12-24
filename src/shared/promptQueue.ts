@@ -2,6 +2,7 @@
 // sends the next one when the agent has finished its turn and sits idle at its prompt. This file is the pure part: the
 // persisted shape and its normalisation, the edits, and the decision whether a cell may receive the next prompt now.
 // The renderer runs it (src/renderer/src/promptQueue.ts) and the cell footer shows it (components/PromptQueueBar.tsx).
+import { LIMIT_ERRORS } from './alerts';
 import type { MessageKey } from './i18n';
 import type { PromptLine } from './promptLine';
 import type { CellStatus, StatusDetail, StatusReason } from './status';
@@ -144,6 +145,11 @@ export function resumeQueue(queue: PromptQueue | undefined): PromptQueue | undef
   return settle(queue.items, undefined);
 }
 
+/** The queue once the agent goes on: with nothing but prompts of unimux (`auto`) nobody resumes it, so only the user's own pause stays. */
+export function goOnByItself(queue: PromptQueue | undefined): PromptQueue | undefined {
+  return queue?.paused !== 'user' && queue?.items.every((item) => item.auto) ? resumeQueue(queue) : queue;
+}
+
 /** What a cell shows of itself to the queue, gathered by the renderer from its status tracker and the store. */
 export interface QueueSignal {
   /** The cell runs Claude Code or Codex (a shell or SSH cell never has a queue that sends). */
@@ -213,7 +219,7 @@ export function queueVerdict(queue: PromptQueue | undefined, signal: QueueSignal
   }
 
   // waiting: the turn ended, or the agent needs the user.
-  if (reason === 'error' || signal.failure !== undefined) return { kind: 'pause', reason: signal.failure === 'usage-limit' ? 'limit' : 'error' };
+  if (reason === 'error' || signal.failure !== undefined) return { kind: 'pause', reason: signal.failure && LIMIT_ERRORS.has(signal.failure) ? 'limit' : 'error' };
   if (detail?.kind === 'permission') return { kind: 'pause', reason: 'permission' };
   if (detail?.kind === 'question' || detail?.kind === 'elicitation' || detail?.kind === 'input' || reason === 'attention') return { kind: 'pause', reason: 'question' };
   if (detail?.kind === 'interrupted') return { kind: 'pause', reason: 'interrupted' };

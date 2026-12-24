@@ -301,6 +301,7 @@ async fn an_agent_sees_and_changes_only_the_routines_of_its_project() {
         assert!(error.starts_with("Routine not found: "), "{action}: {error}");
     }
     let (question, gone) = lab.asked(json!({ "action": "delete", "routineId": mine.id }), true).await;
+    assert_eq!(question["actionKey"], "usunąć harmonogram {target}");
     assert_eq!((&question["target"], gone.unwrap()["deleted"].clone()), (&json!("Mine"), json!(true)));
     assert!(lab.routines().is_empty());
 }

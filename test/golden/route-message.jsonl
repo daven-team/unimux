@@ -6,13 +6,13 @@
 {"channel":"automation:start-cells","args":[["install:x","c4","c5","c1"]],"owners":[["c1","w2"],["c2","w1"],["c5","w2"],["install:x","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":"w1","args":[["install:x"]]},{"window":null,"args":[["c4"]]},{"window":"w2","args":[["c5","c1"]]}]}
 {"channel":"waiting:step","args":[],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c3","w1"]],"out":[{"window":null,"args":[]}]}
 {"channel":"app:before-quit","args":[{"revision":7}],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c5","f2b8a1c4-0000-4000-8000-000000000001"],["","w1"]],"out":[{"window":"*","args":[{"revision":7}]}]}
-{"channel":"usage:state","args":[],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[]}]}
+{"channel":"usage:state","args":[],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":"*","args":[]}]}
 {"channel":"focus-cell","args":[],"owners":[["c2","w1"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w2"],["install:x","w2"]],"out":[{"window":null,"args":[]}]}
 {"channel":"waiting:step","args":[],"owners":[["c3","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[]}]}
 {"channel":"cell:restarted","args":[],"owners":[["c3","w1"],["c4","w1"],["","w1"]],"out":[{"window":null,"args":[]}]}
 {"channel":"db:other","args":[{"x":12},"c1"],"owners":[["c2","w2"],["install:x","w1"]],"out":[{"window":null,"args":[{"x":12},"c1"]}]}
 {"channel":"focus-cell","args":[[""]],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[[""]]}]}
-{"channel":"usage:state","args":[{"x":14},"c1"],"owners":[["c3","w2"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":null,"args":[{"x":14},"c1"]}]}
+{"channel":"usage:state","args":[{"x":14},"c1"],"owners":[["c3","w2"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":"*","args":[{"x":14},"c1"]}]}
 {"channel":"ssh:prompt","args":[{"cellId":3}],"owners":[["install:x","w1"],["","w2"]],"out":[{"window":null,"args":[{"cellId":3}]}]}
 {"channel":"cell:spawnError","args":[],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c5","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[]}]}
 {"channel":"db:other","args":[{"x":17},"c1"],"owners":[["c3","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":null,"args":[{"x":17},"c1"]}]}
@@ -21,7 +21,7 @@
 {"channel":"automation:start-cells","args":[[]],"owners":[["c2","w1"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w2"],["","w1"]],"out":[]}
 {"channel":"automation:statuses","args":[{"x":21},"c1"],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c3","w1"]],"out":[{"window":null,"args":[{"x":21},"c1"]}]}
 {"channel":"cell:restarted","args":[{"cellId":3}],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w1"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":null,"args":[{"cellId":3}]}]}
-{"channel":"usage:state","args":[],"owners":[["c1","w2"]],"out":[{"window":null,"args":[]}]}
+{"channel":"usage:state","args":[],"owners":[["c1","w2"]],"out":[{"window":"*","args":[]}]}
 {"channel":"automation:start-cells","args":[[5,"c3"]],"owners":[["c2","w2"],["c4","w1"],["","w1"]],"out":[{"window":null,"args":[["c3"]]}]}
 {"channel":"focus-cell","args":["c5","stop"],"owners":[["c2","w2"],["","w2"]],"out":[{"window":null,"args":["c5","stop"]}]}
 {"channel":"state:changed","args":[{"revision":26}],"owners":[["c4","w2"],["","w1"]],"out":[{"window":"*","args":[{"revision":26}]}]}
@@ -204,7 +204,7 @@
 {"channel":"cell:context","args":[7],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w2"],["install:x","w2"]],"out":[{"window":null,"args":[7]}]}
 {"channel":"app:before-quit","args":[{"revision":204},204],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c3","w2"],["c4","w2"]],"out":[{"window":"*","args":[{"revision":204},204]}]}
 {"channel":"focus-cell","args":[{"cellId":3}],"owners":[["c3","w2"],["install:x","w2"]],"out":[{"window":null,"args":[{"cellId":3}]}]}
-{"channel":"usage:state","args":[{"x":206},"c1"],"owners":[["c4","f2b8a1c4-0000-4000-8000-000000000001"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[{"x":206},"c1"]}]}
+{"channel":"usage:state","args":[{"x":206},"c1"],"owners":[["c4","f2b8a1c4-0000-4000-8000-000000000001"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":"*","args":[{"x":206},"c1"]}]}
 {"channel":"cell:restarted","args":[["c1"]],"owners":[["c1","w1"],["c5","f2b8a1c4-0000-4000-8000-000000000001"],["","w1"]],"out":[{"window":null,"args":[["c1"]]}]}
 {"channel":"db:session","args":[{"revision":208}],"owners":[["c3","w1"],["c4","w1"]],"out":[{"window":"*","args":[{"revision":208}]}]}
 {"channel":"automation:start-cells","args":[["c2","","c1"]],"owners":[["c1","w1"],["c4","w2"],["c5","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[["c2",""]]},{"window":"w1","args":[["c1"]]}]}
@@ -213,7 +213,7 @@
 {"channel":"cell:hook","args":[7],"owners":[["c1","w2"],["c2","w2"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[7]}]}
 {"channel":"cell:restarted","args":[["c1"]],"owners":[],"out":[{"window":null,"args":[["c1"]]}]}
 {"channel":"app:before-quit","args":[{"revision":214}],"owners":[["c1","w1"]],"out":[{"window":"*","args":[{"revision":214}]}]}
-{"channel":"usage:state","args":[],"owners":[["c2","w2"],["c3","w1"],["c4","w1"],["c5","w2"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[]}]}
+{"channel":"usage:state","args":[],"owners":[["c2","w2"],["c3","w1"],["c4","w1"],["c5","w2"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":"*","args":[]}]}
 {"channel":"cell:context","args":[7],"owners":[["c1","w2"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c4","w1"],["c5","w2"],["","w2"]],"out":[{"window":null,"args":[7]}]}
 {"channel":"cell:hook","args":[],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c3","w1"],["c4","w1"]],"out":[{"window":null,"args":[]}]}
 {"channel":"state:changed","args":[{"revision":218}],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w1"],["install:x","w2"],["","w1"]],"out":[{"window":"*","args":[{"revision":218}]}]}
@@ -251,7 +251,7 @@
 {"channel":"cli:changed","args":[{"revision":250}],"owners":[["c2","f2b8a1c4-0000-4000-8000-000000000001"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":"*","args":[{"revision":250}]}]}
 {"channel":"automation:statuses","args":[{"x":251},"c1"],"owners":[["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c4","f2b8a1c4-0000-4000-8000-000000000001"],["c5","f2b8a1c4-0000-4000-8000-000000000001"],["install:x","w1"]],"out":[{"window":null,"args":[{"x":251},"c1"]}]}
 {"channel":"notify:answer","args":[{"cellId":3}],"owners":[],"out":[{"window":null,"args":[{"cellId":3}]}]}
-{"channel":"usage:state","args":[],"owners":[["c5","w1"]],"out":[{"window":null,"args":[]}]}
+{"channel":"usage:state","args":[],"owners":[["c5","w1"]],"out":[{"window":"*","args":[]}]}
 {"channel":"automation:start-cells","args":[[]],"owners":[["c3","w2"],["c5","f2b8a1c4-0000-4000-8000-000000000001"],["install:x","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[]}
 {"channel":"focus-cell","args":[7],"owners":[["c1","w2"]],"out":[{"window":null,"args":[7]}]}
 {"channel":"automation:start-cells","args":[[]],"owners":[["c2","w2"],["c3","w2"],["c4","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[]}
@@ -271,7 +271,7 @@
 {"channel":"focus-cell","args":[],"owners":[["c2","w2"],["c3","f2b8a1c4-0000-4000-8000-000000000001"],["c5","w1"]],"out":[{"window":null,"args":[]}]}
 {"channel":"automation:start-cells","args":["c1"],"owners":[["c2","w1"],["c3","w2"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":["c1"]}]}
 {"channel":"waiting:step","args":[],"owners":[["c1","f2b8a1c4-0000-4000-8000-000000000001"],["c2","w2"],["c3","w1"],["","w2"]],"out":[{"window":null,"args":[]}]}
-{"channel":"usage:state","args":[],"owners":[["c1","w2"],["c2","w2"],["c3","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[]}]}
+{"channel":"usage:state","args":[],"owners":[["c1","w2"],["c2","w2"],["c3","w1"],["","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":"*","args":[]}]}
 {"channel":"focus-cell","args":[["install:x"]],"owners":[["c1","w1"],["install:x","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[["install:x"]]}]}
 {"channel":"cli:changed","args":[{"revision":275}],"owners":[["c2","w1"],["c4","f2b8a1c4-0000-4000-8000-000000000001"],["","w2"]],"out":[{"window":"*","args":[{"revision":275}]}]}
 {"channel":"detach:returned","args":[{"x":276},"c1"],"owners":[["c1","w2"],["c2","w2"],["c4","w1"],["c5","f2b8a1c4-0000-4000-8000-000000000001"]],"out":[{"window":null,"args":[{"x":276},"c1"]}]}
