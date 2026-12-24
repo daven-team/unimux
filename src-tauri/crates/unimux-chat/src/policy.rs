@@ -252,10 +252,10 @@ pub(crate) fn version_gate(
 
 /// The models of a Claude session (aliases the CLI takes, labels as the vendor names them).
 pub fn claude_models() -> Vec<ModelInfo> {
-    [("default", "Default", true), ("opus", "Opus", false), ("sonnet", "Sonnet", false), ("haiku", "Haiku", false)]
-        .into_iter()
-        .map(|(id, label, default)| ModelInfo { id: id.into(), label: label.into(), default, hidden: false })
-        .collect()
+    let aliases = [("default", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
+    let model =
+        |(id, label): (&str, &str)| ModelInfo { id: id.into(), label: label.into(), default: id == "default", hidden: false };
+    aliases.map(model).into()
 }
 
 /// The UTC ms of the local midnight that starts the day of `now_ms` (the OS time zone).

@@ -945,7 +945,7 @@ async fn models_and_limits() {
     let h = harness(AdapterCaps::all());
     let models = h.svc.models(&pid("claude")).await;
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["default", "opus", "sonnet", "haiku"]);
+    assert_eq!(ids, ["default", "fable", "opus", "sonnet", "haiku"]);
     assert!(models[0].default);
     assert!(h.svc.limits().is_empty());
     let windows = vec![crate::event::LimitWindow { kind: "5h".into(), used_percent: 50.0, resets_at: 1, label: None }];
