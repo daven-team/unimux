@@ -1073,18 +1073,142 @@ async fn the_start_of_an_endpoint_waits_longer_for_the_version() {
         .boxed()
     });
     let t = detector(World { files: set(&["/usr/local/bin/opencode", "/usr/local/bin/gemini"]), ..world() }, exec);
-    let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
-    t.d.set_custom_descriptors([("endpoint-lab".to_string(), d)].into());
-    assert_eq!(t.d.get_for_start(&pid("endpoint-lab"), 7000).await.version.as_deref(), Some("1.19.6"));
     // Many of them start together, as at the start of the app: the program runs once for all.
     let ids: Vec<ProviderId> = (0..9).map(|n| pid(&format!("endpoint-{n}"))).collect();
-    let d = t.d.descriptor("endpoint-lab").unwrap();
+    let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
     t.d.set_custom_descriptors(ids.iter().map(|id| (id.as_str().to_string(), d.clone())).collect());
     let all = futures::future::join_all(ids.iter().map(|id| t.d.get_for_start(id, 7000))).await;
     assert!(all.iter().all(|s| s.version.as_deref() == Some("1.19.6")), "{all:?}");
+    // From now on its version is known, and nobody waits so long to hear nothing new.
+    assert_eq!(t.d.get_for_start(&ids[0], 7000).await.version.as_deref(), Some("1.19.6"));
     let gemini = t.d.get_for_start(&pid("gemini"), 7000).await;
     assert_eq!((gemini.state, gemini.version), (CliState::Found, None));
-    assert_eq!(t.calls().iter().map(|c| c.timeout_ms).collect::<Vec<_>>(), [FORM_TIMEOUT_MS, FORM_TIMEOUT_MS, EXEC_TIMEOUT_MS]);
+    assert_eq!(t.calls().iter().map(|c| c.timeout_ms).collect::<Vec<_>>(), [FORM_TIMEOUT_MS, EXEC_TIMEOUT_MS, EXEC_TIMEOUT_MS]);
+}
+
+/// Endpoints whose OpenCode only the login shell of a Mac knows.
+fn endpoints_by_shell(ids: &[&str], versions_file: Option<PathBuf>, exec: ExecFn) -> T {
+    let endpoint = serde_json::json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "secretEnv": [] });
+    let t = detector(World { files: set(&[BY_SHELL]), versions_file, ..world() }, exec);
+    let d = unimux_providers::custom::descriptor_for_endpoint(&endpoint).unwrap();
+    t.d.set_custom_descriptors(ids.iter().map(|id| (id.to_string(), d.clone())).collect());
+    t
+}
+const BY_SHELL: &str = "/Users/a/.opencode/bin/opencode";
+
+/// The shell answers after `shell_ms`, unless its limit comes first; OpenCode 1 at once.
+fn slow_shell(shell_ms: u64) -> ExecFn {
+    Arc::new(move |r| {
+        let (limit, is_shell) = (r.timeout_ms, is_probe(r));
+        let is_one = is_shell && r.args[1].contains("__AJZ_BIN__");
+        async move {
+            if !is_shell {
+                return res(true, "1.19.6\n", false);
+            }
+            tokio::time::sleep(Duration::from_millis(limit.min(shell_ms))).await;
+            match limit < shell_ms {
+                true => res(false, "", true),
+                false if is_one => res(true, &format!("__AJZ_BIN__={BY_SHELL}\n"), false),
+                false => probe_out("/Users/a/.opencode/bin:/usr/bin", "", ""),
+            }
+        }
+        .boxed()
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_endpoint_keeps_its_opencode_when_the_login_shell_is_too_slow_to_say_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Some(dir.path().join("program-versions.json"));
+    let lab = pid("endpoint-lab");
+    let told = |s: CliStatus| (s.state, s.path, s.version);
+    let found = (CliState::Found, Some(BY_SHELL.to_string()), Some("1.19.6".to_string()));
+    // The first time nobody knows where to look: the shell gets more time.
+    let t = endpoints_by_shell(&["endpoint-lab"], file.clone(), slow_shell(6000));
+    assert_eq!(told(t.d.get_for_start(&lab, 7000).await), found);
+    // A restart of the cell, then one of the app: a shell that hangs takes nothing away.
+    *t.fake.exec.lock() = slow_shell(600_000);
+    t.w().clock += MISSING_TTL_MS + 1;
+    assert_eq!(told(t.d.get_for_start(&lab, 7000).await), found);
+    let t = endpoints_by_shell(&["endpoint-lab"], file, slow_shell(600_000));
+    assert_eq!(told(t.d.get_for_start(&lab, 7000).await), found);
+    assert_eq!(told(t.d.peek_provider("endpoint-lab").unwrap()), found);
+    // The file is gone: nothing is made up.
+    t.w().files.clear();
+    let s = t.d.get_for_start(&lab, 7000).await;
+    assert_eq!((s.state, s.reason, s.version), (CliState::Unknown, Some(CliReason::Timeout), None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_endpoint_that_starts_again_looks_again_for_a_program_it_did_not_find_in_time() {
+    let t = endpoints_by_shell(&["endpoint-lab"], None, slow_shell(600_000));
+    let start = async || t.d.get_for_start(&pid("endpoint-lab"), 7000).await;
+    assert_eq!(start().await.reason, Some(CliReason::Timeout));
+    // At once, as the notice says.
+    *t.fake.exec.lock() = slow_shell(100);
+    assert_eq!(start().await.version.as_deref(), Some("1.19.6"));
+}
+
+/// A PowerShell with the user's profile for every endpoint would slow the start of the app down.
+#[tokio::test(start_paused = true)]
+async fn many_endpoints_ask_the_shell_once_for_their_program() {
+    let ids: Vec<String> = (0..12).map(|n| format!("endpoint-{n}")).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    for os in [Os::Mac, Os::Windows] {
+        let exec: ExecFn = Arc::new(|r| {
+            let is_one = r.args.iter().any(|a| a.contains("__AJZ_BIN__"));
+            async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if is_one { res(true, "__AJZ_BIN__=\n", false) } else { probe_out("/usr/bin:/bin", "", "") }
+            }
+            .boxed()
+        });
+        let t = endpoints_by_shell(&refs, None, exec);
+        if os == Os::Windows {
+            *t.w() = win();
+        }
+        t.d.set_enabled_providers(ids.iter().cloned().collect());
+        let all = futures::future::join_all(ids.iter().map(async |id| t.d.get_for_start(&pid(id), 7000).await)).await;
+        assert!(all.iter().all(|s| s.state == CliState::Missing), "{all:?}");
+        let asks = t.calls().iter().filter(|c| c.args.iter().any(|a| a.contains("__AJZ_BIN__"))).count();
+        assert_eq!(asks, 1, "{os:?}");
+    }
+}
+
+/// OpenCode 1 is updated to 2 while its slow `--version` runs.
+#[tokio::test(start_paused = true)]
+async fn the_answer_of_a_replaced_opencode_is_not_taken_for_the_new_one() {
+    let printed = Arc::new(Mutex::new("1.19.6\n"));
+    let now = printed.clone();
+    // Tells the version of the file it was started from, late.
+    let exec: ExecFn = Arc::new(move |_| {
+        let version = *now.lock();
+        async move {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            res(true, version, false)
+        }
+        .boxed()
+    });
+    let t = endpoints_by_shell(&["endpoint-a", "endpoint-b", "endpoint-c"], None, exec);
+    let program = "/usr/local/bin/opencode";
+    t.w().files = set(&[program]);
+    let start = |id: &'static str| {
+        let d = t.d.clone();
+        tokio::spawn(async move { d.get_for_start(&pid(id), 7000).await.version })
+    };
+    let a = start("endpoint-a");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(t.calls().len(), 1);
+    *printed.lock() = "opencode v2.6.7\n";
+    t.w().stamp = "2".into();
+    let b = start("endpoint-b");
+    let c = t.d.recheck_provider(Some(&pid("endpoint-c"))).await;
+    assert_eq!(c["endpoint-c"].version.as_deref(), Some("2.6.7"));
+    for run in [a, b] {
+        assert_eq!(run.await.unwrap().as_deref(), Some("2.6.7"));
+    }
+    assert_eq!(t.d.known.get(program, "2").as_deref(), Some("2.6.7"));
+    assert_eq!(t.d.known.get(program, "1"), None);
 }
 
 #[tokio::test]

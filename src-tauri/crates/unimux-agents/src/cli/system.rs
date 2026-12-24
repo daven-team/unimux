@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use unimux_exec::{ExecOptions, Program};
 
 use super::detector::{CliDeps, ExecRequest, ExecResult};
-use super::status::{Env, Os, RegistryPath};
+use super::status::{Env, Os, RegistryPath, file_stem_lower};
 
 /// `killProcessTree`: kills a process and everything it started (the install terminal's shell and its installer). Windows:
 /// `taskkill /pid <pid> /T /F` from System32, hidden, on its own thread (fire and forget); elsewhere SIGKILL to the process
@@ -117,6 +117,22 @@ fn is_below(path: &str, roots: &[PathBuf]) -> bool {
     !path.iter().any(|c| c == "..") && roots.iter().any(|root| path.starts_with(&parts(root)))
 }
 
+/// Whether `path`, whose real file is `file`, belongs to a version manager (Volta, mise, asdf, Scoop): it stays the same when
+/// the program it starts is replaced.
+fn is_launcher(path: &str, file: &str) -> bool {
+    let in_its_folder = |path: &str| {
+        let parts: Vec<String> = path.split(['/', '\\']).map(str::to_lowercase).collect();
+        let folder = &parts[..parts.len() - 1];
+        match folder {
+            [.., last] if last == "shims" => true,
+            [.., volta, bin] => bin == "bin" && volta.trim_start_matches('.') == "volta",
+            _ => false,
+        }
+    };
+    // `opencode` that is really `volta-shim` or `mise`, not `opencode-1.19.6`.
+    !file_stem_lower(file).starts_with(&file_stem_lower(path)) || in_its_folder(path) || in_its_folder(file)
+}
+
 impl CliDeps for SystemCliDeps {
     fn os(&self) -> Os {
         Os::current()
@@ -160,6 +176,9 @@ impl CliDeps for SystemCliDeps {
     fn file_stamp(&self, path: String) -> BoxFuture<'static, Option<String>> {
         async move {
             let file = tokio::fs::canonicalize(&path).await.ok()?;
+            if is_launcher(&path, &file.to_string_lossy()) {
+                return None;
+            }
             let meta = tokio::fs::metadata(&file).await.ok()?;
             let changed = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
             Some(format!("{}|{}|{changed}", file.to_string_lossy(), meta.len()))
@@ -300,6 +319,35 @@ mod tests {
         let later = std::time::SystemTime::now() + Duration::from_secs(60);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
         assert_ne!(deps.file_stamp(path).await, first);
+        // A version manager starts another program through the same file.
+        let shims = dir.path().join("shims");
+        std::fs::create_dir(&shims).unwrap();
+        std::fs::write(shims.join("opencode"), "one").unwrap();
+        assert_eq!(deps.file_stamp(shims.join("opencode").to_string_lossy().into_owned()).await, None);
+    }
+
+    #[test]
+    fn the_files_of_version_managers_are_told_from_a_program_of_its_own() {
+        for (path, file) in [
+            ("/Users/a/.volta/bin/opencode", "/opt/homebrew/Cellar/volta/2.0.2/bin/volta-shim"),
+            ("/Users/a/bin/opencode", "/opt/homebrew/Cellar/mise/2026.12.1/bin/mise"),
+            ("/Users/a/bin/opencode", "/Users/a/.asdf/shims/opencode"),
+            (
+                "C:\\Users\\a\\AppData\\Local\\Volta\\bin\\opencode.cmd",
+                "\\\\?\\C:\\Users\\a\\AppData\\Local\\Volta\\bin\\opencode.cmd",
+            ),
+            ("C:\\Users\\a\\scoop\\shims\\opencode.exe", "\\\\?\\C:\\Users\\a\\scoop\\shims\\opencode.exe"),
+        ] {
+            assert!(is_launcher(path, file), "{path}");
+        }
+        for (path, file) in [
+            ("/opt/homebrew/bin/opencode", "/opt/homebrew/Cellar/opencode/1.19.6/bin/opencode"),
+            ("/usr/local/bin/opencode", "/usr/local/lib/opencode-1.19.6"),
+            ("C:\\npm\\opencode.cmd", "\\\\?\\C:\\npm\\opencode.cmd"),
+            ("opencode", "/opencode"),
+        ] {
+            assert!(!is_launcher(path, file), "{path}");
+        }
     }
 
     /// A probe whose profile writes far more than OUTPUT_LIMIT to stderr still runs to its end and prints its markers
