@@ -125,6 +125,13 @@ describe('links to files in an answer', () => {
     expect(openLocalFile).toHaveBeenCalledWith('C:\\p\\x');
   });
 
+  it('leave the title of a link out of its address', async () => {
+    resolveLink.mockResolvedValue({ ok: true, target: { kind: 'inside', path: 'C:\\p\\x' } });
+    mounted = await mount(el('[a](docs/x.md (Title)) [b](docs/x.md "the \\"new\\" one") [c](docs/my report (1).pdf)'));
+    await act(async () => { for (const link of root().querySelectorAll('a')) click(link); });
+    expect(resolveLink.mock.calls).toEqual(['docs/x.md', 'docs/x.md', 'docs/my report (1).pdf'].map((address) => ['t1', address]));
+  });
+
   it('are not made of words in brackets', async () => {
     mounted = await mount(el('Take item[i](the first one) or [this](x: a b.c)'));
     expect(root().querySelector('a')).toBeNull();

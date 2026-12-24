@@ -63,12 +63,13 @@ function readSpan(text: string): { raw: string; label: string; address: string }
 
 /** A drive, a backslash, a path from the root, a `file:` address, or a file with a line that would read as the scheme of an address. */
 const isLocal = (address: string): boolean =>
-  /^(?:[a-z]:[\\/]|file:|\/(?!\/))/i.test(address) || address.includes('\\') || /^[\w.-]+\.\w+:\d+(?:[:-]\d+)*$/.test(address)
-  || hasSpaces(address);
+  !/^\S+[ \t]+".*"$/.test(address) && (/^(?:[a-z]:[\\/]|file:|\/(?!\/))/i.test(address) || address.includes('\\') || /^[\w.-]+\.\w+:\d+(?:[:-]\d+)*$/.test(address)
+  || hasSpaces(address));
 
-/** `docs/my report.md`, which is no link for Markdown. Words in brackets that name no file stay words. */
+/** `docs/my report.md`, which is no link for Markdown. Words in brackets that name no file stay words, and an address with a
+ *  title after it (`docs/x.md (Title)`) is one for Markdown. */
 const hasSpaces = (address: string): boolean =>
-  /[ \t]/.test(address) && !/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(address) && /\/|\.\w+(?:[:#?]\S*)?$/.test(address);
+  /[ \t]/.test(address) && !/^\S+[ \t]+(?:\(.*\)|'.*')$/.test(address) && !/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(address) && /\/|\.\w+(?:[:#?]\S*)?$/.test(address);
 
 const PLACE = '#chat-found-';
 

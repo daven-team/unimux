@@ -443,6 +443,14 @@ describe('Workflows page', () => {
     await announce('routines:changed');
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v' }); });
     expect(toasts.toastRows().map((row: any) => row.text)).toEqual(['This workflow no longer exists.']);
+    // Also by the notification of a run that ended, which the page still has in its list.
+    await mounted!.unmount();
+    toasts.clearToasts();
+    await show([workflow(), workflow({ id: 'v' })], [runOf({ runId: 'done', workflowId: 'v', status: 'completed' })]);
+    workflows.list.mockResolvedValue([workflow()]);
+    await announce('routines:changed');
+    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'done' }); });
+    expect(toasts.toastRows().map((row: any) => row.text)).toEqual(['This workflow no longer exists.']);
     // It is asked for no more.
     await mounted!.unmount();
     toasts.clearToasts();

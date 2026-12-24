@@ -30,6 +30,9 @@ function SectionBody({ section }: { section: SettingsSectionDef }) {
   </SettingsSectionContext.Provider>;
 }
 
+/** The last request that was followed (`settingsSection.seq`): the page that is opened again later does not follow it once more. */
+let followedRequest: number | undefined;
+
 export function SettingsPage() {
   const { tr } = useI18n();
   const features = useFeatureFlags();
@@ -90,9 +93,10 @@ export function SettingsPage() {
   // 1.1.2: "Ustawienia przełączania" of the limits panel opens a section here and scrolls to its row (and focuses it).
   const sectionRequest = useStore((st) => st.ui.settingsSection);
   useEffect(() => {
-    if (!sectionRequest) return;
+    if (!sectionRequest || sectionRequest.seq === followedRequest) return;
     const { section, row, focus } = sectionRequest;
     if (!sections.some((s) => s.id === section)) return;
+    followedRequest = sectionRequest.seq;
     selectSection(section);
     if (!focus && !row) return;
     if (row && !focus) {

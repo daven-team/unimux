@@ -179,13 +179,14 @@ export function WorkflowsPage() {
   // The answer for the last project stays until the one for this project is there.
   const workflows = data?.projectId === projectId ? data.workflows : null;
   const isRunGone = wanted?.runId !== undefined && allRuns !== null && !allRuns.some((run) => run.runId === wanted.runId);
-  const isWorkflowGone = wanted !== null && wanted.runId === undefined && wanted.projectId === projectId && workflows !== null
+  // Its runs went with it, and nothing tells the list of runs so.
+  const isWorkflowGone = wanted !== null && wanted.projectId === projectId && workflows !== null
     && !workflows.some((workflow) => workflow.id === wanted.workflowId);
   useEffect(() => {
     if (!wanted) return;
     setChosenId(wanted.workflowId);
     if (!isRunGone && !isWorkflowGone) return;
-    toast(tr(isRunGone ? 'Tego uruchomienia już nie ma.' : 'Tego przepływu pracy już nie ma.'), 'error');
+    toast(tr(isWorkflowGone ? 'Tego przepływu pracy już nie ma.' : 'Tego uruchomienia już nie ma.'), 'error');
     forgetWanted();
   }, [wanted, isRunGone, isWorkflowGone, tr]);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);

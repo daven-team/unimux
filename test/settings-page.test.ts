@@ -141,6 +141,16 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     terminal.remove();
   });
 
+  it('a request is followed once, not again by the page that is opened later', async () => {
+    await act(async () => open.openSettings('appearance', { row: 'fontSize' }));
+    await until(() => !!row('appearance.fontSize')?.hasAttribute('data-search-match'));
+    await view.unmount();
+    view = await mount(react.createElement(page.SettingsPage));
+    await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+    expect($('[data-testid="settings-section-general"]')!.getAttribute('aria-selected')).toBe('true');
+    expect($('[data-search-match]')).toBeNull();
+  });
+
   const field = () => $('[data-testid="settings-search"] input') as HTMLInputElement;
   const hits = () => [...view.container.querySelectorAll<HTMLElement>('[data-testid^="settings-hit-"]')];
   const hitIds = () => hits().map((el) => el.dataset.testid!.slice('settings-hit-'.length));
