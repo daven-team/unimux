@@ -132,6 +132,8 @@ export interface ApprovalOutcome {
   optionId: string;
   kind: OptionKind;
   by: ApprovedBy;
+  /** What the user answered to the questions of the request; absent when one of them is secret, and in older logs. */
+  answers?: Answers;
 }
 
 export interface QueuedMessage {
