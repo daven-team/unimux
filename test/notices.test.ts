@@ -15,7 +15,7 @@ const openDataFolder = vi.fn();
 const on = vi.fn((channel: string, cb: () => void) => { signal.set(channel, cb); return () => undefined; });
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
-type Row = { text: string; tone: string; action?: { label: string; onClick(): void }; sticky?: boolean; id: number };
+type Row = { text: string; tone: string; action?: { label: string | ((tr: (key: string) => string) => string); onClick(): void }; sticky?: boolean; id: number };
 type Page = { sticky(): Row | undefined; close(): void; initNotices(): void; showNotices(): void; rows(): string[]; seen: Set<string>; toast(text: string): void };
 
 /** A page of its own: the modules start over. `seen` are the texts that stood on the screen. */
@@ -98,6 +98,9 @@ describe('notices of the backend', () => {
     expect(sticky()!.tone).toBe('warning');
     for (const text of ['x', 'y', 'z']) toast(text);
     expect(rows()).toEqual(['state', 'y', 'z']);
+    // Named when it is drawn: the notice comes before the language of the user is loaded.
+    const { label } = sticky()!.action!;
+    expect(typeof label === 'function' && label((key) => `de: ${key}`)).toBe('de: Otwórz folder danych');
     sticky()!.action!.onClick();
     expect(openDataFolder).toHaveBeenCalledOnce();
     close();

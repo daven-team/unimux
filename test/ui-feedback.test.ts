@@ -37,6 +37,21 @@ describe('toasts', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(toasts().at(-1)!.textContent).toContain('×2');
   });
+  it('an action made before the language was loaded is named in the language that is shown', async () => {
+    const name = () => toasts()[0]?.querySelector('button')?.textContent;
+    ui.clearToasts();
+    const { unmount } = await mount(h(ui.ToastHost));
+    ui.toast({ tone: 'warning', text: 'Damaged', sticky: true, action: { label: (tr: any) => tr('Otwórz folder danych'), onClick: () => undefined } });
+    await vi.waitFor(() => expect(name()).toBe('Otwórz folder danych'));
+    try {
+      document.documentElement.lang = 'de';
+      await vi.waitFor(() => expect(name()).toBe('Datenordner öffnen'));
+    } finally {
+      document.documentElement.lang = '';
+      ui.clearToasts();
+      await unmount();
+    }
+  });
   it('a sticky toast stays after its action until it is closed', async () => {
     vi.useFakeTimers();
     const { container } = await mount(h(ui.ToastHost));

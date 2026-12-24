@@ -4,7 +4,6 @@
 // too, and each only once. The page takes no more than it can show, and none while nobody sees the window. A notice about
 // damaged saved data stays until the user closes it, one at a time, so the others still have a place.
 import { reportError } from './errorReport';
-import { tr } from './i18n';
 import { MAX_TOASTS, subscribeToasts, toast, toastRows } from './ui/Toast';
 import { isWindowShown, onWindowShown } from './windowShown';
 
@@ -23,7 +22,7 @@ function showSavedData(): void {
   if (savedData.length === 0 || !isWindowShown() || toastRows().some((row) => row.sticky)) return;
   const [text, ...rest] = savedData;
   savedData = rest;
-  toast({ tone: 'warning', text, sticky: true, action: { label: tr('Otwórz folder danych'), onClick: () => window.mc.openDataFolder() } });
+  toast({ tone: 'warning', text, sticky: true, action: { label: (tr) => tr('Otwórz folder danych'), onClick: () => window.mc.openDataFolder() } });
 }
 
 async function takeNext(): Promise<void> {
