@@ -44,7 +44,7 @@ const fd = openSync(join(project, 'huge', 'disk.img'), 'w');
 ftruncateSync(fd, 600 * 1024 * 1024);
 closeSync(fd);
 const projectId = 'proj-g6';
-writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl' }, activeProjectId: projectId,
+writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, activeProjectId: projectId,
   projects: [{ id: projectId, name: 'g6', path: project, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }] }));
 
 const count = (dir) => { let n = 0; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { n++; if (e.isDirectory()) walk(join(d, e.name)); } }; walk(dir); return n; };

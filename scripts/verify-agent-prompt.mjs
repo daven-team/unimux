@@ -101,7 +101,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
         { id: ids.codex, profileId: 'codex', name: 'Codex API' }, { id: ids.shell, profileId: 'shell', name: 'Konsola' }] },
     { id: tabB, name: 'Recenzja', layout: { cols: 1, rows: 1, areas: [area(0, 0)] }, cells: [claudeCell('side', 'Recenzent')] },
   ] }],
-  settings: { language: 'pl', shell: process.platform === 'win32' ? 'cmd' : 'bash', backgroundLoad: 'all', lastProfileId: 'claude', alerts: { enabled: false } },
+  settings: { language: 'pl', agentModeIntroDismissed: true, shell: process.platform === 'win32' ? 'cmd' : 'bash', backgroundLoad: 'all', lastProfileId: 'claude', alerts: { enabled: false } },
 }));
 
 const env = { ...process.env, MC_DATA_DIR: data, MC_OFFSCREEN: '1', MC_DEBUG_PORT: String(port), USERPROFILE: home, HOME: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), CODEX_HOME: join(home, '.codex') };

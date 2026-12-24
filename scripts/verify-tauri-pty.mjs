@@ -58,7 +58,7 @@ function gridState(scratch, count) {
       id: 't', name: 'Grid', layout: { cols, rows, areas }, cells: areas.map((_, i) => ({ id: `c${i}`, name: `Shell ${i + 1}`, profileId: 'shell' })),
     }] }],
     profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
-    snippets: [], presets: [], settings: { language: 'en', fontSize: 11, shell: 'cmd', lastProfileId: 'shell', backgroundLoad: 'off' },
+    snippets: [], presets: [], settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 11, shell: 'cmd', lastProfileId: 'shell', backgroundLoad: 'off' },
     sidebarCollapsed: true, snippetsOpen: false,
   };
 }

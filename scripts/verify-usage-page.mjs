@@ -114,7 +114,7 @@ function seedState() {
     }] }],
     profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }],
     snippets: [], presets: [], notes: [],
-    settings: { language: 'pl', fontSize: 13, ...(process.platform === 'win32' ? { shell: 'cmd' } : {}), lastProfileId: 'claude', backgroundLoad: 'off' },
+    settings: { language: 'pl', agentModeIntroDismissed: true, fontSize: 13, ...(process.platform === 'win32' ? { shell: 'cmd' } : {}), lastProfileId: 'claude', backgroundLoad: 'off' },
   }));
 }
 

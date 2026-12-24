@@ -60,7 +60,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' },
   ],
   automation: { paused: false, tasks: [], messages: [], events: [] },
-  snippets: [], presets: [], settings: { language: 'pl', fontSize: 13, notifications: false, shell: SHELL, lastProfileId: 'claude', backgroundLoad: 'project' },
+  snippets: [], presets: [], settings: { language: 'pl', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: SHELL, lastProfileId: 'claude', backgroundLoad: 'project' },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));
 const home = scratchHome(root);

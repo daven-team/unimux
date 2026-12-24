@@ -38,7 +38,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     tabs: [{ id: 'g', name: 'Team', layout: two, cells: [{ id: LEAD, name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: WORKER, name: 'Worker', profileId: 'claude', role: 'worker' }] }],
     archive: [{ id: 'old', name: 'Old', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [{ id: OLD, name: 'Old worker', profileId: 'claude', role: 'worker' }] }] }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
-  snippets: [], presets: [], settings: { language: 'en', fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude' },
+  snippets: [], presets: [], settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude' },
   automation: { paused: false, events: [], messages: [], tasks: [oldTask('orphan-archived', OLD), oldTask('orphan-removed', 'gone-cell'), oldTask('kept', WORKER)] },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));

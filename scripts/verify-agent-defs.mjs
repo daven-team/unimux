@@ -41,7 +41,7 @@ writeFileSync(join(dataDir, 'state.json'), js({
   projects: [{ id: 'p', name: 'Agents', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
   snippets: [], presets: [],
-  settings: { language: 'en', fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent', providers: { claude: { enabled: true } },
+  settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 13, lastProfileId: 'shell', backgroundLoad: 'off', confirmCloseWorking: false, appMode: 'agent', providers: { claude: { enabled: true } },
     mcpServers: [{ id: 'fake', name: 'fake', transport: 'stdio', command: 'node', enabled: false, scope: {} }] },
 }));
 const OWN = join(dataDir, 'agents');

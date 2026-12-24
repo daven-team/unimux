@@ -36,7 +36,7 @@ writeFileSync(code, 'const żółwie = 1; // żółw\n');
 writeFileSync(join(project, 'node_modules', 'pkg', 'index.js'), 'żółw\n');
 writeFileSync(join(project, 'dane.bin'), Buffer.concat([Buffer.from('żółw', 'utf8'), Buffer.from([0, 1, 2])]));
 const projectId = 'proj-g7';
-writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl' }, activeProjectId: projectId,
+writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ version: 1, settings: { language: 'pl', agentModeIntroDismissed: true }, activeProjectId: projectId,
   projects: [{ id: projectId, name: 'g7', path: project, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }] }));
 
 const markersBefore = realProfileMarkers();

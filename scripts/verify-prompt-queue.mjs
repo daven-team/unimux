@@ -85,7 +85,7 @@ const projectId = randomUUID();
 const tabId = randomUUID();
 const MULTI = 'QUEUE_TWO line one of the second prompt\nline two of the second prompt';
 writeFileSync(join(root, 'data', 'state.json'), JSON.stringify({
-  version: 1, settings: { language: 'pl', shell: 'pwsh' }, activeProjectId: projectId,
+  version: 1, settings: { language: 'pl', agentModeIntroDismissed: true, shell: 'pwsh' }, activeProjectId: projectId,
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '--permission-mode default --model claude-sonnet-4-5', color: '#d97757' }, { id: 'shell', name: 'PowerShell', cli: 'shell', args: '', color: '#7a7a7a' }],
   projects: [{ id: projectId, name: 'Queue', path: project, color: '#3b82f6', archive: [], activeTabId: tabId, tabs: [
     { id: tabId, name: 'Main', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] },

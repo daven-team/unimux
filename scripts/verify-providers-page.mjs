@@ -56,7 +56,7 @@ function seedState() {
   mkdirSync(project);
   const id = '11111111-1111-4111-8111-111111111111';
   writeFileSync(stateFile, js({
-    version: 1, settings: { language: 'pl', shell: WIN ? 'powershell' : 'zsh' }, activeProjectId: id,
+    version: 1, settings: { language: 'pl', agentModeIntroDismissed: true, shell: WIN ? 'powershell' : 'zsh' }, activeProjectId: id,
     projects: [{ id, name: 'providers-check', path: project, color: '#3b82f6', tabs: [], archive: [], activeTabId: null }],
   }));
 }

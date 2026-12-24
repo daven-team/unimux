@@ -28,7 +28,7 @@ const windowId = randomUUID();
 
 function state(project) {
   return {
-    version: 1, settings: { language: 'en' }, activeProjectId: projectId,
+    version: 1, settings: { language: 'en', agentModeIntroDismissed: true }, activeProjectId: projectId,
     profiles: [{ id: 'fake', name: 'Fake agent', cli: 'shell', args: '', color: '#8b5cf6' }],
     projects: [{ id: projectId, name: 'Project X', path: project, color: '#3b82f6', archive: [], activeTabId: tabs.main, tabs: [
       { id: tabs.main, name: 'Main', layout: layout(2), cells: [{ id: ids.a, profileId: 'fake', name: 'Reviewer' }, { id: ids.b, profileId: 'fake', name: 'Tester' }] },

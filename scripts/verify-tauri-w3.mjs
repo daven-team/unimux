@@ -53,7 +53,7 @@ const fixture = join(root, 'test', 'fixtures', 'electron-local-storage');
 mkdirSync(join(electronDir, 'Local Storage'), { recursive: true });
 cpSync(join(fixture, 'leveldb'), join(electronDir, 'Local Storage', 'leveldb'), { recursive: true });
 // No projects: the state the copy came with.
-writeFileSync(join(electronDir, 'state.json'), JSON.stringify({ version: 1, projects: [], activeProjectId: null, settings: { language: 'pl' } }));
+writeFileSync(join(electronDir, 'state.json'), JSON.stringify({ version: 1, projects: [], activeProjectId: null, settings: { language: 'pl', agentModeIntroDismissed: true } }));
 
 /** Every localStorage entry as UTF-16 code units (lone surrogates survive CDP's JSON). */
 const DUMP = `(() => { const units = (s) => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)); const out = [];

@@ -16,7 +16,7 @@ import { removeScratch } from './app-env.mjs';
 
 const failures = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures.push(what); };
-const CALLS = `(() => { const t = window.__mc.terminals; if (!t.__barCalls) { t.__barCalls = 0; const run = t.sshStats.bind(t); t.sshStats = (...a) => { t.__barCalls++; return run(...a); }; } return t.__barCalls; })()`;
+const CALLS = `(() => { const t = window.__mc.terminals; if (t.__barCalls === undefined) { t.__barCalls = 0; const run = t.sshStats.bind(t); t.sshStats = (...a) => { t.__barCalls++; return run(...a); }; } return t.__barCalls; })()`;
 const BAR = `document.querySelector('[data-testid="ssh-bar"]')`;
 const TEXT = (cls) => `(document.querySelector('[data-testid="ssh-bar"] ${cls}')?.textContent ?? null)`;
 /**
