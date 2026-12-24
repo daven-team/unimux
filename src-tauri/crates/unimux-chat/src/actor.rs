@@ -1307,7 +1307,8 @@ impl Actor {
     }
 
     /// Waits until the adapter has stopped the turn, while the thread takes messages and changes of its queue: the user sees at
-    /// once what they wrote, and it is on disk. The rest waits in its order. `replies`: those of a stop pressed again.
+    /// once what they wrote, and it is on disk. The rest waits in its order. A stop of the whole session ends the wait and comes
+    /// next, before whatever is written after it. `replies`: those of a stop pressed again.
     async fn wait_in_stop(
         &mut self,
         mut stop: BoxFuture<'static, Result<(), ChatError>>,
@@ -1316,7 +1317,7 @@ impl Actor {
         for cmd in std::mem::take(&mut self.deferred) {
             self.handle_while_stopping(cmd, replies);
         }
-        loop {
+        while !self.stop_waits() {
             tokio::select! {
                 // The commands first: they came before the end of the turn.
                 biased;
@@ -1324,13 +1325,16 @@ impl Actor {
                 done = &mut stop => return done,
             }
         }
+        Ok(())
     }
 
     /// While a turn stops, which is still open here: its events wait, so it ends after what came before its end.
     fn handle_while_stopping(&mut self, cmd: Cmd, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
         match cmd {
             // `bury` comes first.
-            cmd @ (Cmd::Send { .. } | Cmd::SendQueued { .. }) if self.dying => self.deferred.push_back(cmd),
+            cmd @ (Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::AnswerQuestion { .. }) if self.dying => {
+                self.deferred.push_back(cmd)
+            }
             Cmd::Send { input, origin, before, reply, .. } => {
                 self.note_before(before);
                 self.shared.touch(&self.thread);
@@ -1361,7 +1365,8 @@ impl Actor {
                 }
                 replies.push(reply);
             }
-            Cmd::SetQueue { .. }
+            Cmd::AnswerQuestion { .. }
+            | Cmd::SetQueue { .. }
             | Cmd::HoldQueued { .. }
             | Cmd::EditOver
             | Cmd::KeepForOthers { .. }
@@ -1374,7 +1379,7 @@ impl Actor {
         }
     }
 
-    /// Whether the command that came last ends a session that is still starting.
+    /// Whether the command that came last ends a session that is still starting, or whose turn still stops.
     fn stop_waits(&self) -> bool {
         let last = self.deferred.back();
         matches!(last, Some(Cmd::Interrupt { .. } | Cmd::Close { .. } | Cmd::StopByUser { .. } | Cmd::Shutdown { .. }))

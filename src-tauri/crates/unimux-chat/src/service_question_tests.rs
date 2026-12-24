@@ -10,6 +10,7 @@ use crate::event::{
 };
 use crate::ids::{ItemId, ThreadId, TurnId};
 use crate::notices;
+use crate::store::queue::SavedQueue;
 use crate::testing::{Harness, ScriptStep, command_request, harness, harness_with, input};
 use crate::thread::ThreadStatus;
 
@@ -219,6 +220,32 @@ async fn an_answer_after_a_stop_goes_out_alone_and_the_queue_waits() {
         assert_eq!(h.thread(&t).open_questions, 0);
         assert!(h.svc.has_queued(&t).await, "at once: {at_once}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_while_a_stop_hangs_counts_at_once_and_goes_out_before_a_later_message() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.ask_later(&t, vec![which()]).await.unwrap();
+    let item = open_one(&h, &t).await;
+    h.factory.delay_stop(Duration::from_secs(5));
+    let (svc, id) = (h.svc.clone(), t.clone());
+    let stop = tokio::spawn(async move { svc.stop_turn(&id).await });
+    h.settle().await;
+    let answer = "> Which database?\nsqlite";
+    h.svc.answer_question(&t, item.clone(), answers("db", "sqlite")).await.unwrap();
+    h.settle().await;
+    assert!(!stop.is_finished());
+    let saved = SavedQueue::load(&h.svc.shared.dirs, &t).unwrap();
+    assert!(saved.items.iter().any(|m| m.message.text == answer), "a hard end now would lose it");
+    assert_eq!(shown(h.events(&t)), [(item, QuestionState::Answered, Some("sqlite".to_string()))]);
+    h.svc.send(&t, input("four"), SendMode::Queue).await.unwrap();
+    h.settle_for(Duration::from_secs(60)).await;
+    assert!(stop.await.unwrap().is_ok());
+    assert_eq!(messages(&h.events(&t)), ["go", answer, "four"]);
 }
 
 #[tokio::test(start_paused = true)]

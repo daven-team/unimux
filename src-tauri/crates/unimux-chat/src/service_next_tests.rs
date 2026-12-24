@@ -8,7 +8,7 @@ use crate::event::{ApprovalQuestion, FailKind, QueuedMessage, SessionEndReason, 
 use crate::ids::{ThreadId, TurnId};
 use crate::store::queue::SavedQueue;
 use crate::testing::{Harness, ScriptStep, harness, input};
-use crate::thread::{Standstill, ThreadStatus};
+use crate::thread::{Standstill, ThreadSpawn, ThreadStatus};
 
 fn sent(h: &Harness) -> Vec<String> {
     h.calls().iter().filter_map(|c| c.strip_prefix("send:queue:")).map(str::to_string).collect()
@@ -179,6 +179,30 @@ async fn a_stop_pressed_again_while_the_turn_stops_keeps_what_was_written_since(
     h.settle_for(Duration::from_secs(600)).await;
     assert_eq!((sent(&h), texts(&h, &t)), (vec!["one".to_string()], ["two", "three", "four"].map(String::from).to_vec()));
     assert_eq!(h.calls().iter().filter(|call| *call == "interrupt").count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_after_a_stop_of_the_session_is_not_lost_while_the_turn_still_stops() {
+    for all in [true, false] {
+        let h = harness(AdapterCaps::all());
+        let t = at_work(&h).await;
+        h.svc.shared.index.update(&t, |t| t.spawn = Some(ThreadSpawn { by_thread_id: None, by_cell_id: None, depth: 1, at: 1 }));
+        h.factory.delay_stop(Duration::from_secs(5));
+        let (svc, id) = (h.svc.clone(), t.clone());
+        let stop = tokio::spawn(async move { svc.stop_turn(&id).await });
+        h.settle().await;
+        let (svc, id) = (h.svc.clone(), t.clone());
+        let whole =
+            tokio::spawn(
+                async move { if all { svc.stop_agent_started().await } else { svc.close(&id).await.map(|()| 1).unwrap() } },
+            );
+        h.settle().await;
+        say(&h, &t, "four").await;
+        h.settle_for(Duration::from_secs(60)).await;
+        assert!(stop.await.unwrap().is_ok());
+        assert_eq!(whole.await.unwrap(), 1, "all: {all}");
+        assert_eq!((sent(&h), texts(&h, &t)), (vec!["one".to_string(), "four".into()], vec![]), "all: {all}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -127,7 +127,7 @@ impl Actor {
         self.answering = None;
     }
 
-    /// [`Self::on_answer`] while a session starts: the message waits for it.
+    /// [`Self::on_answer`] while a session starts or a turn stops: the message waits for it.
     pub(super) fn answer_while_starting(&mut self, item: ItemId, answers: Option<Answers>, reply: Reply<Result<(), ChatError>>) {
         // The start may be for an answer itself, which is no message yet: a second one to the same question is too late.
         if self.answering.as_ref().is_some_and(|answering| answering.item == item) {
@@ -139,7 +139,7 @@ impl Actor {
             self.shared.touch(&self.thread);
             self.release_queue(TurnOrigin::User);
             self.settle_questions(TurnOrigin::User);
-            self.enqueue(input, TurnOrigin::User);
+            self.enqueue_behind_turn(input, TurnOrigin::User);
             let _ = reply.send(Ok(()));
         }
         self.answering = earlier;
