@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { applyEvents, applyPage, createThreadModel, type ThreadModel } from '../src/renderer/src/agent/threadModel';
 import { liveState } from '../src/renderer/src/agent/liveState';
 import { chatWire } from '../src/renderer/src/agent/wire';
-import type { ChatItem, ItemBody, ThreadEvent } from '../src/shared/chatEvents';
+import type { ApprovalRequest, ChatItem, ItemBody, ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 const turn = 't1:1';
@@ -86,6 +86,49 @@ describe('what the agent does now', () => {
     expect(page([500, begin], [500, said], [600, none])).toEqual({ kind: 'thinking', since: 500 });
     // Not that of the turn before.
     expect(page([500, begin], [1000, request], [21_000, answer], [22_000, end], [90_000, { ...begin, turnId: 't1:2' } as ThreadEvent])).toEqual({ kind: 'thinking', since: null });
+  });
+
+  it('counts the wait only of the step that the request held, not of one that ran meanwhile', () => {
+    const ask = (id: string, kind: ApprovalRequest['kind'], line?: string): ThreadEvent => ({ type: 'approval', request: { requestId: id, kind, summary: '', details: line ? { command: line } : null, options: [] } });
+    const answer = (id: string): ThreadEvent => ({ type: 'approvalDone', requestId: id, decision: { optionId: 'd', kind: 'deny', by: 'user' } });
+    const page = (...events: [number, ThreadEvent][]) => ({ threadId: 't1', events: events.map(([at, event], seq) => ({ seq, at, event })), cursor: null, hasOlder: false });
+    const read = (...events: [number, ThreadEvent][]) => applyPage(createThreadModel('t1'), page([500, begin], ...events), 'tail');
+    const [test, push] = [started('c', command('npm test'), 1000), started('d', command('git push'), 60_000)];
+    const more = (m: ThreadModel, ...events: ThreadEvent[]) => liveState(applyEvents(m, events, { visible: true }));
+    const denied = read([1000, test], [60_000, push], [60_000, ask('q', 'command')], [90_000, answer('q')]);
+    expect(liveState(denied)).toMatchObject({ kind: 'step', label: { params: { name: 'git' } }, since: 90_000 });
+    expect(more(denied, ended('d', command('git push'), 90_100))).toMatchObject({ label: { key: 'Uruchamia testy' }, since: 1000 });
+    // An update of the step and another read of the page keep it.
+    expect(more(denied, push)).toMatchObject({ since: 90_000 });
+    expect(liveState(applyPage(denied, page([60_000, push]), 'tail'))).toMatchObject({ since: 90_000 });
+    // Both stood when the first was asked for: its command tells which one it is.
+    const both = read([1000, test], [1000, started('d', command('git push'), 1000)], [1000, ask('q', 'command', 'npm test')], [21_000, answer('q')]);
+    expect(liveState(both)).toMatchObject({ label: { params: { name: 'git' } }, since: 1000 });
+    expect(more(both, ended('d', command('git push'), 22_000))).toMatchObject({ label: { key: 'Uruchamia testy' }, since: 21_000 });
+    // A question, or the edit of a file whose step comes later, never held the command.
+    for (const kind of ['question', 'fileChange'] as const) expect(liveState(read([1000, test], [2000, ask('q', kind)], [21_000, answer('q')]))).toMatchObject({ since: 1000 });
+    // Neither did a compaction.
+    expect(liveState(read([1000, test], [2000, compacting], [21_000, none]))).toMatchObject({ since: 1000 });
+  });
+
+  it('remembers a compaction that is over when the newest page is read again', () => {
+    vi.useFakeTimers({ now: 1000 });
+    try {
+      const said: ThreadEvent = { type: 'userMessage', itemId: `${turn}:0`, text: 'go', attachments: [] };
+      const newest = (...events: ThreadEvent[]) => ({ threadId: 't1', events: events.map((event, seq) => ({ seq, at: 500, event })), cursor: null, hasOlder: false });
+      const compacted = after(begin, said, compacting);
+      vi.setSystemTime(16_000);
+      const over = applyEvents(compacted, [none], { visible: true });
+      vi.setSystemTime(20_000);
+      expect(liveState(applyPage(over, newest(begin, said), 'tail'))).toEqual({ kind: 'thinking', since: 16_000 });
+      expect(liveState(applyPage({ ...over, hasNewer: true, memory: { ...(over as any).memory, nextKey: `${turn}:0` } } as ThreadModel, newest(begin, said), 'newer'))).toEqual({ kind: 'thinking', since: 16_000 });
+      // The page is the first to know that it is over.
+      expect(liveState(applyPage(compacted, newest(begin, said), 'tail'))).toEqual({ kind: 'thinking', since: 20_000 });
+      // Another turn has a clock of its own.
+      expect(liveState(applyPage(over, newest({ ...begin, turnId: 't1:2' } as ThreadEvent, { ...said, itemId: 't1:2:0' } as ThreadEvent), 'tail'))).toEqual({ kind: 'thinking', since: 500 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {

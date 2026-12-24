@@ -37,6 +37,7 @@ export function liveState(m: ThreadModel): Live | null {
     return activity.kind === 'retry' ? { kind: 'retry', attempt: activity.attempt, max: activity.max ?? null, nextAt: activity.nextAt ?? null, since } : { kind: 'compacting', since };
   }
   let step: ChatItem | null = null;
+  let resumedAt = 0;
   let isWriting = false;
   let isThinking = false;
   let plan: string | null = null;
@@ -62,10 +63,13 @@ export function liveState(m: ThreadModel): Live | null {
     if (item.kind === 'agentMessage') isWriting = true;
     else if (item.kind === 'reasoning') isThinking = true;
     // The newest one, and a subagent only while nothing else runs.
-    else if (labelOf(item) && (!step || step.kind === 'subagent' && item.kind !== 'subagent')) step = item;
+    else if (labelOf(item) && (!step || step.kind === 'subagent' && item.kind !== 'subagent')) {
+      step = item;
+      resumedAt = entry.resumedAt ?? 0;
+    }
   }
   // While the agent writes or thinks, a subagent runs in the background, and the calls it makes are steps of this turn too.
-  if (step && !((isWriting || isThinking) && hasSubagent(m))) return { kind: 'step', label: labelOf(step)!, since: step.kind === 'subagent' ? step.startedAt : Math.max(step.startedAt, m.resumedAt ?? 0) };
+  if (step && !((isWriting || isThinking) && hasSubagent(m))) return { kind: 'step', label: labelOf(step)!, since: Math.max(step.startedAt, resumedAt) };
   if (isWriting) return { kind: 'writing', since };
   if (plan) return { kind: 'plan', text: shortText(plan, LABEL_CHARS), since };
   return { kind: 'thinking', since };

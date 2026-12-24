@@ -29,7 +29,7 @@ export interface UsageInfo {
 
 export type Entry =
   | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
-  | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true }
+  | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true; /** When the request that held it was answered. */ resumedAt?: number }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
@@ -203,7 +203,8 @@ function joinedItem(before: Entry | undefined, item: ChatItem): ChatItem {
 function joinedEntry(before: Entry | undefined, entry: Entry, version: number): Entry {
   if (entry.kind !== 'item' || !entry.streaming) return entry;
   const item = joinedItem(before, entry.item);
-  return item === entry.item ? entry : made({ ...entry, item }, version);
+  const resumedAt = entry.resumedAt ?? (before?.kind === 'item' ? before.resumedAt : undefined);
+  return item === entry.item && resumedAt === entry.resumedAt ? entry : made({ ...entry, item, resumedAt }, version);
 }
 
 const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
@@ -234,6 +235,9 @@ function addUsage(first: UsageInfo | undefined, last: UsageInfo): UsageInfo {
 
 /** The provider goes on, or stopped. */
 const ENDS_ACTIVITY: ReadonlySet<ThreadEvent['type']> = new Set(['turnStarted', 'itemStarted', 'itemCompleted', 'turnEnded', 'sessionEnded']);
+
+/** What a request can hold. A subagent works on beside the call it asks for. */
+const STEP_KINDS: ReadonlySet<ChatItem['kind']> = new Set(['command', 'fileChange', 'toolCall', 'webSearch']);
 
 /** A mutable copy of a model that events are folded into. */
 class Draft {
@@ -330,9 +334,12 @@ class Draft {
       case 'itemDelta':
         this.foldDelta(e, visible);
         return;
-      case 'itemStarted':
-        this.put(e.item.id, { kind: 'item', item: joinedItem(this.entries.get(e.item.id), e.item), streaming: e.item.kind !== 'question' && !this.entries.has(turnKey(e.item.turnId)) });
+      case 'itemStarted': {
+        const before = this.entries.get(e.item.id);
+        const resumedAt = before?.kind === 'item' ? before.resumedAt : undefined;
+        this.put(e.item.id, { kind: 'item', item: joinedItem(before, e.item), streaming: e.item.kind !== 'question' && !this.entries.has(turnKey(e.item.turnId)), ...(resumedAt !== undefined && { resumedAt }) });
         break;
+      }
       case 'itemCompleted':
         this.foldEnd(e.item);
         break;
@@ -347,6 +354,7 @@ class Draft {
         const key = approvalKey(e.requestId);
         const entry = this.entries.get(key);
         if (entry?.kind !== 'approval') break;
+        this.resumeHeld(entry.request, at);
         this.put(key, { ...entry, outcome: e.decision });
         if (!this.order.includes(key)) this.entries.delete(key);
         break;
@@ -447,6 +455,28 @@ class Draft {
       if (this.order.includes(key)) this.put(key, { ...entry, outcome });
       else this.entries.delete(key);
     }
+  }
+
+  /**
+   * The step that waited for the answer goes on `at`; the others ran meanwhile. A request does not name its step: it is the one
+   * with the same command, else the newest that stood when the request came and is of its kind.
+   */
+  private resumeHeld({ requestId, kind, details }: ApprovalRequest, at: number): void {
+    const command = kind === 'command' ? (details as { command?: unknown } | null)?.command : undefined;
+    const asked = this.order.indexOf(approvalKey(requestId));
+    let held: string | undefined;
+    let same: string | undefined;
+    for (const [i, key] of this.order.entries()) {
+      const entry = this.entries.get(key);
+      if (entry?.kind !== 'item' || !entry.streaming || entry.item.endedAt !== null) continue;
+      const { item } = entry;
+      if (item.kind === 'command' && item.command === command) same = key;
+      const isOfKind = kind === 'permissions' || (item.kind === 'command') === (kind === 'command');
+      if ((asked < 0 || i < asked) && isOfKind && STEP_KINDS.has(item.kind)) held = key;
+    }
+    const key = same ?? held;
+    const entry = key === undefined ? undefined : this.entries.get(key);
+    if (entry?.kind === 'item') this.put(key!, { ...entry, resumedAt: at });
   }
 
   private endActivity(at: number): void {
@@ -561,6 +591,16 @@ function newestDraft(m: Model, { events }: ThreadPage): Draft {
   return draft;
 }
 
+/**
+ * When the agent went on, after a read of the newest page: no page tells that a retry or a compaction is over, so what is held
+ * counts too while the turn is the same.
+ */
+function resumedAfter(m: Model, draft: Draft): number | null {
+  if (draft.openTurn === null || draft.openTurn !== m.memory.openTurn) return draft.resumedAt;
+  if (m.activity && !draft.activity) return Date.now();
+  return m.resumedAt === null ? draft.resumedAt : Math.max(m.resumedAt, draft.resumedAt ?? 0);
+}
+
 function replaceWithTail(m: Model, page: ThreadPage): Model {
   const draft = newestDraft(m, page);
   const { events, cursor } = page;
@@ -580,7 +620,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     model: draft.model,
     working: draft.working,
     activity: draft.activity,
-    resumedAt: draft.resumedAt,
+    resumedAt: resumedAfter(m, draft),
     stale: false,
     hasOlder: page.hasOlder,
     cursor,
@@ -739,7 +779,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     model: draft.model,
     working: draft.working,
     activity: draft.activity,
-    resumedAt: draft.resumedAt,
+    resumedAt: resumedAfter(m, draft),
     hasNewer: false,
     readFailure: null,
     version,
