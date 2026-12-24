@@ -73,6 +73,21 @@ describe('what the agent does now', () => {
     expect(liveState(after(begin, ended('p', plan), asks('open'), asks('closed', 9000)))).toMatchObject({ kind: 'plan', since: 2000 });
   });
 
+  it('does not count the wait for an answer, a retry or a compaction to what goes on after it', () => {
+    const page = (...events: [number, ThreadEvent][]) => liveState(applyPage(createThreadModel('t1'), { threadId: 't1', events: events.map(([at, event], seq) => ({ seq, at, event })), cursor: null, hasOlder: false }, 'tail'));
+    const said: ThreadEvent = { type: 'userMessage', itemId: `${turn}:0`, text: 'go', attachments: [] };
+    const answer: ThreadEvent = { type: 'approvalDone', requestId: 'q', decision: { optionId: 'a', kind: 'allowOnce', by: 'user' } };
+    const test = started('c', command('npm test'), 1000);
+    expect(page([500, begin], [500, said], [1000, test], [1000, request], [21_000, answer])).toMatchObject({ kind: 'step', since: 21_000 });
+    // The next step began after it, and a subagent worked on meanwhile.
+    expect(page([500, begin], [1000, request], [21_000, answer], [30_000, started('c', command('npm test'), 30_000)])).toMatchObject({ since: 30_000 });
+    expect(page([500, begin], [1000, started('s', { kind: 'subagent', name: 'Rev', description: '', status: 'running' }, 1000)], [2000, request], [21_000, answer])).toMatchObject({ since: 1000 });
+    for (const activity of [retry, compacting]) expect(page([500, begin], [500, said], [600, activity], [16_000, none])).toEqual({ kind: 'thinking', since: 16_000 });
+    expect(page([500, begin], [500, said], [600, none])).toEqual({ kind: 'thinking', since: 500 });
+    // Not that of the turn before.
+    expect(page([500, begin], [1000, request], [21_000, answer], [22_000, end], [90_000, { ...begin, turnId: 't1:2' } as ThreadEvent])).toEqual({ kind: 'thinking', since: null });
+  });
+
   it('forgets a retry with the next item, with the end of the turn and when the provider goes on', () => {
     expect(kind(begin, retry, none)).toBe('thinking');
     expect(kind(begin, retry, started('c', command('ls -la')))).toBe('step');

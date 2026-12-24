@@ -52,6 +52,8 @@ export interface ThreadModel {
   model: string | null;
   working: boolean;
   activity: LiveActivity | null;
+  /** When the agent went on in this turn: a request was answered, a retry or a compaction was over. */
+  resumedAt: number | null;
   /** Streamed text was dropped while the thread was in the background: read the newest page before showing it. */
   stale: boolean;
   hasOlder: boolean;
@@ -252,6 +254,7 @@ class Draft {
   model: string | null;
   working: boolean;
   activity: LiveActivity | null;
+  resumedAt: number | null;
   stale: boolean;
   changed = false;
   private rowsChanged = false;
@@ -273,6 +276,7 @@ class Draft {
     this.model = base.model;
     this.working = base.working;
     this.activity = base.activity;
+    this.resumedAt = base.resumedAt;
     this.stale = base.stale;
   }
 
@@ -289,6 +293,7 @@ class Draft {
       model: this.model,
       working: this.working,
       activity: this.activity,
+      resumedAt: this.resumedAt,
       stale: this.stale,
       version: this.version,
       memory: { ...this.base.memory, usage, outcomes, spanning, byEnd, notices, openTurn, isAutomatic },
@@ -298,7 +303,7 @@ class Draft {
   /** `at` is the time of the event; `visible`: this window gets the streaming deltas of the thread. */
   fold(e: ThreadEvent, at: number, visible: boolean): void {
     // The user settles a question, and the provider still does what it did.
-    if (ENDS_ACTIVITY.has(e.type) && !('item' in e && e.item.kind === 'question')) this.activity = null;
+    if (ENDS_ACTIVITY.has(e.type) && !('item' in e && e.item.kind === 'question')) this.endActivity(at);
     switch (e.type) {
       case 'sessionReady':
         this.caps = e.capabilities;
@@ -307,6 +312,7 @@ class Draft {
       case 'turnStarted':
         this.closeStreaming(null);
         this.working = true;
+        this.resumedAt = null;
         this.openTurn = e.turnId;
         this.isAutomatic = e.origin !== 'user' && e.origin !== 'queue';
         break;
@@ -337,6 +343,7 @@ class Draft {
       }
       case 'approvalDone': {
         this.outcomes.set(e.requestId, e.decision);
+        this.resumedAt = at;
         const key = approvalKey(e.requestId);
         const entry = this.entries.get(key);
         if (entry?.kind !== 'approval') break;
@@ -368,7 +375,8 @@ class Draft {
         this.starting = e.message;
         break;
       case 'activity':
-        this.activity = e.activity.kind === 'none' ? null : { ...e.activity, at };
+        if (e.activity.kind === 'none') this.endActivity(at);
+        else this.activity = { ...e.activity, at };
         break;
       case 'notice': {
         const last = this.entries.get(this.order[this.order.length - 1]);
@@ -441,6 +449,11 @@ class Draft {
     }
   }
 
+  private endActivity(at: number): void {
+    if (this.activity) this.resumedAt = at;
+    this.activity = null;
+  }
+
   private addNotice(level: NoticeLevel, key: string, params: Record<string, string>): void {
     const id = `notice:${this.notices++}`;
     this.put(id, { kind: 'notice', id, level, key, params });
@@ -473,7 +486,7 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, activity: null, stale: false, hasOlder: false,
+    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, activity: null, resumedAt: null, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;
@@ -567,6 +580,7 @@ function replaceWithTail(m: Model, page: ThreadPage): Model {
     model: draft.model,
     working: draft.working,
     activity: draft.activity,
+    resumedAt: draft.resumedAt,
     stale: false,
     hasOlder: page.hasOlder,
     cursor,
@@ -725,6 +739,7 @@ function addNewest(m: Model, page: ThreadPage): Model {
     model: draft.model,
     working: draft.working,
     activity: draft.activity,
+    resumedAt: draft.resumedAt,
     hasNewer: false,
     readFailure: null,
     version,

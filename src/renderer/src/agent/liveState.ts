@@ -41,7 +41,8 @@ export function liveState(m: ThreadModel): Live | null {
   let isThinking = false;
   let plan: string | null = null;
   let hasPlan = false;
-  let since: number | null = null;
+  // The wait for an answer, a retry and a compaction are no time of what goes on after them.
+  let since = m.resumedAt;
   const seen = (at: number): void => { since = Math.max(since ?? 0, at); };
   // The turn that runs: from the end back to the end of the one before it.
   for (let i = m.order.length - 1; i >= 0; i--) {
@@ -64,7 +65,7 @@ export function liveState(m: ThreadModel): Live | null {
     else if (labelOf(item) && (!step || step.kind === 'subagent' && item.kind !== 'subagent')) step = item;
   }
   // While the agent writes or thinks, a subagent runs in the background, and the calls it makes are steps of this turn too.
-  if (step && !((isWriting || isThinking) && hasSubagent(m))) return { kind: 'step', label: labelOf(step)!, since: step.startedAt };
+  if (step && !((isWriting || isThinking) && hasSubagent(m))) return { kind: 'step', label: labelOf(step)!, since: step.kind === 'subagent' ? step.startedAt : Math.max(step.startedAt, m.resumedAt ?? 0) };
   if (isWriting) return { kind: 'writing', since };
   if (plan) return { kind: 'plan', text: shortText(plan, LABEL_CHARS), since };
   return { kind: 'thinking', since };
