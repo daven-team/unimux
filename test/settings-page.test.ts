@@ -137,7 +137,13 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     terminal.focus();
     await act(async () => open.openSettings('shortcuts', { row: 'palette.open' }));
     await until(() => !!row('shortcuts.palette.open')?.hasAttribute('data-search-match'));
-    expect($('[data-testid="settings-content"]')!.contains(document.activeElement)).toBe(true);
+    const content = $('[data-testid="settings-content"]')!;
+    expect(document.activeElement).toBe(content);
+    // The mark tells the place: no ring around the page until the focus comes back another way.
+    expect(content.hasAttribute('data-quiet-focus')).toBe(true);
+    expect(readFileSync('src/renderer/src/settings/settings.css', 'utf8')).toContain('.settings-content:not([data-quiet-focus]):focus-visible {');
+    terminal.focus();
+    expect(content.hasAttribute('data-quiet-focus')).toBe(false);
     terminal.remove();
   });
 
