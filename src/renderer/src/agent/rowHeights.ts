@@ -24,7 +24,9 @@ export function estimateRowHeight({ kind, media = [] }: Pick<ChatRow, 'kind' | '
   // The steps, which are folded, and a command.
   const pictures = Math.min(media.filter(isPicture).length, STEP_TILES_SHOWN);
   const parts = [tilesHeight(pictures, 'sm', width), filesHeight(media.filter((m) => !isPicture(m)).length)];
-  return plain + parts.reduce((sum, height) => sum + (height > 0 ? height + MEDIA_GAP : 0), 0);
+  // In the card of a command there is a space below them too.
+  const below = kind === 'command' ? MEDIA_GAP : 0;
+  return plain + below + parts.reduce((sum, height) => sum + (height > 0 ? height + MEDIA_GAP : 0), 0);
 }
 
 /** Smaller differences come from rounding and are no change. */

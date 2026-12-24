@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The pictures in the results of commands and tools.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ChatMedia } from '../src/shared/chatMedia';
@@ -60,12 +61,16 @@ describe('pictures of steps', () => {
     await show('command', { c: command([...pictures('c', 1), huge]) });
     expect(shown()).toEqual(['c0']);
     expect(q('chat-media-huge').textContent).toContain('huge0.png');
+    // Its card has no space of its own: the tiles would touch the border, and a focused one would be cut.
+    const rule = /^(.*\.chat-step__pictures) \{[^}]*padding: var\(--space-4\) var\(--space-5\)/m.exec(readFileSync('src/renderer/src/agent/cards/cards.css', 'utf8'));
+    expect(mounted!.container.querySelectorAll(rule![1])).toHaveLength(1);
   });
 
   it('counts with their height before they are drawn', () => {
-    const height = (media: ChatMedia[]) => estimateRowHeight({ kind: 'steps', media }, 800) - estimateRowHeight({ kind: 'steps' }, 800);
+    const height = (media: ChatMedia[], kind: 'steps' | 'command' = 'steps') => estimateRowHeight({ kind, media }, 800) - estimateRowHeight({ kind }, 800);
     expect(height(pictures('a', 1))).toBe(64 + 8);
     expect(height(pictures('a', 9))).toBe(64 + 8);
     expect(height([huge])).toBe(50 + 8);
+    expect(height(pictures('a', 1), 'command')).toBe(8 + 64 + 8);
   });
 });
