@@ -166,11 +166,12 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
   ]);
   const list = useRef<HTMLElement>(null);
   const pane = useRef<HTMLElement>(null);
-  useCoveringPane(pane, currentId);
-  const closeValue = () => {
-    patchB(tabId, { current: null });
-    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('.redis-vlist')?.focus({ preventScroll: true }));
-  };
+  // The value that covered the list is gone (closed, deleted, expired) and the focus with it: it goes to the list.
+  useCoveringPane(pane, currentId, (isCovered) => {
+    if (isCovered || currentId !== null || (document.activeElement && document.activeElement !== document.body)) return;
+    list.current?.querySelector<HTMLElement>('.redis-vlist')?.focus({ preventScroll: true });
+  });
+  const closeValue = () => patchB(tabId, { current: null });
   const onPaneKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !isCovering(pane.current)) return;
     e.preventDefault();

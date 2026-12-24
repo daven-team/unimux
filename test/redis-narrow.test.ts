@@ -18,8 +18,10 @@ vi.mock('../src/renderer/src/components/redis/RedisValues', () => Object.fromEnt
 // jsdom has no container queries: this is what the narrow rule of redis.css does.
 const NARROW = '.redis-value-pane:not(:has(> .redis-value)) { display: none; } .redis-keys-pane:has(+ .redis-value-pane > .redis-value) { visibility: hidden; }';
 let h: any; let Browser: any; let style: HTMLElement; let m: Mounted; let tab = 0;
+/** What Redis knows of a key when it is read again. */
+let info: any = null;
 beforeAll(async () => {
-  const db = { redis: { scan: () => ({ keys, cursor: '0' }), databases: () => ({ count: 1, dbs: [] }) } };
+  const db = { redis: { scan: () => ({ keys, cursor: '0' }), databases: () => ({ count: 1, dbs: [] }), keyInfo: () => [info] } };
   vi.stubGlobal('mc', { platform: 'win32', on: () => () => undefined, db, applyStateEdit: () => new Promise(() => undefined), loadSnapshot: () => new Promise(() => undefined) });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
@@ -62,6 +64,26 @@ it('opens the value over the list with Enter, and Esc or the close button goes b
   expect(document.activeElement).toBe(list);
   await press(list, 'Enter');
   await act(async () => get('redis-value-close')!.click());
+  await settle();
+  expect(get('redis-value-key')).toBeNull();
+  expect(document.activeElement).toBe(list);
+});
+
+it('gives the keyboard back to the list when the key under the value is gone, not when it has another name', async () => {
+  style.textContent = NARROW;
+  const { keyGone, refreshKey } = await import(/* @vite-ignore */ `${'../src/renderer/src/'}components/redis/RedisKeyBrowser`);
+  const list = get('redis-keys-list')!;
+  list.focus();
+  await press(list, 'ArrowDown');
+  await press(list, 'Enter');
+  expect(document.activeElement).toBe(get('redis-value-close'));
+  info = { ...keys[0], key: 'gamma' };
+  await act(async () => keyGone(`t${tab}`, 'alpha', 'gamma'));
+  await settle();
+  expect(get('redis-value-key')!.textContent).toBe('gamma');
+  expect(document.activeElement).toBe(get('redis-value-close'));
+  info = null;
+  await act(async () => refreshKey(`t${tab}`, 'gamma'));
   await settle();
   expect(get('redis-value-key')).toBeNull();
   expect(document.activeElement).toBe(list);
