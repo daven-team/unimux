@@ -14,6 +14,8 @@ export const TILE = { lg: 160, md: 96, sm: 64 } as const;
 export type TileSize = keyof typeof TILE;
 /** The tiles of one message before "+n". */
 export const TILES_SHOWN = 8;
+/** The same for the steps of the agent: they say what it did, the answer is what counts. */
+export const STEP_TILES_SHOWN = 4;
 /** Between tiles and between the parts of a card (--space-4). */
 export const MEDIA_GAP = 8;
 /** One line of a file card, and the border around all of them. */

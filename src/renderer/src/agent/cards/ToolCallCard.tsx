@@ -3,10 +3,11 @@ import { Badge } from '../../ui/Badge';
 import { cx } from '../../ui/cx';
 import { Spinner } from '../../ui/Spinner';
 import type { CardProps } from './entries';
+import { StepPictures } from './StepPictures';
 
 export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall'>) {
   const { tr } = useI18n();
-  const { server, name, inputSummary, resultSummary, isError } = item;
+  const { server, name, inputSummary, resultSummary, isError, media = [] } = item;
   return (
     <div className={cx('chat-step', isError && 'chat-step--danger')}>
       <div className="chat-step__head">
@@ -16,6 +17,7 @@ export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall
       </div>
       {inputSummary && <div className="chat-step__input">{inputSummary}</div>}
       {resultSummary && <div className="chat-step__result">{resultSummary}</div>}
+      <StepPictures items={media} />
     </div>
   );
 }
