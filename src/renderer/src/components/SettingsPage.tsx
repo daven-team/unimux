@@ -88,11 +88,17 @@ export function SettingsPage() {
     const id = row.querySelector<HTMLLabelElement>('label[for]')?.htmlFor;
     if (id) document.getElementById(id)?.focus({ preventScroll: true });
     // A click on a hit leaves no focus behind (the results are gone): the content takes it, so the keys scroll the section.
-    // The row is marked, so the content shows no ring of its own until it gets the focus another way.
+    // The row is marked, so the content shows no ring of its own until it gets the focus another way. While the user is in
+    // another window it stays the active element, so that blur does not count.
     const content = contentRef.current;
     if (document.activeElement !== document.body || !content) return;
     content.setAttribute('data-quiet-focus', '');
-    content.addEventListener('blur', () => content.removeAttribute('data-quiet-focus'), { once: true });
+    const loud = () => {
+      if (document.activeElement === content) return;
+      content.removeAttribute('data-quiet-focus');
+      content.removeEventListener('blur', loud);
+    };
+    content.addEventListener('blur', loud);
     content.focus({ preventScroll: true });
   };
   // 1.1.2: "Ustawienia przełączania" of the limits panel opens a section here and scrolls to its row (and focuses it).
