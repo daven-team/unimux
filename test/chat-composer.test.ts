@@ -86,7 +86,7 @@ let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
-const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn(); const archive = vi.fn();
+const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const holdQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn(); const archive = vi.fn();
 const media = { add: vi.fn(), addPath: vi.fn(), remove: vi.fn(), read: vi.fn(), saveToProject: vi.fn() };
 const skills = vi.fn();
 /** A picture as the message has it. */
@@ -102,7 +102,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { media, send, setQueue, sendQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { media, send, setQueue, sendQueued, holdQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
       git: { branches },
       skills: { list: skills },
@@ -152,7 +152,7 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
-  for (const f of [send, setQueue, sendQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
+  for (const f of [send, setQueue, sendQueued, holdQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
   media.add.mockReset().mockImplementation(async (_owner, _bytes, name) => kept(name));
@@ -676,6 +676,54 @@ describe('prompts behind "/"', () => {
   });
 });
 
+describe('the stop button', () => {
+  it('says that the agent is stopping until the turn ends, also when another one follows at once', async () => {
+    await work();
+    expect(q('chat-stop').textContent).toBe('');
+    await click(q('chat-stop'));
+    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['Stopping', true]);
+    expect(document.activeElement).toBe(field());
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await push(
+      { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
+      { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },
+    );
+    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
+    interrupt.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'gone' });
+    await click(q('chat-stop'));
+    expect((q('chat-stop') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('the stop and the live line', () => {
+  it('the line says that the agent is stopping instead of its step, and forgets it with the turn', async () => {
+    const { LiveLine } = await import(/* @vite-ignore */ `${src}agent/LiveLine`);
+    const line = await mount(React.createElement(LiveLine, { threadId }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const passed = () => act(async () => { vi.advanceTimersByTime(3000); });
+      const text = () => q('chat-live-text')?.textContent;
+      await work();
+      await passed();
+      expect(text()).toBe('Thinking');
+      await click(q('chat-stop'));
+      await passed();
+      expect(text()).toBe('Stopping');
+      // A screen reader heard it from the composer already.
+      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('Thinking');
+      await push(
+        { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
+        { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },
+      );
+      await passed();
+      expect(text()).toBe('Thinking');
+    } finally {
+      vi.useRealTimers();
+      await line.unmount();
+    }
+  });
+});
+
 describe('queue', () => {
   it('moves, removes and edits messages', async () => {
     expect(q('chat-queue')).toBeNull();
@@ -731,6 +779,69 @@ describe('queue', () => {
     await click(q('chat-queue-remove-a'));
     expect(queueRows()).toEqual(['A', 'B']);
     expect(toastRows().at(-1).text).toBe('The queue could not be changed: gone');
+  });
+
+  it('keeps a message back while it is open, and lets it go only with its new text', async () => {
+    const order: string[] = [];
+    holdQueued.mockImplementation(async (_: string, id: string | null) => { order.push(`hold ${id}`); return { ok: true }; });
+    let saved = () => {};
+    setQueue.mockImplementationOnce(() => new Promise((resolve) => { saved = () => { order.push('saved'); resolve({ ok: true }); }; }));
+    await work();
+    await queued('a', 'b');
+    await click(q('chat-queue-edit-a'));
+    expect(order).toEqual(['hold a']);
+    const edit = q('chat-queue-item-a').querySelector('textarea')!;
+    await typeInto(edit, 'better');
+    await press(edit, 'Enter');
+    expect(order).toEqual(['hold a']);
+    await act(async () => saved());
+    expect(order).toEqual(['hold a', 'saved', 'hold null']);
+    await click(q('chat-queue-edit-b'));
+    await press(q('chat-queue-item-b').querySelector('textarea')!, 'Escape');
+    expect(order.slice(3)).toEqual(['hold b', 'hold null']);
+    // The user goes to another chat.
+    await click(q('chat-queue-edit-b'));
+    await mounted.unmount();
+    expect(order.slice(5)).toEqual(['hold b', 'hold null']);
+    mounted = await mount(element({ threadId }));
+  });
+
+  it('says that it waits after a stop, and goes on with the first message', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await work();
+      await queued('a', 'b');
+      const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
+      await passed();
+      expect(q('chat-queue-resume')).toBeNull();
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
+      expect(q('chat-queue-resume')).toBeNull(); // the next turn may begin in a moment
+      await passed();
+      expect(q('chat-queue-wait').textContent).toBe('Stopped, the queue waits for you');
+      await click(q('chat-queue-resume'));
+      expect(sendQueued.mock.calls).toEqual([[threadId, 'a']]);
+      await push({ type: 'turnStarted', turnId: `${threadId}:2`, origin: 'queue' }, { type: 'queueChanged', items: [message('b')] });
+      expect([q('chat-queue-resume'), q('chat-queue-wait').textContent]).toEqual([null, '']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that it waits for an edit once no turn runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await work();
+      await queued('a', 'b');
+      await click(q('chat-queue-edit-a'));
+      const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
+      await passed();
+      expect(q('chat-queue-wait').textContent).toBe('');
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+      await passed();
+      expect([q('chat-queue-wait').textContent, q('chat-queue-resume')]).toEqual(['The queue waits until you finish editing', null]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the new text of a message that was sent while it was edited', async () => {

@@ -111,9 +111,41 @@ describe('threads board', () => {
     const limit = { status: 'failed', kind: 'limit', message: '' };
     const model = (events: any[]) => applyEvents(createThreadModel('a'), events, { visible: true });
     expect(heldState(createThreadModel('a'))).toEqual({ queued: 0, limited: false });
-    expect(heldState(model([...turn(1, { status: 'completed' }), ...turn(2, limit), { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] }]))).toEqual({ queued: 1, limited: true });
+    expect(heldState(model([...turn(1, { status: 'completed' }), ...turn(2, limit), { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] }]))).toMatchObject({ queued: 1, limited: true });
     expect(heldState(model([...turn(1, limit), ...turn(2, { status: 'completed' })])).limited).toBe(false);
     expect(heldState(model(turn(1, { status: 'failed', kind: 'process-exited', message: '' })))).toEqual({ queued: 0, limited: false, failed: 'process-exited' });
+  });
+});
+
+describe('what a chat leaves to the user', () => {
+  const turn = (n: number, status: object): any[] => [
+    { type: 'turnStarted', turnId: `a:${n}`, origin: 'user' }, { type: 'userMessage', itemId: `a:${n}:0`, text: 'go', attachments: [] }, { type: 'turnEnded', turnId: `a:${n}`, status, durationMs: 1 },
+  ];
+  const queue = { type: 'queueChanged', items: [{ id: 'q', text: 'x', attachments: [], createdAt: 1 }] };
+  const crashed = { type: 'sessionEnded', reason: 'crashed' };
+  const stopped = turn(1, { status: 'interrupted' });
+  const held = (...events: any[]) => heldState(applyEvents(createThreadModel('a'), events, { visible: true }));
+  const placeOf = (state: ReturnType<typeof held>, more = {}) => Object.entries(boardSections({ now: 1, threads: [thread('a', { unread: 1, ...more })], cells: [], held: { a: state } })).find(([, entries]) => entries.length > 0)![0];
+
+  it('is under Needs you: a queue that stands still, and work that the end of unimux cut off', () => {
+    const waits: [ReturnType<typeof held>, string][] = [
+      [held(...stopped, queue), 'Zatrzymano, kolejka czeka na Ciebie'],
+      [held(...turn(1, { status: 'completed' }), queue), 'Kolejka czeka na Ciebie'],
+      [held(...stopped, crashed), 'Praca została przerwana, gdy unimux się zamknął'],
+      [held(...stopped, crashed, queue), 'Praca została przerwana, gdy unimux się zamknął'],
+    ];
+    for (const [state, wait] of waits) expect([state.wait, placeOf(state)]).toEqual([wait, 'needsYou']);
+  });
+
+  it('is not there after a plain stop, while the agent works, and while a limit holds the queue', () => {
+    expect(placeOf(held(...stopped))).toBe('unread');
+    const next = [{ type: 'turnStarted', turnId: 'a:2', origin: 'user' }];
+    for (const state of [held(...stopped, queue, ...next), held(...stopped, crashed, ...next)]) {
+      expect(state.wait).toBeUndefined();
+      expect(placeOf(state, { status: 'working' })).toBe('working');
+    }
+    expect(held(...stopped, crashed, ...turn(2, { status: 'completed' })).wait).toBeUndefined();
+    expect(placeOf(held(...turn(1, { status: 'failed', kind: 'limit', message: '' }), queue))).toBe('waiting');
   });
 });
 
@@ -294,6 +326,8 @@ describe('ThreadsBoard', () => {
       answer({ ok: true, page: { threadId: 'late', events: [{ seq: 1, at: 1, event }], cursor: null, hasOlder: false, wireSeq: 0 } });
       await shown;
     });
-    expect(entriesIn('waiting')).toEqual(['thread-late']);
+    expect(entriesIn('needsYou')).toContain('thread-late');
+    expect(q('board-entry-thread-late').textContent).toContain('The queue waits for you');
+    expect(q('board-entry-thread-late').querySelector('.agent-mark--needsYou')).not.toBeNull();
   });
 });

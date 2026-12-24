@@ -570,7 +570,24 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
     action(r, ctx, "chat:interrupt", |chat, call| async move {
         let thread = call.arg_as(0)?;
-        Ok(chat.interrupt(&thread).await.map(empty))
+        Ok(chat.stop_turn(&thread).await.map(empty))
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:goOn", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let (thread, turn, input) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let sent = match reopen(&ctx, &chat, &thread).await {
+                Ok(None) => chat.go_on(&thread, turn, input).await,
+                Ok(Some(before)) => chat.go_on_after(&thread, turn, input, before).await,
+                Err(refused) => Err(refused),
+            };
+            Ok(sent.map(empty))
+        }
+    });
+    action(r, ctx, "chat:queue:hold", |chat, call| async move {
+        let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.hold_queued(&thread, message).await.map(empty))
     });
     action(r, ctx, "chat:respond", |chat, call| async move {
         let (request, decision) = (call.arg_as(0)?, call.arg_as(1)?);
