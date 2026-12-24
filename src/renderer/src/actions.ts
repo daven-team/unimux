@@ -74,6 +74,7 @@ export function handOverCell(cellId: string): void {
 /** 1.0.6: cells that come back from a detached window: their running ptys are adopted (replayed), never started again. */
 export function adoptCells(cellIds: readonly string[]): void {
   for (const id of cellIds) if (!started.has(id)) aliveAtStart.add(id);
+  takeOverRunning();
 }
 
 export function resetStarted(): void {
@@ -157,6 +158,11 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   }
   // pty survived a renderer reload; its output is replayed
   if (aliveAtStart.delete(cellId)) {
+    // Its process ended before this window had a terminal for it: it stays ended, only the user starts it again.
+    if (terminals.hasEnded(cellId)) {
+      terminals.ended(cellId, 0);
+      return Promise.resolve();
+    }
     terminals.beginCodex(cellId, findCell(getS(), cellId)?.cell.session);
     // Its CLI says nothing twice: what it said to the window before, or to nobody, comes from the backend.
     terminals.awaitSignals(cellId);
@@ -171,20 +177,43 @@ function startOnce(cellId: string, beforeSpawn?: (cellId: string) => void, fromV
   return spawnCell(cellId, cell?.session ? 'resume' : 'new', { byItself: true });
 }
 
-/** What the store shows of a cell since the start of the page (statusFollow.ts) may be over by the time its terminal is taken over. */
+/**
+ * What the store shows of a cell since the start of the page (statusFollow.ts) may be over by the time its terminal is taken
+ * over. A terminal reports no "idle" that it began with; why it is idle (its CLI ended) stays.
+ */
 function followTaken(cellId: string): void {
-  if (!terminals.has(cellId)) return;
-  const status = terminals.status(cellId);
-  if (status === 'idle' && (getUi().statuses[cellId] ?? 'idle') !== 'idle') setUi((ui) => ({ ...withoutStatus(ui, cellId), statuses: { ...ui.statuses, [cellId]: status } }));
+  if (!terminals.has(cellId) || terminals.status(cellId) !== 'idle') return;
+  const shown = getUi().statuses[cellId];
+  if (shown !== 'working' && shown !== 'waiting') return;
+  const detail = terminals.detail(cellId);
+  setUi((ui) => {
+    const { statuses, failures, statusDetails } = withoutStatus(ui, cellId);
+    return { statuses: { ...statuses, [cellId]: 'idle' }, failures, statusDetails: detail ? { ...statusDetails, [cellId]: detail } : statusDetails };
+  });
 }
 
+/** Between two terminals that are taken over: each one parses its history, and the grid on screen comes first. */
+const TAKE_OVER_GAP_MS = 60;
+let takingOver: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * 1.3.0: the CLI in a cell said something and no window holds its terminal yet: a grid that was not opened since the page was
- * loaded again. Its terminal is taken over now, so its status and its alerts come as before.
+ * 1.3.0: this window takes over the terminals of all its cells that run already, not only of the grid on screen: without a
+ * terminal nobody sees that an agent asks something or ended its turn, and its prompt queue stands still. Nothing starts here,
+ * so neither the limit of the background loader nor its wait for a visible window applies. Until a cell has its turn, the
+ * backend keeps what its CLI says. SSH cells are followed by ssh.ts.
  */
-export function takeOverSpeaking(cellId: string): void {
-  // Before the state of the page is there, the backend keeps what the CLI says.
-  if (aliveAtStart.has(cellId) && !terminals.has(cellId) && findCell(getS(), cellId)) ensureStarted(cellId);
+export function takeOverRunning(): void {
+  clearTimeout(takingOver);
+  const next = [...aliveAtStart].filter((id) => {
+    const cell = findCell(getS(), id)?.cell;
+    return !!cell && !cell.ssh && !started.has(id) && cellShownHere(id);
+  });
+  if (!next.length) return;
+  takingOver = setTimeout(() => {
+    const { statuses } = getUi();
+    const id = next.find((cell) => statuses[cell] === 'working' || statuses[cell] === 'waiting') ?? next[0];
+    try { if (aliveAtStart.has(id)) ensureStarted(id); } finally { takeOverRunning(); }
+  }, TAKE_OVER_GAP_MS);
 }
 
 /** "Stop all agents" ended the cell, maybe before it started: from now on only the user starts it. */

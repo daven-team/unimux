@@ -72,11 +72,20 @@ function steadyLine(cellId: string): PromptLine {
 }
 
 /**
- * 1.3.0: nothing may be typed into the cell now, whoever sends it: this window does not know yet what the CLI does, or the CLI
- * asks the user something, and the Enter of a prompt would answer that. Every prompt passes here (deliverPrompt).
+ * 1.3.0: why nothing may be typed into the cell now, whoever sends it: its CLI is gone (its shell would run the prompt as a
+ * command), the CLI asks the user something (the Enter would answer that), or this window does not know yet what the CLI does.
  */
-export function typingBlocked(cellId: string): boolean {
-  if (terminals.isUnknown(cellId) || terminals.isStale(cellId) || terminals.asks(cellId)) return true;
+function whyBlocked(cellId: string): 'ended' | 'asks' | 'unknown' | null {
+  if (terminals.status(cellId) === 'exited' || terminals.detail(cellId)?.kind === 'cli-exited') return 'ended';
+  if (terminals.asks(cellId) || asksUser(cellId)) return 'asks';
+  return terminals.isUnknown(cellId) || terminals.isStale(cellId) ? 'unknown' : null;
+}
+
+/** Every prompt passes here (deliverPrompt). */
+export const typingBlocked = (cellId: string): boolean => whyBlocked(cellId) !== null;
+
+/** The status of the cell says that its CLI asks something. */
+function asksUser(cellId: string): boolean {
   const kind = getUi().statuses[cellId] === 'waiting' ? getUi().statusDetails[cellId]?.kind : undefined;
   // "input" may be a notice above the prompt line ("send a prompt to continue").
   return kind === 'permission' || kind === 'question' || kind === 'elicitation' || (kind === 'input' && !terminals.promptLine(cellId));
@@ -116,9 +125,11 @@ const lineTimer = new ActiveInterval(() => { for (const id of [...lineWaits]) ev
 
 function watchLine(cellId: string, verdict?: QueueVerdict): void {
   const why = verdict?.kind === 'wait' ? verdict.why : undefined;
-  const auto = !!findCell(getS(), cellId)?.cell.promptQueue?.items[0]?.auto;
+  const queue = findCell(getS(), cellId)?.cell.promptQueue;
+  const auto = !!queue?.items[0]?.auto;
+  const unknown = !!queue && !queue.paused && terminals.isUnknown(cellId);
   // A prompt of the user goes out after a turn only, and of that its CLI has to tell.
-  if (terminals.isUnknown(cellId) || (auto && why === 'first') || (why === 'unsure' && (auto || terminals.hooked(cellId)))) lineWaits.add(cellId);
+  if (unknown || (auto && why === 'first') || (why === 'unsure' && (auto || terminals.hooked(cellId)))) lineWaits.add(cellId);
   else lineWaits.delete(cellId);
   lineTimer.set(lineWaits.size > 0);
 }
@@ -224,8 +235,10 @@ export const goOnAfterStart = (cellId: string): void =>
   editQueue(cellId, (q) => (q?.paused === 'exited' && q.items.every((item) => item.keep) ? resumeQueue(q) : q));
 /** "Send now": the user's explicit choice, also while the agent works (it takes it into its own input queue), but no answer to it. */
 export function sendQueuedNow(cellId: string, itemId?: string): void {
-  if (!terminals.has(cellId) || !isStarted(cellId) || terminals.isUnknown(cellId)) return void toast(tr('Komórka nie jest uruchomiona'), 'error');
-  if (typingBlocked(cellId)) return void toast(tr('Agent czeka na Twoją odpowiedź w terminalu. Prompt został w kolejce, wyślij go po odpowiedzi.'), 'error');
+  const why = terminals.has(cellId) && isStarted(cellId) ? whyBlocked(cellId) : 'ended';
+  if (why === 'ended') return void toast(tr('Komórka nie jest uruchomiona'), 'error');
+  if (why === 'asks') return void toast(tr('Agent czeka na Twoją odpowiedź w terminalu. Prompt został w kolejce, wyślij go po odpowiedzi.'), 'error');
+  if (why) return void toast(tr('unimux jeszcze nie wie, co robi agent. Prompt został w kolejce, spróbuj ponownie za chwilę.'), 'error');
   if (!send(cellId, itemId)) toast(tr('Terminal nie przyjmuje wklejania wielu linii naraz, więc prompt nie został wysłany.'), 'error');
 }
 

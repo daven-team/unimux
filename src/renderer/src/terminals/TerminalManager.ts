@@ -472,6 +472,11 @@ class TerminalManager {
     return this.entries.has(cellId);
   }
 
+  /** The process of the cell ended in this page, with or without a terminal here, and none was started since. */
+  hasEnded(cellId: string): boolean {
+    return this.exited.has(cellId);
+  }
+
   /** When the user last typed into the cell's terminal (performance.now()); -Infinity when never. */
   typedAt(cellId: string): number {
     return this.entries.get(cellId)?.typedAt ?? -Infinity;
@@ -534,7 +539,11 @@ class TerminalManager {
     // A hook that came on its own after the question was put may be in the answer too.
     const missed = (known?.missed ?? []).map(({ event, info }) => ({ event, info: info ?? undefined }));
     const heard = new Set(missed.map((hook) => JSON.stringify(hook)));
-    for (const { event, info } of [...missed, ...held.filter((hook) => !heard.has(JSON.stringify(hook)))]) this.hook(cellId, event, info);
+    const late = [...missed, ...held.filter((hook) => !heard.has(JSON.stringify(hook)))];
+    // Of the turns that Codex ended meanwhile only the last one counts: at one moment they would look like a turn that went on
+    // after its first end, and the thread of the cell like that of a sub-agent.
+    const lastEnd = late.map(({ info }) => info?.codex === true).lastIndexOf(true);
+    late.forEach(({ event, info }, i) => { if (!info?.codex || i === lastEnd) this.hook(cellId, event, info); });
     if (missed.length) e.tracker.doubt();
   }
 
@@ -1562,6 +1571,8 @@ class TerminalManager {
     this.exited.add(cellId);
     const e = this.entries.get(cellId);
     if (e) {
+      e.unknown = false; // that its process is gone is all there is to know
+      e.held = undefined;
       e.infer.exited();
       e.term.write(inputModesOff(this.conpty(e)));
       if (!e.remote) e.term.write(`\r\n\x1b[90m[${tr('Terminal')} · ${tr('zakończony')}]\x1b[0m\r\n`);
@@ -1700,6 +1711,7 @@ class TerminalManager {
     try { e.term.dispose(); } catch { /* the canvas is gone with the context */ }
     e.host.remove();
     this.entries.delete(cellId);
+    this.exited.delete(cellId);
     this.remoteCwds.delete(cellId);
     this.pending.delete(cellId);
     // Bytes of a character the terminal was cut in the middle of never belong to a later terminal of the cell.

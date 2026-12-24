@@ -9,7 +9,7 @@ import { cleanWork, DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS, findDetach
 import { activeProject, activeTab, updateCell } from '../../../shared/state';
 import { describeLayout } from '../../../shared/layout';
 import { ptyHostRestartToast } from '../../../shared/ssh';
-import { addAgent, applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart } from '../actions';
+import { addAgent, applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart, takeOverRunning } from '../actions';
 import { adoptDocuments, portableDoc, reopenTarget, tabHandoff } from '../detach';
 import { activateFile, draftStorageKey, isFileDirty, useFileStore, watchFilesOnDisk } from '../files';
 import { databaseWork, dbTabBusy, initDbTabs } from '../db/tabs';
@@ -112,6 +112,7 @@ async function boot(): Promise<void> {
   useStore.getState().init(snapshot);
   terminals.setScrollback(getS().settings.scrollbackLines);
   useStore.subscribe((st, prev) => { if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines); });
+  takeOverRunning();
   await initSsh().catch((error) => reportError('boot', error));
   // 1.0.9: this window serves the prompt queues of the cells it holds.
   initPromptQueue();

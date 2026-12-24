@@ -4,7 +4,7 @@
 // (terminals.takeOver) is told once, and a hook that nobody hears is gone.
 import { isAuxPtyId } from '../../shared/cliInstall';
 import { cellCwd, findCell, getProfile } from '../../shared/state';
-import { cellStopped, takeOverSpeaking } from './actions';
+import { cellStopped } from './actions';
 import { alertForStatus } from './alerts';
 import { handleCellHook, initLoginResume } from './loginResume';
 import { goOnAfterStart } from './promptQueue';
@@ -67,17 +67,14 @@ export function followCells(waits: (cellId: string) => void = () => undefined): 
   });
   window.mc.on('cell:restarted', (cellId, withPrompt) => { terminals.prepareSpawn(cellId); terminals.syncSize(cellId); if (withPrompt) terminals.promptGiven(cellId); goOnAfterStart(cellId); });
   window.mc.on('cell:stopped', cellStopped);
-  window.mc.on('cell:hook', (cellId, event, info) => {
-    handleCellHook(cellId, event, info);
-    takeOverSpeaking(cellId);
-  });
+  window.mc.on('cell:hook', handleCellHook);
   // 1.2.8: cells stopped at the usage limit get `continue` when the live Claude login moves to another account.
   initLoginResume();
 }
 
 /**
- * What the backend knows of the running cells, for the first state of the page: the terminal of a cell whose grid is not on
- * screen is taken over later, that of a detached window never, and both count for the badges and the question before a quit.
+ * What the backend knows of the running cells, for the first state of the page: the terminals are taken over one by one after
+ * it (takeOverRunning), those of a detached window never, and all count for the badges and the question before a quit.
  * `isHere`: this window shows the cell; of the others it only knows the status, as `detach:status` tells it.
  */
 export async function knownStatuses(cellIds: readonly string[], isHere: (cellId: string) => boolean): Promise<Pick<Ui, 'statuses' | 'failures' | 'statusDetails'>> {

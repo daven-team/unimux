@@ -17,7 +17,7 @@ import { initNotices, showNotices } from './notices';
 import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
 import { initBackgroundLoader } from './backgroundLoader';
-import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart } from './actions';
+import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart, takeOverRunning } from './actions';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
@@ -111,6 +111,8 @@ async function bootSteps(): Promise<void> {
   // At once: agents may work already (a reload), and a quit asks only when the window said so.
   bootStep(initQuitGuard);
   followScrollback();
+  // The agents of the grids that are not on screen are followed again too.
+  bootStep(takeOverRunning);
   await bootRest(mcpInfo);
   window.mc.startupMark?.('renderer-boot');
 }

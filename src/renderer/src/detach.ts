@@ -7,7 +7,7 @@ import { detachedGridIds, findDetached, splitHandoffs, type DetachedReopen, type
 import type { DbSessionState } from '../../shared/db';
 import type { CellStatus } from '../../shared/status';
 import { neighbourAfterClose, parseWorkspaceKey } from '../../shared/workspaceOrder';
-import { adoptCells, handOverCell, isStarted, selectTab } from './actions';
+import { adoptCells, handOverCell, isStarted, selectTab, takeOverRunning } from './actions';
 import { setDetachedWork } from './closeGuard';
 import { adoptDbTab, exportDbTab, forgetMovedDbTab, openSqlTab, reopenDbTab, settleQueryBeforeMove, waitDbTabIdle } from './db/tabs';
 import { activateFile, draftStorageKey, dropTab, openDiffTab, openFile, openLocalFile, openRemoteFile, retryFile, useFileStore, type FileDocument } from './files';
@@ -196,6 +196,7 @@ export function initDetachFollow(): void {
       if (project && tab) selectTab(project.id, tab);
     }
     away = now;
+    takeOverRunning(); // several grids may come back at once, only one is brought to the front
   });
   window.mc.on('detach:returned', (back) => {
     if (back.target.kind === 'grid') {
