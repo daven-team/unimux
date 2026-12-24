@@ -658,6 +658,23 @@ impl Shared {
         Err(ChatError { folder, ..ChatError::new(code, self.deps.tr(key, &[])).with_key(key) })
     }
 
+    /// [`Shared::check_folder`] for a message to `thread`, before the thread is brought back. While Git still removes its
+    /// worktree the folder may be gone already: the thread goes on in the project's folder, or in a new worktree made from it.
+    pub fn check_folder_of(&self, thread: &ChatThread) -> Result<(), ChatError> {
+        let cwd = {
+            // The index gets the new folder before the old one leaves `removing`.
+            let removing = self.removing.lock();
+            let now = self.index.get(&thread.id);
+            let known = now.as_ref().unwrap_or(thread);
+            match &known.worktree {
+                Some(worktree) if removing.contains(&worktree.path) => self.deps.project_root(&known.project_id),
+                _ => None,
+            }
+            .unwrap_or_else(|| PathBuf::from(&known.cwd))
+        };
+        self.check_folder(&thread.provider, &thread.project_id, &cwd)
+    }
+
     fn untrusted_folder(&self, provider: &ProviderId, project_id: &str, cwd: &Path) -> Option<PathBuf> {
         let transport = self.deps.descriptor(provider).and_then(|d| d.agent).map(|a| a.transport);
         let root = self.deps.project_root(project_id);
@@ -1181,8 +1198,8 @@ impl ChatService {
     }
 
     /// Whether a thread this service does not know is really gone. Every clean-up of what is kept for threads (queues, branch
-    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged, now or at an earlier start, and an
-    /// unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
+    /// files, attachments) has to ask first: while it is false, `threads.json` was damaged or gone, now or at an earlier
+    /// start, and an unknown thread may be one that was lost with it. See [`ThreadIndex::is_sound`].
     pub fn index_is_sound(&self) -> bool {
         self.shared.index.is_sound()
     }
@@ -1613,7 +1630,7 @@ impl ChatService {
             && let Some(mut t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
         {
             // The members the message goes to have nobody to ask.
-            self.shared.check_folder(&t.provider, &t.project_id, Path::new(&t.cwd))?;
+            self.shared.check_folder_of(&t)?;
             t.archived &= before.is_none();
             if interceptor.intercept(&t, &input).await != SendDecision::Handled {
                 return own(input, self.shared.prepared(thread, before)).await?;

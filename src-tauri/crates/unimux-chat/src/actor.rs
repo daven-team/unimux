@@ -1058,7 +1058,7 @@ impl Actor {
         if self.asker.is_none() {
             return Ok(());
         }
-        self.shared.check_folder(&thread.provider, &thread.project_id, Path::new(&thread.cwd))?;
+        self.shared.check_folder_of(thread)?;
         if let Some(max) = self.shared.is_full(&self.thread) {
             return Err(self.cap_reached(max));
         }
@@ -1477,7 +1477,7 @@ impl Actor {
             return Some(Ok(()));
         }
         let thread = self.shared.index.get(&self.thread)?;
-        if let Err(e) = self.shared.check_folder(&thread.provider, &thread.project_id, Path::new(&thread.cwd)) {
+        if let Err(e) = self.shared.check_folder_of(&thread) {
             return Some(Err(e));
         }
         if self.adapter.is_some() || self.before.is_none() {
