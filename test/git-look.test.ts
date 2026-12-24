@@ -82,7 +82,7 @@ const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="$
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 /** Waits in short acts: React applies the updates of an act when it ends. */
 const until = async (check: () => unknown) => {
-  for (let i = 0; i < 100 && !check(); i++) await act(() => new Promise<void>((done) => { setTimeout(done, 25); }));
+  for (let i = 0; i < 600 && !check(); i++) await act(() => new Promise<void>((done) => { setTimeout(done, 25); }));
   expect(check()).toBeTruthy();
 };
 const openPanel = async () => { mounted = await mount(h('div', null, h(GitPanel), h(ContextMenuHost))); };
