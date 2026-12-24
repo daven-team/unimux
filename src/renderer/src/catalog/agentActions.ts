@@ -58,6 +58,7 @@ export async function moveToBin(path: string, confirm: Confirm, remove: (isForGo
     message: tr('Nie udało się przenieść do kosza: {path}. Usuniętego na stałe nie da się odzyskać.', { path }),
     confirmLabel: tr('Usuń na stałe'),
     tone: 'danger',
+    cautious: true,
   });
   return isWanted ? request(() => remove(true)) : null;
 }
