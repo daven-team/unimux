@@ -6,9 +6,10 @@ use std::collections::BTreeMap;
 
 use super::{Actor, OpenTurn, Reply};
 use crate::adapter::{ChatError, ChatErrorCode, SendMode, UserInput};
-use crate::event::{Answer, ApprovalQuestion, ApprovalRequest, ChatItem, ItemBody, QuestionState, ThreadEvent, TurnOrigin};
+use crate::event::{Answer, ApprovalQuestion, ChatItem, ItemBody, QuestionState, ThreadEvent, TurnOrigin};
 use crate::ids::{ItemId, RequestId};
 use crate::notices;
+use crate::store::open_questions;
 
 pub(crate) type Answers = BTreeMap<String, Answer>;
 
@@ -20,6 +21,10 @@ pub(super) struct Answering {
 
 fn refused(message: &str) -> ChatError {
     ChatError::new(ChatErrorCode::Refused, message)
+}
+
+fn not_open() -> ChatError {
+    refused("the question is not open any more").with_key(notices::QUESTION_NOT_OPEN)
 }
 
 /// The message that answers `questions`: each one with its answer below it. Nothing for those without one.
@@ -34,21 +39,60 @@ fn message_of(questions: &[ApprovalQuestion], answers: &Answers) -> String {
 }
 
 impl Actor {
-    /// Remembers a question of the agent, to keep it when nobody answers in time. One with a secret has nothing to keep.
-    pub(super) fn note_asked(&mut self, id: &RequestId, request: &ApprovalRequest) {
-        if let Some(questions) = request.lasting_questions() {
-            self.asked.insert(id.clone(), questions.to_vec());
+    /// Reads the `count` open questions of the index from the log. Not under the lock of the actors: the log can be long.
+    pub(super) async fn load_questions(&mut self, count: u32) {
+        if count == 0 {
+            return;
         }
+        let (dirs, thread) = (self.shared.dirs.clone(), self.thread.clone());
+        let read = tokio::task::spawn_blocking(move || open_questions(&dirs, &thread, count as usize));
+        self.questions = read.await.unwrap_or_default();
     }
 
-    /// Shows `questions` as an open item of the turn that runs, or of the last one.
+    /// The newest page has `open` open questions, another number than was known here: the index was saved without them, or
+    /// by a build that knows none. The log is right, so a card on screen can always be answered and closed.
+    pub(super) fn recount_questions(&mut self, open: usize) {
+        self.flush();
+        if open > self.questions.len() && !self.flush_failed {
+            self.questions = open_questions(&self.shared.dirs, &self.thread, open);
+        }
+        if self.shared.index.get(&self.thread).is_some_and(|t| t.archived) {
+            self.close_questions();
+        }
+        self.refresh_status();
+    }
+
+    /// Remembers the questions of a request, to keep them when nobody answers in time. The same ones from before are over:
+    /// the user answers them here.
+    pub(super) fn note_asked(&mut self, id: RequestId, questions: Vec<ApprovalQuestion>) {
+        let before = self.asking_the_same(&questions);
+        self.asked.insert(id, questions);
+        self.settle_all(&before);
+    }
+
+    /// The open items with just these questions.
+    fn asking_the_same(&self, asked: &[ApprovalQuestion]) -> Vec<ItemId> {
+        let is_same = |item: &&ChatItem| match &item.body {
+            ItemBody::Question { questions, .. } => questions.iter().map(|q| &q.text).eq(asked.iter().map(|q| &q.text)),
+            _ => false,
+        };
+        self.questions.iter().filter(is_same).map(|item| item.id.clone()).collect()
+    }
+
+    /// Shows `questions` as an open item of the turn that runs, or of the last one, instead of an open one that asks the same.
     pub(super) fn open_question(&mut self, questions: Vec<ApprovalQuestion>) {
+        if questions.is_empty() {
+            return;
+        }
+        let before = self.asking_the_same(&questions);
         let Some(turn_id) = self.turn.as_ref().map(|turn| &turn.id).or(self.last_turn.as_ref()).cloned() else { return };
         let id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
         let body = ItemBody::Question { questions, state: QuestionState::Open, answers: None };
         let item = ChatItem { id, turn_id, started_at: self.now(), ended_at: None, body };
         self.questions.push(item.clone());
         self.emit(ThreadEvent::ItemStarted { item });
+        self.settle_all(&before);
+        self.flush();
         self.refresh_status();
     }
 
@@ -85,7 +129,11 @@ impl Actor {
 
     /// [`Self::on_answer`] while a session starts: the message waits for it.
     pub(super) fn answer_while_starting(&mut self, item: ItemId, answers: Option<Answers>, reply: Reply<Result<(), ChatError>>) {
-        // The start may be for an answer itself.
+        // The start may be for an answer itself, which is no message yet: a second one to the same question is too late.
+        if self.answering.as_ref().is_some_and(|answering| answering.item == item) {
+            let _ = reply.send(Err(not_open()));
+            return;
+        }
         let earlier = self.answering.take();
         if let Some((input, reply)) = self.take_answer(item, answers, reply) {
             self.shared.touch(&self.thread);
@@ -104,15 +152,13 @@ impl Actor {
         answers: Option<Answers>,
         reply: Reply<Result<(), ChatError>>,
     ) -> Option<(UserInput, Reply<Result<(), ChatError>>)> {
-        let on_its_way = self.answering.as_ref().is_some_and(|answering| answering.item == item);
-        let known = self.questions.iter().find(|open| open.id == item && !on_its_way);
+        let known = self.questions.iter().find(|open| open.id == item);
         let Some(ItemBody::Question { questions, .. }) = known.map(|open| &open.body) else {
-            let _ = reply.send(Err(refused("the question is not open any more").with_key(notices::QUESTION_NOT_OPEN)));
+            let _ = reply.send(Err(not_open()));
             return None;
         };
         let Some(mut answers) = answers else {
-            self.settle(&item, QuestionState::Closed, None);
-            self.refresh_status();
+            self.settle_all(&[item]);
             let _ = reply.send(Ok(()));
             return None;
         };
@@ -126,28 +172,43 @@ impl Actor {
         Some((UserInput { text, attachments: Vec::new() }, reply))
     }
 
-    /// The thread has a message now: the open question it answers is answered, and an ordinary one of the user closes them all.
+    /// The thread has a message now: the open question it answers is answered, and an ordinary one of the user closes them all,
+    /// also those of a request that still waits: they do not open when its time is up.
     pub(super) fn settle_questions(&mut self, origin: TurnOrigin) {
         match self.answering.take() {
-            Some(Answering { item, answers }) => self.settle(&item, QuestionState::Answered, Some(answers)),
-            None if origin == TurnOrigin::User => return self.close_questions(),
-            None => return,
+            Some(Answering { item, answers }) => {
+                self.settle(&item, QuestionState::Answered, Some(answers));
+                self.flush();
+                self.refresh_status();
+            }
+            None if origin == TurnOrigin::User => {
+                self.asked.values_mut().for_each(Vec::clear);
+                self.close_questions();
+            }
+            None => {}
         }
-        self.refresh_status();
     }
 
     /// Closes the open questions without an answer, except the one whose answer is on its way.
     pub(super) fn close_questions(&mut self) {
         let answering = self.answering.as_ref().map(|answering| &answering.item);
         let open: Vec<ItemId> = self.questions.iter().map(|q| &q.id).filter(|id| Some(*id) != answering).cloned().collect();
-        for item in &open {
-            self.settle(item, QuestionState::Closed, None);
-        }
-        if !open.is_empty() {
-            self.refresh_status();
-        }
+        self.settle_all(&open);
     }
 
+    /// Closes `items` without an answer.
+    fn settle_all(&mut self, items: &[ItemId]) {
+        if items.is_empty() {
+            return;
+        }
+        for item in items {
+            self.settle(item, QuestionState::Closed, None);
+        }
+        self.flush();
+        self.refresh_status();
+    }
+
+    /// The log is written right after it: the window draws a card for every question that is open there.
     fn settle(&mut self, item: &ItemId, now_is: QuestionState, given: Option<Answers>) {
         let Some(at) = self.questions.iter().position(|open| &open.id == item) else { return };
         let mut item = self.questions.remove(at);

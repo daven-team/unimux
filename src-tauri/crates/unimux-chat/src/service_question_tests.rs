@@ -237,6 +237,120 @@ async fn an_answer_and_a_message_during_a_start_keep_their_order() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_question_closed_just_before_a_crash_stays_closed() {
+    let h = harness_with(|s| s.approval_timeout_minutes = 1, AdapterCaps::all());
+    // The session is live: nothing else writes the log.
+    let t = asked(&h, vec![which()]).await;
+    h.settle_for(Duration::from_secs(70)).await;
+    h.svc.answer_question(&t, open_one(&h, &t).await, None).await.unwrap();
+    let h = next_run(h, true).await;
+    let page = h.svc.read(&t, None).await.unwrap();
+    let states: Vec<_> = shown(page.events.into_iter().map(|e| e.event)).into_iter().map(|(_, state, _)| state).collect();
+    assert_eq!((states, h.thread(&t).open_questions), (vec![QuestionState::Closed], 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_card_on_the_page_can_be_settled_whatever_the_index_says() {
+    for how in ["answer", "close", "write"] {
+        let h = harness(AdapterCaps::all());
+        let t = with_open_question(&h).await;
+        // An earlier build saved the index without what it does not know.
+        h.svc.shared.index.update(&t, |t| (t.open_questions, t.needs_you) = (0, false));
+        let item = open_one(&h, &t).await;
+        h.settle().await;
+        assert_eq!((h.thread(&t).open_questions, h.thread(&t).needs_you), (1, true), "the board has it again");
+        match how {
+            "answer" => h.svc.answer_question(&t, item, answers("db", "sqlite")).await.unwrap(),
+            "close" => h.svc.answer_question(&t, item, None).await.unwrap(),
+            _ => h.svc.send(&t, input("go on"), SendMode::Queue).await.unwrap(),
+        }
+        h.settle().await;
+        let state = if how == "answer" { QuestionState::Answered } else { QuestionState::Closed };
+        assert_eq!((h.thread(&t).open_questions, shown(h.events(&t))[0].1), (0, state), "{how}");
+        // The other way round: a count without a question.
+        h.svc.close(&t).await.unwrap();
+        h.settle().await;
+        h.svc.shared.index.update(&t, |t| (t.open_questions, t.needs_you) = (1, true));
+        h.svc.read(&t, None).await.unwrap();
+        h.settle().await;
+        assert_eq!((h.thread(&t).open_questions, h.thread(&t).needs_you), (0, false), "{how}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_on_its_way_is_the_only_one() {
+    for second in [answers("db", "postgres"), None] {
+        let h = harness(AdapterCaps::all());
+        let t = with_open_question(&h).await;
+        let item = open_one(&h, &t).await;
+        h.deps.set_searching(true);
+        let end_search = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            h.deps.set_searching(false);
+        };
+        let late = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            h.svc.answer_question(&t, item.clone(), second).await
+        };
+        let first = h.svc.answer_question(&t, item.clone(), answers("db", "sqlite"));
+        let (first, late, ()) = tokio::join!(first, late, end_search);
+        h.settle().await;
+        assert_eq!(first.map_err(|e| e.message), Ok(()));
+        assert_eq!(late.unwrap_err().key.as_deref(), Some(notices::QUESTION_NOT_OPEN));
+        assert_eq!(messages(&h.events(&t)), ["go", "> Which database?\nsqlite"]);
+        assert_eq!(shown(h.events(&t)), [(item, QuestionState::Answered, Some("sqlite".to_string()))]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_while_the_agent_waits_answers_its_question() {
+    let h = harness(AdapterCaps::all());
+    let t = asked(&h, vec![which()]).await;
+    h.svc.send(&t, input("use postgres"), SendMode::Queue).await.unwrap();
+    h.settle_for(HOUR).await;
+    assert_eq!((h.thread(&t).needs_you, shown(h.events(&t))), (false, Vec::new()));
+    assert_eq!(messages(&h.events(&t)), ["go", "use postgres"]);
+    // It was no request for a permission either.
+    assert!(!h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::APPROVAL_EXPIRED)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_question_asked_again_is_open_once() {
+    for answered in [true, false] {
+        let h = harness_with(|s| s.approval_timeout_minutes = 1, AdapterCaps::all());
+        let ask = || ScriptStep::Approval(question_request(vec![which()]));
+        h.factory.push_turn(vec![ask(), ask(), ScriptStep::EndTurn(TurnStatus::Completed)]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle_for(Duration::from_secs(70)).await;
+        let states = || shown(h.events(&t)).into_iter().map(|(_, state, _)| state).collect::<Vec<_>>();
+        assert_eq!((h.thread(&t).status, states()), (ThreadStatus::NeedsYou, vec![QuestionState::Closed]));
+        if answered {
+            let decision =
+                ApprovalDecision { option_id: "answer".into(), answers: answers("db", "sqlite"), ..Default::default() };
+            h.svc.respond(&h.pending_request(&t), decision).await.unwrap();
+        }
+        h.settle_for(HOUR).await;
+        let after = if answered { vec![QuestionState::Closed] } else { vec![QuestionState::Closed, QuestionState::Open] };
+        assert_eq!((states(), h.thread(&t).open_questions), (after, u32::from(!answered)));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_search_for_open_questions_ends_with_the_last_one_it_needs() {
+    let h = harness(AdapterCaps::all());
+    let t = with_open_question(&h).await;
+    let dirs = &h.svc.shared.dirs;
+    let mut log = crate::store::EventLog::open(dirs, &t);
+    let body = ItemBody::Question { questions: vec![which()], state: QuestionState::Open, answers: None };
+    let item = ChatItem { id: ItemId("newer".into()), turn_id: TurnId::of(&t, 1), started_at: 1, ended_at: None, body };
+    log.append(1, &ThreadEvent::ItemStarted { item });
+    log.flush().unwrap();
+    let found = |at_most| crate::store::open_questions(dirs, &t, at_most).into_iter().map(|q| q.id.0).collect::<Vec<_>>();
+    assert_eq!((found(0).len(), found(1), found(9).len()), (0, vec!["newer".to_string()], 2));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_question_of_a_turn_the_user_stopped_and_of_an_archived_thread_is_over() {
     let h = harness(AdapterCaps::all());
     let t = asked(&h, vec![which()]).await;

@@ -362,12 +362,16 @@ pub(crate) fn expired_requests(dirs: &ChatDirs, thread: &ThreadId) -> Vec<Approv
 /// Lines without this are of no question: looking for it is much faster than reading the whole line.
 const QUESTION_MARK: &[u8] = b"\"question\"";
 
-/// The `question` items of the thread that are still open, oldest first.
-pub(crate) fn open_questions(dirs: &ChatDirs, thread: &ThreadId) -> Vec<ChatItem> {
+/// The newest `at_most` `question` items of the thread that are still open, oldest first. Reads no further back than to them.
+pub(crate) fn open_questions(dirs: &ChatDirs, thread: &ThreadId, at_most: usize) -> Vec<ChatItem> {
     let (mut settled, mut found) = (HashSet::new(), Vec::new());
-    for path in [dirs.log(thread), dirs.old_log(thread)] {
+    'files: for path in [dirs.log(thread), dirs.old_log(thread)] {
         let Ok(Some((mut lines, _))) = ReverseLines::open(&path, None) else { continue };
-        while let Ok(Some((_, line))) = lines.next_line() {
+        loop {
+            if found.len() >= at_most {
+                break 'files;
+            }
+            let Ok(Some((_, line))) = lines.next_line() else { break };
             if !line.windows(QUESTION_MARK.len()).any(|part| part == QUESTION_MARK) {
                 continue;
             }

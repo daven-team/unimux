@@ -137,8 +137,10 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
         log.append(now_ms, &ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
         if log.flush().is_ok() {
             repaired += 1;
-            let open = u32::try_from(open_questions(dirs, &thread).len()).unwrap_or(u32::MAX);
-            if asked > 0 || index.get(&thread).is_some_and(|t| t.open_questions != open) {
+            let known = index.get(&thread).map_or(0, |t| t.open_questions);
+            let open = open_questions(dirs, &thread, asked + known as usize).len();
+            let open = u32::try_from(open).unwrap_or(u32::MAX);
+            if open != known {
                 index.update(&thread, |t| (t.open_questions, t.needs_you) = (open, open > 0));
                 index.schedule_save();
             }

@@ -60,7 +60,7 @@ use crate::service::{
     ChatDeps, DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread,
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
-use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq, open_questions};
+use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{ChatThread, PersistedEvent, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
@@ -198,6 +198,10 @@ pub(crate) enum Cmd {
         /// See [`Before`].
         before: Option<Before>,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// The newest page has this many open questions, and not as many were known.
+    RecountQuestions {
+        open: usize,
     },
     /// See [`crate::service::ChatService::is_user_turn`].
     IsUserTurn {
@@ -643,7 +647,7 @@ struct Actor {
     untold: HashMap<RequestId, String>,
     /// Those of them that ran out since the last message: the next one tells the agent.
     expired: Vec<String>,
-    /// The questions of the open requests that stay open when nobody answers in time.
+    /// The questions of the open requests that stay open when nobody answers in time; none once the user wrote instead.
     asked: HashMap<RequestId, Vec<ApprovalQuestion>>,
     /// The open `question` items, oldest first.
     questions: Vec<ChatItem>,
@@ -684,7 +688,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let indexed = shared.index.get(&thread);
     let is_branch = indexed.as_ref().is_some_and(|t| t.branch_from_item_id.is_some());
     let archived = indexed.as_ref().is_some_and(|t| t.archived);
-    let has_questions = indexed.as_ref().is_some_and(|t| t.open_questions > 0);
+    let open_questions = indexed.as_ref().map_or(0, |t| t.open_questions);
     let status = match indexed.map(|t| t.status) {
         Some(s @ (ThreadStatus::Idle | ThreadStatus::Stopped | ThreadStatus::Error)) => s,
         Some(_) => ThreadStatus::Stopped,
@@ -692,7 +696,6 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     };
     let log = EventLog::open(&shared.dirs, &thread);
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
-    let questions = if has_questions { open_questions(&shared.dirs, &thread) } else { Vec::new() };
     let saved = SavedQueue::load(&shared.dirs, &thread).unwrap_or_default().items;
     let queued_origins = saved.iter().filter_map(|m| Some((m.message.id.clone(), m.origin?))).collect();
     let queue: VecDeque<QueuedMessage> = saved.into_iter().map(|m| m.message).collect();
@@ -751,7 +754,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         untold: HashMap::new(),
         expired,
         asked: HashMap::new(),
-        questions,
+        questions: Vec::new(),
         answering: None,
         tool_requests: HashMap::new(),
         allowed_tools: SessionAllowList::default(),
@@ -768,7 +771,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         quiet: false,
         late_media: 0,
     };
-    tokio::spawn(actor.run());
+    tokio::spawn(actor.run(open_questions));
     ActorHandle { tx, id, open }
 }
 
@@ -799,7 +802,9 @@ fn client_kind(transport: AgentTransport) -> McpClientKind {
 }
 
 impl Actor {
-    async fn run(mut self) {
+    /// `open_questions`: how many the index counts.
+    async fn run(mut self, open_questions: u32) {
+        self.load_questions(open_questions).await;
         loop {
             let cmd = match self.deferred.pop_front() {
                 Some(cmd) => cmd,
@@ -1023,6 +1028,7 @@ impl Actor {
                 self.note_before(before);
                 self.on_answer(item, answers, reply).await;
             }
+            Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::IsUserTurn { reply } => {
                 let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
             }
@@ -1151,6 +1157,7 @@ impl Actor {
                 self.note_before(before);
                 self.answer_while_starting(item, answers, reply);
             }
+            Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::KeepForOthers { before, reply, .. } => {
                 let _ = reply.send(Ok(Kept::Not(before)));
             }
@@ -3168,9 +3175,12 @@ impl Actor {
         let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
         let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
         self.approvals.insert(id.clone());
-        self.note_asked(&id, &request);
+        let asked = request.lasting_questions().map(<[_]>::to_vec);
         request.request_id = id.clone();
         self.emit(ThreadEvent::Approval { request });
+        if let Some(questions) = asked {
+            self.note_asked(id.clone(), questions);
+        }
         self.refresh_status();
         (id, decided)
     }

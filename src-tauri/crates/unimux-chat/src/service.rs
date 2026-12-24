@@ -32,8 +32,8 @@ use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::codex::session as codex;
 use crate::event::{
-    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, LimitWindow, NoticeLevel, QueuedMessage, ThreadEvent,
-    TitleSource, TurnOrigin,
+    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
+    ThreadEvent, TitleSource, TurnOrigin,
 };
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
@@ -1097,6 +1097,27 @@ fn fold_running(events: &mut Vec<PersistedEvent>, running: Vec<ChatItem>, next_s
     }
 }
 
+fn count_questions(items: &[ChatItem]) -> usize {
+    items.iter().filter(|item| matches!(item.body, ItemBody::Question { .. })).count()
+}
+
+/// How many questions `events` leave open.
+fn count_open(events: &[PersistedEvent]) -> usize {
+    let mut open = HashSet::new();
+    for PersistedEvent { event, .. } in events {
+        match event {
+            ThreadEvent::ItemStarted { item } if matches!(item.body, ItemBody::Question { .. }) => {
+                open.insert(&item.id);
+            }
+            ThreadEvent::ItemCompleted { item } => {
+                open.remove(&item.id);
+            }
+            _ => {}
+        }
+    }
+    open.len()
+}
+
 /// A message of the user for the thread itself.
 fn user_message(input: UserInput, mode: SendMode, before: Option<Before>, reply: oneshot::Sender<Result<(), ChatError>>) -> Cmd {
     Cmd::Send { input, mode, origin: TurnOrigin::User, again: false, before, reply }
@@ -1878,10 +1899,11 @@ impl ChatService {
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
-            let asks = idle && shared.index.get(thread).is_some_and(|t| t.open_questions > 0);
+            let indexed = shared.index.get(thread).map_or(0, |t| t.open_questions as usize);
+            let known = if idle { indexed } else { count_questions(&tail.running) };
             let on_disk = tail.unflushed.first().map_or(tail.next_seq, |e| e.seq);
             let read = move || {
-                let questions = if asks { open_questions(&dirs, &id) } else { Vec::new() };
+                let questions = if idle && known > 0 { open_questions(&dirs, &id, known) } else { Vec::new() };
                 Ok((read_tail(&dirs, &id, PAGE_EVENTS, on_disk)?, questions))
             };
             let (mut page, questions) = read_store(read).await?;
@@ -1894,6 +1916,10 @@ impl ChatService {
             fold_running(&mut page.events, [tail.running, questions].concat(), tail.next_seq);
             fold_starting(&mut page.events, tail.starting, tail.next_seq);
             page.wire_seq = Some(tail.wire_seq);
+            let open = count_open(&page.events);
+            if open != known {
+                let _ = shared.dispatch(thread, Cmd::RecountQuestions { open });
+            }
             return Ok(page);
         }
     }
