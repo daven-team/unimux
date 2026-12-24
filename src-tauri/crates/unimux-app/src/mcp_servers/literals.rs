@@ -5,112 +5,17 @@
 use std::ops::Range;
 
 use unimux_agents::launch::user_mcp::replace_references;
+use unimux_core::secrets::{has_key_start, is_p_option, is_secret_name, is_switch};
 
-/// Parts of a name whose value is a secret; the name in small letters, without `-`, `_` and the like.
-const SECRET_PARTS: [&str; 13] = [
-    "token",
-    "secret",
-    "passw",
-    "passphrase",
-    "pwd",
-    "apikey",
-    "accesskey",
-    "privatekey",
-    "authorization",
-    "credential",
-    "cookie",
-    "bearer",
-    "signature",
-];
-const SECRET_NAMES: [&str; 6] = ["auth", "code", "pass", "pat", "pin", "sig"];
-/// Last words of a name that are enough: `DB_PASS`, `X-Auth`, `GITHUB_PAT`.
-const SECRET_ENDS: [&str; 3] = ["auth", "pass", "pat"];
-/// Names with such a part that say where the secret is, or how long it may be.
-const OTHER_ENDS: [&str; 17] = [
-    "file", "path", "dir", "folder", "url", "uri", "endpoint", "name", "header", "type", "env", "var", "id", "tokens", "limit",
-    "length", "ttl",
-];
-/// Switches that take no value: `--no-auth server.js`.
-const SWITCH_STARTS: [&str; 7] = ["no", "disable", "skip", "allow", "enable", "use", "with"];
 /// Values that say how, not what.
 const PLAIN_VALUES: [&str; 8] = ["true", "false", "none", "null", "oauth", "basic", "bearer", "env"];
 const SCHEMES: [&str; 4] = ["bearer ", "basic ", "token ", "apikey "];
 /// Options whose value is `name:password`.
 const LOGIN_FLAGS: [&str; 5] = ["-u", "-U", "--user", "--userpwd", "--proxy-user"];
-/// First words of the options with one dash that are no `-p<password>`: `-port`, `-project-id`.
-const P_OPTIONS: [&str; 39] = [
-    "pack",
-    "package",
-    "page",
-    "parallel",
-    "param",
-    "parent",
-    "pass",
-    "passphrase",
-    "passwd",
-    "password",
-    "pat",
-    "path",
-    "pattern",
-    "persist",
-    "pid",
-    "pin",
-    "ping",
-    "pipe",
-    "pkg",
-    "plain",
-    "platform",
-    "plugin",
-    "policy",
-    "poll",
-    "pool",
-    "port",
-    "prefix",
-    "preset",
-    "pretty",
-    "preview",
-    "print",
-    "private",
-    "profile",
-    "project",
-    "prompt",
-    "protocol",
-    "provider",
-    "proxy",
-    "public",
-];
 /// Commands that run a package, and what may stand between them and its name. Their `-p` is a package.
 const RUNNERS: [&str; 9] = ["npx", "pnpx", "bunx", "uvx", "npm", "pnpm", "yarn", "bun", "uv"];
 const RUNNER_COMMANDS: [&str; 5] = ["exec", "dlx", "x", "run", "tool"];
-/// How well-known keys begin (`eyJ`: a JWT).
-const KEY_STARTS: [&str; 24] = [
-    "sk-",
-    "sk_",
-    "pk_",
-    "rk_",
-    "xai-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "github_pat_",
-    "glpat-",
-    "AIza",
-    "AKIA",
-    "ASIA",
-    "eyJ",
-    "xox",
-    "npm_",
-    "hf_",
-    "ntn_",
-    "secret_",
-    "lin_api_",
-    "figd_",
-    "dop_v1_",
-    "pat-",
-];
-/// The shortest text that counts as such a key, and the shortest run of mixed letters and digits that does without one.
-const MIN_KEY: usize = 12;
+/// The shortest run of mixed letters and digits that counts as a key without a known beginning.
 const MIN_RANDOM: usize = 16;
 
 /// `text` with the answer of `ask` in the place of every secret in it. `ask` gets what the secret is called (`--api-key`).
@@ -174,18 +79,6 @@ fn is_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
-fn is_secret_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let last = name.rsplit(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
-    let has_secret_end = SECRET_ENDS.contains(&last);
-    let name: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
-    let is_secret = has_secret_end
-        || SECRET_PARTS.iter().any(|p| name.contains(p))
-        || name.ends_with("key")
-        || SECRET_NAMES.contains(&name.as_str());
-    is_secret && !OTHER_ENDS.iter().any(|e| name.ends_with(e))
-}
-
 /// A file or folder of this computer.
 fn is_path(text: &str) -> bool {
     let drive = text.as_bytes().get(1) == Some(&b':') && matches!(text.as_bytes().get(2), Some(b'\\' | b'/'));
@@ -231,7 +124,7 @@ fn find(text: &str, previous: Option<&str>) -> Vec<(Range<usize>, String)> {
     let mut found = Found { text, secrets: Vec::new() };
     if let Some(flag) = previous.filter(|p| p.starts_with('-') && !p.contains(['=', ':', ' ']) && !text.starts_with("--")) {
         let name = flag.trim_start_matches('-');
-        if is_secret_name(name) && !SWITCH_STARTS.iter().any(|s| name.to_ascii_lowercase().starts_with(s)) {
+        if is_secret_name(name) && !is_switch(name) {
             found.value(0..text.len(), name);
         }
     }
@@ -313,9 +206,7 @@ impl Found<'_> {
         let password = if previous == "-p" {
             Some(value_at(0)).filter(|r| !word.starts_with('-') && !is_path(&self.text[r.clone()]))
         } else {
-            let first = |w: &str| w.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default().to_string();
-            let is_option = |w: &str| P_OPTIONS.iter().any(|o| *o == w || w.strip_suffix('s') == Some(*o));
-            let is_attached = |w: &&str| !w[2..].is_empty() && !is_option(&first(&w[1..]));
+            let is_attached = |w: &&str| !w[2..].is_empty() && !is_p_option(w);
             let word = Some(word).filter(|w| w.starts_with("-p")).filter(is_attached);
             word.map(|w| value_at(if w[2..].starts_with('=') { 3 } else { 2 }))
         };
@@ -409,11 +300,6 @@ impl Found<'_> {
             }
         }
     }
-}
-
-fn has_key_start(word: &str) -> bool {
-    let is_mixed = word.bytes().any(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
-    word.len() >= MIN_KEY && is_mixed && KEY_STARTS.iter().any(|s| word.starts_with(s))
 }
 
 fn is_random(word: &str) -> bool {
