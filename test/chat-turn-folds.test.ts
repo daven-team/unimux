@@ -117,6 +117,27 @@ describe('a subagent that runs on after its turn', () => {
     const newest = applyPage(createThreadModel('t1'), page(second, 50, 'c'), 'tail');
     expect(keys(applyPage(newest, page(first, 0, null), 'older'))).toEqual(all);
   });
+  it('leaves its own calls in the fold of the turn they began in', () => {
+    const call = (n: number, id: string, body: 'c' | 'k', isDone: boolean): ThreadEvent =>
+      ({ type: isDone ? 'itemCompleted' : 'itemStarted', item: { id, turnId: `t1:${n}`, startedAt: 1, endedAt: isDone ? 2 : null, ...bodies[body] } }) as ThreadEvent;
+    const begun = [user(1), ...items(1, 'c'), sub(1, false), call(1, 'c2', 'c', false), call(1, 'k2', 'k', false), ...items(1, 'a'), end(1)];
+    const m = model(...begun, user(2), ...items(2, 'c'), call(2, 'c2', 'c', true), call(2, 'k2', 'k', true), ...items(2, 'a'), end(2));
+    expect(keys(m)).toEqual(['t1:1:0', 'work:t1:1', 'sub', 'a10', 'turn:t1:1', 't1:2:0', 'work:t1:2', 'a20', 'turn:t1:2']);
+    expect(rowsOf(m, folding()).filter((r) => r.kind === 'work').map((r) => r.entryIds)).toEqual([['c10', 'c2', 'k2', 'turn:t1:1'], ['c20', 'turn:t1:2']]);
+  });
+  it('does not make the next turn look cut, nor stands in it', () => {
+    const second = [user(2), ...items(2, 'ca'), end(2)];
+    const cut = (events: ThreadEvent[]) => rowsOf(applyPage(createThreadModel('t1'), page(events, 50, 'c'), 'tail'), folding()).find((r) => r.kind === 'work')!.work!.isCut;
+    expect(cut([sub(1, true), ...second])).toBe(false);
+    expect(cut(second.slice(1))).toBe(true);
+    // The first one held is a later message of the turn.
+    expect(cut([{ ...user(2), itemId: 't1:2:4' } as ThreadEvent, ...second.slice(1)])).toBe(true);
+    // It still runs in front of the page, and ends with the id of the next turn.
+    const carried = applyPage(createThreadModel('t1'), page([sub(1, false), user(2), ...items(2, 'c')], 50, 'c'), 'tail');
+    const ended = applyEvents(carried, [sub(2, true), ...items(2, 'a'), end(2)], { visible: true });
+    expect(keys(ended)).toEqual(['sub', 't1:2:0', 'work:t1:2', 'a20', 'turn:t1:2']);
+    expect(rowsOf(ended, folding()).find((r) => r.kind === 'work')!.work!.isCut).toBe(false);
+  });
   it('is a step when it ends with its turn', () => {
     expect(keys(model(user(1), sub(1, false), ...items(1, 'a'), sub(1, true), end(1)))).toEqual(['t1:1:0', 'work:t1:1', 'a10', 'turn:t1:1']);
   });

@@ -848,10 +848,13 @@ interface FoldedSteps { steps: ReadonlyMap<string, string>; cutTurn: string | nu
  */
 function foldedSteps(m: ThreadModel): FoldedSteps {
   const ends = new Map<string, number>();
+  // The message that began a turn: the later ones of the same turn have higher numbers.
+  const starts = new Map<string, number>();
   let last = -1;
   m.order.forEach((key, i) => {
     const entry = m.entries.get(key);
     if (entry?.kind === 'turnEnd') ends.set(entry.turnId, i);
+    if (entry?.kind === 'user' && entry.id === `${entry.turnId}:0`) starts.set(entry.turnId!, i);
     if (entry && entry.kind !== 'notice') last = i;
   });
   const isFolded = (turnId: string): boolean => {
@@ -860,14 +863,20 @@ function foldedSteps(m: ThreadModel): FoldedSteps {
     return !!end && end.kind === 'turnEnd' && (end.status.status === 'completed' || at !== last || m.hasNewer);
   };
   // The turn each item stands in. What ran on in the background ends with the id of the turn that runs by then, and stays where it
-  // began: in the turn whose end comes next.
+  // began: in the turn whose end comes next, or in none that is held (`''`) when it stands before the message of its own.
   const turns: string[] = [];
   let next: string | null = null;
   for (let i = m.order.length - 1; i >= 0; i--) {
     const entry = m.entries.get(m.order[i]);
     if (entry?.kind === 'turnEnd') next = entry.turnId;
-    else if (entry?.kind === 'user' && entry.turnId !== next) next = null;
-    else if (entry?.kind === 'item') turns[i] = next !== null && (ends.get(entry.item.turnId) ?? Infinity) > i ? next : entry.item.turnId;
+    else if (entry?.kind === 'user') {
+      if (entry.turnId !== next || starts.get(next!) === i) next = null;
+      else turns[i] = next!;
+    } else if (entry?.kind === 'item') {
+      const { turnId } = entry.item;
+      if (next !== null && (ends.get(turnId) ?? Infinity) > i) turns[i] = next;
+      else turns[i] = (starts.get(turnId) ?? -1) > i ? '' : turnId;
+    }
   }
   const first = m.hasOlder ? m.order.findIndex((key) => ['user', 'item', 'turnEnd'].includes(m.entries.get(key)?.kind ?? '')) : -1;
   const steps = new Map<string, string>();
@@ -887,7 +896,8 @@ function foldedSteps(m: ThreadModel): FoldedSteps {
       hasStep = false;
     }
     if (turnId !== null && !isFolded(turnId)) continue;
-    const isLate = entry.kind === 'item' && entry.item.turnId !== turnId;
+    // The calls of such a subagent stay the steps they were.
+    const isLate = entry.kind === 'item' && entry.item.kind === 'subagent' && entry.item.turnId !== turnId;
     if (turnId !== null && isStep(entry) && !isLate) {
       for (const early of waiting) steps.set(early, turnId);
       waiting = [];
