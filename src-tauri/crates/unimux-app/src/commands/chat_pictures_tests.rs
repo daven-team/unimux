@@ -128,3 +128,33 @@ async fn a_picture_is_saved_beside_what_the_project_has() {
     let elsewhere = vec![json!(draft), id.clone(), json!({ "project": "p2" })];
     assert_eq!(app.ask("chat:media:saveToProject", elsewhere, None).await["key"], NO_FOLDER);
 }
+
+#[tokio::test]
+async fn a_message_does_not_overtake_one_whose_pictures_are_still_copied() {
+    let (order, thread) = (SendOrder::default(), ThreadId::new());
+    let reached = Mutex::new(Vec::new());
+    let (copied, copying) = tokio::sync::oneshot::channel::<()>();
+    let (answered, answer) = tokio::sync::oneshot::channel::<()>();
+    let pictures = async {
+        let turn = order.wait(&thread).await;
+        copying.await.unwrap();
+        let sending = async {
+            reached.lock().push("pictures");
+            answer.await.unwrap();
+        };
+        turn.hand_over(sending).await;
+    };
+    let text = async {
+        order.wait(&thread).await.hand_over(async { reached.lock().push("text") }).await;
+        // It did not wait for the answer to the first one.
+        answered.send(()).unwrap();
+    };
+    let other = async {
+        order.wait(&ThreadId::new()).await.hand_over(async { reached.lock().push("other thread") }).await;
+        copied.send(()).unwrap();
+    };
+    tokio::join!(pictures, text, other);
+    assert_eq!(*reached.lock(), ["other thread", "pictures", "text"]);
+    drop(order.wait(&thread).await);
+    assert_eq!(order.0.lock().len(), 1, "a thread at rest is forgotten");
+}

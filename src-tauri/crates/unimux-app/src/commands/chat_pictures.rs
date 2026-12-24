@@ -4,9 +4,13 @@
 //! The thread gets copies before the message goes, and the drafts are given up only after it was taken: a refused message is
 //! whole in the composer, and nothing of it stays in the thread.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
 
+use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_chat::media::{MediaError, MediaOwner, MediaStore, shown_path};
@@ -86,6 +90,41 @@ impl Brought {
             self.drafts.push(draft.to_string());
         }
         Ok(())
+    }
+}
+
+/// The messages of a thread reach it in the order they were sent: a short one does not overtake one whose pictures are still
+/// being copied.
+#[derive(Default)]
+pub struct SendOrder(Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>);
+
+/// A message is on its way to its thread; the next one waits until this is gone.
+pub struct SendTurn {
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl SendOrder {
+    /// Waits until the thread has the messages that were sent before.
+    pub async fn wait(&self, thread: &ThreadId) -> SendTurn {
+        let lock = {
+            let mut threads = self.0.lock();
+            threads.retain(|_, lock| Arc::strong_count(lock) > 1);
+            threads.entry(thread.clone()).or_default().clone()
+        };
+        SendTurn { _guard: lock.lock_owned().await }
+    }
+}
+
+impl SendTurn {
+    /// Sends the message. The thread has it once `sending` was polled; its answer may take long and holds nobody up.
+    pub async fn hand_over<T>(self, sending: impl Future<Output = T>) -> T {
+        let mut sending = pin!(sending);
+        let answer = futures::poll!(&mut sending);
+        drop(self);
+        match answer {
+            Poll::Ready(answer) => answer,
+            Poll::Pending => sending.await,
+        }
     }
 }
 

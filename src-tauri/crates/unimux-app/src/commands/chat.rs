@@ -31,7 +31,7 @@ use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
 use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
 
-use super::chat_pictures::bring;
+use super::chat_pictures::{SendOrder, bring};
 use super::pty::spawn::is_plain_session_id;
 use crate::catalog_wiring::{ensure_catalog, resolve_launch};
 use crate::chat_wiring::{chat_if_running, ensure_chat, folder_trust};
@@ -525,19 +525,21 @@ fn cell_mut<'a>(state: &'a mut Value, id: &str) -> Option<&'a mut Value> {
 /// The turns: messages, the queue, interrupt, approvals.
 fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
+    let order = Arc::new(SendOrder::default());
     action(r, ctx, "chat:send", move |chat, call| {
-        let ctx = weak.clone();
+        let (ctx, order) = (weak.clone(), order.clone());
         async move {
             let (thread, mut message, mode): (ThreadId, Value, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
             from_page::<UserInput>(&call, 1, message.clone())?;
+            let turn = order.wait(&thread).await;
             let brought = match bring(&chat, &thread, &mut message).await {
                 Ok(brought) => brought,
                 Err(e) => return Ok(Err(e)),
             };
             let input = from_page(&call, 1, message)?;
             let sent = match reopen(&ctx, &chat, &thread).await {
-                Ok(None) => chat.send(&thread, input, mode).await,
-                Ok(Some(before)) => chat.send_after(&thread, input, mode, before).await,
+                Ok(None) => turn.hand_over(chat.send(&thread, input, mode)).await,
+                Ok(Some(before)) => turn.hand_over(chat.send_after(&thread, input, mode, before)).await,
                 Err(refused) => Err(refused),
             };
             brought.settle(sent.is_ok()).await;
