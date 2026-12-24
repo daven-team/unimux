@@ -26,7 +26,7 @@ const tops = new WeakMap<Element, number>();
 const topOf = (el: Element): number => Math.max(0, Math.min(tops.get(el) ?? 0, el.scrollHeight - viewport));
 
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', chat: { read, visible: vi.fn() } } });
+  Object.assign(window, { mc: { platform: 'win32', on: () => () => {}, chat: { read, visible: vi.fn(), media: { removed: async () => ({ ok: true, removed: {} }) } } } });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {});
   vi.stubGlobal('ResizeObserver', class {
@@ -320,6 +320,10 @@ describe('MessageList', () => {
     expect(starting()).toBeNull();
     await stream({ type: 'starting', message: { id: 'q', text: 'fix it', attachments: [], createdAt: 1 } });
     expect(starting()!.textContent).toBe('fix it');
+    // Its picture is one of this thread already.
+    const media = { id: 'p1', name: 'a.png', mime: 'image/png', size: 1, sha256: 'x', kind: 'image' as const, origin: 'user' as const, width: 9, height: 9 };
+    await stream({ type: 'starting', message: { id: 'q', text: 'fix it', attachments: [{ kind: 'image', path: '', mime: null, media }], createdAt: 1 } });
+    expect(starting()!.querySelector('img')!.getAttribute('src')).toMatch(/\/t\d+\/p1$/);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await stream(
       { type: 'turnStarted', turnId: 't:2', origin: 'user' }, { type: 'userMessage', itemId: 't:2:0', text: 'fix it', attachments: [] }, { type: 'starting', message: null },

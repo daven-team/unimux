@@ -34,6 +34,11 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_Fil
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# media/sweep.rs: the space macOS makes free for a new file.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSError", "NSURL"] }
+
 [features]
 # Test doubles (adapter factory, fake deps) for the crate's own tests and for dependent crates' tests.
 testing = ["footprint"]

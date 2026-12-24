@@ -27,7 +27,9 @@
 .chat-media__plain > .chat-media__name { max-width: 100%; }
 .chat-media__plain > .chat-media__note { text-align: center; white-space: normal; }
 /* A small tile has room for the icon alone; the button says the rest. */
-.chat-media__tiles--sm .chat-media__plain > :not(svg), .chat-media__tiles--md .chat-media__plain > .chat-media__note { display: none; }
+.chat-media__tiles--sm .chat-media__plain > :not(svg), .chat-media__tiles--md .chat-media__plain:not(.is-removed) > .chat-media__note { display: none; }
+/* In the message of the user, why it is gone says more than its name. */
+.chat-media__tiles--md .chat-media__plain.is-removed > :not(.chat-media__note) { display: none; }
 
 /* The start of a long name gives way, its extension stays in sight. */
 .chat-media__name { display: flex; min-width: 0; color: var(--text-primary); white-space: pre; }
@@ -41,6 +43,9 @@
 .chat-media__file + .chat-media__file { border-top: 1px solid var(--border-subtle); }
 .chat-media__file > :not(.chat-media__about) { flex: none; }
 .chat-media__about { flex: 1; min-width: 0; padding-left: var(--space-2); }
+/* One line, as the height of the row is fixed. */
+.chat-media__about > .chat-media-removed { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
+.chat-media__about > .chat-media__note:not(:last-child)::after { content: ' · '; }
 .chat-markdown + .chat-media__files { margin-top: var(--space-4); }
 /* The menu has it too. */
 @container chat-media-files (max-width: 300px) {

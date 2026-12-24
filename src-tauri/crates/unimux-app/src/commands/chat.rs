@@ -224,6 +224,12 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
             ctx.events.emit(Scope::Broadcast, "chat:limits", vec![json!(provider), json!(windows)]);
         }
     }));
+    let weak = Arc::downgrade(ctx);
+    chat.media().on_removed(Arc::new(move |thread| {
+        if let Some(ctx) = weak.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "chat:mediaRemoved", vec![json!(thread)]);
+        }
+    }));
     ctx.chat_port.connect(chat);
 }
 

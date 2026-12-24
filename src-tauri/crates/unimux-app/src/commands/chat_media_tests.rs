@@ -267,6 +267,54 @@ async fn a_file_is_opened_shown_and_saved_by_its_id() {
 }
 
 #[tokio::test]
+async fn the_user_sees_and_deletes_what_the_chats_keep() {
+    let app = app().await;
+    let kept = app.add(&app.owner(), "shot.png", PNG).await["media"].clone();
+    let path = app.write("notes.txt", b"notes");
+    let note = app.ask("chat:media:addPath", vec![app.owner(), json!(path)]).await["media"].clone();
+    let size = PNG.len() + 5;
+    let thread = || json!(app.thread);
+    let all = json!({ "ok": true, "usage": { "bytes": size, "waitingBytes": 0, "lostBytes": 0 } });
+    assert_eq!(app.ask("chat:media:usage", vec![]).await, all);
+    assert_eq!(app.ask("chat:media:usage", vec![thread()]).await, all);
+    for channel in ["chat:media:usage", "chat:media:clear", "chat:media:removed"] {
+        assert_eq!(app.ask(channel, vec![json!(ThreadId::new())]).await["code"], json!("unknownThread"), "{channel}");
+    }
+    assert_eq!(app.ask("chat:media:removed", vec![thread()]).await, json!({ "ok": true, "removed": {} }));
+
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let hears = told.clone();
+    app.ctx.chat.get().unwrap().media().on_removed(Arc::new(move |thread| hears.lock().push(thread.clone())));
+    assert_eq!(app.ask("chat:media:clear", vec![thread()]).await, json!({ "ok": true, "freed": size }));
+    assert_eq!(*told.lock(), std::slice::from_ref(&app.thread));
+    let ids = [&kept, &note].map(|media| media["id"].as_str().unwrap());
+    let removed = app.ask("chat:media:removed", vec![thread()]).await["removed"].clone();
+    assert_eq!(removed, json!({ ids[0]: "user", ids[1]: "user" }));
+
+    // Every way to the picture says why it is gone; a file with its original still opens.
+    let gone = vec![thread(), kept["id"].clone()];
+    for channel in ["chat:media:open", "chat:media:reveal", "chat:media:saveAs"] {
+        assert_eq!(app.ask(channel, gone.clone()).await["key"], json!(REMOVED_BY_USER), "{channel}");
+    }
+    let read = app.ask("chat:media:read", vec![app.owner(), kept["id"].clone()]).await;
+    assert_eq!(read["key"], json!(REMOVED_BY_USER));
+    assert_eq!(app.ask("chat:media:open", vec![thread(), note["id"].clone()]).await["isCopy"], json!(false));
+    assert_eq!(app.ask("chat:media:clear", vec![]).await["freed"], json!(0));
+}
+
+#[test]
+fn a_file_without_room_is_refused_with_the_reason() {
+    let key = |e| media_error(e).key.unwrap();
+    assert_eq!(key(MediaError::NoRoom), NO_ROOM);
+    assert_eq!(key(MediaError::DiskFull), DISK_FULL);
+    assert_eq!(key(MediaError::Io(std::io::ErrorKind::StorageFull.into())), DISK_FULL);
+    assert_eq!(key(MediaError::Removed(Removal::Space)), REMOVED_FOR_SPACE);
+    // The texts name the limits.
+    assert!(NO_ROOM.contains(&format!("{} GB", unimux_chat::media::CHATS_BYTES >> 30)));
+    assert!(DISK_FULL.contains(&format!("{} GB", unimux_chat::media::DISK_FREE_BYTES >> 30)));
+}
+
+#[tokio::test]
 async fn a_link_leads_into_the_project_or_is_named_as_what_it_is() {
     let app = app().await;
     app.write("a.rs", b"x");

@@ -12,11 +12,14 @@ import { externalMarkdownUrl, type MarkdownChatOptions } from '../components/Mar
 import { fileName } from './chatText';
 import { pictureBox } from './mediaLayout';
 import { directUrl } from './mediaThumb';
+import { REMOVED, type Removed } from './removedMedia';
 
 /** What a message brings for its pictures. */
 export interface AnswerMedia {
   threadId: string;
   media: readonly ChatMedia[];
+  /** What of the thread unimux took away. */
+  removed?: Removed;
   /** The message still comes: its pictures come with its end. */
   isPending: boolean;
   tr: (key: MessageKey, params?: Record<string, string>) => string;
@@ -171,7 +174,9 @@ function drawPicture(image: Element, { raw, address, label }: Extract<Found, { k
     return link;
   }
   const media = answer.media.find((m) => m.src === raw);
-  if (media?.kind === 'image' && !hasOwnCard(media)) return drawn(media, name, isInLink, answer);
+  const removal = media && answer.removed?.[media.id];
+  if (removal && !isInLink) return withNote(name, { mediaId: media.id }, answer.tr(REMOVED[removal]));
+  if (!removal && media?.kind === 'image' && !hasOwnCard(media)) return drawn(media, name, isInLink, answer);
   if (isInLink) return element('span', '', name);
   // The card of a file is under the message, that of what was handed over stands for itself in the turn.
   if (media) return linkTo(name, { mediaId: media.id });
@@ -204,7 +209,7 @@ export const chatMarkdown = (answer: AnswerMedia): MarkdownChatOptions => ({
 });
 
 /** Tells apart the html of the same block in two messages: only its pictures differ. */
-export function mediaKey(raw: string, { threadId, media, isPending }: AnswerMedia): string {
+export function mediaKey(raw: string, { threadId, media, removed = {}, isPending }: AnswerMedia): string {
   if (!raw.includes('![')) return '';
-  return isPending ? 'wait' : [threadId, ...media.filter((m) => m.src && raw.includes(m.src)).map((m) => m.id)].join(' ');
+  return isPending ? 'wait' : [threadId, ...media.filter((m) => m.src && raw.includes(m.src)).map((m) => m.id + (removed[m.id] ?? ''))].join(' ');
 }

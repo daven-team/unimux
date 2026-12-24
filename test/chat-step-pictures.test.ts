@@ -14,7 +14,7 @@ let h: any; let cards: any; let MediaViewerHost: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', chat: { media: {} } } });
+  Object.assign(window, { mc: { platform: 'win32', on: () => () => {}, chat: { media: { removed: async () => ({ ok: true, removed: {} }) } } } });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   h = (await import('react')).createElement;
   cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);

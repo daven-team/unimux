@@ -21,7 +21,7 @@ const resolveLink = vi.fn();
 const openMedia = vi.fn(async () => ({ ok: true, isCopy: false, revealed: false }));
 const revealPath = vi.fn();
 const readMedia = vi.fn();
-const mc = { platform: 'win32', clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia, read: readMedia } } };
+const mc = { platform: 'win32', on: () => () => {}, clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia, read: readMedia, removed: async () => ({ ok: true, removed: {} }) } } };
 
 beforeAll(async () => {
   Object.assign(window, { mc });

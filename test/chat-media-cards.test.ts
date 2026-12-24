@@ -14,12 +14,12 @@ vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: 
 const src = '../src/renderer/src/';
 let h: any; let cards: any; let MediaViewerHost: any; let ContextMenuHost: any; let toastRows: any; let clearToasts: any;
 let mounted: Mounted | null = null;
-const media = { open: vi.fn(), reveal: vi.fn(), saveAs: vi.fn(), read: vi.fn() };
+const media = { open: vi.fn(), reveal: vi.fn(), saveAs: vi.fn(), read: vi.fn(), removed: async () => ({ ok: true, removed: {} }) };
 const clipboardWrite = vi.fn();
 const T = '11111111-1111-4111-8111-111111111111';
 
 beforeAll(async () => {
-  Object.assign(window, { mc: { platform: 'win32', clipboardWrite, chat: { media } } });
+  Object.assign(window, { mc: { platform: 'win32', on: () => () => {}, clipboardWrite, chat: { media } } });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   h = (await import('react')).createElement;

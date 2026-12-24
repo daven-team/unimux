@@ -6178,6 +6178,8 @@ dependencies = [
  "futures",
  "junction",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "parking_lot 0.13.0",
  "serde",
  "serde_json",

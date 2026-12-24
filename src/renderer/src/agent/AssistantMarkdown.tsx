@@ -12,6 +12,7 @@ import { handleMarkdownClick } from './markdownClick';
 import { chartSource, createBlockRenderer, createBlockSplitter, type MdBlock } from './markdownBlocks';
 import { chatMarkdown, mediaKey, type AnswerMedia } from './markdownMedia';
 import { pictureProblem, readUrl } from './mediaThumb';
+import { useRemovedMedia } from './removedMedia';
 import { useRowThread } from './cards/threadContext';
 import './assistantMarkdown.css';
 
@@ -106,7 +107,8 @@ export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text:
   const [seen, setSeen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const highlight = useCodeHighlight(seen && FENCE.test(text))?.highlightHtml;
-  const answer = useMemo(() => ({ threadId, media, isPending: streaming, tr }), [threadId, media, streaming, language]);
+  const removed = useRemovedMedia(media.length > 0 ? threadId : null);
+  const answer = useMemo(() => ({ threadId, media, removed, isPending: streaming, tr }), [threadId, media, removed, streaming, language]);
   const onClick = (e: MouseEvent) => handleMarkdownClick(e, answer);
 
   useEffect(() => {

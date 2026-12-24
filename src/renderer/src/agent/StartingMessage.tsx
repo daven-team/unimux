@@ -1,6 +1,7 @@
 import { useI18n } from '../i18n';
 import { Spinner } from '../ui/Spinner';
 import { useAgent } from './agentUi';
+import { RowThread } from './cards/threadContext';
 import { UserMessageRow } from './cards/UserMessageRow';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -25,7 +26,9 @@ export function StartingMessage({ threadId }: { threadId: string }) {
   return (
     <div className="chat-starting" data-testid="chat-starting">
       {message && (
-        <UserMessageRow entry={{ kind: 'user', id: message.id, turnId: null, text: message.text, attachments: message.attachments, at: message.createdAt }} />
+        <RowThread value={threadId}>
+          <UserMessageRow entry={{ kind: 'user', id: message.id, turnId: null, text: message.text, attachments: message.attachments, at: message.createdAt }} />
+        </RowThread>
       )}
       {thread && starts && <StartingNote agentRef={thread.agentRef} provider={thread.provider} />}
     </div>

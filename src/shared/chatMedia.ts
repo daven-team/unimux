@@ -42,6 +42,19 @@ export type LinkTarget =
 export type RefuseReason =
   | 'badPath' | 'network' | 'notFound' | 'notAFile' | 'private' | 'tooManyLinks' | 'changed' | 'unreadable';
 
+/** Why unimux took a copy away: to save space, or because the user deleted what the chat kept. */
+export type MediaRemoval = 'space' | 'user';
+
+/** What the pictures and files of the chats take. */
+export interface MediaUsage {
+  /** What `clear` deletes. */
+  bytes: number;
+  /** Of messages that wait in a queue: it stays. */
+  waitingBytes: number;
+  /** Of threads that a damaged list may have lost: it stays. */
+  lostBytes: number;
+}
+
 /** `window.mc.chat.media`. Every refusal has a `key`, a message for the user. */
 export interface ChatMediaApi {
   /** Keeps a picture the user pasted. Anything but a picture of at most `PICTURE_BYTES` is refused. */
@@ -65,6 +78,12 @@ export interface ChatMediaApi {
   saveAs(threadId: string, mediaId: string): Promise<ChatResult<{ saved: boolean }>>;
   /** Saves a picture under a free name into the folder a thread works in, or the one of a project: for an agent that sees none. */
   saveToProject(owner: MediaOwner, mediaId: string, place: { thread: string } | { project: string }): Promise<ChatResult<{ path: string }>>;
+  /** What one chat takes, or all of them. Counts anew with every call. */
+  usage(threadId?: string): Promise<ChatResult<{ usage: MediaUsage }>>;
+  /** Deletes what one chat keeps, or all of them; the chats stay. A message that waits in a queue keeps its own. */
+  clear(threadId?: string): Promise<ChatResult<{ freed: number }>>;
+  /** What of a chat is gone, by the id of the picture or file; `chat:mediaRemoved` tells when that changed. */
+  removed(threadId: string): Promise<ChatResult<{ removed: Record<string, MediaRemoval> }>>;
 }
 
 /** The largest picture that is kept (Rust `PICTURE_BYTES`). */

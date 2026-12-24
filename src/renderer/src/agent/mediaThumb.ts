@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { mediaUrl, type ChatMedia, type MediaOwner } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
+import { REMOVED, useMediaRemoval } from './removedMedia';
 
 /** Up to here a picture is drawn as it is. */
 export const DRAWN_AS_IS = 2_500_000;
@@ -29,11 +30,14 @@ export async function readPicture(owner: MediaOwner, media: Pick<ChatMedia, 'id'
   return new Blob([result.data as BlobPart], { type: media.mime });
 }
 
+/** What the service says of a file that is not there. */
+const GONE: readonly MessageKey[] = ['Tego pliku już nie ma.', 'Ten plik usunięto, aby zwolnić miejsce.', 'Ten plik usunięto z czatu.'];
+
 /** Why a picture is not drawn, for the user: the service is asked whether its file is still there. */
 export async function pictureProblem(owner: MediaOwner, { id }: Pick<ChatMedia, 'id'>): Promise<MessageKey> {
-  const gone = 'Tego pliku już nie ma.';
   const result = await window.mc.chat.media.read(owner, id).catch(() => null);
-  return result?.ok === false && result.key === gone ? gone : 'Nie udało się pokazać tego obrazu.';
+  const why = result?.ok === false ? GONE.find((key) => key === result.key) : undefined;
+  return why ?? 'Nie udało się pokazać tego obrazu.';
 }
 
 async function smaller(whole: Blob, media: ChatMedia): Promise<Blob> {
@@ -125,13 +129,17 @@ export interface PictureSource {
   src: string | null;
   /** Why there is none. */
   problem: MessageKey | null;
+  /** unimux took it away. */
+  isRemoved: boolean;
   /** For `onError` of the `img`. */
   onError: () => void;
 }
 
-/** What an `img` draws for `media`; nothing is read while `isWanted` is false. */
-export function usePicture(owner: MediaOwner, media: ChatMedia, isWanted = true): PictureSource {
+/** What an `img` draws for `media`; nothing is read while `isAsked` is false or its file is taken away. */
+export function usePicture(owner: MediaOwner, media: ChatMedia, isAsked = true): PictureSource {
   const key = keyOf(owner, media);
+  const removal = useMediaRemoval('thread' in owner ? owner.thread : null, media.id);
+  const isWanted = isAsked && removal === null;
   const direct = isWanted ? directUrl(owner, media) : null;
   const [read, setRead] = useState<{ key: string; src: string | null; problem: MessageKey | null }>({ key, src: null, problem: null });
   const shown = useRef(key);
@@ -150,6 +158,9 @@ export function usePicture(owner: MediaOwner, media: ChatMedia, isWanted = true)
       done();
     };
   }, [key, isWanted, direct]);
+  // The same picture may come again; what went wrong while it was away says nothing then.
+  useEffect(() => (removal === null ? undefined : () => setRead({ key: '', src: null, problem: null })), [removal]);
+  if (removal !== null) return { src: null, problem: REMOVED[removal], isRemoved: true, onError };
   const known = read.key === key ? read : { src: null, problem: null };
-  return { src: known.problem ? null : direct ?? known.src, problem: known.problem, onError };
+  return { src: known.problem ? null : direct ?? known.src, problem: known.problem, isRemoved: false, onError };
 }

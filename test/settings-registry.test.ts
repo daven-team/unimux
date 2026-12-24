@@ -16,7 +16,7 @@ const FILES: Record<string, string[]> = {
   agents: ['src/renderer/src/settings/sections/AgentsSection.tsx', 'src/renderer/src/agent/TrustedFoldersRow.tsx'], alerts: ['src/renderer/src/components/AlertsSettings.tsx'],
   providers: ['src/renderer/src/providers/ProvidersSection.tsx', 'src/renderer/src/components/AccountsSettings.tsx'],
   usage: ['src/renderer/src/settings/sections/UsageSection.tsx'],
-  agentMode: ['src/renderer/src/settings/sections/AgentModeSection.tsx', 'src/renderer/src/routines/SpawnCapsRows.tsx'],
+  agentMode: ['src/renderer/src/settings/sections/AgentModeSection.tsx', 'src/renderer/src/routines/SpawnCapsRows.tsx', 'src/renderer/src/agent/MediaSpaceRow.tsx'],
   skills: ['src/renderer/src/settings/sections/SkillsSection.tsx'],
   mcpServers: ['src/renderer/src/catalog/McpServersPage.tsx'],
   dashboard: ['src/renderer/src/settings/sections/DashboardSection.tsx'],

@@ -17,7 +17,7 @@ const { AGENT_MODE_ROWS, AGENT_MODE_RANGES, setAgentModeField } = (await import(
 
 describe('Settings > Tryb Agent', () => {
   it('declares its rows in order', () => {
-    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'claudeNotice', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
+    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'mediaSpace', 'claudeNotice', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
   });
   it('clamps through the agent mode normalizer and never stores full access as default', () => {
     const s = defaultState('win32').settings;

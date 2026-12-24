@@ -8,8 +8,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Once};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use unimux_core::json_file::{ensure_private_dir, write_private_file};
 
 use super::header::{self, Format, Picture};
 use super::resolve::{open_no_wait, shown_path};
+use super::sweep::{Limits, RemovedListener, is_automatic};
 use super::{
     DRAFT_BYTES, FILE_BYTES, MOVING_PIXELS, MediaError, MediaPlace, OpenedFile, PICTURE_BYTES, PICTURE_PIXELS, RefuseReason,
     Resolved, mark, mime_of_name, open_resolved, resolve_local, safe_file_name,
@@ -26,13 +28,13 @@ use super::{
 use crate::adapter::Attachment;
 use crate::event::{ChatMedia, MediaKind, MediaOrigin, ThreadEvent};
 use crate::ids::{MediaId, ThreadId, is_uuid};
-use crate::store::{ChatDirs, read_page, retry_transient};
+use crate::store::{ChatDirs, ThreadIndex, read_page, retry_transient};
 
-const INDEX: &str = "index.json";
-const DRAFTS: &str = "drafts";
+pub(super) const INDEX: &str = "index.json";
+pub(super) const DRAFTS: &str = "drafts";
 const TEMP: &str = "tmp";
 /// How long a copy that another program opened stays.
-const OPENED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub(super) const OPENED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Whose a picture or a file is: `{ "thread": id }` or `{ "draft": id }`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -79,7 +81,26 @@ pub struct StoredMedia {
     pub media: ChatMedia,
     /// The copy, `None` when it is gone. Only for this app: never for an agent, a page or a text.
     pub path: Option<PathBuf>,
+    /// Why the copy is gone, when unimux took it away. Always `None` while there is one.
+    pub removed: Option<Removal>,
     mark: Option<String>,
+}
+
+impl StoredMedia {
+    /// The copy, or why there is none.
+    fn copy(&self) -> Result<&PathBuf, MediaError> {
+        self.path.as_ref().ok_or(self.removed.map_or(MediaError::Gone, MediaError::Removed))
+    }
+}
+
+/// Why unimux took a copy away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Removal {
+    /// To keep the limits of `media/sweep.rs`.
+    Space,
+    /// The user deleted the pictures and files of the chat.
+    User,
 }
 
 /// The file another program gets.
@@ -95,19 +116,32 @@ pub struct OpenTarget {
 /// One entry of the index.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Entry {
-    file: String,
-    media: ChatMedia,
+pub(super) struct Entry {
+    pub(super) file: String,
+    pub(super) media: ChatMedia,
     /// The mark of a downloaded original, as the system wrote it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mark: Option<String>,
+    /// Says nothing while the file is there: the same content may have come again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) removed: Option<Removal>,
 }
 
 /// The entries by id, as JSON: one this build cannot read stays.
-type Index = Map<String, Value>;
+pub(super) type Index = Map<String, Value>;
 
 pub struct MediaStore {
-    dirs: ChatDirs,
+    pub(super) dirs: ChatDirs,
+    /// Who the folders belong to; without it nothing of a thread is swept.
+    pub(super) threads: Option<ThreadIndex>,
+    pub(super) limits: Limits,
+    /// What all copies take, `None` until somebody counts.
+    pub(super) total: Mutex<Option<u64>>,
+    /// Pictures went for the disk in this run, and it had no more space after that.
+    pub(super) is_disk_stuck: AtomicBool,
+    /// The drafts somebody asked for in this run: a message is being written.
+    pub(super) drafts_in_use: Mutex<HashSet<String>>,
+    pub(super) on_removed: Mutex<Option<RemovedListener>>,
     /// Held while the index of an owner is read and written.
     locks: Mutex<HashMap<MediaOwner, Arc<Mutex<()>>>>,
     /// The threads whose log was searched for lost entries in this run.
@@ -155,7 +189,23 @@ impl Drop for Temp {
 
 impl MediaStore {
     pub fn new(dirs: &ChatDirs) -> MediaStore {
-        MediaStore { dirs: dirs.clone(), locks: Mutex::default(), searched: Mutex::default(), is_temp_empty: Once::new() }
+        MediaStore {
+            dirs: dirs.clone(),
+            threads: None,
+            limits: Limits::default(),
+            total: Mutex::default(),
+            is_disk_stuck: AtomicBool::default(),
+            drafts_in_use: Mutex::default(),
+            on_removed: Mutex::default(),
+            locks: Mutex::default(),
+            searched: Mutex::default(),
+            is_temp_empty: Once::new(),
+        }
+    }
+
+    /// The store of the app, which knows the threads: it may take away what nobody needs (`media/sweep.rs`).
+    pub fn with_threads(self, threads: ThreadIndex) -> MediaStore {
+        MediaStore { threads: Some(threads), ..self }
     }
 
     /// Keeps a copy of `file`. What was larger or changed while it was read is refused, not cut.
@@ -194,7 +244,8 @@ impl MediaStore {
         let entry = entry_of(index.get(&id.0)?)?;
         let path = folder.join(&entry.file);
         let is_there = is_file_of(&path, entry.media.size);
-        Some(StoredMedia { media: entry.media, path: is_there.then_some(path), mark: entry.mark })
+        let removed = entry.removed.filter(|_| !is_there);
+        Some(StoredMedia { media: entry.media, path: is_there.then_some(path), removed, mark: entry.mark })
     }
 
     /// A picture and its content; `None` for a file, which nobody draws.
@@ -215,6 +266,7 @@ impl MediaStore {
         if let Some(path) = original_of(&stored.media, place) {
             return Ok(OpenTarget { path, is_copy: false });
         }
+        stored.copy()?;
         self.sweep_opened();
         let folder = self.dirs.media_open_dir().join(MediaId::new().0);
         ensure_private_dir(&folder)?;
@@ -232,9 +284,7 @@ impl MediaStore {
 
     fn save_with(&self, owner: &MediaOwner, id: &MediaId, to: &Path, write_mark: MarkWriter) -> Result<(), MediaError> {
         let stored = self.get(owner, id).ok_or(MediaError::Gone)?;
-        if stored.path.is_none() {
-            return Err(MediaError::Gone);
-        }
+        stored.copy()?;
         // Beside it first: a copy that fails leaves the file of before as it was.
         let mut name = to.file_name().ok_or(RefuseReason::BadPath)?.to_owned();
         name.push(format!(".{}.tmp", MediaId::new()));
@@ -260,6 +310,7 @@ impl MediaStore {
         if let Some(entry) = entry_of(&entry)
             && !index.values().any(|other| other["file"] == json!(entry.file))
         {
+            *self.total.lock() = None;
             retry_transient(|| remove_if_there(&folder.join(&entry.file)))?;
         }
         Ok(true)
@@ -284,13 +335,15 @@ impl MediaStore {
         let to = MediaOwner::from(thread);
         let (_, folder) = (self.folder(from)?, self.make_folder(&to)?);
         let lock = self.lock(&to);
-        let _held = lock.lock();
+        let held = lock.lock();
         let mut index = self.load(&to, &folder)?;
-        let (mut copied, mut ready) = (Vec::new(), Vec::new());
+        let (mut copied, mut ready, mut is_back) = (Vec::new(), Vec::new(), false);
         for id in ids {
-            let Some(StoredMedia { media, path: Some(path), mark }) = self.get(from, id) else {
+            let Some(StoredMedia { media, path: Some(path), mark, .. }) = self.get(from, id) else {
                 let known = self.look_up(&to, &folder, &mut index, id).filter(|known| known.path.is_some());
-                copied.push(known.ok_or(MediaError::Gone)?.media);
+                let known = known.ok_or(MediaError::Gone)?;
+                known.path.iter().for_each(|path| touch(path));
+                copied.push(known.media);
                 continue;
             };
             let file = path.file_name().and_then(|name| name.to_str()).ok_or(MediaError::Gone)?.to_string();
@@ -300,14 +353,22 @@ impl MediaStore {
                     return Err(MediaError::Gone);
                 }
                 ready.push((temp, folder.join(&file)));
+            } else {
+                touch(&folder.join(&file));
             }
-            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark }));
+            is_back |= bring_back(&mut index, &file);
+            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
             copied.push(media);
         }
+        *self.total.lock() = None;
         for (temp, place) in ready {
             temp.move_to(&place)?;
         }
         save(&folder, &index)?;
+        drop(held);
+        if is_back {
+            self.tell_removed(thread);
+        }
         Ok(copied)
     }
 
@@ -316,14 +377,21 @@ impl MediaStore {
         let folder = self.folder(owner)?;
         let lock = self.lock(owner);
         let _held = lock.lock();
+        if let MediaOwner::Draft(draft) = owner {
+            self.drafts_in_use.lock().remove(draft);
+        }
+        *self.total.lock() = None;
         Ok(remove_flat(&folder)?)
     }
 
-    fn folder(&self, owner: &MediaOwner) -> Result<PathBuf, MediaError> {
+    pub(super) fn folder(&self, owner: &MediaOwner) -> Result<PathBuf, MediaError> {
         let media = self.dirs.media_dir();
         match owner {
             MediaOwner::Thread(thread) if is_uuid(&thread.0) => Ok(media.join(&thread.0)),
-            MediaOwner::Draft(draft) if is_uuid(draft) => Ok(media.join(DRAFTS).join(draft)),
+            MediaOwner::Draft(draft) if is_uuid(draft) => {
+                self.drafts_in_use.lock().insert(draft.clone());
+                Ok(media.join(DRAFTS).join(draft))
+            }
             _ => Err(MediaError::UnknownOwner),
         }
     }
@@ -351,7 +419,7 @@ impl MediaStore {
         Temp::create(&folder)
     }
 
-    fn lock(&self, owner: &MediaOwner) -> Arc<Mutex<()>> {
+    pub(super) fn lock(&self, owner: &MediaOwner) -> Arc<Mutex<()>> {
         let mut locks = self.locks.lock();
         locks.retain(|_, lock| Arc::strong_count(lock) > 1);
         locks.entry(owner.clone()).or_default().clone()
@@ -432,10 +500,14 @@ impl MediaStore {
             name,
             sha256,
         };
+        let known = || file_with(&folder, &media.sha256).filter(|file| is_file_of(&folder.join(file), size));
+        if known().is_none() {
+            self.make_room(owner, size, is_automatic(media.origin))?;
+        }
         let lock = self.lock(owner);
-        let _held = lock.lock();
+        let held = lock.lock();
         let mut index = self.load(owner, &folder)?;
-        let known = file_with(&folder, &media.sha256).filter(|file| is_file_of(&folder.join(file), size));
+        let known = known();
         if let (MediaOwner::Draft(_), None) = (owner, &known)
             && size_of(&folder) + size > DRAFT_BYTES
         {
@@ -445,14 +517,22 @@ impl MediaStore {
         let file = known.clone().unwrap_or_else(|| format!("{}.{}", media.sha256, extension()));
         if known.is_none() {
             temp.move_to(&folder.join(&file))?;
+            self.total.lock().iter_mut().for_each(|total| *total += size);
+        } else {
+            touch(&folder.join(&file));
         }
-        index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark }));
+        let is_back = bring_back(&mut index, &file);
+        index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
         save(&folder, &index)?;
+        drop(held);
+        if let (true, MediaOwner::Thread(thread)) = (is_back, owner) {
+            self.tell_removed(thread);
+        }
         Ok(media)
     }
 
     /// The index of an owner. An unreadable one is an error, a damaged one is empty: its entries come back from the log.
-    fn load(&self, owner: &MediaOwner, folder: &Path) -> Result<Index, MediaError> {
+    pub(super) fn load(&self, owner: &MediaOwner, folder: &Path) -> Result<Index, MediaError> {
         let text = match retry_transient(|| std::fs::read(folder.join(INDEX))) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Index::new()),
@@ -469,7 +549,7 @@ impl MediaStore {
     }
 
     /// Adds the entries that the log of a thread has and the index lost. Once in a run; whether it looked.
-    fn find_lost(&self, owner: &MediaOwner, folder: &Path, index: &mut Index) -> bool {
+    pub(super) fn find_lost(&self, owner: &MediaOwner, folder: &Path, index: &mut Index) -> bool {
         let MediaOwner::Thread(thread) = owner else { return false };
         if !self.searched.lock().insert(owner.clone()) {
             return false;
@@ -483,7 +563,7 @@ impl MediaStore {
             let file = file_with(folder, &media.sha256);
             // Without its copy it still leads to the original.
             let file = file.unwrap_or_else(|| format!("{}.{}", media.sha256, extension_of(&media.name)));
-            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark: None }));
+            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark: None, removed: None }));
             is_found = true;
         }
         if is_found {
@@ -494,11 +574,10 @@ impl MediaStore {
 
     /// Removes the copies that other programs opened long ago. A folder with a file that can be written holds work of the user,
     /// who saved it over the copy or beside it: it stays.
-    fn sweep_opened(&self) {
+    pub(super) fn sweep_opened(&self) {
         let Ok(entries) = std::fs::read_dir(self.dirs.media_open_dir()) else { return };
         for entry in entries.flatten().filter(|e| e.file_name().to_str().is_some_and(is_uuid)) {
-            let made = entry.path().symlink_metadata().and_then(|about| about.modified()).ok();
-            if made.and_then(|made| made.elapsed().ok()).is_some_and(|age| age > OPENED_FOR) && is_folder(&entry.path()) {
+            if is_older(&entry.path(), OPENED_FOR) && is_folder(&entry.path()) {
                 let _ = remove_opened(&entry.path());
             }
         }
@@ -560,7 +639,7 @@ fn copy_out(
     write_mark: impl FnOnce(&Path, Option<&str>) -> io::Result<()>,
 ) -> Result<(), MediaError> {
     let copy = || -> Result<(), MediaError> {
-        let from = open_no_wait(stored.path.as_ref().ok_or(MediaError::Gone)?)?;
+        let from = open_no_wait(stored.copy()?)?;
         if io::copy(&mut from.take(FILE_BYTES), &mut to)? != stored.media.size {
             return Err(MediaError::Gone);
         }
@@ -577,17 +656,26 @@ fn copy_out(
     done
 }
 
-fn save(folder: &Path, index: &Index) -> Result<(), MediaError> {
+/// The content of `file` is there again, so no entry that leads to it says any more why it was gone. Whether one did.
+fn bring_back(index: &mut Index, file: &str) -> bool {
+    let mut is_back = false;
+    for entry in index.values_mut().filter(|entry| entry["file"].as_str() == Some(file)) {
+        is_back |= entry.as_object_mut().is_some_and(|entry| entry.remove("removed").is_some());
+    }
+    is_back
+}
+
+pub(super) fn save(folder: &Path, index: &Index) -> Result<(), MediaError> {
     let text = json!({ "version": 1, "items": index }).to_string();
     Ok(write_private_file(&folder.join(INDEX), &text)?)
 }
 
 /// An entry whose file name is one this module writes: a changed index leads to no other file.
-fn entry_of(value: &Value) -> Option<Entry> {
+pub(super) fn entry_of(value: &Value) -> Option<Entry> {
     serde_json::from_value::<Entry>(value.clone()).ok().filter(|entry| is_store_name(&entry.file))
 }
 
-fn is_store_name(name: &str) -> bool {
+pub(super) fn is_store_name(name: &str) -> bool {
     name.split_once('.').is_some_and(|(sha, extension)| is_sha256(sha) && is_extension(extension))
 }
 
@@ -615,13 +703,24 @@ fn file_with(folder: &Path, sha256: &str) -> Option<String> {
 }
 
 /// Whether `path` is a file of this size, not a link to one.
-fn is_file_of(path: &Path, size: u64) -> bool {
+pub(super) fn is_file_of(path: &Path, size: u64) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|about| about.is_file() && about.len() == size)
 }
 
 /// Whether `path` is a folder, not a link to one.
-fn is_folder(path: &Path) -> bool {
+pub(super) fn is_folder(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
+}
+
+/// Whether nothing changed at `path` for this long.
+pub(super) fn is_older(path: &Path, than: Duration) -> bool {
+    let changed = std::fs::symlink_metadata(path).and_then(|about| about.modified()).ok();
+    changed.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > than)
+}
+
+/// Makes a file new again that the chat shows once more: the sweep goes by its age.
+fn touch(path: &Path) {
+    let _ = std::fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_modified(SystemTime::now()));
 }
 
 fn size_of(folder: &Path) -> u64 {
@@ -629,7 +728,7 @@ fn size_of(folder: &Path) -> u64 {
     files.filter(|e| e.file_name().to_str().is_some_and(is_store_name)).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
 }
 
-fn remove_if_there(path: &Path) -> io::Result<()> {
+pub(super) fn remove_if_there(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -637,7 +736,7 @@ fn remove_if_there(path: &Path) -> io::Result<()> {
 }
 
 /// Removes a folder and the files in it. It has no folders of its own, so nothing is removed through a link.
-fn remove_flat(folder: &Path) -> io::Result<()> {
+pub(super) fn remove_flat(folder: &Path) -> io::Result<()> {
     match std::fs::symlink_metadata(folder) {
         Ok(about) if about.is_dir() => {}
         Ok(_) => return Err(io::Error::other("not a folder of the store")),

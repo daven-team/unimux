@@ -41,6 +41,14 @@
 //! copies of its thread by itself; after a refused send into a thread that goes on, [`MediaStore::remove`] takes each of `sent`
 //! out of it.
 //!
+//! # Space
+//!
+//! The copies have limits ([`AUTOMATIC_BYTES`], [`CHATS_BYTES`], [`DISK_FREE_BYTES`]), and the user can delete them
+//! ([`MediaStore::clear`]); `sweep.rs` has the rules. So a copy of an event may be gone: [`StoredMedia::removed`] and
+//! [`MediaError::Removed`] say why, and the page asks `chat:media:removed`. Adding one may answer [`MediaError::NoRoom`] or
+//! [`MediaError::DiskFull`]: a picture that came by itself is left out then, with a note in its step, and whoever chose a file
+//! hears the reason.
+//!
 //! # Rules
 //!
 //! - No other code turns a text into a path of a file to show, to copy or to open. More roots (the temp folder, the pictures of
@@ -57,6 +65,7 @@ pub mod header;
 mod mark;
 mod resolve;
 mod store;
+mod sweep;
 
 use std::path::PathBuf;
 
@@ -64,7 +73,8 @@ pub use agent::{AGENT_PICTURE_BYTES, NO_PICTURES, for_agent, without_pictures};
 pub(crate) use agent::{picture_path, read_picture};
 pub use handover::{Consent, FoundFile, ShowFolders, ShowPlace, find_file};
 pub use resolve::{OpenedFile, RefuseReason, Resolved, Roots, open_resolved, resolve_link, resolve_local, shown_path};
-pub use store::{MediaOwner, MediaStore, NewMedia, OpenTarget, StoredMedia};
+pub use store::{MediaOwner, MediaStore, NewMedia, OpenTarget, Removal, StoredMedia};
+pub use sweep::MediaUsage;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -74,6 +84,12 @@ pub const PICTURE_BYTES: u64 = 20 * MIB;
 pub const FILE_BYTES: u64 = 100 * MIB;
 /// What the pictures of one message that is not sent yet take together.
 pub const DRAFT_BYTES: u64 = 200 * MIB;
+/// What the pictures that came by themselves (a tool result, a look at a file, an answer) take in one chat. Above it the oldest
+/// ones go; what somebody chose to put into the chat never does.
+pub const AUTOMATIC_BYTES: u64 = 500 * MIB;
+/// What all chats take together, and what stays free on the disk.
+pub const CHATS_BYTES: u64 = 5 * 1024 * MIB;
+pub const DISK_FREE_BYTES: u64 = 2 * 1024 * MIB;
 /// How many files an agent hands over in one call.
 pub const FILES_PER_CALL: usize = 10;
 /// How many pictures of one tool result are kept.
@@ -117,6 +133,14 @@ pub enum MediaError {
     /// Nothing has the id, or its copy and its original are gone.
     #[error("the file is no longer there")]
     Gone,
+    /// unimux took the copy away, and there is no original to open.
+    #[error("{}", match .0 { Removal::Space => "the file was removed to save space", Removal::User => "the user deleted the file" })]
+    Removed(Removal),
+    /// The copies of all chats take what they may, and none of them may go for a new one.
+    #[error("the files of the chats take {} GB, which is all they may; the user can delete them in the settings of unimux", CHATS_BYTES / (1024 * MIB))]
+    NoRoom,
+    #[error("less than {} GB of the disk is free", DISK_FREE_BYTES / (1024 * MIB))]
+    DiskFull,
     #[error("the copy of the file failed: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -179,6 +203,22 @@ fn mime_of_name(name: &str) -> &'static str {
         "wav" => "audio/wav",
         _ => "application/octet-stream",
     }
+}
+
+/// Makes a file or a folder look as if nothing had changed there for `days`.
+#[cfg(test)]
+pub(crate) fn set_age(path: &std::path::Path, days: u64) {
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS for a folder.
+        options.access_mode(0x100).custom_flags(0x0200_0000);
+    }
+    #[cfg(unix)]
+    options.read(true);
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
+    options.open(path).unwrap().set_modified(at).unwrap();
 }
 
 #[cfg(test)]
