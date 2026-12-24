@@ -233,13 +233,15 @@ fn keep(store: &MediaStore, owner: &MediaOwner, real: &Path, new: NewMedia) -> O
     store.add_file(owner, open_resolved(real).ok()?, NewMedia { name, ..new }).ok()
 }
 
-/// Copies the pictures of `spans` that lie in the folders of the thread, in their order. A vector picture is a file; what is no
-/// picture at all is left out, whatever its name says. A picture the agent handed over or its provider made stands in the turn
-/// already: the message only gets the entry of that one, and the window draws its name.
+/// Copies the pictures of `spans` that lie in the folders of the thread, in their order, and those elsewhere for which
+/// `is_open` says that the agent could hand them over without a question. A vector picture is a file, only in the folders of
+/// the thread; what is no picture at all is left out, whatever its name says. A picture the agent handed over or its provider
+/// made stands in the turn already: the message only gets the entry of that one, and the window draws its name.
 pub(crate) fn copy_pictures(
     store: &MediaStore,
     owner: &MediaOwner,
     place: &MediaPlace,
+    is_open: &dyn Fn(&Path) -> bool,
     spans: &[PictureSpan],
     shown: &[ChatMedia],
     found: &UnboundedSender<ChatMedia>,
@@ -249,23 +251,21 @@ pub(crate) fn copy_pictures(
         earlier.rev().find(|media| is_it(media)).map(|media| ChatMedia { src: Some(raw.clone()), ..media.clone() })
     };
     for PictureSpan { raw, address } in spans {
-        let (real, may_copy) = match resolve_link(address, &place.base, &place.roots).0 {
-            Resolved::Inside(real) => {
-                let may_copy = !is_private(&real, &place.roots);
-                (real, may_copy)
-            }
+        let (real, is_inside) = match resolve_link(address, &place.base, &place.roots).0 {
+            Resolved::Inside(real) => (real, true),
             Resolved::Outside(real) => (real, false),
             Resolved::Refused(_) => continue,
         };
+        let may_copy = if is_inside { !is_private(&real, &place.roots) } else { is_open(&real) };
         if !may_copy {
-            // The user agreed to it, or it came from a folder for such files.
+            // The user agreed to it.
             let path = shown_path(&real);
             if let Some(media) = earlier(&|media| media.source_path.as_ref() == Some(&path), raw) {
                 let _ = found.send(media);
             }
             continue;
         }
-        let only_pictures = !real.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        let only_pictures = !is_inside || !real.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
         let new = NewMedia { src: Some(raw.clone()), only_pictures, ..NewMedia::new("", MediaOrigin::Answer) };
         let Some(media) = keep(store, owner, &real, new) else { continue };
         let shown = earlier(&|shown| shown.sha256 == media.sha256, raw);

@@ -16,6 +16,7 @@
 //! mid-turn counts towards the crash loop (3 within 60 s: status `error`); a turn failing with kind `auth` stops the
 //! session (status `error`); after an account change the session stops once its turn ends and a turn that ended on a
 //! limit gets an automatic `continue`.
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -2866,8 +2867,12 @@ impl Actor {
                 {
                     let mut coming = spans.clone();
                     let shown = self.turn.as_ref().map(|turn| turn.shown.media.clone()).unwrap_or_default();
+                    let (shared, thread) = (self.shared.clone(), self.thread.clone());
                     let copy = move |store: &MediaStore, owner: &MediaOwner, place: &MediaPlace, found: &_| {
-                        copy_pictures(store, owner, place, &spans, &shown, found);
+                        // Only for a picture that is not in the folders of the thread.
+                        let open = LazyCell::new(|| shared.index.get(&thread).map(|thread| shared.show_place(&thread)));
+                        let is_open = |real: &Path| open.as_ref().is_some_and(|open| open.shows_picture(real));
+                        copy_pictures(store, owner, place, &is_open, &spans, &shown, found);
                     };
                     let (items, is_whole) = self.copy_media(turn_id, copy).await;
                     coming.retain(|span| !is_whole && !items.iter().any(|m| m.src.as_ref() == Some(&span.raw)));

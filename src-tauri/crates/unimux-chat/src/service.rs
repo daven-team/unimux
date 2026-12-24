@@ -426,6 +426,38 @@ impl Shared {
         MediaPlace { base, roots: Roots::new(roots.into_iter().flatten()).never(&self.data_dir) }
     }
 
+    /// See [`ChatService::show_place`].
+    pub(crate) fn show_place(&self, thread: &ChatThread) -> ShowPlace {
+        let deps = &self.deps;
+        let env = deps.spawn_env(&thread.provider);
+        let var = |name: &str| {
+            let own = env.iter().rfind(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, value)| PathBuf::from(value));
+            own.filter(|value| !value.as_os_str().is_empty())
+        };
+        let mut temp: Vec<PathBuf> = ["TEMP", "TMP", "TMPDIR"].into_iter().filter_map(var).collect();
+        temp.push(std::env::temp_dir());
+        if cfg!(unix) {
+            temp.push("/tmp".into());
+        }
+        let home_of = |provider: &str, name: &str| {
+            let of_account = || ProviderId::new(provider).and_then(|provider| deps.account_home(&provider));
+            var(name).or_else(of_account)
+        };
+        let codex = home_of(ProviderId::CODEX, "CODEX_HOME").unwrap_or_else(unimux_core::home::codex_dir);
+        let claude = home_of(ProviderId::CLAUDE, "CLAUDE_CONFIG_DIR").unwrap_or_else(unimux_core::home::claude_dir);
+        let home = unimux_core::home::home_dir();
+        let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
+        ShowPlace::new(ShowFolders {
+            base: PathBuf::from(&thread.cwd),
+            work: worktree.into_iter().chain(deps.project_root(&thread.project_id)).collect(),
+            temp,
+            generated: Some(codex.join("generated_images")),
+            secret: vec![codex, claude, home.join(".codex"), home.join(".claude"), home.join(".config").join("gcloud")],
+            home,
+            data: self.data_dir.clone(),
+        })
+    }
+
     /// The start of `thread` was stopped: what Git still makes for it keeps nobody waiting.
     pub fn hide_start(&self, thread: &ThreadId) {
         self.starting.lock().iter_mut().filter(|s| s.id == *thread).for_each(|s| s.shown = None);
@@ -1753,35 +1785,7 @@ impl ChatService {
     /// Which files `thread` may show by itself (`media::find_file`). `None` for an unknown thread. Asks the file system and the
     /// key store, so not on an async worker.
     pub fn show_place(&self, thread: &ThreadId) -> Option<ShowPlace> {
-        let thread = self.shared.index.get(thread)?;
-        let deps = &self.shared.deps;
-        let env = deps.spawn_env(&thread.provider);
-        let var = |name: &str| {
-            let own = env.iter().rfind(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, value)| PathBuf::from(value));
-            own.filter(|value| !value.as_os_str().is_empty())
-        };
-        let mut temp: Vec<PathBuf> = ["TEMP", "TMP", "TMPDIR"].into_iter().filter_map(var).collect();
-        temp.push(std::env::temp_dir());
-        if cfg!(unix) {
-            temp.push("/tmp".into());
-        }
-        let home_of = |provider: &str, name: &str| {
-            let of_account = || ProviderId::new(provider).and_then(|provider| deps.account_home(&provider));
-            var(name).or_else(of_account)
-        };
-        let codex = home_of(ProviderId::CODEX, "CODEX_HOME").unwrap_or_else(unimux_core::home::codex_dir);
-        let claude = home_of(ProviderId::CLAUDE, "CLAUDE_CONFIG_DIR").unwrap_or_else(unimux_core::home::claude_dir);
-        let home = unimux_core::home::home_dir();
-        let worktree = thread.worktree.as_ref().map(|wt| PathBuf::from(&wt.path));
-        Some(ShowPlace::new(ShowFolders {
-            base: PathBuf::from(&thread.cwd),
-            work: worktree.into_iter().chain(deps.project_root(&thread.project_id)).collect(),
-            temp,
-            generated: Some(codex.join("generated_images")),
-            secret: vec![codex, claude, home.join(".codex"), home.join(".claude"), home.join(".config").join("gcloud")],
-            home,
-            data: self.shared.data_dir.clone(),
-        }))
+        self.shared.index.get(thread).map(|thread| self.shared.show_place(&thread))
     }
 
     /// Shows `items`, which the store has for the thread, in the turn that runs, as one entry. What the turn showed already is

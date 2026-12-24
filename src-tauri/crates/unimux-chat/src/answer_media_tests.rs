@@ -81,8 +81,12 @@ impl Rig {
     }
 
     fn pictures_beside(&self, text: &str, shown: &[ChatMedia]) -> Vec<ChatMedia> {
+        self.pictures_with(text, shown, &|_| false)
+    }
+
+    fn pictures_with(&self, text: &str, shown: &[ChatMedia], is_open: &dyn Fn(&Path) -> bool) -> Vec<ChatMedia> {
         let (tx, rx) = mpsc::unbounded_channel();
-        copy_pictures(&self.store, &self.owner, &self.place, &picture_spans(text), shown, &tx);
+        copy_pictures(&self.store, &self.owner, &self.place, is_open, &picture_spans(text), shown, &tx);
         drop(tx);
         all(rx)
     }
@@ -260,6 +264,71 @@ async fn an_answer_has_its_pictures_and_the_files_it_names() {
     h.svc.send(&t.id, input("draw"), SendMode::Queue).await.unwrap();
     wait_for_end(&h, &t.id, 4).await;
     assert_eq!(shown(&h, &t.id), rows(&[("command", &[]), (text, &["a.png"]), ("media", &["report.pdf"]), ("end", &[])]));
+}
+
+/// Most programs write their pictures into the temp folder, and an agent without tools can only name them.
+#[tokio::test]
+async fn an_answer_shows_a_picture_of_the_temp_folder_and_nothing_else_of_it() {
+    let (_, h) = on_disk();
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        std::fs::write(temp.path().join(name), bytes).unwrap();
+        format!("![x]({})", temp.path().join(name).display())
+    };
+    let text = [write("shot.png", &png_of(4, 3)), write("text.png", b"TOKEN=1"), write("plan.svg", b"<svg/>")].join(" ");
+    h.factory.push_turn(vec![ScriptStep::Emit(agent_message_local("m", &text)), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let t = h.started_thread().await;
+    h.svc.send(&t.id, input("draw"), SendMode::Queue).await.unwrap();
+    wait_for_end(&h, &t.id, 2).await;
+    assert_eq!(shown(&h, &t.id), rows(&[(&text, &["shot.png"]), ("end", &[])]));
+}
+
+/// The two ways of an agent to show a picture, used for the same one: whichever came first stays the only one.
+#[tokio::test]
+async fn a_picture_that_is_handed_over_and_named_in_the_answer_is_shown_once() {
+    let (project, h) = on_disk();
+    let shot = project.join("a.png");
+    std::fs::write(&shot, png_of(4, 3)).unwrap();
+    let answer = || ScriptStep::Emit(agent_message_local("m", "![a](a.png)"));
+    let (ask, end) = (|| ScriptStep::Approval(command_request()), || ScriptStep::EndTurn(TurnStatus::Completed));
+    h.factory.push_turn(vec![ask(), answer(), end()]);
+    h.factory.push_turn(vec![answer(), ask(), end()]);
+    let t = h.started_thread().await.id;
+    let asked = || h.events(&t).iter().filter(|event| matches!(event, ThreadEvent::Approval { .. })).count();
+    let hand_over = async |rows: usize| {
+        let before = asked();
+        h.svc.send(&t, input("draw"), SendMode::Queue).await.unwrap();
+        for _ in 0..200 {
+            if asked() > before {
+                break;
+            }
+            h.settle_for(Duration::from_millis(20)).await;
+        }
+        let file = open_resolved(&shot.canonicalize().unwrap()).unwrap();
+        let new = NewMedia::new("a.png", MediaOrigin::HandedOver);
+        let kept = h.svc.media().add_file(&MediaOwner::from(&t), file, new).unwrap();
+        let known = h.svc.show_media(&t, vec![kept], None).await.unwrap();
+        let allow = ApprovalDecision { option_id: "allow".into(), ..Default::default() };
+        h.svc.respond(&h.pending_request(&t), allow).await.unwrap();
+        wait_for_end(&h, &t, rows).await;
+        known[0].id.clone()
+    };
+    let media = |rows: std::ops::Range<usize>| {
+        let items = h.events(&t).into_iter().filter_map(|event| match event {
+            ThreadEvent::ItemCompleted { item } => Some(item.body.media().to_vec()),
+            _ => None,
+        });
+        items.flatten().collect::<Vec<_>>()[rows].to_vec()
+    };
+    // The answer only names the one that has a card: the window draws no second picture for such an entry.
+    let first = hand_over(3).await;
+    let of_first = media(0..2);
+    assert!(of_first.iter().all(|m| m.id == first && m.origin == MediaOrigin::HandedOver), "{of_first:?}");
+    assert_eq!((of_first[0].src.as_deref(), of_first[1].src.as_deref()), (None, Some("![a](a.png)")));
+    // The answer shows it already, so there is no card.
+    let second = hand_over(5).await;
+    assert_eq!(shown(&h, &t)[3..], rows(&[("![a](a.png)", &["a.png"]), ("end", &[])]));
+    assert_eq!(media(2..3)[0].id, second);
 }
 
 /// While it lives, no copy for the thread gets ready.

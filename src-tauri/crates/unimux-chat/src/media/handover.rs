@@ -87,6 +87,11 @@ impl ShowPlace {
         }
     }
 
+    /// Whether a picture is shown from here without a question; `real` is its resolved path.
+    pub(crate) fn shows_picture(&self, real: &Path) -> bool {
+        self.picture_roots.hold(real) && !self.is_secret(real, true)
+    }
+
     fn is_secret(&self, path: &Path, is_picture: bool) -> bool {
         let is_generated = self.generated.as_ref().is_some_and(|folder| path.starts_with(folder));
         if is_picture && is_generated {
