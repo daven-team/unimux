@@ -28,6 +28,7 @@ import { addPasted, addPictureFile, dropPictures, pictureError } from './picture
 import { newestEnd } from './nextStep';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
+import { useStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
 import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
@@ -372,6 +373,11 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   useEffect(() => {
     if (!canStop) setStopped(null);
   }, [canStop]);
+  useEffect(() => {
+    if (!isStopping) return undefined;
+    useStopping.setState({ threadId });
+    return () => useStopping.setState({ threadId: null });
+  }, [threadId, isStopping]);
   const [chosen, setChosen] = useState<SendMode>('queue');
   const modes = sendModes(caps, working);
   const mode = modes.includes(chosen) ? chosen : 'queue';

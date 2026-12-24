@@ -164,11 +164,13 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name ?? '');
   const shown = agentStatus([thread]);
   const failed = shown === 'idle' ? held?.failed : undefined;
-  const status = failed ? 'error' : shown;
+  const wait = shown === 'idle' && !held?.limited ? held?.wait : undefined;
+  const status = failed ? 'error' : wait ? 'needsYou' : shown;
   let reason: ReactNode = null;
   if (question) reason = <Reason tone="attention">{question}</Reason>;
   else if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
   else if (thread.openQuestions) reason = <Reason tone="attention">{tr('Pytanie czeka na odpowiedź')}</Reason>;
+  else if (wait) reason = <Reason tone="attention">{tr(wait)}</Reason>;
   else if (status === 'idle' && held?.limited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
   return (

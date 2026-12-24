@@ -53,6 +53,16 @@ describe('what the user can do after a turn', () => {
     expect(nextInput(model(begin(1), end(1, { status: 'completed' }), { type: 'turnStarted', turnId: 't:2', origin: 'user' }, end(2, failed())), 't:2')).toEqual(goOn);
   });
 
+  it('goes on after a turn that got as far as a question, also one that opened behind its end', () => {
+    const asks = (state: 'open' | 'closed'): ThreadEvent => ({
+      type: state === 'open' ? 'itemStarted' : 'itemCompleted',
+      item: { id: 'ask', turnId: 't:1', startedAt: 1, endedAt: state === 'open' ? null : 2, kind: 'question', questions: [{ id: 'db', text: 'Which?' }], state } as ChatItem,
+    });
+    for (const all of [[...begin(1), asks('open'), end(1, failed())], [...begin(1), end(1, failed()), asks('open')], [...begin(1), end(1, failed()), asks('open'), asks('closed')]]) {
+      expect(nextInput(model(all), 't:1')).toEqual({ step: 'goOn', input: { text: 'continue', attachments: [] } });
+    }
+  });
+
   it('takes what was said into the turn along, but not what is back in the queue', () => {
     const steered: ThreadEvent = { type: 'userMessage', itemId: 't:1:1', text: 'and the tests', attachments: [] };
     expect(nextInput(model(begin(1), steered, end(1, failed())), 't:1')!.input.text).toBe('fix it\n\nand the tests');

@@ -11,6 +11,8 @@ export type NextStep = 'again' | 'goOn';
 
 export const NEXT_STEP_LABEL: Record<NextStep, MessageKey> = { again: 'Spróbuj ponownie', goOn: 'Kontynuuj' };
 
+export const CUT_OFF: MessageKey = 'Praca została przerwana, gdy unimux się zamknął';
+
 /** The place of the end of the last turn; -1 while a turn runs or starts, or when a message to others came after it. */
 function lastEnd(m: ThreadModel): number {
   if (m.working || m.starting || m.hasNewer) return -1;
@@ -36,7 +38,9 @@ export function nextInput(m: ThreadModel, turnId: string): { step: NextStep; inp
   const goOn = { step: 'goOn' as const, input: { text: GO_ON_TEXT, attachments: [] } };
   const texts: string[] = [];
   const attachments: UserInput['attachments'] = [];
-  for (let i = at - 1; i >= 0; i--) {
+  // From behind the end: a question nobody answered may open only once the turn is over.
+  for (let i = m.order.length - 1; i >= 0; i--) {
+    if (i === at) continue;
     const entry = m.entries.get(m.order[i]);
     // Thinking alone changed nothing.
     if (entry?.kind === 'item' && entry.item.turnId === turnId && entry.item.kind !== 'reasoning') return goOn;

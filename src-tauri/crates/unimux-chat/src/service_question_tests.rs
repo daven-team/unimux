@@ -160,6 +160,37 @@ async fn an_answer_goes_into_the_turn_that_runs_when_the_agent_can_take_it() {
     }
 }
 
+/// The user stops a turn that left a question open, with a message in the queue: the answer is a new message like any other.
+#[tokio::test(start_paused = true)]
+async fn an_answer_after_a_stop_goes_out_alone_and_the_queue_waits() {
+    // While the turn still stops, and once it has.
+    for at_once in [true, false] {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.svc.send(&t, input("later"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.svc.ask_later(&t, vec![which()]).await.unwrap();
+        let item = open_one(&h, &t).await;
+        let answer = h.svc.answer_question(&t, item, answers("db", "sqlite"));
+        if at_once {
+            let (stopped, answered) = tokio::join!(h.svc.stop_turn(&t), answer);
+            assert!(stopped.is_ok() && answered.is_ok());
+        } else {
+            h.svc.stop_turn(&t).await.unwrap();
+            h.settle().await;
+            assert_eq!(h.thread(&t).open_questions, 1, "the stop is no answer");
+            answer.await.unwrap();
+        }
+        h.settle_for(Duration::from_secs(60)).await;
+        assert_eq!(messages(&h.events(&t)), ["go", "> Which database?\nsqlite"], "at once: {at_once}");
+        assert!(!h.calls().iter().any(|call| call.starts_with("send:steer")), "it would end with the stopped turn");
+        assert_eq!(h.thread(&t).open_questions, 0);
+        assert!(h.svc.has_queued(&t).await, "at once: {at_once}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_agent_has_one_question_open_at_a_time() {
     let h = harness(AdapterCaps::all());

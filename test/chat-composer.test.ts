@@ -623,6 +623,35 @@ describe('the stop button', () => {
   });
 });
 
+describe('the stop and the live line', () => {
+  it('the line says that the agent is stopping instead of its step, and forgets it with the turn', async () => {
+    const { LiveLine } = await import(/* @vite-ignore */ `${src}agent/LiveLine`);
+    const line = await mount(React.createElement(LiveLine, { threadId }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const passed = () => act(async () => { vi.advanceTimersByTime(3000); });
+      const text = () => q('chat-live-text')?.textContent;
+      await work();
+      await passed();
+      expect(text()).toBe('Thinking');
+      await click(q('chat-stop'));
+      await passed();
+      expect(text()).toBe('Stopping');
+      // A screen reader heard it from the composer already.
+      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('Thinking');
+      await push(
+        { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
+        { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },
+      );
+      await passed();
+      expect(text()).toBe('Thinking');
+    } finally {
+      vi.useRealTimers();
+      await line.unmount();
+    }
+  });
+});
+
 describe('queue', () => {
   it('moves, removes and edits messages', async () => {
     expect(q('chat-queue')).toBeNull();

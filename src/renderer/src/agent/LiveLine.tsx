@@ -6,7 +6,8 @@ import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import { useSeenThreadId } from './agentUi';
 import { formatDuration } from './chatText';
-import { liveState, type Live } from './liveState';
+import { liveState, type Live as Work } from './liveState';
+import { useStopping } from './stopping';
 import { useThreadValue } from './threadStore';
 
 /** What lasts shorter is not worth a line, */
@@ -16,10 +17,15 @@ const LONGEST_STAND_MS = 2100;
 /** The clock starts here. */
 const CLOCK_FROM_MS = 5000;
 
+/** Once the user pressed stop, whatever still goes on is about to end. */
+type Live = Work | { kind: 'stopping'; since: null };
+const STOPPING = JSON.stringify({ kind: 'stopping', since: null } satisfies Live);
+
 type Say = (key: MessageKey, params?: MessageParams) => string;
 
 function textOf(live: Live, tr: Say): string {
   switch (live.kind) {
+    case 'stopping': return tr('Zatrzymuje się');
     case 'waiting': return tr('Czeka na Ciebie');
     case 'retry':
       return live.max === null
@@ -76,12 +82,14 @@ function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
 
 function Line({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
-  const live = useSettled(useThreadValue(threadId, (m) => JSON.stringify(liveState(m))));
+  const isStopping = useStopping((st) => st.threadId === threadId);
+  const work = useThreadValue(threadId, (m) => JSON.stringify(liveState(m)));
+  const live = useSettled(isStopping ? STOPPING : work);
   const isSeen = useSeenThreadId() === threadId;
-  // A screen reader hears of another kind of work, not of every step.
+  // A screen reader hears of another kind of work, not of every step; of the stop it hears from the composer, at once.
   const said = useRef<{ kind: string; text: string } | null>(null);
   const text = live && textOf(live, tr);
-  if (live && said.current?.kind !== live.kind) said.current = { kind: live.kind, text: text! };
+  if (live && live.kind !== 'stopping' && said.current?.kind !== live.kind) said.current = { kind: live.kind, text: text! };
   return (
     <div className="chat-live" aria-live="off" data-testid="chat-live">
       {live && (

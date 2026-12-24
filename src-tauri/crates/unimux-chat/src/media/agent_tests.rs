@@ -127,6 +127,36 @@ async fn a_message_with_a_picture_the_agent_cannot_see_waits_for_the_user() {
     assert_eq!(sent, ["send:queue:also", "send:queue:look"]);
 }
 
+#[tokio::test]
+async fn trying_again_keeps_the_picture_and_waits_once_when_the_agent_cannot_see_it() {
+    // The turn failed on another model, or the thread went on with an agent without eyes.
+    for sees in [true, false] {
+        let h = if sees { harness(AdapterCaps::all()) } else { blind() };
+        h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Failed {
+            kind: crate::event::FailKind::Provider,
+            message: "overloaded".into(),
+        })]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("hello"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let again = message("look", pasted(&h, &t, "shot.png", 3));
+        let turn = crate::ids::TurnId::of(&t, 1);
+        h.svc.go_on(&t, turn.clone(), again.clone()).await.unwrap();
+        h.settle().await;
+        if sees {
+            let sent = &h.factory.inputs()[1];
+            assert!(sent.text == "look" && sent.attachments[0].copy.is_some(), "{sent:?}");
+            continue;
+        }
+        let refused = h.svc.go_on(&t, turn, again.clone()).await.unwrap_err();
+        assert_eq!(refused.key.as_deref(), Some(NO_PICTURES));
+        let waits = queue(&h, &t);
+        assert_eq!((waits.len(), &waits[0].unseen), (1, &vec![id_of(&again.attachments[0])]));
+        assert!(h.thread(&t).needs_you);
+        assert_eq!(h.calls(), ["start", "send:queue:hello"]);
+    }
+}
+
 fn id_of(picture: &Attachment) -> MediaId {
     picture.media.as_ref().unwrap().id.clone()
 }
