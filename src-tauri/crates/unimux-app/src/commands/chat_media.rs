@@ -365,6 +365,11 @@ fn register_space(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         Some(thread) => check_owner(chat, &MediaOwner::from(thread)),
         None => Ok(()),
     };
+    action(r, ctx, "chat:media:keepDrafts", |at, call| async move {
+        let drafts: Vec<String> = call.arg_as(0)?;
+        at.chat.media().keep_drafts(drafts);
+        Ok(Ok(json!({})))
+    });
     action(r, ctx, "chat:media:usage", move |at, call| async move {
         let thread: Option<ThreadId> = call.arg_as(0)?;
         Ok(on_disk(move || {

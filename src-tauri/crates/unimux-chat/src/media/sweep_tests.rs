@@ -272,6 +272,21 @@ fn a_disk_that_gains_nothing_takes_no_second_picture() {
     assert_eq!(rig.state(&t, &second), THERE);
     rig.store.limits.free_on = plenty;
     rig.add(&t, 10, MediaOrigin::User);
+    // The disk had space again, so the next time it is full a picture goes once more.
+    rig.store.limits.free_on = |_| Some(60);
+    assert!(matches!(rig.try_add(&t, 10, MediaOrigin::User), Err(MediaError::DiskFull)));
+    assert_eq!(rig.state(&t, &second), FOR_SPACE);
+}
+
+/// Another program writes while the pictures go: less is gained than went, but it is enough.
+#[test]
+fn a_disk_that_has_enough_space_again_takes_the_new_file() {
+    thread_local!(static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    let mut rig = rig();
+    let t = rig.thread();
+    rig.add(&t, 90, MediaOrigin::Viewed);
+    rig.store.limits.free_on = |_| Some(if ASKED.replace(ASKED.get() + 1) == 0 { 90 } else { 100 });
+    rig.add(&t, 10, MediaOrigin::User);
 }
 
 #[test]
@@ -406,8 +421,53 @@ fn a_draft_stays_a_week_and_while_somebody_writes() {
     // The next run: the last one is open in a window again.
     let next = store(&rig.dirs, &rig.threads, 1000, 10_000);
     assert!(next.get(&MediaOwner::Draft(drafts[2].clone()), &ids[2]).is_some());
+    next.keep_drafts(Vec::new());
     next.sweep();
     assert_eq!([0, 1, 2].map(|i: usize| folder(&drafts[i]).exists()), [true, false, true]);
+}
+
+/// The text of a composer is saved in the window, with the names of its drafts.
+#[test]
+fn a_draft_that_a_window_saved_stays_although_nobody_opened_it() {
+    let rig = rig();
+    let [saved, left] = [(); 2].map(|()| {
+        let draft = MediaId::new().0;
+        rig.store.add_bytes(&MediaOwner::Draft(draft.clone()), b"x", NewMedia::new("a", MediaOrigin::User)).unwrap();
+        set_age(&rig.dirs.media_dir().join(DRAFTS).join(&draft), 30);
+        draft
+    });
+    let next = store(&rig.dirs, &rig.threads, 1000, 10_000);
+    let there = || [&saved, &left].map(|draft| rig.dirs.media_dir().join(DRAFTS).join(draft).exists());
+    next.sweep();
+    assert_eq!(there(), [true, true], "no window has said yet what it saved");
+    next.keep_drafts(vec![saved.clone()]);
+    next.sweep();
+    assert_eq!(there(), [true, false]);
+}
+
+/// What each track of the pictures writes is counted: of a tool, handed over, made by the provider, in an answer and in a draft.
+#[test]
+fn every_kind_of_copy_counts_and_none_goes_while_the_list_of_threads_is_damaged() {
+    let rig = rig_with(1000, 60);
+    let t = rig.thread();
+    let kinds = [MediaOrigin::ToolResult, MediaOrigin::HandedOver, MediaOrigin::Generated, MediaOrigin::Answer];
+    let all = [4, 3, 2, 1].map(|days| rig.add_old(&t, 10, kinds[4 - days as usize], days));
+    let draft = MediaOwner::Draft(MediaId::new().0);
+    rig.store.add_bytes(&draft, &content(10), NewMedia::new("a", MediaOrigin::User)).unwrap();
+    assert_eq!(rig.store.count().unwrap(), 50);
+
+    let there = |store: &MediaStore| all.each_ref().map(|m| store.get(&(&t).into(), &m.id).unwrap().path.is_some());
+    let add = |store: &MediaStore| store.add_bytes(&(&t).into(), &content(20), NewMedia::new("b", MediaOrigin::HandedOver));
+    let elsewhere = ChatDirs { root: rig.dirs.root.join("damaged") };
+    std::fs::create_dir_all(&elsewhere.root).unwrap();
+    std::fs::write(elsewhere.threads_json(), "\0\0").unwrap();
+    let damaged = store(&rig.dirs, &ThreadIndex::load(&elsewhere), 1000, 60);
+    assert!(matches!(add(&damaged), Err(MediaError::NoRoom)));
+    damaged.sweep();
+    assert_eq!(there(&damaged), [true; 4]);
+    // With a list that can be read, what came by itself makes room for the file that is handed over.
+    add(&rig.store).unwrap();
+    assert_eq!(there(&rig.store), [false, true, true, true], "the oldest that came by itself was enough");
 }
 
 #[test]

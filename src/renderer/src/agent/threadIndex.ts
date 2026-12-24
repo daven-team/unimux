@@ -1,6 +1,7 @@
 /** Every thread of the app (`ChatThread`: title, status, unread count), kept up to date by `chat:threads`. */
 import { useSyncExternalStore } from 'react';
 import type { ChatThread, ThreadFilter } from '../../../shared/chat';
+import { keepLastDrafts } from './composerContent';
 
 let threads: ReadonlyMap<string, ChatThread> = new Map();
 const listeners = new Set<() => void>();
@@ -39,6 +40,8 @@ async function load(): Promise<void> {
     const known = told;
     change(all.filter(({ id }) => !known.has(id)), []);
     told = null;
+    // The first word of this window to the service. When it fails, nothing is cleared up in this run.
+    void keepLastDrafts().catch(() => {});
   } catch (error) {
     off();
     throw error;

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, SystemTime};
 
@@ -137,10 +137,12 @@ pub struct MediaStore {
     pub(super) limits: Limits,
     /// What all copies take, `None` until somebody counts.
     pub(super) total: Mutex<Option<u64>>,
-    /// Pictures went for the disk in this run, and it had no more space after that.
+    /// Pictures went for the disk, and it was as full after that; it had not enough space since.
     pub(super) is_disk_stuck: AtomicBool,
-    /// The drafts somebody asked for in this run: a message is being written.
+    /// The drafts somebody asked for in this run: a message is being written. And those a window saved ([`Self::keep_drafts`]).
     pub(super) drafts_in_use: Mutex<HashSet<String>>,
+    /// A window said which drafts it saved; until then no draft is swept.
+    pub(super) are_drafts_known: AtomicBool,
     pub(super) on_removed: Mutex<Option<RemovedListener>>,
     /// Held while the index of an owner is read and written.
     locks: Mutex<HashMap<MediaOwner, Arc<Mutex<()>>>>,
@@ -196,6 +198,7 @@ impl MediaStore {
             total: Mutex::default(),
             is_disk_stuck: AtomicBool::default(),
             drafts_in_use: Mutex::default(),
+            are_drafts_known: AtomicBool::default(),
             on_removed: Mutex::default(),
             locks: Mutex::default(),
             searched: Mutex::default(),
@@ -382,6 +385,12 @@ impl MediaStore {
         }
         *self.total.lock() = None;
         Ok(remove_flat(&folder)?)
+    }
+
+    /// A window still has these drafts, saved with the text of a composer that may not be open: they stay in this run.
+    pub fn keep_drafts(&self, drafts: Vec<String>) {
+        self.drafts_in_use.lock().extend(drafts);
+        self.are_drafts_known.store(true, Ordering::Release);
     }
 
     pub(super) fn folder(&self, owner: &MediaOwner) -> Result<PathBuf, MediaError> {

@@ -224,13 +224,16 @@ impl MediaStore {
     }
 
     /// The limit of all chats and the space of the disk. Takes pictures away only when that is enough: those that go for nothing
-    /// would be missed all the same. Those of archived threads go first. When the disk has no more space after that (a snapshot
-    /// of the system may still hold it), none goes for the disk again in this run.
+    /// would be missed all the same. Those of archived threads go first. When the disk is as full after that (a snapshot of the
+    /// system may still hold it), none goes for the disk again until it had enough space once.
     fn make_room_for_all(&self, size: u64) -> Result<(), MediaError> {
         let over = |total: u64| (total + size).saturating_sub(self.limits.chats);
         let free = (self.limits.free_on)(&self.dirs.media_dir());
         let short = free.map_or(0, |free| self.limits.disk_free.saturating_sub(free));
         let known = *self.total.lock();
+        if short == 0 {
+            self.is_disk_stuck.store(false, Ordering::Relaxed);
+        }
         if short == 0 && known.is_some_and(|total| over(total) == 0) {
             return Ok(());
         }
@@ -273,10 +276,10 @@ impl MediaStore {
             let choose = |held: Vec<Held>| held.into_iter().filter(|h| h.is_automatic && files.contains(&h.file)).collect();
             freed += self.take_away(&thread, Removal::Space, choose).unwrap_or_default().freed;
         }
-        if let (Some(before), true) = (free, short > 0 && freed > 0) {
-            let gained = (self.limits.free_on)(&self.dirs.media_dir()).map_or(freed, |now| now.saturating_sub(before));
+        let now = if short > 0 && freed > 0 { (self.limits.free_on)(&self.dirs.media_dir()) } else { None };
+        if let (Some(before), Some(now)) = (free, now) {
             // Other programs write meanwhile, so not to the byte.
-            if gained < freed / 2 {
+            if now < self.limits.disk_free && now.saturating_sub(before) < freed / 2 {
                 self.is_disk_stuck.store(true, Ordering::Relaxed);
                 return Err(MediaError::DiskFull);
             }
@@ -389,8 +392,11 @@ impl MediaStore {
         Ok(remove_flat(&folder)?)
     }
 
-    /// Removes the drafts that nobody sent and nobody has open.
+    /// Removes the drafts that nobody sent and nobody has open or saved.
     fn sweep_drafts(&self) {
+        if !self.are_drafts_known.load(Ordering::Acquire) {
+            return;
+        }
         let drafts = self.dirs.media_dir().join(DRAFTS);
         for draft in folders_in(&drafts).unwrap_or_default() {
             let folder = drafts.join(&draft);

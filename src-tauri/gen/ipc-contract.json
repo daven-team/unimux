@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 367,
-  "invokeMethods": 316,
+  "methods": 368,
+  "invokeMethods": 317,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 333,
-  "invokeChannels": 286,
+  "channels": 334,
+  "invokeChannels": 287,
   "sendChannels": 47,
   "events": 66
  },
@@ -427,6 +427,13 @@
    "domain": "chat",
    "methods": [
     "chat.media.clear"
+   ]
+  },
+  "chat:media:keepDrafts": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.media.keepDrafts"
    ]
   },
   "chat:media:open": {
@@ -4169,6 +4176,21 @@
    ],
    "returns": "Promise<ChatResult<{ path: string }>>",
    "call": "t.invoke('chat:media:saveToProject', owner, mediaId, place)"
+  },
+  {
+   "path": "chat.media.keepDrafts",
+   "kind": "invoke",
+   "channel": "chat:media:keepDrafts",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "drafts",
+     "type": "readonly string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<object>>",
+   "call": "t.invoke('chat:media:keepDrafts', drafts)"
   },
   {
    "path": "chat.media.usage",

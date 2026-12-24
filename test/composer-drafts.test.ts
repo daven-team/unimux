@@ -7,6 +7,7 @@ import { chatComposerMessages } from '../src/shared/chatComposerMessages';
 const src = '../src/renderer/src/agent/';
 const KEY = 'unimux.composerDrafts';
 const remove = vi.fn(async () => ({ ok: true, removed: true }));
+const keepDrafts = vi.fn(async () => ({ ok: true }));
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const picture = { kind: 'image', path: 'a.png', mime: 'image/png', media: { id: 'm1' }, small: { id: 'm2' }, draft: 'd1' };
 const saved = () => JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -28,7 +29,7 @@ beforeAll(() => {
     mc: {
       platform: 'win32',
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => {}; },
-      chat: { media: { remove }, list: async () => [] },
+      chat: { media: { remove, keepDrafts }, list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -57,6 +58,16 @@ describe('drafts of the composers', () => {
     content.changeContent('t1', { text: '', attachments: [] });
     drafts.flushComposerDrafts();
     expect(saved()).toEqual({});
+  });
+
+  it('are named to the service when the threads are read, so it does not clear their pictures up', async () => {
+    content.changeContent('t1', { text: '', attachments: [picture, { ...picture, draft: 'd2' }] });
+    content.changeContent('t2', { text: 'words', attachments: [] });
+    drafts.flushComposerDrafts();
+    await start();
+    // No composer was opened in this run.
+    await (await load('threadIndex')).initThreadIndex();
+    expect(keepDrafts.mock.calls).toEqual([[['d1', 'd2']]]);
   });
 
   it('do not hold a message that is on its way, unless the user is asked first', () => {

@@ -67,6 +67,12 @@ function readDrafts(): Drafts {
 /** What the last run left. */
 export const lastDrafts = readDrafts();
 
+/** Tells the service which pictures of the last run a composer still has: otherwise it clears them up after a week. */
+export async function keepLastDrafts(): Promise<void> {
+  const drafts = Object.values(lastDrafts).flatMap(({ attachments }) => attachments.flatMap(({ draft }) => draft ?? []));
+  await window.mc.chat.media.keepDrafts([...new Set(drafts)]);
+}
+
 /** By composer: the id of its thread, or `draftKey`. */
 export const useContents = create<Readonly<Record<string, ComposerContent>>>(
   () => Object.fromEntries(Object.entries(lastDrafts).map(([key, { text, attachments }]) => [key, { text, attachments }])),

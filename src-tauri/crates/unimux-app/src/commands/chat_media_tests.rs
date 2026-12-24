@@ -282,6 +282,8 @@ async fn the_user_sees_and_deletes_what_the_chats_keep() {
     }
     assert_eq!(app.ask("chat:media:removed", vec![thread()]).await, json!({ "ok": true, "removed": {} }));
 
+    assert_eq!(app.ask("chat:media:keepDrafts", vec![json!([MediaId::new()])]).await, json!({ "ok": true }));
+
     let told = Arc::new(Mutex::new(Vec::new()));
     let hears = told.clone();
     app.ctx.chat.get().unwrap().media().on_removed(Arc::new(move |thread| hears.lock().push(thread.clone())));

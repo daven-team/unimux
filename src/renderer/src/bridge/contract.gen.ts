@@ -58,6 +58,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "chat:media:add": "invoke",
   "chat:media:addPath": "invoke",
   "chat:media:clear": "invoke",
+  "chat:media:keepDrafts": "invoke",
   "chat:media:open": "invoke",
   "chat:media:read": "invoke",
   "chat:media:remove": "invoke",

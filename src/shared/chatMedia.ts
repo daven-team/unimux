@@ -78,6 +78,8 @@ export interface ChatMediaApi {
   saveAs(threadId: string, mediaId: string): Promise<ChatResult<{ saved: boolean }>>;
   /** Saves a picture under a free name into the folder a thread works in, or the one of a project: for an agent that sees none. */
   saveToProject(owner: MediaOwner, mediaId: string, place: { thread: string } | { project: string }): Promise<ChatResult<{ path: string }>>;
+  /** Tells which drafts a window still has: an old one that nobody has is cleared up, and none is before this was said once. */
+  keepDrafts(drafts: readonly string[]): Promise<ChatResult<object>>;
   /** What one chat takes, or all of them. Counts anew with every call. */
   usage(threadId?: string): Promise<ChatResult<{ usage: MediaUsage }>>;
   /** Deletes what one chat keeps, or all of them; the chats stay. A message that waits in a queue keeps its own. */
