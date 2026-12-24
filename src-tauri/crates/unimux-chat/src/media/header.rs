@@ -124,7 +124,7 @@ fn png(bytes: &[u8]) -> Option<(u32, u32, u32)> {
 
 fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut size = None;
-    let mut is_turned = false;
+    let mut turned = None;
     let mut pos = 2usize;
     while let Some(&[0xff, marker]) = bytes.get(pos..pos + 2).and_then(|b| b.first_chunk::<2>()) {
         pos += 1;
@@ -147,13 +147,16 @@ fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
             }
             0xe1 => {
                 let data = bytes.get(pos + 2..pos + len).unwrap_or_default();
-                is_turned |= data.strip_prefix(b"Exif\0\0").and_then(orientation).is_some_and(|o| (5..=8).contains(&o));
+                // The first one counts, and nobody searches the thousands a hostile file can have.
+                if let (None, Some(tiff)) = (turned, data.strip_prefix(b"Exif\0\0")) {
+                    turned = Some(orientation(tiff).is_some_and(|o| (5..=8).contains(&o)));
+                }
             }
             _ => {}
         }
         pos += len;
     }
-    size.map(|(width, height)| if is_turned { (height, width) } else { (width, height) })
+    size.map(|(width, height)| if turned == Some(true) { (height, width) } else { (width, height) })
 }
 
 /// The orientation tag of an EXIF block.
@@ -166,7 +169,9 @@ fn orientation(tiff: &[u8]) -> Option<u32> {
     let short = |from| if is_little { u16_le(tiff, from) } else { u16_be(tiff, from) };
     let first = if is_little { u32_le(tiff, 4) } else { u32_be(tiff, 4) }? as usize;
     let entries = short(first)? as usize;
-    (0..entries).map(|i| first + 2 + i * 12).find(|entry| short(*entry) == Some(0x0112)).and_then(|entry| short(entry + 8))
+    // It may say it has more than there are.
+    let tags = (0..entries).map(|i| first + 2 + i * 12).map_while(|entry| Some((entry, short(entry)?)));
+    tags.into_iter().find(|(_, tag)| *tag == 0x0112).and_then(|(entry, _)| short(entry + 8))
 }
 
 fn gif(bytes: &[u8]) -> Option<(u32, u32, u32)> {
@@ -342,6 +347,20 @@ pub(crate) mod tests {
             assert_eq!(size(&jpeg_of(800, 600, Some((orientation, is_little)))), Some((600, 800, 1)), "{orientation}");
         }
         assert_eq!(size(&jpeg_of(800, 600, Some((3, true)))), Some((800, 600, 1)));
+    }
+
+    /// Each claims 65535 entries, and searching them for every one would take minutes.
+    #[test]
+    fn a_photo_with_thousands_of_exif_blocks_is_read_at_once() {
+        let mut segment = vec![0xff, 0xe1, 0, 18];
+        segment.extend(b"Exif\0\0II*\0\x08\0\0\0\xff\xff");
+        assert_eq!(segment.len(), 20);
+        let photo = |turned| [&[0xff, 0xd8], &segment.repeat(50_000)[..], &jpeg_of(800, 600, turned)[2..]].concat();
+        let start = std::time::Instant::now();
+        assert_eq!(size(&photo(None)), Some((800, 600, 1)));
+        // Only the first block counts.
+        assert_eq!(size(&photo(Some((6, true)))), Some((800, 600, 1)));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 
     #[test]
