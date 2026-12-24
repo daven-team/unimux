@@ -30,6 +30,7 @@ export function uiDescriptor(p) {
     updatesByDefault: p.updatesByDefault,
     idleMs: p.tui?.idleMs ?? null,
     docsUrl: p.docsUrl,
+    copiesSkills: p.skillFolders.some((folder) => !folder.endsWith('.claude/skills')),
   };
 }
 
@@ -71,6 +72,8 @@ export function providersTs(registry) {
     '  agentMinVersion: string | null; signIn: SignInKind[]; hasSignOut: boolean; autoSwitch: \'allowed\' | \'never\';',
     '  mcpInjection: string; instructionFile: string | null; limitsKind: string; reportsCost: boolean;',
     "  defaultEnabled: boolean; updatesByDefault: 'cli' | 'unimux'; idleMs: number | null; docsUrl: string;",
+    '  /** It does not read every Claude folder with skills, so unimux writes copies for it. */',
+    '  copiesSkills: boolean;',
     '}',
     '',
     `export const BUILTIN_PROVIDER_IDS: readonly BuiltinProviderId[] = [${ids.map(q).join(', ')}];`,

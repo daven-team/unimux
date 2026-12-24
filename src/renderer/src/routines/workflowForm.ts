@@ -24,6 +24,7 @@ export interface WorkflowForm {
   waitName: string;
   /** The names of the variables, separated by commas. Only a start by hand asks for them, so only then they are saved. */
   inputs: string;
+  inProjectFolder: boolean;
   steps: Step[];
 }
 
@@ -41,6 +42,7 @@ export function formFromWorkflow(workflow: Workflow): WorkflowForm {
     routineId: kind === 'routine' ? name : '',
     waitName: kind === 'wait' ? name : '',
     inputs: workflow.inputs.join(', '),
+    inProjectFolder: workflow.inProjectFolder === true,
     steps: workflow.steps,
   };
 }
@@ -152,5 +154,21 @@ export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow:
     if (error) return { error, stepId: step.id };
   }
   const inputs = form.trigger === 'manual' ? [...new Set(form.inputs.split(/[\s,]+/).filter(Boolean))] : [];
-  return { workflow: { ...old, name, trigger, inputs, steps } };
+  const { inProjectFolder: _, ...rest } = old;
+  return { workflow: { ...rest, name, trigger, inputs, steps, ...(form.inProjectFolder ? { inProjectFolder: true as const } : {}) } };
+}
+
+const MAX_HINT = 160;
+
+/** What the workflow says about a start variable: the first line that names it, with a gap in its place. */
+export function variableHint(steps: readonly Step[], name: string): string | undefined {
+  const place = new RegExp(`\\{\\{ *${name} *\\}\\}`, 'g');
+  for (const { step } of allSteps(steps)) {
+    const text = step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '';
+    const line = text.split('\n').find((part) => part.search(place) >= 0)?.trim();
+    if (line === undefined) continue;
+    const hint = line.replace(place, '...');
+    if (/\p{L}/u.test(hint) && hint.length <= MAX_HINT) return hint;
+  }
+  return undefined;
 }

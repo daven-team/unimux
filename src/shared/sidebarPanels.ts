@@ -172,6 +172,7 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'schedule', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'workflows', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'skills', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'gallery', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'mcpServers', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
 ];
 

@@ -5,6 +5,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import { skillRefSlug, type SkillEntry, type SkillScope } from '../../../shared/skills';
 import { useI18n } from '../i18n';
+import { openGallery } from '../starterGallery/openGallery';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
@@ -237,6 +238,7 @@ export function SkillsPage() {
       <header className="catalog-skills__head">
         <h1 className="catalog-skills__title">{tr('Umiejętności')}</h1>
         <SearchField className="catalog-skills__search" value={query} onChange={setQuery} placeholder={tr('Szukaj umiejętności')} aria-label={tr('Szukaj umiejętności')} testId="skills-search" />
+        <Button icon="layout" onClick={() => openGallery('skills')} testId="skills-gallery">{tr('Galeria')}</Button>
         {newButton}
       </header>
       {skills === null && !failed && <Skeleton lines={4} />}
@@ -244,7 +246,7 @@ export function SkillsPage() {
         <EmptyState icon="warning" title={tr('Nie udało się wczytać tego widoku.')} actions={<Button onClick={reload} testId="skills-retry">{tr('Spróbuj ponownie')}</Button>} />
       )}
       {skills?.length === 0 && (
-        <EmptyState icon="skills" title={tr('Nie ma jeszcze umiejętności')} description={tr('Umiejętność to folder z plikiem SKILL.md: instrukcje, które agent wczytuje, gdy ich potrzebuje.')} testId="skills-empty" />
+        <EmptyState icon="skills" title={tr('Nie ma jeszcze umiejętności')} description={tr('Umiejętność to folder z plikiem SKILL.md: instrukcje, które agent wczytuje, gdy ich potrzebuje.')} actions={<Button onClick={() => openGallery('skills')} testId="skills-empty-gallery">{tr('Zobacz gotowe w galerii')}</Button>} testId="skills-empty" />
       )}
       {skills !== null && skills.length > 0 && groups.length === 0 && <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query })} />}
       {groups.map(({ scope, items }) => (

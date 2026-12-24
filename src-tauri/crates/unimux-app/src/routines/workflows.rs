@@ -28,6 +28,7 @@ use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
     AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, SAME_RESET_MS, ScriptOutcomeView, ScriptRef, Step,
     Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
+    text_rule,
 };
 
 use super::agreed;
@@ -539,6 +540,7 @@ impl AppWorkflowDeps {
     ) -> Result<(ChatThread, bool), String> {
         let cwd = run.worktree.clone().filter(|path| Path::new(path).is_dir());
         let worktree = cwd.is_none()
+            && !run.in_project_folder
             && self.folder_is_taken(run)
             && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, &run.project_id).await;
         let (spec, full) = agreed::launch(ctx, agent_ref).await?;
@@ -792,8 +794,9 @@ fn with_answer_hint(prompt: String, run_id: &str, step_id: &str, outputs: &str) 
     format!(
         "{prompt}\n\nThis is a step of a workflow. When its work is done, give these answers with the unimux tool \
          workflow_answer (runId \"{run_id}\", stepId \"{step_id}\", values by name):\n{}\nWithout that tool, end your reply with \
-         these lines, each with its value after the colon.",
-        answer_format(&outputs)
+         these lines, each with its value after the colon{}.",
+        answer_format(&outputs),
+        text_rule(&outputs)
     )
 }
 

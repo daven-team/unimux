@@ -144,27 +144,72 @@ fn whole(n: Number) -> Option<Number> {
     n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() <= EXACT).map(|f| Number::from(f as i64))
 }
 
-/// Reads the `name: value` lines of a text, also when they are written as Markdown (`- **risk**: high`). The last line with a
-/// name wins.
+/// Reads the `name: value` lines of a text, also when they are written as Markdown (`- **risk**: high`). A value of the type
+/// text goes on until the next line with a name, and may begin below its own name. The last line with a name wins.
 pub fn parse_answer_text(decls: &[OutputDecl], text: &str) -> Result<BTreeMap<String, Value>, Vec<String>> {
     let mut values = Map::new();
-    for (name, value) in text.lines().filter_map(|line| line.split_once(':')) {
-        let label = name.trim_start_matches(|c: char| c.is_whitespace() || "-+>#".contains(c));
-        let label = label.strip_prefix("* ").unwrap_or(label).trim_start();
-        let name = label.trim_start_matches('*');
-        let marks = &label[..label.len() - name.len()];
-        // `**risk:** high` or `**risk: high**`; the marks of `**risk**: high` end before the colon.
-        let value = if marks.is_empty() || name.contains('*') {
-            value
-        } else {
-            value.strip_prefix(marks).or_else(|| value.trim_end().strip_suffix(marks)).unwrap_or(value)
-        };
-        let name = name.trim_matches(|c: char| c.is_whitespace() || "*`\"?".contains(c));
-        if decls.iter().any(|decl| decl.name == name) {
-            values.insert(name.into(), unwrapped(value).into());
+    // The text that goes on, and whether it began inside a code block.
+    let mut open: Option<(&str, String, bool)> = None;
+    let mut fence = None;
+    for line in text.lines() {
+        let was_fenced = fence.is_some();
+        fence = fence_after(fence, line);
+        if let Some((name, mut value, in_fence)) = open.take() {
+            // A name inside a code block of the text is part of that code.
+            let is_code = !in_fence && (was_fenced || fence.is_some());
+            // The code block around all of the answers ends here.
+            let is_end = in_fence && fence.is_none();
+            if !is_end && (is_code || answer_line(decls, line).is_none()) {
+                value.push('\n');
+                value.push_str(line);
+                open = Some((name, value, in_fence));
+                continue;
+            }
+            values.insert(name.into(), unwrapped(&value).into());
+        }
+        match answer_line(decls, line) {
+            Some((decl, value)) if decl.kind == OutputKind::Text => {
+                open = Some((&decl.name, value.into(), fence.is_some()));
+                // `plan: ```` begins a code block too.
+                fence = fence.or_else(|| fence_after(None, value));
+            }
+            Some((decl, value)) => drop(values.insert(decl.name.clone(), unwrapped(value).into())),
+            None => {}
         }
     }
+    if let Some((name, value, _)) = open {
+        values.insert(name.into(), unwrapped(&value).into());
+    }
     check_answer(decls, &values)
+}
+
+/// The declaration that a line names, and what follows on the line.
+fn answer_line<'a, 't>(decls: &'a [OutputDecl], line: &'t str) -> Option<(&'a OutputDecl, &'t str)> {
+    let (name, value) = line.split_once(':')?;
+    let label = name.trim_start_matches(|c: char| c.is_whitespace() || "-+>#".contains(c));
+    let label = label.strip_prefix("* ").unwrap_or(label).trim_start();
+    let name = label.trim_start_matches('*');
+    let marks = &label[..label.len() - name.len()];
+    // `**risk:** high` or `**risk: high**`; the marks of `**risk**: high` end before the colon.
+    let value = if marks.is_empty() || name.contains('*') {
+        value
+    } else {
+        value.strip_prefix(marks).or_else(|| value.trim_end().strip_suffix(marks)).unwrap_or(value)
+    };
+    let name = name.trim_matches(|c: char| c.is_whitespace() || "*`\"?".contains(c));
+    decls.iter().find(|decl| decl.name == name).map(|decl| (decl, value))
+}
+
+/// The code block that is open after `line`, by the number of its backticks.
+fn fence_after(open: Option<usize>, line: &str) -> Option<usize> {
+    let line = js_trim(line);
+    let rest = line.trim_start_matches('`');
+    let marks = line.len() - rest.len();
+    match open {
+        // Three backticks in one line are code inside a sentence.
+        None => (marks >= 3 && !rest.contains('`')).then_some(marks),
+        Some(at_least) => (marks < at_least || !rest.is_empty()).then_some(at_least),
+    }
 }
 
 /// The value without the code, bold or quotation marks around all of it.
@@ -178,6 +223,12 @@ fn unwrapped(value: &str) -> &str {
 pub fn answer_format(decls: &[OutputDecl]) -> String {
     let line = |decl: &OutputDecl| format!("{}{}: {}", decl.name, if decl.optional { "?" } else { "" }, decl.kind);
     decls.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// What the agent is told besides [`answer_format`] when a text is among the answers.
+pub fn text_rule(decls: &[OutputDecl]) -> &'static str {
+    let has_text = decls.iter().any(|decl| decl.kind == OutputKind::Text);
+    if has_text { ", a text over as many lines as it needs" } else { "" }
 }
 
 /// A number, or a text that says one.
@@ -294,6 +345,29 @@ mod tests {
         {
             assert_eq!(read(text), Ok(json!(value)), "{text}");
         }
+    }
+
+    #[test]
+    fn a_text_goes_on_until_the_next_name() {
+        let d = parse_outputs("plan: text\nsteps: int\nnote?: text").unwrap();
+        let read = |text: &str| parse_answer_text(&d, text).map(|v| json!([v["plan"], v["steps"], v["note"]]));
+        let plan = "Goal: add export\n\n1. src/a.ts: the button\n2. Tests";
+        for text in [
+            format!("Here it is.\nplan: {plan}\nsteps: 2\nBye."),
+            format!("steps: 2\n**plan:**\n\n{plan}\n"),
+            format!("```\nplan: {plan}\nsteps: 2\n```\nDone."),
+            format!("steps: 2\n```text\n- plan: {plan}\n```\nDone."),
+            format!("plan: old\nand long\nsteps: 1\nplan: {plan}\nsteps: 2").replace('\n', "\r\n"),
+        ] {
+            assert_eq!(read(&text), Ok(json!([plan, 2, null])), "{text}");
+        }
+        // The names in a code block of a text are code.
+        let code = "Config:\n```yaml\nsteps: many\n```\nThat is all.";
+        assert_eq!(read(&format!("plan: {code}\nsteps: 3\nnote: a\nb")), Ok(json!([code, 3, "a\nb"])));
+        // Three backticks inside a line open nothing.
+        assert_eq!(read("plan: x\n```a``` it\nsteps: 1"), Ok(json!(["x\n```a``` it", 1, null])));
+        assert_eq!(read("plan: ```\nx: 1\n```\nsteps: 1"), Ok(json!(["```\nx: 1\n```", 1, null])));
+        assert!(read("plan:\nsteps: 1").is_err());
     }
 
     #[test]

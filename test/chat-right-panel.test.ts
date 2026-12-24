@@ -99,3 +99,21 @@ it('has rules for a narrow view: the panel over the whole chat, a head that keep
   expect(block('chat-view (max-width: 560px)')).toContain('.chat-head > .ui-chip { display: none; }');
   expect(block('chat-view (max-width: 360px)')).toContain('.chat-head .chat-head__cost { display: none; }');
 });
+
+it('leads to the prompts of the gallery from an empty library, its menu and the list of prompts', async () => {
+  store.useStore.setState((st: any) => ({ s: { ...st.s, notes: [], snippets: [], settings: { ...st.s.settings, language: 'pl' } } }));
+  ui.useAgentUi.setState({ rightPanel: 'library' });
+  mounted = await mount(h('div', null, h(RightPanel, { thread: null, draft: null }), h(ContextMenuHost)));
+  const follow = async (testId: string) => {
+    store.setUi({ railView: null });
+    await act(async () => { document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click(); });
+    return store.getUi().railView;
+  };
+  expect(await follow('library-empty-gallery')).toBe('gallery');
+  await follow('library-new');
+  expect(await follow('library-new-gallery')).toBe('gallery');
+  await act(async () => { store.update((s: any) => ({ ...s, snippets: [{ id: 's', name: 'Plan', text: 'x', autoSend: false }] })); });
+  expect(document.querySelector('[data-testid="library-gallery"]')).toBeNull();
+  await follow('library-filter-prompts');
+  expect(await follow('library-gallery')).toBe('gallery');
+});

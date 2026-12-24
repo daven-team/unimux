@@ -40,6 +40,10 @@ pub struct Workflow {
     /// The variables a run is asked for at its start.
     #[serde(default)]
     pub inputs: Vec<String>,
+    /// Its runs work in the folder of the project, also while another run is open there: never in a worktree, which has only
+    /// what is committed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_project_folder: bool,
     #[serde(default)]
     pub updated_at: i64,
 }
@@ -245,6 +249,7 @@ mod tests {
             steps,
             trigger: Trigger::Manual,
             inputs: vec![],
+            in_project_folder: false,
             updated_at: 0,
         }
     }
@@ -310,6 +315,8 @@ mod tests {
         });
         let workflow: Workflow = serde_json::from_value(written.clone()).unwrap();
         assert_eq!(serde_json::to_value(&workflow).unwrap(), written);
+        let in_folder = Workflow { in_project_folder: true, ..workflow.clone() };
+        assert_eq!(serde_json::to_value(&in_folder).unwrap()["inProjectFolder"], true);
         assert_eq!(validate_workflow(&workflow), Ok(()));
         let least: Workflow = serde_json::from_value(json!({"id": "w", "name": "W", "projectId": "p", "steps": []})).unwrap();
         assert_eq!((least.version, &least.trigger, validate_workflow(&least)), (0, &Trigger::Manual, Ok(())));

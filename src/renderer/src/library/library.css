@@ -204,6 +204,7 @@
   background: var(--accent);
 }
 .lib-no-match { padding: var(--space-4) 0; color: var(--text-muted); font-size: var(--text-sm); }
+.lib-gallery { flex: none; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border-subtle); }
 .lib-empty { flex: 1; padding: var(--space-8) var(--space-5); }
 /* .md / .txt files over the panel: a dashed frame and a hint over the list. */
 .lib-panel.is-file-drop { box-shadow: inset 0 0 0 2px var(--accent); }

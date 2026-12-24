@@ -210,6 +210,17 @@ describe('agent list', () => {
   });
 
   it('offers a new agent', () => expect(q('agent-new').textContent).toBe('+ New agent'));
+
+  it('leads to the gallery, with a line about it until there is an agent of the user', async () => {
+    await click(q('agent-gallery'));
+    expect(store.getUi().railView).toBe('gallery');
+    store.setUi({ railView: null });
+    await click(q('agent-first-gallery'));
+    expect(store.getUi().railView).toBe('gallery');
+    store.setUi({ railView: null });
+    await act(async () => setCatalogAgents([agent('Reviewer')]));
+    expect(q('agent-list-first')).toBeNull();
+  });
 });
 
 describe('thread tabs', () => {

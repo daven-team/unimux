@@ -93,6 +93,22 @@ describe('the skills page', () => {
     expect(q('skill-row-user-lint')).toBeNull();
   });
 
+  it('leads to the skills of the gallery, also when it is empty', async () => {
+    const { useGalleryTab } = await load('starterGallery/openGallery');
+    const Tab = () => React.createElement('i', { 'data-testid': 'tab' }, useGalleryTab());
+    const tab = await mount(React.createElement(Tab));
+    await click('skills-gallery');
+    expect(store.getUi().railView).toBe('gallery');
+    expect(q('tab').textContent).toBe('skills');
+    await tab.unmount();
+    store.setUi({ railView: null });
+    skills = [];
+    await changed();
+    await click('skills-empty-gallery');
+    expect(store.getUi().railView).toBe('gallery');
+    store.setUi({ railView: null });
+  });
+
   it('makes every missing copy with one button', async () => {
     skills = [skill('user:lint', { readBy: ['claude'], mirrors: [{ provider: 'codex', dir: 'C:\\c\\lint', status: 'missing' }, { provider: 'cursor', dir: 'C:\\a\\lint', status: 'missing' }, { provider: 'gemini', dir: 'C:\\a\\lint', status: 'missing' }] })];
     await changed();

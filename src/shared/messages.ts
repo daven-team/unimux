@@ -74,6 +74,8 @@ import { usageLedgerMessages } from './usageLedgerMessages';
 import { libraryMessages } from './libraryMessages';
 import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
+import { galleryMessages } from './galleryMessages';
+/** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
   ...agentModeMessages,
@@ -149,6 +151,7 @@ export const messages = {
   ...dashboardMessages,
   ...settingsSearchMessages,
   ...savedDataMessages,
+  ...galleryMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],
@@ -401,4 +404,4 @@ export const messages = {
   'Pobieranie {version}… {percent}%': ['Downloading {version}… {percent}%', '{version} wird heruntergeladen… {percent}%', 'Descargando {version}… {percent}%', 'Téléchargement de {version}… {percent}%', 'A descarregar {version}… {percent}%'],
   'Otwórz stronę pobierania': ['Open download page', 'Downloadseite öffnen', 'Abrir página de descarga', 'Ouvrir la page de téléchargement', 'Abrir página de transferência'],
   'Nowa wersja {version} · pobierz': ['New version {version} · download', 'Neue Version {version} · herunterladen', 'Nueva versión {version} · descargar', 'Nouvelle version {version} · télécharger', 'Nova versão {version} · descarregar'],
-} as const satisfies Record<string, readonly [string, string, string, string, string]>;
+} satisfies Record<string, readonly [string, string, string, string, string]>;

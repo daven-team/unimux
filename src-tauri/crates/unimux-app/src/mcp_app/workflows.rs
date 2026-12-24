@@ -250,6 +250,9 @@ fn whole_text(state: &Value, workflow: &Workflow) -> String {
     if !workflow.inputs.is_empty() {
         lines.push(format!("inputs: {}", workflow.inputs.join(", ")));
     }
+    if workflow.in_project_folder {
+        lines.push("folder: always the project folder".into());
+    }
     lines.extend(step_lines(state, &workflow.steps, 0));
     lines.join("\n") + "\n"
 }
@@ -332,6 +335,7 @@ async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, p
         steps: Vec::<Step>::deserialize(steps).map_err(bad)?,
         trigger,
         inputs,
+        in_project_folder: false,
         updated_at: 0,
     };
     validate_workflow(&draft).map_err(|key| english(&key))?;
