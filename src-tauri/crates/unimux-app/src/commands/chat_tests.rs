@@ -424,16 +424,23 @@ async fn the_queue_of_the_window_waits_after_its_stop_and_while_a_message_is_edi
     call("chat:send", vec![input("two"), json!("queue")]).await;
     call("chat:interrupt", vec![]).await;
     assert_eq!(turns().await, 1);
-    // A click on the button of another turn does nothing; that of the last one goes on, and the queue after it.
+    // A click on the button of another turn does nothing; that of the last one goes on, and the queue still waits.
     call("chat:goOn", vec![json!(format!("{id}:7")), input("continue")]).await;
     assert_eq!(turns().await, 1);
-    let of_queue = |e: PersistedEvent| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None };
-    let queue = chat.read(&id, None).await.unwrap().events.into_iter().rev().find_map(of_queue).unwrap();
-    call("chat:queue:hold", vec![json!(queue[0].id)]).await;
     call("chat:goOn", vec![json!(format!("{id}:1")), input("continue")]).await;
     assert_eq!(turns().await, 2);
-    call("chat:queue:hold", vec![Value::Null]).await;
+    factory.push_turn(vec![ScriptStep::Hold]);
+    call("chat:send", vec![input("three"), json!("queue")]).await;
+    call("chat:send", vec![input("four"), json!("queue")]).await;
+    let of_queue = |e: PersistedEvent| if let ThreadEvent::QueueChanged { items } = e.event { Some(items) } else { None };
+    let queue = chat.read(&id, None).await.unwrap().events.into_iter().rev().find_map(of_queue).unwrap();
+    assert_eq!(queue.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["two", "four"]);
+    call("chat:queue:hold", vec![json!(queue[1].id)]).await;
+    factory.release_hold(TurnStatus::Completed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(turns().await, 3);
+    call("chat:queue:hold", vec![Value::Null]).await;
+    assert_eq!(turns().await, 4);
 }
 
 #[tokio::test]
