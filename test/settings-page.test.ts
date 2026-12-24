@@ -92,6 +92,20 @@ it('the quiet hours, the sliders and the shortcut buttons fit a narrow row', () 
   expect(rule(narrowRules(shortcuts, 430), '.shortcut-actions')).toContain('grid-column: 1 / -1');
 });
 
+it('the rows of lists and the agent profiles keep their names in a narrow page', () => {
+  const settings = narrowRules(sheet('settings/settings.css'), 430);
+  expect(rule(settings, '.settings-content .ui-item-row:has(> .ui-item-meta)')).toContain('display: grid; grid-template-columns: minmax(0, 1fr)');
+  expect(rule(settings, '.settings-content .ui-item-row:has(> .ui-item-media):has(> .ui-item-meta)')).toContain('auto minmax(0, 1fr)');
+  // Both in the last column: the badges stand under the name.
+  expect(rule(settings, '.settings-content .ui-item-text, .settings-content .ui-item-meta')).toContain('grid-column: -2 / -1');
+  const profiles = sheet('components/profileOptions.css');
+  const narrow = narrowRules(profiles, 430);
+  expect(rule(narrow, '.profile-head')).toContain('flex-wrap: wrap');
+  expect(rule(narrow, '.profile-head > .profile-name')).toContain('flex-basis: 70%');
+  expect(rule(narrow, '.profile-head > .profile-cli')).toContain('flex: 1 1 150px');
+  expect(profiles.indexOf('.profile-head > .profile-cli { flex: none')).toBeLessThan(profiles.indexOf('@container (max-width: 430px)'));
+});
+
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));

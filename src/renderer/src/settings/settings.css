@@ -114,6 +114,11 @@
   .setting-row { flex-wrap: wrap; gap: var(--space-4); }
   .setting-copy { flex-basis: 100%; }
   .setting-control { max-width: 100%; margin-left: auto; }
+  /* The badges of a list row go under its name, so the name keeps the width of the row. */
+  .settings-content .ui-item-row:has(> .ui-item-meta) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1) var(--space-4); }
+  .settings-content .ui-item-row:has(> .ui-item-media):has(> .ui-item-meta) { grid-template-columns: auto minmax(0, 1fr); }
+  .settings-content .ui-item-text, .settings-content .ui-item-meta { grid-column: -2 / -1; }
+  .settings-content .ui-item-meta { flex-wrap: wrap; min-width: 0; }
   /* A label wider than the whole card takes a second line. */
   .setting-control > .ui-button:only-child, .shortcuts-toolbar > .ui-button { height: auto; min-height: var(--control-h-md); padding-block: var(--space-1); white-space: normal; }
 }
