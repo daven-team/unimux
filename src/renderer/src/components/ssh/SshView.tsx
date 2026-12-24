@@ -19,6 +19,7 @@ import { askChoice, askText, getS, setUi, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { confirmRemoveSshHost, openHostInCell, openHostsAsGrid, showSshDetail } from '../../ssh';
 import { openMenu, openMenuAt } from '../../ui/ContextMenu';
+import { PANE_CLOSE, useCoveringPane } from '../../ui/coveringPane';
 import type { MenuItem } from '../../ui/types';
 import { Button, Callout, EmptyState, Icon, IconButton, SearchField } from '../../ui';
 import { HostEditor } from './HostEditor';
@@ -107,6 +108,8 @@ export function SshView() {
     // Not when another pane opened by then: its form has the focus.
     if (selector) requestAnimationFrame(() => { if (!useSshStore.getState().detail) document.querySelector<HTMLElement>(`[data-testid="ssh-view"] ${selector}`)?.focus(); });
   };
+  const pane = useRef<HTMLElement>(null);
+  useCoveringPane(pane, detail && detailKey(detail));
   const onPaneKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !paneEscape(true, detail)) return;
     e.preventDefault();
@@ -141,8 +144,8 @@ export function SshView() {
         </div>
       </div>
       {detail && (
-        <aside data-testid="ssh-detail" className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
-          <IconButton icon="close" testId="ssh-detail-close" className="ssh-detail-close" label={tr('Zamknij szczegóły')} onClick={() => void closePane()} />
+        <aside ref={pane} data-testid="ssh-detail" className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
+          <IconButton {...PANE_CLOSE} icon="close" testId="ssh-detail-close" className="ssh-detail-close" label={tr('Zamknij szczegóły')} onClick={() => void closePane()} />
           <PaneDirty.Provider value={reportDirty}>
             <PaneActive.Provider value={viewActive && !settingsActive}>
               <DetailPane key={detailKey(detail)} detail={detail} onConnect={connect} />

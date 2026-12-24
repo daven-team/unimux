@@ -440,7 +440,7 @@ export const AGENT_SCREENS = [
     await sleep(200);
   }, closeMenu),
   screen('menu-header', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await sleep(200); }, closeMenu),
-  screen('details', async (app) => { await openThread(app, CART); await app.click(tid('chat-panel-toggle')); await sleep(400); }, (app) => app.click(tid('chat-panel-toggle'))),
+  screen('details', async (app) => { await openThread(app, CART); await app.click(tid('chat-panel-toggle')); await sleep(400); }, (app) => app.click(tid('chat-panel-close'))),
   screen('cost', async (app) => { await openThread(app, CART); await app.hover(tid('chat-cost')); await sleep(900); }, (app) => app.parkMouse()),
   screen('board', async (app) => {
     await startLive(app);
