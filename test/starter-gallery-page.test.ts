@@ -324,6 +324,19 @@ describe('the gallery page', () => {
     expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
   });
 
+  it('adds a skill that this project has only behind a link out of it, which no agent is told about', async () => {
+    await page.unmount();
+    const { text } = content.STARTER_SKILLS.find((s: any) => s.id === 'bug-report');
+    const entry = { ...skillEntry('project:p:bug-report', text), problems: [{ code: 'leadsOutside', detail: 'C:\\other' }] } as ReturnType<typeof skillEntry>;
+    skills.set('project:p:bug-report', { entry, text });
+    page = await mount(React.createElement(parts[0]));
+    await show('skills', 'bug-report');
+    expect(q('gallery-has-bug-report')).toBeNull();
+    await click('gallery-scope-project');
+    expect(q('gallery-added')).toBeNull();
+    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
+  });
+
   it('adds a prompt that only another project has', async () => {
     const { texts } = content.STARTER_PROMPTS.find((p: any) => p.id === 'plan-first');
     const inProject = (projectId: string) => store.update((s: any) => ({ ...s, snippets: [{ id: 's1', name: 'Plan first', text: texts.en, autoSend: false, projectId }] }));

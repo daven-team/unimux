@@ -60,9 +60,12 @@ export function useOwnItems(projectId: string | null): OwnItems | null {
 
 const isSkillOf = (item: StarterSkill) => ({ entry, text }: OwnSkill): boolean => text.trim() === withSkillName(item.text, entry.name).trim();
 
+/** The agents are told about it: it is turned on, and no link leads it out of its project. */
+const isUsable = ({ enabled, problems }: SkillEntry): boolean => enabled && problems.every(({ code }) => code !== 'leadsOutside');
+
 /** The skill with the same text that the agents can use, whatever its name; `scope`: only one of that place. */
 export const addedSkill = (item: StarterSkill, own: OwnItems, scope?: SkillScope): SkillEntry | undefined =>
-  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => entry.enabled && (scope === undefined || entry.scope === scope))?.entry;
+  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => isUsable(entry) && (scope === undefined || entry.scope === scope))?.entry;
 
 /** The same skill in that place, turned off. */
 export const disabledSkill = (item: StarterSkill, own: OwnItems, scope: SkillScope): SkillEntry | undefined =>
