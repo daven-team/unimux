@@ -76,6 +76,8 @@ export interface AgentLaunchSpec {
   permission: PermissionLevel;
   instructions: string;
   skills: string[];
+  /** What a session is told about the skills, after the instructions; left out when there is nothing to tell. */
+  skillsBlock?: string;
   mcpServers: string[];
   /** The subagents, as Claude's `--agents` JSON. */
   agentsJson: unknown | null;

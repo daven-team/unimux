@@ -245,11 +245,12 @@ pub fn emit_changed(ctx: &AppContext) {
     }
 }
 
-/// How `agent_ref` starts a session; the error says what is wrong with the agent. Reads its file.
-pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<AgentLaunchSpec, CatalogError> {
+/// How `agent_ref` starts a session in the project; the error says what is wrong with the agent. Reads its file and those of
+/// its skills. Without a project only the skills of the user count, unless the agent is one of a project.
+pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str, project_id: Option<&str>) -> Result<AgentLaunchSpec, CatalogError> {
     let store = ensure_catalog(ctx);
     let state = ctx.state.get();
-    let parts = store.launch_parts(agent_ref, &launch_defaults(&state))?;
+    let parts = store.launch_parts(agent_ref, project_id, &launch_defaults(&state))?;
     let known = |id: &ProviderId| descriptor_of(&state, id.as_str()).is_some();
     let Some(provider) = ProviderId::new(&parts.provider).filter(known) else {
         let problem = CatalogProblem::new(ProblemCode::UnknownProvider, Some("unimux.provider"), &parts.provider);
@@ -268,15 +269,16 @@ pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<AgentLau
         },
         instructions: parts.instructions,
         skills: parts.skills,
+        skills_block: parts.skills_block,
         mcp_servers: parts.mcp_servers,
         agents_json: parts.agents_json,
         strict_mcp: parts.strict_mcp,
     })
 }
 
-/// [`resolve_launch`] for the chat service. The ref of a project agent names its project, so `_project_id` decides nothing yet.
-pub fn launch_spec(ctx: &Arc<AppContext>, agent_ref: &str, _project_id: &str) -> Option<AgentLaunchSpec> {
-    resolve_launch(ctx, agent_ref).ok()
+/// [`resolve_launch`] for the chat service and the cells.
+pub fn launch_spec(ctx: &Arc<AppContext>, agent_ref: &str, project_id: &str) -> Option<AgentLaunchSpec> {
+    resolve_launch(ctx, agent_ref, Some(project_id)).ok()
 }
 
 /// The user's settings for what an agent file leaves open.

@@ -123,6 +123,22 @@ async fn agent_spec_comes_from_the_catalog() {
 }
 
 #[tokio::test]
+async fn an_agent_starts_with_the_skills_of_the_project_it_runs_in() {
+    let ctx = context(json!({}));
+    let r = router(&ctx);
+    let mut agent = definition("shipper");
+    agent["unimux"] = json!({ "skills": ["deploy", "lint"] });
+    invoke(&r, "catalog:save", vec![json!("unimux:shipper"), agent, Value::Null]).await;
+    invoke(&r, "skills:save", vec![json!("project:p1:deploy"), skill("deploy", "one"), Value::Null]).await;
+    let block = |project: &str| launch_spec(&ctx, "unimux:shipper", project).unwrap().skills_block;
+    assert!(block("p1").unwrap().contains("\n- deploy: Deploys."));
+    assert_eq!(block("p2"), None);
+    let answer = invoke(&r, "catalog:launchSpec", vec![json!("unimux:shipper"), json!("p1")]).await;
+    assert_eq!(answer["spec"]["skillsBlock"], json!(block("p1")));
+    assert_eq!(answer["spec"]["instructions"], "You review changes.\n");
+}
+
+#[tokio::test]
 async fn what_is_deleted_goes_to_the_bin_or_stays() {
     let ctx = context(json!({}));
     let r = router(&ctx);

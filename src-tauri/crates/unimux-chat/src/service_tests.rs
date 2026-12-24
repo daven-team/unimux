@@ -1120,6 +1120,7 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
         permission: PermissionLevel::Auto,
         instructions: "You review.\n".into(),
         skills: Vec::new(),
+        skills_block: None,
         mcp_servers: Vec::new(),
         agents_json: Some(serde_json::json!({ "helper": { "description": "d", "prompt": "p" } })),
         strict_mcp: true,
@@ -1141,6 +1142,39 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
     h.svc.start(request("builtin:claude")).await.unwrap();
     h.settle().await;
     assert!(!h.factory.specs()[1].strict_mcp);
+}
+
+/// What the agent is told about its skills follows its instructions in every session, so no packet of a branch repeats it.
+#[tokio::test(start_paused = true)]
+async fn the_skills_of_an_agent_follow_its_instructions() {
+    use crate::service::ChatDeps;
+
+    let deps = FakeDeps::default();
+    let mut agent = deps.agent_spec("builtin:claude", "p1").unwrap();
+    agent.agent_ref = "unimux:reviewer".into();
+    agent.instructions = "You review.\n".into();
+    agent.skills_block = Some("## Your skills\n- lint\n".into());
+    let h = harness_deps(deps.with_agent(agent.clone()), AdapterCaps { fork: false, ..AdapterCaps::all() });
+    let done = ScriptStep::Emit(agent_message_local("m", "done"));
+    h.factory.push_turn(vec![done, ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        agent_ref: Some(agent.agent_ref.clone()),
+        initial_message: Some(input("go")),
+        ..Default::default()
+    };
+    let parent = h.svc.start(request).await.unwrap().id;
+    h.settle().await;
+    let branch = h.svc.branch(&parent, None).await.unwrap().id;
+    let packet = std::fs::read_to_string(h.dir.path().join(format!("chat/branches/{branch}.json"))).unwrap();
+    assert!(packet.contains("You review.") && !packet.contains("Your skills"), "{packet}");
+    h.svc.send(&branch, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let told: Vec<_> = h.factory.specs().into_iter().map(|spec| spec.instructions.unwrap()).collect();
+    assert_eq!(told, ["You review.\n\n## Your skills\n- lint\n"; 2]);
+
+    agent.instructions = "\n".into();
+    assert_eq!(agent.told(), "## Your skills\n- lint\n");
 }
 
 #[tokio::test(start_paused = true)]

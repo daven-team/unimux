@@ -47,6 +47,7 @@ fn spec(name: &str) -> AgentLaunchSpec {
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),
+        skills_block: None,
         mcp_servers: Vec::new(),
         agents_json: None,
         strict_mcp: false,

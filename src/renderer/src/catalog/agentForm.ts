@@ -3,6 +3,7 @@ import { parseAgentRef, type AgentDefinition, type AgentEntry, type UnimuxAgentF
 import type { PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
+import type { SkillEntry } from '../../../shared/skills';
 
 export type AgentFormScope = 'unimux' | 'user' | 'project';
 
@@ -183,4 +184,11 @@ export function copyName(name: string, takenNames: readonly string[]): string {
     const copy = `${base.slice(0, MAX_NAME - `-${n}`.length).replace(/-+$/, '')}-${n}`;
     if (!takenNames.includes(copy)) return copy;
   }
+}
+
+/** The chosen skills an agent does not get here: those that are off, and those the open project does not have. */
+export function skillNotes(chosen: readonly string[], skills: readonly SkillEntry[]): { off: string[]; elsewhere: string[] } {
+  const isHere = (name: string) => skills.some((skill) => skill.name === name);
+  const isOn = (name: string) => skills.some((skill) => skill.name === name && skill.enabled);
+  return { off: chosen.filter((name) => isHere(name) && !isOn(name)), elsewhere: chosen.filter((name) => !isHere(name)) };
 }

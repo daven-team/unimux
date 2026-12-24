@@ -31,7 +31,7 @@ import { agentMenu, copyAgent, KEPT_IN, removeAgent, request } from './agentActi
 import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
 import {
   agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, hexColor, isReadable, permissionOptions,
-  refForForm, withModel, withProvider, type AgentDefaults, type AgentForm,
+  refForForm, skillNotes, withModel, withProvider, type AgentDefaults, type AgentForm,
 } from './agentForm';
 import { ERRORS, problemText } from './problemText';
 import './AgentEditor.css';
@@ -253,6 +253,12 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   // An agent outside the projects may name a skill of any of them, and the list has only this project's: the catalog knows them all.
   const unknownSkills = source?.problems.filter((p) => p.code === 'unknownSkill').map((p) => p.detail) ?? [];
   for (const name of source?.def.unimux?.skills ?? []) if (!unknownSkills.includes(name)) skillNames.add(name);
+  const { off, elsewhere } = skillNotes(form.skills.filter((name) => skillNames.has(name)), skills);
+  const skillsHint = [
+    tr('Agent dostaje ich listę na początku nowej rozmowy i używa ich, gdy pasują do zadania. Może widzieć też inne umiejętności.'),
+    ...(off.length > 0 ? [tr('Wyłączone, więc agent ich nie dostaje: {names}.', { names: off.join(', ') })] : []),
+    ...(elsewhere.length > 0 ? [tr('Z innego projektu, więc agent dostaje je tylko tam: {names}.', { names: elsewhere.join(', ') })] : []),
+  ].join(' ');
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
   const subagents = [...new Set(entries
     .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
@@ -402,6 +408,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           </div>
           <NameList
             label={tr('Umiejętności')}
+            hint={skillsHint}
             names={form.skills}
             options={[...skillNames]}
             none={tr('Nie ma jeszcze umiejętności')}

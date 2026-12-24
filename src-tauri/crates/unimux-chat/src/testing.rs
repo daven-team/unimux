@@ -419,6 +419,7 @@ impl ChatDeps for FakeDeps {
             permission: self.settings.lock().default_permission,
             instructions: String::new(),
             skills: Vec::new(),
+            skills_block: None,
             mcp_servers: Vec::new(),
             agents_json: None,
             strict_mcp: false,

@@ -205,8 +205,11 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("catalog:launchSpec", move |call| {
         let weak = weak.clone();
         async move {
-            let agent: String = call.arg_as(0)?;
-            run(&weak, &call, move |ctx| answer(resolve_launch(ctx, &agent).map(|spec| json!({ "spec": spec })))).await
+            let (agent, project): (String, Option<String>) = (call.arg_as(0)?, call.arg_as(1)?);
+            let read = move |ctx: &Arc<AppContext>| {
+                answer(resolve_launch(ctx, &agent, project.as_deref()).map(|spec| json!({ "spec": spec })))
+            };
+            run(&weak, &call, read).await
         }
     });
 }

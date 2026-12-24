@@ -80,7 +80,7 @@ describe('the skills page', () => {
   it('shows who reads a skill, what is off and what is wrong, the project first', async () => {
     expect([...document.querySelectorAll('[data-testid^="skill-row-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['skill-row-project-p-deploy', 'skill-row-user-lint']);
     expect(q('skill-row-project-p-deploy').textContent).toContain('disabled');
-    expect(q('skill-problems-project-p-deploy').textContent).toBe('An agent with this skill runs on Codex, which does not read it.');
+    expect(q('skill-problems-project-p-deploy').textContent).toBe('An agent with this skill runs on Codex. This provider does not read it by itself, so the agent gets the path to the file.');
     const lint = q('skill-row-user-lint').textContent!;
     expect(lint).toContain('read byClaude');
     expect(lint).toContain('Codex: changed locally');

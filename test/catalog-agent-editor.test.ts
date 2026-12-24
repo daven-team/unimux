@@ -249,6 +249,17 @@ describe('agent editor', () => {
     expect(marked).toEqual(['Not found: gone']);
   });
 
+  it('says what the chosen skills mean, and which of them the agent does not get', async () => {
+    files = [entry('unimux:reviewer', {}, { unimux: fields({ skills: ['lint', 'off', 'of-project-b'] }) })];
+    await open({ agentRef: 'unimux:reviewer' });
+    const hint = () => q('agent-editor-skills').querySelector('.ui-field__hint')!;
+    expect(hint().textContent).toBe('The agent gets the list of them when a new conversation starts and uses them when they fit the task. It may see other skills too. '
+      + 'Disabled, so the agent does not get them: off. From another project, so the agent gets them only there: of-project-b.');
+    expect(q('agent-editor-skills-add').getAttribute('aria-describedby')).toContain(hint().id);
+    for (const name of ['off', 'of-project-b']) await click(q('agent-editor-skills').querySelector(`[aria-label="Remove: ${name}"]`)!);
+    expect(hint().textContent).toMatch(/other skills too\.$/);
+  });
+
   it('follows the file while nothing was typed', async () => {
     await open({ agentRef: 'unimux:reviewer' });
     files = [{ ...files[0], hash: 'other', def: { ...files[0].def, description: 'theirs' } }];

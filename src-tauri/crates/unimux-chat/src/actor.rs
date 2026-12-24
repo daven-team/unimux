@@ -1488,7 +1488,7 @@ impl Actor {
             return Err(refused.with_key(notices::AGENT_UNREADABLE));
         }
         let (instructions, strict_mcp, agents_json) =
-            agent.map_or_else(Default::default, |a| (a.instructions, a.strict_mcp, a.agents_json));
+            agent.map_or_else(Default::default, |a| (a.told(), a.strict_mcp, a.agents_json));
         let fork = self.fork_source(&thread);
         // A session the branch had without an answer holds nothing.
         let resume = thread.provider_session_id.clone().filter(|_| self.branch.is_none());

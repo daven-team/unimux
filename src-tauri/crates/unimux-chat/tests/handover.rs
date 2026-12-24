@@ -145,6 +145,7 @@ async fn an_adopted_session_keeps_the_agent_of_its_cell() {
         permission: PermissionLevel::Ask,
         instructions: "You review.".into(),
         skills: Vec::new(),
+        skills_block: None,
         mcp_servers: Vec::new(),
         agents_json: None,
         strict_mcp: true,

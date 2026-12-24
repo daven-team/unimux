@@ -25,7 +25,7 @@ export function skillProblemText(problem: CatalogProblem): string {
   const { code, detail } = problem;
   if (code === 'nameMismatch') return tr('Nazwa w pliku ({detail}) różni się od nazwy folderu. Zmień jedną z nich.', { detail });
   if (code === 'duplicateName') return tr('Jest też wyłączona umiejętność o tej nazwie: {detail}', { detail });
-  if (code === 'notReadByProvider') return tr('Agent z tą umiejętnością działa na {detail}, a ten dostawca jej nie czyta.', { detail: providerDisplayName(detail, getS().settings) });
+  if (code === 'notReadByProvider') return tr('Agent z tą umiejętnością działa na {detail}. Ten dostawca sam jej nie czyta, więc agent dostaje ścieżkę do pliku.', { detail: providerDisplayName(detail, getS().settings) });
   return problemText(problem);
 }
 

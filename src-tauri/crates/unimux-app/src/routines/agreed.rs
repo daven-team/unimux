@@ -35,7 +35,7 @@ pub fn check(agreed: Option<&[Agreed]>, id: &str, version: i64, full: Option<Str
 pub async fn launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<(AgentLaunchSpec, Option<String>), String> {
     let (c, agent) = (ctx.clone(), agent_ref.to_string());
     let read = move || {
-        let spec = resolve_launch(&c, &agent).ok()?;
+        let spec = resolve_launch(&c, &agent, None).ok()?;
         let full = full_name(&c, &spec, &agent);
         Some((spec, full))
     };
@@ -70,7 +70,7 @@ pub(super) fn notify_not_started(ctx: &AppContext, name: &str) {
 
 /// The agent when it asks nobody. One that is not there does not start.
 fn full_agent(ctx: &Arc<AppContext>, agent_ref: &str) -> Option<String> {
-    full_name(ctx, &resolve_launch(ctx, agent_ref).ok()?, agent_ref)
+    full_name(ctx, &resolve_launch(ctx, agent_ref, None).ok()?, agent_ref)
 }
 
 fn full_name(ctx: &AppContext, spec: &AgentLaunchSpec, agent_ref: &str) -> Option<String> {

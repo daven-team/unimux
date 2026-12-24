@@ -29,6 +29,8 @@ const _: () = assert!(UNIMUX_FIELDS_IN_FRONTMATTER);
 /// `AgentEntry.hash` of a built-in agent.
 const BUILTIN_HASH: &str = "builtin";
 const DEFAULT_PROVIDER: &str = "claude";
+/// The longest `--agents` JSON with the skills of the subagents: Windows takes 32,767 characters for a whole command line.
+const SUBAGENTS_MAX: usize = 24_000;
 /// The folders are looked at for outside edits at most this often.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 
@@ -195,6 +197,8 @@ pub struct LaunchParts {
     pub permission: String,
     pub instructions: String,
     pub skills: Vec<String>,
+    /// What the agent is told about its skills, apart from its own instructions; `None` when there is nothing to tell.
+    pub skills_block: Option<String>,
     pub mcp_servers: Vec<String>,
     /// The subagents, as Claude's `--agents` JSON.
     pub agents_json: Option<Value>,
@@ -401,13 +405,19 @@ impl CatalogStore {
         similar::TextDiff::from_lines(old, new).unified_diff().context_radius(3).header("before", "after").to_string()
     }
 
-    /// Claude's `--agents` JSON. Built-in, missing and broken agents are left out; of two equal names the first counts.
-    pub fn agents_json(&self, refs: &[String]) -> Value {
-        self.view().agents_json(refs)
+    /// Claude's `--agents` JSON for a session in `project_id`. Built-in, missing and broken agents are left out; of two equal
+    /// names the first counts.
+    pub fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> Value {
+        self.view().agents_json(refs, project_id)
     }
 
-    /// Resolves a definition against the user's defaults.
-    pub fn launch_parts(&self, agent_ref: &str, defaults: &LaunchDefaults) -> Result<LaunchParts, CatalogError> {
+    /// Resolves a definition against the user's defaults for a session in `project_id`.
+    pub fn launch_parts(
+        &self,
+        agent_ref: &str,
+        project_id: Option<&str>,
+        defaults: &LaunchDefaults,
+    ) -> Result<LaunchParts, CatalogError> {
         let view = self.view();
         let entry = view.read(agent_ref)?;
         if !is_readable(&entry) {
@@ -434,7 +444,8 @@ impl CatalogStore {
         }
         let subagents: Vec<String> =
             u.subagents.iter().filter_map(|name| view.find_near(entry.scope, entry.project_id.as_deref(), name)).collect();
-        let agents_json = view.agents_json(&subagents);
+        let agents_json = view.agents_json(&subagents, project_id);
+        let skills_block = view.skills_block(&u.skills, entry.project_id.as_deref().or(project_id), &provider, true);
         Ok(LaunchParts {
             agent_ref: entry.agent_ref,
             provider,
@@ -442,6 +453,7 @@ impl CatalogStore {
             permission,
             instructions: entry.def.instructions,
             skills: u.skills,
+            skills_block,
             mcp_servers: u.mcp_servers,
             agents_json: Some(agents_json).filter(|json| json.as_object().is_some_and(|map| !map.is_empty())),
             strict_mcp: u.strict_mcp.unwrap_or(false),
@@ -538,7 +550,13 @@ impl View {
         }
     }
 
-    fn agents_json(&self, refs: &[String]) -> Value {
+    /// The blocks about the skills are left out where they would make the command line too long: the subagents start then.
+    fn agents_json(&self, refs: &[String], project_id: Option<&str>) -> Value {
+        let agents = self.subagents(refs, project_id, true);
+        if agents.to_string().encode_utf16().count() > SUBAGENTS_MAX { self.subagents(refs, project_id, false) } else { agents }
+    }
+
+    fn subagents(&self, refs: &[String], project_id: Option<&str>, with_blocks: bool) -> Value {
         let mut agents = Map::new();
         for entry in refs.iter().filter_map(|r| self.read(r).ok()) {
             let Some((scope, _, name)) = parse_agent_ref(&entry.agent_ref) else { continue };
@@ -548,7 +566,12 @@ impl View {
             let def = entry.def;
             let mut agent = Map::new();
             agent.insert("description".into(), def.description.into());
-            agent.insert("prompt".into(), def.instructions.into());
+            let project = entry.project_id.as_deref().or(project_id);
+            let skills = def.unimux.as_ref().map_or(&[][..], |u| &u.skills);
+            // Without this tool a subagent cannot load a skill by its name.
+            let by_name = def.tools.as_ref().is_none_or(|tools| tools.iter().any(|tool| tool == "Skill"));
+            let block = with_blocks.then(|| self.skills_block(skills, project, DEFAULT_PROVIDER, by_name)).flatten();
+            agent.insert("prompt".into(), with_skills(&def.instructions, block.as_deref()).into());
             if let Some(tools) = def.tools {
                 agent.insert("tools".into(), tools.into());
             }
@@ -564,6 +587,15 @@ impl View {
             agents.insert(name, agent.into());
         }
         agents.into()
+    }
+}
+
+/// The prompt of a subagent: its instructions, then the block about its skills.
+fn with_skills(instructions: &str, block: Option<&str>) -> String {
+    match block {
+        None => instructions.to_owned(),
+        Some(block) if instructions.trim().is_empty() => block.to_owned(),
+        Some(block) => format!("{}\n\n{block}", instructions.trim_end()),
     }
 }
 
@@ -1094,7 +1126,7 @@ mod tests {
         let bin = &all[4];
         assert_eq!(s.save_agent("unimux:bin", &def("bin"), Some(&bin.hash)).unwrap_err().code, CatalogErrorCode::ReadOnly);
         for r in ["unimux:big", "unimux:bin"] {
-            assert_eq!(s.launch_parts(r, &LaunchDefaults::default()).unwrap_err().code, CatalogErrorCode::Invalid);
+            assert_eq!(s.launch_parts(r, None, &LaunchDefaults::default()).unwrap_err().code, CatalogErrorCode::Invalid);
             assert_eq!(s.duplicate_agent(r, "x", AgentScope::Unimux, None).unwrap_err().code, CatalogErrorCode::Invalid);
         }
         s.delete_agent("unimux:bin", &bin.hash, None).unwrap();
@@ -1131,7 +1163,7 @@ mod tests {
         let (tmp, s) = store();
         write(&tmp, "data/agents/reviewer.md", REVIEWER);
         assert_eq!(
-            s.agents_json(&["unimux:reviewer".into()]),
+            s.agents_json(&["unimux:reviewer".into()], None),
             json!({ "reviewer": {
                 "description": "Reviews diffs for correctness and style before merge.", "prompt": "You review changes ...\n",
                 "tools": ["Read", "Grep", "Glob", "Bash"], "model": "sonnet" } })
@@ -1141,7 +1173,7 @@ mod tests {
         write(&tmp, "claude/agents/b.md", text("b").replace("\n---\nBody", "\ndisallowedTools: Write, Edit\n---\nBody"));
         write(&tmp, "claude/agents/broken.md", "no frontmatter");
         let refs = ["user:b", "unimux:reviewer", "user:reviewer", "user:broken", "user:gone", "builtin:claude"].map(String::from);
-        let json = s.agents_json(&refs);
+        let json = s.agents_json(&refs, None);
         assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["b", "reviewer"]);
         assert_eq!(
             json["b"],
@@ -1160,7 +1192,7 @@ mod tests {
         let agent = |name: &str, top: &str, unimux: &str| {
             text(name).replace("\n---\nBody", &format!("\n{top}unimux:\n  effort: low\n{unimux}---\nBody"))
         };
-        let parts = |r: &str| s.launch_parts(r, &defaults).unwrap();
+        let parts = |r: &str| s.launch_parts(r, None, &defaults).unwrap();
 
         write(&tmp, "proj/.claude/agents/p.md", agent("p", "", "  permission: full\n"));
         assert_eq!(parts("project:p1:p").permission, "ask");
@@ -1202,7 +1234,7 @@ mod tests {
         let b = parts("builtin:codex");
         assert_eq!((b.provider.as_str(), b.model.as_deref(), b.permission.as_str()), ("codex", Some("gpt-5"), "ask"));
         assert_eq!((b.instructions.as_str(), b.strict_mcp, b.agents_json), ("", false, None));
-        assert_eq!(s.launch_parts("unimux:gone", &defaults).unwrap_err().code, CatalogErrorCode::NotFound);
+        assert_eq!(s.launch_parts("unimux:gone", None, &defaults).unwrap_err().code, CatalogErrorCode::NotFound);
     }
 
     /// An unknown level never becomes more than "ask"; a project file cannot get around the cap by leaving the level out.
@@ -1213,7 +1245,7 @@ mod tests {
         write(&tmp, "data/agents/a.md", text("a").replace("\n---\nBody", "\nunimux:\n  permission: Ask\n---\nBody"));
         write(&tmp, "data/agents/b.md", text("b"));
         write(&tmp, "proj/.claude/agents/p.md", text("p"));
-        let permission = |r: &str| s.launch_parts(r, &defaults).unwrap().permission;
+        let permission = |r: &str| s.launch_parts(r, None, &defaults).unwrap().permission;
         assert_eq!(permission("unimux:a"), "ask");
         assert_eq!(codes(&s.read_agent("unimux:a").unwrap()), [ProblemCode::BadPermission]);
         assert_eq!(permission("unimux:b"), "full");
@@ -1231,7 +1263,7 @@ mod tests {
         }
         let got = |scope: &str, default: &str| {
             let defaults = LaunchDefaults { default_permission: default.into(), ..Default::default() };
-            ["ask", "auto", "full"].map(|name| s.launch_parts(&format!("{scope}:{name}"), &defaults).unwrap().permission)
+            ["ask", "auto", "full"].map(|name| s.launch_parts(&format!("{scope}:{name}"), None, &defaults).unwrap().permission)
         };
         assert_eq!(got("project:p1", "ask"), ["ask", "ask", "ask"]);
         assert_eq!(got("project:p1", "auto"), ["ask", "auto", "auto"]);

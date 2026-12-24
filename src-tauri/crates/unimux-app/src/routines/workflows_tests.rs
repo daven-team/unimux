@@ -569,6 +569,7 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),
+        skills_block: None,
         mcp_servers: Vec::new(),
         agents_json: None,
         strict_mcp: false,
