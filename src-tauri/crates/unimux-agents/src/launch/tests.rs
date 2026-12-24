@@ -321,6 +321,45 @@ fn agent_instructions_never_leave_their_argument() {
     assert!(line.ends_with(r#"'developer_instructions=\"a\n\\\"b\\\"\"'"#), "{line}");
 }
 
+/// Not a test: `windows_powershell_passes_the_texts_on_whole` starts it to see what a program gets.
+#[test]
+fn notes_its_arguments() {
+    let Some(file) = std::env::var_os("UNIMUX_TEST_ARGS_FILE") else { return };
+    let args: Vec<String> = std::env::args().skip_while(|a| a != "--").skip(1).collect();
+    std::fs::write(file, serde_json::to_string(&args).unwrap()).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_powershell_passes_the_texts_on_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let (script, got) = (dir.path().join("line.txt"), dir.path().join("args.json"));
+    let exe = std::env::current_exe().unwrap();
+    // As the .ps1 of npm hands them on.
+    let shim = |cli: &str| {
+        let exe = ps_quote(&exe.to_string_lossy());
+        format!("function {cli} {{ & {exe} launch::tests::notes_its_arguments --exact -- $args }}\n")
+    };
+    let texts = ["You check things.\n\nTwo \"lines\" \\", "Say:\"a b\"", "\"a b\" c", "one", "say:\"a\"\\", "x\"y z"];
+    for profile in [claude(), codex()] {
+        for text in texts {
+            let opts = agent(text, Shell::Powershell);
+            std::fs::write(&script, format!("{}{}", shim(&profile.cli), build(&profile, opts.clone()))).unwrap();
+            let line = saved_line(&script.to_string_lossy(), Shell::Powershell).unwrap();
+            let status = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &line])
+                .env("UNIMUX_TEST_ARGS_FILE", &got)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let args: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&got).unwrap()).unwrap();
+            let args: Vec<&str> = args.iter().map(|a| a.trim_start()).collect();
+            assert_eq!(args, direct::cli_args(&profile, &opts).unwrap(), "{text}");
+        }
+    }
+}
+
 #[test]
 fn too_long_agent_instructions_are_refused() {
     let o = agent(&"x".repeat(AGENT_INSTRUCTIONS_MAX + 1), Shell::Pwsh);

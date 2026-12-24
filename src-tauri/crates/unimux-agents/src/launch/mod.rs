@@ -252,12 +252,23 @@ fn codex_instructions(system: &str, opts: &LaunchOptions) -> String {
 }
 
 /// Quotes text that may hold anything as one argument of a program. Windows PowerShell hands a double quote on unescaped, so
-/// the program would split the argument there: it gets the backslashes the program reads.
+/// the program would split the argument there: it gets the backslashes the program reads. A space may come before the text (no
+/// CLI minds it: Codex trims the name of a setting).
 fn text_arg(text: &str, shell: Shell) -> String {
     if shell != Shell::Powershell || !text.contains(['"', '\\']) {
         return shell_quote(text, shell);
     }
     let mut out = String::with_capacity(text.len() + 16);
+    // PowerShell quotes an argument for its white space only where an even number of double quotes stands before it, escaped ones
+    // too. `key=\"a b\"` has none there and would be split: a space at the start is one.
+    let mut quotes = 0;
+    let is_quoted = text.chars().any(|c| {
+        quotes += usize::from(c == '"');
+        c.is_whitespace() && quotes % 2 == 0
+    });
+    if !is_quoted && text.contains(char::is_whitespace) {
+        out.push(' ');
+    }
     let mut backslashes = 0;
     for c in text.chars() {
         if c == '"' {
