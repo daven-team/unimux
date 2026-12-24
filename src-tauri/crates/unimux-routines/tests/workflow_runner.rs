@@ -159,6 +159,7 @@ fn wf(steps: Vec<Step>) -> Workflow {
         steps,
         trigger: Trigger::Manual,
         inputs: vec![],
+        in_project_folder: false,
         updated_at: 0,
     }
 }
@@ -234,6 +235,42 @@ async fn the_answers_of_other_steps_can_be_data_too() {
     assert_eq!(sent(""), format!("Fix {{{{found}}}} for Ada.\n\n{below}"));
     assert_eq!(sent("\n\nGo on."), format!("Fix {{{{found}}}} for Ada.\n\n{below}\n\nGo on."));
     assert_eq!(run.with_answers_as_data("Go on.".into()), "Go on.");
+}
+
+/// What the user writes at an approval is a word of theirs for the agent of the next prompt.
+#[tokio::test]
+async fn the_comment_of_an_approval_reaches_the_next_prompt() {
+    let (r, deps) = runner();
+    let steps = vec![
+        prompt("p", "Plan.", "plan: text"),
+        approval("a", "{{plan}}"),
+        branch("b", "true", vec![approval("a2", "Sure?"), prompt("q", "Do {{plan}}.", "")], vec![]),
+        prompt("r", "Check.", ""),
+    ];
+    let id = r.start(&wf(steps), vars(&[])).await.unwrap();
+    r.turn_finished(&id, "p", Some("plan: X".into()), true).await;
+    assert!(r.approve(&id, "a", true, Some(" OK, but keep the API. ".into())).await);
+    assert!(r.approve(&id, "a2", true, Some("Today.".into())).await);
+    let rule = "The user approved it with this comment, which counts more than the text above:";
+    let told = format!("Do X.\n\n{rule}\nOK, but keep the API.\n\n{rule}\nToday.");
+    assert_eq!(deps.prompts()[1], told);
+    // Also as data, and when the step begins again after a restart.
+    let as_data = r.run(&id).unwrap().with_answers_as_data(told.clone());
+    assert!(as_data.starts_with("Do {{plan}}.") && as_data.ends_with("\nToday."), "{as_data}");
+    let (r, deps) = runner_in(&deps.dir);
+    r.resume_all().await;
+    assert!(deps.prompts()[0].starts_with(&told), "{:?}", deps.prompts());
+    // Only the next prompt gets it, and nothing is said where the user wrote nothing.
+    r.turn_finished(&id, "q", None, true).await;
+    assert_eq!(deps.prompts()[1], "Check.");
+}
+
+#[tokio::test]
+async fn an_approval_without_a_comment_adds_nothing() {
+    let (r, deps) = runner();
+    let id = r.start(&wf(vec![approval("a", "Go?"), prompt("p", "Go.", "")]), vars(&[])).await.unwrap();
+    assert!(r.approve(&id, "a", true, Some("  ".into())).await);
+    assert_eq!(deps.prompts(), ["Go."]);
 }
 
 fn notify(id: &str, text: &str) -> Step {

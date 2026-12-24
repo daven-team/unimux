@@ -3,7 +3,7 @@
 
 use crate::condition::{eval_condition, parse_condition};
 use crate::model::{Agreed, ScriptOutcomeView, ScriptRef};
-use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs, value_text};
+use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs, text_rule, value_text};
 use crate::timer::sleep_for;
 use crate::waits::wrap_payload;
 use crate::workflow::{PromptTarget, Step, Workflow, mentions, render_template, validate_workflow};
@@ -37,6 +37,8 @@ const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
 
 // What agents read stays English.
 const RESTARTED: &str = "unimux was restarted; finish this step.";
+/// Above what the user wrote at an approval, below everything else of the prompt.
+const COMMENT: &str = "The user approved it with this comment, which counts more than the text above:";
 const LIMIT_OVER: &str = "The usage limit was reset; go on and finish this step.";
 
 /// A step goes on this long after the reset of its limit: at that very moment the provider may still refuse.
@@ -83,6 +85,9 @@ pub struct WorkflowRunState {
     pub thread_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// [`Workflow::in_project_folder`] of the version the run started with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_project_folder: bool,
     /// Why an open run stands still, when neither an agent works on it nor the user is asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<WaitsFor>,
@@ -266,6 +271,7 @@ impl WorkflowRunner {
             resent: false,
             thread_ids: BTreeMap::new(),
             worktree: None,
+            in_project_folder: wf.in_project_folder,
             waits_for: None,
             read_only: false,
         };
@@ -738,7 +744,7 @@ impl WorkflowRunState {
     }
 
     /// The prompt of the current step with its variables. The name of one from outside stays in the text, and its value
-    /// follows below as data.
+    /// follows below as data. What the user wrote at an approval since the last prompt comes at the end.
     fn prompt(&self) -> String {
         self.prompt_with(&[])
     }
@@ -765,7 +771,21 @@ impl WorkflowRunState {
             prompt.push_str("\n\n");
             prompt.push_str(&wrap_payload(&header, &value_text(value)));
         }
+        for comment in self.comments() {
+            prompt.push_str(&format!("\n\n{COMMENT}\n{comment}"));
+        }
         prompt
+    }
+
+    /// What the user wrote at the approvals between the last prompt and the current step.
+    fn comments(&self) -> Vec<&str> {
+        let is_prompt = |record: &StepRecord| matches!(step_of(&self.steps, &record.step_id), Some(Step::Prompt { .. }));
+        let done = self.log.iter().rev().skip_while(|record| record.ended_at.is_none());
+        let since = done.take_while(|record| !is_prompt(record)).filter(|record| record.status == "completed");
+        let mut comments: Vec<&str> = since.filter_map(|record| record.note.as_deref()).map(js_trim).collect();
+        comments.retain(|comment| !comment.is_empty());
+        comments.reverse();
+        comments
     }
 
     /// The prompt for an agent that does not know (any more) what it was told in the current step.
@@ -975,6 +995,14 @@ fn step_at<'a>(steps: &'a [Step], cursor: &[usize]) -> Option<&'a Step> {
     }
 }
 
+fn step_of<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+    steps.iter().find_map(|step| match step {
+        step if step.id() == id => Some(step),
+        Step::Branch { then_steps, else_steps, .. } => step_of(then_steps, id).or_else(|| step_of(else_steps, id)),
+        _ => None,
+    })
+}
+
 /// The variables that the agents of `steps` answer with.
 fn answer_names(steps: &[Step]) -> Vec<String> {
     let of = |step: &Step| match step {
@@ -993,7 +1021,8 @@ fn thread_key(step: &Step) -> String {
 }
 
 fn how_to_answer(outputs: &[OutputDecl]) -> String {
-    format!("End your reply with these lines, each with its value after the colon:\n{}", answer_format(outputs))
+    let rule = text_rule(outputs);
+    format!("End your reply with these lines, each with its value after the colon{rule}:\n{}", answer_format(outputs))
 }
 
 /// The runs of the folder in the order they started. A broken file stays as it is and is left out.

@@ -18,7 +18,7 @@ pub use model::{
     Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView,
     ScriptRef,
 };
-pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs};
+pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs, text_rule};
 pub use runner::{
     AFTER_RESET_MS, NOT_RUNNING, PAUSED, RunError, RunState, StepRecord, WaitsFor, WorkflowDeps, WorkflowRunState, WorkflowRunner,
 };

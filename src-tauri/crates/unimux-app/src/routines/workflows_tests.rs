@@ -790,6 +790,29 @@ async fn second_parallel_run_in_a_project_gets_a_worktree() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A workflow about what is not committed would find nothing in a worktree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workflow_can_ask_for_the_project_folder_while_an_older_run_waits_there() {
+    let (lab, factory) = lab("agentMode=on");
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "."]);
+    commit(repo.path());
+    set(&lab.ctx, "/projects/0/path", json!(repo.path()));
+    let first = start(&lab, &save_as(&lab, "A", "manual", json!([approval("wait")])));
+    let waits = || Some(run_of(&lab, &first)).filter(|run| run.status == RunState::WaitingApproval);
+    wait_for("the question to the user", waits).await;
+    for _ in 0..2 {
+        factory.push_turn(vec![ScriptStep::Hold]);
+    }
+    let usual = save_as(&lab, "B", "manual", json!([ask("one")]));
+    let review = Workflow { id: String::new(), name: "C".into(), in_project_folder: true, ..usual.clone() };
+    let review = lab.service.workflows.save(review).unwrap();
+    let run = at_step(&lab, &start(&lab, &review), "one").await;
+    let thread = lab.chat.thread(&ThreadId(run.thread_ids["builtin:claude"].clone())).unwrap();
+    assert!(run.worktree.is_none() && thread.worktree.is_none(), "{thread:?}");
+    assert!(at_step(&lab, &start(&lab, &usual), "one").await.worktree.is_some());
+}
+
 /// A run that finds every session busy or no CLI fails, and leaves no thread and no worktree behind.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_whose_start_is_refused_leaves_no_thread_and_no_worktree() {
