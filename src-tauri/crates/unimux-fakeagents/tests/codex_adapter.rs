@@ -316,6 +316,34 @@ async fn steer_interrupt_limits_models_and_fork() {
     assert_eq!(h.params("thread/fork")[0]["threadId"], session.as_str());
 }
 
+/// Codex takes the stop, and the turn does not end: only its thread leaves the shared process.
+#[tokio::test]
+async fn a_turn_that_does_not_end_after_a_stop_is_left_and_its_thread_resumes() {
+    let h = Harness::codex("slow-stream");
+    let file = h.dir.path().join("deaf.jsonl");
+    let steps = r#"{"phase":"turn","n":"*","steps":[{"ignoreStop":true},{"text":"Never done."},{"sleepMs":600000}]}"#;
+    std::fs::write(&file, steps).unwrap();
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap());
+    let (a, b) = (h.thread().await, h.thread().await);
+    h.say(&a, "x").await;
+    // At work until the user answers.
+    h.say(&b, "/scenario approval\nx").await;
+    let request = h.until_approval(&b).await.request_id;
+    let session = h.provider_session(&a);
+    let asked = tokio::time::Instant::now();
+    h.svc.stop_turn(&a).await.unwrap();
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Interrupted);
+    assert!((5..10).contains(&asked.elapsed().as_secs()), "{:?}", asked.elapsed());
+    // The other thread still works on the same process.
+    assert_eq!(h.processes(), 1);
+    assert!(!h.events(&b).iter().any(|e| matches!(e, ThreadEvent::TurnEnded { .. } | ThreadEvent::SessionEnded { .. })));
+    h.say(&a, "/scenario stream-text\nagain").await;
+    assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
+    assert_eq!(h.params("thread/resume")[0]["threadId"], session.as_str());
+    h.answer(&request, "allow").await;
+    assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Completed);
+}
+
 #[tokio::test]
 async fn a_model_change_needs_no_restart() {
     let h = Harness::codex("stream-text");

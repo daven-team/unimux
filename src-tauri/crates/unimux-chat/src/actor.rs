@@ -79,6 +79,8 @@ const ANSWER_WITHIN: Duration = Duration::from_millis(500);
 /// How long the pictures of one event may take to be written. After it the event shows without them: a disk that hangs does not
 /// hold the thread.
 const KEEP_WITHIN: Duration = Duration::from_secs(10);
+/// How long a queued message that the user edits is kept back: a window that is gone does not say that it closed it.
+pub(crate) const EDIT_WITHIN: Duration = Duration::from_secs(5 * 60);
 /// How long a message waits for the copies of the pictures it names, and the end of a turn for those of its files. The text is
 /// on the screen already, and whatever the user asks for meanwhile ends the wait.
 const MEDIA_WITHIN: Duration = Duration::from_secs(1);
@@ -152,8 +154,25 @@ pub(crate) enum Cmd {
         reply: Reply<bool>,
     },
     Interrupt {
+        /// The user pressed stop: their queued messages wait until they go on. A stop of the app lets the queue go on.
+        by_user: bool,
         reply: Reply<Result<(), ChatError>>,
     },
+    /// See [`crate::service::ChatService::go_on`].
+    GoOn {
+        turn: TurnId,
+        input: UserInput,
+        /// See [`Before`].
+        before: Option<Before>,
+        reply: Reply<Result<(), ChatError>>,
+    },
+    /// The user edits the queued message `id`, or no longer does.
+    HoldQueued {
+        id: Option<String>,
+        reply: Reply<Result<(), ChatError>>,
+    },
+    /// [`EDIT_WITHIN`] is over for an edit.
+    EditOver,
     SetModel {
         model: Option<String>,
         reply: Reply<Result<(), ChatError>>,
@@ -268,12 +287,13 @@ pub(crate) enum Cmd {
 impl Cmd {
     /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
     fn has_time(&self) -> bool {
-        use Cmd::{ApprovalDone, Decided, Event, LateMedia, Notice, Stop, ToolApproval};
+        use Cmd::{ApprovalDone, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
         matches!(
             self,
             Event { .. }
                 | ApprovalDone { .. }
                 | Decided { .. }
+                | EditOver
                 | LateMedia { .. }
                 | Notice { .. }
                 | Stop { .. }
@@ -636,8 +656,13 @@ struct Actor {
     queue: VecDeque<QueuedMessage>,
     /// Who sent the queued messages that are not the user's, by message id.
     queued_origins: HashMap<String, TurnOrigin>,
-    /// The queued messages of an earlier run of unimux, by id: they wait until the user sends one or a new message.
+    /// The queued messages of an earlier run of unimux and those of the user behind a turn they stopped, by id: they wait until
+    /// the user sends one or a new message.
     parked: HashSet<String>,
+    /// The user stopped the turn that runs: what they queued is parked once it ends.
+    stopped: bool,
+    /// The queued message the user edits, and until when it is kept back.
+    edited: Option<(String, Instant)>,
     /// A message that left the queue, or never was in it, and whose turn did not start yet: a quit or a crash must not lose it.
     held: Option<WaitingMessage>,
     /// The windows show `held` as the message whose session starts.
@@ -758,6 +783,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         // The queue of an earlier run waits for the user, and nothing goes out of an archived thread by itself.
         pump: queue.is_empty() && !archived,
         parked: queue.iter().map(|m| m.id.clone()).collect(),
+        stopped: false,
+        edited: None,
         kept: VecDeque::new(),
         queue_on_disk: !queue.is_empty(),
         queue_unsaved: false,
@@ -964,9 +991,15 @@ impl Actor {
             Cmd::Send { input, mode, origin, again, before, reply } => {
                 self.quiet = again;
                 self.note_before(before);
-                self.on_send(input, mode, origin, reply).await;
+                self.on_send(input, mode, origin, false, reply).await;
                 self.quiet = false;
             }
+            Cmd::GoOn { turn, input, before, reply } => self.on_go_on(&turn, input, before, reply).await,
+            Cmd::HoldQueued { id, reply } => {
+                self.hold_queued(id);
+                let _ = reply.send(Ok(()));
+            }
+            Cmd::EditOver => self.edit_over(),
             Cmd::KeepForOthers { input, before, reply } => {
                 let _ = reply.send(self.keep_for_others(input, before).await);
             }
@@ -988,8 +1021,8 @@ impl Actor {
             Cmd::Unqueue { start, reply } => {
                 let _ = reply.send(self.unqueue(&start));
             }
-            Cmd::Interrupt { reply } => {
-                self.on_interrupt().await;
+            Cmd::Interrupt { by_user, reply } => {
+                self.on_interrupt(by_user).await;
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetModel { model, reply } => {
@@ -1179,6 +1212,15 @@ impl Actor {
                 self.answer_while_starting(item, answers, reply);
             }
             Cmd::RecountQuestions { open } => self.recount_questions(open),
+            // The turn it is about is no longer the last word: a message is on its way.
+            Cmd::GoOn { reply, .. } => {
+                let _ = reply.send(Ok(()));
+            }
+            Cmd::HoldQueued { id, reply } => {
+                self.hold_queued(id);
+                let _ = reply.send(Ok(()));
+            }
+            Cmd::EditOver => self.edit_over(),
             Cmd::KeepForOthers { before, reply, .. } => {
                 let _ = reply.send(Ok(Kept::Not(before)));
             }
@@ -1250,7 +1292,15 @@ impl Actor {
         }
     }
 
-    async fn on_send(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin, reply: Reply<Result<(), ChatError>>) {
+    /// `first`: before what waits in the queue.
+    async fn on_send(
+        &mut self,
+        input: UserInput,
+        mode: SendMode,
+        origin: TurnOrigin,
+        first: bool,
+        reply: Reply<Result<(), ChatError>>,
+    ) {
         self.bury().await;
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
@@ -1266,7 +1316,7 @@ impl Actor {
                 } else {
                     self.enqueue(input, origin);
                 }
-            } else if self.has_next() {
+            } else if !first && self.has_next() {
                 self.enqueue(input, origin);
                 let _ = reply.send(Ok(()));
             } else {
@@ -1287,7 +1337,11 @@ impl Actor {
         self.unanswered = automation_origin(origin).map(|_| message.id.clone());
         let queued = behind.then(|| message.id.clone());
         if behind {
-            self.queue.push_back(message);
+            if first {
+                self.queue.push_front(message);
+            } else {
+                self.queue.push_back(message);
+            }
             self.emit_queue();
         } else {
             self.queued_origins.remove(&message.id);
@@ -1363,6 +1417,23 @@ impl Actor {
         }
     }
 
+    /// Starts a turn right after `turn`, before what waits in the queue. Nothing when another turn or start came first, so two
+    /// clicks are one turn. A message that waits already, because an earlier try did not start or the agent never took it, goes
+    /// out itself instead of a second one like it.
+    async fn on_go_on(&mut self, turn: &TurnId, input: UserInput, before: Option<Before>, reply: Reply<Result<(), ChatError>>) {
+        self.bury().await;
+        if self.turn.is_some() || *turn != TurnId::of(&self.thread, self.turn_seq) {
+            let _ = reply.send(Ok(()));
+            return;
+        }
+        self.note_before(before);
+        let is_same = |m: &&QueuedMessage| m.text == input.text && m.attachments == input.attachments;
+        match self.queue.iter().find(is_same).map(|m| m.id.clone()) {
+            Some(id) => self.on_send_queued(&id, reply).await,
+            None => self.on_send(input, SendMode::Queue, TurnOrigin::User, true, reply).await,
+        }
+    }
+
     /// See [`Cmd::KeepForOthers`].
     async fn keep_for_others(&mut self, input: UserInput, before: Before) -> Result<Kept, ChatError> {
         if self.adapter.is_some() {
@@ -1401,7 +1472,30 @@ impl Actor {
         self.pump = true;
         if origin == TurnOrigin::User {
             self.parked.clear();
+            self.stopped = false;
         }
+    }
+
+    /// What the user queued waits until they go on. A message of an automation does not: nobody would hear that it waits.
+    fn park(&mut self) {
+        let own = self.queue.iter().filter(|m| !self.queued_origins.contains_key(&m.id));
+        self.parked.extend(own.map(|m| m.id.clone()));
+    }
+
+    fn hold_queued(&mut self, id: Option<String>) {
+        self.edited = id.map(|id| (id, Instant::now() + EDIT_WITHIN));
+        if self.edited.is_some() {
+            let tx = self.tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(EDIT_WITHIN).await;
+                let _ = tx.send(Cmd::EditOver);
+            });
+        }
+    }
+
+    /// Not about an edit that began later.
+    fn edit_over(&mut self) {
+        self.edited.take_if(|(_, until)| *until <= Instant::now());
     }
 
     /// A process that failed a send is stopped: the next message would only become one more failed turn.
@@ -1473,6 +1567,7 @@ impl Actor {
     /// did not send the window hears what the queue has.
     async fn on_send_queued(&mut self, id: &str, reply: Reply<Result<(), ChatError>>) {
         self.bury().await;
+        self.edited.take_if(|(edited, _)| edited == id);
         if !self.move_to_front(id) {
             if !self.sent_ids.iter().any(|sent| sent == id) {
                 self.emit_queue();
@@ -2303,19 +2398,26 @@ impl Actor {
         self.deferred.clear();
         self.pump = false;
         let live = self.adapter.is_some();
+        // The log says of a turn that is cut off here what it says after a hard stop (`recover_open_turns`).
+        let reason = if self.turn.is_some() { SessionEndReason::Crashed } else { SessionEndReason::Exit };
         self.stop_session().await;
         self.end_turn(TurnStatus::Interrupted);
         if live {
-            self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Exit });
+            self.emit(ThreadEvent::SessionEnded { reason });
         }
         self.just_ended = None;
         self.flush();
     }
 
-    async fn on_interrupt(&mut self) {
+    async fn on_interrupt(&mut self, by_user: bool) {
         if self.turn.is_none() {
+            // The start that this ended left its messages in the queue.
+            if by_user {
+                self.park();
+            }
             return;
         }
+        self.stopped |= by_user;
         // The user is there and wants no more of this turn.
         self.asked.clear();
         let can_interrupt = self.session.as_ref().is_some_and(|s| s.caps.interrupt);
@@ -2578,6 +2680,9 @@ impl Actor {
             _ => None,
         };
         self.pump = self.halted.is_none();
+        if std::mem::take(&mut self.stopped) {
+            self.park();
+        }
         self.refresh_status();
         self.snapshot_diagnostics();
         self.just_ended = Some(status.clone());
@@ -2627,9 +2732,16 @@ impl Actor {
         self.next_at().is_some()
     }
 
-    /// Where in the queue the first message stands that may go out.
+    /// Where in the queue the first message stands that may go out. The one the user edits may not, and what they queued behind
+    /// it keeps its place.
     fn next_at(&self) -> Option<usize> {
-        self.queue.iter().position(|m| !self.parked.contains(&m.id) && self.unseen_of(m).is_empty())
+        let edited = self.edited.as_ref().and_then(|(id, _)| self.queue.iter().position(|m| m.id == *id));
+        let waits = |at: usize, m: &QueuedMessage| {
+            edited.is_some_and(|edited| at == edited || at > edited && !self.queued_origins.contains_key(&m.id))
+        };
+        let may_go =
+            |(at, m): (usize, &QueuedMessage)| !self.parked.contains(&m.id) && !waits(at, m) && self.unseen_of(m).is_empty();
+        self.queue.iter().enumerate().position(may_go)
     }
 
     /// The pictures of a queued message that keep it there. None for a message to others, who may see them, nor for one of an

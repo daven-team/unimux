@@ -123,7 +123,7 @@ impl Actor {
     /// running turn when the agent can take it, else it starts the next one. The question stays open when it cannot go out.
     pub(super) async fn on_answer(&mut self, item: ItemId, answers: Option<Answers>, reply: Reply<Result<(), ChatError>>) {
         let Some((input, reply)) = self.take_answer(item, answers, reply) else { return };
-        self.on_send(input, SendMode::Steer, TurnOrigin::User, reply).await;
+        self.on_send(input, SendMode::Steer, TurnOrigin::User, false, reply).await;
         self.answering = None;
     }
 
