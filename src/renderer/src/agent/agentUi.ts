@@ -188,6 +188,8 @@ export function closeTab(id: string): void {
 
 /** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
 export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
+  // A message that still waits for its picture would bring the thread back: it stays in the composer.
+  if (archived && contentOf(threadId).due) changeContent(threadId, { due: false });
   const failure = await chatFailure(() => window.mc.chat.archive(threadId, archived));
   if (failure) toast(tr(failureText(failure)), 'error');
   else if (archived) closeTab(threadId);

@@ -79,14 +79,14 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any;
+let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
-const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn();
+const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn(); const archive = vi.fn();
 const media = { add: vi.fn(), addPath: vi.fn(), remove: vi.fn(), read: vi.fn(), saveToProject: vi.fn() };
 const skills = vi.fn();
 /** A picture as the message has it. */
@@ -102,7 +102,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { media, send, setQueue, sendQueued, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { media, send, setQueue, sendQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
       git: { branches },
       skills: { list: skills },
@@ -118,6 +118,7 @@ beforeAll(async () => {
   ({ Composer } = await load('agent/Composer'));
   ({ ConfirmHost } = await load('ui/ConfirmDialog'));
   ({ MediaViewerHost } = await load('agent/MediaViewer'));
+  ({ archiveThread } = await load('agent/agentUi'));
   store = await load('store');
   chatTarget = await load('library/chatTarget');
   threadIndex = await load('agent/threadIndex');
@@ -151,7 +152,7 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
-  for (const f of [send, setQueue, sendQueued, interrupt]) f.mockReset().mockResolvedValue({ ok: true });
+  for (const f of [send, setQueue, sendQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
   media.add.mockReset().mockImplementation(async (_owner, _bytes, name) => kept(name));
@@ -460,6 +461,22 @@ describe('a pasted picture', () => {
     await mounted.rerender(element({ threadId: first }));
     expect(send).toHaveBeenCalledTimes(2);
     expect([field().value, field().readOnly]).toEqual(['last', false]);
+  });
+
+  it('stays in the composer with its message when the thread is archived before it is there', async () => {
+    let answer = (_: unknown) => {};
+    media.add.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await write('see');
+    await paste([shot()]);
+    await press(field(), 'Enter');
+    expect(field().readOnly).toBe(true);
+    await act(() => archiveThread(threadId, true));
+    expect(archive.mock.calls).toEqual([[threadId, true]]);
+    await mounted.rerender(element({}));
+    await act(async () => answer(kept('a.png')));
+    expect(send).not.toHaveBeenCalled();
+    await mounted.rerender(element({ threadId }));
+    expect([field().value, field().readOnly, q('chat-attach-0') !== null]).toEqual(['see', false, true]);
   });
 
   it('stands where it was pasted or dropped, whichever is ready first', async () => {
