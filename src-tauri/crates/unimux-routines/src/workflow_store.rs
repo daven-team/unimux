@@ -1,6 +1,6 @@
 //! `<data>/automation/workflows.json`: the workflows and their older versions.
 
-use crate::store::{read_list, read_versioned};
+use crate::store::{Opened, open_file, read_list};
 use crate::workflow::{Trigger, Workflow, validate_workflow};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -22,6 +22,7 @@ const READ_ONLY: &str = "Przepływy pracy są tylko do odczytu: plik jest nieczy
 pub struct WorkflowStore {
     path: PathBuf,
     read_only: bool,
+    damaged_copy: Option<PathBuf>,
     data: Mutex<Data>,
 }
 
@@ -36,8 +37,13 @@ impl WorkflowStore {
     /// Reads the file (nothing is created). A damaged one is kept as a backup next to it; the file of a newer version, and one
     /// that cannot be read, is never written.
     pub fn open(path: PathBuf) -> WorkflowStore {
-        let (raw, read_only) = read_versioned(&path, FILE_VERSION);
-        WorkflowStore { path, read_only, data: Mutex::new(decode(&raw)) }
+        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, decode);
+        WorkflowStore { path, read_only, damaged_copy, data: Mutex::new(data) }
+    }
+
+    /// The copy of the file when this start found it damaged.
+    pub fn damaged_copy(&self) -> Option<&Path> {
+        self.damaged_copy.as_deref()
     }
 
     pub fn read_only(&self) -> bool {
@@ -123,11 +129,11 @@ impl WorkflowStore {
     }
 }
 
-fn decode(raw: &Value) -> Data {
+fn decode(raw: &Value, is_broken: &mut bool) -> Data {
     let history = raw["history"].as_object().into_iter().flatten();
     Data {
-        workflows: read_list(&raw["workflows"]),
-        history: history.map(|(id, versions)| (id.clone(), read_list(versions))).collect(),
+        workflows: read_list(&raw["workflows"], is_broken),
+        history: history.map(|(id, versions)| (id.clone(), read_list(versions, is_broken))).collect(),
     }
 }
 
@@ -194,10 +200,37 @@ mod tests {
     }
 
     #[test]
+    fn what_could_not_be_read_stays_in_a_copy_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workflows.json");
+        let known = json!(Workflow { id: "w".into(), ..sample() });
+        let text = json!({ "version": 1, "workflows": [known, { "id": "lost" }] }).to_string();
+        std::fs::write(&path, &text).unwrap();
+        let s = WorkflowStore::open(path.clone());
+        assert_eq!((s.read_only(), s.list(None).len()), (false, 1));
+        let copy = s.damaged_copy().unwrap().to_path_buf();
+        assert!(WorkflowStore::open(path.clone()).damaged_copy().is_none(), "the user is told once");
+        s.save(sample()).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("lost"));
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
+
+        std::fs::write(&path, "{ half").unwrap();
+        let s = WorkflowStore::open(path.clone());
+        assert_eq!(std::fs::read_to_string(s.damaged_copy().unwrap()).unwrap(), "{ half");
+        s.save(sample()).unwrap();
+        assert!(WorkflowStore::open(path).damaged_copy().is_none());
+    }
+
+    #[test]
     fn what_cannot_be_written_does_not_happen() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("automation"), "in the way").unwrap();
-        let s = WorkflowStore { path: dir.path().join("automation").join("w.json"), read_only: false, data: Mutex::default() };
+        let s = WorkflowStore {
+            path: dir.path().join("automation").join("w.json"),
+            read_only: false,
+            damaged_copy: None,
+            data: Mutex::default(),
+        };
         assert_eq!(s.save(sample()), Err(NOT_SAVED.into()));
         assert!(s.list(None).is_empty());
     }

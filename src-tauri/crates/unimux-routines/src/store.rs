@@ -7,7 +7,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use unimux_core::json_file::{JsonRead, backup_path, ensure_private_dir, read_json_file, write_private_file};
+use unimux_core::json_file::{
+    JsonRead, backup_path, copy_aside, ensure_private_dir, newest_backup, read_json_file, write_private_file,
+};
 
 const FILE_VERSION: u32 = 1;
 /// Runs that are kept for each routine.
@@ -16,6 +18,7 @@ const KEPT_RUNS: usize = 50;
 pub struct RoutineStore {
     path: PathBuf,
     read_only: bool,
+    damaged_copy: Option<PathBuf>,
     pub(crate) data: Data,
 }
 
@@ -42,8 +45,13 @@ impl RoutineStore {
     /// Reads the file (nothing is created). A damaged one is kept as a backup next to it; the file of a newer version, and one
     /// that cannot be read, is never written.
     pub fn open(path: PathBuf) -> RoutineStore {
-        let (raw, read_only) = read_versioned(&path, FILE_VERSION);
-        RoutineStore { path, read_only, data: decode(&raw) }
+        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, decode);
+        RoutineStore { path, read_only, damaged_copy, data }
+    }
+
+    /// The copy of the file when this start found it damaged.
+    pub fn damaged_copy(&self) -> Option<&Path> {
+        self.damaged_copy.as_deref()
     }
 
     pub fn read_only(&self) -> bool {
@@ -65,29 +73,61 @@ impl RoutineStore {
     }
 }
 
-/// The JSON of a file (null without one) and whether the file must not be written. A damaged one is kept as a backup.
-pub(crate) fn read_versioned(path: &Path, known: u32) -> (Value, bool) {
+/// What [`open_file`] read.
+pub(crate) struct Opened<T> {
+    pub data: T,
+    /// The file must not be written.
+    pub read_only: bool,
+    /// The copy of a file that this start found damaged.
+    pub damaged_copy: Option<PathBuf>,
+}
+
+/// Reads a file of `known` or a newer version with `decode`, which leaves out what is broken and says so in its second
+/// argument. A damaged file is kept as a backup, and so is one of which something was left out: the next write drops that.
+pub(crate) fn open_file<T>(path: &Path, known: u32, decode: impl Fn(&Value, &mut bool) -> T) -> Opened<T> {
+    let (raw, mut read_only, mut damaged_copy) = read_versioned(path, known);
+    let mut is_broken = false;
+    let data = decode(&raw, &mut is_broken);
+    if is_broken && !read_only {
+        match std::fs::read(path).and_then(|bytes| copy_aside(path, &bytes)) {
+            Ok(copy) => damaged_copy = copy,
+            Err(_) => read_only = true,
+        }
+    }
+    Opened { data, read_only, damaged_copy }
+}
+
+/// The JSON of a file (null without one), whether the file must not be written, and the backup of a damaged one.
+fn read_versioned(path: &Path, known: u32) -> (Value, bool, Option<PathBuf>) {
     let raw = match read_json_file(path) {
         JsonRead::Value(raw) => raw,
-        JsonRead::Missing => return (Value::Null, false),
+        JsonRead::Missing => return (Value::Null, false, None),
         // Still there: it could not be read or moved away.
-        JsonRead::Failed => return (Value::Null, path.exists()),
+        JsonRead::Failed if path.exists() => return (Value::Null, true, None),
+        JsonRead::Failed => return (Value::Null, false, newest_backup(path)),
     };
     match raw["version"].as_f64() {
-        Some(version) if version >= f64::from(known) => (raw, version > f64::from(known)),
-        _ => (Value::Null, std::fs::rename(path, backup_path(path)).is_err()),
+        Some(version) if version >= f64::from(known) => (raw, version > f64::from(known), None),
+        _ => {
+            let copy = backup_path(path);
+            let is_moved = std::fs::rename(path, &copy).is_ok();
+            (Value::Null, !is_moved, is_moved.then_some(copy))
+        }
     }
 }
 
-/// Leaves out what is broken.
-pub(crate) fn read_list<T: for<'de> Deserialize<'de>>(raw: &Value) -> Vec<T> {
-    raw.as_array().into_iter().flatten().filter_map(|item| T::deserialize(item).ok()).collect()
+/// Leaves out what is broken, and says so.
+pub(crate) fn read_list<T: for<'de> Deserialize<'de>>(raw: &Value, is_broken: &mut bool) -> Vec<T> {
+    let items = raw.as_array().map(Vec::as_slice).unwrap_or_default();
+    let read: Vec<T> = items.iter().filter_map(|item| T::deserialize(item).ok()).collect();
+    *is_broken |= read.len() < items.len() || !(raw.is_array() || raw.is_null());
+    read
 }
 
-fn decode(raw: &Value) -> Data {
+fn decode(raw: &Value, is_broken: &mut bool) -> Data {
     Data {
-        routines: read_list(&raw["routines"]),
-        runs: read_list(&raw["runs"]),
+        routines: read_list(&raw["routines"], is_broken),
+        runs: read_list(&raw["runs"], is_broken),
         enabled_at: raw["enabledAt"].as_i64(),
         starts: BTreeMap::deserialize(&raw["starts"]).unwrap_or_default(),
     }

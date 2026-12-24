@@ -11,7 +11,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde_json::Value;
 use unimux_core::atomic_write::is_transient;
-use unimux_core::json_file::{backup_path, ensure_private_dir, write_private_file};
+use unimux_core::json_file::{copy_aside, ensure_private_dir, write_private_file};
 
 use crate::apply::{Actor, Change, ReadOnlyCause, Refusal, apply_change};
 use crate::model::{Dashboard, decode_dashboard, empty_dashboard};
@@ -122,9 +122,16 @@ fn load(file: &Path, backup: fn(&Path, &[u8]) -> io::Result<()>) -> (Dashboard, 
             // Marks of the wire: in a file they mean nothing.
             raw.remove("readOnly");
             raw.remove("damaged");
+            let count = |key: &str| raw.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+            let counts = (count("cards"), count("pages"));
             let dashboard = decode_dashboard(&Value::Object(raw));
             // Without the marks only a newer version makes it read-only.
-            let cause = dashboard.read_only.then_some(ReadOnlyCause::NewerVersion);
+            if dashboard.read_only {
+                return (dashboard, Some(ReadOnlyCause::NewerVersion));
+            }
+            // The first write leaves out what could not be read.
+            let is_partial = counts.0 > dashboard.cards.len() || counts.1 > dashboard.pages.len();
+            let cause = if is_partial { backup(file, &bytes).err().map(|_| ReadOnlyCause::NoBackup) } else { None };
             (dashboard, cause)
         }
         _ => {
@@ -145,19 +152,9 @@ pub(crate) fn read(file: &Path) -> io::Result<Vec<u8>> {
     std::fs::read(file)
 }
 
-/// Copies the damaged file to [`backup_path`], unless an earlier start did: the file stays until the first write.
+/// Copies the damaged file aside: it stays until the first write.
 fn keep_backup(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let prefix = format!("{FILE}.bak-");
-    let has_copy = file.parent().and_then(|dir| dir.read_dir().ok()).is_some_and(|entries| {
-        entries
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-            .any(|entry| std::fs::read(entry.path()).is_ok_and(|copy| copy == bytes))
-    });
-    if !has_copy {
-        std::fs::copy(file, backup_path(file))?;
-    }
-    Ok(())
+    copy_aside(file, bytes).map(drop)
 }
 
 #[cfg(test)]
@@ -281,6 +278,27 @@ mod tests {
         std::fs::write(dir.path().join(FILE), file.to_string()).unwrap();
         let snapshot = DashboardStore::open(dir.path()).snapshot();
         assert_eq!((snapshot.revision, snapshot.read_only, snapshot.read_only_cause, snapshot.damaged), (3, false, None, false));
+    }
+
+    #[test]
+    fn a_card_that_could_not_be_read_stays_in_a_copy_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        DashboardStore::open(dir.path()).apply(&add("a"), &agent(), 1).unwrap();
+        let mut json = file_json(dir.path());
+        json["cards"].as_array_mut().unwrap().push(serde_json::json!({ "id": "lost" }));
+        std::fs::write(dir.path().join(FILE), json.to_string()).unwrap();
+        let copies = || {
+            let names = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path());
+            names.filter(|path| path.to_string_lossy().contains(".bak-")).collect::<Vec<_>>()
+        };
+
+        assert_eq!(DashboardStore::open(dir.path()).snapshot().cards.len(), 1);
+        let store = DashboardStore::open(dir.path());
+        store.apply(&add("b"), &agent(), 2).unwrap();
+        assert_eq!(copies().len(), 1, "two starts keep one copy");
+        assert!(std::fs::read_to_string(&copies()[0]).unwrap().contains("lost"));
+        DashboardStore::open(dir.path());
+        assert_eq!(copies().len(), 1, "a whole file needs none");
     }
 
     #[test]

@@ -465,6 +465,10 @@ impl View {
                 continue;
             }
             let Some(claude) = self.claude_dir(project) else { continue };
+            // Skills that cannot be listed now are not gone.
+            if fs::read_dir(skills_dir(&claude, true)).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+                continue;
+            }
             if is_there(&mirror.dir) {
                 let known = self.context.skill_targets.iter().any(|target| target.provider == mirror.provider);
                 // A provider that is off right now: its CLI may still run elsewhere.
@@ -1152,6 +1156,22 @@ mod tests {
             assert_eq!(error.code, CatalogErrorCode::ReadOnly);
         }
         assert_eq!(t.read("data/skills/lock.json"), newer);
+    }
+
+    #[test]
+    fn skills_that_cannot_be_listed_keep_their_copies() {
+        let t = Setup::new();
+        t.write(SOURCE, &text("x", "one"));
+        t.sync();
+        let (skills, aside) = (t.path("my proj/.claude/skills"), t.path("aside"));
+        fs::rename(&skills, &aside).unwrap();
+        // A file in its place: listing it fails, as a folder without access does.
+        fs::write(&skills, "").unwrap();
+        t.sync();
+        assert_eq!(t.read(COPY), text("x", "one"));
+        fs::remove_file(&skills).unwrap();
+        t.sync();
+        assert!(!t.path(COPY).exists(), "without the folder the skill is gone");
     }
 
     #[test]
