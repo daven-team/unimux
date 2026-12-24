@@ -139,6 +139,10 @@ interface Memory {
 }
 
 type Model = ThreadModel & { readonly memory: Memory };
+
+/** The turn that runs, as far as the thread is known here. */
+export const openTurnOf = (m: ThreadModel): string | null => (m as Model).memory.openTurn;
+
 type Where = 'tail' | 'older' | 'newer';
 
 const NO_MEMORY: Memory = {

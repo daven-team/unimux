@@ -24,12 +24,6 @@ function lastEnd(m: ThreadModel): number {
   return -1;
 }
 
-/** The key of the newest end of a turn; another one tells that the turn that ran is over. */
-export function newestEnd(m: ThreadModel): string | null {
-  for (let i = m.order.length - 1; i >= 0; i--) if (m.entries.get(m.order[i])?.kind === 'turnEnd') return m.order[i];
-  return null;
-}
-
 /** The notice of a start without a sign-in (`SIGN_IN` in `notices.rs`). */
 const SIGN_IN: MessageKey = 'Zaloguj się do {provider}, aby kontynuować.';
 

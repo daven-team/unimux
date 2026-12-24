@@ -324,6 +324,63 @@ describe('composer of a thread', () => {
     expect([q('chat-stop').textContent, q('chat-mode-toggle') !== null]).toEqual(['', true]);
   });
 
+  /** The newest page is read on return: of a long turn, without the end of any. */
+  const comeBack = async (mine: string, turnId: string) => {
+    threadId = mine;
+    const item = (n: number) => ({ id: `${turnId}:${n}`, turnId, startedAt: 1, endedAt: 2, kind: 'agentMessage', text: `t${n}` });
+    const events = Array.from({ length: 200 }, (_, n) => ({ seq: 500 + n, at: 1, event: { type: 'itemCompleted', item: item(n + 1) } }));
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: mine, events, cursor: 'x', hasOlder: true, wireSeq: seq } } as never);
+    await act(async () => { await chatWire().setVisible(mine); });
+    await mounted.rerender(element({ threadId }));
+  };
+  /** So many others that the model of the first one is dropped and read again. */
+  const lookAway = async () => {
+    for (let i = 0; i < 5; i++) {
+      await show(`c${++threads}`);
+      await mounted.rerender(element({ threadId }));
+    }
+  };
+  const workingAs = (id: string) => act(async () => listeners['chat:threads']({ upserts: [{ ...thread(id), status: 'working' }], removed: [] }));
+  const ended = (turnId: string): ThreadEvent => ({ type: 'turnEnded', turnId, status: { status: 'interrupted' }, durationMs: 1 });
+
+  it('still says that a long turn stops when the page read on return has no end of a turn', async () => {
+    const mine = threadId;
+    await workingAs(mine);
+    await push({ type: 'turnStarted', turnId: `${mine}:0`, origin: 'user' }, ended(`${mine}:0`));
+    await work();
+    await click(q('chat-stop'));
+    await lookAway();
+    await comeBack(mine, `${mine}:1`);
+    expect(q('chat-stop').textContent).toBe('Stopping');
+    await push(ended(`${mine}:1`));
+    expect(q('chat-stop')).toBeNull();
+  });
+
+  it('lets the user stop the turn behind a stopped one, however long it is', async () => {
+    const mine = threadId;
+    await workingAs(mine);
+    await work();
+    await click(q('chat-stop'));
+    await push(ended(`${mine}:1`), { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
+    expect(q('chat-stop').textContent).toBe('');
+    await lookAway();
+    await comeBack(mine, `${mine}:2`);
+    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
+  });
+
+  it('follows a stop of a start into the turn that just began, and not into the next start', async () => {
+    await push({ type: 'starting', message: message('a') });
+    await click(q('chat-stop'));
+    const begun = (n: number): ThreadEvent => ({ type: 'turnStarted', turnId: `${threadId}:${n}`, origin: 'user' });
+    await push(begun(1), { type: 'starting', message: null });
+    expect(q('chat-stop').textContent).toBe('Stopping');
+    await push(ended(`${threadId}:1`), { type: 'starting', message: message('b') });
+    expect(q('chat-stop').textContent).toBe('');
+    await click(q('chat-stop'));
+    await push({ type: 'starting', message: null }, { type: 'starting', message: message('c') });
+    expect(q('chat-stop').textContent).toBe('');
+  });
+
   it('does not take the next start for one that is stopping when the stop ended while another chat was shown', async () => {
     const mine = threadId;
     const status = (status: string) => act(async () => listeners['chat:threads']({ upserts: [{ ...thread(mine), status }], removed: [] }));

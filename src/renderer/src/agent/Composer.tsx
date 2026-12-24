@@ -26,7 +26,6 @@ import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
 import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
 import { addPasted, addPictureFile, dropPictures, pictureError } from './pictureCopy';
-import { newestEnd } from './nextStep';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { withFolderTrust } from './folderTrust';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
@@ -417,7 +416,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   }
 
   async function stop(): Promise<void> {
-    noteStop(threadId, newestEnd(chatWire().store(threadId).get()));
+    noteStop(threadId);
     // What the user wants instead comes next.
     field.current?.focus();
     const error = await chatError(() => window.mc.chat.interrupt(threadId));
