@@ -16,7 +16,7 @@ use unimux_core::crash_log::RollingLog;
 use unimux_core::features::FeatureId;
 use unimux_core::time::now_ms;
 use unimux_dashboard::consent::{ConsentRecord, ConsentStore};
-use unimux_dashboard::model::{Card, OwnerKind, Page, RefreshSpec};
+use unimux_dashboard::model::{Card, Page, RefreshSpec};
 use unimux_dashboard::scripts::scrubbed_env_from;
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
