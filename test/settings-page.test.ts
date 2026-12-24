@@ -127,6 +127,20 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await until(() => scrolled.includes(row('shortcuts.palette.open')!));
   });
 
+  it('a row that was asked for is marked and takes the keyboard, also from a field Settings covers', async () => {
+    const terminal = document.body.appendChild(document.createElement('textarea'));
+    terminal.focus();
+    await act(async () => open.openSettings('appearance', { row: 'fontSize' }));
+    await until(() => !!row('appearance.fontSize')?.hasAttribute('data-search-match'));
+    expect(document.activeElement?.id).toBe('settings-font-size');
+    // One without a control: the keys scroll the section.
+    terminal.focus();
+    await act(async () => open.openSettings('shortcuts', { row: 'palette.open' }));
+    await until(() => !!row('shortcuts.palette.open')?.hasAttribute('data-search-match'));
+    expect($('[data-testid="settings-content"]')!.contains(document.activeElement)).toBe(true);
+    terminal.remove();
+  });
+
   const field = () => $('[data-testid="settings-search"] input') as HTMLInputElement;
   const hits = () => [...view.container.querySelectorAll<HTMLElement>('[data-testid^="settings-hit-"]')];
   const hitIds = () => hits().map((el) => el.dataset.testid!.slice('settings-hit-'.length));
