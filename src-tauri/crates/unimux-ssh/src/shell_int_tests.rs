@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use unimux_pty::batch::Transport;
 use unimux_pty::flow::{FLUSH_NOW_BYTES, HIGH_WATER};
-use unimux_pty::frame::KIND_DATA;
+use unimux_pty::frame::{KIND_DATA, KIND_EXIT};
 
 use super::*;
 use crate::protocol::AuthPromptKind;
@@ -138,6 +138,23 @@ impl Rig {
     }
     fn out(&self, id: &str) -> String {
         String::from_utf8_lossy(&self.chunks(id).concat()).into_owned()
+    }
+    /// What the window has of `id` in front of its exit frame; None until that frame came. The exit hook ([`Rig::exit_of`])
+    /// runs when the end is queued, before the window's sender thread handed over what waits in front of it.
+    fn out_before_exit(&self, id: &str) -> Option<String> {
+        let bytes = self.frames.bytes.lock();
+        let mut out = Vec::new();
+        for (kind, of, payload) in frames_of(&bytes) {
+            if of != id.as_bytes() {
+                continue;
+            }
+            match kind {
+                KIND_DATA => out.extend_from_slice(payload),
+                KIND_EXIT => return Some(String::from_utf8_lossy(&out).into_owned()),
+                _ => {}
+            }
+        }
+        None
     }
     fn statuses(&self, id: &str) -> Vec<StatusOf> {
         self.rec
@@ -379,12 +396,15 @@ async fn back_pressures_the_server_until_acks_and_drains_a_paused_tail_before_th
     r.frames.count_only.store(false, Ordering::SeqCst);
 
     // No acks from here on: the session pauses and the rest waits in the channel when the server exits and hangs up;
-    // the tail is still delivered before the end is reported.
+    // the whole tail still reaches the window in front of the end.
     r.connected("c2", s.port()).await;
     r.ack("c2", r.out("c2").len());
     r.engine.write("c2", b"tail 1800000\r");
     wait_for("exit", || r.exit_of("c2").is_some()).await;
-    assert!(r.out("c2").contains("TAIL-END"));
+    wait_for("exit in the window", || r.out_before_exit("c2").is_some()).await;
+    let out = r.out_before_exit("c2").unwrap();
+    assert!(out.ends_with("TAIL-END\r\n"), "{} bytes in front of the exit", out.len());
+    assert_eq!(out.matches('x').count(), 1_800_000);
     assert_eq!(r.last("c2"), (SshPhase::Closed, None, Some(0)));
 }
 
