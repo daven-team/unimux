@@ -84,7 +84,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 
 .workspace-tab {
   position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3);
-  min-width: 94px; max-width: 230px; height: var(--control-h-sm); padding: 0 var(--space-2) 0 var(--space-4);
+  min-width: 94px; max-width: min(230px, 100%); height: var(--control-h-sm); padding: 0 var(--space-2) 0 var(--space-4);
   border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary);
   font-size: var(--text-sm); white-space: nowrap; cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);

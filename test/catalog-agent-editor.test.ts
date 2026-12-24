@@ -39,7 +39,7 @@ let React: any; let store: any; let ui: any; let host: any; let parts: any[];
 let mounted: Mounted;
 let files: AgentEntry[] = [];
 const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn();
+const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn(); const chats = vi.fn(async (): Promise<object[]> => []);
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
@@ -69,7 +69,7 @@ beforeAll(async () => {
       revealPath: reveal,
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { visible: vi.fn(), list: async () => [], models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
+      chat: { visible: vi.fn(), list: chats, models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
       providers: { list: async () => [view('claude', 'Claude'), view('codex', 'Codex')], secretNames: async () => [] },
       catalog: {
         list: async () => [...BUILTIN, ...files],
@@ -113,7 +113,7 @@ describe('agents with files in the list', () => {
     await changed();
     const row = (slug: string) => q(`agent-item-${slug}`);
     expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['eye', 'chart']);
-    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerReads diffsunimux', 'reviewerAbout reviewerProject', 'QA friendRuns tests']);
+    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerunimuxReads diffs', 'reviewerProjectAbout reviewer', 'QA friendRuns tests']);
     expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('QA friend\ntester\nRuns tests\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
@@ -171,6 +171,19 @@ describe('agents with files in the list', () => {
     expect(q('dialog-confirm').textContent).toContain('The file C:\\unimux\\reviewer.md goes to the trash.');
     await click(q('confirm-ok'));
     expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
+  });
+
+  it('says what happens to the chats of the agent before it is removed', async () => {
+    chats.mockImplementation(async () => [{ id: 't' }]);
+    try {
+      await menu('agent-item-unimux-reviewer');
+      await click(q('agent-menu-remove'));
+      expect(chats).toHaveBeenLastCalledWith({ agentRef: 'unimux:reviewer' });
+      expect(q('dialog-confirm').textContent).toContain('The chats with this agent stay in the list, but without this file you cannot continue them.');
+      await click(q('confirm-cancel'));
+    } finally {
+      chats.mockImplementation(async () => []);
+    }
   });
 
   it('asks about an agent by the name the list shows, with its file below', async () => {

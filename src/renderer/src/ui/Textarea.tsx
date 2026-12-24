@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type Ref, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type Ref, type TextareaHTMLAttributes } from 'react';
 import { useFieldControl } from './Field';
 import type { CommonProps } from './types';
 import { cx } from './cx';
@@ -34,7 +34,7 @@ export function autoGrowHeight(scrollHeight: number, lineHeight: number, chrome:
 export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows = 8, placeholder, invalid, onKeyDown, id, testId, className, ref, ...rest }: TextareaProps) {
   const field = useFieldControl({ id, describedBy: rest['aria-describedby'], invalid });
   const own = useRef<HTMLTextAreaElement | null>(null);
-  useLayoutEffect(() => {
+  const fit = () => {
     const el = own.current;
     if (!autoGrow || !el) return;
     const style = getComputedStyle(el);
@@ -46,7 +46,29 @@ export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows 
     const { height, overflow } = autoGrowHeight(el.scrollHeight - padding, lineHeight, padding + border, rows, maxRows);
     el.style.height = `${height}px`;
     el.style.overflowY = overflow ? 'auto' : 'hidden';
-  }, [value, autoGrow, rows, maxRows]);
+  };
+  useLayoutEffect(fit, [value, autoGrow, rows, maxRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latestFit = useRef(fit);
+  useEffect(() => { latestFit.current = fit; });
+  // In another width the same text takes other lines.
+  useEffect(() => {
+    const el = own.current;
+    if (!autoGrow || !el || typeof ResizeObserver === 'undefined') return;
+    let width = el.offsetWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      cancelAnimationFrame(frame);
+      // Not in the callback itself: a new height there is an error of the observer. A hidden field has no lines to count.
+      if (width > 0) frame = requestAnimationFrame(() => latestFit.current());
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [autoGrow]);
   const setRef = (el: HTMLTextAreaElement | null) => {
     own.current = el;
     if (typeof ref === 'function') ref(el);

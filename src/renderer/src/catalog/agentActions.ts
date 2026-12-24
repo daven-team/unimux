@@ -64,6 +64,15 @@ export async function moveToBin(path: string, confirm: Confirm, remove: (isForGo
   return isWanted ? request(() => remove(true)) : null;
 }
 
+/** Whether there are chats with the agent; archived ones do not count. */
+async function hasChats(agentRef: string): Promise<boolean> {
+  try {
+    return (await window.mc.chat.list({ agentRef })).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Moves the file of an agent to the bin, once the user agreed; whether it is gone. */
 export async function removeAgent(agentRef: string, confirm: Confirm): Promise<boolean> {
   const read = await request(() => window.mc.catalog.read(agentRef));
@@ -73,9 +82,12 @@ export async function removeAgent(agentRef: string, confirm: Confirm): Promise<b
   }
   const { path, hash } = read.entry;
   const name = shownName(read.entry);
+  const message = await hasChats(agentRef)
+    ? 'Plik {path} trafi do kosza. Czaty z tym agentem zostaną na liście, ale bez tego pliku nie będzie można ich kontynuować.'
+    : 'Plik {path} trafi do kosza.';
   const isWanted = await confirm({
     title: tr('Usunąć agenta {name}?', { name }),
-    message: tr('Plik {path} trafi do kosza.', { path: path ?? name }),
+    message: tr(message, { path: path ?? name }),
     confirmLabel: tr('Usuń'),
     tone: 'danger',
   });

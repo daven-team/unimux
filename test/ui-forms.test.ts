@@ -93,6 +93,31 @@ describe('form control details', () => {
     expect(autoGrowHeight(100, 20, 14, 2, 8)).toEqual({ height: 114, overflow: false });
     expect(autoGrowHeight(400, 20, 14, 2, 8)).toEqual({ height: 174, overflow: true });
   });
+  it('Textarea autoGrow measures again when its width changes', async () => {
+    let resized = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+    let width = 600;
+    const own = (name: string, get: () => number) => Object.defineProperty(HTMLTextAreaElement.prototype, name, { configurable: true, get });
+    own('offsetWidth', () => width);
+    // Three lines when it is narrow.
+    own('scrollHeight', () => (width > 300 ? 20 : 60));
+    try {
+      const { container, unmount } = await mount(h(ui.Textarea, { value: 'long', onChange: () => {}, autoGrow: true, rows: 1 }));
+      const el = container.querySelector('textarea')!;
+      el.style.lineHeight = '20px';
+      const change = async (to: number) => { width = to; resized(); await new Promise((done) => requestAnimationFrame(done)); return parseFloat(el.style.height); };
+      const wide = await change(601);
+      expect(await change(200)).toBeGreaterThan(wide);
+      // Hidden: it keeps its height.
+      expect(await change(0)).toBeGreaterThan(wide);
+      expect(await change(600)).toBe(wide);
+      await unmount();
+    } finally {
+      for (const name of ['offsetWidth', 'scrollHeight']) delete (HTMLTextAreaElement.prototype as any)[name];
+      vi.unstubAllGlobals();
+      vi.stubGlobal('mc', { platform: 'win32' });
+    }
+  });
   it('SegmentedControl wraps and jumps with Home and End', async () => {
     const { segmentTarget } = await import(/* @vite-ignore */ `${base}SegmentedControl`);
     expect([segmentTarget('ArrowLeft', 0, 3), segmentTarget('ArrowRight', 2, 3), segmentTarget('Home', 2, 3), segmentTarget('End', 0, 3), segmentTarget('a', 0, 3)]).toEqual([2, 0, 0, 2, null]);

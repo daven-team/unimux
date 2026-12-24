@@ -12,15 +12,16 @@
 //! a CLI the shell would take from the working folder or a relative PATH entry (never trusted for a direct start),
 //! profile arguments in shell syntax (quotes, variables, operators: only the shell knows what they mean), an argument cmd.exe
 //! would expand (`%`, `!`) or cannot pass (a line break, a double quote) on the way through a shim, a command line that is too
-//! long, and the POSIX shells.
+//! long, and the POSIX shells. A batch file without a `.ps1` beside it gets such texts from no shell: it is started with the
+//! plain words that a cell with cmd gives it, and so is the line that is typed for it (`LaunchOptions::batch_alone`).
 
 use std::path::{Path, PathBuf};
 
 use unimux_core::utf16::{is_js_space_char, js_trim};
 
 use super::{
-    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, agent_too_long, codex_instructions, provider_descriptor,
-    provider_tui_argv, squeeze_js_space, strip_model_flags, system_text, truthy, user_mcp, valid_model,
+    LaunchOptions, MCP_TOOL_TIMEOUT_SEC, Profile, PromptFile, Shell, agent_too_long, codex_instructions, one_line_prompt,
+    provider_descriptor, provider_tui_argv, strip_model_flags, system_text, truthy, valid_model,
 };
 use crate::hooks::codex::codex_hook_overrides;
 
@@ -43,14 +44,14 @@ fn plain_words(args: &str) -> Option<Vec<String>> {
 /// The prompt as the CLI receives it: PowerShell reads the file (`Get-Content -Raw`), cmd passes the text inline with its
 /// whitespace squeezed and double quotes turned into single ones (`prompt_arg`).
 fn prompt_value(p: &PromptFile, shell: Shell) -> String {
-    if shell == Shell::Cmd { js_trim(&squeeze_js_space(&p.text).replace('"', "'")).to_string() } else { p.text.clone() }
+    if shell == Shell::Cmd { one_line_prompt(p) } else { p.text.clone() }
 }
 
 /// The arguments after the CLI's name that the launch line gives it, unquoted (the values each shell's quoting stands for),
 /// or None when the launch line must stay: a plain shell profile, a POSIX shell, profile arguments in shell syntax, an
 /// invalid model or notify URL, instructions of an agent that are too long.
 pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> {
-    let shell = opts.shell;
+    let shell = opts.text_shell();
     if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) || agent_too_long(opts) {
         return None;
     }
@@ -137,7 +138,7 @@ pub fn cli_args(profile: &Profile, opts: &LaunchOptions) -> Option<Vec<String>> 
             }
             if let Some(mcp) = &opts.mcp {
                 // cmd: as typed, unless a server cannot be typed there (then only a native program can take them all).
-                let typed = user_mcp::typed_codex_overrides(&mcp.codex_user_overrides, shell);
+                let typed = opts.typed_codex_overrides(mcp);
                 let list = if shell == Shell::Cmd && typed.1.is_empty() { &typed.0 } else { &mcp.codex_user_overrides };
                 for o in list {
                     push("-c");
@@ -240,6 +241,11 @@ fn is_npm_shim(file: &Path) -> bool {
 /// the sibling of an npm `.cmd` shim (both start the same script), and a folder that holds an `.exe` next to a `.ps1` is
 /// ambiguous. A first match in the working folder or a relative PATH entry is never started directly (see [`search_dirs`]).
 pub fn find_cli(name: &str, shell: Shell, env: &[(String, String)], cwd: &Path) -> Option<CliProgram> {
+    look_up(name, shell, env, cwd).filter(|(_, trusted)| *trusted).map(|(program, _)| program)
+}
+
+/// [`find_cli`] with whether the program may be started directly.
+fn look_up(name: &str, shell: Shell, env: &[(String, String)], cwd: &Path) -> Option<(CliProgram, bool)> {
     if !matches!(shell, Shell::Pwsh | Shell::Powershell | Shell::Cmd) {
         return None;
     }
@@ -256,19 +262,16 @@ pub fn find_cli(name: &str, shell: Shell, env: &[(String, String)], cwd: &Path) 
         if hits.is_empty() && !ps1 {
             continue;
         }
-        if !trusted {
-            return None;
-        }
         if !ps1 {
             let (file, ext) = hits.into_iter().next()?;
-            return classify(file, ext);
+            return classify(file, ext).map(|program| (program, trusted));
         }
         // A .ps1 is what PowerShell runs: only an npm shim's .cmd starts the same thing.
         return hits
             .into_iter()
             .find(|(f, e)| matches!(*e, ".cmd" | ".bat") && is_npm_shim(f))
             .filter(|_| !dir.join(format!("{name}.exe")).is_file())
-            .map(|(f, _)| CliProgram::Batch(f));
+            .map(|(f, _)| (CliProgram::Batch(f), trusted));
     }
     None
 }
@@ -364,20 +367,27 @@ pub fn direct_command(program: &CliProgram, args: &[String], shell: Shell, env: 
             if script.contains(['%', '!', '"']) {
                 return None;
             }
-            let comspec = env_var(env, "ComSpec").filter(|c| !c.is_empty()).map(str::to_string).unwrap_or_else(|| {
-                let root = env_var(env, "SystemRoot").unwrap_or("C:\\Windows");
-                Path::new(root).join("System32").join("cmd.exe").to_string_lossy().into_owned()
-            });
-            let mut inner = format!("\"{script}\"");
-            for a in args {
-                inner.push(' ');
-                inner.push_str(&cmd_arg(a)?);
-            }
-            // /s: cmd.exe drops the outer quotes and runs the rest as it is.
-            let cmdline = format!("{} /s /c \"{inner}\"", quote_arg(&comspec));
-            (cmdline.len() <= MAX_CMD_LINE).then_some(DirectCommand { file: comspec, cmdline })
+            let words = args.iter().map(|a| cmd_arg(a)).collect::<Option<Vec<_>>>()?;
+            let (file, cmdline) = batch_line(&script, &words, env);
+            (cmdline.encode_utf16().count() <= MAX_CMD_LINE).then_some(DirectCommand { file, cmdline })
         }
     }
+}
+
+/// cmd.exe and its command line that runs the batch file `script` with `words`, which are quoted already.
+fn batch_line(script: &str, words: &[String], env: &[(String, String)]) -> (String, String) {
+    let comspec = env_var(env, "ComSpec").filter(|c| !c.is_empty()).map(str::to_string).unwrap_or_else(|| {
+        let root = env_var(env, "SystemRoot").unwrap_or("C:\\Windows");
+        Path::new(root).join("System32").join("cmd.exe").to_string_lossy().into_owned()
+    });
+    let mut inner = format!("\"{script}\"");
+    for word in words {
+        inner.push(' ');
+        inner.push_str(word);
+    }
+    // /s: cmd.exe drops the outer quotes and runs the rest as it is.
+    let cmdline = format!("{} /s /c \"{inner}\"", quote_arg(&comspec));
+    (comspec, cmdline)
 }
 
 /// The agent CLI of `profile` started without a shell, or None when the launch line typed into the shell must stay (see the
@@ -395,12 +405,60 @@ pub fn direct_launch_found(
     cwd: &Path,
     found: Option<&Path>,
 ) -> Option<DirectCommand> {
-    let args = cli_args(profile, opts)?;
     let program = match provider_descriptor(profile, opts) {
         Some(d) => find_provider_cli(d, found, opts.shell, env, cwd)?,
         None => find_cli(&profile.cli, opts.shell, env, cwd)?,
     };
-    direct_command(&program, &args, opts.shell, env)
+    let start = |batch_alone| {
+        let args = cli_args(profile, &LaunchOptions { batch_alone, ..opts.clone() })?;
+        direct_command(&program, &args, opts.shell, env)
+    };
+    // As they are if cmd.exe takes them, else as plain words.
+    start(false).or_else(|| is_batch_alone(&program, opts.shell).then(|| start(true))?)
+}
+
+/// Whether PowerShell too starts the CLI through cmd.exe: a batch file without a `.ps1` beside it.
+fn is_batch_alone(program: &CliProgram, shell: Shell) -> bool {
+    let CliProgram::Batch(script) = program else { return false };
+    matches!(shell, Shell::Pwsh | Shell::Powershell) && !script.with_extension("ps1").is_file()
+}
+
+/// The batch file that a cell with PowerShell starts for the CLI when there is nothing but that (`LaunchOptions::batch_alone`),
+/// also one that is never started directly. `found` as for [`direct_launch_found`]; `by_shell`: only the user's PowerShell
+/// profile leads there, so it counts for every CLI and the cell's PATH says nothing.
+pub fn batch_file_alone(
+    profile: &Profile,
+    opts: &LaunchOptions,
+    env: &[(String, String)],
+    cwd: &Path,
+    found: Option<&Path>,
+    by_shell: bool,
+) -> Option<PathBuf> {
+    let program = if by_shell {
+        let path = found?;
+        let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+        matches!(ext.as_str(), "cmd" | "bat").then(|| CliProgram::Batch(path.to_path_buf()))?
+    } else {
+        match provider_descriptor(profile, opts) {
+            Some(d) => find_provider_cli(d, found, opts.shell, env, cwd)?,
+            None => look_up(&profile.cli, opts.shell, env, cwd)?.0,
+        }
+    };
+    match program {
+        CliProgram::Batch(ref script) if is_batch_alone(&program, opts.shell) => Some(script.clone()),
+        _ => None,
+    }
+}
+
+/// Whether the command line of the batch file `script` ([`batch_file_alone`]) is too long for cmd.exe; the profile's own
+/// arguments count as typed.
+pub fn over_batch_line(profile: &Profile, opts: &LaunchOptions, env: &[(String, String)], script: &Path) -> bool {
+    let bare = Profile { cli: profile.cli.clone(), args: String::new() };
+    let Some(args) = cli_args(&bare, &LaunchOptions { batch_alone: true, ..opts.clone() }) else { return false };
+    // One that cmd.exe would expand is as long in quotes.
+    let mut words: Vec<String> = args.iter().map(|a| cmd_arg(a).unwrap_or_else(|| format!("\"{a}\""))).collect();
+    words.extend(Some(js_trim(&profile.args).to_string()).filter(|a| !a.is_empty()));
+    batch_line(&script.to_string_lossy(), &words, env).1.encode_utf16().count() > MAX_CMD_LINE
 }
 
 /// How a long-lived piped provider child (Agent mode) starts the CLI at `path` with `args`, or None when it cannot carry

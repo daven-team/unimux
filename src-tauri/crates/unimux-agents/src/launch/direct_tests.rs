@@ -441,14 +441,82 @@ fn the_whole_decision() {
     let opts = LaunchOptions { session_id: Some("s1".into()), ..Default::default() };
     let got = direct_launch(&claude(), &opts, &env, cwd.path()).unwrap();
     assert_eq!(split_argv(&got.cmdline)[1..], s(&["--session-id", "s1"]));
-    // A multi-line prompt reaches an exe, never a shim.
+    // A multi-line prompt reaches an exe as it is, a shim only through the .ps1 beside it.
     let with_prompt = LaunchOptions { initial_prompt: Some(prompt("line 1\nline 2")), ..opts.clone() };
     assert!(direct_launch(&claude(), &with_prompt, &env, cwd.path()).is_some());
     std::fs::remove_file(bin.path().join("claude.exe")).unwrap();
-    std::fs::write(bin.path().join("claude.cmd"), "").unwrap();
+    std::fs::write(bin.path().join("claude.cmd"), "rem %dp0%").unwrap();
+    std::fs::write(bin.path().join("claude.ps1"), "").unwrap();
     assert!(direct_launch(&claude(), &opts, &env, cwd.path()).is_some());
     assert_eq!(direct_launch(&claude(), &with_prompt, &env, cwd.path()), None);
     assert_eq!(direct_launch(&codex(), &opts, &env, cwd.path()), None, "not installed");
+}
+
+// PowerShell starts such a CLI through cmd.exe too, which drops everything after the first line break.
+#[cfg(windows)]
+#[test]
+fn a_batch_file_alone_gets_the_whole_text_as_plain_words() {
+    let (bin, cwd) = (dir(), dir());
+    for cli in ["claude", "codex"] {
+        std::fs::write(bin.path().join(format!("{cli}.cmd")), "").unwrap();
+    }
+    let env = path_env(&[bin.path()]);
+    let opts = |text: &str, shell| LaunchOptions { agent_instructions: Some(text.into()), shell, ..Default::default() };
+    let args = |profile: &Profile, opts: &LaunchOptions| {
+        let line = direct_launch(profile, opts, &env, cwd.path())?.cmdline;
+        Some(split_argv(line.split_once(" /s /c \"").unwrap().1.strip_suffix('"').unwrap())[1..].to_vec())
+    };
+    let told = opts("You \"check\" things.\n\n## Skills\n- tone", Shell::Powershell);
+    assert_eq!(args(&claude(), &told).unwrap(), s(&["--append-system-prompt", "You check things. ## Skills - tone"]));
+    let codex = args(&codex(), &told).unwrap();
+    assert_eq!(codex.last().unwrap(), "developer_instructions='You check things. ## Skills - tone'");
+    let prompt = LaunchOptions { initial_prompt: Some(prompt("line 1\nsay \"hi\"")), ..Default::default() };
+    assert_eq!(args(&claude(), &prompt).unwrap(), s(&["line 1 say 'hi'"]));
+    // What passes unchanged stays unchanged.
+    assert_eq!(args(&claude(), &opts("It's $5", Shell::Pwsh)).unwrap(), s(&["--append-system-prompt", "It's $5"]));
+
+    // Up to the limit it starts, above it the cell says so: nothing in between.
+    let script = bin.path().join("claude.cmd");
+    let mut refused = 0;
+    for len in 7_600..8_000 {
+        let long = opts(&format!("a\n{}", "\u{17c}".repeat(len)), Shell::Powershell);
+        let is_over = over_batch_line(&claude(), &long, &env, &script);
+        assert_eq!(is_over, args(&claude(), &long).is_none(), "{len}");
+        refused += usize::from(is_over);
+    }
+    assert!((1..400).contains(&refused), "{refused}");
+    // Arguments that only the shell can read count as typed.
+    let quoted = Profile { args: format!("--allowedTools \"{}\"", "x".repeat(8_000)), ..claude() };
+    assert!(over_batch_line(&quoted, &told, &env, &script));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_batch_file_alone_is_seen_wherever_the_shell_finds_it() {
+    let (bin, cwd) = (dir(), dir());
+    let script = bin.path().join("claude.cmd");
+    std::fs::write(&script, "").unwrap();
+    let env = path_env(&[bin.path()]);
+    let alone = |shell, env: &[(String, String)], found: Option<&Path>, by_shell| {
+        let opts = LaunchOptions { shell, ..Default::default() };
+        batch_file_alone(&claude(), &opts, env, cwd.path(), found, by_shell)
+    };
+    assert_eq!(alone(Shell::Powershell, &env, None, false).as_ref(), Some(&script));
+    assert_eq!(alone(Shell::Cmd, &env, None, false), None, "cmd has its own line");
+    // Only the user's PowerShell profile leads there.
+    assert_eq!(alone(Shell::Pwsh, &[], None, false), None);
+    assert_eq!(alone(Shell::Pwsh, &[], Some(&script), true).as_ref(), Some(&script));
+    // A relative PATH entry: never started directly, but the shell runs it.
+    std::fs::create_dir(cwd.path().join("tools")).unwrap();
+    std::fs::write(cwd.path().join("tools/claude.cmd"), "").unwrap();
+    let relative = [("PATH".to_string(), "tools".to_string())];
+    assert_eq!(find_cli("claude", Shell::Pwsh, &relative, cwd.path()), None);
+    assert!(alone(Shell::Pwsh, &relative, None, false).is_some());
+    // The .ps1 beside it takes every text.
+    std::fs::write(&script, "rem %dp0%").unwrap();
+    std::fs::write(bin.path().join("claude.ps1"), "").unwrap();
+    assert_eq!(alone(Shell::Pwsh, &env, None, false), None);
+    assert_eq!(alone(Shell::Pwsh, &[], Some(&script), true), None);
 }
 
 // ── piped provider children ──────────────────────────────────────────────────

@@ -17,7 +17,20 @@ function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean
   const agent = useAgent(thread.agentRef, thread.provider);
   const tab = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (isActive) tab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const el = tab.current;
+    const strip = el?.parentElement;
+    if (!isActive || !el || !strip) return;
+    const reveal = () => el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    // The strip gets narrower with the window, a panel or its own arrows, the tab wider with its title. A tab the user scrolled out
+    // of the strip stays there when only the tab changes.
+    const observer = new ResizeObserver((entries) => {
+      const [a, b] = [el.getBoundingClientRect(), strip.getBoundingClientRect()];
+      if (entries.some((e) => e.target === strip) || (a.right > b.left && a.left < b.right)) reveal();
+    });
+    observer.observe(strip);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [isActive]);
   return (
     <div

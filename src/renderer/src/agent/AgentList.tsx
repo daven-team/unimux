@@ -25,7 +25,8 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentFileName, agentRefSlug, agentStatus, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useNewAgentHandler, type AgentSummary, type AgentThreads,
+  agentFileName, agentRefSlug, agentStatus, goneAgents, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
+  type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { archiveThread, openDraft, openThread, useAgentUi } from './agentUi';
@@ -91,7 +92,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
   const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const confirm = useConfirm();
-  const { agentRef, scope, broken = false } = agent;
+  const { agentRef, scope, broken = false, gone = false } = agent;
   const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
   const threads = openThreads(found);
   const isVisibleHidden = useAgentUi((ui) => openThreads(row).some((t) => t.id === ui.visibleThreadId && !(isOpen && threads.includes(t))));
@@ -99,14 +100,15 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
   // The results of a search stay open.
   const canFold = hasThreads && !isSearch;
   const status = agentStatus(openThreads(row));
-  const job = useAgentJob(agent);
-  const about = agent.builtin
+  const ownJob = useAgentJob(agent);
+  const job = gone ? tr(agent.builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta') : ownJob;
+  const about = agent.builtin && !gone
     ? tr('{name} (wbudowany)', { name: agent.name })
     : [
       agent.name,
       ...(agentFileName(agentRef) !== agent.name ? [agentFileName(agentRef)] : []),
       ...(job ? [job] : []),
-      ...(broken ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
+      ...(broken || gone ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
       ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
     ].join('\n');
   const today = formatUsd(useTodayCost(agentRef), language);
@@ -119,6 +121,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
 
   function onContextMenu(e: MouseEvent): void {
     e.preventDefault();
+    if (gone) return;
     openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
       open: () => openAgentEditor({ agentRef, projectId }),
       startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
@@ -146,19 +149,16 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
         title={today === null
           ? <span title={about}>{agent.name}</span>
           : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agentRef)}`}>{agent.name}</span>}
-        description={job || undefined}
-        meta={(
-          <>
-            {mark !== null && <MarkBadge mark={mark} agent={agent} />}
-            <StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready ? 'idle' : 'notReady'} />
-          </>
-        )}
+        description={mark === null
+          ? job || undefined
+          : <span className="agent-list__about"><MarkBadge mark={mark} agent={agent} />{job && <span className="agent-list__job">{job}</span>}</span>}
+        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone ? 'idle' : 'notReady'} />}
         selected={isDraft || isVisibleHidden}
         onClick={() => {
           onFold(true);
           if (main) openThread(main.id);
           else if (broken) openAgentEditor({ agentRef, projectId });
-          else openDraft(agentRef);
+          else if (!gone) openDraft(agentRef);
         }}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
@@ -185,6 +185,8 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const projects = useStore((st) => st.s.projects);
   const agents = useAgentDirectory();
   const isRead = useIsDirectoryRead();
+  const isComplete = useIsListComplete();
+  const settings = useStore((st) => st.s.settings);
   const newAgent = useNewAgentHandler();
   const threads = useThreads({ projectId, includeArchived: true });
   const selected = useAgentUi((ui) => ui.selectedAgentRef);
@@ -193,7 +195,10 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const [openArchives, setOpenArchives] = useState<Folds>({});
 
   const isSearch = query.trim() !== '';
-  const rows = agents.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
+  // What the user archived of an agent that is gone is only searched for.
+  const kept = isSearch ? threads : threads.filter((t) => !t.archived);
+  const listed = isComplete ? [...agents, ...goneAgents(kept, agents, settings)] : agents;
+  const rows = listed.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
   const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
 
