@@ -95,9 +95,11 @@
 .git-graph { flex: none; display: block; }
 .git-commit-text { flex: 1; min-width: 0; }
 .git-commit-subject { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.git-subject-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The subject keeps its whole text or 43% of the row, whichever is less: that is what `min-width: auto` makes of `width` here, and
+   only with `clip` (with `hidden` it would be 0). It grows into the room that the names leave. */
+.git-subject-text { flex: 1 0 0; width: 43%; min-width: auto; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
 /* The names give way to the subject, the first one (the branch the user is on) last of all; an icon is what stays of them. */
-.git-chips { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 55%; overflow: hidden; }
+.git-chips { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; }
 .git-chips > .git-ref { flex: 0 1 auto; min-width: calc(var(--icon-sm) + 2 * var(--space-2)); }
 .git-chips > .git-ref:not(:first-child) { flex-shrink: 9999; }
 /* A branch or a tag: a chip as low as a badge. */
