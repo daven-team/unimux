@@ -8,6 +8,8 @@
 //! Off Windows the crate builds and every action answers [`ControlError::NotAvailable`].
 
 pub mod control;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod harmless;
 pub mod helper;
 pub mod model;
 pub mod policy;

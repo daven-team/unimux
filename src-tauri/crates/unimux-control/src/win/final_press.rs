@@ -1,6 +1,8 @@
-//! Which press asks the user every time. The words are a help only: where it cannot be told what a press does, it asks.
+//! Which press asks the user every time. Where it cannot be told what a press does, it asks: words may make more of a press,
+//! never less, but for the short list of buttons known to be harmless ([`crate::harmless`]).
 
 use super::tree::Press;
+use crate::harmless::is_harmless;
 use crate::model::MAX_SEARCHED;
 use crate::policy;
 use crate::text::{Kind, Node};
@@ -17,9 +19,11 @@ pub struct Around<'a> {
 
 impl Around<'_> {
     /// Whether something in the window tells `what`. What nobody could read may tell it as well.
-    fn tells(&self, what: fn(&str) -> bool) -> bool {
-        fn any(node: &Node, what: fn(&str) -> bool) -> bool {
-            is_unread(node) || told(node).any(what) || node.children.iter().any(|child| any(child, what))
+    fn tells(&self, what: &dyn Fn(&str) -> bool) -> bool {
+        fn any(node: &Node, what: &dyn Fn(&str) -> bool) -> bool {
+            // The text in a button is the name of the button, not a question.
+            let is_press = matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem);
+            is_unread(node) || told(node).any(what) || !is_press && node.children.iter().any(|child| any(child, what))
         }
         !self.is_whole || what(self.title) || any(self.root, what)
     }
@@ -97,41 +101,53 @@ pub fn asks_first(around: &Around, number: u32, help: &str, press: Press) -> boo
         (true, false) => together.as_str(),
         (true, true) => help,
     };
-    let is_yes_to_it = || policy::is_agreement(said) && around.tells(policy::asks_final);
+    let is_yes_to_it = || policy::is_agreement(said) && around.tells(&policy::asks_final);
     if !starts_something(kind, press) {
         if matches!(press, Press::Expand | Press::Collapse) {
-            return false;
+            // In a browser it is a click, whatever the entry says that it opens.
+            return kind == Kind::MenuItem && policy::is_final(name);
         }
         // To choose a mail named "Send me the invoice when you are back" sends nothing, to choose the bin only shows it.
         let is_line = matches!(kind, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Tab);
         let is_harmless = is_line && (name.split_whitespace().count() > 6 || policy::is_trash(name));
         return policy::is_final(name) && !is_harmless || is_yes_to_it();
     }
-    if policy::is_final(name) || inside.iter().any(|text| policy::is_final(text)) {
+    if policy::is_final(name) || policy::is_final(&together) || inside.iter().any(|text| policy::is_final(text)) {
         return true;
     }
-    // The name of a button is a command in any form of the verb; a link and an entry of a list may be about anything.
-    let is_line = matches!(kind, Kind::Link | Kind::Item | Kind::Row | Kind::TreeItem | Kind::MenuItem | Kind::Tab);
-    if !is_line && policy::asks_final(name) {
-        return true;
-    }
-    // Fields and tabs of a question answer nothing.
+    // Fields, tabs and the heads of columns answer nothing, not in a question either.
     if matches!(kind, Kind::Tab | Kind::Choice | Kind::Field | Kind::CheckBox | Kind::Radio | Kind::Slider | Kind::Header) {
         return is_yes_to_it();
     }
-    if !policy::is_telling(said) {
+    // A question may stand in the part nobody could read.
+    if !around.is_whole || !policy::is_telling(said) {
         return true;
     }
     if policy::is_refusal(said) {
-        return policy::is_no(said) && around.tells(policy::asks_to_keep);
+        let is_loss = policy::is_no(said) && around.tells(&policy::asks_to_keep);
+        return is_loss || around.tells(&|text| policy::asks_about(text, said));
+    }
+    let is_in_question = around.is_dialog || way.iter().any(|node| node.is_dialog);
+    // A link, an entry of a menu and a line of a list may be about anything: only a final name asks, and a yes.
+    if !is_in_question && matches!(kind, Kind::Link | Kind::Item | Kind::Row | Kind::TreeItem | Kind::MenuItem) {
+        return policy::is_bare_yes(said) || is_yes_to_it();
+    }
+    if policy::is_step(said) {
+        return way.iter().any(|node| policy::is_final_id(&node.id)) || around.tells(&policy::asks_final);
     }
     // In a question everything answers it that does not take it back.
-    if around.is_dialog || way.iter().any(|node| node.is_dialog) {
-        return !policy::is_step(said) || around.tells(policy::asks_final);
+    if is_in_question {
+        return true;
     }
-    // Many programs, web pages above all, draw a question without saying that it is one.
-    is_yes_to_it()
+    // Everything else is a command. Many programs, web pages above all, draw a question without saying that it is one, so an
+    // `OK` asks here as well. A text in it that its name does not tell counts like the name.
+    let is_known = |text: &str| policy::is_wordless(text) || said.contains(text) || is_harmless(text);
+    policy::asks_final(said) || !is_harmless(said) || !inside.iter().all(|text| is_known(text))
 }
+
+#[cfg(test)]
+#[path = "final_press_cases.rs"]
+mod cases;
 
 #[cfg(test)]
 mod tests {
@@ -199,6 +215,9 @@ mod tests {
         // A button that keeps its state, and one that opens something, are pressed all the same.
         let root = page(vec![dialog("", vec![text(6, "Usunąć?"), button("Tak")])]);
         assert!(asks_with(&root, Press::Toggle) && asks_with(&root, Press::Expand) && asks_with(&root, Press::Select));
+        // An entry of a menu that says it opens something is pressed all the same.
+        let entry = |name: &str| page(vec![node(9, Kind::MenuItem, name, vec![])]);
+        assert!(asks_with(&entry("Delete"), Press::Expand) && !asks_with(&entry("Plik"), Press::Expand));
         // To choose the yes in a list.
         let root = page(vec![text(6, "Usunąć?"), node(9, Kind::Item, "Tak", vec![])]);
         assert!(asks_with(&root, Press::Select));
@@ -281,7 +300,8 @@ mod tests {
         assert!(asks(&shown("Zamówienie zostanie wysłane po zapłaceniu", 3, "Dalej")));
         assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Cancel")));
         assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Search")));
-        assert!(!asks(&shown("Pick a color", 12, "OK")));
+        // An `OK` says nothing by itself, so it asks under every text. The one of a question may be a picture, or out of sight.
+        assert!(asks(&shown("Pick a color", 12, "OK")) && !asks(&shown("Pick a color", 12, "Next")));
         // What is ticked counts, and what stands in a button with no name of its own.
         assert!(asks(&page(vec![node(4, Kind::CheckBox, "Delete my files too", vec![]), button("OK")])));
         assert!(asks(&page(vec![text(4, "Usunąć?"), node(9, Kind::Button, "", vec![text(10, "OK")])])));
@@ -290,12 +310,25 @@ mod tests {
 
     #[test]
     fn what_was_not_read_may_be_a_question() {
-        let root = page(vec![text(4, "Pick a color"), button("OK")]);
+        for (kind, name) in [
+            (Kind::Button, "Next"),
+            (Kind::Button, "Save"),
+            (Kind::Button, "Cancel"),
+            (Kind::Link, "Kontakt"),
+            (Kind::MenuItem, "Plik"),
+        ] {
+            let root = page(vec![text(4, "Pick a color"), node(9, kind, name, vec![])]);
+            let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole };
+            assert!(asks_first(&around(false), 9, "", Press::Invoke), "{name}");
+            assert!(!asks_first(&around(true), 9, "", Press::Invoke), "{name}");
+        }
+        // A tab, and what only chooses a line, starts nothing in such a window either.
+        let root = page(vec![node(9, Kind::Item, "Faktura 7", vec![])]);
         let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole };
-        assert!(asks_first(&around(false), 9, "", Press::Invoke) && !asks_first(&around(true), 9, "", Press::Invoke));
+        assert!(!asks_first(&around(false), 9, "", Press::Select));
         let letter = |value: Option<String>, visible: Option<&str>| {
             let visible = visible.map(String::from);
-            page(vec![Node { value, visible, ..node(4, Kind::Document, "", vec![]) }, button("OK")])
+            page(vec![Node { value, visible, ..node(4, Kind::Document, "", vec![]) }, button("Next")])
         };
         assert!(asks(&letter(None, None)) && asks(&letter(None, Some("Ala"))));
         assert!(asks(&letter(Some("a ".repeat(MAX_SEARCHED)), None)));
@@ -332,10 +365,38 @@ mod tests {
             (Kind::Link, "Moje zamówienia"),
             (Kind::MenuItem, "Otwórz"),
             (Kind::Item, "Faktura 7"),
-            (Kind::Button, "OK"),
+            (Kind::Group, "Search"),
         ] {
             assert!(!asks(&page(vec![text(4, "Witaj"), node(9, kind, name, vec![])])), "{kind:?} {name}");
         }
+    }
+
+    #[test]
+    fn a_button_nobody_knows_asks() {
+        // Slang, and languages no list here speaks.
+        for name in ["Do it", "Go", "Run", "Release funds", "Verwijderen", "Invia", "Skicka", "Odeslat", "Save and verwijder"] {
+            for kind in [Kind::Button, Kind::Group, Kind::Image, Kind::Text, Kind::Other] {
+                assert!(asks(&page(vec![node(9, kind, name, vec![])])), "{kind:?} {name}");
+            }
+        }
+        // The text in it says something else than its name.
+        let with = |inner: &str| page(vec![node(9, Kind::Button, "Open", vec![text(10, inner)])]);
+        assert!(asks(&with("Verwijderen")) && !asks(&with("Open")) && !asks(&with("3")));
+    }
+
+    #[test]
+    fn a_refusal_asks_where_it_is_the_act() {
+        for (question, name) in
+            [("Cancel your order?", "Cancel"), ("Anulować rezerwację?", "Anuluj"), ("Konto schließen?", "Schließen")]
+        {
+            for root in
+                [page(vec![dialog("", vec![text(6, question), button(name)])]), page(vec![dialog(question, vec![button(name)])])]
+            {
+                assert!(asks(&root), "{question}");
+            }
+        }
+        // The text in the button is its name and asks nothing.
+        assert!(!asks(&page(vec![dialog("Pick a color", vec![node(9, Kind::Button, "Cancel", vec![text(10, "Cancel")])])])));
     }
 
     #[test]
