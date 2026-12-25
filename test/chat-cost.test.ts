@@ -113,6 +113,8 @@ describe('the facts of an answer', () => {
     await act(async () => q(`chat-row-menu-${answer}`).click());
     const line = q('chat-row-facts');
     if (line) expect(line.getAttribute('aria-disabled') ?? String((line as HTMLButtonElement).disabled)).toBe('true');
+    // The keyboard passes over the line, so the menu itself says it.
+    expect(document.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBe(line?.textContent ?? null);
     return line?.textContent ?? null;
   };
   const usage = { ...base, model: 'claude-sonnet-5-5', costUsd: 1.22, costSource: 'estimate' };

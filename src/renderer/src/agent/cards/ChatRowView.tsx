@@ -66,11 +66,12 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
   if (row.kind === 'steps') return <StepLines entries={entries} expanded={expanded} cwd={cwd} />;
+  if (row.kind === 'missed') return <MissedRow entries={entries} threadId={threadId} />;
   switch (entry?.kind) {
     case 'user': return <UserMessageRow entry={entry} />;
     case 'item': return <ItemCard row={row} entry={entry} cwd={cwd} />;
     case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <StoppedRow entry={entry} />;
-    case 'approval': return row.kind === 'missed' ? <MissedRow entry={entry} threadId={threadId} /> : <OutcomeRow entry={entry} />;
+    case 'approval': return <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;
     default: return null;
   }
@@ -137,10 +138,13 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   const quote = (part: string): void => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : plainAnswer(text) || text));
   /** A message that waits for its picture goes as it was sent. */
   const isLocked = (): boolean => contentOf(threadId).due === true;
+  const facts = (): string => factsOf(chatWire().store(threadId).get(), entry, language);
+  /** The keyboard passes over the line with the facts, so the menu is named by it. */
+  const named = (): { label?: string } => ({ label: facts() || undefined });
   const more = (): MenuItem[] => {
-    const facts = factsOf(chatWire().store(threadId).get(), entry, language);
+    const line = facts();
     return [
-      ...(facts ? [{ id: 'facts', label: facts, disabled: true, testId: 'chat-row-facts' }] : []),
+      ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
       ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
     ];
   };
@@ -154,9 +158,9 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
         { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
       ] : []),
       ...more(),
-    ]);
+    ], named());
   };
-  return { text, at: message?.at, canBranch, quote, isLocked, more, onContextMenu };
+  return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
 function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
@@ -164,7 +168,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
   const marked = useRef('');
-  const { text, at, canBranch, quote, isLocked, more } = menu;
+  const { text, at, canBranch, quote, isLocked, more, named } = menu;
   if (!text && (isCompact || !canBranch)) return null;
   const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
@@ -184,7 +188,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
       {canBranch && !isCompact && (
         <IconButton
           icon="more-horizontal" label={time ? tr('Więcej, {time}', { time }) : tr('Więcej')} size="sm" aria-haspopup="menu" testId={`chat-row-menu-${itemId}`}
-          onClick={(e) => openMenuAt(e.currentTarget, more())}
+          onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
     </div>

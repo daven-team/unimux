@@ -143,6 +143,7 @@ describe('branching', () => {
     window.getSelection()!.selectAllChildren(q('chat-row-a1').querySelector('strong')!);
     expect(await rightClick(q('chat-row-a1').querySelector('strong')!)).toBe(true);
     expect(menu().map((el) => el.textContent)).toEqual(['Copy', 'Quote', 'Branch from here']);
+    expect(document.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBeNull();
     await click(menu()[0]);
     expect(clipboardWrite).toHaveBeenCalledWith('bold');
     window.getSelection()!.removeAllRanges();
