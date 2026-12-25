@@ -68,6 +68,13 @@ beforeEach(() => {
 });
 
 describe('the update of one provider', () => {
+  it('tells the window the installed version also when no newer one is known', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI'));
+    await click('provider-update-gemini');
+    expect([store.getUi().install.update.from, store.getUi().install.update.to]).toEqual(['1.0.0', undefined]);
+    await unmount();
+  });
+
   const openDetail = async (view: ProviderView) => {
     list.mockResolvedValue([view]);
     const mounted = await mount(h(page.default));
