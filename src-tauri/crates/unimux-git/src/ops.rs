@@ -537,19 +537,24 @@ impl Git {
 
     // ---------- summaries (what a change did; None whenever a read fails, the change itself never does for them) ----------
 
-    /// A quick local read for a summary, trimmed.
-    async fn fact(&self, root: &str, args: &[&str]) -> Option<String> {
+    /// A quick local read for a summary, trimmed; `ok_codes`: exit codes besides 0 that are an answer.
+    async fn summary_read(&self, root: &str, args: &[&str], ok_codes: &[i32]) -> GitResult<String> {
         // A partial clone must not fetch what it left out just to be counted.
         let env = vec![("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
         let timeout = SUMMARY_TIMEOUT.min(self.options().read_timeout);
-        let options = RunOptions { env, ..RunOptions::read(timeout) };
-        self.run(root, args, &options).await.ok().map(|out| js_trim(&out.stdout).to_string())
+        let options = RunOptions { env, ok_codes: ok_codes.to_vec(), ..RunOptions::read(timeout) };
+        self.run(root, args, &options).await.map(|out| js_trim(&out.stdout).to_string())
     }
 
-    /// The commit a name stands for; None when there is none.
-    async fn commit_of(&self, root: &str, name: &str) -> Option<String> {
+    async fn fact(&self, root: &str, args: &[&str]) -> Option<String> {
+        self.summary_read(root, args, &[]).await.ok()
+    }
+
+    /// The commit a name stands for; `Ok(None)`: there is none (git exits with 1), an error: nobody knows.
+    async fn commit_of(&self, root: &str, name: &str) -> GitResult<Option<String>> {
         let spec = format!("{name}^{{commit}}");
-        self.fact(root, &["rev-parse", "--verify", "--quiet", &spec]).await.filter(|hash| !hash.is_empty())
+        let hash = self.summary_read(root, &["rev-parse", "--verify", "--quiet", &spec], &[1]).await?;
+        Ok(Some(hash).filter(|hash| !hash.is_empty()))
     }
 
     /// `git rev-list --count <range>`.
@@ -569,8 +574,9 @@ impl Git {
         self.fact(root, &["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes", "refs/tags"]).await
     }
 
-    async fn pulled(&self, root: &str, before: Option<String>) -> Option<GitOpSummary> {
-        let after = self.commit_of(root, "HEAD").await?;
+    async fn pulled(&self, root: &str, before: GitResult<Option<String>>) -> Option<GitOpSummary> {
+        let before = before.ok()?;
+        let after = self.commit_of(root, "HEAD").await.ok()??;
         let Some(before) = before else {
             // The first commits of an empty repository.
             return Some(GitOpSummary::Pulled { commits: self.count(root, &[after.as_str()]).await?, files: None });
@@ -590,14 +596,14 @@ impl Git {
     }
 
     /// Read before the push: afterwards git knows the branch as sent.
-    async fn to_push(&self, root: &str, branch: &str, remote: &str, target: &str) -> GitOpSummary {
+    async fn to_push(&self, root: &str, branch: &str, remote: &str, target: &str) -> Option<GitOpSummary> {
         let local = format!("refs/heads/{branch}");
-        let sent = self.commit_of(root, &format!("refs/remotes/{remote}/{target}")).await;
+        let sent = self.commit_of(root, &format!("refs/remotes/{remote}/{target}")).await.ok()?;
         let commits = match &sent {
             Some(sent) => self.count(root, &[&format!("{sent}..{local}")]).await,
             None => self.count(root, &[&local, "--not", &format!("--remotes={remote}")]).await,
         };
-        GitOpSummary::Pushed { target: format!("{remote}/{target}"), commits, created: sent.is_none() }
+        Some(GitOpSummary::Pushed { target: format!("{remote}/{target}"), commits, created: sent.is_none() })
     }
 
     async fn committed(&self, root: &str) -> Option<GitOpSummary> {
@@ -658,7 +664,7 @@ impl Git {
             args.push(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
             let summary = self.to_push(&root, &branch, &target.remote, &target.branch).await;
             let done = op_message(&self.network(&root, &args, timeout, true).await?, "OK");
-            Ok(GitOpResult { summary: Some(summary), ..done })
+            Ok(GitOpResult { summary, ..done })
         })
         .await
     }

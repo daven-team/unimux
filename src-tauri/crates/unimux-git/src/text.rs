@@ -61,6 +61,9 @@ static PROGRESS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:remote: *)?(?:[^:%]+: +[0-9]{1,3}% \([0-9]+/[0-9]+\)(?:,.*)?|[^:%]+: +[0-9]+, [^ ,:]+\.|Total [0-9]+ \(delta [0-9]+\), reused .*)$")
         .expect("progress regex")
 });
+/// A line that names what went wrong (git does not translate these words; "!" marks a refused ref of a push or a fetch).
+static REASON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*(?:! \[|(?:remote: *)?(?i-u:error|fatal):)").expect("reason regex"));
 static BLANK_RUNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").expect("blank regex"));
 
 /// `redactSecrets`: credentials in URLs, Authorization headers and GitHub / GitLab tokens become `***`.
@@ -100,19 +103,42 @@ pub fn trim_git_text(value: &str, max: usize) -> String {
     let without_hints = without_hints.join("\n");
     let chosen = if js_trim(&without_hints).is_empty() { &clean } else { &without_hints };
     let collapsed = BLANK_RUNS.replace_all(chosen, "\n\n");
-    let text = js_trim(&collapsed);
-    let units: Vec<u16> = text.encode_utf16().collect();
-    if units.len() > max {
-        let tail = String::from_utf16_lossy(&units[units.len() - max..]);
-        format!("…{}", tail.trim_start_matches(is_js_space))
-    } else {
-        text.to_string()
-    }
+    tail_of(js_trim(&collapsed), max)
 }
 
-/// `trimGitText(value)` with the default 600.
-pub fn trim_git_text_default(value: &str) -> String {
-    trim_git_text(value, 600)
+/// The text, or `…` and its last `max` UTF-16 units.
+fn tail_of(text: &str, max: usize) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if units.len() <= max {
+        return text.to_string();
+    }
+    let tail = String::from_utf16_lossy(&units[units.len() - max..]);
+    format!("…{}", tail.trim_start_matches(is_js_space))
+}
+
+/// How much of a failed run is kept, and how much of the line with the reason.
+const ERROR_UNITS: usize = 600;
+const REASON_CHARS: usize = 300;
+
+/// The error of a failed run: like [`trim_git_text`], but a long one never loses the first line that says what is wrong. Git
+/// names the reason first and lists the files after it, so the tail alone would be a list of files.
+pub fn git_error_text(value: &str) -> String {
+    let text = trim_git_text(value, usize::MAX);
+    let tail = tail_of(&text, ERROR_UNITS);
+    let Some(reason) = text.split('\n').find(|line| REASON.is_match(line)) else { return tail };
+    if tail == text || tail.split('\n').skip(1).any(|line| line == reason) {
+        return tail;
+    }
+    let mut head: String = js_trim(reason).chars().take(REASON_CHARS).collect();
+    if head.len() < js_trim(reason).len() {
+        head.push('…');
+    }
+    let rest = tail_of(&text, ERROR_UNITS.saturating_sub(head.encode_utf16().count()));
+    // Whole lines after the gap, unless the last line alone is longer than that.
+    match rest.split_once('\n') {
+        Some((_, lines)) => format!("{head}\n…\n{lines}"),
+        None => format!("{head}\n{rest}"),
+    }
 }
 
 #[cfg(test)]
@@ -134,32 +160,59 @@ mod tests {
     fn progress_never_reaches_the_user() {
         let pull =
             "Updating files:  90% (2208/2453)\rUpdating files:  91% (2233/2453)\rUpdating files: 100% (2453/2453), done.\n";
-        assert_eq!(trim_git_text_default(pull), "");
+        assert_eq!(git_error_text(pull), "");
         assert_eq!(
-            trim_git_text_default(&format!("{pull}error: unable to create file a: Filename too long\n")),
+            git_error_text(&format!("{pull}error: unable to create file a: Filename too long\n")),
             "error: unable to create file a: Filename too long"
         );
         // an error printed over a progress that had not ended
         assert_eq!(
-            trim_git_text_default("Aktualizowanie plików:  40% (4/10)\rerror: disk full\nfatal: x"),
+            git_error_text("Aktualizowanie plików:  40% (4/10)\rerror: disk full\nfatal: x"),
             "error: disk full\nfatal: x"
         );
         let remote = "Cloning into '.'...\nremote: Enumerating objects: 15, done.\x1b[K\nremote: Counting objects:  50% (1/2)\x1b[K\rremote: Counting objects: 100% (2/2), done.\x1b[K\nremote: Total 15 (delta 1), reused 9 (delta 0), pack-reused 0\nReceiving objects:  40% (6/15), 1.20 MiB | 2.00 MiB/s\rfatal: early EOF\n";
-        assert_eq!(trim_git_text_default(remote), "Cloning into '.'...\nfatal: early EOF");
+        assert_eq!(git_error_text(remote), "Cloning into '.'...\nfatal: early EOF");
         // the last state of a line that redrew itself, and lines that only look a little like progress
-        assert_eq!(trim_git_text_default("- lint\r\\ lint\rlint: failed   \r\n"), "lint: failed");
+        assert_eq!(git_error_text("- lint\r\\ lint\rlint: failed   \r\n"), "lint: failed");
         for kept in ["coverage: 80% (8/10) is too low", "errors: 5", "fatal: 100%", "a.txt: 3, b.txt: 4"] {
-            assert_eq!(trim_git_text_default(kept), kept);
+            assert_eq!(git_error_text(kept), kept);
         }
     }
 
     #[test]
+    fn a_long_error_keeps_the_line_that_says_what_is_wrong() {
+        // git 2.51: a pull over untracked files
+        let files: String = (0..30).map(|i| format!("\tnew-file-number-{i}.txt\n")).collect();
+        let reason = "error: The following untracked working tree files would be overwritten by merge:";
+        let end = "Please move or remove them before you merge.\nAborting";
+        let from = "From D:/lab/b\n   61ab924..ebeae8b  main       -> origin/main\n";
+        let out = git_error_text(&format!("{from}{reason}\n{files}{end}\n"));
+        assert!(out.starts_with(&format!("{reason}\n…\n\tnew-file-number-")), "{out}");
+        assert!(out.ends_with(&format!("\tnew-file-number-29.txt\n{end}")), "{out}");
+        assert!(out.encode_utf16().count() <= 603, "{out}");
+        // a short one stays whole, and a reason the tail has is not said twice
+        assert_eq!(git_error_text(&format!("{reason}\n\ta\n{end}\n")), format!("{reason}\n\ta\n{end}"));
+        let late = git_error_text(&format!("{files}error: hook failed\n"));
+        assert_eq!((late.starts_with('…'), late.matches("hook failed").count()), (true, 1), "{late}");
+        // the refused ref of a push, a server's own words, and a reason that is one very long line
+        for line in [
+            " ! [rejected]        main -> main (fetch first)",
+            "remote: error: GH006: Protected branch update failed",
+            "ERROR: no access",
+        ] {
+            assert!(git_error_text(&format!("{line}\n{files}{end}")).starts_with(line.trim()), "{line}");
+        }
+        let wide = git_error_text(&format!("fatal: {}end", "x".repeat(900)));
+        assert!(wide.starts_with("fatal: x") && wide.ends_with("xend") && wide.encode_utf16().count() <= 605, "{wide}");
+    }
+
+    #[test]
     fn trims_like_the_reference() {
-        assert_eq!(trim_git_text_default("hint: a\nhint: b"), "hint: a\nhint: b");
-        assert_eq!(trim_git_text_default("error: x\r\nhint: y\n\n\n\nfatal: z\n"), "error: x\n\nfatal: z");
-        assert_eq!(trim_git_text_default("\x1b[31mred\x1b[0m"), "red");
+        assert_eq!(git_error_text("hint: a\nhint: b"), "hint: a\nhint: b");
+        assert_eq!(git_error_text("error: x\r\nhint: y\n\n\n\nfatal: z\n"), "error: x\n\nfatal: z");
+        assert_eq!(git_error_text("\x1b[31mred\x1b[0m"), "red");
         let long = format!("{}end", "a".repeat(700));
-        let out = trim_git_text_default(&long);
+        let out = git_error_text(&long);
         assert!(out.starts_with('…'));
         assert_eq!(out.encode_utf16().count(), 601);
     }

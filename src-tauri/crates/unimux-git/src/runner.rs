@@ -20,7 +20,7 @@ use serde::Serialize;
 use unimux_exec::{ExecError, ExecOptions, Program};
 
 use crate::paths::is_inside_path;
-use crate::text::trim_git_text_default;
+use crate::text::git_error_text;
 
 pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -341,7 +341,7 @@ impl Runner {
             return Ok(RunOutput { code: exit, stdout, stderr, truncated: out.truncated });
         }
         // What git said without its progress: a run that printed nothing else is named by its exit code.
-        let text = [&stderr, &stdout].into_iter().map(|t| trim_git_text_default(t)).find(|t| !t.is_empty());
+        let text = [&stderr, &stdout].into_iter().map(|t| git_error_text(t)).find(|t| !t.is_empty());
         Err(GitFailure::new(GitErrorCode::Failed, text.unwrap_or_else(|| format!("git: {exit}"))))
     }
 }
@@ -357,7 +357,7 @@ fn spawn_failure(bin: &Path, error: &ExecError) -> GitFailure {
     if source.kind() == std::io::ErrorKind::NotFound || (cfg!(windows) && source.raw_os_error() == Some(267)) {
         return GitFailure::new(GitErrorCode::NoGit, INSTALL_HINT);
     }
-    GitFailure::new(GitErrorCode::Failed, trim_git_text_default(&format!("spawn {} {source}", bin.display())))
+    GitFailure::new(GitErrorCode::Failed, git_error_text(&format!("spawn {} {source}", bin.display())))
 }
 
 /// A write we had to kill may leave `index.lock` behind, which blocks every later git command of the user. The caller holds
