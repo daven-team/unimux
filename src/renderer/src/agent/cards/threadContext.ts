@@ -11,5 +11,5 @@ export const useRowThread = (): string => useContext(RowThread);
 /** The place of the card on screen among the requests that wait; `null` while there is only one. */
 export const CardPlace = createContext<Place | null>(null);
 
-/** The steps of a row the user did not allow: they end with an error, but nothing in them failed. */
+/** The steps of a row the user did not allow or stopped: they end with an error, but nothing in them failed. */
 export const RefusedSteps = createContext<ReadonlySet<ChatItem>>(new Set());

@@ -329,7 +329,7 @@ describe('composer of a thread', () => {
     }
   });
 
-  it('says that the agent reads a message only after a permission, not after a question that words answer', async () => {
+  it('says that the agent reads a message only once a request is answered, also one with questions', async () => {
     const said = () => q('chat-held').textContent;
     const ask = (more: object) => push({ type: 'approval', request: { requestId: 'r', kind: 'command', summary: 'ls', details: null, options: [], ...more } } as ThreadEvent);
     const done = () => push({ type: 'approvalDone', requestId: 'r', decision: { optionId: 'allow', kind: 'allowOnce', by: 'user' } });
@@ -339,6 +339,8 @@ describe('composer of a thread', () => {
     expect(said()).toBe('');
     await write('use the other one');
     expect(said()).toBe('The agent reads the message once you answer the request above.');
+    // A low window cuts it to one line, so the whole of it is in the title too.
+    expect(q('chat-held').title).toBe(said());
     await press(field(), 'Enter');
     expect(said()).toBe('');
     await push({ type: 'userMessage', itemId: `${threadId}:1:1`, text: 'use the other one', attachments: [] });
@@ -347,7 +349,17 @@ describe('composer of a thread', () => {
     await done();
     expect(said()).toBe('');
     await ask({ requestId: 'r2', questions: [{ id: 'x', header: 'H', question: 'Which?', options: [], multiSelect: false }] });
+    expect(said()).toBe('');
     await write('the first');
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    await press(field(), 'Enter');
+    await push({ type: 'userMessage', itemId: `${threadId}:1:2`, text: 'the first', attachments: [] });
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    await push({ type: 'approvalDone', requestId: 'r2', decision: { optionId: 'x', kind: 'allowOnce', by: 'user' } });
+    expect(said()).toBe('');
+    // Words do answer a question that holds nobody.
+    await push({ type: 'itemStarted', item: { id: 'open', turnId: `${threadId}:1`, startedAt: 1, endedAt: null, kind: 'question', questions: [{ id: 'x', text: 'Which?' }], state: 'open' } });
+    await write('the second');
     expect(said()).toBe('');
   });
 
@@ -898,9 +910,14 @@ describe('queue', () => {
     await queued('c', 'a', 'b');
     await click(q('chat-queue-remove-a'));
     await queued('c', 'b');
+    const setCaret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
     await click(q('chat-queue-edit-b'));
     const edit = q('chat-queue-item-b').querySelector('textarea')!;
+    // The text is continued at its end, and the caret stays where the user puts it then.
+    expect([setCaret.mock.contexts, setCaret.mock.calls]).toEqual([[edit], [[1, 1]]]);
     await typeInto(edit, 'better');
+    expect(setCaret).toHaveBeenCalledTimes(1);
+    setCaret.mockRestore();
     await press(edit, 'Enter');
     expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('c'), { ...message('b'), text: 'better' }]);
     expect(queueRows()).toEqual(['C', 'better']);
@@ -982,9 +999,13 @@ describe('queue', () => {
     threadId = mine;
     await mounted.rerender(element({ threadId }));
     vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [{ seq: 0, at: 1, event: { type: 'queueChanged', items: [message('a')] } }], cursor: null, hasOlder: false, wireSeq: seq } } as never);
+    const setCaret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
     await act(async () => { await chatWire().setVisible(mine); });
     const edit = q('chat-queue-item-a').querySelector('textarea')!;
     expect([edit.value, field().value]).toEqual(['better', '']);
+    // The field came up after the edit was known, and its text is continued at the end too.
+    expect([setCaret.mock.contexts, setCaret.mock.calls]).toEqual([[edit], [[6, 6]]]);
+    setCaret.mockRestore();
     await press(edit, 'Enter');
     expect(setQueue.mock.calls).toEqual([[mine, [{ ...message('a'), text: 'better' }]]]);
     expect(holdQueued).toHaveBeenLastCalledWith(mine, null);
@@ -1011,6 +1032,8 @@ describe('queue', () => {
       const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
       await passed();
       expect(q('chat-queue-resume')).toBeNull();
+      // Without a reason it is empty for the style sheet too (`:empty` in composer.css).
+      expect(q('chat-queue-wait').childNodes).toHaveLength(0);
       await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
       expect(q('chat-queue-resume')).toBeNull(); // the next turn may begin in a moment
       await passed();
@@ -1111,6 +1134,59 @@ describe('a chat that comes to the front', () => {
     await mounted.rerender(view(false, false));
     await mounted.rerender(view(true, false));
     expect(document.activeElement).toBe(field());
+  });
+});
+
+describe('the toasts over a chat', () => {
+  it('stand above its composer and above a request, as long as the user sees them', async () => {
+    const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
+    const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+    Object.assign(window.mc.chat, { models: async () => [] });
+    let resized = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(heard: () => void) { if (heard.name === 'measure') resized = heard; } observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('innerHeight', 900);
+    /** Where the parts stand, from top to bottom. */
+    let places: Record<string, [number, number]> = { 'chat-dock': [700, 876] };
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [top, bottom] = places[this.className] ?? [0, 0];
+      return new DOMRect(0, top, 0, bottom - top);
+    });
+    const lift = () => document.documentElement.style.getPropertyValue('--toast-lift');
+    const move = (next: typeof places) => act(async () => { places = next; resized(); });
+    const mode = (appMode: string) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })));
+    try {
+      await push({ type: 'userMessage', itemId: `${threadId}:1:0`, text: 'go', attachments: [] });
+      const chat = React.createElement(ChatView, { key: 'chat', thread: thread(threadId), draft: null });
+      await mounted.rerender(chat);
+      expect(lift()).toBe('200px');
+      // The field grows, then a request comes.
+      await move({ 'chat-dock': [640, 876] });
+      expect(lift()).toBe('260px');
+      await move({ 'chat-dock': [640, 876], 'chat-pending': [500, 640] });
+      expect(lift()).toBe('400px');
+      // A request that leaves no room above it in a low window: they end above it all the same (ui/Toast.css has their upper end).
+      vi.stubGlobal('innerHeight', 500);
+      await move({ 'chat-dock': [316, 476], 'chat-pending': [106, 316] });
+      expect(lift()).toBe('394px');
+      vi.stubGlobal('innerHeight', 900);
+      // Before the first message the composer is in the middle.
+      await move({ 'chat-dock': [400, 500] });
+      expect(lift()).toBe('0px');
+      await move({ 'chat-dock': [700, 876] });
+      await mode('cli');
+      expect(lift()).toBe('');
+      await mode('agent');
+      expect(lift()).toBe('200px');
+      await act(async () => useAgentUi.setState({ isChatCovered: true }));
+      expect(lift()).toBe('');
+      await act(async () => useAgentUi.setState({ isChatCovered: false }));
+      expect(lift()).toBe('200px');
+      await mounted.rerender(React.createElement('div'));
+      expect(lift()).toBe('');
+    } finally {
+      box.mockRestore();
+    }
   });
 });
 

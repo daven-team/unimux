@@ -1,5 +1,5 @@
 /** One thread, or the draft of one: its head, its messages, what waits for the user and the composer. */
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { ConductorHeader } from '../routines/ConductorView';
 import { WorktreeCard } from '../routines/WorktreeCard';
@@ -19,6 +19,7 @@ import { ReadFailureNote } from './ReadFailureNote';
 import { isStarting } from './threadIndex';
 import { isBlank, type ChatRow } from './threadModel';
 import { useThreadValue } from './threadStore';
+import { useToastLift } from './toastLift';
 
 function ThreadMessages({ thread }: { thread: ChatThread }) {
   const threadId = thread.id;
@@ -47,10 +48,12 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
   const shown = threadId ?? (draft && draftKey(draft));
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === thread?.projectId)?.path);
 
+  const view = useRef<HTMLElement>(null);
   useEffect(focusComposer, [shown]);
+  useToastLift(view);
 
   return (
-    <section className="chat-view" data-testid="chat-view">
+    <section ref={view} className="chat-view" data-testid="chat-view">
       <ChatHeader thread={thread} draft={draft} />
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {/* One that is on its way back works in it again. */}

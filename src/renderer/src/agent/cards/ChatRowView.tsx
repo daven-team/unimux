@@ -10,6 +10,7 @@ import { AgentAvatar } from '../AgentAvatar';
 import { branchThread, useAgent } from '../agentUi';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
+import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
 import type { ChatRow, Entry, ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
@@ -27,7 +28,7 @@ import { SubagentCard } from './SubagentCard';
 import { RefusedSteps, RowThread } from './threadContext';
 import { TurnFooter } from './TurnFooter';
 import { UserMessageRow } from './UserMessageRow';
-import { hasFailed, refusedSteps, WorkRow } from './WorkRow';
+import { hasFailed, refusedSteps, stoppedSteps, WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -129,7 +130,7 @@ function RowMenu({ threadId, itemId, entry }: { threadId: string; itemId: string
         openMenuAt(e.currentTarget, [
           ...(text ? [
             { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, testId: `chat-row-copy-${itemId}`, onSelect: () => copyMessage(text) },
-            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : text)) },
+            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : plainAnswer(text) || text)) },
           ] : []),
           ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
         ]);
@@ -154,14 +155,16 @@ const NONE: ReadonlySet<ChatItem> = new Set();
 
 const beginsTurn = (entry: Entry | undefined): boolean => entry?.kind === 'user' && entry.id === `${entry.turnId}:0`;
 
-/** The refused steps of the turn a row with an error is in: their requests have rows of their own. */
-function refusedAround({ order, entries }: ThreadModel, row: ChatRow, held: readonly Entry[]): ReadonlySet<ChatItem> {
+/** The steps of a row that ended with an error though nothing in them failed: the user refused them, whose requests have rows of
+ *  their own, or stopped the turn. */
+function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonly Entry[]): ReadonlySet<ChatItem> {
   if (row.work || !held.some((e) => e.kind === 'item' && hasFailed(e.item))) return NONE;
   const at = order.indexOf(row.entryIds[0]);
   let from = at;
   while (from > 0 && !beginsTurn(entries.get(order[from])) && entries.get(order[from - 1])?.kind !== 'turnEnd') from--;
   const end = order.findIndex((key, i) => i > at && (entries.get(key)?.kind === 'turnEnd' || beginsTurn(entries.get(key))));
-  return refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []), true);
+  const refused = refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []), true);
+  return new Set([...refused, ...stoppedSteps(held)]);
 }
 
 function RowFrame(props: ContentProps) {
@@ -191,7 +194,7 @@ const StoredRow = memo(
   function StoredRow({ threadId, row, expanded, cwd }: StoredRowProps) {
     const model = chatWire().store(threadId).get();
     const entries = row.entryIds.flatMap((id) => model.entries.get(id) ?? []);
-    return <RowFrame threadId={threadId} row={row} entries={entries} expanded={expanded} cwd={cwd} refused={refusedAround(model, row, entries)} />;
+    return <RowFrame threadId={threadId} row={row} entries={entries} expanded={expanded} cwd={cwd} refused={unfailedIn(model, row, entries)} />;
   },
   (a, b) => a.threadId === b.threadId && a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.expanded === b.expanded && a.cwd === b.cwd,
 );

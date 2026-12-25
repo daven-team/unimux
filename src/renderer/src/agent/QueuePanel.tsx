@@ -1,5 +1,5 @@
 /** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { errorText, tr as say, useI18n } from '../i18n';
@@ -84,7 +84,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   // A chat that is shown again has no queue until its model is read.
   const isRead = useThreadValue(threadId, (m) => m.version > 0);
-  const isEditedGone = isRead && editing !== null && !items.some(({ id }) => id === editing.item.id);
+  const isEditShown = editing !== null && items.some(({ id }) => id === editing.item.id);
+  const isEditedGone = isRead && editing !== null && !isEditShown;
   useEffect(() => {
     if (!editing || !isEditedGone) return;
     // The message went out as it was: the new text is not lost.
@@ -93,6 +94,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   }, [threadId, editing, isEditedGone]);
 
   const editedId = editing?.item.id;
+  // The text is continued at its end, also when the field comes back with a queue that is read again.
+  useLayoutEffect(() => editField.current?.setSelectionRange(editField.current.value.length, editField.current.value.length), [editedId, isEditShown]);
   useEffect(() => {
     if (editedId === undefined) return undefined;
     // It is not sent while it is open here; when the service did not hear that, it goes out as it was.

@@ -432,10 +432,11 @@ function HeldHint({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const held = useThreadValue(threadId, heldMessage);
   const isWriting = useComposerContent(threadId).text.trim() !== '';
-  const isShown = held === 'sent' || held === 'open' && isWriting;
+  const hint = held === 'sent' || held === 'open' && isWriting ? tr('Agent przeczyta wiadomość, gdy odpowiesz na prośbę powyżej.') : undefined;
+  // A low window cuts it to one line.
   return (
-    <div className={isShown ? 'chat-composer__hint' : 'sr-only'} role="status" data-testid="chat-held">
-      {isShown && tr('Agent przeczyta wiadomość, gdy odpowiesz na prośbę powyżej.')}
+    <div className={hint ? 'chat-composer__hint' : 'sr-only'} role="status" title={hint} data-testid="chat-held">
+      {hint}
     </div>
   );
 }

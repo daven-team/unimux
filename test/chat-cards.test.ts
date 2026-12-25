@@ -150,6 +150,21 @@ describe('chat cards', () => {
     expect(steps.map((el) => [el.querySelector('.chat-step__name')!.textContent, el.classList.contains('chat-step--danger'), !!el.querySelector('.ui-badge')])).toEqual([['Read', true, true], ['Edit', false, false]]);
   });
 
+  it('shows no error on a question the user stopped the turn at', async () => {
+    vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'stop', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+    await chatWire().setVisible('stop');
+    const call = (id: string, resultSummary: string | null) => ({ type: 'itemCompleted', item: { id, turnId: 'stop:1', startedAt: 1, endedAt: Date.now(), kind: 'toolCall', server: null, name: id, inputSummary: '', resultSummary, isError: true } });
+    chatWire().push({ seq: 1, threads: [{ threadId: 'stop', events: [
+      { type: 'userMessage', itemId: 'stop:1:0', text: 'hi', attachments: [] },
+      call('Read', 'no such file'), call('AskUserQuestion', null),
+      { type: 'turnEnded', turnId: 'stop:1', status: { status: 'interrupted' }, durationMs: 1 },
+    ] }] } as never);
+    const rows = () => rowsOf(chatWire().store('stop').get());
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    mounted = await mount(React.createElement('div', null, ...rows().map((one) => React.createElement(cards.ChatRowView, { key: one.key, threadId: 'stop', row: one, expanded: true }))));
+    expect([...document.querySelectorAll('.chat-step')].map((el) => [el.classList.contains('chat-step--danger'), !!el.querySelector('.ui-badge')])).toEqual([[true, true], [false, false]]);
+  });
+
   it('never takes a step that failed for the one the user refused', async () => {
     const { refusedSteps } = await import(/* @vite-ignore */ `${src}agent/cards/WorkRow`);
     const call = (id: string, name: string, inputSummary = '{}', more: object = {}) => item({ kind: 'toolCall', server: null, name, inputSummary, resultSummary: null, isError: true, ...more }, id);
