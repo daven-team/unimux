@@ -41,14 +41,19 @@ export type PageFrameProps = CommonProps & NativeSectionProps & {
   title: string;
   /** Only with two or more. */
   tabs?: { value: string; tabs: readonly TabDef[]; onChange: (id: string) => void; ariaLabel: string; testId?: string };
-  /** Filters and periods, between the title and the main button. */
+  /**
+   * Filters and periods, between the title and the main button. They stay on an `empty` page, else a filter that finds
+   * nothing would take the way back with it: leave them out while there is nothing to filter at all.
+   */
   controls?: ReactNode;
-  /** The one main button. An empty page has its button in the middle, one that failed has "Spróbuj ponownie": neither draws it. */
+  /** The one main button. An empty page has its button in the middle and one that failed has "Spróbuj ponownie": neither draws
+   *  it, nor does one that is loading and may turn out to be empty. */
   primary?: Action;
   /** The settings of the page and what is needed once a day. */
   more?: readonly MenuItem[];
   moreTestId?: string;
-  /** Data of a newer version, a folder that cannot be written: one quiet line, and no button that would fail. */
+  /** Data of a newer version, a folder that cannot be written: one quiet line, and no button that would fail (the way to a
+   *  project or a sign-in stays). */
   readOnly?: string | null;
   /** `list` 760 px, `wide` 1080 px, `full` as wide as the work. */
   width?: 'list' | 'wide' | 'full';
@@ -72,7 +77,8 @@ function Loading({ shape }: { shape?: ReactNode }) {
 export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, width = 'wide', state, children, testId, className, ref, ...rest }: PageFrameProps) {
   const tr = useUiText();
   const empty = state && state.kind !== 'loading' && state.kind !== 'error' ? state : null;
-  const action = readOnly ? undefined : empty?.action;
+  const isBlocked = state?.kind === 'noProject' || state?.kind === 'signedOut';
+  const action = readOnly && !isBlocked ? undefined : empty?.action;
   const content = readOnly ? null : empty?.content;
   return (
     <section {...rest} ref={ref} className={cx('ui-page', className)} data-width={width} data-page-state={state?.kind ?? 'ready'} data-testid={testId}>
@@ -80,9 +86,11 @@ export function PageFrame({ title, tabs, controls, primary, more, moreTestId, re
       <header className="ui-page__head">
         <h1 className="ui-page__title">{title}</h1>
         <div className="ui-page__end">
-          {controls != null && !empty ? <div className="ui-page__controls">{controls}</div> : null}
-          {primary && !empty && !readOnly && state?.kind !== 'error' ? <ActionButton action={primary} variant="primary" collapses /> : null}
-          <MoreButton items={more} testId={moreTestId} />
+          {controls != null && !isBlocked ? <div className="ui-page__controls">{controls}</div> : null}
+          <div className="ui-page__buttons">
+            {primary && !state && !readOnly ? <ActionButton action={primary} variant="primary" collapses /> : null}
+            <MoreButton items={more} testId={moreTestId} />
+          </div>
         </div>
         {tabs && tabs.tabs.length > 1 ? <Tabs {...tabs} className="ui-page__tabs" /> : null}
         {readOnly ? <p className="ui-page__note"><Icon name="info" size={14} />{readOnly}</p> : null}

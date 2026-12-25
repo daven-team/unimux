@@ -18,6 +18,8 @@ export type ButtonProps = CommonProps & NativeButtonProps & {
   iconRight?: IconName;
   /** Shows the busy ring instead of the icon and blocks clicks until the work is done. */
   loading?: boolean;
+  /** While it is loading the button keeps the focus (aria-disabled): for one that can be pressed again after a failure. */
+  keepsFocus?: boolean;
   disabled?: boolean;
   type?: 'button' | 'submit';
   title?: string;
@@ -30,18 +32,20 @@ export type ButtonProps = CommonProps & NativeButtonProps & {
 export const ICON_SIZE: Record<Size, IconSize> = { sm: 12, md: 14, lg: 16 };
 
 /** A text button: primary, secondary (default), ghost, danger or link, in three sizes, with an optional icon and loading state. */
-export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
+export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, keepsFocus = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
+  const isHeld = loading && keepsFocus && !disabled;
   return (
     <button
       {...rest}
       ref={ref}
       type={type}
       className={cx('ui-button', `ui-button--${variant}`, `ui-button--${size}`, loading && 'is-loading', className)}
-      disabled={disabled || loading}
+      disabled={disabled || (loading && !isHeld)}
+      aria-disabled={isHeld || rest['aria-disabled']}
       aria-busy={loading || undefined}
       title={title}
       data-testid={testId}
-      onClick={onClick}
+      onClick={isHeld ? (e) => e.preventDefault() : onClick}
     >
       {loading ? <BusyRing className="ui-button__spinner" /> : icon ? <Icon name={icon} size={ICON_SIZE[size]} /> : null}
       {children !== undefined && children !== null && children !== false ? <span className="ui-button__label">{children}</span> : null}

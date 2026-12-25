@@ -15,6 +15,7 @@
 .ui-select:active:not(:disabled), .ui-select.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
 .ui-select:focus-visible, .ui-select.is-focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .ui-select[aria-expanded="true"] { border-color: var(--accent); }
+.ui-select[aria-invalid="true"] { border-color: var(--status-danger); }
 .ui-select:disabled { opacity: .45; cursor: default; }
 
 .ui-select-popup {

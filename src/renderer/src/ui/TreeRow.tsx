@@ -14,7 +14,7 @@ export type TreeRowProps = CommonProps & NativeDivProps & {
   depth?: number;
   /** Whether what is inside shows; left out for a row with nothing inside (no chevron). */
   open?: boolean;
-  /** A click on the chevron alone; without it that is a click on the row. */
+  /** A click on the chevron alone (two quick ones are no double click of the row); without it that is a click on the row. */
   onToggle?: () => void;
   icon?: ReactNode;
   /** Said quietly after the name (a type, a count, a folder). */
@@ -55,7 +55,7 @@ export function TreeRow({ name, depth, open, onToggle, icon, remark, second, sta
       data-testid={testId}
     >
       {depth === undefined ? null : (
-        <span className="ui-tree-row__chevron" aria-hidden="true" onClick={open !== undefined && onToggle ? (e) => { e.stopPropagation(); onToggle(); } : undefined}>
+        <span className="ui-tree-row__chevron" aria-hidden="true" onClick={open !== undefined && onToggle ? (e) => { e.stopPropagation(); onToggle(); } : undefined} onDoubleClick={open !== undefined && onToggle ? stop : undefined}>
           {open === undefined ? null : <Icon name="chevron-right" size={12} className={open ? 'is-open' : undefined} />}
         </span>
       )}

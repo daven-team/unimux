@@ -58,11 +58,14 @@ export const section: GallerySection = {
           <Sample key={label} label={label}><PageFrame title="Page" more={label === 'loading' ? undefined : more} readOnly={readOnly} state={state} primary={{ label: 'New thing', onClick: noop }} /></Sample>
         ))}
         <Sample label="empty with examples" height={520}>
-          <PageFrame title="Dashboard" state={{ kind: 'empty', title: 'What do you want to keep an eye on?', content: <ExampleList ariaLabel="Examples" examples={['Draw my commits of the last 14 days', 'Write down what is left to do here']} onSend={noop} onFill={noop} /> }} />
+          <PageFrame title="Dashboard" state={{ kind: 'empty', title: 'What do you want to keep an eye on?', content: <ExampleList ariaLabel="Examples" examples={['Draw my commits of the last 14 days', 'Write down what is left to do here']} onSend={noop} onFill={noop} hints={{ send: 'Sends at once', fill: 'Puts it into the field' }} /> }} />
         </Sample>
         <Sample label="320 px, German" width={320} height={520}>
           <PageFrame title="Automatisierungen" more={more} state={{ kind: 'signedOut', title: 'Hier siehst du, wie viel deine Agenten verbrauchen', text: 'Gezählt werden die Unterhaltungen auf diesem Computer.', art: <PageArt name="usage" />, action: { label: 'Claude oder Codex verbinden', onClick: noop } }} />
         </Sample>
+        <Sample label="nothing for this filter"><PageFrame title="Usage" controls={<SegmentedControl ariaLabel="Days" value="30" onChange={noop} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />} state={{ kind: 'empty', title: 'Nothing in these 30 days' }} /></Sample>
+        <Sample label="read only, no project"><PageFrame title="Page" readOnly="A newer version of unimux wrote this. You can look, not change." state={{ kind: 'noProject', title: 'Open the folder agents should work in', action: { label: 'Open folder', icon: 'folder', onClick: noop } }} /></Sample>
+        <Sample label="320 px, German, a button without an icon" width={320} height={200}><PageFrame title="Automatisierungen" more={more} primary={{ label: 'Automatisierung hinzufügen', onClick: noop }}>{null}</PageFrame></Sample>
         <Sample label="320 px, German, head" width={320} height={520}>
           <PageFrame title="Nutzungsübersicht" more={more} primary={{ label: 'Karte hinzufügen', icon: 'plus', onClick: noop }} controls={<SegmentedControl ariaLabel="Zeitraum" value="7" onChange={noop} options={[{ value: '7', label: '7 Tage' }, { value: '30', label: '30 Tage' }, { value: '90', label: '90 Tage' }]} />}>
             <Item title="Rechnungsverarbeitung" media={<Icon name="folder" size={16} />} />

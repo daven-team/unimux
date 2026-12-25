@@ -81,10 +81,11 @@ describe('DetailForm', () => {
     await submit(container);
     const wrong = container.querySelectorAll('input')[1];
     expect([onSave.mock.calls.length, more.getAttribute('aria-expanded'), document.activeElement === wrong]).toEqual([1, 'true', true]);
-    // It cannot be folded over what is wrong, and typing elsewhere keeps the focus.
-    await act(async () => { more.click(); });
-    expect(more.getAttribute('aria-expanded')).toBe('true');
+    // It cannot be folded over what is wrong: a press leads there. Typing elsewhere keeps the focus.
     const user = container.querySelector('input')!;
+    user.focus();
+    await act(async () => { more.click(); });
+    expect([more.getAttribute('aria-expanded'), document.activeElement === wrong]).toEqual(['true', true]);
     user.focus();
     await typeInto(wrong, 'y');
     expect(document.activeElement).toBe(user);
@@ -93,6 +94,77 @@ describe('DetailForm', () => {
     await act(async () => { more.click(); });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     expect(await axeViolations(container)).toEqual([]);
+  });
+  /** Host is wrong after a press, Port never; `redraw` draws the form again for a reason of its own. */
+  const hostForm = () => {
+    let redraw = () => undefined as void;
+    function Demo() {
+      const [, setCount] = useState(0);
+      const [isTried, setTried] = useState(false);
+      redraw = () => setCount((n) => n + 1);
+      return h(ui.DetailForm, { 'aria-label': 'Host', submitLabel: 'Zapisz', onSubmit: () => setTried(true) },
+        h(ui.Field, { label: 'Host', error: isTried ? 'Podaj adres' : null }, h(ui.Input, { value: '', onChange: () => undefined })),
+        h(ui.Field, { label: 'Port' }, h(ui.Input, { value: '22', onChange: () => undefined })));
+    }
+    return { node: h(Demo), redraw: () => act(async () => redraw()) };
+  };
+  it('a second press with the same error leads to the field again, and a later change of the form does not', async () => {
+    const { node, redraw } = hostForm();
+    const { container } = await mount(node);
+    const [host, port] = [...container.querySelectorAll('input')];
+    for (let i = 0; i < 3; i++) {
+      container.querySelector<HTMLElement>('button[type="submit"]')!.focus();
+      await submit(container);
+      expect(document.activeElement, `press ${i + 1}`).toBe(host);
+    }
+    port.focus();
+    await redraw();
+    expect(document.activeElement).toBe(port);
+  });
+  it('finds a wrong Select, the first of what is wrong, and shows the words under it', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.textContent!); };
+    try {
+      const fields = (error: string | null) => h(ui.DetailForm, { 'aria-label': 'Host', submitLabel: 'Zapisz', onSubmit: () => undefined },
+        h(ui.Field, { label: 'Klucz', error }, h(ui.Select, { value: '', onChange: () => undefined }, h('option', { value: '' }, 'Brak'))),
+        h(ui.Field, { label: 'Port', error }, h(ui.Input, { value: '', onChange: () => undefined })));
+      const { container, rerender } = await mount(fields(null));
+      const select = container.querySelector('[data-testid="select-trigger"]')!;
+      expect(select.hasAttribute('aria-invalid')).toBe(false);
+      await rerender(fields('Wybierz klucz'));
+      await submit(container);
+      expect([select.getAttribute('aria-invalid'), document.activeElement === select, seen]).toEqual(['true', true, ['KluczBrakWybierz klucz']]);
+      expect(await axeViolations(container)).toEqual([]);
+    } finally { delete (Element.prototype as any).scrollIntoView; }
+  });
+  it('keeps the focus on its button while it works, and looks for what is wrong when that ends', async () => {
+    const onSubmit = vi.fn();
+    let end = (_error: string | null) => undefined as void;
+    function Demo() {
+      const [{ busy, error }, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+      end = (next) => setState({ busy: false, error: next });
+      return h(ui.DetailForm, { 'aria-label': 'Host', submitLabel: 'Zapisz', busy, onSubmit: () => { onSubmit(); setState({ busy: true, error }); } },
+        h(ui.Field, { label: 'Host', error }, h(ui.Input, { value: '', onChange: () => undefined })), h(ui.Field, { label: 'Port' }, h(ui.Input, { value: '', onChange: () => undefined })));
+    }
+    const { container } = await mount(h(Demo));
+    const finish = (error: string | null) => act(async () => end(error));
+    const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const [host, port] = [...container.querySelectorAll('input')];
+    const work = async () => { button.focus(); await submit(container); };
+    await work();
+    expect([button.disabled, button.getAttribute('aria-disabled'), button.getAttribute('aria-busy'), document.activeElement === button]).toEqual([false, 'true', 'true', true]);
+    await submit(container);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await finish(null);
+    expect([button.hasAttribute('aria-disabled'), document.activeElement === button]).toEqual([false, true]);
+    await work();
+    await finish('Nie ma takiego hosta');
+    expect(document.activeElement).toBe(host);
+    // The user went on meanwhile.
+    await work();
+    port.focus();
+    await finish('Nie ma takiego hosta');
+    expect(document.activeElement).toBe(port);
   });
   it('opens "Więcej" when a value inside differs, also one that is read later; the user may fold it', async () => {
     const more = (changed: boolean) => h(ui.FormMore, { changed }, h('i'));
@@ -118,7 +190,7 @@ describe('ExampleRow', () => {
   });
   it('a click sends once, Shift and the right button fill the field, a beginning is never sent', async () => {
     const onSend = vi.fn(); const onFill = vi.fn();
-    const { container } = await mount(h(ui.ExampleList, { ariaLabel: 'Przykłady', examples: ['Sprawdź moje zmiany', 'Napisz test do:'], onSend, onFill }));
+    const { container } = await mount(h(ui.ExampleList, { ariaLabel: 'Przykłady', examples: ['Sprawdź moje zmiany', 'Napisz test do:'], onSend, onFill, hints: { send: 'Wysyła od razu', fill: 'Trafia do pola' } }));
     const [whole, start] = [...container.querySelectorAll('button')];
     const click = (el: Element, init: MouseEventInit = {}, type = 'click') => { const e = new MouseEvent(type, { bubbles: true, cancelable: true, ...init }); el.dispatchEvent(e); return e; };
     click(whole, { detail: 1 });
@@ -132,6 +204,9 @@ describe('ExampleRow', () => {
     whole.dispatchEvent(held);
     expect(held.defaultPrevented).toBe(true);
     expect([whole, start].map((b) => b.querySelector('svg')!.getAttribute('data-icon'))).toEqual(['send', 'edit']);
+    // What the icon says is said to a screen reader too, beside the sentence, which stays the name.
+    expect([whole, start].map((b) => document.getElementById(b.getAttribute('aria-describedby')!)!.textContent)).toEqual(['Wysyła od razu', 'Trafia do pola']);
+    expect([whole, start].map((b) => b.textContent)).toEqual(['Sprawdź moje zmiany', 'Napisz test do:']);
     expect(await axeViolations(container)).toEqual([]);
   });
 });

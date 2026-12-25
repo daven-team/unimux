@@ -31,7 +31,8 @@ export function MoreButton({ items, label, size = 'md', testId, className }: Mor
       aria-expanded={isOpen}
       onPointerDown={() => { wasOpen.current = menuOwner() === id; }}
       onClick={(e) => {
-        const isClosing = wasOpen.current;
+        // A click made by a key has no press before it: a press that ended elsewhere must not swallow it.
+        const isClosing = wasOpen.current && e.detail > 0;
         wasOpen.current = false;
         if (!isClosing) openMenuAt(e.currentTarget, items, { owner: id });
       }}

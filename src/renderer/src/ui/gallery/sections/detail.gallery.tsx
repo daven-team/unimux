@@ -16,6 +16,7 @@ const side: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'fl
 const box: CSSProperties = { display: 'flex', boxSizing: 'border-box', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' };
 const column: CSSProperties = { display: 'grid', gap: 'var(--space-5)' };
 const noop = () => {};
+const hints = { send: 'Sends at once. Shift+Enter puts it into the field.', fill: 'Puts it into the field.' };
 
 /** A connection as a real form: an empty host, or a port that is no number, is wrong only after the button was used. */
 function Connection({ name, german = false, wrongMore = false, problem }: { name: string; german?: boolean; wrongMore?: boolean; problem?: ReactNode }) {
@@ -57,7 +58,7 @@ function Examples() {
   const [said, setSaid] = useState('');
   return (
     <div style={{ ...column, width: 520 }}>
-      <ExampleList ariaLabel="Examples" examples={['Show me around this project', 'Check my changes and point out the bugs', 'Write a test for:']} onSend={(text) => setSaid(`Sent: ${text}`)} onFill={(text) => setSaid(`In the field: ${text}`)} />
+      <ExampleList ariaLabel="Examples" hints={hints} examples={['Show me around this project', 'Check my changes and point out the bugs', 'Write a test for:']} onSend={(text) => setSaid(`Sent: ${text}`)} onFill={(text) => setSaid(`In the field: ${text}`)} />
       <output className="ui-gallery-value">{said || 'Nothing yet'}</output>
     </div>
   );
@@ -75,16 +76,16 @@ export const section: GallerySection = {
       <h3 className="ui-gallery-group-title">DetailForm in the right panel</h3>
       <div style={side}>
         <div style={{ ...box, width: NARROW, height: 480, background: 'var(--surface-sidebar)' }}><Connection name="Connection in the panel" /></div>
-        <div style={{ ...box, width: NARROW, height: 480, background: 'var(--surface-sidebar)' }}><Connection name="Verbindung" german wrongMore problem={<Problem raw={RAW}>Der Server hat die Verbindung abgelehnt.</Problem>} /></div>
+        <div style={{ ...box, width: NARROW, height: 520, background: 'var(--surface-sidebar)' }}><Connection name="Verbindung" german wrongMore problem={<Problem raw={RAW}>Der Server hat die Verbindung abgelehnt.</Problem>} /></div>
       </div>
       <h3 className="ui-gallery-group-title">ExampleRow</h3>
       <div style={side}>
         <Examples />
         <div style={{ ...column, gap: 'var(--space-2)', width: NARROW }}>
-          <ExampleRow className="is-hover" text="Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage" onSend={noop} onFill={noop} />
-          <ExampleRow className="is-focus" text="Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären" onSend={noop} onFill={noop} />
-          <ExampleRow text="Fasse die Datei {{Datei}} zusammen" onSend={noop} onFill={noop} />
-          <ExampleRow disabled text="Prüfe meine Änderungen" onSend={noop} onFill={noop} />
+          <ExampleRow className="is-hover" text="Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage" onSend={noop} onFill={noop} hints={hints} />
+          <ExampleRow className="is-focus" text="Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären" onSend={noop} onFill={noop} hints={hints} />
+          <ExampleRow text="Fasse die Datei {{Datei}} zusammen" onSend={noop} onFill={noop} hints={hints} />
+          <ExampleRow disabled text="Prüfe meine Änderungen" onSend={noop} onFill={noop} hints={hints} />
         </div>
       </div>
       <h3 className="ui-gallery-group-title">Problem</h3>

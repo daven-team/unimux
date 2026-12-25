@@ -18,11 +18,11 @@ export type HeadStep = string | { label: string; onClick?: () => void; testId?: 
 
 export type WorkHeadProps = CommonProps & NativeDivProps & {
   mark?: HeadMark;
-  /** Where I am, the thing itself last. The parts before it give up their room first. */
+  /** Where I am, the thing itself last. The parts before it give up their room first; in a narrow work a long path is "..." and the last. */
   path: readonly HeadStep[];
   /** One state, if there is one ("Tylko odczyt"). */
   state?: ReactNode;
-  /** A field or a switch that belongs to the thing (a filter, preview or source), before the action. */
+  /** A field or a switch that belongs to the thing (a filter, preview or source), before the action. The head gives a field its width. */
   children?: ReactNode;
   /** The one main action. `primary` fills it: at most one filled button in a view. */
   action?: Action & { primary?: boolean };
@@ -38,13 +38,25 @@ function Mark({ mark }: { mark: HeadMark }) {
   return <span className="ui-work-head__dot" data-user-color="" style={{ background: (mark as { dot: string }).dot }} />;
 }
 
+/** The parts before the last behind one "...", with the ways back in its menu. Drawn only where the CSS says there is no room. */
+function FoldedSteps({ steps }: { steps: readonly HeadStep[] }) {
+  const items = steps.map((step, i): MenuItem => {
+    const { label, onClick } = typeof step === 'string' ? { label: step, onClick: undefined } : step;
+    return { id: String(i), label, disabled: !onClick, onSelect: onClick };
+  });
+  return <MoreButton items={items} label={steps.map((step) => (typeof step === 'string' ? step : step.label)).join(' / ')} size="sm" className="ui-work-head__folded" />;
+}
+
 /** The first row of the work (--head-h): what it is and where, one state, one action, and "..." for the rest. */
 export function WorkHead({ mark, path, state, children, action, more, moreTestId, testId, className, ref, ...rest }: WorkHeadProps) {
+  // Beside a field even one part before the thing is too much for a narrow work.
+  const folds = path.length > 2 || (path.length > 1 && children != null && children !== false);
   return (
-    <div {...rest} ref={ref} className={cx('ui-work-head', className)} data-testid={testId}>
+    <div {...rest} ref={ref} className={cx('ui-work-head', folds && 'ui-work-head--folds', className)} data-testid={testId}>
       <div className="ui-work-head__row">
         {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
         <h2 className="ui-work-head__path">
+          {folds ? <FoldedSteps steps={path.slice(0, -1)} /> : null}
           {path.map((step, i) => {
             const { label, onClick, testId: stepId } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined } : step;
             return (
@@ -58,6 +70,7 @@ export function WorkHead({ mark, path, state, children, action, more, moreTestId
           })}
         </h2>
         {state != null && state !== false && state !== '' ? <Clip className="ui-work-head__state">{state}</Clip> : null}
+        <span className="ui-work-head__space" />
         <div className="ui-work-head__controls">{children}</div>
         {action ? <ActionButton action={action} variant={action.primary ? 'primary' : 'ghost'} size="sm" collapses /> : null}
         <MoreButton items={more} size="sm" testId={moreTestId} />

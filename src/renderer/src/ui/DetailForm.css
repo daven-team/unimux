@@ -6,8 +6,12 @@
 }
 .ui-detail-form__body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-5); min-height: 0; padding: var(--space-6); overflow-y: auto; }
 .ui-detail-form__body > * { flex: none; }
-.ui-detail-form__foot { display: flex; flex: none; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: 1px solid var(--border-subtle); }
-.ui-detail-form__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.ui-detail-form__body .ui-field { scroll-margin: var(--space-4); }
+/* A long failure scrolls in the foot, all of it in one piece: half of the form stays for the fields it is about. */
+.ui-detail-form__foot { display: flex; flex: none; flex-direction: column; box-sizing: border-box; max-height: min(50%, 300px); gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: 1px solid var(--border-subtle); }
+.ui-detail-form__problem { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: var(--radius-lg); }
+.ui-detail-form__problem .ui-problem__raw { max-height: none; }
+.ui-detail-form__buttons { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 /* A quiet button in front stands with its words in line with the fields. */
 .ui-detail-form__buttons > .ui-button--ghost:first-child { margin-left: calc(-1 * var(--space-5)); }
 .ui-detail-form__submit { margin-left: auto; }

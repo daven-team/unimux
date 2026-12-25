@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent } from 'react';
+import { useId, type KeyboardEvent, type MouseEvent } from 'react';
 import { Icon } from './Icon';
 import type { CommonProps } from './types';
 import { cx } from './cx';
@@ -19,11 +19,17 @@ export type ExampleRowProps = CommonProps & {
   onSend: (text: string) => void;
   /** Shift with a click or Enter, the right button or the menu key, and every way on an unfinished example. */
   onFill: (text: string) => void;
+  /**
+   * What the arrow and the pencil say, for a screen reader: `send` that a press sends it at once (and that Shift+Enter puts it
+   * into the field), `fill` that a press puts it there.
+   */
+  hints: { send: string; fill: string };
   disabled?: boolean;
 };
 
 /** One example to click: the sentence and a small arrow that says a click sends it (a pencil on one that goes to the field). */
-export function ExampleRow({ text, onSend, onFill, disabled = false, testId, className }: ExampleRowProps) {
+export function ExampleRow({ text, onSend, onFill, hints, disabled = false, testId, className }: ExampleRowProps) {
+  const hintId = useId();
   const fills = isUnfinishedExample(text);
   const onClick = (e: MouseEvent) => {
     // The second click of a double click would send it twice.
@@ -31,24 +37,28 @@ export function ExampleRow({ text, onSend, onFill, disabled = false, testId, cla
     (fills || e.shiftKey ? onFill : onSend)(text);
   };
   return (
-    <button
-      type="button"
-      className={cx('ui-example-row', className)}
-      disabled={disabled}
-      data-testid={testId}
-      data-example={fills ? 'fill' : 'send'}
-      onClick={onClick}
-      // A key that is held down clicks again and again.
-      onKeyDown={(e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}
-      onContextMenu={(e) => { e.preventDefault(); if (!disabled) onFill(text); }}
-    >
-      <span className="ui-example-row__text">{text}</span>
-      <Icon name={fills ? 'edit' : 'send'} size={14} className="ui-example-row__icon" />
-    </button>
+    <>
+      <button
+        type="button"
+        className={cx('ui-example-row', className)}
+        disabled={disabled}
+        aria-describedby={hintId}
+        data-testid={testId}
+        data-example={fills ? 'fill' : 'send'}
+        onClick={onClick}
+        // A key that is held down clicks again and again.
+        onKeyDown={(e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}
+        onContextMenu={(e) => { e.preventDefault(); if (!disabled) onFill(text); }}
+      >
+        <span className="ui-example-row__text">{text}</span>
+        <Icon name={fills ? 'edit' : 'send'} size={14} className="ui-example-row__icon" />
+      </button>
+      <span id={hintId} hidden>{fills ? hints.fill : hints.send}</span>
+    </>
   );
 }
 
-export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'disabled'> & {
+export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'hints' | 'disabled'> & {
   examples: readonly string[];
   ariaLabel: string;
   /** The test id of a row by its place. */

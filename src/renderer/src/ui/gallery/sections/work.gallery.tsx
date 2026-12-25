@@ -31,7 +31,7 @@ function Heads() {
     <>
       <Frame width={860}>
         <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas (local)', onClick: noop }, 'products']} state="Read only" action={{ label: 'Row', icon: 'plus', onClick: noop }} more={more}>
-          <SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Filter rows" className="ui-gallery-filter" />
+          <SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Filter rows" />
         </WorkHead>
         <div style={{ height: 40 }} />
         <FootBar count="1-100 of about 2,400"><IconButton icon="chevron-left" label="Previous page" size="sm" disabled /><IconButton icon="chevron-right" label="Next page" size="sm" /></FootBar>
@@ -50,6 +50,12 @@ function Heads() {
         <WorkHead mark="file" path={['Benutzereinstellungen.de.json']} />
         <div style={{ height: 40 }} />
         <FootBar count="3 nicht gespeicherte Änderungen"><Button size="sm" variant="ghost">Rückgängig</Button><Button size="sm" variant="primary">Änderungen speichern</Button></FootBar>
+      </Frame>
+      <Frame width={NARROW}>
+        <WorkHead mark="server" path={[{ label: 'server-prod', onClick: noop }, { label: 'kunden', onClick: noop }, 'public', 'rechnungspositionen']} state="Verbunden" action={{ label: 'Hochladen', icon: 'plus', onClick: noop }} more={more} />
+        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, { label: 'public', onClick: noop }, 'products']} action={{ label: 'Zeile hinzufügen', icon: 'plus', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen filtern" /></WorkHead>
+        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, 'products']} state="Schreibgeschützt" action={{ label: 'Zeile hinzufügen', icon: 'plus', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen durchsuchen" /></WorkHead>
+        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, 'products']} action={{ label: 'Zeile hinzufügen', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen suchen" /></WorkHead>
       </Frame>
     </>
   );

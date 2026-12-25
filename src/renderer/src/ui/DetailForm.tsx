@@ -1,7 +1,7 @@
 // DetailForm: the form of one thing. In the right panel its foot stands at the bottom edge; in the work (a new thing) the
 // same form is a column of --form-w in the middle with the foot under its last field. It has no box, no steps and no tabs:
 // groups are a space and a small title, and what is seldom needed waits under "Więcej".
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { useUiText } from './text';
@@ -17,7 +17,7 @@ export type DetailFormProps = CommonProps & NativeFormProps & {
   /** The words of the one filled button ("Zapisz", "Połącz"). */
   submitLabel: string;
   onSubmit: () => void;
-  /** The work of the button is under way: it turns and takes no second press. */
+  /** The work of the button is under way: it turns, keeps the focus and takes no second press. A wrong field is looked for when it ends. */
   busy?: boolean;
   disabled?: boolean;
   submitTestId?: string;
@@ -28,34 +28,45 @@ export type DetailFormProps = CommonProps & NativeFormProps & {
   ref?: Ref<HTMLFormElement>;
 };
 
+/** Puts the focus on the first control in `root` that is wrong, with the words under it in view. */
+function focusFirstWrong(root: HTMLElement | null): void {
+  const wrong = root?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  if (!wrong) return;
+  // The field first, with its error: the focus alone brings only the control into view.
+  wrong.closest('.ui-field')?.scrollIntoView?.({ block: 'nearest' });
+  wrong.focus();
+}
+
 /** A form with a foot that stays in view. After a press that finds something wrong the first wrong field has the focus. */
-export function DetailForm({ children, submitLabel, onSubmit, busy = false, disabled = false, submitTestId, secondary, problem, testId, className, onInput, ref, ...rest }: DetailFormProps) {
+export function DetailForm({ children, submitLabel, onSubmit, busy = false, disabled = false, submitTestId, secondary, problem, testId, className, onInput, onFocus, ref, ...rest }: DetailFormProps) {
   const body = useRef<HTMLDivElement>(null);
-  /** From a press to the next change of the user: later errors must not take the focus from what is being typed. */
+  /** From a press to its answer, unless the user goes on elsewhere before that: a later error must not take the focus. */
   const isChecking = useRef(false);
+  // A press that changes nothing outside (the same error again) must be looked at too.
+  const [, look] = useReducer((presses: number) => presses + 1, 0);
   useLayoutEffect(() => {
-    if (!isChecking.current) return;
-    const wrong = body.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (!wrong) return;
+    if (!isChecking.current || busy) return;
     isChecking.current = false;
-    wrong.focus();
+    focusFirstWrong(body.current);
   });
+  const goOn = () => { isChecking.current = false; };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // A form inside a panel can sit in the React tree of another one.
     e.stopPropagation();
     if (busy || disabled) return;
     isChecking.current = true;
+    look();
     onSubmit();
   };
   return (
-    <form {...rest} ref={ref} noValidate className={cx('ui-detail-form', className)} data-testid={testId} onSubmit={submit} onInput={(e) => { isChecking.current = false; onInput?.(e); }}>
-      <div ref={body} className="ui-detail-form__body" onPointerDown={() => { isChecking.current = false; }}>{children}</div>
+    <form {...rest} ref={ref} noValidate className={cx('ui-detail-form', className)} data-testid={testId} onSubmit={submit} onInput={(e) => { goOn(); onInput?.(e); }} onFocus={(e) => { goOn(); onFocus?.(e); }}>
+      <div ref={body} className="ui-detail-form__body" onPointerDown={goOn}>{children}</div>
       <div className="ui-detail-form__foot">
-        {problem}
+        {problem != null && problem !== false ? <div className="ui-detail-form__problem">{problem}</div> : null}
         <div className="ui-detail-form__buttons">
           {secondary}
-          <Button variant="primary" type="submit" className="ui-detail-form__submit" loading={busy} disabled={disabled} testId={submitTestId}>{submitLabel}</Button>
+          <Button variant="primary" type="submit" className="ui-detail-form__submit" loading={busy} keepsFocus disabled={disabled} testId={submitTestId}>{submitLabel}</Button>
         </div>
       </div>
     </form>
@@ -81,7 +92,7 @@ export function FormRow({ narrowLast = false, children, testId, className }: Com
 export type FormMoreProps = CommonProps & {
   /** A value inside differs from the default: what works differently must not be out of sight. */
   changed?: boolean;
-  /** A field inside is wrong: it stays open until that is put right. */
+  /** A field inside is wrong: it stays open until that is put right, and a press on the title leads to that field. */
   invalid?: boolean;
   children: ReactNode;
 };
@@ -90,16 +101,17 @@ export type FormMoreProps = CommonProps & {
 export function FormMore({ changed = false, invalid = false, children, testId, className }: FormMoreProps) {
   const tr = useUiText();
   const id = useId();
+  const inside = useRef<HTMLDivElement>(null);
   const [wanted, setWanted] = useState(changed || invalid);
   useEffect(() => { if (changed || invalid) setWanted(true); }, [changed, invalid]);
   // Not folded over an error, nor by itself when the last wrong character goes.
   const isOpen = wanted || invalid;
   return (
     <div className={cx('ui-form-more', className)}>
-      <button type="button" className="ui-form-more__toggle" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} data-testid={testId} onClick={() => setWanted(invalid || !wanted)}>
+      <button type="button" className="ui-form-more__toggle" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} data-testid={testId} onClick={() => { if (invalid) focusFirstWrong(inside.current); else setWanted(!wanted); }}>
         <Icon name="chevron-right" size={12} className={isOpen ? 'is-open' : undefined} />{tr('Więcej')}
       </button>
-      {isOpen ? <div id={id} className="ui-form-more__body">{children}</div> : null}
+      {isOpen ? <div ref={inside} id={id} className="ui-form-more__body">{children}</div> : null}
     </div>
   );
 }

@@ -9,9 +9,11 @@
 .ui-page__head, .ui-page__body { position: relative; box-sizing: border-box; width: 100%; max-width: var(--ui-page-w); margin: 0 auto; }
 
 .ui-page__head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); min-height: var(--control-h-lg); }
-.ui-page__title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
+.ui-page__title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: break-word; }
 .ui-page__end { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3) var(--space-4); min-width: 0; margin-left: auto; }
 .ui-page__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); min-width: 0; }
+.ui-page__buttons { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-4); min-width: 0; }
+.ui-page__buttons:empty { display: none; }
 .ui-page__tabs { flex: 1 0 100%; }
 .ui-page__note { display: flex; flex: 1 0 100%; align-items: center; gap: var(--space-3); margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 
@@ -27,13 +29,10 @@
 .ui-page__empty-action { margin-top: var(--space-5); }
 .ui-page__empty-content { display: flex; flex-direction: column; gap: var(--space-5); box-sizing: border-box; width: 100%; max-width: var(--dialog-w-md); margin-top: var(--space-5); text-align: start; }
 
-/* Narrow: the title and the buttons in one row, the controls, the tabs and the note each in one under it. */
+/* Narrow: the words of a title may wrap beside the controls and buttons, but no word breaks for them: they go under it then,
+   in the order the keys walk them. */
 @container (max-width: 560px) {
-  .ui-page__title { flex: 1 1 0; }
-  .ui-page__end { display: contents; }
-  .ui-page__controls { order: 1; flex: 1 0 100%; }
-  .ui-page__tabs { order: 2; }
-  .ui-page__note { order: 3; }
+  .ui-page__title { flex: 1 1 min-content; }
 }
 @media (max-width: 700px) { .ui-page { padding-inline: var(--space-6); } }
 @media (max-height: 560px) {

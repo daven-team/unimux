@@ -10,9 +10,9 @@ beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.
 
 describe('lists', () => {
   it('TreeRow says its level, whether it is open and chosen; the chevron and the actions keep their clicks', async () => {
-    const [choose, toggle, act] = [vi.fn(), vi.fn(), vi.fn()];
+    const [choose, toggle, act, rename] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
     const { container } = await mount(h('div', { role: 'tree', 'aria-label': 'Bazy danych' },
-      h(ui.TreeRow, { name: 'atlas', depth: 0, open: true, onToggle: toggle, onClick: choose, tabIndex: 0, actions: h(ui.IconButton, { icon: 'edit', label: 'Edytuj', onClick: act }) }),
+      h(ui.TreeRow, { name: 'atlas', depth: 0, open: true, onToggle: toggle, onClick: choose, onDoubleClick: rename, tabIndex: 0, actions: h(ui.IconButton, { icon: 'edit', label: 'Edytuj', onClick: act }) }),
       h(ui.TreeRow, { name: 'products', remark: 'tabela', depth: 1, selected: true, onClick: choose, style: { top: 26 } })));
     const [atlas, products] = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')];
     const aria = (el: Element) => ['aria-level', 'aria-expanded', 'aria-selected'].map((name) => el.getAttribute(name));
@@ -21,6 +21,12 @@ describe('lists', () => {
     atlas.querySelector<HTMLElement>('.ui-tree-row__chevron')!.click();
     atlas.querySelector('button')!.click();
     expect([toggle.mock.calls.length, act.mock.calls.length, choose.mock.calls.length]).toEqual([1, 1, 0]);
+    // Folded and unfolded quickly: no double click of the row, which renames in some trees.
+    const twice = (el: Element) => el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    twice(atlas.querySelector('.ui-tree-row__chevron')!);
+    expect(rename).not.toHaveBeenCalled();
+    twice(atlas.querySelector('.ui-tree-row__name')!);
+    expect(rename).toHaveBeenCalledTimes(1);
     // A row with nothing inside has no chevron to press: its place is part of the row.
     products.querySelector<HTMLElement>('.ui-tree-row__chevron')!.click();
     expect(choose).toHaveBeenCalledTimes(1);

@@ -18,7 +18,7 @@ export type ProblemProps = CommonProps & {
   onCopyDiagnostics?: () => void;
   /** Another mark than the red icon, for what is no failure (a grey clock for a limit). */
   mark?: ReactNode;
-  /** Reads it out when it appears (default). Off where it is part of a history that is drawn again. */
+  /** Reads the sentence out when it appears (default), not the buttons and the raw words. Off where it is part of a history that is drawn again. */
   announce?: boolean;
 };
 
@@ -30,10 +30,10 @@ export function Problem({ children, action, raw, onCopyDiagnostics, mark, announ
   const words = raw?.trim();
   const hasDetails = !!words || !!onCopyDiagnostics;
   return (
-    <div className={cx('ui-problem', className)} role={announce ? 'alert' : undefined} data-testid={testId}>
+    <div className={cx('ui-problem', className)} data-testid={testId}>
       <div className="ui-problem__row">
         <span className="ui-problem__mark">{mark ?? <Icon name="danger" size={16} className="ui-problem__icon" />}</span>
-        <div className="ui-problem__text">{children}</div>
+        <div className="ui-problem__text" role={announce ? 'alert' : undefined}>{children}</div>
         {hasDetails || action ? (
           <div className="ui-problem__buttons">
             {action ? <ActionButton action={action} size="sm" /> : null}
