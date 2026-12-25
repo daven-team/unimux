@@ -486,46 +486,25 @@ async fn stdio_only_agents_reach_unimux_through_the_bridge() {
     server.stop();
 }
 
+/// No ACP agent reads a message during its prompt, so none says it does: the user sees the message wait and can change it.
 #[tokio::test]
-async fn a_message_for_the_running_turn_is_its_next_prompt() {
+async fn a_message_to_an_agent_at_work_waits_in_the_queue_for_the_next_turn() {
     let h = Harness::acp("opencode", "approval").await;
     let t = h.thread().await;
     h.say(&t, "x").await;
     let req = h.until_approval(&t).await;
+    let steers = |e: &ThreadEvent| matches!(e, ThreadEvent::SessionReady { capabilities, .. } if capabilities.steer);
+    assert!(!h.events(&t).iter().any(steers));
     h.svc.send(&t, input("/scenario stream-text\nand this"), SendMode::Steer).await.unwrap();
+    let waits = |e: &ThreadEvent| matches!(e, ThreadEvent::QueueChanged { items } if items.len() == 1);
+    h.until(&t, "the waiting message", waits).await;
+    let messages = || h.events(&t).iter().filter(|e| matches!(e, ThreadEvent::UserMessage { .. })).count();
+    assert_eq!((messages(), h.sent("session/prompt").len()), (1, 1));
     h.answer(&req.request_id, &req.options[0].id).await;
-    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
-    assert_eq!(h.sent("session/prompt").len(), 2);
-    let all = h.events(&t);
-    let count = |is: fn(&ThreadEvent) -> bool| all.iter().filter(|e| is(e)).count();
-    assert_eq!(count(|e| matches!(e, ThreadEvent::TurnStarted { .. })), 1);
-    assert_eq!(count(|e| matches!(e, ThreadEvent::UserMessage { .. })), 2);
-    assert_eq!(count(|e| matches!(e, ThreadEvent::QueueChanged { .. })), 0);
-}
-
-#[tokio::test]
-async fn a_message_held_for_the_running_turn_is_on_disk_until_it_goes_out() {
-    let h = Harness::acp("opencode", "approval").await;
-    let t = h.thread().await;
-    h.say(&t, "x").await;
-    let req = h.until_approval(&t).await;
-    h.svc.send(&t, input("and this"), SendMode::Steer).await.unwrap();
-    h.until(&t, "message", |e| matches!(e, ThreadEvent::UserMessage { text, .. } if text == "and this")).await;
-    let file = h.dir.path().join(format!("data/chat/queues/{}.json", t.0));
-    let deadline = Instant::now() + PATIENCE;
-    while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("and this")) {
-        assert!(Instant::now() < deadline, "not on disk");
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    for _ in 0..2 {
+        assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
     }
-    h.answer(&req.request_id, &req.options[0].id).await;
-    // It runs and the turn goes on.
-    let req = h.until_approval(&t).await;
-    while file.exists() {
-        assert!(Instant::now() < deadline, "still on disk");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    h.answer(&req.request_id, &req.options[0].id).await;
-    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    assert_eq!((messages(), h.sent("session/prompt").len()), (2, 2));
 }
 
 /// A harness of OpenCode with a scenario file of `lines`.
