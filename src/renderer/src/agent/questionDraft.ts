@@ -36,6 +36,12 @@ export function choosingOwn(q: ApprovalQuestion, draft: AnswerDraft, isOwn: bool
   return { ...draft, isOwn, picked: isOwn && !q.multiSelect ? [] : draft.picked };
 }
 
+/** Whether the composer may take the answer: never a secret, which is written only in its card. */
+export const isWritten = (q: ApprovalQuestion): boolean => q.secret !== true && (!hasChoices(q) || takesOwn(q));
+
+/** The draft once the user wrote their answer: it stands beside the picked choices where several count, else in their place. */
+export const inWords = (q: ApprovalQuestion, draft: AnswerDraft, own: string): AnswerDraft => ({ ...choosingOwn(q, draft, true), own });
+
 /** The answer to one question; `null` while it has none. Several choices stay a list, so a comma in one parts nothing. */
 export function answerOf(q: ApprovalQuestion, draft: AnswerDraft = NO_ANSWER): string | string[] | null {
   // Spaces may belong to a password.

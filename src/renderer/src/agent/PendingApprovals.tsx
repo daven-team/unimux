@@ -10,7 +10,7 @@ import { shouldFocusApproval } from './approvalKeys';
 import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
 import { batchWith, NO_BATCH, paged, placeOf, type Batch } from './pendingBatch';
-import { draftKey } from './questionDraft';
+import { draftFor, draftKey, hasChoices, isWritten } from './questionDraft';
 import { useThread } from './threadIndex';
 import { usePendingApprovals, type PendingEntry } from './threadStore';
 import './cards/cards.css';
@@ -23,6 +23,12 @@ function isFocusElsewhere(): boolean {
 }
 
 const idOf = (pending: PendingEntry): string => ('requestId' in pending ? pending.requestId : pending.id);
+
+/** Whether the card has nothing to press but the button that skips it: its answer is written in the composer. */
+function isOnlyWritten(threadId: string, { questions = [] }: PendingEntry): boolean {
+  const first = questions[draftFor(draftKey(threadId, questions)).step];
+  return first !== undefined && isWritten(first) && !hasChoices(first);
+}
 
 interface Shown {
   requests: readonly PendingEntry[];
@@ -70,7 +76,12 @@ function Pending({ threadId }: { threadId: string }): JSX.Element {
     const isWaitedFor = batch.waiting.some((w) => w.id === shown && w.blocks);
     if (!card || !isWaitedFor || cutOff || isFocusElsewhere()) return;
     // Agent mode stays mounted while it is hidden.
-    if (shouldFocusApproval({ visible: card.clientHeight > 0, composerText: composerField()?.value ?? '' })) focusNewCard(card);
+    if (!shouldFocusApproval({ visible: card.clientHeight > 0, composerText: composerField()?.value ?? '' })) return;
+    const request = requests.find((pending) => idOf(pending) === shown)!;
+    if (isOnlyWritten(threadId, request)) return composerField()?.focus();
+    focusNewCard(card);
+    // The button that refuses, when unimux itself asks about something that cannot be taken back.
+    if ('requestId' in request && request.app?.cancelFirst) card.querySelector<HTMLElement>('[aria-keyshortcuts="Escape"]')?.focus();
   }, [shown]);
 
   // The open question that a request turned into takes the place and the focus of its card, unless another request comes first.
@@ -112,9 +123,9 @@ function Pending({ threadId }: { threadId: string }): JSX.Element {
               {/* The others stay mounted: what was typed, picked or unfolded in them is there when their turn comes. */}
               {requests.map((request) => (
                 <div key={idOf(request)} className="chat-pending__card" hidden={idOf(request) !== shown}>
-                  {!('requestId' in request) ? <OpenQuestionCard item={request} />
-                    : request.kind === 'question' ? <QuestionCard request={request} cwd={cwd} lostFocus={lostFocus} />
-                      : <ApprovalCard request={request} cwd={cwd} takesReason={takesReason} />}
+                  {!('requestId' in request) ? <OpenQuestionCard item={request} isShown={idOf(request) === shown} />
+                    : request.kind === 'question' ? <QuestionCard request={request} cwd={cwd} isShown={idOf(request) === shown} lostFocus={lostFocus} />
+                      : <ApprovalCard request={request} cwd={cwd} isShown={idOf(request) === shown} takesReason={takesReason} />}
                 </div>
               ))}
             </CardPlace>

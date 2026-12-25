@@ -42,14 +42,14 @@ export function slashSkills(skills: readonly SkillEntry[], provider: string, que
     .map(({ skillRef, name }) => ({ kind: 'skill', id: skillRef, name }));
 }
 
-/** The skills of the user and of the project, read when the menu opens; the ones of before until then. */
-export function useSlashSkills(projectId: string, isOpen: boolean): readonly SkillEntry[] {
-  const [skills, setSkills] = useState<readonly SkillEntry[]>([]);
+/** The skills of the user and of the project, read when the menu opens; the ones of before until then, `null` before the first time. */
+export function useSlashSkills(projectId: string, isOpen: boolean): readonly SkillEntry[] | null {
+  const [skills, setSkills] = useState<readonly SkillEntry[] | null>(null);
   useEffect(() => {
     if (!isOpen) return undefined;
     let isLate = false;
     // Without an answer the prompts are still there.
-    const read = () => void window.mc.skills.list(projectId || undefined).then((all) => { if (!isLate) setSkills(all); }, () => undefined);
+    const read = () => void window.mc.skills.list(projectId || undefined).then((all) => { if (!isLate) setSkills(all); }, () => { if (!isLate) setSkills((known) => known ?? []); });
     read();
     const off = window.mc.on('skills:changed', read);
     return () => {
@@ -71,8 +71,8 @@ interface SlashPromptsProps {
   onPick: (choice: SlashChoice) => void;
   /** Esc or a press elsewhere. */
   onClose: () => void;
-  /** A letter in the menu: it belongs to the field. */
-  onType: () => void;
+  /** A letter in the menu: it belongs to the field. Without it the menu has the focus and finds its rows by their letters. */
+  onType?: () => void;
 }
 
 export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, onType }: SlashPromptsProps) {
@@ -91,7 +91,7 @@ export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, on
   });
 
   function onKeyDownCapture(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.altKey || e.metaKey || e.key === ' ' || e.key.length > 1 && e.key !== 'Backspace') return;
+    if (!onType || e.ctrlKey || e.altKey || e.metaKey || e.key === ' ' || e.key.length > 1 && e.key !== 'Backspace') return;
     e.stopPropagation();
     onType();
   }
@@ -107,11 +107,12 @@ export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, on
   return host && createPortal(
     <div ref={ref} onKeyDownCapture={onKeyDownCapture} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       <Menu
-        items={[...group('prompt', tr('Prompty')), ...group('skill', tr('Umiejętności'))]}
+        items={choices.length > 0 ? [...group('prompt', tr('Prompty')), ...group('skill', tr('Umiejętności'))]
+          : [{ id: 'none', label: tr('Nie masz jeszcze umiejętności ani promptów'), disabled: true }]}
         ariaLabel={tr('Prompty i umiejętności')}
         anchor={rect}
         placement="top-start"
-        autoFocus="none"
+        autoFocus={onType ? 'none' : 'first'}
         demoStates={focused || !picked ? undefined : { [picked.id]: 'hover' }}
         onClose={onClose}
         testId="chat-prompts"

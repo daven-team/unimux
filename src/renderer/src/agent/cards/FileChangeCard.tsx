@@ -1,4 +1,5 @@
 import type { FileChangeEntry, FileChangeKind } from '../../../../shared/chatEvents';
+import { GIT_DIFF_LINES } from '../../../../shared/git';
 import type { MessageKey } from '../../../../shared/i18n';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { visibleText } from '../../dashboard/scriptText';
@@ -24,7 +25,7 @@ const FIRST_LINES = 500;
 /** The lines of one file. Mounted only while open: a closed diff is never parsed. */
 function Diff({ text, index, proposed }: { text: string; index: number; proposed?: boolean }) {
   const { tr } = useI18n();
-  const { shown, width, total, more, cut, showMore } = useUnifiedDiff(text, FIRST_LINES, proposed);
+  const { shown, width, total, more, cut, showMore } = useUnifiedDiff(text, proposed ? GIT_DIFF_LINES : FIRST_LINES, proposed);
   if (shown.length === 0) return <div className="chat-file__note">{tr('Brak różnic do pokazania.')}</div>;
   return (
     <div className="chat-diff">

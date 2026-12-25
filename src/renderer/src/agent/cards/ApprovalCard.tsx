@@ -1,21 +1,21 @@
 /** What an agent wants to do and waits to be allowed: a command, a change of files, a tool, a plan or a permission. */
-import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
-import { InputFields, LongText, TEXT_SHOWN, type InputField } from '../../components/InputFields';
+import { InputFields, LongText, type InputField } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
-import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
-import { Textarea } from '../../ui/Textarea';
-import { decisionWith, defaultDeny, planApproval, planDecision } from '../approvalKeys';
+import { decisionOf, defaultAllow, defaultDeny, planApproval, refusal } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
+import { useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
 import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
 import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
-import { OptionButton, REASON_FIELD, RequestCard, useRespond, type RequestProps } from './RequestCard';
+import { OptionButton, RequestCard, useRespond, type RequestProps } from './RequestCard';
+import { useRowThread } from './threadContext';
 
 type Details = Record<string, unknown>;
 
@@ -30,13 +30,7 @@ function inputOf(details: Details): unknown {
   return input === null || (typeof input === 'object' && Object.keys(input).length === 0) ? undefined : input;
 }
 
-/** The input as JSON. The longest fields stand last, so a cut never hides a short one behind them. */
-function inputText(input: unknown): string {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return JSON.stringify(input, null, 2);
-  const size = (v: unknown): number => JSON.stringify(v)?.length ?? 0;
-  const json = JSON.stringify(input, null, 2);
-  return json.length <= TEXT_SHOWN ? json : JSON.stringify(Object.fromEntries(Object.entries(input).sort(([, a], [, b]) => size(a) - size(b))), null, 2);
-}
+const inputText = (input: unknown): string => JSON.stringify(input, null, 2);
 
 /** What the details say and the card has no other place for: their own fields but the `shown` ones, and those of their `input`. */
 function otherFields({ input, ...own }: Details, shown: readonly string[]): InputField[] {
@@ -58,7 +52,7 @@ function Command({ request, cwd }: RequestProps) {
         {/* The summary may be cut. */}
         <div>{visibleText(textOf(details.command) || request.summary)}</div>
       </div>
-      <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} />
+      <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} whole />
     </>
   );
 }
@@ -72,7 +66,7 @@ function Files({ request, cwd }: RequestProps) {
   let part = false;
   if (Array.isArray(changes) && changes.length > 0) {
     part = (changes as FileChangeEntry[]).some((c) => c.truncated || !c.unifiedDiff);
-    files = <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} proposed /></Card>;
+    files = <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} expanded proposed /></Card>;
   } else {
     const names = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
     files = <div className="chat-request__code" tabIndex={0}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</div>;
@@ -81,7 +75,7 @@ function Files({ request, cwd }: RequestProps) {
     <>
       {files}
       {part && details.input !== undefined && <div className="input-cut">{tr('Diff nie pokazuje całej zmiany. Pełne dane są poniżej.')}</div>}
-      <InputFields fields={fields} />
+      <InputFields fields={fields} whole />
     </>
   );
 }
@@ -108,22 +102,30 @@ function linesOf(input: unknown): [name: string, value: string][] | null {
   return isShort ? (lines as [string, string][]) : null;
 }
 
+/** The tool that is asked for; some agents give a sentence instead of a name. */
+const toolOf = ({ summary, details }: ApprovalRequest): string => summary || textOf(detailsOf(details).tool);
+
+/** The name of the tool as the title says it, whole: the tool of a server by its own name and that of the server. */
+function shortTool(request: ApprovalRequest): string | null {
+  const name = toolOf(request);
+  const [, server, tool] = /^([\w.-]{1,60}): ([\w./-]{1,60})$/.exec(name) ?? /^mcp__([\w.-]{1,60}?)__([\w./-]{1,60})$/.exec(name) ?? [];
+  if (!tool && !/^[\w./-]{1,60}$/.test(name)) return null;
+  return tool ? `${tool} (${server})` : name;
+}
+
 function ToolInput({ request }: RequestProps) {
-  const { tr } = useI18n();
-  const details = detailsOf(request.details);
   const input = useMemo(() => inputOf(detailsOf(request.details)), [request]);
   const lines = useMemo(() => linesOf(input), [input]);
   const text = useMemo(() => (input === undefined || lines ? '' : inputText(input)), [input, lines]);
-  const names = typeof input === 'object' && input !== null && !Array.isArray(input) ? visibleText(Object.keys(input).join(', ')) : '';
   return (
     <>
-      <div className="chat-request__name">{visibleText(request.summary || textOf(details.tool))}</div>
+      {!shortTool(request) && <div className="chat-request__name">{visibleText(toolOf(request))}</div>}
       {lines && (
         <dl className="chat-request__lines">
           {lines.map(([name, value]) => <div key={name}><dt>{name}: </dt><dd>{visibleText(value)}</dd></div>)}
         </dl>
       )}
-      {text && <LongText className="chat-request__code" text={text} whenCut={names && tr('Pola wejścia: {names}', { names })} />}
+      {text && <LongText className="chat-request__code" text={text} whole />}
     </>
   );
 }
@@ -139,7 +141,7 @@ function Plan({ request, cwd }: RequestProps) {
       <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
       {UNDRAWN.test(plan) && <>
         <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
-        <LongText className="chat-request__code" text={plan} />
+        <LongText className="chat-request__code" text={plan} whole />
       </>}
     </>
   );
@@ -164,7 +166,7 @@ function Permissions({ request, cwd }: RequestProps) {
   return (
     <>
       <div className="chat-request__code" tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
-      <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} />
+      <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} whole />
     </>
   );
 }
@@ -187,63 +189,76 @@ function reasonOf({ kind, summary, details }: RequestProps['request']): string {
   return summary.includes(why) ? '' : why;
 }
 
-interface ApprovalCardProps extends RequestProps {
-  /** The provider passes the reason of a denial on to the agent. */
-  takesReason: boolean;
+/** What the agent wants, as a question. */
+function titleOf(request: ApprovalRequest, tr: (key: MessageKey, params?: MessageParams) => string): string {
+  if (request.app) return visibleText(tr(request.app.titleKey as MessageKey, request.app.params));
+  switch (request.kind) {
+    case 'command': return tr('Uruchomić polecenie?');
+    case 'fileChange': {
+      const { changes, paths } = detailsOf(request.details);
+      const count = [changes, paths].map((all) => (Array.isArray(all) ? all.length : 0)).find((n) => n > 0);
+      return count ? tr('Zmienić pliki? ({count})', { count }) : tr('Zmienić pliki?');
+    }
+    case 'tool': {
+      const name = shortTool(request);
+      return name ? tr('Użyć narzędzia {name}?', { name }) : tr('Agent prosi o zgodę');
+    }
+    case 'plan': return tr('Zatwierdzić plan?');
+    case 'permissions': return tr('Dać dostęp?');
+    default: return tr('Agent prosi o zgodę');
+  }
+}
+
+/** What unimux itself asks: a few plain lines. */
+function AppLines({ lines }: { lines: NonNullable<ApprovalRequest['app']>['lines'] }) {
+  const { tr } = useI18n();
+  return <>{lines.map(({ key, params }, i) => <div key={i} className="chat-request__text">{visibleText(tr(key as MessageKey, params))}</div>)}</>;
 }
 
 /** Shorter words for an answer, where they still name all that it allows. */
-const SHORT_LABELS: Partial<Record<string, MessageKey>> = { 'Zezwalaj na każde użycie {tool} w tej sesji': 'Zezwalaj na {tool} w tej sesji' };
+const SHORT_LABELS: Partial<Record<string, MessageKey>> = {
+  'Zezwól raz': 'Zezwól', 'Zatwierdź plan': 'Zatwierdź', 'Zezwalaj na każde użycie {tool} w tej sesji': 'Zezwalaj na {tool} w tej sesji',
+};
 
-export function ApprovalCard({ request, cwd, takesReason }: ApprovalCardProps) {
-  const { tr } = useI18n();
+interface ApprovalCardProps extends RequestProps {
+  /** It is the card on screen: what the user writes in the composer refuses it. */
+  isShown: boolean;
+  /** The provider passes the user's words of a refusal on to the agent. */
+  takesReason: boolean;
+}
+
+export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCardProps) {
   const { sending, respond } = useRespond(request.requestId);
-  const [note, setNote] = useState('');
-  const [isExplaining, setExplaining] = useState(false);
-  const why = useRef<HTMLTextAreaElement>(null);
-  const { options } = request;
+  const { tr } = useI18n();
+  const threadId = useRowThread();
+  const { options, app } = request;
   const isPlan = request.kind === 'plan';
-  const approval = planApproval(options);
-  const shown = isPlan ? [approval, defaultDeny(options)].filter((o) => o !== null) : options;
+  const allow = isPlan ? planApproval(options) : defaultAllow(options);
+  const deny = defaultDeny(options);
+  // The two that answer stand last and together, what reaches further before them. To cancel is to refuse here: the stop button ends the turn.
+  const others = isPlan ? [] : options.filter((o) => o !== allow && o !== deny && !(o.kind === 'cancel' && deny));
   const reason = reasonOf(request);
-  const asksWhy = takesReason && ['command', 'fileChange', 'tool'].includes(request.kind) && defaultDeny(options) !== null;
+  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === allow ? 'Zatwierdź' : 'Odmów');
 
-  const pick = (optionId: string) => void respond(isPlan ? planDecision(request, optionId === approval?.id, note) : decisionWith(request, optionId, note));
-  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === approval ? 'Zatwierdź' : 'Odrzuć');
+  useFieldCard(threadId, isShown ? { id: request.requestId, kind: 'permission', allow: isPlan ? 'Zatwierdź' : 'Zezwól' } : null, async (text) => {
+    if (!await respond(refusal(request, text))) return 'failed';
+    return takesReason || app ? 'sent' : 'next';
+  });
 
+  const pick = (optionId: string) => void respond(decisionOf(request, optionId));
+  const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} disabled={sending} onPick={pick} />;
   return (
-    <RequestCard request={request} title="Agent prosi o zgodę" onPick={pick}>
+    <RequestCard request={request} title={titleOf(request, tr)} isCareful={app?.cancelFirst} onPick={pick}>
       <div className="chat-request__body">
-        <Body request={request} cwd={cwd} />
-        {reason && <div className="chat-request__text">{visibleText(reason)}</div>}
+        {app ? <AppLines lines={app.lines} /> : <Body request={request} cwd={cwd} />}
+        {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       </div>
-      {isPlan && (
-        <Textarea
-          value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Notatka dla agenta (opcjonalnie)')}
-          placeholder={tr('Notatka dla agenta (opcjonalnie)')} testId={`approval-note-${request.requestId}`}
-        />
-      )}
-      {asksWhy && isExplaining && (
-        <Textarea
-          ref={why} autoFocus className={REASON_FIELD} value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Powód odmowy dla agenta (opcjonalnie)')}
-          placeholder={tr('Powód odmowy dla agenta (opcjonalnie)')} testId={`approval-reason-${request.requestId}`}
-        />
-      )}
       <div className="chat-request__options">
-        {shown.map((o) => (
-          <Fragment key={o.id}>
-            <OptionButton option={o} options={options} label={label(o)} disabled={sending} onPick={pick} />
-            {/* It stays with the field open: a button in its place would get the second click of two. */}
-            {asksWhy && o === defaultDeny(options) && (
-              <Button
-                variant="link" size="sm" className="chat-request__why" disabled={sending} testId={`approval-why-${request.requestId}`}
-                onClick={() => { setExplaining(true); why.current?.focus(); }}
-              >
-                {tr('Podaj powód')}
-              </Button>
-            )}
-          </Fragment>
-        ))}
+        {others.map(button)}
+        <span className="chat-request__main">
+          {deny && button(deny)}
+          {allow && button(allow)}
+        </span>
       </div>
     </RequestCard>
   );
@@ -260,10 +275,12 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   if (!outcome) return null;
   const by = SETTLED_BY[outcome.by];
   const isUnanswered = request.kind === 'question' && outcome.by !== 'user';
-  const what = visibleText(accessLines(request, tr).join(', ') || request.summary);
+  const what = visibleText(request.app ? tr(request.app.titleKey as MessageKey, request.app.params) : accessLines(request, tr).join(', ') || request.summary);
   return (
     <div className="chat-outcome">
-      <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>
+      {outcome.note
+        ? <span className="chat-outcome__said">{tr('Odmówiono: {text}', { text: visibleText(outcome.note) })}</span>
+        : <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>}
       {outcome.answers && request.questions
         ? <AnsweredQuestions questions={answersTo(request.questions, outcome.answers)} />
         : <span className="chat-outcome__what" title={what}>{what}</span>}

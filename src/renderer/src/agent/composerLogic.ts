@@ -1,5 +1,5 @@
 /** What the composer decides without a DOM: its keys, dropped files and changes of the queue. */
-import type { Attachment } from '../../../shared/chat';
+import type { AgentModeSettings, Attachment } from '../../../shared/chat';
 import type { AdapterCaps, QueuedMessage } from '../../../shared/chatEvents';
 import { buildPathText, type DropKind, type DropText } from '../../../shared/pathDrop';
 import type { AppPlatform } from '../../../shared/platform';
@@ -13,15 +13,17 @@ const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 /** `sendLater`: once the agent is done, when it works now. */
 export type ComposerKey = 'send' | 'sendLater' | 'newline' | 'recall' | 'slash' | 'none';
 
+/** `sendKey`: `modEnter` sends with Ctrl+Enter, and Enter is a new line; what waits for the agent goes with Shift too. */
 export function composerKey(
   e: { key: string; shiftKey: boolean; isComposing: boolean; /** Ctrl, on macOS Cmd. */ isMod?: boolean },
   s: { text: string; quotes?: readonly string[]; history: readonly string[]; attachments?: readonly Attachment[]; isAdding?: boolean },
+  sendKey?: AgentModeSettings['sendKey'],
 ): ComposerKey {
   if (e.isComposing) return 'none';
   if (e.key === 'Enter') {
-    if (e.shiftKey) return 'newline';
+    if (sendKey === 'modEnter' ? !e.isMod : e.shiftKey) return 'newline';
     if (!s.text.trim() && !s.attachments?.length && !s.isAdding) return 'none';
-    return e.isMod ? 'sendLater' : 'send';
+    return (sendKey === 'modEnter' ? e.shiftKey : e.isMod) ? 'sendLater' : 'send';
   }
   if (e.key === 'ArrowUp' && !e.shiftKey && recalledText(s.history, s.text, s.quotes) !== null) return 'recall';
   return e.key === '/' && s.text === '' ? 'slash' : 'none';
@@ -81,6 +83,15 @@ export function moveQueued(items: readonly QueuedMessage[], id: string, dir: -1 
   const from = next.findIndex((m) => m.id === id);
   const to = from + dir;
   if (from >= 0 && to >= 0 && to < next.length) [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** Puts a message in the place of another one. */
+export function moveQueuedTo(items: readonly QueuedMessage[], id: string, to: number): QueuedMessage[] {
+  const moved = items.find((m) => m.id === id);
+  if (!moved) return [...items];
+  const next = items.filter((m) => m.id !== id);
+  next.splice(to, 0, moved);
   return next;
 }
 

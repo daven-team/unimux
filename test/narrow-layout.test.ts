@@ -23,7 +23,7 @@ it('a low chat takes height from the requests, then from the queue, and never fr
   const dock = rule(composer, '.chat-dock');
   const box = rule(composer, '.chat-composer');
   expect(dock).toContain('min-height: 0');
-  expect(box).toContain('min-height: 0');
+  expect(box).toContain('min-height: var(--chat-field)');
   expect(shrink(dock)).toBe(1);
   expect(shrink(rule(sheet('agent/cards/requests.css'), '.chat-pending'))).toBeGreaterThanOrEqual(1000);
   expect(shrink(rule(sheet('agent/chatView.css'), '.chat-view__blank'))).toBeGreaterThanOrEqual(1000);
@@ -37,17 +37,19 @@ it('the conversation has no box of its own, so its parts stand in the column of 
   expect(css).toContain(':is(.chat-view, .chat-conversation) > .chat-notice');
 });
 
-it('one waiting message has no empty strip under it: only a reason takes the room of a second line', () => {
+it('one waiting message has no empty strip under it, with a reason or without one', () => {
   const css = sheet('agent/composer.css');
-  expect(rule(css, '.chat-queue')).toContain('min-height: 61px');
-  expect(css.match(/^.*min-height: 92px.*$/gm)).toEqual(['.chat-queue:has(.chat-queue__wait:not(:empty)) { min-height: 92px; }']);
+  // The head, one row, the padding and the border.
+  expect(rule(css, '.chat-queue')).toContain('min-height: 70px');
+  expect(rule(css, '.chat-queue__head')).toContain('min-height: var(--control-h-md)');
+  expect(css.match(/^\.chat-queue(?=[ :.])[^{]*\{[^}]*min-height/gm)).toHaveLength(1);
 });
 
 it('a request in a low window has smaller gaps, so that its buttons stay in the card', () => {
   const css = sheet('agent/cards/requests.css');
   const low = css.slice(css.indexOf('@media (max-height: 600px) {\n')).split('\n}')[0];
-  expect(low).toMatch(/\.chat-pending \{ padding-block: var\(--space-2\); \}/);
-  expect(low).toMatch(/\.chat-request \{ gap: var\(--space-2\); padding: var\(--space-3\) var\(--space-4\); \}/);
+  expect(low).toMatch(/\.chat-pending \{ max-height: 200px; padding-block: var\(--space-2\); \}/);
+  expect(low).toMatch(/\.chat-request \{ gap: var\(--space-2\); padding: var\(--space-4\) var\(--space-5\); \}/);
   // As strong as the rules it changes, so it comes after them.
   expect(css.indexOf(low)).toBeGreaterThan(Math.max(css.indexOf('\n.chat-pending {'), css.indexOf('\n.chat-request {')));
 });
@@ -55,20 +57,15 @@ it('a request in a low window has smaller gaps, so that its buttons stay in the 
 /** What `query` holds at its `n`th place in the sheet. */
 const media = (css: string, query: string, n = 0) => css.split(`\n@media (${query}) {\n`)[n + 1].split('\n}')[0];
 
-it('while a request waits in a low window, the queue, the hint and the field leave the height to its answers', () => {
+it('in a low window the messages keep three lines, and the field leaves the height to the answers of a request', () => {
   const css = sheet('agent/composer.css');
   const low = media(css, 'max-height: 600px');
+  expect(rule(sheet('agent/messageList.css'), '.chat-list')).toContain('min-height: 72px');
   expect(low).toMatch(/> \.chat-composer__hint \{[^}]*text-overflow: ellipsis; white-space: nowrap; \}/);
-  // One message, unless the user edits one or has to decide about its pictures.
-  expect(low).toContain('> .chat-queue:not(:has(.chat-queue__edit, .chat-queue__held)) { max-height: 63px; }');
-  expect(low).toMatch(/~ \.chat-composer \.chat-composer__field\.ui-textarea \{ max-height: [^}]*100vh/);
-  const narrow = media(css, 'max-height: 600px', 1);
-  expect(narrow).toContain('@container chat-view (max-width: 440px)');
-  // The hint takes the place of the title instead of the height of the card.
-  expect(narrow).toContain('.chat-queue:has(+ .chat-composer__hint) > .chat-queue__head { display: none; }');
-  // Only while a request waits, and as strong as the rules they change, so after them.
-  expect([...low.matchAll(/max-height/g)].length).toBe([...low.matchAll(/\.chat-pending:not\(:empty\) ~[^}]*max-height/g)].length);
-  expect(css.indexOf(low)).toBeGreaterThan(css.indexOf('\n.chat-queue__edit {'));
+  // Only while a request waits, and as strong as the rule it changes, so after it.
+  expect(low).toMatch(/\.chat-pending:not\(:empty\) ~ \.chat-dock \.chat-composer__field\.ui-textarea \{ max-height: [^}]*100vh/);
+  expect([...low.matchAll(/max-height/g)]).toHaveLength(1);
+  expect(css.indexOf(low)).toBeGreaterThan(css.indexOf('\n.chat-composer .chat-composer__field'));
 });
 
 it('the toasts stand above the composer of a chat, and where there is no room they begin under the title bar', () => {
