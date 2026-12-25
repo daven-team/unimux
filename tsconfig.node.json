@@ -16,6 +16,8 @@
   },
   "include": [
     "vite.messages.ts",
+    "vite.bridge.ts",
+    "vite.config.desk.ts",
     "vite.config.tauri.ts",
     "vitest.config.mts",
     "src/shared/**/*",

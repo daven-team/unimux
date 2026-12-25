@@ -1,0 +1,95 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build, resolveConfig } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const root = join(__dirname, '..');
+const read = (path: string) => readFileSync(join(root, path), 'utf8');
+const policy = (html: string) => /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1];
+
+describe('the built pages of the desktop', () => {
+  let out: string;
+  const page = (name: string) => readFileSync(join(out, `${name}.html`), 'utf8');
+  /** Every script and style of a page: what its HTML names and what those import. */
+  const loaded = (html: string) => {
+    const files = new Set<string>();
+    const visit = (text: string) => {
+      for (const [, name] of text.matchAll(/["'(]\.\/(?:assets\/)?([\w-]+\.(?:js|css))["')]/g)) {
+        const path = readdirSync(join(out, 'assets')).includes(name) ? join(out, 'assets', name) : join(out, name);
+        if (files.has(path)) continue;
+        files.add(path);
+        visit(readFileSync(path, 'utf8'));
+      }
+    };
+    visit(html);
+    return [...files].map((path) => readFileSync(path));
+  };
+
+  beforeAll(async () => {
+    out = mkdtempSync(join(tmpdir(), 'desk-pages-'));
+    await build({ configFile: join(root, 'vite.config.desk.ts'), logLevel: 'silent', build: { outDir: out } });
+  }, 60000);
+  afterAll(() => rmSync(out, { recursive: true, force: true }));
+
+  it('every page keeps its own policy, and it lets nothing in from outside', () => {
+    for (const name of ['desk-dock', 'desk-island', 'desk-chat']) {
+      const rules = policy(page(name));
+      expect(rules, name).toBe(policy(read(`src/renderer/${name}.html`)));
+      expect(rules).toMatch(/^default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self';/);
+      expect(rules).toContain("frame-src 'none'");
+      expect(rules).not.toContain('unsafe');
+      expect(page(name)).not.toMatch(/<script(?![^>]*\ssrc=)|<style|\sstyle=/);
+    }
+    for (const name of ['desk-dock', 'desk-island']) expect(policy(page(name))).toContain("connect-src 'none'");
+    expect(policy(page('desk-chat'))).toContain('connect-src ipc: http://ipc.localhost;');
+  });
+
+  it('the dock and the island have no bridge and stay under 30 KB each, the small chat gets its bridge first', () => {
+    for (const name of ['desk-dock', 'desk-island']) {
+      const files = loaded(page(name));
+      expect(files.length, name).toBeGreaterThan(2);
+      expect(files.reduce((sum, file) => sum + file.length, 0), name).toBeLessThanOrEqual(30 * 1024);
+      expect(files.join('\n')).not.toMatch(/__TAURI|createRoot/);
+    }
+    expect([...page('desk-chat').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual(['./mc-bridge.js', expect.stringMatching(/^\.\/assets\/desk-chat-/)]);
+    expect(readdirSync(out)).toContain('mc-bridge.js');
+  });
+
+  it('the main window is built without them, before them, and keeps its files', async () => {
+    const main = await resolveConfig({ configFile: join(root, 'vite.config.tauri.ts'), logLevel: 'silent' }, 'build');
+    const desk = await resolveConfig({ configFile: join(root, 'vite.config.desk.ts'), logLevel: 'silent' }, 'build');
+    expect(main.build.rolldownOptions.input).toBeUndefined();
+    expect(main.plugins.filter(({ name }) => name === 'mc-tauri-bridge')).toHaveLength(1);
+    expect(desk.build.emptyOutDir).toBe(false);
+    expect(desk.build.outDir).toBe(join(main.build.outDir, 'desk'));
+    expect((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts['build:ui']).toMatch(/vite\.config\.tauri\.ts && npm run build:desk$/);
+    const source = join(root, 'src/renderer/src');
+    for (const file of readdirSync(source, { recursive: true, encoding: 'utf8' })) {
+      if (/^desk[\\/]/.test(file) || !/\.tsx?$/.test(file)) continue;
+      expect(readFileSync(join(source, file), 'utf8'), file).not.toMatch(/from '(?:\.\.?\/)+desk\//);
+    }
+  });
+});
+
+describe('the windows of the desktop', () => {
+  const app = 'src-tauri/crates/unimux-app';
+
+  it('only the small chat has a capability, and only what its page needs', () => {
+    const files = readdirSync(join(root, app, 'capabilities')).map((file) => JSON.parse(read(`${app}/capabilities/${file}`)) as { windows: string[]; permissions: string[] });
+    const naming = files.filter(({ windows }) => windows.some((name) => name.startsWith('desk-') || name === '*'));
+    expect(naming.map(({ windows }) => windows)).toEqual([['desk-chat']]);
+    expect(naming[0].permissions).toEqual([
+      'core:event:allow-listen', 'core:event:allow-unlisten',
+      'allow-mc-invoke', 'allow-mc-send', 'allow-mc-invoke-raw', 'allow-mc-port-attach', 'allow-mc-port-post',
+    ]);
+  });
+
+  it('the small chat is built with its own guards, the dock and the island never as a Tauri page', () => {
+    const chat = read(`${app}/src/desk/chat_window.rs`);
+    for (const guard of ['.on_navigation(stays)', 'NewWindowResponse::Deny', '.visible(false)', '.skip_taskbar(true)', '.disable_drag_drop_handler()']) expect(chat).toContain(guard);
+    const panels = read(`${app}/src/desk/window.rs`);
+    for (const guard of ['add_NavigationStarting', 'add_NewWindowRequested', 'add_PermissionRequested', 'webview_settings(&core)', 'WS_EX_NOACTIVATE']) expect(panels).toContain(guard);
+    expect(panels).not.toMatch(/WebviewWindowBuilder|AddScriptToExecuteOnDocumentCreated|AddHostObjectToScript/);
+  });
+});
