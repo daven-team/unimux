@@ -19,6 +19,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use unimux_accounts::activate::has_claude_config;
 use unimux_accounts::claude::{ClaudeAccounts, LoginProbes};
 use unimux_accounts::codex::CodexIdentity;
 use unimux_accounts::codex_activate::{CodexActivateDeps, read_live_codex_identity};
@@ -58,6 +59,9 @@ static USAGE_REFRESH: Mutex<Option<UsageRefresh>> = Mutex::new(None);
 const CLI_WAIT: u64 = unimux_agents::cli::CLI_WAIT_MS;
 /// `execText`'s timeout.
 const EXEC_TIMEOUT_MS: u64 = 15_000;
+/// How long a sign-in waits for the account slot: a look at the live login (after a sign-in, before a poll) holds it for a
+/// moment, a swap for longer.
+const SLOT_WAIT: Duration = Duration::from_secs(2);
 
 /// A5: what a finished login changed is read at once (`usage.refresh(true, true, subject)`).
 pub fn set_usage_refresh(refresh: impl Fn(String) + Send + Sync + 'static) {
@@ -101,6 +105,9 @@ impl Logins {
     /// `startLogin(request)` of the accounts IPC.
     pub async fn start(&self, accounts: &ClaudeAccounts, request: &Value) -> LoginStartResult {
         let Some(req) = request.as_object() else { return LoginStartResult::refused("invalid request") };
+        let request = &self.claude.first_login_is_main(request).await;
+        // Still held after that: the checks below answer "busy".
+        let _ = tokio::time::timeout(SLOT_WAIT, accounts.slot.idle()).await;
         let busy = || accounts.slot.is_running() || accounts.slot.is_codex_running();
         // 1.1.2: a saved Codex account (new or signed in again) logs in into its own profile, never into ~/.codex.
         if req.get("provider").and_then(Value::as_str) == Some("codex")
@@ -350,6 +357,11 @@ impl LoginDeps for ClaudeDeps {
             }
             .boxed(),
         )
+    }
+
+    fn can_make_main(&self) -> Fut<bool> {
+        let s = self.0.clone();
+        async move { blocking(move || has_claude_config(&RealSwapFs, &s.home, &s.env)).await.unwrap_or(false) }.boxed()
     }
 
     fn kill_pty(&self, id: &str) {
@@ -659,6 +671,88 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real managers over a temp data dir. The requests name no target, so nothing starts after the checks.
+    #[tokio::test(start_paused = true)]
+    async fn a_sign_in_waits_a_moment_for_the_account_slot_and_is_offered_as_main_only_where_that_works() {
+        use unimux_accounts::claude::ClaudeAccountsConfig;
+        use unimux_core::crash_log::RollingLog;
+        use unimux_core::dev_overrides::DevOverrides;
+        use unimux_core::startup_timing::{StartupLog, StartupTimer};
+
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = AppContext::new(
+            dir.path().to_path_buf(),
+            DevOverrides::default(),
+            Arc::new(RollingLog::crash_log(dir.path())),
+            Arc::new(StartupTimer::new(std::time::Instant::now())),
+            Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
+            json!({ "version": 1, "projects": [], "settings": {} }),
+        );
+        let rt = tokio::runtime::Handle::current();
+        let accounts = ClaudeAccounts::new(ClaudeAccountsConfig {
+            data_dir: dir.path().to_path_buf(),
+            home: dir.path().join("home"),
+            env: BTreeMap::new(),
+            darwin: false,
+            user_agent: "unimux/test".into(),
+            token_url: None,
+            fetch: Arc::new(super::super::LazyClient(OnceLock::new())),
+            rt: rt.clone(),
+        });
+        let shared = Arc::new(Shared {
+            accounts: accounts.clone(),
+            events: ctx.events.clone(),
+            state: ctx.state.clone(),
+            detector: crate::commands::agents::cli_detector(&ctx),
+            keychain: Arc::new(Keychain::system()),
+            home: dir.path().join("home"),
+            darwin: false,
+            env: BTreeMap::new(),
+        });
+        // A new account is offered as main only once Claude Code has its config.
+        let deps = ClaudeDeps(shared.clone());
+        assert!(!deps.can_make_main().await && accounts.needs_first_login());
+        assert_eq!(accounts.signed_in(), Some(false));
+        // Until then the first one is a sign-in to Claude Code itself (which waits for an account change, a new card does not).
+        let store = Arc::new(CodexAccountsStore::new(dir.path().join("codex-accounts")));
+        let logins = Logins {
+            claude: LoginManager::new(Arc::new(deps), LoginTimings::CLAUDE, rt.clone()),
+            codex: CodexLoginManager::new(Arc::new(CodexDeps { shared: shared.clone(), store }), LoginTimings::CODEX, rt),
+        };
+        std::fs::create_dir_all(accounts.backup_dir()).unwrap();
+        std::fs::write(accounts.backup_dir().join("left"), "").unwrap();
+        let new_account = json!({ "provider": "claude", "target": { "type": "new" } });
+        assert_eq!(logins.start(&accounts, &new_account).await, LoginStartResult::refused("pending"));
+        std::fs::remove_dir_all(accounts.backup_dir()).unwrap();
+        // An account of another build that was saved on its own does not sign Claude Code in.
+        let (id, _) = accounts.store.prepare().unwrap();
+        accounts.store.commit(&unimux_accounts::store::ManagedAccount { id, ..Default::default() }).unwrap();
+        assert_eq!((accounts.signed_in(), accounts.needs_first_login()), (Some(true), true));
+        std::fs::create_dir_all(dir.path().join("home").join(".claude")).unwrap();
+        std::fs::write(dir.path().join("home").join(".claude.json"), "{}").unwrap();
+        assert!(ClaudeDeps(shared).can_make_main().await && !accounts.needs_first_login());
+        std::fs::remove_file(dir.path().join("home").join(".claude.json")).unwrap();
+        std::fs::write(dir.path().join("home").join(".claude").join(".credentials.json"), r#"{"claudeAiOauth":{}}"#).unwrap();
+        assert_eq!((accounts.signed_in(), accounts.needs_first_login()), (Some(true), false), "signed in: nothing is missing");
+        std::fs::write(dir.path().join("home").join(".claude").join(".credentials.json"), "{").unwrap();
+        assert_eq!(accounts.signed_in(), None, "Claude Code writes the file right now");
+        for provider in ["claude", "codex"] {
+            for (held_ms, answer) in [(100, "invalid request"), (10_000, "busy")] {
+                let slot = accounts.slot.clone();
+                let (tx, held) = tokio::sync::oneshot::channel();
+                let holder = tokio::spawn(async move {
+                    let _guard = slot.try_claim().unwrap();
+                    tx.send(()).unwrap();
+                    tokio::time::sleep(Duration::from_millis(held_ms)).await;
+                });
+                held.await.unwrap();
+                let request = json!({ "provider": provider, "target": { "type": "none" } });
+                assert_eq!(logins.start(&accounts, &request).await, LoginStartResult::refused(answer), "{provider} {held_ms}");
+                holder.await.unwrap();
+            }
+        }
+    }
 
     #[test]
     fn extra_variables_override_in_place_and_new_ones_go_last() {

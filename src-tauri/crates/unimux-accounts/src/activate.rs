@@ -213,6 +213,13 @@ pub fn check_activation_target(deps: &ActivateDeps, target_id: &str) -> Option<S
         .map(|(e, email)| SwapResult::fail_named(e, email))
 }
 
+/// Whether Claude Code's config folder and config are there. The exchange below never creates them, so without them it refuses.
+pub fn has_claude_config(fs: &dyn SwapFs, home: &Path, env: &BTreeMap<String, String>) -> bool {
+    swap_paths(home, env).is_some_and(|paths| {
+        paths.credentials.parent().is_some_and(Path::is_dir) && matches!(read_snap(fs, &paths.claude_json), Ok(Some(_)))
+    })
+}
+
 /// `activateAccount`.
 pub fn activate_account(deps: &ActivateDeps, target_id: &str) -> SwapResult {
     if deps.darwin {

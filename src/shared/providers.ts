@@ -53,6 +53,8 @@ export interface ProviderView {
   status: ProviderStatusKind;
   version?: string;
   latest?: string;
+  /** `latest` is newer than the installed version, whatever the status says first; absent when it is not. */
+  newer?: boolean;
   blocked?: BlockEntry;
   enabled: boolean;
   signedIn: boolean | null;
@@ -405,7 +407,13 @@ export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>>
   error: 'Błąd',
 };
 
-/** The statuses of the upper list: working providers and those that need the user's attention. */
+/** What the badge of a provider says: its status, but "connected" only when nothing is left to sign in to or somebody did. */
+export function statusBadge(view: ProviderView, customs?: readonly CustomProvider[]): { tone: ProviderStatusTone; label: MessageKey } {
+  if (view.status === 'connected' && view.signedIn === null && providerSignInMethods(view.id, customs).length > 0) return { tone: 'neutral', label: 'Zainstalowany' };
+  return { tone: statusTone(view.status), label: STATUS_LABEL_KEYS[view.status] };
+}
+
+/** The statuses of the upper list: enabled providers whose program is there. */
 const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
 
 /** An update waits: a newer version, or one the app needs (the installed one is blocked). */

@@ -32,6 +32,22 @@ export const isTrustedLink = (raw: unknown, address: string): boolean => {
   return !!host && trustedHosts(raw).includes(host);
 };
 
+/** The sign-in pages of the providers whose commands print one; every other host is asked about. */
+const SIGN_IN_HOSTS: Readonly<Record<string, readonly string[]>> = {
+  claude: ['claude.com', 'claude.ai'],
+  codex: ['auth.openai.com'],
+  cursor: ['cursor.com'],
+  gemini: ['accounts.google.com'],
+  grok: ['accounts.x.ai'],
+  copilot: ['github.com'],
+};
+
+/** An https address on a known sign-in host of `provider`: the button that names the page is question enough. */
+export const isSignInPage = (provider: string, address: string): boolean => {
+  const host = linkHost(address);
+  return !!host && new URL(address).protocol === 'https:' && !!SIGN_IN_HOSTS[provider]?.includes(host);
+};
+
 export const withTrustedHost = (raw: unknown, host: string): string[] => trustedHosts([...trustedHosts(raw), host]);
 export const withoutTrustedHost = (raw: unknown, host: string): string[] => trustedHosts(raw).filter((h) => h !== host.toLowerCase());
 

@@ -113,7 +113,9 @@ fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions
     };
     let blocked = [entry("opencode")];
     let mut signed_in = BTreeMap::new();
-    view::merge_account_status(&mut signed_in, [("codex", true), ("codex", true), ("claude", true), ("claude", false)]);
+    signed_in.extend(view::account_sign_ins([("codex", true), ("codex", true), ("claude", true), ("claude", false)], &|_| {
+        panic!("the limits tell")
+    }));
     let running = BTreeMap::from([("custom-gw".to_string(), 2)]);
     let options = |id: &str| if id == "codex" { vec![json!({ "method": "npm" })] } else { Vec::new() };
     let views = view::build_views(&view::ViewInputs {
@@ -145,6 +147,24 @@ fn claude_and_codex_are_on_unless_missing_or_turned_off() {
     statuses.insert("claude".into(), CliStatus::new(unimux_agents::cli::CliId::Claude, CliState::Missing, None, 0));
     let views = view::build_views(&view::ViewInputs { statuses: &statuses, ..view::ViewInputs::empty() });
     assert_eq!(views.iter().map(|v| v.enabled).collect::<Vec<_>>(), [false, true]);
+}
+
+#[test]
+fn a_missing_program_reads_as_turned_off_only_when_the_user_turned_it_off() {
+    use unimux_providers::status::ProviderStatusKind as Kind;
+    let missing = |id: &str| (id.to_string(), CliStatus { state: CliState::Missing, ..CliStatus::found(id, "", None) });
+    let statuses = CliStatusMap::from_iter([missing("claude"), missing("codex"), missing("grok")]);
+    let state = json!({ "settings": { "providers": { "codex": { "enabled": false } } } });
+    let views = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        providers_on: true,
+        ..view::ViewInputs::empty()
+    });
+    let row = |id: &str| views.iter().find(|v| v.id == id).map(|v| (v.status, v.enabled)).unwrap();
+    assert_eq!(row("claude"), (Kind::NotInstalled, false));
+    assert_eq!(row("codex"), (Kind::Disabled, false));
+    assert_eq!(row("grok"), (Kind::Disabled, false), "off by default, installed or not");
 }
 
 #[test]
@@ -211,6 +231,52 @@ fn later_env_entries_win_and_a_value_without_its_variable_is_left_out() {
     }
 }
 
+/// The limits say nothing while the rings are off: the login itself tells who is signed in.
+#[test]
+fn without_limits_the_login_itself_tells_who_is_signed_in() {
+    let login = |provider: &str| (provider == "codex").then_some(true);
+    assert_eq!(view::account_sign_ins([], &login), BTreeMap::from([("codex".to_string(), true)]), "Claude is not known");
+    let limits = view::account_sign_ins([("codex", true)], &|_| Some(true));
+    assert_eq!(limits, BTreeMap::from([("claude".to_string(), true), ("codex".to_string(), false)]));
+}
+
+/// Grok has no command that tells its sign-in, so a restart must not forget it.
+#[test]
+fn a_known_sign_in_outlives_a_restart_until_the_user_signs_out() {
+    use crate::chat_wiring::tests::test_context_with;
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let state = json!({ "version": 1, "projects": [], "settings": {
+        "providers": { "grok": { "enabled": true } },
+        "customProviders": [{ "id": "custom-gw", "name": "GW", "command": "gw", "args": [], "env": [], "mode": "cli" }],
+    } });
+    let ctx = test_context_with(Default::default(), state.clone());
+    let restart = || ProviderService::with_storage(&ctx, ctx.safe_storage.clone());
+    let signed_in = |id: &str| restart().views(&|_| Vec::new()).iter().find(|v| v.id == id).unwrap().signed_in;
+    assert_eq!(signed_in("grok"), None);
+    restart().sign_ins.remember("grok", true);
+    restart().sign_ins.remember("custom-gw", true);
+    assert_eq!((signed_in("grok"), signed_in("custom-gw")), (Some(true), Some(true)));
+
+    // The id of a removed command may come back for another one.
+    let mut without = state.clone();
+    without["settings"]["customProviders"] = json!([]);
+    restart().state_changed(&state, &without);
+    assert_eq!((signed_in("custom-gw"), signed_in("grok")), (None, Some(true)));
+
+    // After a sign-out the user may sign in outside of unimux: a later run does not know.
+    let service = restart();
+    service.sign_ins.remember("grok", false);
+    assert_eq!((service.sign_ins.known().get("grok"), signed_in("grok")), (Some(&false), None));
+
+    // A newer build's file is read and left alone.
+    let path = ctx.data_dir.join("providers").join("signins.json");
+    let newer = r#"{"version":2,"signedIn":["grok"]}"#;
+    std::fs::write(&path, newer).unwrap();
+    restart().sign_ins.remember("grok", false);
+    assert_eq!((signed_in("grok"), std::fs::read_to_string(&path).unwrap()), (Some(true), newer.to_string()));
+}
+
 /// The service over a temp data dir (no secret is stored, so no key is opened; nothing is probed).
 #[test]
 fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
@@ -271,6 +337,21 @@ fn versions_are_looked_up_for_enabled_providers_and_shown() {
     assert_eq!((row("claude").status, row("claude").updatable), (Kind::Connected, true));
     assert_eq!((row("gemini").status, row("gemini").latest.as_deref()), (Kind::UpdateAvailable, Some("0.9.0")));
     assert!(row("endpoint-lab").updatable, "an endpoint updates OpenCode");
+    assert_eq!((row("claude").newer, row("gemini").newer, row("antigravity").newer), (false, true, false));
+
+    // The status asks for a sign-in first; a pre-release is older than its release and newer than the one before.
+    for (installed, newer) in
+        [("0.161.0", true), ("0.161.0-alpha.3", true), ("0.180.0-alpha.3", true), ("0.180.0", false), ("0.181.0-alpha.3", false)]
+    {
+        let views = view::build_views(&view::ViewInputs {
+            statuses: &CliStatusMap::from([("codex".into(), CliStatus::found("codex", "/x/codex", Some(installed)))]),
+            latest: &BTreeMap::from([("codex".to_string(), "0.180.0".to_string())]),
+            signed_in: &BTreeMap::from([("codex".to_string(), false)]),
+            ..view::ViewInputs::empty()
+        });
+        let codex = views.iter().find(|v| v.id == "codex").unwrap();
+        assert_eq!((codex.status, codex.newer), (Kind::SignInNeeded, newer), "{installed}");
+    }
     assert_eq!(serde_json::to_value(row("antigravity")).unwrap().get("updatable"), None, "the vendor's page only");
 }
 

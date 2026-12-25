@@ -689,18 +689,42 @@ async fn ts_first_login_replaces_an_empty_record_of_the_same_account() {
     assert_eq!(fake.store.live().and_then(|l| l.record_id), None);
 }
 
-/// auth-first-login "with no main login it is offered as main; with a main login it is not"
+/// auth-first-login "with no main login it is offered as main; with a main login it is not"; and never where making it main
+/// would be refused (Claude Code has no config yet)
 #[tokio::test(start_paused = true)]
 async fn ts_first_login_is_offered_as_main_only_without_a_main_login() {
-    for (has_main, offered) in [(false, true), (true, false)] {
+    for (has_main, can, offered) in [(false, true, true), (true, true, false), (false, false, false)] {
         let dir = tempfile::tempdir().unwrap();
         let fake = Fake::new(dir.path());
         *fake.identity.lock() = maksy();
         *fake.has_main.lock() = Some(has_main);
+        fake.can_make_main.store(can, Ordering::SeqCst);
         let m = manager(&fake);
         run_success(&fake, &m, new_request()).await;
         let last = fake.states.lock().last().unwrap().clone();
         assert_eq!((last.status, last.email.as_deref(), last.offer_main), (LoginStatus::Success, Some(EMAIL), offered));
+    }
+}
+
+/// Without a main login and without a config the account could not be made main afterwards: it is signed in as main at once.
+#[tokio::test(start_paused = true)]
+async fn the_first_login_without_a_config_signs_claude_code_itself_in() {
+    let main = json!({ "provider": "claude", "target": { "type": "main" } });
+    let card = json!({ "provider": "claude", "target": { "type": "account", "id": "a" } });
+    let codex = json!({ "provider": "codex", "target": { "type": "new" } });
+    for (has_main, can, becomes_main) in
+        [(Some(false), false, true), (Some(false), true, false), (Some(true), false, false), (None, false, false)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Fake::new(dir.path());
+        *fake.has_main.lock() = has_main;
+        fake.can_make_main.store(can, Ordering::SeqCst);
+        let m = manager(&fake);
+        let started = m.first_login_is_main(&new_request()).await;
+        assert_eq!(started, if becomes_main { main.clone() } else { new_request() }, "{has_main:?} {can}");
+        for other in [&main, &card, &codex, &json!(null)] {
+            assert_eq!(m.first_login_is_main(other).await, *other);
+        }
     }
 }
 

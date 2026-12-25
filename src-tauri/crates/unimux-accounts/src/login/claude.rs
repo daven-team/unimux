@@ -13,7 +13,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::Shared;
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -52,6 +52,10 @@ pub trait LoginDeps: Send + Sync + 'static {
     /// False when Claude Code has no main login: a new account is offered as main. `None`: not asked (no offer).
     fn has_main_login(&self) -> Option<Fut<Result<bool, ()>>> {
         None
+    }
+    /// Whether an account could be made the main one now (Claude Code's own config is there): only then it is offered.
+    fn can_make_main(&self) -> Fut<bool> {
+        async { true }.boxed()
     }
     fn kill_pty(&self, id: &str);
     /// Fingerprint (never the token) of the credentials the login writes, `None` when there are none yet.
@@ -198,6 +202,21 @@ impl LoginManager {
 
     fn me(&self) -> Arc<Self> {
         self.me.upgrade().expect("the login manager is alive while it runs")
+    }
+
+    /// The request as it is started: a new Claude account while Claude Code has neither a login nor a config is signed in to
+    /// Claude Code itself. Kept aside it could not be made the main one afterwards, and Claude Code would still ask to sign in.
+    pub async fn first_login_is_main(&self, request: &Value) -> Value {
+        let is_new = request.get("target").and_then(|t| string_of(t.get("type"))) == Some("new");
+        if is_new
+            && Provider::parse(request.get("provider")) == Some(Provider::Claude)
+            && let Some(has_main) = self.deps.has_main_login()
+            && has_main.await == Ok(false)
+            && !self.deps.can_make_main().await
+        {
+            return json!({ "provider": "claude", "target": { "type": "main" } });
+        }
+        request.clone()
     }
 
     /// `start(request)`: the request comes from the renderer and is checked here.
@@ -650,7 +669,7 @@ impl LoginManager {
         match &session.target {
             LoginTarget::New => {
                 let offer_main = match self.deps.has_main_login() {
-                    Some(f) => f.await.map(|has| !has).unwrap_or(false),
+                    Some(f) => f.await == Ok(false) && self.deps.can_make_main().await,
                     None => false,
                 };
                 if session.ended() {

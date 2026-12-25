@@ -83,13 +83,40 @@ describe('the update of one provider', () => {
   };
 
   it('starts from the detail page, opens the install window and tells about the running sessions', async () => {
-    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', runningSessions: 2 }));
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', newer: true, runningSessions: 2 }));
     await click('provider-update-gemini');
     expect(updateOne).toHaveBeenCalledWith('gemini');
     expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x', from: '1.0.0', to: '1.1.0' } });
     expect(tid('provider-detail-gemini')!.textContent).toContain('Działające sesje użyją nowej wersji po ponownym uruchomieniu.');
     await click('provider-check');
     expect(latest).toHaveBeenCalledWith('gemini', true);
+    await unmount();
+  });
+
+  it('names both versions also while a sign-in is needed', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'signInNeeded', signedIn: false, latest: '1.1.0', newer: true }));
+    await click('provider-update-gemini');
+    expect(store.getUi().install.update).toMatchObject({ from: '1.0.0', to: '1.1.0' });
+    await unmount();
+  });
+
+  it('gets the keyboard back when its window closes', async () => {
+    list.mockResolvedValue([v('gemini', 'Gemini CLI')]);
+    const Install = () => { const install = store.useStore((st: any) => st.ui.install); return install ? h(InstallModal, { cli: install.cli }) : null; };
+    const { unmount } = await mount(h('div', null, h(page.default), h(Install)));
+    await click('provider-open-gemini');
+    let started: (result: InstallStartResult) => void = () => undefined;
+    updateOne.mockReturnValue(new Promise((resolve) => { started = resolve; }));
+    const button = () => tid('provider-update-gemini') as HTMLButtonElement;
+    await act(async () => { button().focus(); button().click(); });
+    expect(button().disabled).toBe(true);
+    button().blur(); // the browser does it to a button that is turned off, jsdom does not
+    await act(async () => started(STARTED));
+    expect(tid('dialog-install')!.contains(document.activeElement)).toBe(true);
+    await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
+    await click('dialog-install-cancel');
+    expect(tid('dialog-install')).toBeNull();
+    expect(document.activeElement).toBe(button());
     await unmount();
   });
 
@@ -189,6 +216,20 @@ describe('the install window of an update', () => {
     await emit('install:state', { sessionId: 's1', status: 'failed', reason: 'network' });
     expect(tid('dialog-install')!.textContent).toContain('Aktualizacja nie powiodła się');
     expect(tid('dialog-install-choose-another')).toBeNull();
+    const shows = (text: string) => expect(tid('dialog-install')!.textContent).toContain(text);
+    for (const [reason, text] of [
+      ['policy', 'Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.'],
+      ['permission', 'Brak uprawnień do zapisu w katalogu docelowym. Sprawdź szczegóły albo skorzystaj z instrukcji.'],
+      ['npmMissing', 'Nie znaleziono npm. Zainstaluj Node.js i spróbuj ponownie.'],
+    ]) {
+      await emit('install:state', { sessionId: 's1', status: 'failed', reason });
+      shows(text);
+    }
+    for (const error of ['spawn', 'unavailable'] as const) {
+      updateOne.mockResolvedValueOnce({ ok: false, error });
+      await click('dialog-install-retry');
+      shows('Nie udało się uruchomić aktualizacji.');
+    }
     await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
     expect(tid('dialog-install')!.textContent).toContain('Zaktualizowano Gemini do 1.1.0');
     await unmount();

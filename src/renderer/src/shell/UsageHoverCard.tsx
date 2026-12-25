@@ -258,7 +258,8 @@ function AccountBlock({ usage, cards, actions, now, onClose }: { usage: Provider
     : usage.heldBy === 'cswap' ? tr(cswapNoteText(usage.status) ?? CSWAP_NOTE) : usage.heldBy ? tr(HELD_NOTE[usage.heldBy]) : undefined;
 
   const menu = (): MenuItem[] => {
-    const canMakeMain = (makeMainOffered(usage) && managedClaude) || codexMakeMainOffered(usage);
+    // Without a sign-in and a config of Claude Code the exchange is refused: the main card offers to sign in.
+    const canMakeMain = (makeMainOffered(usage) && managedClaude && !actions.usage.noClaudeConfig) || codexMakeMainOffered(usage);
     // The main card offers "switch to the account with the most room" once another saved account of its provider exists.
     const canSwitchBest = usage.active && signedIn.some((other) => other.managed && !other.active) && (provider === 'codex' || managedClaude);
     // A saved Claude account whose sign-in cannot be renewed (server limits, rejected renewal, a copy cswap or an outside switch
