@@ -58,7 +58,8 @@ export function setAliveAtStart(ids: string[]): void {
 
 /**
  * 1.0.6: the cell now shows in a detached window: this window lets go of its terminal (the pty keeps running, its output goes
- * to that window) but keeps the status the detached window reports for it (badges, the quit question).
+ * to that window) but keeps the status the detached window reports for it (badges, the quit question). Why it had that status
+ * goes: no window reports it here, so it would be old when the cell comes back.
  */
 export function handOverCell(cellId: string): void {
   commitFontSize(cellId);
@@ -66,10 +67,14 @@ export function handOverCell(cellId: string): void {
   started.delete(cellId);
   skippedInBackground.delete(cellId);
   aliveAtStart.delete(cellId);
-  setUi((ui) => ({
-    focusedCellId: ui.focusedCellId === cellId ? null : ui.focusedCellId,
-    maximizedCellId: ui.maximizedCellId === cellId ? null : ui.maximizedCellId,
-  }));
+  setUi((ui) => {
+    const { failures, statusDetails } = withoutStatus(ui, cellId);
+    return {
+      failures, statusDetails,
+      focusedCellId: ui.focusedCellId === cellId ? null : ui.focusedCellId,
+      maximizedCellId: ui.maximizedCellId === cellId ? null : ui.maximizedCellId,
+    };
+  });
 }
 
 /** 1.0.6: cells that come back from a detached window: their running ptys are adopted (replayed), never started again. */

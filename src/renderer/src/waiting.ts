@@ -48,8 +48,19 @@ function setCursor(cellId: string, waits: Readonly<Record<string, WaitMark>>): v
 let queued = false;
 /** The marks main kept are here: until then this window decides nothing, or it would report every wait as one that begins now. */
 let ready = false;
-/** Cells whose mark is still the one main kept: it may say more than the status that a reload restores (see recompute). */
+/** Cells whose mark is still the one main kept or another window reported: it says more than the status that came with it. */
 const kept = new Set<string>();
+
+/**
+ * What the status of a cell that was taken over cannot tell: which question its CLI asks, and why its turn ended (interrupted,
+ * a limit before the terminal is here). It never replaces the mark that came with the cell.
+ */
+function saysLess(cellId: string, mark: WaitMark | undefined, came: WaitMark | undefined): boolean {
+  if (!came || !mark) return false;
+  if (mark.kind === 'input') return ATTENTION_KINDS.has(came.kind);
+  const { statusDetails, failures } = getUi();
+  return mark.kind === 'done' && !statusDetails[cellId] && failures[cellId] === undefined;
+}
 
 /** The user is looking at this window: it has the keyboard focus and is not minimized. */
 const looking = (): boolean => document.hasFocus() && isWindowShown();
@@ -69,14 +80,13 @@ function recompute(): void {
   };
   for (const p of s.projects) for (const t of p.tabs) for (const c of t.cells) {
     known.add(c.id);
-    // Another window's cell: the main window keeps what that window reported.
-    if (!ownsCell(owners, detachedId, c.id)) continue;
+    // Another window's cell: the main window keeps what that window reported, also when the cell comes back.
+    if (!ownsCell(owners, detachedId, c.id)) { kept.add(c.id); continue; }
     const prev = ui.waits[c.id];
     // A cell this window has no status for yet (a grid that just moved here, a reload) keeps the mark it came with.
     const statusKnown = ui.statuses[c.id] !== undefined;
     let mark = statusKnown || !prev ? nextMark(prev, ui.statuses[c.id] ?? 'idle', ui.statusDetails[c.id], ui.failures[c.id], now) : prev;
-    // The status of a running cell that was taken over only says that its CLI asks something, the kept mark says what.
-    if (mark !== prev && !(kept.has(c.id) && prev && mark?.kind === 'input' && ATTENTION_KINDS.has(prev.kind))) kept.delete(c.id);
+    if (mark !== prev && !(kept.has(c.id) && saysLess(c.id, mark, prev))) kept.delete(c.id);
     else mark = prev;
     if (mark && seenCell === c.id) mark = seeMark(mark, now);
     if (mark !== prev) put(c.id, mark);
@@ -109,7 +119,10 @@ export function initWaitTracking(): void {
   tracking = true;
   useStore.subscribe((st, prev) => {
     const a = st.ui, b = prev.ui;
-    if (a.statuses !== b.statuses) for (const id of kept) if ((a.statuses[id] ?? 'waiting') !== 'waiting') kept.delete(id);
+    // It worked again, or the question or the failure it had is over (a denied permission ends the turn without any work).
+    if (a.statuses !== b.statuses || a.statusDetails !== b.statusDetails || a.failures !== b.failures) for (const id of kept) {
+      if ((a.statuses[id] ?? 'waiting') !== 'waiting' || (b.statusDetails[id] && !a.statusDetails[id]) || (id in b.failures && !(id in a.failures))) kept.delete(id);
+    }
     if (a.statuses !== b.statuses || a.statusDetails !== b.statusDetails || a.failures !== b.failures || a.focusedCellId !== b.focusedCellId
       || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
     // The user moved to another cell: "next" goes on from there.
