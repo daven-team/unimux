@@ -121,6 +121,12 @@ describe('a page takes the whole width', () => {
     expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'cli', 'git']);
   });
 
+  it('gives way to a click on the mode that is chosen already', async () => {
+    await click('rail-tile-usage');
+    await click('mode-switch-cli');
+    expect([page(), shownPanel(), store.getS().settings.appMode]).toEqual([null, 'files', 'cli']);
+  });
+
   it('goes back to SSH or Settings when it was opened there, also over another page', async () => {
     await click('rail-tile-ssh');
     expect([lit(), !!$('ssh-nav')]).toEqual([['rail-tile-ssh'], true]);
