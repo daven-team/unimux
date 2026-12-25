@@ -173,7 +173,7 @@ describe('the live line', () => {
     thread = `live${++nextThread}`;
     vi.useFakeTimers({ now: 1_000_000 });
     setAppMode('agent');
-    useAgentUi.setState({ visibleThreadId: thread, isChatCovered: false });
+    useAgentUi.setState({ visibleThreadId: thread });
     await chatWire().setVisible(thread);
     mounted = await mount(h(LiveLine, { threadId: thread }));
   });

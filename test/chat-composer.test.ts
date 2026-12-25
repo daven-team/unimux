@@ -1153,7 +1153,8 @@ it('the conversation without the head of the chat works in a small window too', 
 describe('the toasts over a chat', () => {
   it('stand above its composer and above a request, as long as the user sees them', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
-    const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+    const right = await import(/* @vite-ignore */ `${src}shell/rightPanelStore`);
+    const { available } = right.useRightPanel.getState();
     Object.assign(window.mc.chat, { models: async () => [] });
     let resized = () => {};
     vi.stubGlobal('ResizeObserver', class { constructor(heard: () => void) { if (heard.name === 'measure') resized = heard; } observe() {} unobserve() {} disconnect() {} });
@@ -1191,9 +1192,11 @@ describe('the toasts over a chat', () => {
       expect(lift()).toBe('');
       await mode('agent');
       expect(lift()).toBe('200px');
-      await act(async () => useAgentUi.setState({ isChatCovered: true }));
+      // A panel that lies over the chat.
+      await act(async () => { right.setChatOpen(true); right.useRightPanel.setState({ available: 640 }); right.openRight('files'); });
+      expect(right.frameNow().over).toBe(true);
       expect(lift()).toBe('');
-      await act(async () => useAgentUi.setState({ isChatCovered: false }));
+      await act(async () => { right.closeRight(); right.useRightPanel.setState({ available }); });
       expect(lift()).toBe('200px');
       await mounted.rerender(React.createElement('div'));
       expect(lift()).toBe('');

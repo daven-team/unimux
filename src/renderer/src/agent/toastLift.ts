@@ -1,7 +1,8 @@
 /** Toasts stand at the bottom right of the window (ui/Toast.css), where a chat has the button that sends. While the user sees a
  *  chat they stand above its composer, and above the request over that one: its answers must stay free too. */
 import { useLayoutEffect, type RefObject } from 'react';
-import { useAgentUi, useIsChatSeen } from './agentUi';
+import { useFrame } from '../shell/rightPanelStore';
+import { useIsChatSeen } from './agentUi';
 
 /** A composer in the middle of a chat that has not begun leaves room for the toasts under it. */
 const ROOM = 160;
@@ -13,7 +14,7 @@ const partsOf = (view: Element): Element[] =>
 /** `view`: the chat, with the composer and the requests in it. */
 export function useToastLift(view: RefObject<HTMLElement | null>): void {
   const isSeen = useIsChatSeen();
-  const isCovered = useAgentUi((ui) => ui.isChatCovered);
+  const isCovered = useFrame((frame) => frame.over);
   useLayoutEffect(() => {
     const el = view.current;
     if (!el || !isSeen || isCovered) return undefined;
