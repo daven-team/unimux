@@ -29,19 +29,21 @@ export function signInChoices(methods: readonly ProviderSignInMethod[]): Array<{
     .sort((a, b) => rank(methods[a.index]) - rank(methods[b.index]));
 }
 
-/** Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. */
-export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[]): void {
+/** Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. `onOpen`: its window is open. */
+export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], onOpen: () => void = () => {}): void {
   if (provider === 'claude' || provider === 'codex') {
     setUi({ modal: { kind: 'auth', provider, target: { type: 'main' } } });
+    onOpen();
   } else if (methods.length === 1) {
     openProviderSignIn(provider, 0);
+    onOpen();
   } else {
     openMenuAt(el, signInChoices(methods).map(({ index, label, command }) => ({
       id: String(index),
       label: tr(label),
       shortcut: command,
       testId: `provider-signin-method-${index}`,
-      onSelect: () => openProviderSignIn(provider, index),
+      onSelect: () => { openProviderSignIn(provider, index); onOpen(); },
     })));
   }
 }
