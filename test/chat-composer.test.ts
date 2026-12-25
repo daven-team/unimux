@@ -329,7 +329,7 @@ describe('composer of a thread', () => {
     }
   });
 
-  it('says that the agent reads a message only after a permission, not after a question that words answer', async () => {
+  it('says that the agent reads a message only once a request is answered, also one with questions', async () => {
     const said = () => q('chat-held').textContent;
     const ask = (more: object) => push({ type: 'approval', request: { requestId: 'r', kind: 'command', summary: 'ls', details: null, options: [], ...more } } as ThreadEvent);
     const done = () => push({ type: 'approvalDone', requestId: 'r', decision: { optionId: 'allow', kind: 'allowOnce', by: 'user' } });
@@ -347,7 +347,17 @@ describe('composer of a thread', () => {
     await done();
     expect(said()).toBe('');
     await ask({ requestId: 'r2', questions: [{ id: 'x', header: 'H', question: 'Which?', options: [], multiSelect: false }] });
+    expect(said()).toBe('');
     await write('the first');
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    await press(field(), 'Enter');
+    await push({ type: 'userMessage', itemId: `${threadId}:1:2`, text: 'the first', attachments: [] });
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    await push({ type: 'approvalDone', requestId: 'r2', decision: { optionId: 'x', kind: 'allowOnce', by: 'user' } });
+    expect(said()).toBe('');
+    // Words do answer a question that holds nobody.
+    await push({ type: 'itemStarted', item: { id: 'open', turnId: `${threadId}:1`, startedAt: 1, endedAt: null, kind: 'question', questions: [{ id: 'x', text: 'Which?' }], state: 'open' } });
+    await write('the second');
     expect(said()).toBe('');
   });
 

@@ -912,15 +912,15 @@ const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
 /** Whether the agent holds a request until the user answers it. An open question holds nobody: the agent goes on without its answer. */
 export const isHeldByRequest = (m: ThreadModel): boolean => [...m.entries.values()].some((entry) => entry.kind === 'approval' && entry.outcome === null);
 
-/** Whether the agent reads what the user writes into its turn only after a permission: `sent` once they wrote since it asked.
- *  Words answer a request that asks questions, so that one holds nothing back. */
+/** Whether the agent reads what the user writes into its turn only after a request is answered: `sent` once they wrote since it asked.
+ *  Words answer only an open question, which is an item: a request that asks questions holds the turn like any other. */
 export function heldMessage(m: ThreadModel): 'sent' | 'open' | null {
   if (!m.working || !m.caps?.steer) return null;
   let isSent = false;
   let isHeld = false;
   for (const key of m.order) {
     const entry = m.entries.get(key);
-    if (entry?.kind === 'approval' && entry.outcome === null && !entry.request.questions?.length) isHeld = true;
+    if (entry?.kind === 'approval' && entry.outcome === null) isHeld = true;
     else if (entry?.kind === 'user' && isHeld) isSent = true;
   }
   return isHeld ? isSent ? 'sent' : 'open' : null;
