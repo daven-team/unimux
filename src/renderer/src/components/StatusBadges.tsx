@@ -1,31 +1,28 @@
 import { useI18n } from '../i18n';
-import type { StatusCounts } from '../../../shared/status';
-import { StatusMark, type StatusKind } from './StatusMark';
+import type { MessageKey } from '../../../shared/i18n';
+import { markOf as markOfState, wordOf, type AppState } from '../../../shared/stateMarks';
+import { GROUP_STATES, markOf, type GroupCounts, type GroupMark } from '../../../shared/statusCounts';
+import { StatusMark } from './StatusMark';
+
+const STATES: Readonly<Record<NonNullable<GroupMark>, AppState>> = { needsYou: 'question', failed: 'failed', limit: 'limit', unread: 'done', working: 'working' };
+const word = (state: NonNullable<GroupMark>, count: number): MessageKey => (state !== 'needsYou' ? wordOf(STATES[state])!.key : count === 1 ? 'Czeka na Ciebie' : 'Potrzebują Cię');
 
 /**
- * The counts of a tab or a project: working, waiting for you, exited. 1.0.7: an exit with a non-zero code counts as an error
- * (like the cell's mark), a clean exit as a grey one. 1.1.2: a status mark and a plain number, no tinted pill (StatusMark.tsx);
- * statusStyles.css draws them.
+ * The one mark of a tab, a project or a folder: its most important state. The tooltip names every state, with the number of its
+ * cells when there are several: "Błąd: 1" would read as the number of an error. `isPlaceKept`: what stands beside it does not
+ * move when the mark comes and goes.
  */
-export function StatusBadges({ counts }: { counts: StatusCounts }) {
+export function StatusBadges({ counts, isPlaceKept }: { counts: GroupCounts; isPlaceKept?: boolean }) {
   const { tr } = useI18n();
-  const failed = counts.failed ?? 0;
-  const items: Array<[string, StatusKind, number, string]> = [
-    ['working', 'working', counts.working, tr("pracuje")],
-    ['waiting', 'done', counts.waiting, tr("czeka na Ciebie")],
-    ['failed', 'error', failed, tr("zakończony z błędem")],
-    ['exited', 'exited', counts.exited - failed, tr("zakończony")],
-  ];
-  const shown = items.filter(([, , n]) => n > 0);
-  if (!shown.length) return null;
+  const mark = markOf(counts);
+  if (!mark) return isPlaceKept ? <span className="status-badges" aria-hidden="true" /> : null;
+  const states = GROUP_STATES.filter((state) => counts[state] > 0).map((state) => {
+    const [text, count] = [tr(word(state, counts[state])), counts[state]];
+    return count === 1 ? text : tr('{state} (komórki: {count})', { state: text, count });
+  });
   return (
-    <span data-testid="badges" className="status-badges">
-      {shown.map(([k, kind, n, label]) => (
-        <span key={k} data-testid={`badge-${k}`} className={`status-badge status-badge--${k}`} title={`${n} ${label}`}>
-          <StatusMark kind={kind} />
-          <span className="status-badge-count">{n}</span>
-        </span>
-      ))}
+    <span data-testid={`badge-${mark}`} className="status-badges">
+      <StatusMark kind={markOfState(STATES[mark], 'cell')!} label={states.join(', ')} />
     </span>
   );
 }

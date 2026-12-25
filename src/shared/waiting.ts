@@ -221,11 +221,13 @@ export function waitAge(since: number, now: number): WaitText {
   return { key: '{n} d', params: { n: Math.floor(hours / 24) } };
 }
 
-/** The state of a cell that waits, in the one language of states (stateMarks.ts). */
+/** The state of a cell that waits, in the one language of states (stateMarks.ts). Who interrupted it knows: that is not finished. */
 const WAIT_STATES: Readonly<Record<WaitKind, AppState>> = {
-  permission: 'permission', question: 'question', elicitation: 'question', input: 'question', limit: 'limit', error: 'failed', failed: 'failed', interrupted: 'done', done: 'done',
+  permission: 'permission', question: 'question', elicitation: 'question', input: 'question', limit: 'limit', error: 'failed', failed: 'failed', interrupted: 'rest', done: 'done',
 };
 export const waitState = (kind: WaitKind): AppState => WAIT_STATES[kind];
+/** The state a cell shows outside its own card: what the user has read is at rest. */
+export const stateOfWait = (mark: WaitMark | undefined): AppState => (mark && needsYou(mark) ? waitState(mark.kind) : 'rest');
 
 /** The tone of a row: a question (needs an answer), a failure, a limit (passes by itself, so it is neither), or a plain finished turn. */
 export function waitTone(kind: WaitKind): 'attention' | 'error' | 'limit' | 'done' {

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PROFILES } from '../src/shared/profiles';
 import { defaultState } from '../src/shared/state';
 import type { CellSignals } from '../src/shared/status';
+import { statusCountsOf } from '../src/shared/statusCounts';
 
 const base = '../src/renderer/src/';
 const LAYOUT = { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] };
@@ -34,12 +35,12 @@ async function load(): Promise<void> {
   notify.mockClear();
   wait.mockClear();
   const mc: Record<string, unknown> = {
-    platform: 'win32', setQuitGuard, notify, detach: { waits: () => waits(), wait }, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', setQuitGuard, notify, detach: { waits: () => waits(), wait, works: async () => [] }, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
     on: (channel: string, cb: () => void) => { handlers.set(channel, [...(handlers.get(channel) ?? []), cb]); return () => undefined; },
     cellSignals: (id: string, look?: boolean) => Promise.resolve(signals[id] ?? null).then((known) => (look && known ? { ...known, missed: undefined } : known)),
   };
   vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
-  const names = ['store', 'actions', 'statusFollow', 'promptQueue', 'agentPrompt', 'closeGuard', 'waiting', 'ui/Toast', 'terminals/TerminalManager'];
+  const names = ['store', 'actions', 'statusFollow', 'promptQueue', 'agentPrompt', 'closeGuard', 'waiting', 'detach', 'ui/Toast', 'terminals/TerminalManager'];
   page = {};
   // One after the other: they import each other in circles.
   for (const name of names) Object.assign(page, await import(/* @vite-ignore */ `${base}${name}`));
@@ -339,6 +340,82 @@ it('keeps since when a cell waits and that the user has seen it', async () => {
   await run(10);
   expect(wait.mock.calls.at(-1)).toEqual(['asks', { kind: 'input', since: expect.any(Number) }]);
   expect(page.getUi().waits.asks.since).toBeGreaterThan(1500);
+});
+
+it('keeps why a turn ended, and that it was read, over a reload', async () => {
+  const kept = {
+    stopped: { kind: 'interrupted', since: 1000, seenAt: 2000 }, limit: { kind: 'limit', error: 'rate_limit', since: 1000, seenAt: 2000 }, asks: { kind: 'permission', tool: 'Bash', since: 1500 },
+  };
+  const at: CellSignals = { up: true, hooked: true, status: 'waiting' };
+  signals = { stopped: { ...at, reason: 'done' }, limit: { ...at, reason: 'error', error: 'rate_limit' }, asks: { ...at, reason: 'attention' } };
+  waits = () => Promise.resolve(Object.entries(kept).map(([cellId, mark]) => ({ cellId, mark })));
+  await boot({ stopped: { items: [] }, limit: { items: [] }, asks: { items: [] } });
+  page.initWaitTracking();
+  await run(1000);
+  expect(page.getUi().waits).toEqual(kept);
+  // The user says no: the turn ends without any more work.
+  says('cell:hook', 'asks', 'stop');
+  says('cell:hook', 'stopped', 'prompt');
+  says('cell:hook', 'stopped', 'stop');
+  await run(3000);
+  expect([page.getUi().waits.asks, page.getUi().waits.stopped]).toEqual([{ kind: 'done', since: expect.any(Number) }, { kind: 'done', since: expect.any(Number) }]);
+});
+
+describe('a grid that was in its own window', () => {
+  const away = (to: boolean) => page.update((s: object) => ({ ...s, detachedWindows: to ? [{ id: 'w1', target: { kind: 'grid', projectId: 'p', tabId: 't' } }] : [] }));
+  const cells = ['cl', 'stopped', 'limit', 'asks'];
+  const boxes = Object.fromEntries(cells.map((id) => [id, { items: [] }]));
+  const start = async () => {
+    signals = Object.fromEntries(cells.map((id) => [id, { up: true, hooked: true, status: 'working' }]));
+    await boot(boxes);
+    page.initWaitTracking();
+    page.followDetachedStatuses();
+    page.initDetachFollow();
+    await run(100);
+  };
+  const back = async () => {
+    says('detach:returned', { id: 'w1', target: { kind: 'grid', projectId: 'p', tabId: 't' }, docs: [], alive: cells });
+    away(false);
+  };
+  const states = () => ({ ...statusCountsOf(page.getS().projects, page.getUi().statuses, page.getUi().waits).t });
+
+  it('does not bring back a permission that was given there', async () => {
+    await start();
+    says('cell:hook', 'cl', 'notify', { need: 'permission', tool: 'Bash', immediate: true });
+    await run(100);
+    expect(page.getUi().waits.cl).toMatchObject({ kind: 'permission', tool: 'Bash' });
+    away(true);
+    await run(100);
+    says('detach:status', 'cl', 'working');
+    says('detach:wait', 'cl', null);
+    await run(100);
+    says('detach:status', 'cl', 'waiting');
+    says('detach:wait', 'cl', { kind: 'done', since: 5000, seenAt: 6000 });
+    await run(100);
+    signals = { ...signals, cl: { up: true, hooked: true, status: 'waiting', reason: 'done' } };
+    await back();
+    await run(5000);
+    expect(page.getUi().statusDetails.cl).toBeUndefined();
+    expect(page.getUi().waits.cl).toEqual({ kind: 'done', since: 5000, seenAt: 6000 });
+    expect(states()).toMatchObject({ needsYou: 0, unread: 0 });
+  });
+
+  it('keeps what the window said of its cells, before and after their terminals are taken over', async () => {
+    await start();
+    away(true);
+    await run(100);
+    const marks = { stopped: { kind: 'interrupted', since: 5000, seenAt: 6000 }, limit: { kind: 'limit', error: 'rate_limit', since: 5000, seenAt: 6000 }, asks: { kind: 'permission', tool: 'Bash', since: 5000 } };
+    for (const [id, mark] of Object.entries(marks)) { says('detach:status', id, 'waiting'); says('detach:wait', id, mark); }
+    await run(100);
+    const at: CellSignals = { up: true, hooked: true, status: 'waiting' };
+    signals = { ...signals, stopped: { ...at, reason: 'done' }, limit: { ...at, reason: 'error', error: 'rate_limit' }, asks: { ...at, reason: 'attention' } };
+    await back();
+    await run(1);
+    expect(page.getUi().waits).toEqual(marks);
+    await run(5000);
+    expect(page.getUi().waits).toEqual(marks);
+    expect(states()).toMatchObject({ needsYou: 1, limit: 0, unread: 0 });
+  });
 });
 
 it('follows the waits also when the backend does not say what it kept', async () => {

@@ -104,6 +104,32 @@ describe('ProjectsPanel', () => {
     expect(get('project-item-b')).toBeNull();
   });
 
+  it('says with one mark what the cells of a grid, a project and a folded folder need, the numbers in its tooltip', async () => {
+    const cells = (...ids: string[]) => ids.map((id) => ({ id, profileId: 'claude' }));
+    act(() => store.setUi({ statuses: { a: 'waiting', b: 'waiting', c: 'working' }, waits: { a: { kind: 'done', since: 1 }, b: { kind: 'permission', tool: 'Bash', since: 2 } } }));
+    const { container } = await show({
+      projects: [project('p', [{ ...grid('g1', 'Main'), cells: cells('a', 'b') }, { ...grid('g2', 'Notes'), cells: cells('c') }]), project('q', [{ ...grid('g3', 'Shop'), cells: cells('d') }])], activeProjectId: 'p',
+      projectFolders: [{ id: 'f', name: 'Klienci', collapsed: true, projectIds: ['q'] }], sidebarOrder: ['p', 'f'],
+    });
+    const mark = (id: string) => [...get(id)!.querySelectorAll<HTMLElement>('[data-testid^="badge-"]')].map((el) => `${el.dataset.testid} ${el.querySelector<HTMLElement>('.smark')!.title}`);
+    expect(mark('project-grid-g1')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe']);
+    expect(get('project-grid-g1')!.querySelector<HTMLElement>('.smark')!.dataset.state).toBe('ask');
+    expect(mark('project-grid-g2')).toEqual(['badge-working Pracuje']);
+    expect(mark('project-item-p')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe, Pracuje']);
+    expect(mark('project-folder-f')).toEqual([]);
+    expect(await axeViolations(container)).toEqual([]);
+    // The number of the cells must not read as the number of an error.
+    await act(async () => store.setUi({ waits: { a: { kind: 'question', since: 1 }, b: { kind: 'permission', since: 2 }, c: { kind: 'failed', code: 3, since: 2 } }, statuses: { c: 'exited' } }));
+    expect([mark('project-grid-g1'), mark('project-grid-g2')]).toEqual([['badge-needsYou Potrzebują Cię (komórki: 2)'], ['badge-failed Błąd']]);
+    // The permission is given and its turn ends; the first turn was read.
+    await act(async () => store.setUi({ waits: { a: { kind: 'done', since: 1, seenAt: 3 }, b: { kind: 'done', since: 4 }, d: { kind: 'limit', error: 'usage-limit', since: 5 } } }));
+    expect(mark('project-grid-g1')).toEqual(['badge-unread Gotowe']);
+    expect(get('project-grid-g1')!.querySelector<HTMLElement>('.smark')!.dataset.state).toBe('done');
+    expect(mark('project-folder-f')).toEqual(['badge-limit Osiągnięto limit użycia']);
+    await act(async () => store.setUi({ statuses: {}, waits: { a: { kind: 'done', since: 1, seenAt: 3 } } }));
+    expect(container.querySelector('[data-testid^="badge-"]')).toBeNull();
+  });
+
   it('shows an EmptyState with the first step when there is no project', async () => {
     const { container } = await show({ projects: [] });
     const empty = container.querySelector('.ui-empty-state')!;

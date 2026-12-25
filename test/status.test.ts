@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, StatusTracker } from '../src/shared/status';
+import { StatusTracker } from '../src/shared/status';
 
 describe('StatusTracker heuristic', () => {
   it('startup output without a submitted prompt stays idle', () => {
@@ -98,11 +98,5 @@ describe('StatusTracker precise signals', () => {
     expect(t.status).toBe('exited');
     t.reset();
     expect(t.status).toBe('idle');
-  });
-});
-
-describe('aggregate', () => {
-  it('counts non-idle statuses', () => {
-    expect(aggregate(['working', 'idle', 'waiting', 'working', 'exited'])).toEqual({ working: 2, waiting: 1, exited: 1 });
   });
 });

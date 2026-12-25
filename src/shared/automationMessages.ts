@@ -57,7 +57,6 @@ export const automationMessages = {
   'Ukończone': ['Completed', 'Abgeschlossen', 'Completada', 'Terminée', 'Concluída'],
   'Anulowane': ['Cancelled', 'Abgebrochen', 'Cancelada', 'Annulée', 'Cancelada'],
   'Uruchamianie': ['Starting', 'Wird gestartet', 'Iniciando', 'Démarrage', 'A iniciar'],
-  'Gotowy': ['Ready', 'Bereit', 'Listo', 'Prêt', 'Pronto'],
   'Wymaga uwagi': ['Needs attention', 'Benötigt Aufmerksamkeit', 'Requiere atención', 'Nécessite votre attention', 'Requer atenção'],
   'Brak potwierdzenia': ['Unconfirmed', 'Nicht bestätigt', 'Sin confirmar', 'Non confirmé', 'Não confirmado'],
   'Ty': ['You', 'Du', 'Tú', 'Vous', 'Tu'],

@@ -76,6 +76,7 @@ describe('the language of states', () => {
     for (const kind of ATTENTION_KINDS) expect([statusKind('waiting', false, kind), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
     expect(statusKind('waiting', false, undefined)).toBe('done');
     expect((['limit', 'error', 'failed', 'done'] as const).map((kind) => markOf(waitState(kind), 'cell'))).toEqual(['limit', 'error', 'error', 'done']);
+    expect(waitState('interrupted')).toBe('rest');
   });
 
   it('takes the mark and the word of a chat from the same table', () => {

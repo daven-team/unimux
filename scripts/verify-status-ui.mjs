@@ -1,8 +1,8 @@
 // Real-app check of the 1.0.7 status tracking (npm run build:check first). A scratch data dir and home, MC_OFFSCREEN=1 and
 // MC_DEBUG_PORT (default 9406). One grid with a shell cell and a Claude cell: the shell runs a silent long command, a quick
 // failing one and a Ctrl-C'd one; Claude (the installed CLI, talking to a local mock of the Messages API, never the network)
-// asks for a Bash permission and then ends with /exit. The status pill of each cell is sampled from the DOM and printed as a
-// timeline; the checks fail the run when a state is wrong. Nothing reaches the real ~/.claude.
+// asks for a Bash permission and then ends with /exit. The status pill of each cell and the mark of the tab are sampled from the
+// DOM and printed as a timeline; the checks fail the run when a state is wrong. Nothing reaches the real ~/.claude.
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -122,6 +122,7 @@ try {
     throw new Error(`timeout: ${label}`);
   };
   const pill = (id) => `(document.querySelector(${JSON.stringify(`${tid(`cell-${id}`)} ${tidStart('status-')}`)})?.textContent ?? '')`;
+  const mark = (testId) => `(document.querySelector(${JSON.stringify(`${tid(testId)} ${tidStart('badge-')}`)})?.dataset.testid ?? '')`;
   const screen = (id) => `(() => { const rows = document.querySelectorAll('[data-cell-id="${id}"] .xterm-rows > div'); return [...rows].map((r) => r.textContent).join('\\n'); })()`;
   // Samples both pills every 250 ms and records every change.
   const last = {};
@@ -132,6 +133,8 @@ try {
         const text = await evaluate(pill(id)).catch(() => '?');
         if (text !== last[name]) { note(`${name.padEnd(6)} pill: ${JSON.stringify(text)}`); last[name] = text; }
       }
+      const shown = await evaluate(mark(`workspace-tab-${tabId}`)).catch(() => '?');
+      if (shown !== last.tab) { note(`tab    mark: ${JSON.stringify(shown)}`); last.tab = shown; }
       await sleep(250);
     }
   })();
@@ -152,6 +155,13 @@ try {
     catch { failures.push(`${label}: pill was ${JSON.stringify(await evaluate(pill(ids[name])))}`); note(`FAIL   ${label}`); }
   };
 
+  const expectMark = async (wanted, label, ms = 5000) => {
+    for (const testId of [`workspace-tab-${tabId}`, `project-item-${projectId}`]) {
+      try { await until(`${mark(testId)} ${wanted}`, label, ms); note(`OK     ${label}`); }
+      catch { failures.push(`${label}: ${testId} had ${JSON.stringify(await evaluate(mark(testId)))}`); note(`FAIL   ${label}`); }
+    }
+  };
+
   await until(`!!document.querySelector('[data-cell-id="${ids.shell}"] .xterm-helper-textarea') && !!document.querySelector('[data-cell-id="${ids.claude}"] .xterm-helper-textarea')`, 'both terminals');
   await sleep(8000); // the WebGL renderer has no DOM rows to read the prompt from: the shell gets time to start
   note('----   shell ready');
@@ -160,6 +170,7 @@ try {
   await typeInto(ids.shell, 'Start-Sleep 7');
   await key(ids.shell, '\r', 'Enter: Start-Sleep 7');
   await expectPill('shell', 'polecenie', 'shell: a silent command shows "polecenie działa"', 3000);
+  await expectMark(`=== 'badge-working'`, 'the tab and the project show work');
   await sleep(5000);
   await expectPill('shell', 'polecenie', 'shell: still running after 5 s of silence', 500);
   await expectPill('shell', 'czeka', 'shell: done after the prompt is back', 6000);
@@ -183,9 +194,11 @@ try {
   await sleep(300);
   await key(ids.claude, '\r', 'Enter: SCENARIO_TOOL');
   await expectPill('claude', 'czeka na zgodę: Bash', 'claude: permission dialog shows "czeka na zgodę: Bash" within 2 s', 2000);
+  await expectMark(`=== 'badge-needsYou'`, 'the tab and the project show that a cell needs you, not a finished turn');
   await sleep(1000);
   await key(ids.claude, '\r', 'Enter (allow)');
   await expectPill('claude', 'czeka na Ciebie', 'claude: turn done after the tool ran', 15000);
+  await expectMark(`!== 'badge-needsYou'`, 'the answered permission counts no more');
   await sleep(1000);
   await typeInto(ids.claude, '/exit');
   await sleep(300);

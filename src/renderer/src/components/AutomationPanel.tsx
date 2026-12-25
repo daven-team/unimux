@@ -11,12 +11,14 @@ import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
 import {
   TASK_LABELS, TASK_TONES,
-  activityOf, agentStuck, groupTasks, messageThreads, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck, teamCounts, threadMessages, threadTaskStuck,
+  activityOf, agentStuck, groupTasks, messageThreads, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck, teamCounts, threadMessages, threadTaskStuck, stoppedState,
   type Stuck, type StuckAgent, type TaskGroupId,
 } from '../../../shared/teamPanel';
 import type { AppState, Cell, Tab } from '../../../shared/types';
 import type { ChatThread } from '../../../shared/chat';
 import { isCliId } from '../../../shared/cliStatus';
+import { errorPhrase } from '../../../shared/alerts';
+import { markOf, wordOf } from '../../../shared/stateMarks';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
@@ -52,9 +54,9 @@ interface Agent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
 /** What the mark of an agent shows; a thread may have any provider. */
 interface Marked { cli: ProviderId }
 
-const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Gotowy', needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'zakończony' } as const;
-/** 1.1.3: the agent's state drawn with the app's status marks (the same as on its tab and cell). */
-const runtimeMarks: Record<AgentRuntimeStatus, StatusKind> = { starting: 'working', working: 'working', ready: 'done', needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
+const runtimeLabels = { starting: 'Uruchamianie', working: 'Pracuje', ready: null, needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'Zakończony' } as const;
+/** 1.1.3: the agent's state drawn with the app's status marks; one at rest has no mark and no word. What its cell waits for says more (stoppedState). */
+const runtimeMarks: Record<AgentRuntimeStatus, StatusKind | null> = { starting: 'working', working: 'working', ready: null, needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
 const groupLabels = { progress: 'W trakcie', open: 'Otwarte', done: 'Zakończone' } as const;
 const tabLabels = { tasks: 'Zadania', messages: 'Wiadomości', agents: 'Agenci', activity: 'Aktywność' } as const;
 /** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs; 1.3.0 agents started by agents, unimux-mcp service/spawn_log.rs); others show no label. */
@@ -103,6 +105,8 @@ function StateAge({ task, now, tr, language }: { task: AgentTask; now: number; t
   </time>;
 }
 
+/** Nobody works on the task until the user acts; an agent that asks, or whose limit passes by itself, goes on. */
+const isDown = (stuck: Stuck): boolean => stuck.kind !== 'waiting' || stuck.state === 'failed';
 /** The words and the mark of a stuck task (shared/teamPanel.ts taskStuck): the badge says what, the tooltip why. */
 const stuckMarks: Record<Stuck['kind'], StatusKind> = { 'never-started': 'idle', ended: 'error', closed: 'exited', waiting: 'ask' };
 function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label: string; hint: string } {
@@ -110,12 +114,14 @@ function stuckWords(stuck: Stuck, task: AgentTask, now: number, tr: Tr): { label
     case 'never-started': return { label: tr('Agent nie wystartował'), hint: tr('Agent nie połączył się z MCP od {time}. Zadanie do niego nie dotrze, dopóki agent nie wystartuje.', { time: ageText(Math.max(task.createdAt, agentStartedAt(task.cellId) ?? 0, HEALTH_BASELINE), now, tr) }) };
     case 'ended': return { label: stuck.code ? tr('Agent zakończył działanie (kod {code})', { code: stuck.code }) : tr('Agent zakończył działanie'), hint: tr('CLI agenta zakończył działanie, więc nikt nie pracuje nad zadaniem.') };
     case 'closed': return { label: tr('Agent zamknięty'), hint: tr(threadIdOf(task.cellId) !== null ? 'Wątek agenta jest w archiwum albo już go nie ma. Przydziel zadanie innemu agentowi albo je anuluj.' : stuck.archived ? 'Siatka agenta jest zamknięta (w historii). Przydziel zadanie innemu agentowi albo je anuluj.' : 'Komórka agenta jest zamknięta. Przydziel zadanie innemu agentowi albo je anuluj.') };
-    case 'waiting': return { label: tr('Czeka na Ciebie'), hint: tr('Agent czeka na Twoją odpowiedź.') };
+    case 'waiting': return stuck.state
+      ? { label: tr(wordOf(stuck.state)!.key), hint: tr(errorPhrase(stuck.error)) }
+      : { label: tr('Czeka na Ciebie'), hint: tr('Agent czeka na Twoją odpowiedź.') };
   }
 }
 function StuckTag({ stuck, task, now, tr }: { stuck: Stuck; task: AgentTask; now: number; tr: Tr }) {
   const { label, hint } = stuckWords(stuck, task, now, tr);
-  return <Badge testId="team-stuck-tag" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'accent' : 'danger'} className={cx('team-stuck-tag', stuck.kind !== 'waiting' && 'is-down')} title={hint}><StatusMark kind={stuckMarks[stuck.kind]} />{label}</Badge>;
+  return <Badge testId="team-stuck-tag" data-state={stuck.kind} tone={isDown(stuck) ? 'danger' : stuck.state ? 'neutral' : 'accent'} className={cx('team-stuck-tag', isDown(stuck) && 'is-down')} title={hint}><StatusMark kind={(stuck.state && markOf(stuck.state, 'cell')) ?? stuckMarks[stuck.kind]} />{label}</Badge>;
 }
 
 const clock = (at: number, language: string) => {
@@ -132,6 +138,7 @@ export function AutomationPanel() {
   const profiles = useStore((s) => s.s.profiles);
   const shell = useStore((s) => s.s.settings.shell);
   const info = useStore((s) => s.ui.mcpInfo);
+  const waits = useStore((s) => s.ui.waits);
   const project = projects.find((p) => p.id === activeProjectId) ?? null;
   const [tab, setTab] = useState<TabId>('tasks');
   const [filter, setFilter] = useState('');
@@ -255,14 +262,14 @@ export function AutomationPanel() {
       const open = agentOf.has(task.cellId);
       const exit = exits.get(task.cellId);
       const s = taskStuck(task, {
-        open, archived: !open && archived.has(task.cellId), connected: !!info.connectedCellIds?.includes(task.cellId), runtime: runtime?.[task.cellId],
+        open, archived: !open && archived.has(task.cellId), connected: !!info.connectedCellIds?.includes(task.cellId), runtime: runtime?.[task.cellId], wait: waits[task.cellId],
         cliExited: !!exit, exitCode: exit?.code, startedAt: agentStartedAt(task.cellId),
       }, now, HEALTH_BASELINE);
       // With the MCP server down no agent can connect: its own banner says that, not one per task.
       if (s && !(s.kind === 'never-started' && !info.running)) map.set(task.id, s);
     }
     return map;
-  }, [tasks, agentOf, archived, threadOf, threadsRead, exits, info.connectedCellIds, info.running, runtime, now]);
+  }, [tasks, agentOf, archived, threadOf, threadsRead, exits, info.connectedCellIds, info.running, runtime, waits, now]);
   const stuckList = useMemo(() => stuckAgents(filterId ? tasks.filter((t) => t.cellId === filterId) : tasks, stuck), [tasks, stuck, filterId]);
   const stuckCells = useMemo(() => new Set(stuckAgents(tasks, stuck).map((a) => a.cellId)), [tasks, stuck]);
   const restart = (cellId: string) => { restartAgentWithTasks(cellId); toast(tr('Uruchamiam ponownie: {name}', { name: name(cellId) })); };
@@ -310,7 +317,7 @@ export function AutomationPanel() {
     {!project ? <PanelEmpty className="team-empty"><p>{tr('Najpierw dodaj projekt')}</p></PanelEmpty>
       : tab === 'tasks' ? <TasksView ctx={ctx} tasks={tasks} selectedId={selectedTaskId} select={setSelectedTaskId} composing={composing} setComposing={setComposing} />
       : tab === 'messages' ? <MessagesView ctx={ctx} messages={messages} thread={thread} setThread={setThread} />
-      : tab === 'agents' ? <AgentsView ctx={ctx} info={info} runtime={runtime} tasks={tasks} projectId={project.id} exits={exits} />
+      : tab === 'agents' ? <AgentsView ctx={ctx} info={info} runtime={runtime} waits={waits} tasks={tasks} projectId={project.id} exits={exits} />
       : <ActivityView ctx={ctx} projectId={project.id} />}
   </section>;
 }
@@ -510,7 +517,7 @@ function TaskDetail({ ctx, task, tasks, select }: { ctx: Ctx; task: AgentTask; t
       {task.updatedAt !== task.createdAt && <span>{tr('Zmieniono {time}', { time: clock(task.updatedAt, language) })}</span>}
       <span>{tr(task.delivery === 'native' ? 'Przekazano do sesji' : task.delivery === 'startup' ? 'Prompt startowy' : 'W skrzynce agenta')}</span>
     </div>
-    {stuck && words && <Callout testId="team-stuck-callout" data-state={stuck.kind} tone={stuck.kind === 'waiting' ? 'info' : 'danger'} title={words.label} actions={<>
+    {stuck && words && <Callout testId="team-stuck-callout" data-state={stuck.kind} tone={isDown(stuck) ? 'danger' : 'info'} title={words.label} actions={<>
       {(stuck.kind === 'never-started' || stuck.kind === 'ended') && <Button size="sm" variant="primary" disabled={busy} onClick={() => ctx.restart(task.cellId)}>{tr(restartLabel(openOfAgent))}</Button>}
       {stuck.kind === 'closed' && <ReassignTo ctx={ctx} taskIds={[task.id]} except={task.cellId} />}
       {agent && stuck.kind !== 'closed' && <Button size="sm" icon="external" onClick={() => focusCell(task.cellId)}>{tr('Pokaż agenta')}</Button>}
@@ -658,7 +665,7 @@ function MessageComposer({ ctx, to }: { ctx: Ctx; to: string | null }) {
 
 // ── agents and activity ──────────────────────────────────────────────────────
 
-function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx; info: ReturnType<typeof useStore.getState>['ui']['mcpInfo']; runtime: Record<string, AgentRuntimeStatus> | null; tasks: AgentTask[]; projectId: string; exits: ReadonlyMap<string, { code?: number }> }) {
+function AgentsView({ ctx, info, runtime, waits, tasks, projectId, exits }: { ctx: Ctx; info: ReturnType<typeof useStore.getState>['ui']['mcpInfo']; runtime: Record<string, AgentRuntimeStatus> | null; waits: ReturnType<typeof useStore.getState>['ui']['waits']; tasks: AgentTask[]; projectId: string; exits: ReadonlyMap<string, { code?: number }> }) {
   const { tr, busy, filterId } = ctx;
   const shown = filterId ? ctx.agents.filter((a) => a.cell.id === filterId) : ctx.agents;
   if (!ctx.agents.length) return <PanelEmpty className="team-empty"><p>{tr('Brak agentów')}</p><p>{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')}</p></PanelEmpty>;
@@ -675,8 +682,12 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
         const code = exits.get(cell.id)?.code ?? (stuck?.kind === 'ended' ? stuck.code : undefined);
         const ended = stuck?.kind === 'ended' || (status === 'exited' && !!code);
         const never = stuck?.kind === 'never-started';
-        const runKind: StatusKind = ended ? 'error' : never ? 'idle' : runtimeMarks[status];
-        const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : tr(runtimeLabels[status]);
+        const what = waits[cell.id]?.tool;
+        const state = stoppedState(status, waits[cell.id]);
+        const word = state && wordOf(state, { what });
+        const label = runtimeLabels[status];
+        const runKind = ended ? 'error' : never ? 'idle' : state ? markOf(state, 'cell') : runtimeMarks[status];
+        const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : state ? word && tr(word.key, word.params) : label && tr(label);
         const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : undefined;
         const mcp = connected ? 'ok' : configured ? 'warning' : 'danger';
         const mcpTitle = tr(connected ? 'MCP działa' : configured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu');
@@ -689,7 +700,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
           // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
           meta={<>
             <CellCost cell={cell} compact />
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} />}{runText && what ? <Name>{runText}</Name> : runText}</> : '…'}</span>
             <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
           </>}
           actions={<>
