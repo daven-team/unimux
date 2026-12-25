@@ -159,6 +159,7 @@ impl Actor {
             let _ = reply.send(Err(not_open()));
             return None;
         };
+        self.shared.forget_missed(&self.thread);
         let Some(mut answers) = answers else {
             self.settle_all(&[item]);
             let _ = reply.send(Ok(()));

@@ -21,7 +21,7 @@ use crate::media::Roots;
 use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
 use crate::thread::{ChatThread, PersistedEvent};
 pub use crate::thread::{HandoffCommand, TerminalHandoff};
-use crate::thread_rules::title_from_message;
+use crate::thread_rules::{naming_line, short_title, title_from_message};
 
 /// The budgets of the packet's sections, in characters.
 pub const RECENT_CHARS: usize = 24_000;
@@ -240,7 +240,7 @@ pub fn question_texts(questions: &[ApprovalQuestion]) -> String {
 /// The title as last changed, else the one the first message gave the thread.
 fn title_of(events: &[PersistedEvent]) -> String {
     let changed = events.iter().rev().find_map(|e| match &e.event {
-        ThreadEvent::TitleChanged { title, .. } if !title.is_empty() => Some(title_from_message(title)),
+        ThreadEvent::TitleChanged { title, .. } if !title.is_empty() => Some(short_title(naming_line(title))),
         _ => None,
     });
     let first = || {

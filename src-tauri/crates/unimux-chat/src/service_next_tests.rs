@@ -237,6 +237,7 @@ async fn the_index_says_why_the_status_is_an_error() {
     let t = h.started_thread().await.id;
     // The user sees it fail.
     h.svc.set_visible("main", Some(t.clone()));
+    h.svc.set_focus("main", true);
     say(&h, &t, "one").await;
     h.settle().await;
     let now = h.thread(&t);
@@ -551,6 +552,7 @@ async fn the_index_says_that_the_queue_stands_still_until_the_user_lets_it_go() 
     ];
     for (end, stands) in ends {
         let h = harness(AdapterCaps::all());
+        h.svc.set_focus("main", true);
         let t = at_work(&h).await;
         assert_eq!(h.thread(&t).standstill, None, "the turn runs");
         match end.clone() {

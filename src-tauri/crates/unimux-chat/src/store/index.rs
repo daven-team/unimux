@@ -22,7 +22,7 @@ use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use super::{ChatDirs, has_files_of_unknown, is_live, retry_transient};
 use crate::ids::ThreadId;
-use crate::thread::{ChatThread, ThreadFilter, ThreadStatus};
+use crate::thread::{AskKind, ChatThread, ThreadAsk, ThreadFilter, ThreadStatus};
 
 /// The debounce of `schedule_save`.
 pub const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -343,6 +343,8 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
                 }
                 // Of what waits for the user only a question does without a process.
                 thread.needs_you = thread.open_questions > 0;
+                let is_question = |ask: &ThreadAsk| ask.kind == AskKind::Question;
+                thread.asks = thread.asks.filter(|ask| thread.needs_you && is_question(ask));
                 threads.insert(thread.id.0.clone(), thread);
             }
             Err(_) => partial = true,

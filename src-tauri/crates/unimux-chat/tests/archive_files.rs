@@ -62,6 +62,7 @@ async fn archive_removes_the_mcp_config_and_prompt_files() {
 async fn the_daily_pass_archives_threads_that_went_idle_while_the_app_ran() {
     let h = Harness::new(1);
     h.service.startup_sweep();
+    h.service.draft_threads("main", Vec::new());
     let old = h.start_and_send().await;
     tokio::time::sleep(DAY + DAY / 2).await;
     let fresh = h.start_and_send().await;

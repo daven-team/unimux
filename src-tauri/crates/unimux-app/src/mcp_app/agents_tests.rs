@@ -376,7 +376,7 @@ async fn delete_is_refused_while_the_agent_works() {
 async fn start_from_a_user_cell_runs_without_a_question() {
     let lab = lab();
     let answer = run(&lab, start_args("unimux:reviewer")).await.unwrap();
-    assert_eq!((answer["agentRef"].as_str(), answer["title"].as_str()), (Some("unimux:reviewer"), Some("Review it.")));
+    assert_eq!((answer["agentRef"].as_str(), answer["title"].as_str()), (Some("unimux:reviewer"), Some("Review it")));
     let thread = started(&lab, &answer["threadId"]).await;
     let spawn = thread.spawn.unwrap();
     assert_eq!((spawn.depth, spawn.by_cell_id.as_deref(), spawn.by_thread_id), (1, Some("plain"), None));

@@ -74,7 +74,7 @@ pub struct ChatThread {
     /// The questions the user has not answered and that no session waits for (`ItemBody::Question`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub open_questions: u32,
-    /// Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts.
+    /// Why the last turn failed while the user did not look at the thread; gone once they do or the next turn starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen_failure: Option<FailKind>,
     /// Why the status is `error`; `None` also when an earlier build set it.
@@ -93,10 +93,12 @@ pub struct ChatThread {
     /// The last thing said in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<LastMessage>,
-    /// What it waits for the user with. `None` also when the answer is a secret.
+    /// What it waits for the user with. `None` also when the answer is a secret. The text is empty when the program does not say
+    /// what it wants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<ThreadAsk>,
-    /// What ended without an answer of the user; gone once they open the chat or write in it.
+    /// What ended without an answer of the user; gone once they open the chat, write in it or answer there. The text is empty
+    /// when it was about a secret or nobody knows what.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missed: Option<MissedAsk>,
     /// The user wrote in it.
@@ -105,6 +107,13 @@ pub struct ChatThread {
     /// When it goes on by itself after a usage limit, as the user asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+}
+
+impl ChatThread {
+    /// Its place among the other chats, the newest first: a rename, a stop or another model moves none.
+    pub fn ordered_at(&self) -> i64 {
+        self.last_message.as_ref().map_or(self.updated_at, |last| last.at)
+    }
 }
 
 /// See [`ChatThread::last_message`]: one line of at most 160 characters, secrets masked.

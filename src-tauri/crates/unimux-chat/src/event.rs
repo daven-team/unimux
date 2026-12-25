@@ -10,6 +10,7 @@ use unimux_providers::ProviderId;
 
 use crate::adapter::{AdapterCaps, Attachment};
 use crate::ids::{ItemId, MediaId, RequestId, TurnId};
+use crate::thread::AppAsk;
 use crate::usage_feed::CostSource;
 
 /// One event of a thread.
@@ -455,6 +456,9 @@ pub struct ApprovalRequest {
     pub options: Vec<ApprovalOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions: Option<Vec<ApprovalQuestion>>,
+    /// Unimux itself asks, and not the agent ([`crate::ChatService::ask_app`]). No adapter sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppAsk>,
 }
 
 impl ApprovalRequest {

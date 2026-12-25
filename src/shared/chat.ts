@@ -86,7 +86,7 @@ export interface ChatThread {
   needsYou: boolean;
   /** The questions the user has not answered and that no session waits for (the `question` items). */
   openQuestions?: number;
-  /** Why the last turn failed while no window showed the thread; gone once one shows it or the next turn starts. */
+  /** Why the last turn failed while the user did not look at the thread; gone once they do or the next turn starts. */
   unseenFailure?: FailKind;
   /** Why `status` is `error`; an error of an earlier build has none. */
   failure?: FailKind;
@@ -102,9 +102,9 @@ export interface ChatThread {
   tokens?: TokenCounts;
   /** The last thing said in it, as one line of at most 160 characters, secrets masked; `kind`: a message without text. */
   lastMessage?: { from: 'user' | 'agent'; text: string; at: number; kind?: 'picture' | 'file' };
-  /** What it waits for the user with, in short. Absent also when the answer is a secret. */
+  /** What it waits for the user with, in short. Absent also when the answer is a secret; `text` is empty when the program does not say what it wants. */
   asks?: { kind: 'permission' | 'question'; text: string };
-  /** What ended without an answer of the user; gone once they open the chat or write in it. */
+  /** What ended without an answer of the user; gone once they open the chat, write in it or answer there. `text` is empty when it was about a secret or nobody knows what. */
   missed?: { text: string; at: number };
   /** The user wrote in it. */
   userWrote?: true;
@@ -276,7 +276,7 @@ export interface ChatApi {
   adoptCell(cellId: string): Promise<ChatResult<{ thread: ChatThread }>>;
   /** `refresh` asks the program of the provider again. `chat:models` tells when a list changed. */
   models(provider: ProviderId, options?: { refresh?: boolean }): Promise<ModelList>;
-  /** The user saw the answers of these threads without opening them. */
+  /** The user saw the answers and failures of these threads without opening them. A failure only they can clear (a sign-in, a version) stays until they open the thread. */
   markRead(threadIds: string[]): Promise<ChatResult<{}>>;
   /** Every thread with a text the user has not sent. */
   draftThreads(threadIds: string[]): Promise<ChatResult<{}>>;

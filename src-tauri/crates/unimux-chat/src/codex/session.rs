@@ -31,8 +31,14 @@ use crate::mcp_inject;
 use crate::notices;
 use crate::thread::ModelInfo;
 
-/// How long one tool call of the unimux MCP server may take.
+/// How long one tool call of the unimux MCP server may take at least.
 const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
+
+/// The same when the call may wait for the user: a minute more than they have, so the answer to a question that expired still
+/// reaches Codex.
+fn tool_timeout(approval_minutes: u32) -> u64 {
+    ((u64::from(approval_minutes) + 1) * 60).max(MCP_TOOL_TIMEOUT_SEC)
+}
 /// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
 /// How long a turn may take to end after Codex took the stop. One that does not end keeps its thread working for good.
@@ -275,6 +281,7 @@ impl CodexAdapter {
     }
 
     async fn open(&mut self, spec: &SessionSpec, sink: &Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
+        let tool_timeout_sec = tool_timeout(self.ctx.deps.settings().approval_timeout_minutes);
         let descriptor = self.ctx.deps.descriptor(&spec.provider);
         let descriptor = descriptor.ok_or_else(|| ChatError::new(ChatErrorCode::NotInstalled, "unknown provider"))?;
         let home = descriptor.account_home_env.as_ref().and_then(|name| spec.env.iter().rev().find(|(k, _)| k == name));
@@ -292,7 +299,7 @@ impl CodexAdapter {
             let args = || self.ctx.deps.extra_args(&spec.provider);
             let spawn = || CodexHost::spawn(&descriptor, spec, &args(), &self.ctx.data_dir);
             let (host, new) = self.ctx.pools.codex.get_or_insert(&key, takes, spawn)?;
-            match open_thread(&host, spec, sink).await {
+            match open_thread(&host, spec, tool_timeout_sec, sink).await {
                 Ok((live, started)) => {
                     self.live = Some(live);
                     return Ok(started);
@@ -406,10 +413,11 @@ fn codex_home(spec: &SessionSpec) -> PathBuf {
 async fn open_thread(
     host: &Arc<CodexHost>,
     spec: &SessionSpec,
+    tool_timeout_sec: u64,
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Live, SessionStarted), RpcError> {
     host.ready().await?;
-    let mut params = open_params(spec);
+    let mut params = open_params(spec, tool_timeout_sec);
     let gateway = host.gateway_config(&spec.env);
     set_config(&mut params, &gateway);
     let home = codex_home(spec);
@@ -530,7 +538,7 @@ fn caps() -> AdapterCaps {
 }
 
 /// The params `thread/start`, `thread/resume` and `thread/fork` share.
-fn open_params(spec: &SessionSpec) -> Value {
+fn open_params(spec: &SessionSpec, tool_timeout_sec: u64) -> Value {
     let (approval_policy, sandbox) = policy_for(spec.permission);
     let mut params = json!({ "cwd": spec.cwd.to_string_lossy(), "approvalPolicy": approval_policy, "sandbox": sandbox });
     for (key, value) in [("model", &spec.model), ("developerInstructions", &spec.instructions)] {
@@ -542,19 +550,19 @@ fn open_params(spec: &SessionSpec) -> Value {
     // the user (`trust.rs`) and tells it to this thread alone: with it Codex reads the folder's config and writes nothing. The
     // flag is for the versions that know it; the others ignore it.
     params["disableImplicitProjectTrust"] = true.into();
-    params["config"] = thread_config(spec).into();
+    params["config"] = thread_config(spec, tool_timeout_sec).into();
     params
 }
 
 /// The thread's own config, by dotted path. Without a URL (the MCP server does not listen) unimux's server is left out.
-fn thread_config(spec: &SessionSpec) -> Map<String, Value> {
+fn thread_config(spec: &SessionSpec, tool_timeout_sec: u64) -> Map<String, Value> {
     let mut config = Map::new();
     config.insert("projects".into(), json!({ spec.cwd.to_string_lossy(): { "trust_level": "trusted" } }));
     if !spec.mcp.url.is_empty() {
         let bearer = format!("Bearer {}", spec.mcp.token);
         config.insert("mcp_servers.unimux.url".into(), spec.mcp.url.as_str().into());
         config.insert("mcp_servers.unimux.http_headers.Authorization".into(), bearer.into());
-        config.insert("mcp_servers.unimux.tool_timeout_sec".into(), MCP_TOOL_TIMEOUT_SEC.into());
+        config.insert("mcp_servers.unimux.tool_timeout_sec".into(), tool_timeout_sec.into());
     }
     if !spec.extra_roots.is_empty() {
         let roots: Value = spec.extra_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
@@ -664,7 +672,7 @@ mod tests {
             "disableImplicitProjectTrust": true,
             "config": { "projects": { "/work": { "trust_level": "trusted" } } },
         });
-        assert_eq!(open_params(&spec), params);
+        assert_eq!(open_params(&spec, 600), params);
     }
 
     #[test]
@@ -674,13 +682,13 @@ mod tests {
         spec.instructions = Some("be brief".into());
         spec.mcp = McpGrant { url: "http://127.0.0.1:5/mcp".into(), token: "tok".into(), servers: Vec::new() };
         spec.extra_roots = vec!["/extra".into()];
-        let params = open_params(&spec);
+        let params = open_params(&spec, tool_timeout(30));
         assert_eq!((&params["model"], &params["developerInstructions"]), (&json!("m"), &json!("be brief")));
         let config = json!({
             "projects": { "/work": { "trust_level": "trusted" } },
             "mcp_servers.unimux.url": "http://127.0.0.1:5/mcp",
             "mcp_servers.unimux.http_headers.Authorization": "Bearer tok",
-            "mcp_servers.unimux.tool_timeout_sec": 600,
+            "mcp_servers.unimux.tool_timeout_sec": 1860,
             "sandbox_workspace_write.writable_roots": ["/extra"],
         });
         assert_eq!(params["config"], config);
@@ -698,7 +706,12 @@ mod tests {
             "mcp_servers.gh.env_vars": ["GH_TOKEN"],
             "mcp_servers.gh.enabled": true,
         });
-        assert_eq!(open_params(&spec)["config"], config);
+        assert_eq!(open_params(&spec, 600)["config"], config);
+    }
+
+    #[test]
+    fn a_tool_call_lasts_longer_than_a_question_to_the_user() {
+        assert_eq!([1, 5, 9, 30, 240].map(tool_timeout), [600, 600, 600, 1860, 14_460]);
     }
 
     struct NoSink;

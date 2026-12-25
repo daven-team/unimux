@@ -86,7 +86,15 @@ fn tool_request(title: &str, name: &str, input: &Value, options: Vec<ApprovalOpt
 
 /// The broker gives the request its id.
 fn request(kind: ApprovalKind, title: &str, details: Value, options: Vec<ApprovalOption>) -> ApprovalRequest {
-    ApprovalRequest { request_id: RequestId(String::new()), kind, summary: summary(title), details, options, questions: None }
+    ApprovalRequest {
+        request_id: RequestId(String::new()),
+        kind,
+        summary: summary(title),
+        details,
+        options,
+        questions: None,
+        app: None,
+    }
 }
 
 fn option(id: &str, label: &str, kind: OptionKind) -> ApprovalOption {

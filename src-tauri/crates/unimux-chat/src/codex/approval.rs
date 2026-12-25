@@ -56,7 +56,7 @@ const KNOWN_FIELDS: &[&str] = &[
 
 fn request(kind: ApprovalKind, summary: String, details: Value, options: &[OptionKind]) -> ApprovalRequest {
     let options = options.iter().copied().map(option).collect();
-    ApprovalRequest { request_id: RequestId::new(), kind, summary, details, options, questions: None }
+    ApprovalRequest { request_id: RequestId::new(), kind, summary, details, options, questions: None, app: None }
 }
 
 /// The approval request for a server request; `changes` are those of the file change it asks about, `full` the server's own

@@ -13,7 +13,7 @@ use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
 use crate::content::Found;
-use crate::event::{Answer, ChatMedia, ThreadEvent};
+use crate::event::{Answer, ApprovedBy, ChatMedia, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
 use crate::trust::UntrustedFolder;
 
@@ -218,6 +218,9 @@ pub struct ApprovalDecision {
     pub answers: Option<BTreeMap<String, Answer>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_input: Option<serde_json::Value>,
+    /// Who settled the request: the broker says so, never the one who sends the answer.
+    #[serde(skip)]
+    pub by: Option<ApprovedBy>,
 }
 
 /// Where an adapter delivers its events.

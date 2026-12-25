@@ -14,6 +14,7 @@ pub use log::*;
 
 use crate::event::{ChatItem, ItemBody, QuestionState, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::ids::{ItemId, ThreadId};
+use crate::said;
 use crate::thread::{Standstill, ThreadStatus};
 
 /// The paths of the chat store; `root` is `<data>/chat`.
@@ -123,7 +124,10 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
     let mut repaired = 0;
     for id in ids {
         let thread = ThreadId(id);
-        let Some(turn_id) = open_turn(dirs, &thread) else { continue };
+        let Some(turn_id) = open_turn(dirs, &thread) else {
+            note_first_question(dirs, index, &thread);
+            continue;
+        };
         let mut log = EventLog::open(dirs, &thread);
         let mut asked = 0;
         for questions in waiting_questions(dirs, &thread) {
@@ -138,18 +142,30 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
         if log.flush().is_ok() {
             repaired += 1;
             let known = index.get(&thread).map_or(0, |t| t.open_questions);
-            let open = open_questions(dirs, &thread, asked + known as usize).len();
-            let open = u32::try_from(open).unwrap_or(u32::MAX);
+            let questions = open_questions(dirs, &thread, asked + known as usize);
+            // Without the secrets of the session that is gone: keys known by their form are masked.
+            let asks = questions.first().and_then(|question| said::of_question(question, &[]));
+            let open = u32::try_from(questions.len()).unwrap_or(u32::MAX);
             index.update(&thread, |t| {
                 t.standstill = Some(Standstill::CutOff);
-                if open != known {
-                    (t.open_questions, t.needs_you) = (open, open > 0);
+                if open != known || t.asks.is_none() {
+                    (t.open_questions, t.needs_you, t.asks) = (open, open > 0, asks);
                 }
             });
             index.schedule_save();
         }
     }
     repaired
+}
+
+/// An open question says what the thread asks, also when a permission that ended with the process stood before it.
+fn note_first_question(dirs: &ChatDirs, index: &ThreadIndex, thread: &ThreadId) {
+    let Some(known) = index.get(thread).filter(|t| t.open_questions > 0 && t.asks.is_none()) else { return };
+    let questions = open_questions(dirs, thread, known.open_questions as usize);
+    if let Some(asks) = questions.first().and_then(|question| said::of_question(question, &[])) {
+        index.update(thread, |t| t.asks = Some(asks));
+        index.schedule_save();
+    }
 }
 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also

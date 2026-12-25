@@ -15,6 +15,8 @@ const MAX_CHARS = 2_000_000;
 let saved: Drafts = lastDrafts;
 let shown = useContents.getState();
 let timer: number | undefined;
+/** The threads with something written, as the service knows them. */
+let told: string | undefined;
 
 /** The newest drafts that fit. */
 export function fitDrafts(drafts: Drafts): Drafts {
@@ -43,9 +45,18 @@ export function flushComposerDrafts(): void {
     next[key] = before?.text === text && before.attachments === attachments && before.quotes === quotes ? before : { text, attachments, quotes, at: Date.now() };
   }
   const keys = Object.keys(next);
+  void tellThreads(keys.filter((key) => !key.startsWith('draft:')));
   if (keys.length === Object.keys(saved).length && keys.every((key) => next[key] === saved[key])) return;
   saved = next;
   try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(fitDrafts(next))); } catch { /* full: the text stays in this run */ }
+}
+
+/** A thread with a draft never goes into the archive by itself, and none does before the first word of a window. */
+async function tellThreads(threadIds: string[]): Promise<void> {
+  const now = JSON.stringify(threadIds.sort());
+  if (now === told) return;
+  told = now;
+  try { await window.mc.chat.draftThreads(threadIds); } catch { told = undefined; }
 }
 
 /** Forgets what is written for a thread or a project that is gone, with its pictures. */
