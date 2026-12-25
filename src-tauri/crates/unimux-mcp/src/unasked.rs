@@ -41,22 +41,28 @@ const fn reads(group: &'static str, actions: &'static [&'static str], reach: Rea
 }
 
 /// Beside `help`, `get_context` and the actions `search` and `describe` of `unimux_more`, which only explain unimux and the
-/// thread to itself. Each action was read before it came here: it changes nothing, starts nothing and gives no key or token.
+/// thread to itself. Each action was read before it came here: it changes nothing, starts nothing and gives no key or token. What
+/// the user or a script wrote may hold one that no rule finds, so it is here only when it was written to instruct agents, or
+/// masked.
 static READS: &[Reads] = &[
     reads("projects", &["list", "get"], Reach::Open, "names, folders and colours of the projects, names of their grids"),
     reads("grids", &["list"], Reach::Open, "names, profiles and roles of the cells, of an SSH host only its label"),
     reads("usage", &["limits", "summary", "session"], Reach::OwnProject, "numbers, never an account"),
     reads("threads", &["search", "read"], Reach::OwnProject, "chats of the own project, credentials in them are masked"),
-    reads("library", &["list", "read"], Reach::OwnProject, "the notes and prompts that are kept for agents and the user"),
     reads("skills", &["list", "read"], Reach::OwnProject, "instructions that are written for agents"),
     reads("agents", &["list", "read", "status"], Reach::OwnProject, "definitions, and how the threads of the own project do"),
-    reads("dashboard", &["list"], Reach::OwnProject, "the cards of the own project; what a script wrote is left out"),
+    reads(
+        "dashboard",
+        &["list"],
+        Reach::OwnProject,
+        "the cards of the own project; of the card of another agent neither text nor script",
+    ),
     Reads {
         only: Some(("op", &["list", "read"])),
         ..reads("dashboard", &["pages"], Reach::OwnProject, "titles, and the text of the own pages; the other ops change them")
     },
-    reads("routines", &["list"], Reach::OwnProject, "the schedule of the own project"),
-    reads("workflows", &["list", "status"], Reach::OwnProject, "the workflows of the own project and how a run does"),
+    reads("routines", &["list"], Reach::OwnProject, "the schedule of the own project, with what it tells its agents"),
+    reads("workflows", &["list"], Reach::OwnProject, "names, triggers and names of inputs of the own project"),
 ];
 
 /// A read on the list, as the permission prompt asks for it.
@@ -209,12 +215,14 @@ mod tests {
         ),
         ("notes", &["list", "get", "create", "update", "append", "remove", "open"], "the old name of library, in no list"),
         ("files", &["open"], "files of the user"),
+        ("library", &["list", "read"], "texts the user wrote for themselves, a password among them is found by no rule"),
         ("library", &["create", "update", "delete", "send"], "changes or sends"),
         ("skills", &["create", "update", "disable", "enable", "delete"], "changes what agents are told"),
         ("mcpServers", &["list", "test", "enable", "disable", "requestAdd"], "settings that go with keys of the user"),
         ("agents", &["create", "update", "delete", "start", "stop"], "changes or starts agents"),
         ("dashboard", &["add", "update", "move", "resize", "remove", "setRefresh"], "changes the dashboard or runs a script"),
         ("routines", &["create", "update", "delete", "runNow"], "changes the schedule or starts a run"),
+        ("workflows", &["status"], "the values the user typed for a run and what scripts printed"),
         ("workflows", &["run", "create"], "starts or makes a workflow"),
         ("waits", &["create", "list", "close"], "what wakes an agent from outside"),
         (CHAT_GROUP, &["ask"], "speaks to the user"),
@@ -315,6 +323,21 @@ mod tests {
             let mut odd = more.clone();
             odd["arguments"]["force"] = json!(true);
             assert_eq!(read(MORE_TOOL, &odd), None, "{odd}");
+        }
+    }
+
+    /// Notes and prompts of the user, values typed for a run and the output of scripts come as they are, so a password in them too.
+    #[test]
+    fn a_read_that_gives_free_texts_unmasked_asks() {
+        for (group, args, passes) in [
+            ("library", json!({ "action": "list" }), false),
+            ("library", json!({ "action": "read", "itemId": "n" }), false),
+            ("notes", json!({ "action": "get", "noteId": "n" }), false),
+            ("workflows", json!({ "action": "status", "runId": "r" }), false),
+            ("workflows", json!({ "action": "list" }), true),
+        ] {
+            let more = json!({ "action": "call", "name": group, "arguments": args });
+            assert_eq!((read(group, &args).is_some(), read(MORE_TOOL, &more).is_some()), (passes, passes), "{group} {args}");
         }
     }
 
