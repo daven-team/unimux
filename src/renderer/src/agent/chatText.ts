@@ -39,9 +39,32 @@ export function formatDuration(ms: number): string {
   return rest.startsWith('0 ') ? whole : `${whole} ${rest}`;
 }
 
-/** How long a turn took; `null` for one that a hard end of unimux cut off, as nobody knows that. */
-export function turnTime({ durationMs, isCutOff }: { durationMs: number; isCutOff?: boolean }): string | null {
-  return isCutOff && durationMs === 0 ? null : formatDuration(durationMs);
+/** How long a turn took; `null` for a moment, which is not worth a word, and so for one a hard end of unimux cut off, whose time nobody knows. */
+export function turnTime({ durationMs }: { durationMs: number }): string | null {
+  return durationMs < 1000 ? null : formatDuration(durationMs);
+}
+
+const capital = (word: string): string => word.slice(0, 1).toUpperCase() + word.slice(1);
+
+/** The name of a model as people say it: "Sonnet 5.5", "GPT-5.5 Codex"; the id of one that is written another way. */
+export function modelText(id: string): string {
+  const name = id.slice(id.lastIndexOf('/') + 1).replace(/\[.*\]$/, '').replace(/-(?:\d{8}|latest)$/, '');
+  const claude = /^claude-(?:([a-z]+)-(\d+(?:[-.]\d+)?)|(\d+(?:[-.]\d+)?)-([a-z]+))$/.exec(name);
+  if (claude) return `${capital(claude[1] ?? claude[4])} ${(claude[2] ?? claude[3]).replace('-', '.')}`;
+  const gpt = /^gpt-([\d.]+[a-z]?)((?:-[a-z]+)*)$/.exec(name);
+  if (gpt) return ['GPT-' + gpt[1], ...gpt[2].split('-').filter(Boolean).map(capital)].join(' ');
+  return name;
+}
+
+/** "Dziś 14:05", "Wczoraj 14:05", then with the date. `today`: the start of the day. */
+export function stampText(at: number, today: number, language: Language): string {
+  const time = new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  if (at >= today) return translate(language, 'Dziś {time}', { time });
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (at >= yesterday.getTime()) return translate(language, 'Wczoraj {time}', { time });
+  const isThisYear = new Date(at).getFullYear() === new Date(today).getFullYear();
+  return new Date(at).toLocaleString(language, { day: 'numeric', month: 'long', ...(!isThisYear && { year: 'numeric' }), hour: '2-digit', minute: '2-digit' });
 }
 
 /** The sum of the reported counts; `null` when none was. */

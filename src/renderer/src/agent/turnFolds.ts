@@ -1,4 +1,4 @@
-/** Which finished turns show their steps: the setting, and what was opened or closed by hand, which lives as long as the window. */
+/** Which turns show their steps: the setting, and what was opened or closed by hand, which lives as long as the window. */
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { turnStepsOf } from '../../../shared/chat';

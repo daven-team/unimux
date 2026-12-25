@@ -5,12 +5,15 @@ import { isLongQuote } from './quotes';
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
-  user: 56, assistant: 96, work: 36, steps: 36, command: 120, fileChange: 96, approval: 28, question: 28, turnFooter: 28,
+  user: 56, assistant: 96, work: 36, approval: 28, question: 28, stopped: 40, error: 52, missed: 76, helpers: 40,
 };
 const OTHER_ESTIMATE = 48;
 
 /** The space under a row and inside a bubble (`messageList.css`, `cards.css`). */
 const ROW_GAP = 12;
+/** One step, and the line above a message that says when it was written. */
+const STEP_LINE = 24;
+const STAMP = 28;
 const BUBBLE_SIDES = 24;
 
 /** How wide a bubble gets, and about how wide a letter of a quote is; the lines of a quote, the space around it and the button of
@@ -30,9 +33,9 @@ function quoteHeight(text: string, width: number): number {
 }
 
 /** The pictures of a row are as high as their sizes say, long before they are loaded. `width`: that of the list. */
-export function estimateRowHeight({ kind, media = [], quotes = [] }: Pick<ChatRow, 'kind' | 'media' | 'quotes'>, width: number): number {
+export function estimateRowHeight({ kind, media = [], quotes = [], entryIds = [], stamp }: Pick<ChatRow, 'kind' | 'media' | 'quotes'> & Partial<Pick<ChatRow, 'entryIds' | 'stamp'>>, width: number): number {
   if (kind === 'media' && media.length > 0) return mediaHeight(media, width) + ROW_GAP;
-  const plain = quotes.reduce((sum, text) => sum + quoteHeight(text, width), ESTIMATES[kind] ?? OTHER_ESTIMATE);
+  const plain = quotes.reduce((sum, text) => sum + quoteHeight(text, width), kind === 'steps' ? entryIds.length * STEP_LINE + ROW_GAP : (ESTIMATES[kind] ?? OTHER_ESTIMATE) + (stamp === undefined ? 0 : STAMP));
   if (media.length === 0) return plain;
   if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * BUBBLE_WIDTH - BUBBLE_SIDES);
   if (kind === 'assistant') {
@@ -40,12 +43,10 @@ export function estimateRowHeight({ kind, media = [], quotes = [] }: Pick<ChatRo
     const pictures = own.filter(isPicture);
     return plain + filesHeight(own.length - pictures.length) + pictures.reduce((sum, m) => sum + (isDrawnAtOnce(m) ? pictureHeight(m, width) : PICTURE_LEAST) + MEDIA_GAP, 0);
   }
-  // The steps, which are folded, and a command.
+  // The steps.
   const pictures = Math.min(media.filter(isPicture).length, STEP_TILES_SHOWN);
   const parts = [tilesHeight(pictures, 'sm', width), filesHeight(media.filter((m) => !isPicture(m)).length)];
-  // In the card of a command there is a space below them too.
-  const below = kind === 'command' ? MEDIA_GAP : 0;
-  return plain + below + parts.reduce((sum, height) => sum + (height > 0 ? height + MEDIA_GAP : 0), 0);
+  return plain + parts.reduce((sum, height) => sum + (height > 0 ? height + MEDIA_GAP : 0), 0);
 }
 
 /** Smaller differences come from rounding and are no change. */

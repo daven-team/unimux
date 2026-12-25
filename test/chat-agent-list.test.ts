@@ -486,7 +486,9 @@ describe('chat view', () => {
     known.push(threadId);
     await emit('chat:threads', { upserts: [t(threadId, { status: 'starting' })], removed: [] });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: threadId, draft: null });
-    expect(q('chat-starting-note').textContent).toBe('Starting Claude\u2026');
+    // The live line says that it wakes up.
+    await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
+    expect(q('chat-live-text').textContent).toBe('Waking up');
     expect(q('chat-stop')).not.toBeNull();
     await emit('chat:threads', { upserts: [], removed: [threadId] });
     await act(async () => answer({ ok: false, code: 'signedOut', message: 'sign in' }));
@@ -621,7 +623,8 @@ describe('a thread whose messages cannot be read', () => {
     read.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'disk error' });
     await have(t('broken'));
     await act(async () => { ui.openThread('broken'); });
-    expect(q('chat-read-failure').textContent).toContain('The messages of this thread could not be loaded');
+    expect(q('chat-read-failure').textContent).toBe('Could not load the conversation.Try againSzczegóły');
+    await click(q('chat-read-failure').querySelector('[aria-expanded]')!);
     expect(q('chat-read-failure').textContent).toContain('disk error');
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await click(q('chat-read-again'));

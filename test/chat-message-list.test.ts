@@ -339,26 +339,32 @@ describe('MessageList', () => {
     const command = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn(), startedAt: 1, endedAt: 2, kind: 'command', command: id, cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } });
     const end = (): ThreadEvent => ({ type: 'turnEnded', turnId: turn(), status: { status: 'completed' }, durationMs: 5 });
     const answer = (): ThreadEvent => ({ type: 'itemCompleted', item: { id: 'answer', turnId: turn(), startedAt: 1, endedAt: 2, kind: 'agentMessage', text: 'done' } });
-    const run = async (threadRow = renderRow) => {
+    const says = (id: string): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: turn(), startedAt: 1, endedAt: 2, kind: 'agentMessage', text: id } });
+    /** Steps with a word of the agent after each: every step is a row of its own. */
+    const pairs = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => [command(`c${from + i}`), says(`m${from + i}`)]).flat();
+    /** The session went away first, so nothing runs whose live line had the steps. */
+    const gone: ThreadEvent = { type: 'sessionEnded', reason: 'exit' };
+    const run = async (threadRow = renderRow, events = [...pairs(0, 20), answer(), gone]) => {
       read.mockResolvedValueOnce(pageOf(thread, ids('a', 30), 1, null));
       await chatWire().setVisible(thread);
       mounted = await mount(h(MessageList, { threadId: thread, renderRow: threadRow }));
-      await stream(...ids('c', 40).map(command), answer());
+      await stream(...events);
     };
 
     it('folds its steps while the list is at its end', async () => {
       await run();
       await stream(end());
-      expect(drawn().slice(-3)).toEqual([`work:${turn()}`, 'answer', `turn:${turn()}`]);
+      expect(drawn().slice(-3)).toEqual(['m18', 'm19', 'answer']);
+      expect(drawn().filter((key) => key.startsWith('steps:'))).toEqual([]);
       expect(atEnd()).toBe(true);
       expect(button()).toBeNull();
     });
 
     it('takes nothing away from the user who reads its steps', async () => {
       await run();
-      await scrollTo(4530);
+      await scrollTo(4430);
       const before = { ...reading(), drawn: drawn() };
-      expect(before.key).toMatch(/^c/);
+      expect(before.key).toMatch(/^steps:c/);
       await stream(end());
       expect({ ...reading(), drawn: drawn() }).toEqual(before);
       await stream(message('b0'));
@@ -368,16 +374,16 @@ describe('MessageList', () => {
 
     it('keeps what the user opened at the end of the list, and where the focus is', async () => {
       const opened = (key: string, attrs: object) => vi.fn((row: ChatRow) => h('p', { 'data-row': row.key }, row.key === key ? h('button', attrs, 'x') : row.key));
-      await run(opened('c38', { 'aria-expanded': true }) as never);
+      await run(opened('steps:c19', { 'aria-expanded': true }) as never);
       expect(atEnd()).toBe(true);
       const before = drawn();
       await stream(end());
-      expect(drawn()).toEqual(expect.arrayContaining(before.filter((key) => /^c3[6-9]$/.test(key))));
+      expect(drawn()).toEqual(expect.arrayContaining(before.filter((key) => /^steps:c1[89]$/.test(key))));
       expect(atEnd()).toBe(true);
       await mounted.unmount();
 
       thread = `t${++nextThread}`;
-      await run(opened('c38', { id: 'here' }) as never);
+      await run(opened('steps:c19', { id: 'here' }) as never);
       const button = mounted.container.querySelector<HTMLElement>('#here')!;
       button.focus();
       await stream(end());
@@ -385,16 +391,15 @@ describe('MessageList', () => {
     });
 
     it('folds when only something above the view is open', async () => {
-      const row = vi.fn((r: ChatRow) => h('p', { 'data-row': r.key }, r.key === 'c33' ? h('button', { 'aria-expanded': true }, 'x') : r.key));
+      const row = vi.fn((r: ChatRow) => h('p', { 'data-row': r.key }, r.key === 'steps:c17' ? h('button', { 'aria-expanded': true }, 'x') : r.key));
       await run(row as never);
-      expect(drawn()).toContain('c33');
-      expect(at('c33') + 100).toBeLessThanOrEqual(0);
+      expect(drawn()).toContain('steps:c17');
+      expect(at('steps:c17') + 100).toBeLessThanOrEqual(0);
       await stream(end());
-      expect(drawn()).not.toContain('c39');
+      expect(drawn()).not.toContain('steps:c19');
     });
 
     it('stays at the answer when an older page brings more steps of the turn', async () => {
-      const pairs = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => [command(`c${from + i}`), { ...message(`m${from + i}`), item: { ...(message(`m${from + i}`) as any).item, turnId: turn() } } as ThreadEvent]).flat();
       const page = (events: ThreadEvent[], firstSeq: number, cursor: string | null) => ({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: firstSeq + i, at: 1, event })), cursor, hasOlder: cursor !== null } });
       await open(page([...pairs(70, 100), end()], 1000, 'c1'));
       expect(held().order[0]).toBe('c70');
@@ -431,8 +436,8 @@ describe('MessageList', () => {
       expect(reading()).toEqual(before);
       expect(button()).toBeNull();
       await scrollTo(box().scrollHeight);
-      expect(drawn()).toEqual(expect.arrayContaining([`work:${turn()}`, 'answer']));
-      expect(drawn()).not.toContain('c39');
+      expect(drawn()).toContain('answer');
+      expect(drawn().filter((key) => key.startsWith('steps:'))).toEqual([]);
     });
 
     it('leads up to the older messages above a turn of more steps than the list holds at its end', async () => {
@@ -498,7 +503,7 @@ describe('MessageList', () => {
       });
 
       it('stays at the end also when the content below gets shorter', async () => {
-        await scrollTo(box().scrollTop - 150);
+        await scrollTo(box().scrollTop - 100);
         await stream(message('b0'));
         expect(atEnd()).toBe(false);
         rowPx = (key) => (key.startsWith('o') ? 100 : 20);
@@ -526,15 +531,64 @@ describe('MessageList', () => {
       });
     });
 
-    it('does not count steps as new messages once their turn is over', async () => {
+    it('never counts steps as new messages', async () => {
       await open(pageOf(thread, ids('a', 30), 1, null));
       await scrollTo(1030);
       await stream(...ids('c', 12).map(command));
-      expect(button()?.textContent).toContain('12');
+      expect(button()).toBeNull();
       await stream(answer(), end());
       expect(button()?.textContent).toContain('(1)');
       await stream(message('b0'));
       expect(button()?.textContent).toContain('(2)');
+    });
+
+    describe('while it still runs', () => {
+      const begin = (): ThreadEvent => ({ type: 'turnStarted', turnId: turn(), origin: 'user' });
+      const live = () => mounted.container.querySelector('[data-testid="chat-live-toggle"]') as HTMLElement;
+      const steps = () => drawn().filter((key) => key.startsWith('steps:'));
+      beforeEach(async () => {
+        const { setTurnOpen } = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
+        const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+        noteThread({ id: thread, agentRef: 'builtin:claude', projectId: 'p', cwd: '', title: '', provider: 'claude', status: 'working', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false });
+        await act(async () => { setTurnOpen(turn(), false); });
+      });
+
+      it('keeps the steps behind the live line, which shows them above itself with the end in sight', async () => {
+        rowPx = (key) => (key.startsWith('steps:') ? 4000 : 100);
+        await run(renderRow, [begin(), says('m'), ...ids('c', 40).map(command)]);
+        expect(steps()).toEqual([]);
+        expect(drawn().at(-1)).toBe('m');
+        await act(async () => { live().click(); });
+        expect(steps()).toEqual(['steps:c0']);
+        expect(atEnd()).toBe(true);
+        // What comes next goes on at the end.
+        await stream(command('c40'), says('n'));
+        expect([drawn().at(-1), atEnd()]).toEqual(['n', true]);
+        await act(async () => { live().click(); });
+        expect([steps(), atEnd()]).toEqual([[], true]);
+      });
+
+      it('moves nothing under a user who reads while it goes on and ends', async () => {
+        await run(renderRow, [begin(), ...pairs(0, 20)]);
+        await scrollTo(3730);
+        const before = reading();
+        expect(before.key).toMatch(/^m/);
+        await stream(command('c30'), command('c31'));
+        expect(reading()).toEqual(before);
+        expect(button()).toBeNull();
+        await stream(end());
+        expect(reading()).toEqual(before);
+        // Its row stands above now, where the answer begins.
+        await scrollTo(PADDING + 2900);
+        expect(drawn()).toContain(`work:${turn()}`);
+      });
+
+      it('leaves the steps the user opened open after its end', async () => {
+        await run(renderRow, [begin(), ...ids('c', 4).map(command)]);
+        await act(async () => { live().click(); });
+        await stream(answer(), end());
+        expect(drawn().slice(-3)).toEqual([`work:${turn()}`, 'steps:c0', 'answer']);
+      });
     });
 
     it('keeps the row where it was clicked, and follows the end again once it is closed', async () => {
@@ -543,15 +597,17 @@ describe('MessageList', () => {
         ? h('button', { className: 'chat-work__toggle', onClick: () => setTurnOpen(turn(), !row.work!.isOpen) }, row.key) : row.key));
       const toggle = () => act(async () => { (mounted.container.querySelector('.chat-work__toggle') as HTMLElement).click(); });
       await act(async () => { setTurnOpen(turn(), false); });
-      await run(folds as never);
+      // However long the steps are.
+      rowPx = (key) => (key.startsWith('steps:') ? 4000 : 100);
+      await run(folds as never, [...ids('c', 40).map(command), answer()]);
       await stream(end());
       const place = at(`work:${turn()}`);
       await toggle();
       expect(at(`work:${turn()}`)).toBe(place);
-      expect(drawn()).toContain('c0');
+      expect(drawn()).toContain('steps:c0');
       expect(atEnd()).toBe(false);
       await toggle();
-      expect(drawn()).not.toContain('c0');
+      expect(drawn()).not.toContain('steps:c0');
       expect(atEnd()).toBe(true);
       await stream(message('b0'));
       expect(atEnd()).toBe(true);

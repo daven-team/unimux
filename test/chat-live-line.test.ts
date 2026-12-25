@@ -147,7 +147,7 @@ describe('what the agent does now', () => {
 });
 
 const src = '../src/renderer/src/';
-let h: any; let LiveLine: any; let useAgentUi: any; let setAppMode: any;
+let h: any; let LiveLine: any; let useAgentUi: any; let setAppMode: any; let index: any; let folds: any;
 let mounted: Mounted;
 let seq = 0;
 let nextThread = 0;
@@ -167,6 +167,8 @@ describe('the live line', () => {
     h = (await import('react')).createElement;
     ({ LiveLine } = await import(/* @vite-ignore */ `${src}agent/LiveLine`));
     ({ useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`));
+    index = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+    folds = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
     ({ setAppMode } = await import(/* @vite-ignore */ `${src}shell/appModeActions`));
   });
   beforeEach(async () => {
@@ -175,7 +177,8 @@ describe('the live line', () => {
     setAppMode('agent');
     useAgentUi.setState({ visibleThreadId: thread });
     await chatWire().setVisible(thread);
-    mounted = await mount(h(LiveLine, { threadId: thread }));
+    index.noteThread({ id: thread, agentRef: 'builtin:claude', projectId: 'p', cwd: '', title: '', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false });
+    mounted = await mount(h(LiveLine, { threadId: thread, turnId: null, isOpen: false }));
   });
   afterEach(async () => {
     await mounted.unmount();
@@ -186,6 +189,9 @@ describe('the live line', () => {
     expect(q('chat-live')).toBeNull();
     await stream(begin);
     expect(q('chat-live')).not.toBeNull();
+    // The face is there at once, the one that may move.
+    expect(q('chat-live')!.querySelector('.agent-avatar--live')!.getAttribute('data-mood')).toBe('working');
+    expect(mounted.container.querySelector('.ui-spinner')).toBeNull();
     await wait(600);
     expect(text()).toBeUndefined();
     await wait(100);
@@ -241,5 +247,41 @@ describe('the live line', () => {
     expect(said()).toBe(text());
     expect(q('chat-live-clock')!.textContent).toMatch(/^in \d s$/);
     expect(q('chat-live')!.getAttribute('aria-live')).toBe('off');
+  });
+
+  it('is the handle of the steps, which says the same to a screen reader however the work goes on', async () => {
+    await stream(begin, started('a', command('git status'), 1_000_000));
+    await wait(700);
+    expect(q('chat-live-toggle')).toBeNull();
+    const Handle = () => h(LiveLine, { threadId: thread, turnId: turn, isOpen: folds.useFolding().chosen.get(turn) === 'open' });
+    await mounted.rerender(h(Handle));
+    await wait(700);
+    const toggle = () => q('chat-live-toggle') as HTMLButtonElement;
+    expect([toggle().getAttribute('aria-label'), toggle().getAttribute('aria-expanded'), text()]).toEqual(['Show steps', 'false', 'Running git']);
+    await act(async () => { toggle().click(); });
+    expect([toggle().getAttribute('aria-label'), toggle().getAttribute('aria-expanded')]).toEqual(['Hide steps', 'true']);
+    await act(async () => { toggle().click(); });
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('says for what it waits, with a face that waits too', async () => {
+    const asks = (kind: 'command' | 'question', id: string): ThreadEvent => ({ type: 'approval', request: { requestId: id, kind, summary: '', details: null, options: [] } });
+    await stream(begin, asks('command', 'q1'));
+    await wait(700);
+    expect(text()).toBe('Needs approval');
+    expect(q('chat-live')!.querySelector('.agent-avatar')!.getAttribute('data-mood')).toBe('waiting');
+    await stream({ type: 'approvalDone', requestId: 'q1', decision: { optionId: 'a', kind: 'allowOnce', by: 'user' } }, asks('question', 'q2'));
+    await wait(700);
+    expect(text()).toBe('Has a question');
+  });
+
+  it('says that the agent wakes up while its session starts', async () => {
+    const { getThread } = index;
+    const waking = `${thread}w`;
+    index.noteThread({ ...getThread(thread), id: waking, status: 'starting' });
+    await mounted.unmount();
+    mounted = await mount(h(LiveLine, { threadId: waking, turnId: null, isOpen: false }));
+    await wait(700);
+    expect([text(), q('chat-live-clock')]).toEqual(['Waking up', null]);
   });
 });

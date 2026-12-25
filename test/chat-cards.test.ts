@@ -20,6 +20,8 @@ const diagnostics = vi.fn(async () => 'report');
 const clipboardWrite = vi.fn();
 
 beforeAll(async () => {
+  // The primitives follow the language of the document.
+  document.documentElement.lang = 'en';
   Object.assign(window, { mc: { platform: 'win32', chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite } });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -47,6 +49,9 @@ const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent
 const command = (more: object = {}) => ({ kind: 'command', command: 'npm test', cwd: 'C:\\p', exitCode: 0, outputTail: 'ok', durationMs: 1200, ...more });
 const change = (more: object = {}) => ({ path: 'C:/p/src/x.ts', kind: 'edit', unifiedDiff: '--- a/x.ts\n+++ b/x.ts\n@@ -7,1 +7,1 @@\n-old\n+new\n', stats: { added: 1, removed: 1 }, truncated: false, ...more });
 
+/** Opens the line of a step. */
+const open = async (id = `i${nextId}`) => click(q(`chat-step-toggle-${id}`));
+
 describe('chat cards', () => {
   it('names the files the agent shows in a row of its own', () => {
     const media = item({ kind: 'media', items: [{ id: 'm1', name: 'logo.png' }, { id: 'm2', name: 'report.docx' }], caption: 'Both are new' });
@@ -56,7 +61,9 @@ describe('chat cards', () => {
   it('keeps the last 12 lines of a command output until expanded', async () => {
     const out = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
     expect(text.tailLines(out, 12)).toEqual({ text: Array.from({ length: 12 }, (_, i) => `line ${28 + i}`).join('\n'), cut: 28 });
-    mounted = await mount(row('command', item(command({ outputTail: `${out}\n` }))));
+    mounted = await mount(row('steps', item(command({ outputTail: `${out}\n` }))));
+    expect(mounted.container.querySelector('pre')).toBeNull();
+    await open();
     const output = () => mounted!.container.querySelector('pre')!.textContent!.split('\n');
     expect(output()).toHaveLength(12);
     await click(q('chat-output-more'));
@@ -77,14 +84,18 @@ describe('chat cards', () => {
 
   it('every row carries chat-row-<itemId>', () => {
     const entry = { kind: 'item', streaming: false, item: { id: 'c1', turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'command', command: 'npm test', cwd: 'C:/p', exitCode: 1, outputTail: 'boom', durationMs: 1200 } };
-    const markup = html(React.createElement(cards.ChatRowViewForTest, { row: { key: 'c1', kind: 'command', entryIds: ['c1'], version: 1 }, entries: { c1: entry }, cwd: 'C:/p' }));
+    const markup = html(React.createElement(cards.ChatRowViewForTest, { row: { key: 'c1', kind: 'steps', entryIds: ['c1'], version: 1 }, entries: { c1: entry }, cwd: 'C:/p' }));
     expect(markup).toContain('data-testid="chat-row-c1"');
-    expect(markup).toContain('npm test');
+    expect(markup).toContain('data-testid="chat-step-c1"');
+    // What it ran stands behind the click, that it failed does not.
+    expect(markup).toContain('Running tests');
+    expect(markup).toContain('error');
+    expect(markup).not.toContain('npm test');
   });
 
-  it('names the agent where its answer begins', async () => {
+  it('names the agent only in a channel, where its answer begins', async () => {
     const [index, directory] = [await import(/* @vite-ignore */ `${src}agent/threadIndex`), await import(/* @vite-ignore */ `${src}agent/agentDirectory`)];
-    const thread = { id: 'named', agentRef: 'unimux:rev', projectId: 'p', cwd: 'C:/p', title: 'x', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false };
+    const thread = { id: 'named', agentRef: 'unimux:rev', projectId: 'p', cwd: 'C:/p', title: 'x', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, channelId: 'c' };
     directory.setCatalogAgents([{ agentRef: 'unimux:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', face: 'owl', builtin: false, ready: true }]);
     index.noteThread(thread);
     vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId: 'named', events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
@@ -95,6 +106,10 @@ describe('chat cards', () => {
       { type: 'itemCompleted', item: { id: 'a2', turnId: 't', startedAt: 2, endedAt: 3, kind: 'agentMessage', text: 'two' } },
     ] }] });
     await vi.waitFor(() => expect(rowsOf(chatWire().store('named').get())).toHaveLength(3));
+    index.noteThread({ ...thread, id: 'alone', channelId: undefined });
+    mounted = await mount(React.createElement(cards.ChatRowViewForTest, { threadId: 'alone', cwd: '', row: { key: 'a', kind: 'assistant', entryIds: ['a'], version: 1, isReply: true }, entries: { a: item({ kind: 'agentMessage', text: 'one' }, 'a') } }));
+    expect(q('chat-speaker')).toBeNull();
+    await mounted.unmount();
     mounted = await mount(React.createElement('div', null, ...rowsOf(chatWire().store('named').get()).map((row) => React.createElement(cards.ChatRowView, { key: row.key, threadId: 'named', row }))));
     expect([...document.querySelectorAll('[data-testid="chat-speaker"]')].map((el) => [el.closest('[data-testid^="chat-row-"]')!.getAttribute('data-testid'), el.textContent])).toEqual([['chat-row-a1', 'Reviewer']]);
   });
@@ -142,11 +157,12 @@ describe('chat cards', () => {
       ran('later', 'rm -rf build'),
     ] }] } as never);
     const rows = () => rowsOf(chatWire().store('no').get());
-    await vi.waitFor(() => expect(rows().at(-1)?.key).toBe('later'));
+    await vi.waitFor(() => expect(rows().at(-1)?.key).toBe('steps:later'));
     mounted = await mount(React.createElement('div', null, ...rows().map((one) => React.createElement(cards.ChatRowView, { key: one.key, threadId: 'no', row: one, expanded: true }))));
-    const hasError = (id: string) => !!q(`chat-row-${id}`).querySelector('.ui-chip--danger');
-    expect(['failed', 'refused', 'later', 'brokenAgent', 'refusedAgent'].map(hasError)).toEqual([true, false, true, true, false]);
-    const steps = [...q('chat-row-Read').querySelectorAll('.chat-step')];
+    const hasError = (id: string) => !!(q(`chat-step-${id}`)?.querySelector('.chat-step-line__failed') ?? q(`chat-row-${id}`)?.querySelector('.ui-chip--danger'));
+    expect(['failed', 'refused', 'later', 'Read', 'Edit', 'brokenAgent', 'refusedAgent'].map(hasError)).toEqual([true, false, true, true, false, true, false]);
+    // Nor in what the step opens.
+    const steps = [...document.querySelectorAll('.chat-step')];
     expect(steps.map((el) => [el.querySelector('.chat-step__name')!.textContent, el.classList.contains('chat-step--danger'), !!el.querySelector('.ui-badge')])).toEqual([['Read', true, true], ['Edit', false, false]]);
   });
 
@@ -166,13 +182,13 @@ describe('chat cards', () => {
   });
 
   it('never takes a step that failed for the one the user refused', async () => {
-    const { refusedSteps } = await import(/* @vite-ignore */ `${src}agent/cards/WorkRow`);
+    const { refusedSteps } = await import(/* @vite-ignore */ `${src}agent/cards/stepOutcome`);
     const call = (id: string, name: string, inputSummary = '{}', more: object = {}) => item({ kind: 'toolCall', server: null, name, inputSummary, resultSummary: null, isError: true, ...more }, id);
     const edit = (id: string, more: object = {}) => call(id, 'Edit', 'a.ts', more);
     const answered = (kind: string, details: unknown, outcome: string, summary = '') => ({ kind: 'approval', request: { requestId: 'q', kind, summary, details, options: [] }, outcome: { optionId: 'x', kind: outcome, by: 'user' } });
     const file = (outcome = 'deny') => answered('fileChange', { changes: [change({ path: 'a.ts' })] }, outcome, 'a.ts');
     const tool = (name: string, outcome = 'deny') => answered('tool', { tool: name, input: {} }, outcome);
-    const sure = (...entries: unknown[]) => [...refusedSteps(entries, true)].map((one: any) => one.id);
+    const sure = (...entries: unknown[]) => [...refusedSteps(entries)].map((one: any) => one.id);
     const read = call('read', 'Read');
     // Calls of one message: all of them are there before the first request.
     expect(sure(edit('edit'), read, file())).toEqual(['edit']);
@@ -209,32 +225,53 @@ describe('chat cards', () => {
     expect(text.plainOutput('\x1b[1;31mFAIL\x1b[0m a\r\n10%\r55%\r100%\r\n\x1b]0;title\x07done\r\n\n')).toBe('FAIL a\n100%\ndone');
   });
 
-  it('shows how a command ended, and its folder only when it is another one', async () => {
-    mounted = await mount(row('command', item(command())));
+  it('says a step in one line, and shows how a command ended once it is open, with its folder only when it is another one', async () => {
+    mounted = await mount(row('steps', item(command())));
+    expect(mounted.container.textContent).toBe('Running tests');
+    await open();
+    expect(q(`chat-step-toggle-i${nextId}`).getAttribute('aria-expanded')).toBe('true');
+    expect(mounted.container.textContent).toContain('npm test');
     expect(mounted.container.textContent).toContain('Exit code 0');
     expect(mounted.container.textContent).toContain('1 s');
     expect(q('chat-output-more')).toBeNull();
     expect(mounted.container.textContent).not.toContain('C:\\p');
     await mounted.unmount();
-    mounted = await mount(row('command', item(command({ cwd: 'C:\\p\\api', exitCode: null, outputTail: '' }))));
+    mounted = await mount(row('steps', item(command({ cwd: 'C:\\p\\api', exitCode: null, outputTail: '' }))));
+    await open();
     expect(mounted.container.textContent).toContain('api');
     expect(mounted.container.textContent).not.toContain('Exit code');
     expect(mounted.container.querySelector('pre, .ui-spinner')).toBeNull();
     await mounted.unmount();
-    mounted = await mount(row('command', streaming(command({ exitCode: null, durationMs: null }))));
+    mounted = await mount(row('steps', streaming(command({ exitCode: null, durationMs: null }))));
+    // The live line alone says that something moves.
+    expect(mounted.container.querySelector('.ui-spinner')).toBeNull();
+    await open();
     expect(mounted.container.querySelector('.ui-spinner')).not.toBeNull();
+  });
+
+  it('shows less in a small window: a line for each step, the names of the changed files, and only copying', async () => {
+    const { CompactChat } = await import(/* @vite-ignore */ `${src}agent/cards/threadContext`);
+    const small = (el: unknown) => React.createElement(CompactChat, { value: true }, el);
+    mounted = await mount(small(row('steps', item(command(), 'c'), item({ kind: 'fileChange', changes: [change(), change({ path: 'docs\\a.md' })] }, 'f'), item({ kind: 'reasoning', text: '' }, 'r'))));
+    expect(['c', 'f', 'r'].map((id) => q(`chat-step-${id}`).textContent)).toEqual(['Running tests', 'x.ts, a.md', 'Thinking']);
+    expect(mounted.container.querySelector('button')).toBeNull();
+    await mounted.unmount();
+    mounted = await mount(small(row('assistant', item({ kind: 'agentMessage', text: 'Done' }, 'a'))));
+    expect([...mounted.container.querySelectorAll('button')].map((el) => (el as HTMLElement).dataset.testid)).toEqual(['chat-row-copy-a']);
   });
 
   it('draws a diff once asked, keeps it open when the row is drawn again, and opens the file', async () => {
     const entry = item({ kind: 'fileChange', changes: [change(), change({ path: 'docs\\a.md', kind: 'delete' }), change({ path: 'big.bin', kind: 'add', unifiedDiff: '', truncated: true })] });
-    mounted = await mount(row('fileChange', entry));
+    mounted = await mount(row('steps', entry));
+    expect(mounted.container.textContent).toBe('Changing files: 3');
+    await open();
     expect(mounted.container.textContent).toContain('src/x.ts');
     expect(mounted.container.textContent).not.toContain('C:/p');
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-diff-toggle-0'));
     expect([...mounted.container.querySelectorAll('.git-diff-line')].map((l) => l.textContent)).toEqual(['@@ -7,1 +7,1 @@', '7-old', '7+new']);
     await mounted.unmount();
-    mounted = await mount(row('fileChange', entry));
+    mounted = await mount(row('steps', entry));
     expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(3);
     expect(q('chat-open-file-1')).toBeNull(); // deleted
     expect(q('chat-diff-toggle-2')).toBeNull();
@@ -246,8 +283,9 @@ describe('chat cards', () => {
 
   it('draws a long diff in parts', async () => {
     const diff = `@@ -1,1 +1,1 @@\n${'-old\n+new\n'.repeat(20_000)}`;
-    mounted = await mount(row('fileChange', item({ kind: 'fileChange', changes: [change({ unifiedDiff: diff })] })));
-    await click(q('chat-diff-toggle-0'));
+    mounted = await mount(row('steps', item({ kind: 'fileChange', changes: [change({ unifiedDiff: diff })] })));
+    // The one file of a change opens with it.
+    await open();
     expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(500);
     expect(mounted.container.textContent).not.toContain('Diff truncated');
     await click(q('chat-diff-more-0'));
@@ -256,17 +294,21 @@ describe('chat cards', () => {
     expect(mounted.container.textContent).toContain('Diff truncated');
   });
 
-  it('shows only the number of steps until asked', async () => {
+  it('says each step in a line, a thought by its first words, and opens one at a time', async () => {
     mounted = await mount(row('steps',
-      item({ kind: 'reasoning', text: 'Think **hard**' }),
-      item({ kind: 'toolCall', server: 'unimux', name: 'grids', inputSummary: '{"op":"list"}', resultSummary: 'no such grid', isError: true }),
-      item({ kind: 'webSearch', query: 'vite 8', results: [{ title: 'Vite', url: 'https://vite.dev/' }, { title: 'Bad', url: 'javascript:alert(1)' }] }),
+      item({ kind: 'reasoning', text: 'Think **hard**\nand long' }, 'r'),
+      item({ kind: 'toolCall', server: 'unimux', name: 'grids', inputSummary: '{"op":"list"}', resultSummary: 'no such grid', isError: true }, 'k'),
+      item({ kind: 'webSearch', query: 'vite 8', results: [{ title: 'Vite', url: 'https://vite.dev/' }, { title: 'Bad', url: 'javascript:alert(1)' }] }, 'w'),
     ));
-    expect(mounted.container.textContent).toBe('Steps: 3');
-    await click(q('chat-steps-toggle'));
+    expect(q('chat-step-r').textContent).toBe('Think hard');
+    expect(q('chat-step-r').className).toContain('thought');
+    expect(q('chat-step-k').textContent).toContain('Using unimux/grids');
+    expect(mounted.container.textContent).not.toContain('no such grid');
+    await click(q('chat-step-toggle-r'));
     expect(mounted.container.querySelector('strong')?.textContent).toBe('hard');
-    expect(mounted.container.textContent).toContain('unimux/grids');
+    await click(q('chat-step-toggle-k'));
     expect(mounted.container.querySelector('.chat-step--danger')?.textContent).toContain('no such grid');
+    await click(q('chat-step-toggle-w'));
     const [good, ...others] = mounted.container.querySelectorAll('a');
     expect(others).toHaveLength(0);
     await click(good);
@@ -285,23 +327,29 @@ describe('chat cards', () => {
     expect(mounted.container.textContent).toBe('reviewererrorCheck it');
   });
 
-  it('ends a turn with its facts, and a failed one with a copy of the diagnostics', async () => {
-    const usage = { model: 'm-1', tokens: { inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null }, reportedCostUsd: 1.84, source: 'result' };
-    const end = { kind: 'turnEnd', turnId: 't:1', status: { status: 'interrupted' }, durationMs: 12_000, usage };
-    mounted = await mount(row('turnFooter', end));
-    expect([...mounted.container.querySelectorAll('.chat-footer > span')].map((s) => s.textContent)).toEqual(['Interrupted', '12 s', '1.2k in · 340 out', 'm-1']);
-    await mounted.unmount();
-    mounted = await mount(row('error', { ...end, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' } }));
-    expect(mounted.container.textContent).toContain('The provider process ended during the turn');
-    expect(mounted.container.textContent).toContain('The next message resumes the conversation.');
-    expect(mounted.container.querySelector('.chat-error__detail')?.textContent).toBe('exit 3');
-    await click(q('chat-diagnostics-t:1'));
+  it('says why a turn failed in one sentence, with the raw words and the diagnostics behind a click', async () => {
+    const end = { kind: 'turnEnd', turnId: 't:1', status: { status: 'failed', kind: 'process-exited', message: 'exit 3' }, durationMs: 12_000, usage: null };
+    mounted = await mount(row('error', end));
+    const button = (label: string) => [...mounted!.container.querySelectorAll('button')].find((el) => el.textContent === label)!;
+    expect(mounted.container.textContent).toBe('Agent stopped working.Details');
+    await click(button('Details'));
+    expect(mounted.container.querySelector('pre')!.textContent).toBe('exit 3');
+    await click(button('Copy diagnostics'));
     expect(diagnostics).toHaveBeenCalledWith('t');
     expect(clipboardWrite).toHaveBeenCalledWith('report');
     expect(toastRows().map((r: { text: string }) => r.text)).toEqual(['Diagnostics copied']);
     diagnostics.mockRejectedValueOnce(new Error('gone'));
-    await click(q('chat-diagnostics-t:1'));
+    await click(button('Copy diagnostics'));
     expect(toastRows().map((r: { tone: string }) => r.tone)).toEqual(['neutral', 'danger']);
+  });
+
+  it('names a model as people say it, and a moment by its day', () => {
+    expect(['claude-sonnet-5-5-20260901', 'claude-opus-5', 'claude-3-5-haiku-20241022', 'anthropic/claude-sonnet-5.5', 'claude-sonnet-5-5[1m]', 'gpt-5.5-codex', 'gpt-5', 'openrouter/qwen/qwen4-coder', 'x'].map(text.modelText))
+      .toEqual(['Sonnet 5.5', 'Opus 5', 'Haiku 3.5', 'Sonnet 5.5', 'Sonnet 5.5', 'GPT-5.5 Codex', 'GPT-5', 'qwen4-coder', 'x']);
+    const today = new Date(2026, 11, 25).getTime();
+    const stamp = (...at: [number, number, number, number, number]) => text.stampText(new Date(...at).getTime(), today, 'pl');
+    expect([stamp(2026, 11, 25, 14, 5), stamp(2026, 11, 24, 9, 30), stamp(2026, 10, 3, 9, 30)]).toEqual(['Dziś 14:05', 'Wczoraj 09:30', '3 listopada 09:30']);
+    expect(stamp(2025, 10, 3, 9, 30)).toContain('2025');
   });
 
   it('shows messages and notices', async () => {

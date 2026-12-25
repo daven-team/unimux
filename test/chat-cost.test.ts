@@ -4,6 +4,8 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as costText from '../src/renderer/src/agent/costText';
 import { threadCostText, todayCost, turnCostText } from '../src/renderer/src/agent/costText';
+import { rowsOf } from '../src/renderer/src/agent/threadModel';
+import { chatWire } from '../src/renderer/src/agent/wire';
 import type { SessionCost, UsageReport } from '../src/shared/usageLedger';
 import { formatUsd } from '../src/shared/usageView';
 import { axeViolations, hover, leave, mount, type Mounted } from './helpers/dom';
@@ -46,7 +48,7 @@ describe('chat costs', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let index: any; let Header: any; let AgentTab: any; let Footer: any; let List: any;
+let React: any; let store: any; let index: any; let Header: any; let AgentTab: any; let Row: any; let Menu: any; let List: any;
 let mounted: Mounted | null = null;
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const costs = vi.fn<(q: object) => Promise<Record<string, SessionCost>>>();
@@ -61,6 +63,7 @@ const ledgerChanged = (...threadIds: string[]) => emit('ledger:changed', { at: 1
 
 beforeAll(async () => {
   Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(window, {
     mc: {
@@ -77,7 +80,8 @@ beforeAll(async () => {
   index = await load('agent/threadIndex');
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
   AgentTab = (await load('agent/AgentTab')).default;
-  ({ TurnFooter: Footer } = await load('agent/cards/TurnFooter'));
+  ({ ChatRowView: Row } = await load('agent/cards/ChatRowView'));
+  ({ ContextMenuHost: Menu } = await load('ui/ContextMenu'));
   ({ AgentList: List } = await load('agent/AgentList'));
   const { setProviderViews } = await load('agent/agentDirectory');
   setProviderViews(['claude', 'codex'].map((id) => ({ id, displayName: id, enabled: true, agentReady: true })));
@@ -95,17 +99,37 @@ afterEach(async () => {
   await emit('chat:threads', { upserts: [], removed: ['main', 'side', 'other'] });
 });
 
-describe('cost of a turn', () => {
-  const footer = (usage: object) => mount(React.createElement(Footer, { entry: { kind: 'turnEnd', turnId: 't:1', status: { status: 'completed' }, durationMs: 12_000, usage } }));
+describe('the facts of an answer', () => {
+  let seq = 0;
+  let count = 0;
+  /** The first line of the menu of an answer. */
+  const factsOf = async (answer: string, usage: object | null, durationMs = 72_000) => {
+    const id = `f${++count}`;
+    await chatWire().setVisible(id);
+    const said = (item: string) => ({ type: 'itemCompleted', item: { id: item, turnId: `${id}:1`, startedAt: 1, endedAt: 2, kind: 'agentMessage', text: item } });
+    await act(async () => chatWire().push({ seq: ++seq, threads: [{ threadId: id, events: [said('a'), said('b'), ...(usage ? [{ type: 'usage', turnId: `${id}:1`, ...usage }] : []), { type: 'turnEnded', turnId: `${id}:1`, status: { status: 'completed' }, durationMs }] as never }] }));
+    await vi.waitFor(() => expect(rowsOf(chatWire().store(id).get())).toHaveLength(2));
+    mounted = await mount(React.createElement('div', null, ...rowsOf(chatWire().store(id).get()).map((row) => React.createElement(Row, { key: row.key, threadId: id, row })), React.createElement(Menu)));
+    await act(async () => q(`chat-row-menu-${answer}`).click());
+    const line = q('chat-row-facts');
+    if (line) expect(line.getAttribute('aria-disabled') ?? String((line as HTMLButtonElement).disabled)).toBe('true');
+    return line?.textContent ?? null;
+  };
+  const usage = { ...base, model: 'claude-sonnet-5-5', costUsd: 1.22, costSource: 'estimate' };
 
-  it('ends the footer, with who priced it in the tooltip', async () => {
-    mounted = await footer({ ...base, costUsd: 0.12, costSource: 'estimate' });
-    expect(q('chat-turn-cost-t:1').textContent).toBe('$0.12');
-    expect(q('chat-turn-cost-t:1').title).toBe('API price estimate');
+  it('are the first line of its menu: how long, with what, for how much', async () => {
+    expect(await factsOf('b', usage)).toBe('1 min 12 s · Sonnet 5.5 · $1.22');
+    // Nothing of them stands in the chat.
+    expect(document.querySelector('.chat-row')!.parentElement!.textContent).not.toMatch(/Sonnet|1\.22/);
+    expect(await axeViolations(document.body)).toEqual([]);
   });
-  it('is left out while it is not known', async () => {
-    mounted = await footer({ ...base, costUsd: null });
-    expect(q('chat-turn-cost-t:1')).toBeNull();
+  it('say only what is known', async () => {
+    expect(await factsOf('b', { ...usage, costUsd: null })).toBe('1 min 12 s · Sonnet 5.5');
+    await mounted!.unmount();
+    expect(await factsOf('b', null, 400)).toBeNull();
+  });
+  it('belong to the last answer of the turn, not to what it said on the way', async () => {
+    expect(await factsOf('a', usage)).toBeNull();
   });
 });
 

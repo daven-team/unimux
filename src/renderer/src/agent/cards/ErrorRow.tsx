@@ -1,18 +1,17 @@
-import type { ProviderId } from '../../../../shared/providers';
+/** Why a turn failed: one sentence, and what the user can do about it while the turn is the last one. */
+import type { FailKind } from '../../../../shared/chatEvents';
+import type { MessageKey } from '../../../../shared/i18n';
+import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
 import { errorText, tr as say, useI18n } from '../../i18n';
-import { useProviderLimits } from '../../shell/extraLimits';
-import { toast } from '../../store';
-import { Button } from '../../ui/Button';
-import { Callout } from '../../ui/Callout';
-import { useUsage } from '../../usage';
-import { useWaitClock } from '../../waiting';
-import { failText } from '../chatText';
-import { accountWindows, limitResetText } from '../nextStep';
+import { toast, useStore } from '../../store';
+import { Problem } from '../../ui/Problem';
+import type { Action } from '../../ui/types';
+import { fixOf, useProviderFix } from '../providerFix';
 import { useThread } from '../threadIndex';
 import { PROCESS_GONE } from '../threadModel';
-import { NextStepButton, useNextStep } from './NextStepButton';
-import { SignInButton } from './SignInButton';
-import type { TurnEndEntry } from './TurnFooter';
+import { LimitRow } from './LimitRow';
+import type { TurnEndEntry } from './StoppedRow';
+import { useGoOn } from './useGoOn';
 
 async function copyDiagnostics(threadId: string): Promise<void> {
   try {
@@ -23,36 +22,27 @@ async function copyDiagnostics(threadId: string): Promise<void> {
   }
 }
 
-/** From what the chats of this run reported and from the account: a session knows only the windows it heard of. */
-function ResetTime({ provider, model }: { provider: ProviderId; model: string | null }) {
-  const { tr, language } = useI18n();
-  const now = useWaitClock(true);
-  const windows = [...useProviderLimits()[provider] ?? [], ...accountWindows(useUsage(), provider)];
-  const time = limitResetText(windows, now, language, model);
-  return time && <div data-testid="chat-limit-reset">{tr('Limit odnowi się: {time}', { time })}</div>;
-}
+/** The failures that only another try helps against; a kind of a newer version reads as one of the provider. */
+const sentenceOf = (kind: FailKind): MessageKey => (kind === 'process-exited' ? '{provider} przerwał pracę.' : '{provider} nie odpowiedział.');
 
 export function ErrorRow({ entry: { status, turnId, usage }, threadId }: { entry: TurnEndEntry; threadId: string }) {
   const { tr } = useI18n();
   const thread = useThread(threadId);
-  const provider = thread?.provider;
-  const step = useNextStep(threadId, turnId);
+  const settings = useStore((st) => st.s.settings);
+  const provider: ProviderId | undefined = thread?.provider;
+  const kind = status.status === 'failed' ? status.kind : 'provider';
+  const goOn = useGoOn(threadId, turnId);
+  const fix = useProviderFix(fixOf(kind), provider, goOn.run);
   if (status.status !== 'failed') return null;
-  const isGone = status.kind === 'process-exited';
-  return (
-    <Callout
-      tone="danger" title={tr(failText(status.kind))}
-      actions={(
-        <>
-          {step && status.kind === 'auth' && provider && <SignInButton provider={provider} />}
-          {step && <NextStepButton threadId={threadId} turnId={turnId} step={step} />}
-          <Button size="sm" variant="ghost" icon="copy" testId={`chat-diagnostics-${turnId}`} onClick={() => void copyDiagnostics(threadId)}>{tr('Kopiuj diagnostykę')}</Button>
-        </>
-      )}
-    >
-      {isGone && <div>{tr('Następna wiadomość wznowi rozmowę.')}</div>}
-      {status.message && status.message !== PROCESS_GONE ? <div className={isGone ? 'chat-error__detail' : 'chat-error__message'}>{status.message}</div> : null}
-      {step && status.kind === 'limit' && provider && <ResetTime provider={provider} model={thread.model ?? usage?.model ?? null} />}
-    </Callout>
-  );
+  const { step, isSending, run } = goOn;
+  const again: Action = { label: tr(kind === 'process-exited' ? 'Kontynuuj' : 'Spróbuj ponownie'), loading: isSending, testId: `chat-next-${turnId}`, onClick: run };
+  const raw = status.message === PROCESS_GONE ? null : status.message;
+  const isLast = step !== null;
+  const common = { raw, onCopyDiagnostics: () => void copyDiagnostics(threadId), announce: isLast, testId: `chat-error-${turnId}` };
+  if (kind === 'limit' && provider) return <LimitRow {...common} threadId={threadId} provider={provider} turnId={turnId} model={thread?.model ?? usage?.model ?? null} again={isLast ? again : undefined} />;
+  if (fix) {
+    const second = fix.isTried ? again : undefined;
+    return <Problem {...common} action={isLast ? fix.action : undefined} second={isLast ? second : undefined}>{fix.text}</Problem>;
+  }
+  return <Problem {...common} action={isLast ? again : undefined}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
 }

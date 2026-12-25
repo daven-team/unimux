@@ -20,10 +20,6 @@ const TEXTS: Record<ChatErrorCode, MessageKey> = {
 /** The text of a code; one of a newer version reads as a plain failure. */
 export const chatErrorText = (code: ChatErrorCode): MessageKey => TEXTS[code] ?? TEXTS.failed;
 
-/** Whether the user can put it right in the settings of the provider. */
-export const needsProviderSettings = (code: ChatErrorCode): boolean =>
-  code === 'signedOut' || code === 'notInstalled' || code === 'versionBlocked' || code === 'versionTooOld';
-
 export interface ChatFailure {
   code: ChatErrorCode;
   /** The service's own words, not translated. */

@@ -1,34 +1,41 @@
 /** One row of the chat: picks the card for what the row holds. */
-import { memo, useRef, type JSX } from 'react';
+import { memo, useContext, useRef, type JSX, type MouseEvent } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
+import type { Language } from '../../../../shared/languages';
 import type { ProviderId } from '../../../../shared/providers';
 import { tr as say, useI18n } from '../../i18n';
 import { toast } from '../../store';
-import { openMenuAt } from '../../ui/ContextMenu';
+import { openMenu, openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
+import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
 import { branchThread, useAgent } from '../agentUi';
+import { modelText, stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
+import { turnCostText } from '../costText';
+import { useDay } from '../ledgerCosts';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
-import type { ChatRow, Entry, ThreadModel } from '../threadModel';
+import { isSameRow, type ChatRow, type Entry, type ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
 import { OutcomeRow, QuestionRow } from './ApprovalCard';
 import { AssistantRow } from './AssistantRow';
-import { CommandCard } from './CommandCard';
 import { ErrorRow } from './ErrorRow';
 import { FileChangeCard } from './FileChangeCard';
+import { HelpersRow } from './HelpersRow';
 import { MediaCard } from './MediaCard';
+import { MissedRow } from './MissedRow';
 import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
-import { StepsRow } from './StepsRow';
+import { hasFailed, refusedSteps, stoppedSteps } from './stepOutcome';
+import { StepLines } from './StepLine';
+import { StoppedRow } from './StoppedRow';
 import { SubagentCard } from './SubagentCard';
-import { RefusedSteps, RowThread } from './threadContext';
-import { TurnFooter } from './TurnFooter';
+import { CompactChat, RefusedSteps, RowThread } from './threadContext';
 import { UserMessageRow } from './UserMessageRow';
-import { hasFailed, refusedSteps, stoppedSteps, WorkRow } from './WorkRow';
+import { WorkRow } from './WorkRow';
 import './cards.css';
 
 type StoredItem = Extract<Entry, { kind: 'item' }>;
@@ -43,30 +50,27 @@ interface ContentProps {
   refused?: ReadonlySet<ChatItem>;
 }
 
-function ItemCard({ row, entry: { item, streaming }, expanded, cwd }: { row: ChatRow; entry: StoredItem; expanded?: boolean; cwd: string }) {
+function ItemCard({ row, entry: { item, streaming }, cwd }: { row: ChatRow; entry: StoredItem; cwd: string }) {
   switch (item.kind) {
     case 'agentMessage': return <AssistantRow entry={{ kind: 'item', item, streaming }} media={row.media} cwd={cwd} />;
-    case 'command': return <CommandCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
-    case 'fileChange': return <FileChangeCard entry={{ kind: 'item', item, streaming }} expanded={expanded} cwd={cwd} />;
     case 'plan': return <PlanCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'subagent': return <SubagentCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'media': return <MediaCard entry={{ kind: 'item', item, streaming }} cwd={cwd} />;
     case 'question': return <QuestionRow item={item} />;
-    default: return <StepsRow entries={[{ kind: 'item', item, streaming }]} expanded={expanded} cwd={cwd} />;
+    default: return null;
   }
 }
 
 function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
+  if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
+  if (row.kind === 'steps') return <StepLines entries={entries} expanded={expanded} cwd={cwd} />;
   switch (entry?.kind) {
     case 'user': return <UserMessageRow entry={entry} />;
-    case 'item':
-      return row.kind === 'steps'
-        ? <StepsRow entries={entries.filter((e) => e.kind === 'item')} expanded={expanded ?? row.isUnfolded} cwd={cwd} />
-        : <ItemCard row={row} entry={entry} expanded={expanded} cwd={cwd} />;
-    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <TurnFooter entry={entry} hasWork={row.hasWork} />;
-    case 'approval': return <OutcomeRow entry={entry} />;
+    case 'item': return <ItemCard row={row} entry={entry} cwd={cwd} />;
+    case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <StoppedRow entry={entry} />;
+    case 'approval': return row.kind === 'missed' ? <MissedRow entry={entry} threadId={threadId} /> : <OutcomeRow entry={entry} />;
     case 'notice': return <NoticeRow entry={entry} />;
     default: return null;
   }
@@ -86,10 +90,10 @@ function messageOf(entry: Entry | undefined): { text: string; at: number } | nul
   return { text: entry.item.text, at: entry.item.endedAt ?? entry.item.startedAt };
 }
 
-/** What the user marked in the row the button is in. */
-function markedIn(button: Element): string {
+/** What the user marked in the row `el` is in. */
+function markedIn(el: Element): string {
   const selection = window.getSelection();
-  const row = button.closest('.chat-row');
+  const row = el.closest('.chat-row');
   const isInside = selection && row && row.contains(selection.anchorNode) && row.contains(selection.focusNode);
   return isInside ? selection.toString().trim() : '';
 }
@@ -105,38 +109,92 @@ function quoteMessage(threadId: string, text: string): void {
   composerField()?.focus();
 }
 
-function RowMenu({ threadId, itemId, entry }: { threadId: string; itemId: string; entry: Entry | undefined }) {
+/** What the last answer of a turn took: "1 min 12 s · Sonnet 5.5 · 1,22 $"; empty for any other row. */
+function factsOf({ order, entries }: ThreadModel, entry: Entry | undefined, language: Language): string {
+  if (entry?.kind !== 'item' || entry.item.kind !== 'agentMessage') return '';
+  const { turnId, id } = entry.item;
+  const at = order.indexOf(`turn:${turnId}`);
+  const end = entries.get(order[at]);
+  if (end?.kind !== 'turnEnd') return '';
+  const isLast = !order.slice(order.indexOf(id) + 1, at).some((key) => {
+    const other = entries.get(key);
+    return other?.kind === 'item' && other.item.kind === 'agentMessage' && other.item.turnId === turnId;
+  });
+  return isLast ? [turnTime(end), end.usage?.model && modelText(end.usage.model), turnCostText(end.usage, language)?.text].filter(Boolean).join(' · ') : '';
+}
+
+interface RowActionsProps { threadId: string; itemId: string; entry: Entry | undefined }
+
+/** Whether a right click has a menu of its own there, or a text to paste into. */
+const HAS_OWN_MENU = 'a, button, input, textarea, img, video';
+
+/** What the user can do with a message: beside it with the pointer there, and with a right click anywhere on it. */
+function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   const { tr, language } = useI18n();
-  /** The press of the button may end the selection before its click. */
-  const marked = useRef('');
   const message = messageOf(entry);
   const text = message?.text.trim() ? message.text : '';
   const canBranch = isBranchable(entry);
-  if (!text && !canBranch) return null;
-  const time = message && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(message.at);
+  const quote = (part: string): void => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : plainAnswer(text) || text));
+  /** A message that waits for its picture goes as it was sent. */
+  const isLocked = (): boolean => contentOf(threadId).due === true;
+  const more = (): MenuItem[] => {
+    const facts = factsOf(chatWire().store(threadId).get(), entry, language);
+    return [
+      ...(facts ? [{ id: 'facts', label: facts, disabled: true, testId: 'chat-row-facts' }] : []),
+      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
+    ];
+  };
+  const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
+    if (e.defaultPrevented || !text && !canBranch || (e.target as Element).closest(HAS_OWN_MENU)) return;
+    e.preventDefault();
+    const part = markedIn(e.target as Element);
+    openMenu(e.clientX, e.clientY, [
+      ...(text ? [
+        { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, onSelect: () => copyMessage(part || text) },
+        { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
+      ] : []),
+      ...more(),
+    ]);
+  };
+  return { text, at: message?.at, canBranch, quote, isLocked, more, onContextMenu };
+}
+
+function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
+  const { tr, language } = useI18n();
+  const isCompact = useContext(CompactChat);
+  /** The press of the button may end the selection before its click. */
+  const marked = useRef('');
+  const { text, at, canBranch, quote, isLocked, more } = menu;
+  if (!text && (isCompact || !canBranch)) return null;
+  const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
-    <IconButton
-      className="chat-row__menu"
-      icon="more-horizontal"
-      label={time ? tr('Więcej, {time}', { time }) : tr('Więcej')}
-      aria-haspopup="menu"
-      testId={`chat-row-menu-${itemId}`}
-      onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
-      onClick={(e) => {
-        const part = markedIn(e.currentTarget) || marked.current;
-        marked.current = '';
-        // A message that waits for its picture goes as it was sent.
-        const isLocked = contentOf(threadId).due === true;
-        openMenuAt(e.currentTarget, [
-          ...(text ? [
-            { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, testId: `chat-row-copy-${itemId}`, onSelect: () => copyMessage(text) },
-            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : plainAnswer(text) || text)) },
-          ] : []),
-          ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
-        ]);
-      }}
-    />
+    <div className="chat-row__actions">
+      {text && <IconButton icon="copy" label={tr('Kopiuj')} size="sm" testId={`chat-row-copy-${itemId}`} onClick={() => copyMessage(text)} />}
+      {text && !isCompact && (
+        <IconButton
+          icon="chat" label={tr('Cytuj')} size="sm" testId={`chat-row-quote-${itemId}`}
+          onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
+          onClick={(e) => {
+            const part = markedIn(e.currentTarget) || marked.current;
+            marked.current = '';
+            if (!isLocked()) quote(part);
+          }}
+        />
+      )}
+      {canBranch && !isCompact && (
+        <IconButton
+          icon="more-horizontal" label={time ? tr('Więcej, {time}', { time }) : tr('Więcej')} size="sm" aria-haspopup="menu" testId={`chat-row-menu-${itemId}`}
+          onClick={(e) => openMenuAt(e.currentTarget, more())}
+        />
+      )}
+    </div>
   );
+}
+
+/** When the user wrote, above the first message and after a pause. */
+function Stamp({ at }: { at: number }) {
+  const { language } = useI18n();
+  return <div className="chat-row__stamp" data-testid="chat-stamp">{stampText(at, useDay(), language)}</div>;
 }
 
 /** Whose answer begins here. */
@@ -145,10 +203,11 @@ function SpeakerLine({ agentRef, provider }: { agentRef: string; provider: Provi
   return <div className="chat-row__speaker" data-testid="chat-speaker"><AgentAvatar agent={agent} />{agent.name}</div>;
 }
 
-/** Apart from the row: a thread changes with every count of its tokens, and the cards must not be drawn again for that. */
+/** Only in a channel, where several agents speak. Apart from the row: a thread changes with every count of its tokens, and the cards
+ *  must not be drawn again for that. */
 function Speaker({ threadId }: { threadId: string }) {
   const thread = useThread(threadId);
-  return thread ? <SpeakerLine agentRef={thread.agentRef} provider={thread.provider} /> : null;
+  return thread?.channelId ? <SpeakerLine agentRef={thread.agentRef} provider={thread.provider} /> : null;
 }
 
 const NONE: ReadonlySet<ChatItem> = new Set();
@@ -163,20 +222,24 @@ function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonl
   let from = at;
   while (from > 0 && !beginsTurn(entries.get(order[from])) && entries.get(order[from - 1])?.kind !== 'turnEnd') from--;
   const end = order.findIndex((key, i) => i > at && (entries.get(key)?.kind === 'turnEnd' || beginsTurn(entries.get(key))));
-  const refused = refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []), true);
+  const refused = refusedSteps(order.slice(from, end < 0 ? undefined : end).flatMap((key) => entries.get(key) ?? []));
   return new Set([...refused, ...stoppedSteps(held)]);
 }
 
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries, refused = NONE } = props;
-  // The row of a turn has the first of its steps too.
-  const itemId = row.work ? row.key : row.entryIds[0];
+  // The row of a turn has the first of its steps too, and that of the agents it started has none.
+  const itemId = row.work || row.kind === 'helpers' ? row.key : row.entryIds[0];
+  const isMessage = row.kind === 'user' || row.kind === 'assistant';
+  const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
+  const isCompact = useContext(CompactChat);
   return (
     <RowThread value={threadId}>
-      <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind}>
+      {row.stamp !== undefined && <Stamp at={row.stamp} />}
+      <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
-        {(row.kind === 'user' || row.kind === 'assistant') && <RowMenu threadId={threadId} itemId={itemId} entry={entries[0]} />}
+        {isMessage && <RowActions itemId={itemId} menu={menu} />}
       </div>
     </RowThread>
   );
@@ -196,7 +259,7 @@ const StoredRow = memo(
     const entries = row.entryIds.flatMap((id) => model.entries.get(id) ?? []);
     return <RowFrame threadId={threadId} row={row} entries={entries} expanded={expanded} cwd={cwd} refused={unfailedIn(model, row, entries)} />;
   },
-  (a, b) => a.threadId === b.threadId && a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.expanded === b.expanded && a.cwd === b.cwd,
+  (a, b) => a.threadId === b.threadId && isSameRow(a.row, b.row) && a.expanded === b.expanded && a.cwd === b.cwd,
 );
 
 export function ChatRowView({ threadId, row, expanded }: { threadId: string; row: ChatRow; expanded?: boolean }): JSX.Element {
