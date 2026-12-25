@@ -1,14 +1,16 @@
 //! What a chat says about itself in a list, in one line: its last message ([`LastMessage`]) and what it asks the user for
-//! ([`ThreadAsk`]). No Markdown, no more than [`LINE_CHARS`] characters, and no secrets.
+//! ([`ThreadAsk`]). No Markdown of the agent, no more than [`LINE_CHARS`] characters, and no secrets.
 use std::io;
 
 use crate::adapter::{Attachment, AttachmentKind};
 use crate::event::{ApprovalKind, ApprovalRequest, ChatItem, ItemBody, MediaKind, MediaOrigin, ThreadEvent, TurnOrigin};
-use crate::ids::ThreadId;
+use crate::ids::{ItemId, ThreadId};
+use crate::notices;
+use crate::policy::CONTINUE_TEXT;
 use crate::redact::{MASK, mask, redact};
 use crate::store::{ChatDirs, read_page};
 use crate::thread::{AskKind, LastMessage, LastMessageKind, PersistedEvent, Speaker, ThreadAsk};
-use crate::thread_rules::{split_quotes, without_quotes};
+use crate::thread_rules::{innermost, split_quotes, without_quotes};
 
 /// The longest line, "..." included.
 pub(crate) const LINE_CHARS: usize = 160;
@@ -106,7 +108,11 @@ fn plain(line: &str) -> String {
             '!' if rest.starts_with("![") => link(&rest[1..]).map(|(words, len)| (words, len + 1)),
             '[' => link(rest),
             '<' => tag(rest),
-            '*' | '_' | '~' => marked(rest, before, c),
+            // Signs that belong together stay so when they are only signs.
+            '*' | '_' | '~' => marked(rest, before, c).or_else(|| {
+                let signs = &rest[..rest.len() - rest.trim_start_matches(c).len()];
+                Some((signs.to_string(), signs.len()))
+            }),
             '|' if is_row => Some((" ".to_string(), 1)),
             _ => None,
         };
@@ -132,12 +138,33 @@ fn code(text: &str) -> Option<(String, usize)> {
     Some((inner[..end].trim().to_string(), end + 2 * signs.len()))
 }
 
+/// Where the bracket that `text` starts with is closed.
+fn closed_at(text: &str, open: char, close: char) -> Option<usize> {
+    let (mut depth, mut is_escaped) = (0usize, false);
+    for (at, c) in text.char_indices() {
+        if std::mem::take(&mut is_escaped) {
+            continue;
+        }
+        if c == '\\' {
+            is_escaped = true;
+        } else if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// `[words](address)`.
 fn link(text: &str) -> Option<(String, usize)> {
-    let end = text.find("](")?;
-    let words = &text[1..end];
-    let address = text[end + 2..].find(')')?;
-    (!words.contains('\n')).then(|| (plain(words), end + 2 + address + 1))
+    let end = closed_at(text, '[', ']')?;
+    let address = text[end + 1..].strip_prefix('(').map(|_| &text[end + 1..])?;
+    let len = closed_at(address, '(', ')')?;
+    Some((plain(&text[1..end]), end + 1 + len + 1))
 }
 
 /// `<https://...>` or a break of the line.
@@ -162,6 +189,10 @@ fn marked(text: &str, before: Option<char>, sign: char) -> Option<(String, usize
         *at > 0 && !inner[..*at].ends_with(char::is_whitespace) && !after.is_some_and(|c| c.is_alphanumeric() || c == sign)
     };
     let (end, _) = inner.match_indices(signs).find(closes)?;
+    // `__init__` is a name.
+    if signs == "__" && inner[..end].chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
     Some((plain(&inner[..end]), end + 2 * signs.len()))
 }
 
@@ -180,11 +211,18 @@ pub(crate) fn line(text: &str, secrets: &[String]) -> String {
     plain_line(&redact(&text, &[]).replace(MASK, MASKED)).replace(MASKED, MASK)
 }
 
-/// What the user wrote; `None` for a message without anything.
+/// `text` as a line with all its signs. Masked before it is cut.
+fn as_written(text: &str, secrets: &[String]) -> String {
+    cut(&redact(start_of(text, LOOKED_AT), secrets))
+}
+
+/// What the user wrote, as the chat shows it: a sign in it may be part of a path. `None` for a message without anything.
 pub(crate) fn of_user(text: &str, attachments: &[Attachment], secrets: &[String], at: i64) -> Option<LastMessage> {
     let words = split_quotes(text).1;
-    let said = line(&without_quotes(words), secrets);
-    let said = if said.is_empty() { line(text, secrets) } else { said };
+    let said = as_written(&without_quotes(words), secrets);
+    // Nothing but quotes.
+    let quoted = || text.lines().map(innermost).collect::<Vec<_>>().join("\n");
+    let said = if said.is_empty() { as_written(&quoted(), secrets) } else { said };
     let kind = attachments.first().map(|a| match a.kind {
         AttachmentKind::Image => LastMessageKind::Picture,
         AttachmentKind::Path => LastMessageKind::File,
@@ -215,8 +253,9 @@ fn message(from: Speaker, text: String, kind: Option<LastMessageKind>, at: i64) 
     (!text.is_empty() || kind.is_some()).then_some(LastMessage { from, text, at, kind })
 }
 
-/// What `request` asks the user for; `None` when the answer is a secret.
-pub(crate) fn of_request(request: &ApprovalRequest, secrets: &[String]) -> Option<ThreadAsk> {
+/// What `request` asks the user for; `None` when the answer is a secret. `tr`: a text of unimux in the user's language. The text
+/// is empty when the program does not say what it wants.
+pub(crate) fn of_request(request: &ApprovalRequest, secrets: &[String], tr: impl Fn(&str) -> String) -> Option<ThreadAsk> {
     if request.has_secret() {
         return None;
     }
@@ -225,8 +264,10 @@ pub(crate) fn of_request(request: &ApprovalRequest, secrets: &[String]) -> Optio
         return Some(ThreadAsk { kind: AskKind::Question, text: line(question, secrets) });
     }
     let command = request.details["command"].as_str().filter(|_| request.kind == ApprovalKind::Command);
-    let what = start_of(command.unwrap_or(&request.summary), LOOKED_AT);
-    let text = cut(&mask(&redact(what, secrets)));
+    let network = || (request.details["access"]["network"] == true).then(|| tr(notices::NETWORK_ACCESS));
+    let what = [command, Some(&request.summary), request.details["reason"].as_str()].into_iter().flatten();
+    let what = what.map(str::trim).find(|what| !what.is_empty()).map(str::to_string).or_else(network).unwrap_or_default();
+    let text = cut(&mask(&redact(start_of(&what, LOOKED_AT), secrets)));
     Some(ThreadAsk { kind: AskKind::Permission, text })
 }
 
@@ -237,7 +278,7 @@ pub(crate) fn of_question(item: &ChatItem, secrets: &[String]) -> Option<ThreadA
     Some(ThreadAsk { kind: AskKind::Question, text: line(&question.text, secrets) })
 }
 
-/// How far back the last message of an old chat is looked for, in pages of events.
+/// How far back the last message of an old chat of the user is looked for, in pages of events.
 const PAGES: usize = 5;
 const PAGE_EVENTS: usize = 200;
 
@@ -245,22 +286,49 @@ const PAGE_EVENTS: usize = 200;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tail {
     pub last: Option<LastMessage>,
-    /// A turn of the user is in it.
+    /// The user wrote in it.
     pub user_wrote: bool,
 }
 
+/// Looks for a message of the user from the end of a log to its start.
+#[derive(Default)]
+struct Wrote {
+    /// The first message of a turn: the start of the turn before it says whose it is.
+    first: Option<ItemId>,
+}
+
+impl Wrote {
+    /// Whether the user wrote something in `events`, which come right before those of the last call.
+    fn is_in(&mut self, events: &[PersistedEvent]) -> bool {
+        events.iter().rev().any(|event| match &event.event {
+            // "Continue" is a button, and unimux may press it itself.
+            ThreadEvent::UserMessage { text, attachments, .. } if attachments.is_empty() && text.trim() == CONTINUE_TEXT => false,
+            ThreadEvent::UserMessage { item_id, .. } => {
+                self.first = Some(item_id.clone());
+                // Only the user writes into a running turn.
+                !item_id.0.ends_with(":0")
+            }
+            ThreadEvent::TurnStarted { turn_id, origin } => {
+                let is_theirs = matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
+                self.first.take().is_some_and(|first| is_theirs && first == ItemId::of(turn_id, 0))
+            }
+            _ => false,
+        })
+    }
+}
+
 /// Reads the end of the log of `thread`. Without the secrets of its session, which are not known any more: keys known by their
-/// form are masked all the same. `is_theirs`: the messages in it are of the user, and not of a program or another agent.
+/// form are masked all the same. `is_theirs`: the messages in it are of the user, and not of a program or another agent. In any
+/// other the user is looked for up to the start of the log, however long it is: the lists leave it out when they never wrote.
 pub(crate) fn tail_of(dirs: &ChatDirs, thread: &ThreadId, is_theirs: bool) -> io::Result<Tail> {
-    let (mut tail, mut cursor) = (Tail::default(), None);
-    for _ in 0..PAGES {
+    let (mut tail, mut cursor, mut wrote) = (Tail::default(), None, Wrote::default());
+    for read in 1.. {
         let page = read_page(dirs, thread, cursor.as_deref(), PAGE_EVENTS)?;
-        let is_user =
-            |e: &PersistedEvent| matches!(e.event, ThreadEvent::TurnStarted { origin: TurnOrigin::User | TurnOrigin::Queue, .. });
-        tail.user_wrote |= page.events.iter().any(is_user);
-        tail.last = last_of(&page.events, is_theirs);
+        tail.user_wrote = tail.user_wrote || wrote.is_in(&page.events);
+        tail.last = tail.last.or_else(|| last_of(&page.events, is_theirs));
         cursor = page.cursor.filter(|_| page.has_older);
-        if tail.last.is_some() || cursor.is_none() {
+        let has_last = tail.last.is_some() || read >= PAGES;
+        if has_last && (is_theirs || tail.user_wrote) || cursor.is_none() {
             break;
         }
     }
@@ -309,6 +377,18 @@ mod tests {
             ("![the cart](a.png) <https://x.y> a<b<br>c", "the cart https://x.y a<b c"),
             ("> said\nmine", "said mine"),
             (" \n", ""),
+            // A bracket that is no link.
+            ("Fixed arr[0], see [the diff](x)", "Fixed arr[0], see the diff"),
+            ("Set `a[i]` and b[i] in [main.rs](src/main.rs:5)", "Set a[i] and b[i] in main.rs"),
+            ("[WIP] poprawka w [cart.ts](src/cart.ts)", "[WIP] poprawka w cart.ts"),
+            ("[1] zobacz [plik](a.md)", "[1] zobacz plik"),
+            ("a[0] = b[1] i [plik](x)", "a[0] = b[1] i plik"),
+            ("[Rust](https://en.wikipedia.org/wiki/Rust_(language)).", "Rust."),
+            ("[a [b] c](x) and [open", "a [b] c and [open"),
+            // A name with underscores is not bold.
+            ("change __init__.py and __main__.py", "change __init__.py and __main__.py"),
+            ("use __init__ now, __two words__", "use __init__ now, two words"),
+            ("an **open sign", "an **open sign"),
         ] {
             assert_eq!(line(text, &[]), is, "{text:?}");
         }
@@ -328,10 +408,16 @@ mod tests {
     #[test]
     fn the_user_is_quoted_by_their_own_words() {
         let said = |text: &str| of_user(text, &[], &[], 1).map(|m| m.text);
-        assert_eq!(said("> long quote\n\nfix **it**").as_deref(), Some("fix it"));
+        assert_eq!(said("> long quote\n\nfix **it**").as_deref(), Some("fix **it**"));
         assert_eq!(said("> Which?\nsqlite\n\n> Why?\nsmall").as_deref(), Some("sqlite small"));
         assert_eq!(said("> only this").as_deref(), Some("only this"));
         assert_eq!(said(""), None);
+        // As they wrote it: a sign may be part of a path.
+        for text in ["Zmieniłem src/*.ts i test/*.ts", "popraw __init__.py i __main__.py", r"C:\_temp\_a", "--", "# a [b](c)"] {
+            assert_eq!(said(text).as_deref(), Some(text));
+        }
+        assert_eq!(said("one\n\n  two").as_deref(), Some("one two"));
+        assert_eq!(of_user("use s3cr3t", &[], &["s3cr3t".into()], 1).unwrap().text, "use ***");
         let attachment = |kind| Attachment { kind, path: "a".into(), mime: None, media: None, small: None, copy: None };
         for (kind, is) in [(AttachmentKind::Image, LastMessageKind::Picture), (AttachmentKind::Path, LastMessageKind::File)] {
             let alone = of_user("", &[attachment(kind)], &[], 7).unwrap();
@@ -348,15 +434,58 @@ mod tests {
     #[test]
     fn a_request_says_what_it_is_about_unless_the_answer_is_a_secret() {
         let command = request(ApprovalKind::Command, "npm...", json!({ "command": "npm publish\n --otp=1 --token abc" }));
-        let ask = of_request(&command, &[]).unwrap();
+        let ask = of_request(&command, &[], str::to_string).unwrap();
         assert_eq!((ask.kind, ask.text.as_str()), (AskKind::Permission, "npm publish --otp=1 --token ***"));
         let mut asked = request(ApprovalKind::Question, "x", Value::Null);
         asked.questions = Some(vec![ApprovalQuestion::new("q", "Which **one**?")]);
-        let ask = of_request(&asked, &[]).unwrap();
+        let ask = of_request(&asked, &[], str::to_string).unwrap();
         assert_eq!((ask.kind, ask.text.as_str()), (AskKind::Question, "Which one?"));
         let secret = ApprovalQuestion { secret: true, ..ApprovalQuestion::new("k", "The key?") };
         asked.questions.as_mut().unwrap().push(secret);
-        assert_eq!(of_request(&asked, &[]), None);
+        assert_eq!(of_request(&asked, &[], str::to_string), None);
+    }
+
+    #[test]
+    fn a_request_without_a_name_says_its_reason_or_that_it_is_about_the_network() {
+        let ask = |details| of_request(&request(ApprovalKind::Permissions, "", details), &[], str::to_string).unwrap().text;
+        let access = json!({ "network": true, "read": [], "write": [] });
+        assert_eq!(ask(json!({ "access": access, "reason": "download packages" })), "download packages");
+        assert_eq!(ask(json!({ "access": access, "reason": null })), notices::NETWORK_ACCESS);
+        assert_eq!(ask(json!({ "access": { "network": false } })), "");
+    }
+
+    #[test]
+    fn the_user_is_found_in_a_long_chat_that_a_program_started() {
+        let turn = |thread: &ThreadId, n, origin| ThreadEvent::TurnStarted { turn_id: TurnId::of(thread, n), origin };
+        let says = |thread: &ThreadId, n, at, text: &str| {
+            let item_id = ItemId::of(&TurnId::of(thread, n), at);
+            ThreadEvent::UserMessage { item_id, text: text.into(), attachments: Vec::new() }
+        };
+        // The turn of a user, what they say first, whether they write into it, and whether they wrote.
+        for (origin, text, is_joined, wrote) in [
+            (TurnOrigin::User, "and the tests?", false, true),
+            (TurnOrigin::Queue, "and the tests?", false, true),
+            (TurnOrigin::Queue, CONTINUE_TEXT, false, false),
+            (TurnOrigin::Agent, "and the tests?", false, false),
+            (TurnOrigin::Agent, "and the tests?", true, true),
+        ] {
+            let (dirs, thread) = scratch();
+            let mut log = EventLog::open(&dirs, &thread);
+            log.append(1, &turn(&thread, 1, origin));
+            log.append(1, &says(&thread, 1, 0, text));
+            if is_joined {
+                log.append(1, &says(&thread, 1, 4, "stop"));
+            }
+            for _ in 0..PAGE_EVENTS * (PAGES + 1) {
+                log.append(2, &ThreadEvent::SessionEnded { reason: crate::event::SessionEndReason::Exit });
+            }
+            log.append(3, &turn(&thread, 2, TurnOrigin::Agent));
+            log.append(3, &says(&thread, 2, 0, "report"));
+            log.append(4, &text_done(&thread, 2, "All done"));
+            log.flush().unwrap();
+            let tail = tail_of(&dirs, &thread, false).unwrap();
+            assert_eq!((tail.last.unwrap().text.as_str(), tail.user_wrote), ("All done", wrote), "{origin:?} {text} {is_joined}");
+        }
     }
 
     #[test]
@@ -365,7 +494,8 @@ mod tests {
         let last = |is_theirs| tail_of(&dirs, &thread, is_theirs).unwrap();
         assert_eq!(last(true), Tail::default());
         let mut log = EventLog::open(&dirs, &thread);
-        let asked = ThreadEvent::UserMessage { item_id: ItemId("i".into()), text: "hi".into(), attachments: Vec::new() };
+        let item_id = ItemId::of(&TurnId::of(&thread, 1), 0);
+        let asked = ThreadEvent::UserMessage { item_id, text: "hi".into(), attachments: Vec::new() };
         let turn = |origin| ThreadEvent::TurnStarted { turn_id: TurnId::of(&thread, 1), origin };
         log.append(4, &turn(TurnOrigin::Routine));
         log.append(5, &asked);
@@ -379,9 +509,7 @@ mod tests {
             log.append(7, &turn(TurnOrigin::User));
         }
         log.flush().unwrap();
-        let tail = last(false);
-        assert!(tail.user_wrote);
-        let said = tail.last.unwrap();
+        let said = last(false).last.unwrap();
         assert_eq!((said.from, said.text.as_str(), said.at), (Speaker::Agent, "Hello", 2));
     }
 }

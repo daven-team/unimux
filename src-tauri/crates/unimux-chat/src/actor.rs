@@ -3622,7 +3622,7 @@ impl Actor {
         let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
         let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
         self.approvals.insert(id.clone());
-        self.asks.push((id.clone(), said::of_request(&request, &self.secrets())));
+        self.asks.push((id.clone(), said::of_request(&request, &self.secrets(), |key| self.shared.deps.tr(key, &[]))));
         let asked = request.lasting_questions().map(<[_]>::to_vec);
         request.request_id = id.clone();
         self.emit(ThreadEvent::Approval { request });
