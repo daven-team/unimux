@@ -700,6 +700,7 @@ pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
             }
             webview::ProcessEvent::BrowserExited { exit_code } => {
                 c.crash.error(&format!("webview browser process gone (exit code {exit_code})"));
+                c.desk.browser_gone();
             }
         }),
     );

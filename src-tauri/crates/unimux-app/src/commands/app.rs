@@ -65,6 +65,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             // The renderer booted: show the main window if the page-load event did not already.
             if name == "renderer-boot" && call.caller.is_main() {
                 crate::windows::show_main(&c);
+                c.desk.main_booted();
             }
         }
     });

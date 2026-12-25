@@ -77,6 +77,8 @@ const PREFIXES = [
   ['routines:', 'M3'], ['workflows:', 'M3'], ['waits:', 'M3'],
   // 1.3.0: the agent definitions and skills that chat threads start with, and the user's MCP servers (the cell MCP config files)
   ['catalog:', 'H4'], ['skills:', 'H4'], ['mcpServers:', 'M4'],
+  // 1.3.0: the windows on the desktop
+  ['desk:', 'W5'], ['behaviour:', 'W5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */

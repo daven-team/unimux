@@ -1,0 +1,232 @@
+//! What the desktop looks like now, asked from Windows: the screens, the windows of other programs, full screen and lock,
+//! the last key or click. Nothing here waits, listens to the mouse or runs on a timer of its own.
+
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use unimux_platform::screen::{Monitor, Rect};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, ExtCreateRegion, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, RDH_RECTANGLES,
+    RGNDATAHEADER, SetWindowRgn,
+};
+use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Shell::{
+    QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows,
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, WINEVENT_OUTOFCONTEXT, WS_CAPTION,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+};
+use windows::core::BOOL;
+
+use super::life::Sky;
+use super::place::Seen;
+
+fn rect_of(r: &RECT) -> Rect {
+    Rect::new(f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top))
+}
+
+fn monitors() -> Vec<Monitor> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> BOOL {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let (mut dpi, mut dpi_y) = (96, 96);
+        // SAFETY: `out` is the vector of `monitors` below, which waits for this call; the structs have their right size.
+        unsafe {
+            if GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()).as_bool() {
+                let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+                let end = info.szDevice.iter().position(|c| *c == 0).unwrap_or(info.szDevice.len());
+                (*(out.0 as *mut Vec<Monitor>)).push(Monitor {
+                    name: String::from_utf16_lossy(&info.szDevice[..end]),
+                    bounds: rect_of(&info.monitorInfo.rcMonitor),
+                    work_area: rect_of(&info.monitorInfo.rcWork),
+                    scale: f64::from(dpi) / 96.0,
+                    primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                });
+            }
+        }
+        true.into()
+    }
+    let mut found: Vec<Monitor> = Vec::new();
+    // SAFETY: the callback runs before this returns.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut found as isize));
+    }
+    found
+}
+
+fn class_of(window: HWND) -> String {
+    let mut name = [0u16; 64];
+    // SAFETY: a buffer of this function.
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+/// The desktop itself and the taskbars.
+fn is_shell(window: HWND) -> bool {
+    matches!(class_of(window).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+fn dwm<T: Default>(window: HWND, attribute: DWMWINDOWATTRIBUTE) -> Option<T> {
+    let mut value = T::default();
+    // SAFETY: the buffer is a value of the size that is passed.
+    unsafe { DwmGetWindowAttribute(window, attribute, (&raw mut value).cast(), size_of::<T>() as u32) }.ok()?;
+    Some(value)
+}
+
+/// A window the user can see and that takes room: no part of the shell, no overlay the mouse goes through, no tooltip or
+/// palette (ours on the desktop are such).
+fn seen(window: HWND) -> Option<Seen> {
+    // SAFETY: plain queries; a window that is gone answers with an error or zero.
+    unsafe {
+        if window.is_invalid() || !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return None;
+        }
+        let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        if extended & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+            || dwm::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloaked| cloaked != 0)
+            || is_shell(window)
+        {
+            return None;
+        }
+        // Without the invisible borders a window can be dragged by.
+        let rect = dwm::<RECT>(window, DWMWA_EXTENDED_FRAME_BOUNDS).or_else(|| {
+            let mut rect = RECT::default();
+            GetWindowRect(window, &mut rect).ok().map(|()| rect)
+        })?;
+        let has_caption = GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        let is_empty = rect.right <= rect.left || rect.bottom <= rect.top;
+        (!is_empty).then(|| Seen { rect: rect_of(&rect), maximized: has_caption && IsZoomed(window).as_bool() })
+    }
+}
+
+pub fn sky() -> Sky {
+    unsafe extern "system" fn each(window: HWND, out: LPARAM) -> BOOL {
+        if let Some(seen) = seen(window) {
+            // SAFETY: `out` is the vector of `sky` below, which waits for this call.
+            unsafe { (*(out.0 as *mut Vec<Seen>)).push(seen) };
+        }
+        true.into()
+    }
+    let mut windows: Vec<Seen> = Vec::new();
+    // SAFETY: the callback runs before this returns; the others are plain queries.
+    let (front, state) = unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&raw mut windows as isize));
+        (GetForegroundWindow(), SHQueryUserNotificationState())
+    };
+    let away = state.is_ok_and(|s| s == QUNS_NOT_PRESENT || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
+    Sky { monitors: monitors(), windows, front: seen(front), away }
+}
+
+/// Whether a window of this process has the keyboard.
+pub fn is_in_front() -> bool {
+    let mut process = 0;
+    // SAFETY: plain queries.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+        process == GetCurrentProcessId()
+    }
+}
+
+/// How long ago the last key or click was, in ms.
+pub fn since_input() -> i64 {
+    let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: a struct of the right size.
+    unsafe {
+        if GetLastInputInfo(&mut info).as_bool() { i64::from(GetTickCount().wrapping_sub(info.dwTime)) } else { i64::MAX / 4 }
+    }
+}
+
+/// Cuts a window to these rectangles (left, top, right, bottom): only there it is drawn and takes the mouse.
+pub fn cut(window: HWND, rects: &[[i32; 4]]) {
+    if rects.is_empty() {
+        return;
+    }
+    let head = size_of::<RGNDATAHEADER>();
+    let bound = rects
+        .iter()
+        .fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, r| [b[0].min(r[0]), b[1].min(r[1]), b[2].max(r[2]), b[3].max(r[3])]);
+    let header = RGNDATAHEADER {
+        dwSize: head as u32,
+        iType: RDH_RECTANGLES,
+        nCount: rects.len() as u32,
+        nRgnSize: size_of_val(rects) as u32,
+        rcBound: RECT { left: bound[0], top: bound[1], right: bound[2], bottom: bound[3] },
+    };
+    // Whole words, so the header lies where it has to.
+    let mut data = vec![0u32; (head + size_of_val(rects)) / 4];
+    // SAFETY: the header and four i32 for each rectangle fill the buffer exactly (RGNDATA); the window owns the region then.
+    unsafe {
+        data.as_mut_ptr().cast::<RGNDATAHEADER>().write(header);
+        std::ptr::copy_nonoverlapping(rects.as_ptr().cast::<u32>(), data.as_mut_ptr().add(head / 4), rects.len() * 4);
+        let region = ExtCreateRegion(None, (data.len() * 4) as u32, data.as_ptr().cast());
+        if !region.is_invalid() {
+            SetWindowRgn(window, Some(region), true);
+        }
+    }
+}
+
+/// The browser keeps a window of its own in ours, unused with visual hosting. A click could give it the keyboard, so it is
+/// switched off, again whenever the browser made another one.
+pub fn disable_children(window: HWND) {
+    unsafe extern "system" fn each(child: HWND, _: LPARAM) -> BOOL {
+        // SAFETY: a child of our window.
+        let _ = unsafe { EnableWindow(child, false) };
+        true.into()
+    }
+    // SAFETY: the callback runs before this returns.
+    let _ = unsafe { EnumChildWindows(Some(window), Some(each), LPARAM(0)) };
+}
+
+static ON_CHANGE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+thread_local! {
+    static HOOKS: RefCell<Vec<HWINEVENTHOOK>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe extern "system" fn changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if let Some(tell) = ON_CHANGE.get() {
+        tell();
+    }
+}
+
+/// What [`watch`] calls, on the UI thread; set once.
+pub fn on_change(tell: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_CHANGE.set(Box::new(tell));
+}
+
+/// Listens to windows that come to the front, end a move or are minimized and restored, or stops. On the UI thread: the
+/// events come through its messages.
+pub fn watch(on: bool) {
+    HOOKS.with_borrow_mut(|hooks| {
+        if on == !hooks.is_empty() {
+            return;
+        }
+        // SAFETY: hooks of this thread, without code in other processes.
+        unsafe {
+            for hook in hooks.drain(..) {
+                let _ = UnhookWinEvent(hook);
+            }
+            if on {
+                for (from, to) in [
+                    (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+                    (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+                    (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+                ] {
+                    let hook = SetWinEventHook(from, to, None, Some(changed), 0, 0, WINEVENT_OUTOFCONTEXT);
+                    if !hook.is_invalid() {
+                        hooks.push(hook);
+                    }
+                }
+            }
+        }
+    });
+}

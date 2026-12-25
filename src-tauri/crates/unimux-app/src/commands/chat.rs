@@ -361,6 +361,9 @@ fn register_trust(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:start", |chat, call| async move {
         let mut request: Value = call.arg_as(0)?;
+        if call.caller.label == unimux_ipc::guard::DESK_CHAT {
+            crate::desk::chat_window::limit_start(&mut request);
+        }
         let mut brought = None;
         if request["initialMessage"]["attachments"].as_array().is_some_and(|all| !all.is_empty()) {
             // The pictures go into the thread before there is one.

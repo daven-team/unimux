@@ -46,10 +46,13 @@ pub struct DevOverrides {
     pub provider_blocklist_url: Option<String>,
     /// 1.3.0: `MC_PROVIDER_VERSIONS_FILE`, a JSON file `{ "<providerId>": "<version>" }` replacing registry version lookups.
     pub provider_versions_file: Option<PathBuf>,
+    /// 1.3.0: `MC_DESK=1`: an off-screen run opens the windows of the desktop too, parked off every screen. Without it such a
+    /// run has none.
+    pub desk: bool,
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 25] = [
+pub const OVERRIDE_NAMES: [&str; 26] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -75,6 +78,7 @@ pub const OVERRIDE_NAMES: [&str; 25] = [
     "MC_CLOCK_OFFSET_MS",
     "MC_PROVIDER_BLOCKLIST_URL",
     "MC_PROVIDER_VERSIONS_FILE",
+    "MC_DESK",
 ];
 
 impl DevOverrides {
@@ -97,6 +101,7 @@ impl DevOverrides {
             data_dir: s("MC_DATA_DIR").map(PathBuf::from),
             debug_port: s("MC_DEBUG_PORT").and_then(|v| v.trim().parse().ok()).filter(|p| *p != 0),
             offscreen: flag("MC_OFFSCREEN"),
+            desk: flag("MC_DESK"),
             hook_debug: one("MC_HOOK_DEBUG"),
             ssh_debug: one("MC_SSH_DEBUG"),
             ssh_no_safestorage: one("MC_SSH_NO_SAFESTORAGE"),
@@ -216,7 +221,7 @@ mod tests {
         assert_eq!(o.clock_offset_ms, Some(-60000));
         assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
         assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
-        assert_eq!(OVERRIDE_NAMES.len(), 25);
+        assert_eq!(OVERRIDE_NAMES.len(), 26);
     }
 
     #[test]

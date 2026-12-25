@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desk-chat",
+  "description": "The small chat on the desktop: the window.mc bridge, its events and the chat port. The guard in Rust allows only the commands of a conversation. The dock and the island are no Tauri pages and have no capability.",
+  "windows": ["desk-chat"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-mc-invoke",
+    "allow-mc-send",
+    "allow-mc-invoke-raw",
+    "allow-mc-port-attach",
+    "allow-mc-port-post"
+  ]
+}

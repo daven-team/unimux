@@ -1,0 +1,78 @@
+{
+  "dock": {
+    "agents": {
+      "edge": "right",
+      "tucked": false,
+      "seats": [
+        { "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "working", "name": "Claude Code", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
+        { "key": "2", "face": "robot", "color": "#8cc0d6", "mood": "waiting", "name": "Codex", "state": "permission", "label": "Codex, czeka na zgodę" },
+        { "key": "3", "face": "owl", "color": "#dda68c", "mood": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
+      ],
+      "more": 0,
+      "terminals": { "waiting": 1, "working": 2, "label": "Terminale: 1 czeka, 2 pracują" },
+      "labels": { "plus": "Nowy czat" }
+    },
+    "tucked": { "edge": "left", "tucked": true, "seats": [], "more": 3, "terminals": null, "labels": { "plus": "Nowy czat", "more": "Jeszcze 3" } }
+  },
+  "island": {
+    "rest": { "v": 1, "kind": "rest", "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }], "more": 0, "title": "" },
+    "working": {
+      "v": 2,
+      "kind": "working",
+      "faces": [
+        { "face": "cat", "color": "#a9a4f0", "mood": "working" },
+        { "face": "robot", "color": "#8cc0d6", "mood": "working" }
+      ],
+      "more": 1,
+      "title": "Pracują",
+      "count": 3
+    },
+    "ask": {
+      "v": 3,
+      "kind": "ask",
+      "faces": [{ "face": "robot", "color": "#8cc0d6", "mood": "waiting" }],
+      "more": 0,
+      "title": "Codex",
+      "place": "sklep",
+      "card": {
+        "ticket": "t1",
+        "text": "npm run build",
+        "mono": true,
+        "state": "open",
+        "buttons": [
+          { "n": 0, "label": "Odmów", "kind": "deny" },
+          { "n": 1, "label": "Zezwól", "kind": "allow" }
+        ]
+      },
+      "rows": [{ "row": 0, "title": "Claude Code", "line": "Ma pytanie" }]
+    },
+    "cut": {
+      "v": 4,
+      "kind": "ask",
+      "faces": [{ "face": "owl", "color": "#dda68c", "mood": "waiting" }],
+      "more": 0,
+      "title": "Recenzent",
+      "card": { "ticket": "t2", "text": "Zmiany w 12 plikach", "cut": true, "state": "sending", "buttons": [{ "n": 0, "label": "Pokaż", "hint": "Enter", "kind": "show" }] }
+    }
+  },
+  "dockWords": [
+    { "what": "ready" },
+    { "what": "open", "key": "1" },
+    { "what": "new" },
+    { "what": "terminals" },
+    { "what": "menu" },
+    { "what": "menu", "key": "2" },
+    { "what": "move", "key": "2", "to": 0 },
+    { "what": "hover", "on": true }
+  ],
+  "islandWords": [
+    { "what": "ready" },
+    { "what": "drawn", "v": 3 },
+    { "what": "click", "ticket": "t1", "n": 1 },
+    { "what": "open" },
+    { "what": "open", "row": 0 },
+    { "what": "size", "v": 3, "width": 400, "height": 172 },
+    { "what": "menu" },
+    { "what": "hover", "on": false }
+  ]
+}

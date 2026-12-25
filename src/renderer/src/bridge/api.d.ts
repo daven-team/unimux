@@ -36,6 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { Behaviour, BehaviourApi, DeskApi, DeskChatState } from '../../../shared/desk';
 import type { ChatWork } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { NoticeTarget } from '../../../shared/noticeTarget';
@@ -508,6 +509,16 @@ export interface McApi {
   // ---- mcpServers (1.3.0) ----
   /** The user's own MCP servers: test, import and secrets. */
   mcpServers: McpServersApi;
+
+  // ---- desk (1.3.0) ----
+  /** What the small chat on the desktop reads and opens. */
+  desk: DeskApi;
+  /** Only to the small chat, in place of `state:changed`. */
+  on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
+  /** What the user chose for this computer (`<data>/desk.json`). */
+  behaviour: BehaviourApi;
+  /** Something of it changed: everything as it is now. */
+  on(channel: 'behaviour:changed', cb: (behaviour: Behaviour) => void): () => void;
 }
 
 declare global {

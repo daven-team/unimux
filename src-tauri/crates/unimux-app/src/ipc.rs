@@ -9,7 +9,7 @@ use serde_json::Value;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
 use tauri::{AppHandle, Manager, State, Webview};
 
-use unimux_ipc::{Call, Caller, IpcError, PortSink, Reply};
+use unimux_ipc::{Call, Caller, IpcError, PortSink, Reply, Target};
 
 use crate::context::AppContext;
 use crate::update_window::UpdateWindow;
@@ -122,7 +122,7 @@ pub async fn mc_port_attach(
     attach: Option<String>,
 ) -> Result<Value, IpcError> {
     let caller = caller(&webview, &request);
-    if !ctx.guard_allows(&caller) {
+    if !ctx.guard_allows(&caller, Target::Port(&kind)) {
         return Err(IpcError::Refused { command: format!("port:{kind}") });
     }
     let (sink, transport): (Arc<dyn PortSink>, &str) =
@@ -169,7 +169,7 @@ pub(crate) fn submit_port_post(
 ) -> Result<(), IpcError> {
     let Some(queue) = ctx.port_posts.get() else { return Ok(()) };
     let lane = format!("{}\0port:{kind}", caller.label);
-    if !ctx.guard_allows(&caller) {
+    if !ctx.guard_allows(&caller, Target::Port(&kind)) {
         queue.skip(&lane, &session, seq);
         return Err(IpcError::Refused { command: format!("port:{kind}") });
     }
@@ -230,8 +230,8 @@ pub async fn update_splash_open(app: AppHandle, webview: Webview) {
 }
 
 impl AppContext {
-    pub fn guard_allows(&self, caller: &Caller) -> bool {
+    pub fn guard_allows(&self, caller: &Caller, target: Target<'_>) -> bool {
         use unimux_ipc::Guard;
-        self.guard.allowed(caller)
+        self.guard.allowed(caller, target)
     }
 }

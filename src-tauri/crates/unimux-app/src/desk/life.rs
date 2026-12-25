@@ -1,0 +1,490 @@
+//! When a window on the desktop is built, shown, hidden and destroyed, without any call of the system: [`Life::round`] gets
+//! what is true now and answers with orders and the time it wants to be asked again.
+//!
+//! The rules (plan, section 4): no window before the main one has been shown for 3 s and nobody typed or clicked for 3 s; one
+//! build at a time; nothing over a full screen or a locked computer; 60 s out of sight and the window is gone; a page that
+//! dies is built again at most 3 times a minute.
+
+use serde_json::{Value, json};
+use unimux_platform::screen::Monitor;
+
+use super::outline::{self, Outline};
+use super::place::{self, Place, Seen};
+use super::store::{Behaviour, Edge};
+use super::view::{DockView, IslandKind, IslandView};
+use crate::lifecycle::renderer::ReloadLimiter;
+
+/// Out of sight this long, a window goes.
+pub const KEPT_MS: i64 = 60_000;
+/// After the main window showed up, and after the last key or click.
+const QUIET_MS: i64 = 3_000;
+/// Somebody who never stops typing gets the first window after this time all the same.
+const LATEST_MS: i64 = 30_000;
+/// A page that says nothing for so long after the build is a dead one.
+const BUILD_MS: i64 = 10_000;
+/// While something shows or a full screen is in its way: is there one now? The rest comes by events.
+pub const LOOK_MS: i64 = 2_000;
+/// The free time of a place before what was covered there comes back.
+pub const FREE_MS: i64 = 2_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Dock,
+    Island,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Dock, Kind::Island];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Dock => "desk-dock",
+            Kind::Island => "desk-island",
+        }
+    }
+    fn event(self) -> &'static str {
+        match self {
+            Kind::Dock => "desk:dock",
+            Kind::Island => "desk:island",
+        }
+    }
+}
+
+/// The sizes of the shapes in DIP, the same as in dock.css and island.css of the pages.
+const DOCK_WIDTH: f64 = 56.0;
+const DOCK_CORNER: f64 = 16.0;
+const DOCK_EAR: f64 = 16.0;
+/// A face with the space to the next one, and the space above the first and below the last.
+const SEAT: f64 = 48.0;
+const DOCK_PAD: f64 = 2.0;
+const HANDLE: (f64, f64) = (4.0, 40.0);
+/// The window of the island: the largest card and room below it. The rest of it is no part of the window for the mouse.
+const ISLAND: (f64, f64) = (440.0, 380.0);
+const ISLAND_TOP: f64 = 8.0;
+const PILL: (f64, f64) = (120.0, 32.0);
+const CARD: (f64, f64) = (400.0, 172.0);
+const CARD_CORNER: f64 = 20.0;
+
+/// The panel in its window: `x, y, width, height` in DIP.
+type Spot = [f64; 4];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shape {
+    pub outline: Outline,
+    pub spot: Spot,
+}
+
+/// The dock has a place for every seat, one for those without, one for the terminals and the plus.
+fn dock_size(view: Option<&DockView>) -> (f64, f64) {
+    let places = view.map_or(1, |v| v.seats.len() + usize::from(v.more > 0) + usize::from(v.terminals.is_some()) + 1);
+    (DOCK_WIDTH, 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * places as f64)
+}
+
+fn dock_shape(view: &DockView) -> Shape {
+    let (width, height) = dock_size(Some(view));
+    if view.tucked {
+        let x = if view.edge == Edge::Left { 0.0 } else { width - HANDLE.0 };
+        let spot = [x, (height - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
+        return Shape { outline: outline::boxed((width, height), spot, HANDLE.0 / 2.0), spot };
+    }
+    let outline = outline::dock(width, height, DOCK_CORNER, DOCK_EAR, view.edge);
+    Shape { outline, spot: [0.0, DOCK_EAR, width, height - 2.0 * DOCK_EAR] }
+}
+
+fn island_shape((width, height): (f64, f64)) -> Shape {
+    // Whole and even, so the middle of the window is a whole pixel at every scale.
+    let width = 2.0 * (width.clamp(PILL.0, ISLAND.0 - 16.0) / 2.0).ceil();
+    let height = height.clamp(PILL.1, ISLAND.1 - 2.0 * ISLAND_TOP).ceil();
+    let spot = [(ISLAND.0 - width) / 2.0, ISLAND_TOP, width, height];
+    Shape { outline: outline::boxed(ISLAND, spot, (height / 2.0).min(CARD_CORNER)), spot }
+}
+
+/// Whether a place is free, as the models see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Spotted {
+    /// Another window lies on it.
+    pub covered: bool,
+    /// Nothing but the desktop for [`FREE_MS`].
+    pub free: bool,
+}
+
+/// What is on the screens now.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sky {
+    pub monitors: Vec<Monitor>,
+    /// The windows of all programs, ours on the desktop left out.
+    pub windows: Vec<Seen>,
+    pub front: Option<Seen>,
+    /// The system says that a game or a presentation has the screen, or that nobody is there.
+    pub away: bool,
+}
+
+/// What the windows should show.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Views {
+    pub dock: Option<DockView>,
+    pub island: Option<IslandView>,
+    /// Something would show if its place were free.
+    pub waits: bool,
+}
+
+/// What a window is to show, where and in which shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sight {
+    pub place: Place,
+    pub shape: Shape,
+    /// The message for the page (`DeskPost`).
+    pub post: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Order {
+    Build(Kind, Place),
+    Show(Kind, Sight),
+    Hide(Kind),
+    Destroy(Kind),
+    /// Listen to changes of the windows of other programs, or stop.
+    Watch(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    Gone,
+    Building { since: i64 },
+    Open { hidden_since: Option<i64> },
+}
+
+struct Surface {
+    phase: Phase,
+    /// Builds after a crash.
+    again: ReloadLimiter,
+    crashed: bool,
+    /// It died too often: not before the user switches it off and on, or the next start.
+    gave_up: bool,
+    shown: Option<Sight>,
+    /// Since when nothing lies on its place.
+    free_since: Option<i64>,
+}
+
+impl Surface {
+    fn new() -> Self {
+        Self {
+            phase: Phase::Gone,
+            again: ReloadLimiter::default(),
+            crashed: false,
+            gave_up: false,
+            shown: None,
+            free_since: None,
+        }
+    }
+    fn end(&mut self) {
+        self.phase = Phase::Gone;
+        self.shown = None;
+    }
+}
+
+/// Until when nothing is built.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Gate {
+    /// The main window: shown at, its page booted at.
+    Start {
+        shown: Option<i64>,
+        booted: Option<i64>,
+    },
+    /// The browser ended: its next process belongs to the main page first.
+    Browser,
+    Open,
+}
+
+pub struct Life {
+    gate: Gate,
+    dock: Surface,
+    island: Surface,
+    /// The island as it was sent last, its number and the size its page asked for.
+    view: Option<IslandView>,
+    v: u64,
+    size: Option<(f64, f64)>,
+    watching: bool,
+}
+
+impl Default for Life {
+    fn default() -> Self {
+        Self {
+            gate: Gate::Start { shown: None, booted: None },
+            dock: Surface::new(),
+            island: Surface::new(),
+            view: None,
+            v: 0,
+            size: None,
+            watching: false,
+        }
+    }
+}
+
+impl Life {
+    fn surface(&mut self, kind: Kind) -> &mut Surface {
+        match kind {
+            Kind::Dock => &mut self.dock,
+            Kind::Island => &mut self.island,
+        }
+    }
+
+    pub fn main_shown(&mut self, now: i64) {
+        if let Gate::Start { shown: shown @ None, .. } = &mut self.gate {
+            *shown = Some(now);
+        }
+    }
+
+    /// The main page runs, at the start and after every load.
+    pub fn main_booted(&mut self, now: i64) {
+        match &mut self.gate {
+            Gate::Start { booted, .. } => {
+                booted.get_or_insert(now);
+            }
+            Gate::Browser => self.gate = Gate::Open,
+            Gate::Open => {}
+        }
+    }
+
+    /// The browser of all pages ended, and the desktop's windows with it.
+    pub fn browser_gone(&mut self) {
+        self.dock.end();
+        self.island.end();
+        if self.gate == Gate::Open {
+            self.gate = Gate::Browser;
+        }
+    }
+
+    /// The page asked for its first view.
+    pub fn ready(&mut self, kind: Kind, now: i64) {
+        let surface = self.surface(kind);
+        if matches!(surface.phase, Phase::Building { .. }) {
+            surface.phase = Phase::Open { hidden_since: Some(now) };
+            surface.crashed = false;
+        }
+    }
+
+    /// The window or its page is gone though nobody asked for it.
+    pub fn died(&mut self, kind: Kind) {
+        let surface = self.surface(kind);
+        surface.end();
+        surface.crashed = true;
+    }
+
+    /// The size the content of the island needs; one for an older view does not count. Whether it is another one.
+    pub fn sized(&mut self, v: u64, size: (f64, f64)) -> bool {
+        let fits = v == self.v && size.0.is_finite() && size.1.is_finite();
+        fits && self.size.replace(size) != Some(size)
+    }
+
+    /// The number of the island's view that was sent last.
+    #[cfg_attr(not(test), allow(dead_code, reason = "the answers of the island"))]
+    pub fn island_v(&self) -> u64 {
+        self.v
+    }
+
+    pub fn is_shown(&self) -> bool {
+        [&self.dock, &self.island].iter().any(|s| s.phase == Phase::Open { hidden_since: None })
+    }
+
+    /// `Err`: when to ask again; `None` there: when something happens.
+    fn may_build(&mut self, now: i64, last_input: i64) -> Result<(), Option<i64>> {
+        let at = match self.gate {
+            Gate::Open => return Ok(()),
+            Gate::Browser => return Err(None),
+            Gate::Start { shown: Some(shown), .. } => (shown + QUIET_MS).max(last_input + QUIET_MS).min(shown + LATEST_MS),
+            // A start without a window: a page that runs and still no window.
+            Gate::Start { booted: Some(booted), .. } => booted + QUIET_MS,
+            Gate::Start { .. } => return Err(None),
+        };
+        if now < at {
+            return Err(Some(at));
+        }
+        self.gate = Gate::Open;
+        Ok(())
+    }
+
+    /// The place of a surface and what lies on it. The last view counts, so a place that was covered is watched too.
+    fn spotted(&mut self, kind: Kind, now: i64, sky: &Sky, behaviour: &Behaviour) -> (Option<Place>, Spotted) {
+        let (place, spot) = match kind {
+            Kind::Dock => {
+                let size =
+                    self.dock.shown.as_ref().map_or_else(|| dock_size(None), |s| (s.shape.outline.width, s.shape.outline.height));
+                (place::dock(&sky.monitors, &behaviour.dock, size), [0.0, DOCK_EAR, size.0, size.1 - 2.0 * DOCK_EAR])
+            }
+            Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
+        };
+        let covered = place.as_ref().is_some_and(|place| place::covered(place, spot, &sky.windows));
+        let free_since = &mut self.surface(kind).free_since;
+        if covered {
+            *free_since = None;
+            return (place, Spotted { covered, free: false });
+        }
+        let free = now - *free_since.get_or_insert(now) >= FREE_MS;
+        (place, Spotted { covered, free })
+    }
+
+    /// What is to be done now, and when to ask again at the latest.
+    pub fn round(
+        &mut self,
+        now: i64,
+        last_input: i64,
+        behaviour: &Behaviour,
+        sky: &Sky,
+        views: impl FnOnce(Spotted, Spotted) -> Views,
+    ) -> (Vec<Order>, Option<i64>) {
+        let mut orders = Vec::new();
+        let mut next: Vec<i64> = Vec::new();
+        let (_, dock_spot) = self.spotted(Kind::Dock, now, sky, behaviour);
+        let (island_place, island_spot) = self.spotted(Kind::Island, now, sky, behaviour);
+        let views = views(dock_spot, island_spot);
+        self.count_view(views.island);
+        let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
+            let place = place::dock(&sky.monitors, &behaviour.dock, dock_size(Some(&view)))?;
+            let shape = dock_shape(&view);
+            Some(sight(Kind::Dock, place, shape, json!(view)))
+        });
+        let island = self.view.as_ref().filter(|_| behaviour.island.on).zip(island_place).map(|(view, place)| {
+            let small = matches!(view.kind, IslandKind::Rest | IslandKind::Working);
+            let shape = island_shape(self.size.unwrap_or(if small { PILL } else { CARD }));
+            sight(Kind::Island, place, shape, json!(view))
+        });
+        let wanted = dock.is_some() || island.is_some() || views.waits;
+        for (kind, on, sight) in [(Kind::Dock, behaviour.dock.on, dock), (Kind::Island, behaviour.island.on, island)] {
+            let had = sight.is_some();
+            let sight = sight.filter(|s| !sky.away && !place::full_screen(&s.place, sky.front.as_ref()));
+            // A program that leaves the full screen stays in front, so nothing says that it did.
+            if had && sight.is_none() && on {
+                next.push(now + LOOK_MS);
+            }
+            next.extend(self.step(kind, now, last_input, on, sight, &mut orders));
+        }
+        if self.watching != wanted {
+            self.watching = wanted;
+            orders.push(Order::Watch(wanted));
+        }
+        if self.is_shown() {
+            next.push(now + LOOK_MS);
+        }
+        // Somebody waits for a place to be free long enough.
+        if wanted {
+            for surface in [&self.dock, &self.island] {
+                next.extend(surface.free_since.map(|since| since + FREE_MS).filter(|at| *at > now));
+            }
+        }
+        (orders, next.into_iter().min())
+    }
+
+    /// A view that says something else gets the next number, and the size its page asks for then.
+    fn count_view(&mut self, view: Option<IslandView>) {
+        let Some(mut view) = view else {
+            self.view = None;
+            return;
+        };
+        view.v = self.v;
+        if self.view.as_ref() == Some(&view) {
+            return;
+        }
+        if self.view.as_ref().is_none_or(|old| old.kind != view.kind) {
+            self.size = None;
+        }
+        self.v += 1;
+        view.v = self.v;
+        self.view = Some(view);
+    }
+
+    fn step(
+        &mut self,
+        kind: Kind,
+        now: i64,
+        last_input: i64,
+        on: bool,
+        sight: Option<Sight>,
+        orders: &mut Vec<Order>,
+    ) -> Option<i64> {
+        if !on {
+            let surface = self.surface(kind);
+            if surface.phase != Phase::Gone {
+                orders.push(Order::Destroy(kind));
+            }
+            *surface = Surface::new();
+            return None;
+        }
+        match (self.surface(kind).phase, sight) {
+            (Phase::Gone, None) => None,
+            (Phase::Gone, Some(sight)) => {
+                let builds = Kind::ALL.iter().any(|k| matches!(self.surface(*k).phase, Phase::Building { .. }));
+                if builds || self.surface(kind).gave_up {
+                    return None;
+                }
+                if let Err(at) = self.may_build(now, last_input) {
+                    return at;
+                }
+                let surface = self.surface(kind);
+                if surface.crashed && !surface.again.allow(now.max(0) as u64) {
+                    surface.gave_up = true;
+                    return None;
+                }
+                surface.phase = Phase::Building { since: now };
+                orders.push(Order::Build(kind, sight.place));
+                Some(now + BUILD_MS)
+            }
+            (Phase::Building { since }, _) if now - since >= BUILD_MS => {
+                orders.push(Order::Destroy(kind));
+                self.died(kind);
+                Some(now)
+            }
+            (Phase::Building { since }, _) => Some(since + BUILD_MS),
+            (Phase::Open { .. }, Some(sight)) => {
+                let surface = self.surface(kind);
+                surface.phase = Phase::Open { hidden_since: None };
+                if surface.shown.as_ref() != Some(&sight) {
+                    orders.push(Order::Show(kind, sight.clone()));
+                    surface.shown = Some(sight);
+                }
+                None
+            }
+            (Phase::Open { hidden_since: None }, None) => {
+                orders.push(Order::Hide(kind));
+                let surface = self.surface(kind);
+                surface.phase = Phase::Open { hidden_since: Some(now) };
+                surface.shown = None;
+                Some(now + KEPT_MS)
+            }
+            (Phase::Open { hidden_since: Some(since) }, None) if now - since >= KEPT_MS => {
+                orders.push(Order::Destroy(kind));
+                self.surface(kind).end();
+                None
+            }
+            (Phase::Open { hidden_since: Some(since) }, None) => Some(since + KEPT_MS),
+        }
+    }
+
+    /// Everything goes: the app ends, or the computer woke up and the pictures of the windows may be lost.
+    pub fn all_gone(&mut self) -> Vec<Order> {
+        let mut orders = Vec::new();
+        for kind in Kind::ALL {
+            let surface = self.surface(kind);
+            if surface.phase != Phase::Gone {
+                orders.push(Order::Destroy(kind));
+                surface.end();
+            }
+        }
+        orders
+    }
+}
+
+fn sight(kind: Kind, place: Place, shape: Shape, view: Value) -> Sight {
+    let [x, y, width, height] = shape.spot;
+    let post = json!({
+        "event": kind.event(),
+        "view": view,
+        "path": shape.outline.svg(),
+        "box": { "x": x, "y": y, "width": width, "height": height },
+    });
+    Sight { place, shape, post }
+}
+
+#[cfg(test)]
+#[path = "life_tests.rs"]
+mod tests;

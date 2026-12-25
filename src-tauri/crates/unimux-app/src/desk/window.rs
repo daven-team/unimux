@@ -1,0 +1,494 @@
+//! A window of the dock or the island (ruling R1): our own window without any window of the browser in it. The page is a
+//! picture in it (WebView2's visual hosting), the mouse belongs to us and is handed on, and nothing about it ever takes the
+//! keyboard. The page is no Tauri page: it has no commands and no connection, it can only post the words of view.rs, and its
+//! files come from the app's own assets. Everything here runs on the UI thread.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{
+    CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler, take_pwstr,
+};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
+};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{UiaReturnRawElementProvider, UiaRootObjectId};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, Interface, PWSTR, w};
+
+use super::life::{Kind, Sight};
+use super::native_win;
+use super::place::Place;
+use super::reader::{self, Part};
+
+/// Where the pages are. The address leads nowhere: every request is answered from the app.
+const ORIGIN: &str = "http://desk.localhost/";
+
+/// What a window tells the service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tale {
+    /// A message of the page, as JSON.
+    Word(String),
+    /// The page or the window is gone, or could not be built.
+    Died(String),
+    /// Another scale, screen or taskbar.
+    Screens,
+    /// The computer woke up.
+    Woke,
+    /// The browser of every page ended.
+    BrowserGone,
+}
+
+/// A file of the pages by its name: its bytes and its media type.
+pub type Files = dyn Fn(&str) -> Option<(Vec<u8>, String)> + Send + Sync;
+
+pub struct Host {
+    pub tell: Box<dyn Fn(Kind, Tale) + Send + Sync>,
+    pub file: Box<Files>,
+}
+
+static HOST: OnceLock<Host> = OnceLock::new();
+
+/// Once, before the first window.
+pub fn set_host(host: Host) {
+    let _ = HOST.set(host);
+}
+
+fn tell(kind: Kind, tale: Tale) {
+    if let Some(host) = HOST.get() {
+        (host.tell)(kind, tale);
+    }
+}
+
+struct Parts {
+    window: HWND,
+    composition: ICoreWebView2CompositionController,
+    controller: ICoreWebView2Controller,
+    core: ICoreWebView2,
+    _device: IDCompositionDesktopDevice,
+    _target: IDCompositionTarget,
+    cursor: Cell<HCURSOR>,
+    /// The size and the scale the page has now.
+    size: Cell<(i32, i32)>,
+    scale: Cell<f64>,
+    /// What a screen reader finds.
+    said: RefCell<Vec<Part>>,
+}
+
+#[derive(Default)]
+struct Slot {
+    /// Also while its page is still to come.
+    window: Option<HWND>,
+    parts: Option<Rc<Parts>>,
+}
+
+thread_local! {
+    static DOCK: RefCell<Slot> = RefCell::default();
+    static ISLAND: RefCell<Slot> = RefCell::default();
+}
+
+/// No borrow lasts while the browser or Windows is called: both come back into the window procedure.
+fn slot<T>(kind: Kind, f: impl FnOnce(&mut Slot) -> T) -> T {
+    let slot = match kind {
+        Kind::Dock => &DOCK,
+        Kind::Island => &ISLAND,
+    };
+    slot.with_borrow_mut(f)
+}
+
+fn parts(kind: Kind) -> Option<Rc<Parts>> {
+    slot(kind, |slot| slot.parts.clone())
+}
+
+fn kind_of(window: HWND) -> Option<Kind> {
+    Kind::ALL.into_iter().find(|kind| slot(*kind, |slot| slot.window == Some(window)))
+}
+
+/// What the window says to a screen reader now.
+pub fn said(kind: Kind) -> Vec<Part> {
+    parts(kind).map(|parts| parts.said.borrow().clone()).unwrap_or_default()
+}
+
+/// A word as if the page had said it.
+pub fn say(kind: Kind, word: &serde_json::Value) {
+    tell(kind, Tale::Word(word.to_string()));
+}
+
+/// The two halves of a message value as a point.
+fn point(l: LPARAM) -> POINT {
+    POINT { x: i32::from(l.0 as i16), y: i32::from((l.0 >> 16) as i16) }
+}
+
+unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(kind) = kind_of(window) else {
+        // SAFETY: the message as it came.
+        return unsafe { DefWindowProcW(window, message, w, l) };
+    };
+    let hand_on = |event: COREWEBVIEW2_MOUSE_EVENT_KIND, data: u32, at: POINT| {
+        if let Some(parts) = parts(kind) {
+            let keys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS((w.0 & 0x7f) as i32);
+            // SAFETY: the live controller, on its thread.
+            let _ = unsafe { parts.composition.SendMouseInput(event, keys, data, at) };
+        }
+    };
+    // SAFETY: calls about our own window, on its thread.
+    unsafe {
+        match message {
+            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
+            WM_MOUSEMOVE => {
+                let size = size_of::<TRACKMOUSEEVENT>() as u32;
+                let mut leave = TRACKMOUSEEVENT { cbSize: size, dwFlags: TME_LEAVE, hwndTrack: window, dwHoverTime: 0 };
+                let _ = TrackMouseEvent(&mut leave);
+                hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE, 0, point(l));
+            }
+            WM_MOUSELEAVE => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0, POINT::default()),
+            WM_LBUTTONDOWN => {
+                native_win::disable_children(window);
+                // A drag may leave the window.
+                SetCapture(window);
+                hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN, 0, point(l));
+            }
+            WM_LBUTTONUP => {
+                hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP, 0, point(l));
+                let _ = ReleaseCapture();
+            }
+            WM_RBUTTONDOWN => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN, 0, point(l)),
+            WM_RBUTTONUP => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP, 0, point(l)),
+            WM_MOUSEWHEEL => {
+                let mut at = point(l);
+                let _ = ScreenToClient(window, &mut at);
+                hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL, i32::from((w.0 >> 16) as i16) as u32, at);
+            }
+            WM_SETCURSOR => {
+                let cursor = parts(kind).map(|parts| parts.cursor.get()).filter(|cursor| !cursor.is_invalid());
+                let Some(cursor) = cursor else { return DefWindowProcW(window, message, w, l) };
+                SetCursor(Some(cursor));
+                return LRESULT(1);
+            }
+            // The place is worked out anew for the new scale; the size Windows proposes would leave the edge.
+            WM_DPICHANGED | WM_DISPLAYCHANGE => tell(kind, Tale::Screens),
+            WM_SETTINGCHANGE if w.0 == SPI_SETWORKAREA.0 as usize => tell(kind, Tale::Screens),
+            WM_POWERBROADCAST if w.0 == PBT_APMRESUMEAUTOMATIC as usize => tell(kind, Tale::Woke),
+            WM_GETOBJECT if l.0 as i32 == UiaRootObjectId => {
+                return UiaReturnRawElementProvider(window, w, l, &reader::provider(window, kind));
+            }
+            // Only the service closes it.
+            WM_CLOSE => {}
+            WM_DESTROY => {
+                // Not by us: `destroy` empties the slot first.
+                let parts = slot(kind, std::mem::take).parts;
+                close(parts);
+                tell(kind, Tale::Died("window destroyed".into()));
+            }
+            _ => return DefWindowProcW(window, message, w, l),
+        }
+    }
+    LRESULT(0)
+}
+
+fn close(parts: Option<Rc<Parts>>) {
+    if let Some(parts) = parts {
+        // SAFETY: the controller of a window that goes away, on its thread.
+        let _ = unsafe { parts.controller.Close() };
+    }
+}
+
+/// Makes the window and asks the browser for its page, and returns: the page follows by itself and says `ready`.
+/// `environment` is that of the main page, so there is one browser.
+pub fn build(kind: Kind, place: &Place, environment: &ICoreWebView2Environment) {
+    if let Err(why) = start(kind, place, environment) {
+        destroy(kind);
+        tell(kind, Tale::Died(format!("not built: {why}")));
+    }
+}
+
+fn start(kind: Kind, place: &Place, environment: &ICoreWebView2Environment) -> windows::core::Result<()> {
+    destroy(kind);
+    let class = w!("UnimuxDesk");
+    // SAFETY: a window class and a window of this module, on the UI thread.
+    let window = unsafe {
+        let module = GetModuleHandleW(None)?;
+        // The second time the class is there already.
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            hInstance: module.into(),
+            lpszClassName: class,
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            ..Default::default()
+        });
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+            class,
+            w!("unimux"),
+            WS_POPUP,
+            place.x,
+            place.y,
+            place.width,
+            place.height,
+            None,
+            None,
+            Some(module.into()),
+            None,
+        )?
+    };
+    slot(kind, |slot| slot.window = Some(window));
+    let (env, place) = (environment.clone(), place.clone());
+    let done = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(move |code, composition| {
+        // It was closed in the meantime, or another one was built.
+        let is_ours = slot(kind, |slot| slot.window == Some(window));
+        let made = code.and_then(|()| composition.ok_or_else(windows::core::Error::empty));
+        if !is_ours {
+            if let Ok(controller) = made.and_then(|c| c.cast::<ICoreWebView2Controller>()) {
+                // SAFETY: a controller nobody else has.
+                let _ = unsafe { controller.Close() };
+            }
+            return Ok(());
+        }
+        if let Err(why) = made.and_then(|composition| fill(kind, &env, composition, window, &place)) {
+            destroy(kind);
+            tell(kind, Tale::Died(format!("not built: {why}")));
+        }
+        Ok(())
+    }));
+    // SAFETY: the window is alive, and the handler keeps what it needs.
+    unsafe { environment.cast::<ICoreWebView2Environment3>()?.CreateCoreWebView2CompositionController(window, &done) }
+}
+
+fn fill(
+    kind: Kind,
+    environment: &ICoreWebView2Environment,
+    composition: ICoreWebView2CompositionController,
+    window: HWND,
+    place: &Place,
+) -> windows::core::Result<()> {
+    // SAFETY: COM calls on the UI thread about objects made here.
+    unsafe {
+        let device: IDCompositionDesktopDevice = DCompositionCreateDevice2(None::<&windows::core::IUnknown>)?;
+        let target = device.CreateTargetForHwnd(window, true)?;
+        let visual: IDCompositionVisual2 = device.CreateVisual()?;
+        target.SetRoot(&visual.cast::<IDCompositionVisual>()?)?;
+        composition.SetRootVisualTarget(&visual)?;
+        device.Commit()?;
+
+        let controller: ICoreWebView2Controller = composition.cast()?;
+        let scaled: ICoreWebView2Controller3 = composition.cast()?;
+        scaled.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 })?;
+        scaled.SetShouldDetectMonitorScaleChanges(false)?;
+        scaled.SetRasterizationScale(place.scale)?;
+        controller.SetBounds(RECT { left: 0, top: 0, right: place.width, bottom: place.height })?;
+        controller.SetIsVisible(true)?;
+        native_win::disable_children(window);
+
+        let core = controller.CoreWebView2()?;
+        crate::windows::webview_settings(&core)?;
+        lock(kind, environment, &core)?;
+        let mut token = 0;
+        composition.add_CursorChanged(
+            &CursorChangedEventHandler::create(Box::new(move |composition, _| {
+                let mut cursor = HCURSOR::default();
+                if let (Some(composition), Some(parts)) = (composition, parts(kind)) {
+                    composition.Cursor(&mut cursor)?;
+                    parts.cursor.set(cursor);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let own = Parts {
+            window,
+            composition,
+            controller,
+            core: core.clone(),
+            _device: device,
+            _target: target,
+            cursor: Cell::default(),
+            size: Cell::new((place.width, place.height)),
+            scale: Cell::new(place.scale),
+            said: RefCell::default(),
+        };
+        slot(kind, |slot| slot.parts = Some(Rc::new(own)));
+        core.Navigate(&HSTRING::from(page(kind)))
+    }
+}
+
+fn page(kind: Kind) -> String {
+    format!("{ORIGIN}{}.html", kind.label())
+}
+
+/// The page stays the one page it is: its files from the app, no other address, no new window, no permission.
+///
+/// # Safety
+/// On the UI thread, with a page of [`fill`].
+unsafe fn lock(kind: Kind, environment: &ICoreWebView2Environment, core: &ICoreWebView2) -> windows::core::Result<()> {
+    let mut token = 0;
+    // SAFETY: see above; every handler runs on the UI thread too.
+    unsafe {
+        core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        let environment = environment.clone();
+        core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut uri = PWSTR::null();
+                args.Request()?.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                let file = uri.strip_prefix(ORIGIN).zip(HOST.get()).and_then(|(name, host)| (host.file)(name));
+                let answer = match file {
+                    Some((body, kind)) => {
+                        let head = HSTRING::from(format!("Content-Type: {kind}\r\nCache-Control: no-store"));
+                        let body = SHCreateMemStream(Some(&body));
+                        environment.CreateWebResourceResponse(body.as_ref(), 200, w!("OK"), &head)?
+                    }
+                    None => environment.CreateWebResourceResponse(None, 404, w!("Not Found"), w!(""))?,
+                };
+                args.SetResponse(&answer)
+            })),
+            &mut token,
+        )?;
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                args.SetCancel(take_pwstr(uri) != page(kind))
+            })),
+            &mut token,
+        )?;
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |args| args.SetHandled(true)))),
+            &mut token,
+        )?;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                args.map_or(Ok(()), |args| args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY))
+            })),
+            &mut token,
+        )?;
+        core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let (mut from, mut word) = (PWSTR::null(), PWSTR::null());
+                args.Source(&mut from)?;
+                args.WebMessageAsJson(&mut word)?;
+                let (from, word) = (take_pwstr(from), take_pwstr(word));
+                if from == page(kind) {
+                    tell(kind, Tale::Word(word));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut failed = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut failed)?;
+                match failed {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => tell(kind, Tale::BrowserGone),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                        tell(kind, Tale::Died(format!("page ended ({})", failed.0)));
+                    }
+                    _ => {}
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Puts the window at its place in its shape and gives the page what to draw. `region`: the shape in pixels.
+pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
+    let Some(parts) = parts(kind) else { return };
+    let place = &sight.place;
+    // SAFETY: the live window and controller, on their thread. A call that fails leaves the window as it was.
+    unsafe {
+        let size = (place.width, place.height);
+        let is_visible = IsWindowVisible(parts.window).as_bool();
+        native_win::cut(parts.window, region);
+        let _ = SetWindowPos(parts.window, Some(HWND_TOPMOST), place.x, place.y, size.0, size.1, SWP_NOACTIVATE);
+        if parts.scale.replace(place.scale) != place.scale
+            && let Ok(scaled) = parts.controller.cast::<ICoreWebView2Controller3>()
+        {
+            let _ = scaled.SetRasterizationScale(place.scale);
+        }
+        if parts.size.replace(size) != size {
+            let _ = parts.controller.SetBounds(RECT { left: 0, top: 0, right: size.0, bottom: size.1 });
+        }
+        // Tooltips of the page find their place by this.
+        let _ = parts.controller.NotifyParentWindowPositionChanged();
+        parts.said.replace(reader::parts(kind, &sight.post["view"]));
+        let _ = parts.core.PostWebMessageAsJson(&HSTRING::from(sight.post.to_string()));
+        if !is_visible {
+            let _ = ShowWindow(parts.window, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
+/// Above the other windows again: another program may have put its own there.
+pub fn raise(kind: Kind) {
+    if let Some(parts) = parts(kind) {
+        // SAFETY: the live window, on its thread.
+        let _ = unsafe { SetWindowPos(parts.window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
+    }
+}
+
+/// The page stays as it is, without a frame to draw.
+pub fn hide(kind: Kind) {
+    if let Some(parts) = parts(kind) {
+        // SAFETY: the live window, on its thread.
+        let _ = unsafe { ShowWindow(parts.window, SW_HIDE) };
+    }
+}
+
+/// The window, its page and the process of the page go. Nothing without a window.
+pub fn destroy(kind: Kind) {
+    let gone = slot(kind, std::mem::take);
+    close(gone.parts);
+    if let Some(window) = gone.window {
+        // SAFETY: the window of this module, on its thread.
+        let _ = unsafe { DestroyWindow(window) };
+    }
+}
+
+/// Check build only: what the window is now, for the scripts that measure it.
+#[cfg(feature = "test-bridge")]
+pub fn look(kind: Kind) -> serde_json::Value {
+    let Some(parts) = parts(kind) else { return serde_json::Value::Null };
+    // SAFETY: plain queries about our window.
+    unsafe {
+        let mut rect = RECT::default();
+        let _ = GetWindowRect(parts.window, &mut rect);
+        serde_json::json!({
+            "window": parts.window.0 as isize,
+            "rect": [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top],
+            "visible": IsWindowVisible(parts.window).as_bool(),
+            "scale": parts.scale.get(),
+            "extendedStyle": GetWindowLongPtrW(parts.window, GWL_EXSTYLE),
+        })
+    }
+}
+
+/// Check build only: runs a script in the page, which has no other way in from outside.
+#[cfg(feature = "test-bridge")]
+pub fn run(kind: Kind, script: &str, done: impl FnOnce(String) + 'static) {
+    let Some(parts) = parts(kind) else { return done("null".into()) };
+    let done = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        done(answer);
+        Ok(())
+    }));
+    // SAFETY: the live page, on its thread.
+    let _ = unsafe { parts.core.ExecuteScript(&HSTRING::from(script), &done) };
+}

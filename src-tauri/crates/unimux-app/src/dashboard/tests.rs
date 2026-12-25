@@ -6,13 +6,13 @@ use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::startup_timing::{StartupLog, StartupTimer};
 use unimux_dashboard::apply::RefreshResult;
 use unimux_dashboard::model::{CardBody, CardSize, OwnerKind, ParseMode, RefreshSpec};
-use unimux_ipc::{Call, Caller, Contract, EventSink, Guard, IpcError, Reply, Router, RouterBuilder};
+use unimux_ipc::{Call, Caller, Contract, EventSink, Guard, IpcError, Reply, Router, RouterBuilder, Target};
 
 use super::*;
 
 struct Open;
 impl Guard for Open {
-    fn allowed(&self, _: &Caller) -> bool {
+    fn allowed(&self, _: &Caller, _: Target<'_>) -> bool {
         true
     }
 }

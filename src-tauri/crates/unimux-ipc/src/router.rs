@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::contract::{ChannelKind, Contract};
 use crate::error::IpcError;
-use crate::guard::{Caller, Guard, is_open};
+use crate::guard::{Caller, DESK_PREFIX, Guard, Target, is_open};
 
 /// One call: who made it and its positional arguments (as `ipcRenderer.invoke(channel, ...args)` passed them).
 #[derive(Debug, Clone)]
@@ -218,7 +218,8 @@ impl Router {
             Some(info) if info.kind == kind => {}
             _ => return Err(IpcError::Unknown { command: command.to_string() }),
         }
-        if !is_open(command) && !self.guard.allowed(caller) {
+        let is_open = is_open(command) && !caller.label.starts_with(DESK_PREFIX);
+        if !is_open && !self.guard.allowed(caller, Target::Command(command)) {
             return Err(IpcError::Refused { command: command.to_string() });
         }
         Ok(())
@@ -329,6 +330,25 @@ mod tests {
         assert_eq!(r.invoke(Call::new("db:connect", gate.clone(), vec![])).await.unwrap_err().code(), "MC_REFUSED");
     }
 
+    /// A command that is open to every other window is refused too.
+    #[tokio::test]
+    async fn the_windows_on_the_desktop_are_asked_for_open_commands_too() {
+        let mut b = RouterBuilder::new(Contract::embedded());
+        b.invoke("state:load", |_| async { Ok(json!("state")) });
+        b.invoke("fs:readProjectFile", |_| async { Ok(json!("file")) });
+        b.invoke("chat:list", |_| async { Ok(json!("chats")) });
+        let r = b.build(guard());
+        let page = |label: &str| Caller::new(label, format!("http://tauri.localhost/desk/{label}.html"));
+        for label in ["desk-chat", "desk-dock", "desk-island"] {
+            for command in ["state:load", "fs:readProjectFile"] {
+                let refused = r.invoke(Call::new(command, page(label), vec![])).await.unwrap_err();
+                assert_eq!(refused.code(), "MC_REFUSED", "{label} {command}");
+            }
+        }
+        assert_eq!(r.invoke(Call::new("chat:list", page("desk-chat"), vec![])).await.unwrap(), Reply::Json(json!("chats")));
+        assert_eq!(r.invoke(Call::new("chat:list", page("desk-dock"), vec![])).await.unwrap_err().code(), "MC_REFUSED");
+    }
+
     /// test/ipc-guard.test.ts: a foreign send never reaches its handler; the app window's one does.
     #[tokio::test]
     async fn ignores_a_foreign_send_and_delivers_the_app_windows_one() {
@@ -379,6 +399,6 @@ mod tests {
         assert_eq!(r.status("cell:alive"), Status::Fallback);
         assert_eq!(r.status("state:snapshot"), Status::Implemented);
         assert_eq!(r.status("db:connect"), Status::NotYet);
-        assert_eq!(r.report().len(), 337);
+        assert_eq!(r.report().len(), 345);
     }
 }
