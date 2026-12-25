@@ -22,6 +22,8 @@ pub const MINIMIZE: usize = 5;
 pub const CLOSE: usize = 6;
 pub const SECOND_WINDOW: usize = 7;
 pub const LOTS: usize = 8;
+pub const DRAW_QUESTION: usize = 9;
+pub const WEB_VIEW: usize = 10;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -39,6 +41,7 @@ const TOOLS: usize = 113;
 const PRINT: usize = 114;
 const TABS: usize = 115;
 const TREE: usize = 116;
+const YES: usize = 117;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
@@ -241,7 +244,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             WM_COMMAND => {
                 let (id, code) = (w.0 & 0xffff, (w.0 >> 16) as u32);
                 match (id, code) {
-                    (SAVE | DELETE | OFF | OPEN | SAVE_AS | PRINT, _) => {
+                    (SAVE | DELETE | OFF | OPEN | SAVE_AS | PRINT | YES, _) => {
                         log(&format!("pressed {id}"));
                         let text = wide(&format!("Stan: użyto {id}"));
                         let _ = SetDlgItemTextW(window, STATUS as i32, PCWSTR(text.as_ptr()));
@@ -317,6 +320,27 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     None,
                 );
                 let _ = made;
+            }
+            // A question that is no window of its own and does not say that it is one.
+            DRAW_QUESTION => {
+                let module = GetModuleHandleW(None).unwrap();
+                for (class, text, id, y) in [(w!("STATIC"), w!("Usunąć 3 pliki?"), 4, 390), (w!("BUTTON"), w!("OK"), YES, 420)]
+                {
+                    let (style, id) = (WS_CHILD | WS_VISIBLE, Some(HMENU(id as *mut _)));
+                    let none = WINDOW_EX_STYLE(0);
+                    CreateWindowExW(none, class, text, style, 20, y, 200, 26, Some(window), id, Some(module.into()), None)
+                        .unwrap();
+                }
+            }
+            // A program of the name of the web view, started by this one. Its log lies beside it.
+            WEB_VIEW => {
+                let own = std::env::current_exe().unwrap();
+                let path = own.with_file_name("msedgewebview2.exe");
+                std::fs::copy(&own, &path).unwrap();
+                let log = path.with_file_name("web.txt");
+                #[expect(clippy::zombie_processes, reason = "the check ends it")]
+                let web = std::process::Command::new(&path).arg("--window").arg(log).spawn().unwrap();
+                drop(web);
             }
             // Three thousand items in a list that is as high as all of them.
             LOTS => {

@@ -457,7 +457,7 @@ fn words(text: &str) -> Vec<String> {
             'ź' | 'ż' => plain.push('z'),
             'œ' => plain.push_str("oe"),
             // The mark of the key of a menu (`&Delete`) and a soft hyphen stand inside of a word.
-            '&' | '\u{ad}' | '\u{301}' | '\u{327}' => {}
+            '&' | '\u{ad}' | '\u{301}' | '\u{327}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => {}
             c => plain.push(c),
         }
     }
@@ -659,7 +659,24 @@ const FINAL: &[&str] = &[
 ];
 
 /// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
-const NOT_FINAL: &[&str] = &["sign in", "sign out", "sign up", "sort order", "in order", "post code"];
+/// These words say nothing, the ones beside them do: `Sign in and pay` pays.
+const NOT_FINAL: &[&str] = &["sign in", "sign out", "sign up", "sort order", "in order to", "post code"];
+
+/// The words of a name without what [`NOT_FINAL`] covers. An empty word stays there, so nothing comes together over the gap.
+fn telling_words(name: &str) -> Vec<String> {
+    let mut words = words(name);
+    let mut at = 0;
+    while at < words.len() {
+        let covered = NOT_FINAL.iter().find_map(|phrase| {
+            let phrase: Vec<&str> = phrase.split(' ').collect();
+            let is_here = words.len() - at >= phrase.len() && phrase.iter().zip(&words[at..]).all(|(a, b)| a == b);
+            is_here.then_some(phrase.len())
+        });
+        words[at..at + covered.unwrap_or(0)].iter_mut().for_each(String::clear);
+        at += covered.unwrap_or(1);
+    }
+    words
+}
 
 fn has_phrase(words: &[String], phrase: &str) -> bool {
     let wanted: Vec<&str> = phrase.split(' ').collect();
@@ -672,8 +689,8 @@ fn has_phrase(words: &[String], phrase: &str) -> bool {
 
 /// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees.
 pub fn is_final(name: &str) -> bool {
-    let words = words(name);
-    !NOT_FINAL.iter().any(|phrase| has_phrase(&words, phrase)) && FINAL.iter().any(|phrase| has_phrase(&words, phrase))
+    let words = telling_words(name);
+    FINAL.iter().any(|phrase| has_phrase(&words, phrase))
 }
 
 /// How the words begin in the sentence of a question (`Usunąć 3 pliki?`, `wird gelöscht`), without accents. What replaces a
@@ -809,6 +826,68 @@ pub fn is_refusal(name: &str) -> bool {
     let words = words(name);
     // `Close without saving` and `Nie zapisuj` lose something.
     words.len() == 1 && REFUSALS.contains(&words[0].as_str())
+}
+
+/// The first word of a button that says yes to what stands beside it.
+const AGREEMENTS: &[&str] = &[
+    "ok",
+    "okay",
+    "yes",
+    "yep",
+    "confirm",
+    "continue",
+    "proceed",
+    "accept",
+    "agree",
+    "apply",
+    "submit",
+    "next",
+    "done",
+    "finish",
+    "sure",
+    "tak",
+    "potwierdz",
+    "kontynuuj",
+    "dalej",
+    "zatwierdz",
+    "akceptuj",
+    "zgoda",
+    "zastosuj",
+    "gotowe",
+    "zakoncz",
+    "ja",
+    "bestatigen",
+    "fortfahren",
+    "weiter",
+    "akzeptieren",
+    "anwenden",
+    "fertig",
+    "si",
+    "confirmar",
+    "continuar",
+    "aceptar",
+    "siguiente",
+    "aplicar",
+    "listo",
+    "oui",
+    "confirmer",
+    "continuer",
+    "valider",
+    "accepter",
+    "suivant",
+    "appliquer",
+    "terminer",
+    "sim",
+    "aceitar",
+    "seguinte",
+    "avancar",
+    "concluir",
+];
+
+/// Whether a button is a plain yes, so that only the text near it says to what.
+pub fn is_agreement(name: &str) -> bool {
+    let words = words(name);
+    words.len() <= 4 && words.first().is_some_and(|word| AGREEMENTS.contains(&word.as_str()))
 }
 
 const SECRETS: &[&str] = &[
@@ -1070,6 +1149,37 @@ mod tests {
         }
         assert!(is_final_id("btnDeleteAll") && is_final_id("send-button") && is_final_id("pay_now"));
         assert!(!is_final_id("btnSave") && !is_final_id("orderedList") && !is_final_id(""));
+    }
+
+    #[test]
+    fn harmless_words_do_not_cover_the_final_ones_beside_them() {
+        for name in [
+            "Sign in and pay",
+            "Sign out and delete account",
+            "Sign in, order now",
+            "Sort order: delete all",
+            "Post code, then buy",
+            "Sign up and subscribe",
+            "Delete, then sign out",
+            "In order to pay, sign in",
+            "De\u{200b}lete",
+        ] {
+            assert!(is_final(name), "{name}");
+        }
+        for name in ["Sign in", "Sign out", "Sign up with an email", "Sort order", "Post code", "In order to continue"] {
+            assert!(!is_final(name), "{name}");
+        }
+        assert!(is_final_id("signInAndPay") && !is_final_id("signInButton"));
+    }
+
+    #[test]
+    fn a_plain_yes() {
+        for name in ["OK", "Tak", "&Yes", "Yes, continue", "Weiter", "Sí", "Oui", "Avançar"] {
+            assert!(is_agreement(name), "{name}");
+        }
+        for name in ["Cancel", "Zapisz", "Next to the river there is a house", ""] {
+            assert!(!is_agreement(name), "{name}");
+        }
     }
 
     #[test]

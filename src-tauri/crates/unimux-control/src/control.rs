@@ -246,8 +246,12 @@ impl Inner {
         if found.group == Group::OnlyLook && action.acts() && !open {
             return Err(ControlError::OnlyLook { program: found.name });
         }
-        self.consent(actor, &found, ask, ticket).await?;
+        let asked = self.consent(actor, &found, ask, ticket).await?;
         self.enter(actor, &found, ticket)?;
+        // The control follows the question at once: in between nothing ended.
+        if let Some(asked) = asked {
+            asked.forget();
+        }
 
         let limit = match &action {
             Action::Wait { seconds, .. } => self.options.limit + Duration::from_secs(u64::from(*seconds)),
@@ -266,7 +270,7 @@ impl Inner {
             self.enter(actor, &found, ticket)?;
             reply = match said {
                 Said::Yes => self.call(act(Some(button)), limit, false).await,
-                Said::No => return Err(ControlError::Refused { program: found.name }),
+                Said::No => return Err(ControlError::Refused { program: found.name.clone() }),
                 Said::Nothing => return Err(ControlError::NoAnswer),
             };
         }
@@ -294,14 +298,22 @@ impl Inner {
         Ok(Outcome { text, picture: None, step: Step::new(StepKind::Programs, None) })
     }
 
-    async fn consent(&self, actor: &Actor, found: &Found, ask: &dyn Ask, ticket: Ticket) -> Result<(), ControlError> {
+    /// Asks the user, unless this chat has the consent. The question counts as open until the caller lets it go.
+    async fn consent<'a>(
+        &'a self,
+        actor: &'a Actor,
+        found: &'a Found,
+        ask: &dyn Ask,
+        ticket: Ticket,
+    ) -> Result<Option<Asked<'a>>, ControlError> {
+        let refused = || ControlError::Refused { program: found.name.clone() };
         {
             let session = self.session.lock();
             if session.is_allowed(&actor.id, &found.key) {
-                return Ok(());
+                return Ok(None);
             }
             if session.is_refused(&actor.id, &found.key) {
-                return Err(ControlError::Refused { program: found.name.clone() });
+                return Err(refused());
             }
         }
         let question = Question::Program {
@@ -310,15 +322,14 @@ impl Inner {
             is_browser: found.is_browser,
         };
         let asked = self.asks(actor, &found.name, ticket);
-        let said = ask.ask(actor, question).await;
-        drop(asked);
-        let mut session = self.session.lock();
-        match said {
-            Said::Yes if session.allow(&actor.id, &found.key, ticket) => Ok(()),
-            Said::Yes => Err(ControlError::Cancelled),
+        match ask.ask(actor, question).await {
+            Said::Yes => {
+                let is_allowed = self.session.lock().allow(&actor.id, &found.key, ticket);
+                if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
+            }
             Said::No => {
-                session.refuse(&actor.id, &found.key);
-                Err(ControlError::Refused { program: found.name.clone() })
+                self.session.lock().refuse(&actor.id, &found.key);
+                Err(refused())
             }
             Said::Nothing => Err(ControlError::NoAnswer),
         }
@@ -439,6 +450,13 @@ struct Asked<'a> {
     was_holder: bool,
 }
 
+impl Asked<'_> {
+    /// Something else told the app already what is true now.
+    fn forget(self) {
+        std::mem::forget(self);
+    }
+}
+
 impl Drop for Asked<'_> {
     fn drop(&mut self) {
         let state = {
@@ -510,4 +528,25 @@ fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    struct Nobody;
+
+    impl Ask for Nobody {
+        fn ask<'a>(&'a self, _: &'a Actor, _: Question) -> BoxFuture<'a, Said> {
+            unreachable!("nothing is asked where nothing can be done")
+        }
+    }
+
+    #[tokio::test]
+    async fn only_windows_has_it() {
+        let control = Control::new(ControlOptions::new(PathBuf::new(), Scope::All, |_| {}));
+        let actor = Actor { id: "a".into(), name: "A".into(), color: None, attended: true };
+        let done = control.run(&actor, Action::Programs, &Nobody, &CancellationToken::new()).await;
+        assert_eq!(done, Err(ControlError::NotAvailable));
+    }
 }

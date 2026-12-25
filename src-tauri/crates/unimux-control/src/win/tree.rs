@@ -119,6 +119,8 @@ pub struct Seen {
     pub elements: HashMap<u32, Element>,
     /// Places nobody may see: password fields, and parts another program draws.
     pub hidden: Vec<Rect>,
+    /// Something in it belongs to a program the user did not allow, and was left out.
+    pub has_foreign: bool,
     /// Everything visible was read. When it was not, a password field may be missing in `hidden`.
     pub is_whole: bool,
     pub is_dialog: bool,
@@ -277,6 +279,7 @@ impl Reader {
                     root: Node::default(),
                     elements: HashMap::new(),
                     hidden: Vec::new(),
+                    has_foreign: false,
                     is_whole: true,
                     is_dialog: flag(&root, UIA_IsDialogPropertyId),
                 },
@@ -383,6 +386,7 @@ impl Building<'_> {
         if element.pid != self.pid {
             let is_part = *self.parts.entry(element.pid).or_insert_with(|| (self.is_part)(element.pid));
             if !is_part {
+                self.seen.has_foreign = true;
                 self.hide(element.rect);
                 return None;
             }
@@ -404,6 +408,7 @@ impl Building<'_> {
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
             is_open: element.is_open,
+            is_dialog: flag(com, UIA_IsDialogPropertyId),
             children: Vec::new(),
         };
         self.seen.elements.insert(number, element);

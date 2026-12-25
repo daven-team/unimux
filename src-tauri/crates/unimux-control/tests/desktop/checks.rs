@@ -10,8 +10,8 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use unimux_control::model::{Barred, PictureProblem};
 use unimux_control::{
-    Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Ended, Outcome, Picture, Question,
-    Said, Scope, Target,
+    Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Ended, Outcome, Phase, Picture,
+    Question, Said, Scope, Target,
 };
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -26,8 +26,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowRect, IsIconic, IsWindowVisible,
-    PostMessageW, SMTO_NORMAL, SendMessageTimeoutW, WM_APP,
+    EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SendMessageTimeoutW,
+    SetParent, SetWindowLongW, SetWindowPos, WM_APP, WS_CHILD, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -204,15 +205,40 @@ fn order() -> Vec<isize> {
     all
 }
 
+fn class_of(window: isize) -> String {
+    let mut class = [0u16; 64];
+    // SAFETY: a plain query.
+    let length = unsafe { GetClassNameW(HWND(window as *mut _), &mut class) } as usize;
+    String::from_utf16_lossy(&class[..length])
+}
+
+fn pid_of(window: isize) -> u32 {
+    let mut pid = 0;
+    // SAFETY: a plain query.
+    unsafe { GetWindowThreadProcessId(HWND(window as *mut _), Some(&mut pid)) };
+    pid
+}
+
+/// Ends a process this check started, also when the check fails.
+struct Ends(u32);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        // SAFETY: a process this check started.
+        unsafe {
+            if let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, self.0) {
+                let _ = TerminateProcess(process, 1);
+                let _ = CloseHandle(process);
+            }
+        }
+    }
+}
+
 /// The visible parts of the frame.
 fn strips() -> Vec<isize> {
     let mut all = order();
-    all.retain(|window| {
-        let (window, mut class) = (HWND(*window as *mut _), [0u16; 64]);
-        // SAFETY: plain queries.
-        let length = unsafe { GetClassNameW(window, &mut class) } as usize;
-        String::from_utf16_lossy(&class[..length]) == "unimux-control-frame" && unsafe { IsWindowVisible(window) }.as_bool()
-    });
+    // SAFETY: a plain query.
+    all.retain(|w| class_of(*w) == "unimux-control-frame" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool());
     all
 }
 
@@ -365,6 +391,30 @@ async fn a_press_works_from_behind_and_takes_no_focus() {
     assert_ne!(front(), used.window);
 }
 
+async fn a_new_window_is_told() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    desk.look().await;
+    used.ask(program::SECOND_WINDOW);
+    let text = desk.look().await;
+    assert!(text.contains("Other windows of this program: ") && text.contains("\"Drugie okno\""), "{text}");
+    let second = Action::Look { target: Target::Window(2), find: None, page: None };
+    assert!(desk.run(second).await.unwrap().text.contains("Window 2 "));
+}
+
+async fn every_step_is_told_to_the_app() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    desk.look().await;
+    desk.run(Action::Done).await.unwrap();
+    let states = desk.states.lock().unwrap().clone();
+    let mut phases: Vec<Phase> = states.iter().map(|state| state.phase).collect();
+    phases.dedup();
+    assert!(states.iter().all(|state| state.actor == "a" && state.program == "Okienko"), "{states:?}");
+    assert_eq!(phases, [Phase::Asks, Phase::Acts, Phase::Ended]);
+    assert_eq!(states.last().unwrap().ended, Some(Ended::Done));
+}
+
 async fn a_choice_opens_and_is_used() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
@@ -435,6 +485,78 @@ async fn a_question_with_an_ok_asks_too() {
         assert_eq!(desk.user.asked() - before, asks, "{button}");
         assert!(used.has(answer), "{:?}", used.lines());
     }
+}
+
+async fn a_question_drawn_in_the_window_asks_too() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::DRAW_QUESTION);
+    let yes = click(number(&desk.look().await, "button \"OK\""));
+    *desk.user.says.lock().unwrap() = Said::No;
+    assert_eq!(desk.run(yes.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!(used.count("pressed 117"), 0);
+    *desk.user.says.lock().unwrap() = Said::Yes;
+    desk.run(yes).await.unwrap();
+    assert_eq!(used.count("pressed 117"), 1);
+}
+
+/// Puts the window of one program into the window of another, where its lists are.
+fn put_into(inner: isize, outer: isize) {
+    let (inner, outer) = (HWND(inner as *mut _), HWND(outer as *mut _));
+    // SAFETY: plain calls on two windows of this check.
+    unsafe {
+        SetWindowLongW(inner, GWL_STYLE, (WS_CHILD | WS_VISIBLE).0 as i32);
+        SetParent(inner, Some(outer)).unwrap();
+        SetWindowPos(inner, Some(HWND_TOP), 340, 0, 340, 500, SWP_NOACTIVATE | SWP_FRAMECHANGED).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(200));
+}
+
+async fn another_program_in_the_window_is_hidden() {
+    let used = Used::start("Okienko.exe");
+    let other = Used::start("Inne.exe");
+    // Both may be used, but the user was asked about one of them.
+    let desk = Desk::new(Scope::Only(vec![used.path.clone(), other.path.clone()]), Said::Yes);
+    put_into(other.window, used.window);
+    let text = desk.look().await;
+    assert_eq!(text.matches("\"Zapisz\"").count(), 1, "{text}");
+    assert!(text.contains("(a part of this window belongs to another program: it is hidden)"), "{text}");
+    desk.run(click(number(&text, "\"Zapisz\""))).await.unwrap();
+    assert_eq!((used.count("pressed 101"), other.count("pressed 101")), (1, 0));
+    // Nor is it in a picture.
+    let act = Action::Picture { target: Target::Window(1), area: None };
+    let whole = desk.run(act).await.unwrap().picture.unwrap();
+    let is_gray = Pixels::of(&whole).count(used.place(106, &whole), |p| p.iter().all(|c| c.abs_diff(0x80) < 12));
+    assert!(is_gray > 95, "the other program is seen: {is_gray}");
+}
+
+async fn only_its_own_web_view_is_a_part_of_a_window() {
+    let used = Used::start("Okienko.exe");
+    used.ask(program::WEB_VIEW);
+    let log = used.path.with_file_name("web.txt");
+    eventually("the web view does not start", || std::fs::read_to_string(&log).is_ok_and(|log| log.contains("ready"))).await;
+    let web = order().into_iter().find(|w| *w != used.window && class_of(*w) == "UnimuxControlTest").unwrap();
+    let _web = Ends(pid_of(web));
+    let desk = Desk::of(&used);
+    put_into(web, used.window);
+    let text = desk.look().await;
+    assert_eq!(text.matches("\"Zapisz\"").count(), 2, "{text}");
+    assert!(!text.contains("it is hidden"), "{text}");
+    // The one inside comes first or second: exactly one of the two logs has each press.
+    for line in text.lines().filter(|line| line.contains("\"Zapisz\"")) {
+        desk.run(click(number(line, "\"Zapisz\""))).await.unwrap();
+    }
+    let in_web = std::fs::read_to_string(&log).unwrap().lines().filter(|line| *line == "pressed 101").count();
+    assert_eq!((used.count("pressed 101"), in_web), (1, 1));
+
+    // One that another program started is none.
+    let used = Used::start("Okienko.exe");
+    let stranger = Used::start("msedgewebview2.exe");
+    let desk = Desk::new(Scope::Only(vec![used.path.clone(), stranger.path.clone()]), Said::Yes);
+    put_into(stranger.window, used.window);
+    let text = desk.look().await;
+    assert_eq!(text.matches("\"Zapisz\"").count(), 1, "{text}");
+    assert!(text.contains("it is hidden"), "{text}");
 }
 
 async fn text_goes_into_a_field() {
@@ -681,14 +803,7 @@ async fn a_helper_that_dies_is_started_again() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
     let save = click(number(&desk.look().await, "\"Zapisz\""));
-    for pid in helpers() {
-        // SAFETY: a process this check started.
-        unsafe {
-            let process = OpenProcess(PROCESS_TERMINATE, false, pid).unwrap();
-            TerminateProcess(process, 1).unwrap();
-            let _ = CloseHandle(process);
-        }
-    }
+    helpers().into_iter().map(Ends).for_each(drop);
     // The new one knows no windows yet, so the press is refused and not guessed.
     assert_eq!(desk.run(save).await, Err(ControlError::NoWindow));
     assert!(desk.look().await.contains("Zapisz"));
@@ -770,11 +885,16 @@ macro_rules! checks {
 const CHECKS: &[Check] = checks![
     a_window_is_read_without_its_password,
     a_press_works_from_behind_and_takes_no_focus,
+    a_new_window_is_told,
+    every_step_is_told_to_the_app,
     a_choice_opens_and_is_used,
     tabs_trees_and_toolbars_work,
     what_needs_the_mouse_is_refused,
     a_final_press_asks_every_time,
     a_question_with_an_ok_asks_too,
+    a_question_drawn_in_the_window_asks_too,
+    another_program_in_the_window_is_hidden,
+    only_its_own_web_view_is_a_part_of_a_window,
     text_goes_into_a_field,
     a_password_field_gets_nothing,
     a_button_with_another_name_is_not_pressed,

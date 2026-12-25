@@ -21,9 +21,7 @@ use super::start::{self, Installed};
 use super::tree::{Element, Press, Reader, Seen, press_of};
 use super::{Hwnd, Rect, picture};
 use crate::helper::{Found, Incoming, Outgoing, Reply, Request, Row, Start};
-use crate::model::{
-    Action, Area, Barred, ControlError, Direction, MAX_NAME, Outcome, Picture, PictureProblem, Step, StepKind, Target,
-};
+use crate::model::{Action, Area, Barred, ControlError, Direction, Outcome, Picture, PictureProblem, Step, StepKind, Target};
 use crate::policy::{self, Group, file_stem};
 use crate::text::{self, Kind, Line, Node};
 
@@ -317,7 +315,7 @@ impl Server {
         };
         // The frame of an app of the Store belongs to Windows, what is in it to the app.
         let pid = program::pid_of(open.window);
-        let mut is_part = |other| other == open.known.pid || programs.is_part(other);
+        let mut is_part = |other| programs.part(other, &open.known).is_some();
         let mut seen = self.reader.read(open.window, pid, &mut is_part).map_err(named)?;
         for popup in popups(open.window) {
             let Ok(more) = self.reader.read(popup, program::pid_of(popup), &mut is_part) else { continue };
@@ -325,6 +323,7 @@ impl Server {
                 continue;
             }
             seen.is_whole &= more.is_whole;
+            seen.has_foreign |= more.has_foreign;
             seen.hidden.extend(more.hidden);
             for (number, element) in more.elements {
                 seen.elements.entry(number).or_insert(element);
@@ -416,6 +415,9 @@ impl Server {
         let mut body = format!("{}\n{}", self.title(open.number, open.window), text::page(&lines, find, page));
         if !seen.is_whole {
             body.push_str("\n(not everything could be read)");
+        }
+        if seen.has_foreign {
+            body.push_str("\n(a part of this window belongs to another program: it is hidden)");
         }
         self.remember(open.number, seen, lines);
         let others: Vec<Hwnd> = self.windows_of(&open.known.key).into_iter().filter(|window| *window != open.window).collect();
@@ -516,6 +518,11 @@ impl Server {
         if again.known.pid != open.known.pid {
             return Err(ControlError::NoWindow);
         }
+        // The frame of an app of the Store belongs to Windows, and is a part of the app all the same.
+        let is_frame = element.pid == program::pid_of(open.window);
+        if !is_frame && self.programs.part(element.pid, &again.known) != Some(Group::MayUse) {
+            return Err(ControlError::NotFromHere);
+        }
         let now = self.reader.refresh(element)?;
         if !element.is_same(&now) {
             return Err(ControlError::Changed);
@@ -542,7 +549,12 @@ impl Server {
         let press =
             press_of(element.kind, element.has, element.maker, element.is_open, double).ok_or(ControlError::NotFromHere)?;
         let label = label_of(&element);
-        if asks_first(&element, press, seen.is_dialog || program::class_of(open.window) == "#32770", open, &seen)
+        let title = program::title_of(open.window);
+        let is_dialog = seen.is_dialog || program::class_of(open.window) == "#32770";
+        let mut way = Vec::new();
+        way_to(&seen.root, number, &mut way);
+        let node = way.pop().ok_or(ControlError::Changed)?;
+        if asks_first(&seen.root, node, &element.help, press, is_dialog.then_some(title.as_str()))
             && agreed != Some(label.as_str())
         {
             return Ok(Reply::Final { button: label });
@@ -749,24 +761,78 @@ fn label_of(element: &Element) -> String {
 }
 
 /// Whether a press sends, pays or deletes something, so that the user is asked every time.
-fn asks_first(element: &Element, press: Press, is_dialog: bool, open: &Open, seen: &Seen) -> bool {
-    let name: String = element.name.chars().take(MAX_NAME * 4).collect();
-    let is_final = policy::is_final(&name) || policy::is_final(&element.help) || policy::is_final_id(&element.id);
-    match (press, element.kind) {
-        (Press::Expand | Press::Collapse, _) => false,
-        // To choose a mail named "Send me the invoice" sends nothing.
-        (Press::Select, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Tab) => false,
-        (_, Kind::Link | Kind::Item | Kind::Row | Kind::TreeItem) => is_final && name.split_whitespace().count() <= 6,
-        // `Do you want to delete it?` with an OK.
-        (_, Kind::Button) if is_dialog && !policy::is_refusal(&name) => {
-            is_final || policy::asks_final(&program::title_of(open.window)) || has_final_text(&seen.root)
-        }
-        _ => is_final,
+fn asks_first(root: &Node, element: &Node, help: &str, press: Press, dialog_title: Option<&str>) -> bool {
+    let (by_name, is_told) = (policy::is_final(&element.name), policy::asks_final(help) || policy::is_final_id(&element.id));
+    if is_told {
+        return true;
     }
+    match press {
+        Press::Expand | Press::Collapse => return false,
+        // To choose a mail named "Send me the invoice when you are back" sends nothing.
+        Press::Select if matches!(element.kind, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Tab) => {
+            return by_name && element.name.split_whitespace().count() <= 6;
+        }
+        _ if by_name => return true,
+        _ => {}
+    }
+    if !matches!(element.kind, Kind::Button | Kind::Link | Kind::Other) || policy::is_refusal(&element.name) {
+        return false;
+    }
+    // `Do you want to delete it?` with an OK: the nearest question it lies in, drawn in the window or the window itself.
+    let mut way = Vec::new();
+    way_to(root, element.number, &mut way);
+    let inside = way.iter().skip(1).rev().find(|node| node.is_dialog && node.number != element.number);
+    if let Some(inside) = inside {
+        return policy::asks_final(&inside.name) || has_final_text(inside);
+    }
+    if let Some(title) = dialog_title {
+        return policy::asks_final(title) || has_final_text(root);
+    }
+    // Many programs, web pages above all, draw a question without saying that it is one.
+    policy::is_agreement(&element.name) && is_near_final(root, element.number)
+}
+
+/// The nodes from the window to the one with this number, both with it; empty when it is not there.
+fn way_to<'a>(node: &'a Node, number: u32, way: &mut Vec<&'a Node>) -> bool {
+    way.push(node);
+    if node.number == number || node.children.iter().any(|child| way_to(child, number, way)) {
+        return true;
+    }
+    way.pop();
+    false
+}
+
+/// What a node tells by itself, not what can be pressed in it.
+fn told(node: &Node) -> impl Iterator<Item = &str> {
+    let name = matches!(node.kind, Kind::Text | Kind::Header | Kind::Group | Kind::Image | Kind::Document | Kind::Other);
+    let value = node.value.as_deref().filter(|_| node.kind == Kind::Document);
+    name.then_some(node.name.as_str()).into_iter().chain(value)
 }
 
 fn has_final_text(node: &Node) -> bool {
-    node.kind == Kind::Text && policy::asks_final(&node.name) || node.children.iter().any(has_final_text)
+    told(node).any(policy::asks_final) || node.children.iter().any(has_final_text)
+}
+
+/// Texts that count as near: a question stands before its buttons, a remark sometimes behind them.
+const NEAR_BEFORE: usize = 10;
+const NEAR_AFTER: usize = 3;
+
+fn is_near_final(root: &Node, number: u32) -> bool {
+    fn walk<'a>(node: &'a Node, number: u32, texts: &mut Vec<&'a str>, at: &mut Option<usize>) {
+        if node.number == number {
+            *at = Some(texts.len());
+            return;
+        }
+        texts.extend(told(node).filter(|text| !text.trim().is_empty()));
+        for child in &node.children {
+            walk(child, number, texts, at);
+        }
+    }
+    let (mut texts, mut at) = (Vec::new(), None);
+    walk(root, number, &mut texts, &mut at);
+    let Some(at) = at else { return true };
+    let near = &texts[at.saturating_sub(NEAR_BEFORE)..(at + NEAR_AFTER).min(texts.len())];
+    near.iter().any(|text| policy::asks_final(text))
 }
 
 #[cfg(test)]
@@ -785,5 +851,73 @@ mod tests {
         assert_eq!(picked("kalk", &all).unwrap(), "Kalkulator");
         assert_eq!(picked("wor", &all).unwrap_err(), ControlError::WhichProgram { names: vec!["Word".into(), "WordPad".into()] });
         assert_eq!(picked("Excel", &all).unwrap_err(), ControlError::NoProgram { name: "Excel".into() });
+    }
+
+    fn node(number: u32, kind: Kind, name: &str, children: Vec<Node>) -> Node {
+        Node { number, kind, name: name.into(), children, ..Node::default() }
+    }
+
+    fn page(children: Vec<Node>) -> Node {
+        node(1, Kind::Window, "Strona", vec![node(2, Kind::Document, "Sklep", children)])
+    }
+
+    /// Whether a press on number 9 asks, in a window that is no question itself.
+    fn asks(root: &Node, press: Press) -> bool {
+        let mut way = Vec::new();
+        assert!(way_to(root, 9, &mut way));
+        asks_first(root, way[way.len() - 1], "", press, None)
+    }
+
+    #[test]
+    fn a_long_name_hides_no_press() {
+        let long = "Delete this account and everything that was ever saved in it";
+        for kind in [Kind::Link, Kind::Item, Kind::Row, Kind::TreeItem] {
+            assert!(asks(&page(vec![node(9, kind, long, vec![])]), Press::Invoke), "{kind:?}");
+        }
+        // To choose a line of a list starts nothing, unless the program says that it does.
+        let mut row = node(9, Kind::Row, "Send me the invoice when you are back, please", vec![]);
+        assert!(!asks(&page(vec![row.clone()]), Press::Select));
+        assert!(asks(&page(vec![node(9, Kind::Item, "Delete", vec![])]), Press::Select));
+        row.id = "deleteAll".into();
+        assert!(asks(&page(vec![row.clone()]), Press::Select));
+        row.id.clear();
+        assert!(asks_first(&page(vec![row.clone()]), &row, "Deletes the mail", Press::Select, None));
+    }
+
+    #[test]
+    fn a_question_drawn_inside_of_a_window_is_one() {
+        let question = |text: &str, button: &str| Node {
+            is_dialog: true,
+            ..node(5, Kind::Group, "", vec![node(6, Kind::Text, text, vec![]), node(9, Kind::Button, button, vec![])])
+        };
+        assert!(asks(&page(vec![question("Usunąć 3 pliki?", "Rozumiem")]), Press::Invoke));
+        assert!(!asks(&page(vec![question("Usunąć 3 pliki?", "Anuluj")]), Press::Invoke));
+        // The nearest question counts, not the page behind it.
+        let behind = node(4, Kind::Text, "Delete old files", vec![]);
+        assert!(!asks(&page(vec![behind, question("Pick a color", "OK")]), Press::Invoke));
+    }
+
+    #[test]
+    fn a_plain_yes_is_about_the_text_near_it() {
+        let shown = |text: &str, between: usize, button: &str| {
+            let mut all = vec![node(4, Kind::Text, text, vec![])];
+            all.extend((0..between).map(|at| node(20 + at as u32, Kind::Text, "Zdanie", vec![])));
+            all.push(node(50, Kind::Group, "", vec![node(9, Kind::Button, button, vec![])]));
+            page(all)
+        };
+        assert!(asks(&shown("Do you want to permanently delete this file?", 0, "OK"), Press::Invoke));
+        assert!(asks(&shown("Zamówienie zostanie wysłane po zapłaceniu", 3, "Dalej"), Press::Invoke));
+        assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Cancel"), Press::Invoke));
+        assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Search"), Press::Invoke));
+        assert!(!asks(&shown("Delete old files", 40, "OK"), Press::Invoke));
+        assert!(!asks(&shown("Pick a color", 0, "OK"), Press::Invoke));
+    }
+
+    #[test]
+    fn a_window_that_is_a_question() {
+        let root = node(1, Kind::Window, "", vec![node(9, Kind::Button, "OK", vec![])]);
+        let button = &root.children[0];
+        assert!(asks_first(&root, button, "", Press::Invoke, Some("Usuwanie plików")));
+        assert!(!asks_first(&root, button, "", Press::Invoke, Some("Informacja")));
     }
 }

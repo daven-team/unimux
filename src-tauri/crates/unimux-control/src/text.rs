@@ -116,6 +116,8 @@ pub struct Node {
     pub is_selected: bool,
     /// Something that folds out is open; None when it does not.
     pub is_open: Option<bool>,
+    /// A question or another window that is drawn inside of this one.
+    pub is_dialog: bool,
     pub children: Vec<Node>,
 }
 
@@ -132,6 +134,7 @@ impl Default for Node {
             is_on: None,
             is_selected: false,
             is_open: None,
+            is_dialog: false,
             children: Vec::new(),
         }
     }

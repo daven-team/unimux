@@ -11,11 +11,14 @@ use windows::Win32::Security::{
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -94,11 +97,44 @@ impl Programs {
         self.is_in_scope(facts.path.as_deref()).then(|| self.known(pid, facts))
     }
 
-    /// Whether what another process draws inside of an allowed window may be read as a part of it.
-    pub fn is_part(&mut self, pid: u32) -> bool {
+    /// What may be done with something another process draws inside of the window of `host`. The user allowed one program: only
+    /// that program itself counts, and the web view it started for its own window. None for everything else.
+    pub fn part(&mut self, pid: u32, host: &Known) -> Option<Group> {
+        if pid == host.pid {
+            return Some(host.group);
+        }
         let facts = self.facts(pid, "");
-        facts.is_embedded_browser()
-            || self.is_in_scope(facts.path.as_deref()) && !matches!(self.known(pid, facts).group, Group::Never(_))
+        if facts.is_embedded_browser() {
+            return self.is_started_by(pid, host).then_some(host.group);
+        }
+        if !self.is_in_scope(facts.path.as_deref()) {
+            return None;
+        }
+        let known = self.known(pid, facts);
+        (!host.key.is_empty() && known.key == host.key && !matches!(known.group, Group::Never(_))).then_some(known.group)
+    }
+
+    /// Whether a process of the program `host` started this one, over any number of steps.
+    fn is_started_by(&mut self, pid: u32, host: &Known) -> bool {
+        let parents = parents();
+        let mut at = pid;
+        for _ in 0..8 {
+            let Some(parent) = parents.get(&at).copied().filter(|parent| *parent != 0 && *parent != at) else { return false };
+            // Numbers are used again: a parent is older than its child.
+            let (Some(older), Some(younger)) = (started_at(parent), started_at(at)) else { return false };
+            if older > younger {
+                return false;
+            }
+            if parent == host.pid {
+                return true;
+            }
+            let facts = self.facts(parent, "");
+            if !facts.is_embedded_browser() {
+                return !host.key.is_empty() && self.known(parent, facts).key == host.key;
+            }
+            at = parent;
+        }
+        false
     }
 
     fn facts(&self, pid: u32, class: &str) -> Facts {
@@ -187,6 +223,31 @@ impl Drop for Process {
             let _ = CloseHandle(self.0);
         }
     }
+}
+
+/// Which process started which.
+fn parents() -> HashMap<u32, u32> {
+    let mut parents = HashMap::new();
+    // SAFETY: a snapshot walked with the documented calls; the handle is closed.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return parents };
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    parents
+}
+
+fn started_at(pid: u32) -> Option<u64> {
+    let process = Process::open(pid)?;
+    let (mut started, mut ended, mut kernel, mut user) = Default::default();
+    // SAFETY: a plain query.
+    unsafe { GetProcessTimes(process.0, &mut started, &mut ended, &mut kernel, &mut user) }.ok()?;
+    Some(u64::from(started.dwHighDateTime) << 32 | u64::from(started.dwLowDateTime))
 }
 
 struct Rights {
