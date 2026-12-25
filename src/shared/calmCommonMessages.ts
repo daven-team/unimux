@@ -6,11 +6,17 @@ export const calmCommonMessages = {
   'Nowy czat': ['New chat', 'Neuer Chat', 'Nuevo chat', 'Nouveau chat', 'Novo chat'],
   // The heading over the agents to choose from.
   'Nowy czat z': ['New chat with', 'Neuer Chat mit', 'Nuevo chat con', 'Nouveau chat avec', 'Novo chat com'],
+  'Nowy agent': ['New agent', 'Neuer Agent', 'Nuevo agente', 'Nouvel agent', 'Novo agente'],
   // Several agents in one chat.
   'Nowa grupa': ['New group', 'Neue Gruppe', 'Nuevo grupo', 'Nouveau groupe', 'Novo grupo'],
   // The agent that hands out the work in a group.
   'Prowadzi: {name}': ['Led by {name}', 'Leitung: {name}', 'Dirige: {name}', 'Dirigé par {name}', 'Lidera: {name}'],
+  'Więcej': ['More', 'Mehr', 'Más', 'Plus', 'Mais'],
+  'Zaawansowane': ['Advanced', 'Erweitert', 'Avanzado', 'Avancé', 'Avançado'],
+  'Spróbuj ponownie': ['Try again', 'Erneut versuchen', 'Reintentar', 'Réessayer', 'Tentar novamente'],
+  'Zainstaluj': ['Install', 'Installieren', 'Instalar', 'Installer', 'Instalar'],
   'Zaloguj się': ['Sign in', 'Anmelden', 'Iniciar sesión', 'Se connecter', 'Iniciar sessão'],
+  'Kontynuuj': ['Continue', 'Weiter', 'Continuar', 'Continuer', 'Continuar'],
   'Wysyłam...': ['Sending...', 'Wird gesendet...', 'Enviando...', 'Envoi...', 'A enviar...'],
   'Już odpowiedziano': ['Already answered', 'Schon beantwortet', 'Ya se ha respondido', 'Déjà répondu', 'Já respondido'],
   'Otwórz folder': ['Open folder', 'Ordner öffnen', 'Abrir carpeta', 'Ouvrir un dossier', 'Abrir pasta'],
