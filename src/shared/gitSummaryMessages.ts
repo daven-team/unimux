@@ -18,14 +18,14 @@ export const gitSummaryMessages = {
   ],
   'Nic nowego.': ['Nothing new.', 'Nichts Neues.', 'Nada nuevo.', 'Rien de nouveau.', 'Nada de novo.'],
   'Twoja gałąź jest aktualna. Nowości są tylko w innych gałęziach lub tagach.': [
-    'Your branch is up to date. Only other branches or tags have news.',
+    'Your branch is up to date. Only other branches or tags have changes.',
     'Dein Branch ist aktuell. Neues gibt es nur in anderen Branches oder Tags.',
     'Tu rama está al día. Solo hay novedades en otras ramas o etiquetas.',
     'Votre branche est à jour. Les nouveautés ne concernent que d’autres branches ou tags.',
     'O seu ramo está atualizado. Só há novidades noutros ramos ou tags.',
   ],
   'Pobrano nowości ze zdalnego repozytorium.': [
-    'Fetched the news from the remote repository.',
+    'Fetched new changes from the remote repository.',
     'Neues aus dem Remote-Repository geholt.',
     'Se han traído las novedades del repositorio remoto.',
     'Les nouveautés du dépôt distant ont été récupérées.',

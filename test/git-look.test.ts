@@ -355,7 +355,7 @@ describe('what an action of the panel says', () => {
     pullAnswer = { ok: false, code: 'failed', error };
     await pull();
     await until(() => toast());
-    expect(toast()).toBe('Git: error: file 5\nerror: file 6\nerror: file 7\nerror: file 8');
+    expect(toast()).toBe('Git: error: file 0 …\nerror: file 6\nerror: file 7\nerror: file 8');
     await click(tid('toast')!.querySelector('button')!);
     await until(() => store.getUi().dialog);
     expect(store.getUi().dialog.body).toBe(error);
