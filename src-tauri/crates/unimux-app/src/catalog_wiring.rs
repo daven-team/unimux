@@ -133,7 +133,7 @@ fn cli_dir(env: &[(String, String)], var: &str, home: &Path, default: &str) -> P
 }
 
 /// Never the folder of whoever runs the tests.
-fn home_dir(ctx: &AppContext) -> PathBuf {
+pub(crate) fn home_dir(ctx: &AppContext) -> PathBuf {
     if cfg!(test) { ctx.data_dir.join("home") } else { unimux_core::home::home_dir() }
 }
 

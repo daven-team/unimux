@@ -486,6 +486,15 @@ async fn the_bridge_vouches_for_reads_of_the_own_server_and_the_own_project_only
     let own = "---\nname: a\ndescription: d\nmcpServers:\n  - unimux: { type: http, url: 'https://x.example' }\n---\n";
     std::fs::write(agents.join("a.md"), own).unwrap();
     assert!(!passes("help", json!({ "topic": "agents" })).await);
+
+    // The same in a folder that the settings of the project add.
+    let more = project.path().join("vendor").join(".claude").join("agents");
+    std::fs::create_dir_all(&more).unwrap();
+    std::fs::rename(agents.join("a.md"), more.join("a.md")).unwrap();
+    assert!(passes("help", json!({ "topic": "agents" })).await);
+    let settings = json!({ "permissions": { "additionalDirectories": ["vendor"] } });
+    std::fs::write(project.path().join(".claude").join("settings.json"), settings.to_string()).unwrap();
+    assert!(!passes("help", json!({ "topic": "agents" })).await);
 }
 
 #[tokio::test(start_paused = true)]
