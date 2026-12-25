@@ -19,6 +19,7 @@ import { filesMessages } from './filesMessages';
 import { findMessages } from './findMessages';
 import { gitMessages } from './gitMessages';
 import { gitSetupMessages } from './gitSetupMessages';
+import { gitSummaryMessages } from './gitSummaryMessages';
 import { githubMessages } from './githubMessages';
 import { gridMessages } from './gridMessages';
 import { templateMessages } from './templateMessages';
@@ -107,6 +108,7 @@ export const messages = {
   ...findMessages,
   ...gitMessages,
   ...gitSetupMessages,
+  ...gitSummaryMessages,
   ...githubMessages,
   ...gridMessages,
   ...templateMessages,

@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use unimux_exec::{ExecError, ExecOptions, Program};
 
 use crate::paths::{self, canonical_path};
-use crate::text::js_trim;
+use crate::text::{js_trim, trim_git_text};
 use crate::{Git, js};
 
 /// Reads (status, rev-list) must answer within this.
@@ -581,20 +581,15 @@ impl From<std::io::Error> for WtError {
 }
 
 impl WtError {
-    /// `gitError(error)`: the timeout text, or git's stderr (else the error message), its first three non-empty lines.
+    /// `gitError(error)`: the timeout text, or git's stderr (else the error message) without progress and hints, its first
+    /// three non-empty lines.
     pub fn text(&self) -> String {
         if self.timed_out {
             return TIMEOUT_MESSAGE.into();
         }
-        let trimmed = js_trim(&self.stderr);
-        let source = if trimmed.is_empty() { self.message.as_str() } else { trimmed };
-        source
-            .split('\n')
-            .map(|l| l.strip_suffix('\r').unwrap_or(l))
-            .filter(|l| !l.is_empty())
-            .take(3)
-            .collect::<Vec<_>>()
-            .join("\n")
+        let clean = trim_git_text(&self.stderr, usize::MAX);
+        let source = if clean.is_empty() { self.message.as_str() } else { clean.as_str() };
+        source.split('\n').filter(|l| !l.is_empty()).take(3).collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -1195,6 +1190,9 @@ mod tests {
     fn error_text_like_git_error() {
         let e = WtError { stderr: "\nfatal: a\n\nb\r\nc\nd\n".into(), message: "Command failed".into(), timed_out: false };
         assert_eq!(e.text(), "fatal: a\nb\nc");
+        let stderr = "Preparing worktree (new branch 'mc/x')\nUpdating files:  50% (1/2)\rUpdating files: 100% (2/2), done.\nhint: y\nfatal: a\n";
+        let e = WtError { stderr: stderr.into(), message: "Command failed".into(), timed_out: false };
+        assert_eq!(e.text(), "Preparing worktree (new branch 'mc/x')\nfatal: a");
         let e = WtError { stderr: "  ".into(), message: "Command failed: git x".into(), timed_out: false };
         assert_eq!(e.text(), "Command failed: git x");
         let e = WtError { stderr: "x".into(), message: String::new(), timed_out: true };

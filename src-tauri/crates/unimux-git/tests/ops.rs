@@ -301,6 +301,82 @@ async fn fetch_pull_and_push_to_the_confirmed_target_only() {
     assert_eq!(lab.sh(&clone, &["log", "-1", "--format=%s"]).trim(), "commit 3");
 }
 
+/// The numbers and names the panel says come from the repository; git's progress never gets into the answer.
+#[tokio::test]
+async fn every_change_says_what_it_did() {
+    let mut lab = Lab::new();
+    // Progress from the first moment on, as in a checkout that takes long.
+    lab.env.insert("GIT_PROGRESS_DELAY".into(), "0".into());
+    let work = lab.repo("teller", 2);
+    let git = lab.git();
+    lab.sh(&work, &["remote", "add", "origin", GITHUB_URL]);
+    let push = async |dir: &Path| {
+        let p = ok(&git, dir, "status", json!({})).await["push"].clone();
+        let req = json!({"requestId": id(), "remote": p["remote"], "branch": p["branch"], "urlId": p["urlId"]});
+        ok(&git, dir, "push", req).await["summary"].clone()
+    };
+    let pushed = |target: &str, commits: u64, created: bool| json!({"kind": "pushed", "target": target, "commits": commits, "created": created});
+    assert_eq!(push(&work).await, pushed("origin/main", 2, true));
+    assert_eq!(push(&work).await, pushed("origin/main", 0, false));
+
+    let clone = lab.dir.join("teller-clone");
+    lab.sh(&lab.dir, &["clone", "-q", GITHUB_URL, &s(&clone)]);
+    let fetch = async || ok(&git, &clone, "fetch", json!({"requestId": id()})).await["summary"].clone();
+    let pull = async || ok(&git, &clone, "pull", json!({"requestId": id()})).await;
+    assert_eq!(fetch().await, json!({"kind": "fetched", "updated": false, "behind": 0}));
+    assert_eq!(pull().await["summary"], json!({"kind": "pulled", "commits": 0, "files": 0}));
+
+    for i in 0..30 {
+        std::fs::write(work.join(format!("ż {i}.txt")), format!("{i}\n")).unwrap();
+    }
+    lab.sh(&work, &["mv", "file.txt", "moved.txt"]);
+    ok(&git, &work, "stage", json!({"requestId": id(), "paths": [], "all": true})).await;
+    let committed = ok(&git, &work, "commit", json!({"requestId": id(), "message": "Many files\n\nbody"})).await;
+    let short = lab.sh(&work, &["rev-parse", "--short", "HEAD"]);
+    assert_eq!(committed["summary"], json!({"kind": "committed", "hash": short.trim(), "subject": "Many files"}));
+    std::fs::write(work.join("moved.txt"), "again\n").unwrap();
+    lab.sh(&work, &["commit", "-q", "-am", "one more"]);
+    assert_eq!(push(&work).await, pushed("origin/main", 2, false));
+
+    assert_eq!(fetch().await, json!({"kind": "fetched", "updated": true, "behind": 2}));
+    assert_eq!(fetch().await, json!({"kind": "fetched", "updated": false, "behind": 2}), "they still wait");
+    let raw = lab.sh(&clone, &["rev-parse", "HEAD"]);
+    let pulled = pull().await;
+    assert_eq!(pulled["summary"]["commits"], 2);
+    assert!([31, 32].contains(&pulled["summary"]["files"].as_u64().unwrap()), "{pulled}");
+    let message = pulled["message"].as_str().unwrap();
+    assert!(!message.contains('%') && !message.contains('\r'), "{message:?}");
+    // The same pull by hand does print progress, so the line above proves something.
+    lab.sh(&clone, &["reset", "-q", "--hard", raw.trim()]);
+    let by_hand =
+        Command::new("git").args(["pull", "--ff-only"]).current_dir(&clone).env_clear().envs(&lab.env).output().unwrap();
+    assert!(String::from_utf8_lossy(&by_hand.stderr).contains("%"), "{}", String::from_utf8_lossy(&by_hand.stderr));
+
+    // a new branch elsewhere is news, but nothing to pull
+    lab.sh(&work, &["switch", "-q", "-c", "feature"]);
+    assert_eq!(push(&work).await, pushed("origin/feature", 0, true));
+    assert_eq!(fetch().await, json!({"kind": "fetched", "updated": true, "behind": 0}));
+    let switched = ok(&git, &clone, "checkout", json!({"requestId": id(), "branch": "origin/feature", "remote": true})).await;
+    assert_eq!(switched["summary"], json!({"kind": "switched", "branch": "feature"}));
+    let back = ok(&git, &clone, "checkout", json!({"requestId": id(), "branch": "main"})).await;
+    assert_eq!(back["summary"], json!({"kind": "switched", "branch": "main"}));
+    lab.sh(&clone, &["branch", "-q", "--unset-upstream"]);
+    assert_eq!(fetch().await, json!({"kind": "fetched", "updated": false, "behind": null}));
+
+    // the first commits of an empty repository
+    let fresh = lab.repo("teller-fresh", 0);
+    lab.sh(&fresh, &["remote", "add", "origin", GITHUB_URL]);
+    lab.sh(&fresh, &["config", "branch.main.remote", "origin"]);
+    lab.sh(&fresh, &["config", "branch.main.merge", "refs/heads/main"]);
+    let first = ok(&git, &fresh, "pull", json!({"requestId": id()})).await;
+    assert_eq!(first["summary"], json!({"kind": "pulled", "commits": 4, "files": null}));
+
+    // staging has nothing to tell
+    std::fs::write(work.join("moved.txt"), "3\n").unwrap();
+    let staged = ok(&git, &work, "stage", json!({"requestId": id(), "paths": ["moved.txt"]})).await;
+    assert!(staged.get("summary").is_none(), "{staged}");
+}
+
 /// A sign-in whose header makes git fail with a message the fake calls a refusal (the env turns the file transport off).
 #[derive(Debug, Default)]
 struct RefusedAuth {

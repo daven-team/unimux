@@ -391,6 +391,14 @@ fn message_of(data: &Value) -> Value {
     data.get("message").cloned().unwrap_or(json!("OK"))
 }
 
+/// Adds the engine's numbers of a change (`GitOpSummary`) when it could make them: git's own words rarely name them.
+fn with_summary(mut answer: Value, data: &Value) -> Value {
+    if let Some(summary) = data.get("summary") {
+        answer["summary"] = summary.clone();
+    }
+    answer
+}
+
 // ---------- reads ----------
 
 fn file_view(f: &Value) -> Value {
@@ -728,7 +736,7 @@ async fn fetch_or_pull(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpEr
     let channel = format!("git:{}", call.action);
     let Some(data) = git(bridge, call, &at, &channel, json!({})).await? else { return Ok(denied()) };
     let key = if call.action == "fetch" { "fetched" } else { "pulled" };
-    Ok(json!({ key: true, "folder": at.folder(), "message": message_of(&data) }))
+    Ok(with_summary(json!({ key: true, "folder": at.folder(), "message": message_of(&data) }), &data))
 }
 
 /// `push {remote?, branch?, setUpstream?}`: the current branch to the target the panel shows (its upstream, or origin with
@@ -782,8 +790,9 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     // `local`: the engine checks the branch again inside its write lock, so a checkout cannot slip in before the push.
     let fields = json!({ "remote": remote, "branch": branch, "urlId": target["urlId"], "local": local });
     let Some(data) = git(bridge, call, &at, "git:push", fields).await? else { return Ok(denied()) };
-    Ok(json!({ "pushed": true, "folder": at.folder(), "branch": local, "remote": remote, "remoteBranch": branch,
-        "setUpstream": target["setUpstream"], "message": message_of(&data) }))
+    let answer = json!({ "pushed": true, "folder": at.folder(), "branch": local, "remote": remote, "remoteBranch": branch,
+        "setUpstream": target["setUpstream"], "message": message_of(&data) });
+    Ok(with_summary(answer, &data))
 }
 
 /// `checkout {branch, create?}`: a local branch, a remote one (a local branch that tracks it), or a new one from HEAD.
@@ -1153,6 +1162,9 @@ mod tests {
         assert_eq!(r["pushed"], true, "{r}");
         assert_eq!((r["remote"].as_str(), r["remoteBranch"].as_str()), (Some("origin"), Some("main")));
         assert_eq!(r["setUpstream"], true);
+        assert_eq!(r["summary"], json!({ "kind": "pushed", "target": "origin/main", "commits": 2, "created": true }));
+        let r = run(&lab, "pull", json!({})).await.unwrap();
+        assert_eq!(r["summary"], json!({ "kind": "pulled", "commits": 0, "files": 0 }), "{r}");
         assert_eq!(sh(&bare, &["log", "-1", "--format=%s", "main"]).trim(), "second");
         let r = run(&lab, "status", json!({})).await.unwrap();
         assert_eq!(r["upstream"], "origin/main");

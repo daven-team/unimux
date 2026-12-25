@@ -127,7 +127,8 @@ pub fn error_tail(stderr: &str, stdout: &str, message: &str) -> String {
     } else {
         message
     };
-    let lines: Vec<&str> = crate::text::js_trim(source).split('\n').collect();
+    let clean = crate::text::without_progress(source);
+    let lines: Vec<&str> = crate::text::js_trim(&clean).split('\n').collect();
     let tail = lines[lines.len().saturating_sub(3)..].join(" ");
     if tail.is_empty() { message.to_string() } else { tail }
 }
@@ -178,5 +179,6 @@ mod tests {
         assert_eq!(error_tail("", " out ", "m"), "out");
         assert_eq!(error_tail("", "", "Command failed: git"), "Command failed: git");
         assert_eq!(error_tail("  \n ", "", "m"), "m");
+        assert_eq!(error_tail("Updating files:  50% (1/2)\rUpdating files: 100% (2/2), done.\nfatal: x\n", "", "m"), "fatal: x");
     }
 }

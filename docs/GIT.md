@@ -1,6 +1,6 @@
 # Git panel and repository trust
 
-The **Git** tile in the left rail (enabled for projects that are git repositories) shows the branch with ahead/behind counts, your changes (stage, unstage, commit), the commit history with a thin graph, commit details and read-only diffs, and offers **Fetch**, **Pull** (fast-forward only), **Push** (after a confirmation that names the remote, branch and the URL it resolves to) and switching branches (only with a clean tree). It runs your system `git` without a shell, with timeouts and output limits. There is no discard, no force push, no amend and no way to skip hooks.
+The **Git** tile in the left rail (enabled for projects that are git repositories) shows the branch with ahead/behind counts, your changes (stage, unstage, commit), the commit history with a thin graph, commit details and read-only diffs, and offers **Fetch**, **Pull** (fast-forward only), **Push** (after a confirmation that names the remote, branch and the URL it resolves to) and switching branches (only with a clean tree). It runs your system `git` without a shell, with timeouts and output limits. After an action a short note says what it did, with numbers read from the repository (commits pulled, files changed, commits that wait for a pull); an error shows the lines of git that say what is wrong, with a **Details** button when there is more. There is no discard, no force push, no amend and no way to skip hooks.
 
 The panel needs git 2.26 or newer on your `PATH`.
 

@@ -37,6 +37,25 @@ describe('toasts', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(toasts().at(-1)!.textContent).toContain('×2');
   });
+  it('a long text has the whole of it as the title and stays while it is read', async () => {
+    vi.useFakeTimers();
+    ui.clearToasts();
+    await mount(h(ui.ToastHost));
+    const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+    ui.toast({ tone: 'danger', text: long });
+    ui.toast({ tone: 'neutral', text: 'short' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts().map((t) => t.querySelector('.ui-toast__text')!.getAttribute('title'))).toEqual([long, null]);
+    const over = (type: string) => toasts()[0].dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+    over('pointerover');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(toasts().length).toBe(1);
+    over('pointerout');
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(toasts().length).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toasts().length).toBe(0);
+  });
   it('an action made before the language was loaded is named in the language that is shown', async () => {
     const name = () => toasts()[0]?.querySelector('button')?.textContent;
     ui.clearToasts();

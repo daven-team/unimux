@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n';
 import { askChoice, toast } from '../store';
+import { gitErrorToast } from '../git/gitErrorToast';
 import { Button, EmptyState } from '../ui';
 import { refreshGitProbe } from '../git/gitProbe';
 import { GitCloneDialog } from './GitClone';
@@ -26,8 +27,8 @@ export function GitSetup({ projectId, projectName, kind }: { projectId: string; 
     try {
       const result = await window.mc.git.init(projectId);
       if (result.ok) toast(tr('Repozytorium git zostało utworzone.'));
-      else toast(tr('Git: {error}', { error: errorText(result.error) }), 'error');
-    } catch (e) { toast(tr('Git: {error}', { error: String(e) }), 'error'); }
+      else gitErrorToast(result.error);
+    } catch (e) { gitErrorToast(String(e)); }
     finally { setBusy(false); void refreshGitProbe(projectId); }
   };
 

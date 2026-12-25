@@ -340,14 +340,9 @@ impl Runner {
         if exit == 0 || options.ok_codes.contains(&exit) {
             return Ok(RunOutput { code: exit, stdout, stderr, truncated: out.truncated });
         }
-        let text = if !stderr.is_empty() {
-            stderr
-        } else if !stdout.is_empty() {
-            stdout
-        } else {
-            format!("git: {exit}")
-        };
-        Err(GitFailure::new(GitErrorCode::Failed, trim_git_text_default(&text)))
+        // What git said without its progress: a run that printed nothing else is named by its exit code.
+        let text = [&stderr, &stdout].into_iter().map(|t| trim_git_text_default(t)).find(|t| !t.is_empty());
+        Err(GitFailure::new(GitErrorCode::Failed, text.unwrap_or_else(|| format!("git: {exit}"))))
     }
 }
 

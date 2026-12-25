@@ -7,6 +7,7 @@ import {
   type GithubAuthStatus, type GithubDeviceStart, type GithubPublishResult, type GithubResult,
 } from '../../../shared/github';
 import { newRequestId } from '../../../shared/gitUi';
+import { gitErrorText } from '../../../shared/gitSummary';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { Button, Callout, Dialog, Field, Icon, Input, SegmentedControl, Spinner, type MenuItem } from '../ui';
@@ -238,7 +239,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   // The detail is a message of ours (git's refusals, translated here) or git's or GitHub's own text (left as it is).
   const problemBox = problem && (
     <Callout tone="danger" actions={problem.url ? <Button size="sm" onClick={() => window.mc.openExternal(problem.url!)}>{tr('Otwórz na GitHubie')}</Button> : undefined}>
-      {errorText(problem.error)}{problem.detail ? ` (${errorText(problem.detail)})` : ''}
+      {errorText(problem.error)}{problem.detail ? <div className="gh-publish-small gh-publish-detail">{gitErrorText(errorText(problem.detail))}</div> : null}
     </Callout>
   );
 

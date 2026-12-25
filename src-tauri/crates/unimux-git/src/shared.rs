@@ -214,10 +214,41 @@ pub struct GitDiffResult {
     pub binary: bool,
 }
 
-/// `GitOpResult`.
+/// `GitOpSummary`: what a change did, in numbers and names read from the repository itself (never from git's texts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum GitOpSummary {
+    /// `commits` 0: nothing new; `files`: how many the pull changed.
+    Pulled {
+        commits: u64,
+        files: Option<u64>,
+    },
+    /// `updated`: something new came; `behind`: commits that wait for a pull (None: the branch tracks nothing).
+    Fetched {
+        updated: bool,
+        behind: Option<u64>,
+    },
+    /// `target`: `<remote>/<branch>`; `commits` 0: nothing to send, None: not known; `created`: the branch is new there.
+    Pushed {
+        target: String,
+        commits: Option<u64>,
+        created: bool,
+    },
+    Committed {
+        hash: String,
+        subject: String,
+    },
+    Switched {
+        branch: String,
+    },
+}
+
+/// `GitOpResult`: git's own last words without progress, and the summary when it could be made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GitOpResult {
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<GitOpSummary>,
 }
 
 // ---------- requests ----------
