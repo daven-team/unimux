@@ -100,6 +100,8 @@ describe('what the user can do after a turn', () => {
 
   it('says why the queue stands still', () => {
     expect(queueWait(model(begin(1)))).toBeNull();
+    const queued = (parked?: boolean): ThreadEvent => ({ type: 'queueChanged', items: [{ id: 'q', text: 'q', attachments: [], createdAt: 1, parked }] });
+    expect([queued(), queued(true)].map((items) => queueWait(model(begin(1), items)))).toEqual([null, 'Kolejka czeka na Ciebie']);
     expect(queueWait(model(begin(1), end(1, interrupted)))).toBe('Zatrzymano, kolejka czeka na Ciebie');
     expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, kolejka czeka na Ciebie');
     expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Kolejka czeka na Ciebie');

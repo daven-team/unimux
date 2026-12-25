@@ -100,7 +100,8 @@ impl Rig {
         let media = Some(media.clone());
         let attachments =
             vec![Attachment { kind: AttachmentKind::Image, path: "a".into(), mime: None, media, small: None, copy: None }];
-        let message = QueuedMessage { id: "q".into(), text: "later".into(), attachments, created_at: 1, unseen: Vec::new() };
+        let message =
+            QueuedMessage { id: "q".into(), text: "later".into(), attachments, created_at: 1, unseen: Vec::new(), parked: false };
         SavedQueue { items: vec![WaitingMessage { message, origin: None }] }.save(&self.dirs, thread).unwrap();
     }
 }

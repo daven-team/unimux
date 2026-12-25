@@ -75,9 +75,9 @@ export function nextInput(m: ThreadModel, turnId: string): { step: NextStep; inp
 
 export const nextStepOf = (m: ThreadModel, turnId: string): NextStep | null => nextInput(m, turnId)?.step ?? null;
 
-/** Why the queue stands still; `null` while a turn runs or starts, which it waits for. */
+/** Why the queue stands still; `null` while a turn runs or starts, which it waits for. A turn sets no parked message free. */
 export function queueWait(m: ThreadModel): MessageKey | null {
-  if (m.working || m.starting) return null;
+  if (m.working || m.starting) return m.queue.some(({ parked }) => parked) ? 'Kolejka czeka na Ciebie' : null;
   const end = m.entries.get(m.order[lastEnd(m)]);
   if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Ostatnia tura się nie udała, kolejka czeka na Ciebie';
   if (end?.kind === 'turnEnd' && end.status.status === 'interrupted' && !end.isCutOff) return 'Zatrzymano, kolejka czeka na Ciebie';

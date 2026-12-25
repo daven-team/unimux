@@ -1024,6 +1024,33 @@ describe('queue', () => {
     }
   });
 
+  it('does not promise a message that a stop left behind for the end of the next turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
+      const items = (...parked: boolean[]) => push({ type: 'queueChanged', items: parked.map((is, i) => ({ ...message('abc'[i]), ...(is && { parked: true }) })) });
+      const shown = () => [q('chat-queue').getAttribute('aria-label'), q('chat-queue-wait').textContent, q('chat-queue-resume') !== null];
+      await work();
+      await items(false, false);
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
+      await items(true, true);
+      await passed();
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'Stopped, the queue waits for you', true]);
+      // The user writes something new, and the agent works again.
+      await push({ type: 'turnStarted', turnId: `${threadId}:2`, origin: 'user' });
+      await passed();
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'The queue waits for you', true]);
+      await items(false, true);
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'The queue waits for you', true]);
+      await click(q('chat-queue-resume'));
+      expect(sendQueued.mock.calls).toEqual([[threadId, 'b']]);
+      await items(false);
+      expect(shown()).toEqual(['Goes out when the agent is done', '', false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says that it waits for an edit once no turn runs', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

@@ -116,6 +116,30 @@ async fn a_new_message_of_the_user_goes_out_alone_after_a_stop() {
     }
 }
 
+/// The window promises that a queued message goes out when the agent is done: not one of these.
+#[tokio::test(start_paused = true)]
+async fn a_message_that_waits_for_the_user_says_so_also_while_the_agent_works_again() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    let parked = |h: &Harness| -> Vec<(String, bool)> { queue(h, &t).into_iter().map(|m| (m.text, m.parked)).collect() };
+    let all = |is_parked: bool| vec![("two".to_string(), is_parked), ("three".into(), is_parked)];
+    assert_eq!(parked(&h), all(false));
+    h.svc.stop_turn(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(parked(&h), all(true));
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    say(&h, &t, "new").await;
+    say(&h, &t, "later").await;
+    h.settle().await;
+    let mut mixed = all(true);
+    mixed.push(("later".into(), false));
+    assert_eq!(parked(&h), mixed);
+    // "Go on" during the turn: the first one goes into it, the others follow after it.
+    h.svc.send_queued(&t, id_of(&h, &t, "two")).await.unwrap();
+    h.settle().await;
+    assert_eq!(parked(&h), [("three".to_string(), false), ("later".into(), false)]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_the_user_does_while_the_turn_still_stops_counts() {
     // The commands are there before the end of the turn.
