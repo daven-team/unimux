@@ -57,6 +57,8 @@ export function useProviders(): ProvidersList {
         signIns = now;
         again();
       }),
+      // The limits say nothing while their rings are off: then only the end of the sign-in tells.
+      window.mc.on('auth:state', (login) => { if (login.status === 'success') again(); }),
       window.mc.on('state:changed', () => {
         if (!unsaved.current) return;
         unsaved.current = false;

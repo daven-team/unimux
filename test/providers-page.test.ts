@@ -133,6 +133,19 @@ describe('providers page', () => {
     await unmount();
   });
 
+  it('follows a finished sign-in also while the limits are off and send nothing', async () => {
+    const { container, unmount } = await mount(h(page.default));
+    const codex = () => find(container, 'provider-row-codex').textContent;
+    expect(codex()).toContain('Wymaga logowania');
+    const read = list.mock.calls.length;
+    list.mockResolvedValue([VIEWS[0], { ...v('codex', true, 'connected', 'Codex'), signedIn: true }, VIEWS[2]]);
+    for (const status of ['waiting', 'failed']) await emit('auth:state', { sessionId: 's', status });
+    expect(list).toHaveBeenCalledTimes(read);
+    await emit('auth:state', { sessionId: 's', status: 'success' });
+    expect(codex()).toContain('Połączony');
+    await unmount();
+  });
+
   it('follows a sign-in and a sign-out of an account, not every new reading of its limits', async () => {
     const { container, unmount } = await mount(h(page.default));
     const codex = () => find(container, 'provider-row-codex').textContent;

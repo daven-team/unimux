@@ -117,6 +117,8 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.refresh_blocklist();
             service.latest(None, false);
+            // The accounts of Claude and Codex tell who is signed in to them.
+            crate::commands::accounts::usage::hub(&ctx);
             let options = install_options(&ctx.state.get()).await;
             let views = move || service.views(&|id| options.get(id).cloned().unwrap_or_default());
             let views = blocking("providers:list", views).await?;

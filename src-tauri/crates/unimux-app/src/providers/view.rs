@@ -8,6 +8,7 @@ use serde_json::Value;
 use unimux_agents::cli::status::{CliState, CliStatus, CliStatusMap};
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::status::{AgentGate, ProviderStatusKind, StatusInputs, agent_gate, status_kind};
+use unimux_providers::version::compare;
 use unimux_providers::{ProviderDescriptor, registry};
 
 use super::{cli_block_warning, is_claude_or_codex, own_descriptors, prefs_of, program_id};
@@ -23,6 +24,9 @@ pub struct ProviderView {
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
+    /// `latest` is newer than the installed version, whatever the status says first (left out when it is not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub newer: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<BlockEntry>,
     pub enabled: bool,
@@ -118,12 +122,25 @@ pub fn gate_of(d: &ProviderDescriptor, version: Option<&str>, entries: &[BlockEn
     agent_gate(&ProviderDescriptor { id: owner.to_string(), ..d.clone() }, version, entries)
 }
 
-/// Adds Claude and Codex from their account entries `(provider, signed out)`: signed in as soon as one account is, signed out
-/// when every entry says so; no entry says nothing.
-pub fn merge_account_status<'a>(out: &mut BTreeMap<String, bool>, entries: impl IntoIterator<Item = (&'a str, bool)>) {
+/// Claude and Codex from the limits of their accounts, entries `(provider, signed out)`: signed in as soon as one account is,
+/// signed out when every entry says so. Without an entry (the limits are off or not read yet) `login` tells, which looks at the
+/// login itself.
+pub fn account_sign_ins<'a>(
+    entries: impl IntoIterator<Item = (&'a str, bool)>,
+    login: &dyn Fn(&str) -> Option<bool>,
+) -> BTreeMap<String, bool> {
+    let mut out = BTreeMap::new();
     for (provider, signed_out) in entries {
         *out.entry(provider.to_string()).or_insert(false) |= !signed_out;
     }
+    for provider in ["claude", "codex"] {
+        if !out.contains_key(provider)
+            && let Some(signed_in) = login(provider)
+        {
+            out.insert(provider.to_string(), signed_in);
+        }
+    }
+    out
 }
 
 /// Built-in providers in registry order (only Claude and Codex while the feature is off), then the custom providers, then
@@ -167,6 +184,7 @@ fn view_of(i: &ViewInputs, d: &ProviderDescriptor) -> ProviderView {
         status: kind,
         version: version.map(str::to_string),
         latest: latest.cloned(),
+        newer: version.zip(latest).is_some_and(|(version, latest)| compare(latest, version).is_gt()),
         blocked,
         enabled,
         signed_in,

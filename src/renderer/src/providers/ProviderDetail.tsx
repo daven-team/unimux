@@ -1,10 +1,9 @@
 // The detail page of one provider in Settings > Dostawcy (1.3.0, plan 04): its status, accounts, models, environment, who
 // updates it, its program path and diagnostics; the user's own commands and endpoints can also be edited and removed.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { compareVersions } from '../../../shared/changelog';
 import type { ModelInfo } from '../../../shared/chat';
 import {
-  hasUpdate, isAbsoluteProgramPath, newerVersion, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusBadge, updatesByOf,
+  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusBadge, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -208,7 +207,9 @@ export function ProviderDetail({ view, onBack, onChecked }: {
     hadWindow.current = windowOpen;
   }, [windowOpen]);
   const badge = statusBadge(view, customs);
-  const newer = newerVersion(view);
+  const newer = view.newer ? view.latest : undefined;
+  /** The newest version, also while nobody knows the installed one. */
+  const newest = view.version ? newer : view.latest;
   const installed = view.enabled && !!view.updatable && view.status !== 'notInstalled' && view.status !== 'connecting' && view.status !== 'error';
 
   const check = async () => {
@@ -282,7 +283,7 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         <h3 className="providers-detail-name">{view.displayName}</h3>
         <Badge tone={badge.tone}>{tr(badge.label)}</Badge>
         {view.version ? <span className="providers-version">{view.version}</span> : null}
-        {view.latest && view.latest !== view.version && compareVersions(view.latest, view.version ?? '') >= 0 ? <span className="providers-version">{tr('Najnowsza: {version}', { version: view.latest })}</span> : null}
+        {newest ? <span className="providers-version">{tr('Najnowsza: {version}', { version: newest })}</span> : null}
         {endpoint ? <span className="providers-version">{tr('Działa w: {name}', { name: providerDisplayName(endpoint.runsIn, {}) })}</span> : null}
         <div className="providers-actions providers-detail-actions">
           {/* The user's own command has no installer. */}

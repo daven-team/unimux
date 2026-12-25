@@ -9,7 +9,7 @@ const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): 
   ({ id, displayName, status: 'connected', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, ...patch });
 
 const VIEWS: ProviderView[] = [
-  v('claude', 'Claude Code', { version: '2.1.0', latest: '2.2.0' }),
+  v('claude', 'Claude Code', { version: '2.1.0', latest: '2.2.0', newer: true }),
   v('codex', 'Codex'),
   v('gemini', 'Gemini', { status: 'updateRequired', blocked: { provider: 'gemini', versions: '<1.0.0', reason: 'loses edits', since: '2026-12-01' } }),
 ];
@@ -155,13 +155,17 @@ describe('provider detail page', () => {
 
   it('names a newer version and marks the update also while a sign-in is needed, never an older one', async () => {
     const update = () => find('provider-update-codex').className.includes('ui-button--primary');
-    list.mockResolvedValue([v('codex', 'Codex', { status: 'signInNeeded', signedIn: false, version: '0.161.0', latest: '0.180.0', updatable: true })]);
+    list.mockResolvedValue([v('codex', 'Codex', { status: 'signInNeeded', signedIn: false, version: '0.161.0-alpha.3', latest: '0.180.0', newer: true, updatable: true })]);
     let mounted = await openDetail('codex');
     expect([find('provider-detail-codex').textContent!.includes('Najnowsza: 0.180.0'), update()]).toEqual([true, true]);
     await mounted.unmount();
-    list.mockResolvedValue([v('codex', 'Codex', { version: '0.181.0', latest: '0.180.0', updatable: true })]);
+    list.mockResolvedValue([v('codex', 'Codex', { version: '0.181.0-alpha.3', latest: '0.180.0', updatable: true })]);
     mounted = await openDetail('codex');
     expect([find('provider-detail-codex').textContent!.includes('Najnowsza'), update()]).toEqual([false, false]);
+    await mounted.unmount();
+    list.mockResolvedValue([v('codex', 'Codex', { latest: '0.180.0', updatable: true })]);
+    mounted = await openDetail('codex');
+    expect(find('provider-detail-codex').textContent).toContain('Najnowsza: 0.180.0');
     await mounted.unmount();
   });
 

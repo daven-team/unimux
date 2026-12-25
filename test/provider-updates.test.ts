@@ -83,7 +83,7 @@ describe('the update of one provider', () => {
   };
 
   it('starts from the detail page, opens the install window and tells about the running sessions', async () => {
-    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', runningSessions: 2 }));
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', newer: true, runningSessions: 2 }));
     await click('provider-update-gemini');
     expect(updateOne).toHaveBeenCalledWith('gemini');
     expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x', from: '1.0.0', to: '1.1.0' } });
@@ -94,7 +94,7 @@ describe('the update of one provider', () => {
   });
 
   it('names both versions also while a sign-in is needed', async () => {
-    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'signInNeeded', signedIn: false, latest: '1.1.0' }));
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'signInNeeded', signedIn: false, latest: '1.1.0', newer: true }));
     await click('provider-update-gemini');
     expect(store.getUi().install.update).toMatchObject({ from: '1.0.0', to: '1.1.0' });
     await unmount();
