@@ -250,6 +250,9 @@ fn try_open(path: &Path) -> Result<Opened, OpenFailure> {
     tx.commit()?;
     let reader = Connection::open_with_flags(path, reader_flags())?;
     reader.busy_timeout(BUSY_TIMEOUT)?;
+    // For the ledger in memory: there both connections share one cache, and a read beside a write fails at once instead of
+    // waiting. In a file it changes nothing.
+    reader.pragma_update(None, "read_uncommitted", true)?;
     Ok(Opened { writer: Some(writer), reader })
 }
 
@@ -771,6 +774,19 @@ mod tests {
         let l = Ledger::open(&dir.path().join("ledger.sqlite")).unwrap();
         assert_eq!(l.pragma("journal_mode"), "wal");
         assert_eq!(l.pragma("user_version"), "1");
+    }
+
+    #[test]
+    fn a_ledger_in_memory_can_be_read_beside_a_write() {
+        let l = Ledger::open(Path::new("file:unimux-ledger-read-beside?mode=memory&cache=shared")).unwrap();
+        let read = l.write(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute("DELETE FROM records", [])?;
+            let read = l.read(|conn| conn.query_row("SELECT COUNT(*) FROM records", [], |r| r.get::<_, i64>(0)));
+            tx.commit()?;
+            Ok(read.map_err(|e| e.to_string()))
+        });
+        assert_eq!(read.unwrap(), Ok(0));
     }
 
     #[test]

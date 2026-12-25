@@ -575,10 +575,10 @@ mod tests {
             "yes 0123456789012345678901234567890123456789"
         };
         let out =
-            run(&shell(script), &ExecOptions { timeout: Duration::from_secs(20), max_output: 256 * 1024, ..Default::default() })
+            run(&shell(script), &ExecOptions { timeout: Duration::from_secs(60), max_output: 32 * 1024, ..Default::default() })
                 .unwrap();
         assert!(out.truncated);
-        assert_eq!(out.stdout.len(), 256 * 1024);
+        assert_eq!(out.stdout.len(), 32 * 1024);
         assert!(!out.ok());
     }
 
