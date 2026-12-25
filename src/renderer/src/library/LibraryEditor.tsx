@@ -228,8 +228,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
 
   return (
     <div data-testid="library-editor" data-kind={live.kind} data-variant={variant}
-      className={cx('note-editor', `note-editor-${variant}`, `mode-${mode}`, 'lib-editor')}
-      style={f.color ? ({ '--sc': f.color } as CSSProperties) : undefined} data-colored={f.color ? '' : undefined}>
+      className={cx('note-editor', `note-editor-${variant}`, `mode-${mode}`, 'lib-editor')}>
       <div className="note-editor-head">
         {onBack && (
           <IconButton testId="library-back" icon="arrow-left" size="sm" label={tr('Wróć do biblioteki')} onClick={back} />

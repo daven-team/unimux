@@ -2,10 +2,12 @@
    statusBar.css, the logo's colour moment in titleBar.css. */
 .uw-groups { list-style: none; margin: var(--space-5) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); max-height: 46vh; overflow: auto; }
 .uw-group {
-  padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-left: 3px solid var(--status-working);
+  padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm); background: var(--surface-card);
 }
-.uw-group.uw-kept { border-left-color: var(--text-muted); }
-.uw-title { color: var(--text-primary); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+.uw-title { display: flex; align-items: baseline; gap: var(--space-3); color: var(--text-primary); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+/* What an update interrupts and what it keeps differ by the dot. */
+.uw-title::before { content: ''; flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--status-working); }
+.uw-kept > .uw-title::before { background: var(--text-muted); }
 .uw-names { margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .uw-note { margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }

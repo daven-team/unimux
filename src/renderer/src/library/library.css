@@ -22,18 +22,6 @@
 .lib-card:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .lib-card.dragging { opacity: .45; }
 
-/* A coloured item: its colour as a 3 px left edge. */
-.lib-card[data-colored]::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: -1px;
-  width: 3px;
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  background: var(--lib-color);
-}
-
 /* Where a dragged card lands: a 2 px accent line above or below. */
 .lib-card.drop-before::after,
 .lib-card.drop-after::after {
@@ -52,6 +40,8 @@
 .lib-card-head { container: lib-card-head / inline-size; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-sm); }
 .lib-card-kind { flex: none; color: var(--text-muted); }
 .lib-card[data-kind="prompt"] .lib-card-kind { color: var(--accent-text); }
+/* The colour of an item is the colour of its icon. */
+.lib-card[data-colored] .lib-card-kind { color: var(--lib-color); }
 .lib-card-emoji { flex: none; font-size: var(--text-md); line-height: 1; }
 .lib-card-title {
   flex: 1;

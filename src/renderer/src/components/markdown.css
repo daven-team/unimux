@@ -28,7 +28,7 @@
 .markdown-preview a:hover { text-decoration: underline; }
 .markdown-preview a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); box-shadow: var(--focus-ring); }
 .markdown-preview strong { font-weight: var(--weight-semibold); }
-.markdown-preview blockquote { margin-left: 0; padding: var(--space-5) var(--space-7); border-left: 3px solid var(--text-muted); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--surface-field); color: var(--text-secondary); }
+.markdown-preview blockquote { margin-left: 0; padding: 0 0 0 var(--space-5); border-left: 2px solid var(--border-subtle); color: var(--text-secondary); }
 .markdown-preview blockquote > :last-child { margin-bottom: 0; }
 .markdown-preview :is(code, kbd):where(:not(.dash-chart-slot *)) { padding: .15em .4em; border-radius: var(--radius-xs); background: var(--surface-track); color: var(--text-primary); font-family: var(--font-mono); font-size: calc(var(--md-size) * .9); }
 .markdown-preview pre { padding: var(--space-6) var(--space-7); overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); line-height: 1.65; overflow-wrap: normal; }
