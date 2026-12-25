@@ -1,6 +1,7 @@
 /**
- * The states of agents, chats, cells and runs: one word and one mark for each. Every surface asks `markOf` and `wordOf`, and
- * every surface draws a mark from `MARK_PARTS`. No React and no styles, so the pages on the desktop use the same outlines.
+ * The states of agents, chats, cells and runs: one word and one mark for each. A surface maps what it shows to an `AppState`
+ * (`waitState` for cells, `statusState` for chats), takes the mark from `markOf` and the word from `wordOf`, and draws the mark
+ * from `MARK_PARTS`. No React and no styles, so the pages on the desktop use the same outlines.
  */
 import type { MessageKey, MessageParams } from './i18n';
 
@@ -18,6 +19,8 @@ const MARKS: Readonly<Record<AppState, MarkKind | null>> = {
 };
 
 /** The mark of a state, `count` for a number in neutral grey, or null for none. */
+export function markOf(state: AppState, place: 'cell'): MarkKind | null;
+export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | null;
 export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | null {
   if (state === 'done' && place !== 'cell') return 'count';
   if (state === 'working' && place === 'desk') return 'pulse';

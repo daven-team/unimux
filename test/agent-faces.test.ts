@@ -51,6 +51,18 @@ describe('the characters', () => {
     }
   });
 
+  it('are told apart by their moods in a list too: another part, or one that moved by more than half a pixel at 20 px', () => {
+    const shape = (face: (typeof FACE_IDS)[number], mood: (typeof FACE_MOODS)[number]) => {
+      const { eyes, mouth } = faceDrawing(face, mood, true);
+      return [...eyes, ...mouth].map(({ d, line }) => ({ isLine: line !== undefined, commands: d.replace(/[-\d. ]/g, ''), numbers: (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number) }));
+    };
+    for (const face of FACE_IDS) for (const [i, one] of FACE_MOODS.entries()) for (const other of FACE_MOODS.slice(i + 1)) {
+      const [a, b] = [shape(face, one), shape(face, other)];
+      const isAlike = a.length === b.length && a.every((part, k) => part.isLine === b[k].isLine && part.commands === b[k].commands && part.numbers.every((at, n) => Math.abs(at - b[k].numbers[n]) <= 1));
+      expect(isAlike, `${face}: ${one} and ${other}`).toBe(false);
+    }
+  });
+
   it('are few parts when small, as a list has many of them', () => {
     for (const face of FACE_IDS) {
       const { head, eyes, mouth } = faceDrawing(face, 'idle', true);
@@ -156,13 +168,34 @@ describe('the mood of a face', () => {
     ['it failed on a limit', [t({ status: 'error', failure: 'limit' })], ready, 'asleep'],
     ['its provider is off', [t({ unread: 1 })], { ready: false }, 'asleep'],
     ['it is gone', [t()], { ready: true, gone: true }, 'asleep'],
+    ['nobody read yet whether it is there', [t({ unread: 1 })], { ready: false, unknown: true }, 'done'],
     ['its provider is off, but it still asks', [t({ needsYou: true })], { ready: false }, 'waiting'],
   ])('%s', (_, threads, agent, mood) => {
     expect(directory.moodOf(threads, agent)).toBe(mood);
   });
+
+  it('is asleep for an agent that is gone, and for no other that is not in the list', () => {
+    const file = (agentRef: string) => ({ agentRef, name: 'Ala', provider: 'claude', color: '#a9a4f0', face: 'frog', builtin: false, ready: false });
+    const of = (agentRef: string) => directory.unlistedAgent(agentRef, 'claude', {}, 'p');
+    const look = (agentRef: string) => { const { gone, unknown = false, face, name } = of(agentRef); return [gone, unknown, face, name]; };
+    directory.setCatalogAgents([file('unimux:early')]);
+    // The providers were not read, so nobody knows whether it can work.
+    expect(directory.listAgents().map((a: any) => directory.moodOf([t({ unread: 1 })], a))).toEqual(['done']);
+    expect([look('builtin:claude').slice(0, 2), look('project:p:ala').slice(0, 2)]).toEqual([[false, true], [false, true]]);
+    directory.setProviderViews([]);
+    expect(directory.listAgents().map((a: any) => directory.moodOf([t({ unread: 1 })], a))).toEqual(['asleep']);
+    directory.rememberLooks([file('project:p:ala'), file('project:q:ala')]);
+    expect(look('project:q:ala')).toEqual([false, true, 'frog', 'Ala']);
+    expect(look('project:p:ala')).toEqual([true, false, 'frog', 'ala']);
+    expect(look('builtin:claude').slice(0, 2)).toEqual([true, false]);
+    directory.setCatalogAgents([]);
+  });
 });
 
 describe('a face that moves', () => {
+  const css = readFileSync('src/renderer/src/agent/faceSvg.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** How the rules use an animation: `<name> .2s <easing> 6s both`. */
+  const uses = (name: string) => [...css.matchAll(/animation: ([^;]*);/g)].flatMap(([, value]) => value.split(/, (?=agent-)/)).filter((use) => use.startsWith(`${name} `));
   const moving = (box: Element) => [...box.querySelectorAll('.agent-face')].map((el) => /agent-face--/.test(el.getAttribute('class')!));
   it('is large or the one of the live line, and never one of two', async () => {
     const faces = (sizes: string[]) => createElement('div', null, ...sizes.map((size) => createElement(avatar.AgentAvatar, { key: size, agent: claude, size, mood: 'working' })));
@@ -178,18 +211,20 @@ describe('a face that moves', () => {
     const box = await show(createElement(svg.AgentFace, { face: 'cat', color: '#a9a4f0', mood: 'working', size: 88, canMove: true }));
     const face = box.querySelector('.agent-face') as SVGSVGElement;
     const parts = ['agent-face-away', 'agent-face-back', 'agent-face-blink', 'agent-face-hop'].map((animationName) => ({ animationName, currentTime: 5000 }));
-    Object.assign(face, { getAnimations: () => parts });
+    // A browser leaves out what is over and does not fill, like the blink at the moment it tells its end.
+    const isKept = ({ animationName }: { animationName: string }) => animationName === 'agent-face-hop' || uses(animationName).every((use) => /\b(?:both|forwards)\b/.test(use));
+    Object.assign(face, { getAnimations: () => parts.filter(isKept) });
     // React listens to the old name where the document knows no AnimationEvent (jsdom).
     const type = 'AnimationEvent' in window ? 'animationend' : 'webkitAnimationEnd';
     const end = (animationName: string) => act(async () => { face.querySelector('.agent-face__blink')!.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { animationName })); });
     await end('agent-face-away');
     expect(parts.map((p) => p.currentTime)).toEqual([5000, 5000, 5000, 5000]);
     await end('agent-face-blink');
+    expect(uses('agent-face-blink')).toHaveLength(2);
     expect(parts.map((p) => p.currentTime)).toEqual([0, 0, 0, 5000]);
   });
 
   it('moves by transform alone, never without end, and not at all with reduced motion or while the window is hidden', () => {
-    const css = readFileSync('src/renderer/src/agent/faceSvg.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/infinite/);
     for (const [, body] of css.matchAll(/@keyframes [\w-]+ \{((?:[^{}]*\{[^{}]*\})+) *\}/g)) expect([...body.matchAll(/([\w-]+):/g)].map(([, prop]) => prop).filter((prop) => prop !== 'transform')).toEqual([]);
     // Every motion is inside the query: a rule that takes one back has to be as specific, and is easily not.
@@ -215,8 +250,14 @@ describe('the picker of a face', () => {
     expect(document.activeElement!.getAttribute('data-testid')).toBe('face-color-1');
   });
 
-  it('offers a colour of the file that is none of ours too', async () => {
-    const box = await show(createElement(picker.FacePicker, { face: 'bear', color: '#123456', onFace: vi.fn(), onColor: vi.fn() }));
+  it('offers a colour of the file that is none of ours too, also after another one was chosen', async () => {
+    const onColor = vi.fn();
+    const box = await show(createElement(picker.FacePicker, { face: 'bear', color: '#123456', onFace: vi.fn(), onColor }));
     expect(box.querySelector('[data-testid="face-color-9"]')!.getAttribute('aria-checked')).toBe('true');
+    // It stays when the arrows walked on from it, so that they lead back.
+    await mounted!.rerender(createElement(picker.FacePicker, { face: 'bear', color: FACE_COLORS[0], onFace: vi.fn(), onColor }));
+    expect(box.querySelector('[data-testid="face-color-9"]')!.getAttribute('aria-checked')).toBe('false');
+    await press(box.querySelector('[data-testid="face-color-1"]')!, 'ArrowLeft');
+    expect(onColor.mock.calls).toEqual([['#123456']]);
   });
 });

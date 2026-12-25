@@ -70,7 +70,7 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
           </span>
         )
         : <span title={title}>{title}</span>}
-      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} /><UnreadBadge count={thread.unread} /></>}
+      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} threads={[thread]} /><UnreadBadge count={thread.unread} /></>}
       selected={isSelected}
       onClick={() => openThread(thread.id)}
       onContextMenu={(e) => {
@@ -205,7 +205,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
         description={mark === null
           ? job || undefined
           : <span className="agent-list__about"><MarkBadge mark={mark} agent={agent} />{job && <span className="agent-list__job">{job}</span>}</span>}
-        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone ? 'idle' : 'notReady'} />}
+        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone || agent.unknown ? 'idle' : 'notReady'} threads={openThreads(row)} />}
         selected={isDraft || isVisibleHidden}
         onClick={() => {
           onFold(true);

@@ -227,7 +227,8 @@ describe('the header of a channel', () => {
     await tasks({ id: 't1', status: 'in_progress' });
     await show(view.ConductorHeader, { thread: LEAD });
     expect(q('conductor-routing').textContent).toBe('Przekazuję do: Reviewer, Tester (czeka)');
-    expect([...q('conductor-members').querySelectorAll('[role="img"]')].map((el) => el.getAttribute('aria-label'))).toEqual(['Reviewer: Pracuje', 'Tester: Gotowy']);
+    // One at rest has its name alone.
+    expect([...q('conductor-members').querySelectorAll('.conductor-member')].map((el) => [el.textContent, el.querySelector('[role="img"]')?.getAttribute('aria-label')])).toEqual([['Reviewer', 'Pracuje'], ['Tester', undefined]]);
     expect(['conductor-members', 'conductor-request-r'].map((id) => q(id).querySelectorAll('.agent-avatar').length)).toEqual([2, 2]);
     expect(q('conductor-request-old')).toBeNull();
     expect([q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent]).toEqual(['W trakcie', 'W kolejce']);
@@ -284,10 +285,11 @@ describe('the header of a channel', () => {
     await upsert(thread('test', 'unimux:tester', { status: 'working' }));
     await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'in_progress' });
     expect(status()).toEqual(['Potrzebuje Ciebie', 'W trakcie']);
-    const badges = [...q('conductor-members').querySelectorAll('[role="img"]')];
-    expect(badges.map((el) => /ui-(?:tone|badge|chip)-+(accent|warning)/.exec(el.className)?.[1])).toEqual(['accent', 'warning']);
+    expect([...q('conductor-members').querySelectorAll('[role="img"]')].map((el) => el.getAttribute('data-state'))).toEqual(['ask', 'working']);
     const tone = (member: string) => /ui-chip--(\w+)/.exec(q(`conductor-task-unimux-${member}`).className)?.[1];
-    expect([tone('reviewer'), tone('tester')], 'the task has the colour of the member that works on it').toEqual(['accent', 'warning']);
+    expect([tone('reviewer'), tone('tester')], 'the task has the colour of the member that works on it, and work is no warning').toEqual(['accent', 'neutral']);
+    await upsert(thread('rev', 'unimux:reviewer', { status: 'idle', needsYou: true, openQuestions: 1 }));
+    expect(status()).toEqual(['Ma pytanie', 'W trakcie']);
   });
 
   it('leaves a task that waits behind another one in the queue, as the AI team panel does', async () => {

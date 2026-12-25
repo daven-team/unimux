@@ -1,5 +1,5 @@
-import { LIMIT_CODES } from '../../../shared/waiting';
-import { MARK_BOX, MARK_PARTS, type MarkKind, type MarkPart } from '../../../shared/stateMarks';
+import { ATTENTION_KINDS, LIMIT_CODES, waitState, type WaitKind } from '../../../shared/waiting';
+import { MARK_BOX, MARK_PARTS, markOf, type AppState, type MarkKind, type MarkPart } from '../../../shared/stateMarks';
 import { cx } from '../ui/cx';
 
 /**
@@ -16,12 +16,16 @@ const CELL_PARTS: Readonly<Record<Exclude<StatusKind, MarkKind>, readonly MarkPa
 
 /** The kind of a cell's status for the mark; `failure` is the code of a turn that ended with an error. */
 export function statusKind(status: string, error: boolean, detailKind?: string, failure?: string): StatusKind {
+  const state = cellState(status, error, detailKind, failure);
+  return (state && markOf(state, 'cell')) ?? (status === 'exited' ? 'exited' : 'idle');
+}
+
+function cellState(status: string, error: boolean, detailKind?: string, failure?: string): AppState | null {
   if (status === 'waiting' && failure !== undefined && LIMIT_CODES.has(failure)) return 'limit';
-  if (error) return 'error';
+  if (error) return 'failed';
   if (status === 'working') return 'working';
-  if (status === 'waiting') return detailKind === 'permission' || detailKind === 'question' || detailKind === 'elicitation' ? 'ask' : 'done';
-  if (status === 'exited') return 'exited';
-  return 'idle';
+  if (status !== 'waiting') return null;
+  return ATTENTION_KINDS.has(detailKind as WaitKind) ? waitState(detailKind as WaitKind) : 'done';
 }
 
 export interface StatusMarkProps {

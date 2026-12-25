@@ -5,24 +5,48 @@ import { useI18n } from '../i18n';
 import { Badge } from '../ui/Badge';
 import { cx } from '../ui/cx';
 import { StatusMark as StateMark } from '../components/StatusMark';
-import type { MarkKind } from '../../../shared/stateMarks';
+import { markOf, wordOf, type AppState } from '../../../shared/stateMarks';
 import type { AgentStatus } from './agentDirectory';
 import './agentMode.css';
 
-const LABELS: Record<Exclude<AgentStatus, 'idle'> | 'notReady' | 'broken', MessageKey> = {
-  needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', error: 'Błąd', cutOff: 'Przerwane', limit: 'Osiągnięto limit użycia', notReady: 'Dostawca niegotowy',
-  broken: 'Nie można użyć pliku agenta',
-};
+/** It cannot run at all: no state of its work. */
+const UNUSABLE = { notReady: 'Dostawca niegotowy', broken: 'Nie można użyć pliku agenta' } as const satisfies Record<string, MessageKey>;
 
-const MARKS: Record<Exclude<AgentStatus, 'idle'>, MarkKind> = { needsYou: 'ask', working: 'working', error: 'error', cutOff: 'ask', limit: 'limit' };
+const STATES: Readonly<Record<Exclude<AgentStatus, 'needsYou'>, AppState>> = { working: 'working', error: 'failed', cutOff: 'cutOff', limit: 'limit', idle: 'rest' };
+
+/** The state of `threads`, whose status is `status`; null while they need the user and do not say for what. */
+export function statusState(status: AgentStatus, threads: readonly ChatThread[]): AppState | null {
+  if (status !== 'needsYou') return STATES[status];
+  // A request of a running session comes first, and it may be for anything.
+  return threads.some((t) => t.openQuestions) && !threads.some((t) => t.status === 'needsYou') ? 'question' : null;
+}
+
+/** The word of a status; null when there is nothing to say. */
+export function statusWord(status: AgentStatus, threads: readonly ChatThread[]): MessageKey | null {
+  const state = statusState(status, threads);
+  return state === null ? 'Potrzebuje Ciebie' : wordOf(state)?.key ?? null;
+}
+
+interface StatusMarkProps {
+  status: AgentStatus | keyof typeof UNUSABLE;
+  /** What it is shown for: a chat may say what it needs. */
+  threads?: readonly ChatThread[];
+  /** A text beside it says so already. */
+  isSaid?: boolean;
+}
 
 /** The mark of the state; nothing for an idle thread. A ring is an agent that cannot run at all. */
-export function StatusMark({ status }: { status: AgentStatus | 'notReady' | 'broken' }) {
+export function StatusMark({ status, threads = [], isSaid = false }: StatusMarkProps) {
   const { tr } = useI18n();
-  if (status === 'idle') return null;
-  const label = tr(LABELS[status]);
-  if (status !== 'notReady' && status !== 'broken') return <StateMark kind={MARKS[status]} label={label} />;
-  return <span role="img" aria-label={label} title={label} className={cx('agent-mark', `agent-mark--${status}`)} />;
+  if (status === 'notReady' || status === 'broken') {
+    const label = tr(UNUSABLE[status]);
+    return <span role="img" aria-label={label} title={label} className={cx('agent-mark', `agent-mark--${status}`)} />;
+  }
+  const word = statusWord(status, threads);
+  const mark = markOf(statusState(status, threads) ?? 'question', 'chat');
+  // Unread answers have a number of their own (`UnreadBadge`).
+  if (!mark || mark === 'count' || !word) return null;
+  return <StateMark kind={mark} label={isSaid ? undefined : tr(word)} />;
 }
 
 export function UnreadBadge({ count }: { count: number }) {

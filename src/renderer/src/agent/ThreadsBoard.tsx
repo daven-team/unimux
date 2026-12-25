@@ -2,8 +2,11 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
-import { needsYou, waitAge, waitText, waitTone, type WaitMark } from '../../../shared/waiting';
+import { markOf, wordOf, type AppState } from '../../../shared/stateMarks';
+import { needsYou, waitAge, waitState, waitText, waitTone } from '../../../shared/waiting';
+import { useAgentLooks } from '../catalog/agentLooks';
 import { ProviderIcon } from '../components/ProviderIcons';
+import { StatusMark as StateMark } from '../components/StatusMark';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { openWorkflowRun } from '../routines/openRuns';
 import { StopAllAgentsButton } from '../routines/StopAllAgents';
@@ -20,7 +23,7 @@ import { PanelList } from '../ui/Panel';
 import type { MenuItem } from '../ui/types';
 import { revealWaiting, useWaitClock } from '../waiting';
 import { AgentAvatar } from './AgentAvatar';
-import { agentStatus, moodOf, type AgentStatus } from './agentDirectory';
+import { agentStatus, moodOf } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { useBoardFeed, type ShownCell } from './boardFeed';
 import { boardSections, heldState, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
@@ -146,36 +149,33 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   return (
     <Row
       testId={`board-entry-thread-${thread.id}`}
-      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} />}
+      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent, status)} />}
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
       cost={threadCostText(thread, language)}
-      meta={<><StatusMark status={status} /><UnreadBadge count={thread.unread} /><Age at={thread.updatedAt} now={now} /></>}
+      meta={<><StatusMark status={status} threads={[thread]} isSaid={reason !== null} /><UnreadBadge count={thread.unread} /><Age at={thread.updatedAt} now={now} /></>}
       onOpen={() => { setAppMode('agent'); openThread(thread.id); }}
       menu={[archiveItem(thread)]}
     />
   );
 }
 
-function cellStatus(section: BoardSection, wait: WaitMark | undefined): AgentStatus {
-  if (section === 'working') return 'working';
-  if (section !== 'needsYou' || !wait) return 'idle';
-  return waitTone(wait.kind) === 'attention' ? 'needsYou' : wait.kind === 'limit' ? 'limit' : 'error';
-}
-
 function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSection; now: number }) {
   const { tr } = useI18n();
   const { cellId, title, provider, place, wait, queued, updatedAt } = cell;
   let reason: ReactNode = null;
+  let state: AppState = section === 'working' ? 'working' : 'rest';
   // A finished turn is what the section says already.
   if (section !== 'working' && wait && wait.kind !== 'done' && (section === 'needsYou' || needsYou(wait) || wait.kind === 'limit')) {
     const { key, params } = waitText(wait);
     const tone = waitTone(wait.kind);
-    reason = <Reason tone={tone === 'done' ? undefined : tone}>{tr(key, params)}</Reason>;
+    reason = <Reason tone={tone === 'attention' || tone === 'error' ? tone : undefined}>{tr(key, params)}</Reason>;
+    if (tone !== 'done') state = waitState(wait.kind);
   } else if (section === 'waiting') {
     reason = <Reason>{tr('W kolejce ({count})', { count: queued })}</Reason>;
   }
+  const [mark, word] = [markOf(state, 'cell'), wordOf(state)];
   return (
     <Row
       testId={`board-entry-cell-${cellId}`}
@@ -183,7 +183,7 @@ function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSectio
       title={title}
       reason={reason}
       place={`${tr('Komórka CLI')} · ${place}`}
-      meta={<><StatusMark status={cellStatus(section, wait)} /><Age at={updatedAt} now={now} /></>}
+      meta={<>{mark && <StateMark kind={mark} label={reason === null && word ? tr(word.key) : undefined} />}<Age at={updatedAt} now={now} /></>}
       onOpen={() => { setAppMode('cli'); revealWaiting(cellId); }}
     />
   );
@@ -219,6 +219,7 @@ export function ThreadsBoard() {
   const { threads, cells, runs, questions } = useBoardFeed();
   const held = useHeldStates(threads);
   const [isDoneOpen, setDoneOpen] = useState(false);
+  useAgentLooks(threads);
   const sections = boardSections({ threads, cells, runs, now, held });
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   const cellsById = new Map(cells.map((cell) => [cell.cellId, cell]));

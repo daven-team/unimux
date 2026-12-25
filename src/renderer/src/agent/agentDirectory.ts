@@ -1,6 +1,7 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
 import { create } from 'zustand';
 import { builtInFace, type FaceId, type FaceMood } from '../../../shared/agentFaces';
+import { parseAgentRef } from '../../../shared/catalog';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { foldText } from '../../../shared/noteTools';
@@ -32,6 +33,8 @@ export interface AgentSummary {
   broken?: boolean;
   /** It is in no list: its file is gone, or its provider is off. Its threads can still be read. */
   gone?: boolean;
+  /** Nobody read yet whether it can work, or whether it is still there: the lists have only the active project, and CLI mode reads none. */
+  unknown?: boolean;
 }
 
 export const BUILTIN = 'builtin:';
@@ -61,15 +64,21 @@ interface Directory {
   isCatalogRead: boolean;
   /** Every agent: the built-in ones, then the user's by name. */
   all: AgentSummary[];
+  /** What the files read so far say, by reference; also of agents of other projects and of those that are gone. */
+  looks: Readonly<Record<string, AgentLook>>;
   newAgent: (() => void) | null;
 }
 
-const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], newAgent: null }));
+type AgentLook = Pick<AgentSummary, 'name' | 'face' | 'color'>;
+
+export const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], looks: {}, newAgent: null }));
 
 function change(part: Partial<Pick<Directory, 'builtin' | 'catalog' | 'isCatalogRead'>>): void {
   useDirectory.setState((d) => {
     const { builtin, catalog, isCatalogRead } = { ...d, ...part };
-    return { builtin, catalog, isCatalogRead, all: [...(builtin ?? []), ...[...catalog].sort((a, b) => a.name.localeCompare(b.name))] };
+    // Without the providers no own agent is known to be ready, and none to be asleep.
+    const own = builtin === null ? catalog.map((agent) => ({ ...agent, unknown: true })) : [...catalog];
+    return { builtin, catalog, isCatalogRead, all: [...(builtin ?? []), ...own.sort((a, b) => a.name.localeCompare(b.name))] };
   });
 }
 
@@ -77,7 +86,16 @@ function change(part: Partial<Pick<Directory, 'builtin' | 'catalog' | 'isCatalog
 export const setProviderViews = (views: readonly ProviderView[]): void => change({ builtin: builtinAgents(views) });
 
 /** The agents the user defined; without `isRead` more of them may come. */
-export const setCatalogAgents = (entries: AgentSummary[], isRead = true): void => change({ catalog: entries, isCatalogRead: isRead });
+export const setCatalogAgents = (entries: AgentSummary[], isRead = true): void => {
+  change({ catalog: entries, isCatalogRead: isRead });
+  rememberLooks(entries);
+};
+
+/** Keeps the faces and names of agents whose files were read. */
+export function rememberLooks(agents: readonly AgentSummary[]): void {
+  if (agents.length === 0) return;
+  useDirectory.setState(({ looks }) => ({ looks: { ...looks, ...Object.fromEntries(agents.map(({ agentRef, name, face, color }) => [agentRef, { name, face, color }])) } }));
+}
 
 /** What "+ Nowy agent" does; without it the list has no such button. */
 export const setNewAgentHandler = (fn: (() => void) | null): void => useDirectory.setState({ newAgent: fn });
@@ -100,10 +118,17 @@ export function goneAgent(agentRef: string, provider: ProviderId | undefined, se
   const builtin = agentRef.startsWith(BUILTIN);
   const id = provider ?? agentRef.slice(agentRef.indexOf(':') + 1);
   const fileName = agentName(agentRef);
-  return {
-    agentRef, name: builtin ? providerDisplayName(id, settings) : fileName, provider: id,
-    ...(builtin ? builtinFace(id) : { face: faceOf(null, fileName, ''), color: faceColor(null, null, fileName) }), builtin, ready: false, gone: true,
-  };
+  const { face, color } = builtin ? builtinFace(id) : useDirectory.getState().looks[agentRef] ?? { face: faceOf(null, fileName, ''), color: faceColor(null, null, fileName) };
+  return { agentRef, name: builtin ? providerDisplayName(id, settings) : fileName, provider: id, face, color, builtin, ready: false, gone: true };
+}
+
+/** An agent that is not in the list: gone only when the list would have it, else its file or its provider was not read yet. */
+export function unlistedAgent(agentRef: string, provider: ProviderId | undefined, settings: ProviderNameSource, activeProjectId: string | null): AgentSummary {
+  const { builtin, isCatalogRead, looks } = useDirectory.getState();
+  const agent = goneAgent(agentRef, provider, settings);
+  const { projectId = activeProjectId } = parseAgentRef(agentRef) ?? {};
+  if (builtin !== null && isCatalogRead && projectId === activeProjectId) return agent;
+  return { ...agent, name: looks[agentRef]?.name ?? agent.name, gone: false, unknown: true };
 }
 
 /** The agents of `threads` that are not among `agents`, by name. */
@@ -134,11 +159,15 @@ export function agentStatus(threads: readonly ChatThread[]): AgentStatus {
 
 const MOODS: Readonly<Record<Exclude<AgentStatus, 'idle'>, FaceMood>> = { needsYou: 'waiting', working: 'working', error: 'worried', cutOff: 'waiting', limit: 'asleep' };
 
-/** The mood of an agent's face, from the threads it is shown for. Nothing else in the window decides one. */
-export function moodOf(threads: readonly ChatThread[], { ready, gone, broken }: Pick<AgentSummary, 'ready' | 'gone' | 'broken'>): FaceMood {
-  const status = agentStatus(threads);
+/**
+ * The mood of an agent's face, from the threads it is shown for. Nothing else in the window decides one. A place that knows more
+ * of a thread than the index gives the `status` it shows, so that the face and the mark beside it say the same.
+ */
+export function moodOf(
+  threads: readonly ChatThread[], { ready, gone, broken, unknown }: Pick<AgentSummary, 'ready' | 'gone' | 'broken' | 'unknown'>, status: AgentStatus = agentStatus(threads),
+): FaceMood {
   if (status === 'needsYou' || status === 'working') return MOODS[status];
-  if (gone || broken || !ready) return 'asleep';
+  if (gone || broken || (!ready && !unknown)) return 'asleep';
   if (status !== 'idle') return MOODS[status];
   return threads.some((t) => t.unread > 0) ? 'done' : 'idle';
 }

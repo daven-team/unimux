@@ -8,7 +8,8 @@ import { cellOwners } from '../../../shared/detached';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName } from '../../../shared/ssh';
 import { getProfile } from '../../../shared/state';
-import { waitAge, waitText, waitTone, type WaitingEntry } from '../../../shared/waiting';
+import { markOf } from '../../../shared/stateMarks';
+import { waitAge, waitState, waitText, waitTone, type WaitingEntry } from '../../../shared/waiting';
 import type { AppState, CliKind } from '../../../shared/types';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -23,9 +24,6 @@ import { PanelEmpty } from './PanelEmpty';
 import { ProviderIcon } from './ProviderIcons';
 import { StatusMark } from './StatusMark';
 import './waitingPanel.css';
-
-/** The status mark of a row's tone: a question, a failure or a finished turn (the same marks as on the cell and its tab). */
-const TONE_MARK = { attention: 'ask', error: 'error', done: 'done' } as const;
 
 interface RowInfo { label: string; place: string; agent: CliKind | 'ssh'; detached: boolean }
 
@@ -103,7 +101,7 @@ export function WaitingPanel() {
             const what = waitText(entry);
             const age = waitAge(entry.since, now);
             const since = new Date(entry.since).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
-            const tone = waitTone(entry.kind);
+            const mark = markOf(waitState(entry.kind), 'cell');
             return (
               <Item
                 key={entry.cellId}
@@ -115,7 +113,7 @@ export function WaitingPanel() {
                 media={<AgentMark agent={info.agent} />}
                 title={<span data-testid="waiting-name" title={info.label}>{info.label}</span>}
                 description={<>
-                  <span className={cx('waiting-what', entry.kind !== 'limit' && `is-${tone}`)}><StatusMark kind={entry.kind === 'limit' ? 'limit' : TONE_MARK[tone]} /><span data-testid="waiting-what">{tr(what.key, what.params)}</span></span>
+                  <span className={cx('waiting-what', `is-${waitTone(entry.kind)}`)}>{mark && <StatusMark kind={mark} />}<span data-testid="waiting-what">{tr(what.key, what.params)}</span></span>
                   <span data-testid="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
                 </>}
                 meta={<>

@@ -1,14 +1,20 @@
+// @vitest-environment jsdom
 // One word and one mark for each state (shared/stateMarks.ts), and the one drawing of them (components/StatusMark.tsx).
 import { readFileSync, readdirSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { translate } from '../src/shared/i18n';
 import { APP_STATES, MARK_COLORS, MARK_PARTS, markOf, wordOf, type MarkKind } from '../src/shared/stateMarks';
 import { stateMessages } from '../src/shared/stateMessages';
+import { ATTENTION_KINDS, waitState } from '../src/shared/waiting';
 
+vi.stubGlobal('mc', { platform: 'win32', on: () => () => undefined });
 // By a name TypeScript does not follow: these tests are checked without JSX.
 const drawing = '../src/renderer/src/components/StatusMark';
 const { StatusMark, statusKind } = await import(/* @vite-ignore */ drawing);
+const threadMarks = '../src/renderer/src/agent/threadMarks';
+const { StatusMark: ThreadMark } = await import(/* @vite-ignore */ threadMarks);
 
 describe('the language of states', () => {
   it('has the marks of the table, in every place', () => {
@@ -63,5 +69,26 @@ describe('the language of states', () => {
     expect(statusKind('waiting', true, undefined, 'usage-limit')).toBe('limit');
     expect(statusKind('waiting', true, undefined, 'server_error')).toBe('error');
     expect(statusKind('working', false, undefined, 'usage-limit')).toBe('working');
+  });
+
+  it('gives every wait of a cell the mark of its state, on the cell and in the lists', () => {
+    // Codex asks for an approval as `input`.
+    for (const kind of ATTENTION_KINDS) expect([statusKind('waiting', false, kind), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
+    expect(statusKind('waiting', false, undefined)).toBe('done');
+    expect((['limit', 'error', 'failed', 'done'] as const).map((kind) => markOf(waitState(kind), 'cell'))).toEqual(['limit', 'error', 'error', 'done']);
+  });
+
+  it('takes the mark and the word of a chat from the same table', () => {
+    const states = { working: 'working', error: 'failed', cutOff: 'cutOff', limit: 'limit' } as const;
+    for (const [status, state] of Object.entries(states)) {
+      const html = renderToStaticMarkup(createElement(ThreadMark, { status }));
+      expect(html).toContain(`data-state="${markOf(state, 'chat')}"`);
+      expect(html).toContain(`aria-label="${translate('en', wordOf(state)!.key)}"`);
+    }
+    expect(renderToStaticMarkup(createElement(ThreadMark, { status: 'idle' }))).toBe('');
+    const asks = (thread: object) => renderToStaticMarkup(createElement(ThreadMark, { status: 'needsYou', threads: [thread] }));
+    expect(asks({ status: 'idle', openQuestions: 1 })).toContain('aria-label="Has a question"');
+    // It does not say yet what the request of its running session is.
+    expect(asks({ status: 'needsYou', openQuestions: 1 })).toContain('aria-label="Needs you"');
   });
 });

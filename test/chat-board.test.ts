@@ -161,6 +161,8 @@ let threads: any[] = [];
 const list = vi.fn();
 const read = vi.fn(async (threadId: string): Promise<any> => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
 const workflows = { list: vi.fn(async (): Promise<any[]> => [{ id: 'w', name: 'Release' }]), runs: vi.fn(async (): Promise<any[]> => []) };
+const definition = (name: string, icon: string) => ({ name, description: '', color: null, unimux: { icon, displayName: 'Ala' } });
+const catalog = { list: vi.fn(async (projectId?: string): Promise<any[]> => [{ agentRef: `project:${projectId}:ala`, projectId, scope: 'project', editable: true, problems: [], def: definition('ala', projectId === 'p2' ? 'frog' : 'owl') }]) };
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -178,6 +180,7 @@ describe('ThreadsBoard', () => {
         on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
         chat: { list, visible: vi.fn(), read },
         workflows,
+        catalog,
         detach: { revealCell: vi.fn(), focus: vi.fn() },
         applyStateEdit: () => new Promise(() => undefined),
       },
@@ -271,6 +274,30 @@ describe('ThreadsBoard', () => {
     expect(q('board-entry-run-r')).toBeNull();
     expect(tile.container.textContent).toBe('');
     await tile.unmount();
+  });
+
+  it('shows the same limit the same way for a cell and for a chat, once and not as an error', async () => {
+    await act(async () => store.setUi({ waits: { c1: { kind: 'limit', error: 'usage-limit', since: Date.now() } } }));
+    await upsert(thread('lim', { standstill: 'limit' }));
+    expect(entriesIn('waiting').sort()).toEqual(['cell-c1', 'thread-lim']);
+    for (const id of ['cell-c1', 'thread-lim']) {
+      const row = q(`board-entry-${id}`);
+      const [mark, reason] = [row.querySelector('[data-testid="state-mark"]')!, row.querySelector('.board-entry__reason')!];
+      expect([mark.getAttribute('data-state'), mark.getAttribute('aria-hidden'), reason.className, reason.textContent], id).toEqual(['limit', 'true', 'board-entry__reason', 'Usage limit reached']);
+    }
+    // Without a reason beside it the mark says what it means.
+    expect(q('board-entry-cell-c2').querySelector('[data-testid="state-mark"]')!.getAttribute('aria-label')).toBe('Working');
+  });
+
+  it('shows every agent awake with the face of its file, also in CLI mode, which reads no list, and of another project', async () => {
+    store.update((s: any) => ({ ...s, projects: [...s.projects, { ...s.projects[0], id: 'p2', name: 'Blog', tabs: [] }] }));
+    await upsert(
+      thread('new', { unread: 2 }), thread('bad', { unseenFailure: 'provider' }),
+      thread('here', { agentRef: 'project:p:ala', unread: 1 }), thread('there', { agentRef: 'project:p2:ala', projectId: 'p2', unread: 1 }), thread('broke', { agentRef: 'project:p2:ala', projectId: 'p2', unseenFailure: 'provider' }),
+    );
+    const face = (id: string) => { const el = q(`board-entry-thread-${id}`).querySelector<HTMLElement>('.agent-avatar')!; return [el.dataset.agentIcon, el.dataset.mood]; };
+    expect(['new', 'bad', 'here', 'there', 'broke'].map(face)).toEqual([['cat', 'done'], ['cat', 'worried'], ['owl', 'done'], ['frog', 'done'], ['frog', 'worried']]);
+    expect(q('board-entry-thread-there').textContent).toContain('Ala · Blog');
   });
 
   it('keeps finished entries folded until they are asked for', async () => {
@@ -383,5 +410,7 @@ describe('ThreadsBoard', () => {
     await upsert(thread('late', { unread: 1, standstill: 'queue' }));
     expect(entriesIn('needsYou')).toContain('thread-late');
     expect(q('board-entry-thread-late').querySelector('[data-state="ask"]')).not.toBeNull();
+    // The face says the same as the mark beside it.
+    expect(q('board-entry-thread-late').querySelector('.agent-avatar')!.getAttribute('data-mood')).toBe('waiting');
   });
 });
