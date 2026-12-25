@@ -86,6 +86,7 @@ import { needsYouMessages } from './needsYouMessages';
 import { questionMessages } from './questionMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
+import { agentRemovalMessages } from './agentRemovalMessages';
 /** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
@@ -161,6 +162,7 @@ export const messages = {
   ...chatPictureMessages,
   ...chatComposerMessages,
   ...agentDefMessages,
+  ...agentRemovalMessages,
   ...skillsMessages,
   ...mcpServersMessages,
   ...orchestrationMessages,

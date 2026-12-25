@@ -7,7 +7,8 @@ import { BUILTIN, nameOfAgent } from '../agent/agentDirectory';
 import { tr as trNow, useI18n } from '../i18n';
 import { getS, useStore } from '../store';
 
-type Lists = readonly (readonly AgentEntry[])[];
+/** `null`: the app did not answer. */
+type Lists = readonly (readonly AgentEntry[] | null)[];
 type Project = { id: string; name: string };
 type Tr = ReturnType<typeof useI18n>['tr'];
 
@@ -22,12 +23,12 @@ function listsFor(refs: readonly string[]): string {
 }
 
 const readLists = (wanted: string): Promise<Lists> =>
-  Promise.all((JSON.parse(wanted) as (string | null)[]).map((id) => window.mc.catalog.list(id ?? undefined).catch(() => [])));
+  Promise.all((JSON.parse(wanted) as (string | null)[]).map((id) => window.mc.catalog.list(id ?? undefined).catch(() => null)));
 
 /** The agents of all lists, each once. */
 function namedIn(lists: Lists, settings: ProviderNameSource, projects: readonly Project[]): readonly NamedAgent[] {
   const projectOf = (entry: AgentEntry) => (lists.length > 1 ? projects.find((p) => p.id === entry.projectId)?.name : undefined);
-  const named = lists.flat().map((entry): [string, NamedAgent] => [entry.agentRef, { ...namedAgent(entry, settings), project: projectOf(entry) }]);
+  const named = lists.flatMap((list) => list ?? []).map((entry): [string, NamedAgent] => [entry.agentRef, { ...namedAgent(entry, settings), project: projectOf(entry) }]);
   return [...new Map(named).values()];
 }
 
@@ -37,12 +38,13 @@ function nameIn(agents: readonly NamedAgent[], agentRef: string, settings: Provi
   return agent ? agentLabel(agent, agents, tr) : nameOfAgent(agentRef);
 }
 
-/** What to call each of `refs`, as the choices of agents do; the name of the file until the files were read and for one that is gone. */
-export function useAgentNames(refs: readonly string[]): (agentRef: string) => string {
+/** What to call each of `refs`, as the choices of agents do; the name of the file until the files were read and for one that is gone,
+ *  which `marksGone` says too. */
+export function useAgentNames(refs: readonly string[], marksGone = false): (agentRef: string) => string {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings) as ProviderNameSource;
   const projects = useStore((st) => st.s.projects) as readonly Project[];
-  const [lists, setLists] = useState(NONE);
+  const [{ of, lists }, setRead] = useState({ of: '', lists: NONE });
   const wanted = listsFor(refs);
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export function useAgentNames(refs: readonly string[]): (agentRef: string) => st
     let lastRead = 0;
     const refresh = () => {
       const read = ++lastRead;
-      void readLists(wanted).then((all) => { if (read === lastRead) setLists(all); });
+      void readLists(wanted).then((all) => { if (read === lastRead) setRead({ of: wanted, lists: all }); });
     };
     refresh();
     const off = window.mc.on('catalog:changed', refresh);
@@ -62,7 +64,12 @@ export function useAgentNames(refs: readonly string[]): (agentRef: string) => st
   }, [wanted]);
 
   const agents = useMemo(() => namedIn(lists, settings, projects), [lists, settings, projects]);
-  return useCallback((agentRef) => nameIn(agents, agentRef, settings, tr), [agents, settings, tr]);
+  const canTell = marksGone && of === wanted && lists.every((list) => list !== null);
+  return useCallback((agentRef) => {
+    const name = nameIn(agents, agentRef, settings, tr);
+    const isGone = canTell && !agentRef.startsWith(BUILTIN) && !agents.some((a) => a.agentRef === agentRef);
+    return isGone ? tr('{name} (niedostępny)', { name }) : name;
+  }, [agents, settings, tr, canTell]);
 }
 
 /** The same once, outside React. */

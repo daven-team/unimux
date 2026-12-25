@@ -35,3 +35,12 @@ it('tells namesakes of two projects apart by the project, and names an agent of 
   expect(await names.readAgentNames(refs)).toEqual(wanted);
   expect(await names.readAgentNames(['project:a:rev-fast'])).toEqual(['Recenzent']);
 });
+
+it('says that an agent is gone only when the files were read', async () => {
+  const List = () => h('p', null, ['unimux:helper', 'unimux:gone', 'builtin:claude'].map(names.useAgentNames(['unimux:helper', 'unimux:gone'], true)).join('|'));
+  const shown = async () => { mounted = await mount(h(List)); await act(async () => { await Promise.resolve(); }); return mounted.container.textContent; };
+  list.mockRejectedValueOnce(new Error('busy'));
+  expect(await shown()).toBe('helper|gone|Claude Code');
+  await mounted!.unmount();
+  expect(await shown()).toBe('Pomocnik|gone (niedostępny)|Claude Code');
+});

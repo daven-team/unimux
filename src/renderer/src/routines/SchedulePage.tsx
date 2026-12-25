@@ -120,7 +120,7 @@ function History({ routine }: { routine: RoutineView }) {
 /** Whom a routine runs and where. */
 function useTargetText(routines: readonly Routine[]): (target: Routine['target']) => string {
   const { tr } = useI18n();
-  const nameOf = useAgentNames(routines.flatMap(({ target }) => (target.kind === 'agent' ? target.agentRef : [])));
+  const nameOf = useAgentNames(routines.flatMap(({ target }) => (target.kind === 'agent' ? target.agentRef : [])), true);
   const projects = useStore((st) => st.s.projects);
   const profiles = useStore((st) => st.s.profiles);
   return (target) => {

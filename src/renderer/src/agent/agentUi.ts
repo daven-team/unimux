@@ -16,8 +16,8 @@ import { getS, getUi, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, goneAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
-import { ChatRequestError, failureOf, failureText } from './chatErrors';
-import { changeContent, contentOf, draftKey, returnToContent, type DraftThread } from './composerContent';
+import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
+import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
 import { withFolderTrust } from './folderTrust';
 import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
 
@@ -38,10 +38,12 @@ export interface AgentUi {
   isChatWanted: boolean;
   /** A text prepared for the composer of `key` (a thread id or `draftKey`). */
   composerSeed: { key: string; text: string } | null;
+  /** Agents the user has just removed, while their chats go to the archive: the list does not show them any more. */
+  leavingAgents: readonly string[];
 }
 
 export const useAgentUi = create<AgentUi>(() => ({
-  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, isChatCovered: false, isChatWanted: false, composerSeed: null,
+  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, isChatCovered: false, isChatWanted: false, composerSeed: null, leavingAgents: [],
 }));
 
 function changeTabs(change: (open: readonly string[]) => string[]): void {
@@ -185,13 +187,41 @@ export function closeTab(id: string): void {
   followProject(getS().activeProjectId);
 }
 
-/** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
-export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
+async function setArchived(threadId: string, archived: boolean): Promise<ChatFailure | null> {
   // A message that still waits for its picture would bring the thread back: it stays in the composer.
   if (archived && contentOf(threadId).due) changeContent(threadId, { due: false });
   const failure = await chatFailure(() => window.mc.chat.archive(threadId, archived));
+  if (!failure && archived) closeTab(threadId);
+  return failure;
+}
+
+/** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
+export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
+  const failure = await setArchived(threadId, archived);
   if (failure) toast(tr(failureText(failure)), 'error');
-  else if (archived) closeTab(threadId);
+}
+
+/** Puts several threads away; whether all of them went. The user hears once about those that stayed. */
+export async function archiveThreads(threadIds: readonly string[]): Promise<boolean> {
+  // The one on the screen comes last: its place would else go to another one that is about to leave.
+  const { visibleThreadId } = useAgentUi.getState();
+  const ids = [...threadIds].sort((a, b) => Number(a === visibleThreadId) - Number(b === visibleThreadId));
+  const failures: ChatFailure[] = [];
+  // One after another, as Git may have to remove their worktrees from one repository.
+  for (const id of ids) {
+    const failure = await setArchived(id, true);
+    if (failure) failures.push(failure);
+  }
+  if (failures.length > 0) toast(tr('Czaty, które zostały na liście: {count}. {error}', { count: failures.length, error: tr(failureText(failures[0])) }), 'error');
+  return failures.length === 0;
+}
+
+/** Leaves the empty chat with an agent that was removed; one with a text stays, so that the text is not lost. */
+export function leaveDraft(agentRef: string): void {
+  const { draft } = useAgentUi.getState();
+  if (draft?.agentRef !== agentRef || !isEmptyContent(draftKey(draft))) return;
+  useAgentUi.setState({ draft: null });
+  followProject(getS().activeProjectId);
 }
 
 export async function renameThread(threadId: string, title: string): Promise<void> {

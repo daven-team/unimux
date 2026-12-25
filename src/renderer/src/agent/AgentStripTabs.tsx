@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
+import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { AgentAvatar } from './AgentAvatar';
@@ -10,6 +11,7 @@ import { agentStatus } from './agentDirectory';
 import { closeTab, openThread, useAgent, useAgentUi, useIsChatInFront } from './agentUi';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
+import { archiveItem } from './threadMenu';
 
 function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean }) {
   const { tr } = useI18n();
@@ -42,6 +44,13 @@ function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean
       title={`${title}\n${agent.name}`}
       onClick={() => openThread(thread.id)}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { id: 'close', label: tr('Zamknij kartę'), icon: 'close', testId: 'thread-menu-close', onSelect: () => closeTab(thread.id) },
+          archiveItem(thread),
+        ]);
+      }}
       onAuxClick={(e) => { if (e.button === 1) closeTab(thread.id); }}
     >
       <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} size="xs" /></span>

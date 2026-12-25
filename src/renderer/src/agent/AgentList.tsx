@@ -1,13 +1,14 @@
 /** The home panel of Agent mode: the agents of the project with their threads. Reached only through `import()` (panelRegistry.tsx). */
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { agentMark } from '../../../shared/agentNames';
 import type { ChatThread } from '../../../shared/chat';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { createProject, switchProject } from '../actions';
-import { agentMenu, copyAgent, KEPT_IN, removeAgent } from '../catalog/agentActions';
+import { agentMenu, copyAgent, goneMenu, KEPT_IN } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
+import { removeAgent, removeFromList } from '../catalog/agentRemoval';
 import { useI18n } from '../i18n';
 import { ConductorChannelsSection } from '../routines/ConductorView';
 import { openSettings } from '../settings/openSettings';
@@ -29,11 +30,12 @@ import {
   type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
-import { archiveThread, openDraft, openThread, renameThread, useAgentUi } from './agentUi';
+import { openDraft, openThread, renameThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
 import { RenameField } from './RenameField';
-import { useThreads } from './threadIndex';
+import { listThreads, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
+import { archiveItem } from './threadMenu';
 import './agentMode.css';
 
 type Folds = Readonly<Record<string, boolean>>;
@@ -75,10 +77,7 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [
           { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'thread-menu-rename', onSelect: () => setRenaming(true) },
-          {
-            id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'thread-menu-archive',
-            onSelect: () => void archiveThread(thread.id, !thread.archived),
-          },
+          archiveItem(thread),
         ]);
       }}
     />
@@ -106,6 +105,13 @@ interface AgentRowsProps {
   onFold: (open: boolean) => void;
   isArchiveOpen: boolean;
   onFoldArchive: (open: boolean) => void;
+}
+
+/** The row of the agent before `row`, else of the one after it. */
+function nextAgentRow(row: HTMLElement): HTMLElement | undefined {
+  const rows = [...row.parentElement?.querySelectorAll<HTMLElement>('[aria-level="1"]') ?? []];
+  const at = rows.indexOf(row);
+  return rows[at - 1] ?? rows[at + 1];
 }
 
 const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [main, ...side] : side);
@@ -137,8 +143,25 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
       ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
     ].join('\n');
   const today = formatUsd(useTodayCost(agentRef), language);
+  const item = useRef<HTMLDivElement>(null);
+  // The row of a removed agent would take the focus with it. A layout effect ends while the row is still in the page.
+  useLayoutEffect(() => {
+    const el = item.current;
+    return () => { if (el && el === document.activeElement) nextAgentRow(el)?.focus(); };
+  }, []);
+
+  /** With the Delete key or the menu, when there is something to remove. */
+  function remove(): void {
+    if (gone) void removeFromList(agent, confirm);
+    else if (!agent.builtin && !broken) void removeAgent(agentRef, confirm);
+  }
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
+    if (e.key === 'Delete' && e.target === e.currentTarget && !e.repeat) {
+      e.preventDefault();
+      remove();
+      return;
+    }
     if (!canFold || e.target !== e.currentTarget || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
     e.preventDefault();
     onFold(e.key === 'ArrowRight');
@@ -146,19 +169,24 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
 
   function onContextMenu(e: MouseEvent): void {
     e.preventDefault();
-    if (gone) return;
+    if (gone) {
+      return openMenu(e.clientX, e.clientY, goneMenu({ builtin: agent.builtin, hasChats: listThreads({ agentRef }).length > 0 }, {
+        openSettings: () => openSettings('providers', { provider: agent.provider }), remove,
+      }));
+    }
     openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
       open: () => openAgentEditor({ agentRef, projectId }),
       startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
       duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
       copyTo: (to) => void copyAgent(agentRef, to, projectId, confirm),
-      remove: () => void removeAgent(agentRef, confirm),
+      remove,
     }));
   }
 
   return (
     <>
       <Item
+        ref={item}
         aria-level={1}
         aria-expanded={hasThreads ? isOpen : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
@@ -215,6 +243,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const newAgent = useNewAgentHandler();
   const threads = useThreads({ projectId, includeArchived: true });
   const selected = useAgentUi((ui) => ui.selectedAgentRef);
+  const leaving = useAgentUi((ui) => ui.leavingAgents);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Folds>({});
   const [openArchives, setOpenArchives] = useState<Folds>({});
@@ -222,7 +251,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const isSearch = query.trim() !== '';
   // What the user archived of an agent that is gone is only searched for.
   const kept = isSearch ? threads : threads.filter((t) => !t.archived);
-  const listed = isComplete ? [...agents, ...goneAgents(kept, agents, settings)] : agents;
+  const listed = isComplete ? [...agents, ...goneAgents(kept, agents, settings).filter((a) => !leaving.includes(a.agentRef))] : agents;
   const rows = listed.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
   const results = searchAgents(rows, query);
   const target = agents.find((a) => a.agentRef === selected) ?? agents[0];

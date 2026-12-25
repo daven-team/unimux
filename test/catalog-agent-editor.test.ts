@@ -39,7 +39,7 @@ let React: any; let store: any; let ui: any; let host: any; let parts: any[];
 let mounted: Mounted;
 let files: AgentEntry[] = [];
 const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn(); const chats = vi.fn(async (): Promise<object[]> => []);
+const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn(); const chats = vi.fn(async (_filter?: object): Promise<object[]> => []); const archive = vi.fn(); const readChat = vi.fn();
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
@@ -69,13 +69,14 @@ beforeAll(async () => {
       revealPath: reveal,
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { visible: vi.fn(), list: chats, models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
+      chat: { visible: vi.fn(), list: chats, archive, read: readChat, models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
       providers: { list: async () => [view('claude', 'Claude'), view('codex', 'Codex')], secretNames: async () => [] },
       catalog: {
         list: async () => [...BUILTIN, ...files],
         read: async (ref: string) => { const found = files.find((f) => f.agentRef === ref); return found ? { ok: true, entry: found } : { ok: false, code: 'notFound' }; },
         save, duplicate, remove,
       },
+      ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
       skills: { list: async () => [skill('user:git-review'), skill('user:lint'), skill('user:off', false)] },
       applyStateEdit: () => new Promise(() => undefined),
     },
@@ -173,17 +174,153 @@ describe('agents with files in the list', () => {
     expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
   });
 
-  it('says what happens to the chats of the agent before it is removed', async () => {
-    chats.mockImplementation(async () => [{ id: 't' }]);
-    try {
+  describe('with chats', () => {
+    const ref = 'unimux:reviewer';
+    const thread = (id: string, o: object = {}) => ({ id, agentRef: ref, projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'codex', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o });
+    let threads: any[] = [];
+    const emit = (channel: string, ...args: unknown[]) => { for (const cb of listeners[channel] ?? []) cb(...args); };
+    const tell = (upserts: object[], removed: string[] = []) => act(async () => emit('chat:threads', { upserts, removed }));
+    const have = async (...all: any[]) => { threads = all; await tell(all); };
+    const row = () => q('agent-item-unimux-reviewer');
+    const question = () => q('dialog-confirm').textContent;
+    const archivedNow = () => archive.mock.calls.map(([id, archived]) => { expect(archived).toBe(true); return id; });
+
+    beforeEach(() => {
+      chats.mockImplementation(async () => threads.filter((t) => !t.archived));
+      archive.mockReset().mockImplementation(async (id: string) => {
+        threads = threads.map((t) => (t.id === id ? { ...t, archived: true, status: 'stopped' } : t));
+        // The app tells the windows a little after it answers.
+        setTimeout(() => emit('chat:threads', { upserts: threads.filter((t) => t.id === id), removed: [] }));
+        return { ok: true };
+      });
+      readChat.mockReset().mockResolvedValue({ ok: true, page: { events: [] } });
+      remove.mockImplementation(async () => { files = []; emit('catalog:changed'); return { ok: true }; });
+      act(() => store.update((s: any) => ({ ...s, projects: [s.projects[0], { ...s.projects[0], id: 'q', name: 'Shop' }] })));
+    });
+    afterEach(async () => {
+      await tell([], threads.map((t) => t.id));
+      chats.mockImplementation(async () => []);
+    });
+
+    it('takes the agent off the list with its chats in every project, once its file is gone', async () => {
+      await have(thread('Login'), thread('Prices', { projectId: 'q' }), thread('Old', { archived: true }));
+      await act(async () => { ui.openThread('Login'); });
       await menu('agent-item-unimux-reviewer');
       await click(q('agent-menu-remove'));
-      expect(chats).toHaveBeenLastCalledWith({ agentRef: 'unimux:reviewer' });
-      expect(q('dialog-confirm').textContent).toContain('The chats with this agent stay in the list, but without this file you cannot continue them.');
+      expect(chats).toHaveBeenLastCalledWith({ agentRef: ref });
+      expect(question()).toContain('the chats with this agent to the archive, where you can still read them');
+      expect(question()).toContain('This includes chats in other projects: Shop.');
+      expect(question()).not.toMatch(/Working|waiting|queued/);
+      // Nothing happens to them before the user agrees and the file is gone.
       await click(q('confirm-cancel'));
-    } finally {
-      chats.mockImplementation(async () => []);
-    }
+      expect([remove.mock.calls.length, archive.mock.calls.length]).toEqual([0, 0]);
+      let gone!: (result: object) => void;
+      remove.mockImplementation(() => new Promise((resolve) => { gone = resolve; }));
+      await press(row(), 'Delete');
+      await click(q('confirm-ok'));
+      expect([remove.mock.calls.length, archive.mock.calls.length]).toEqual([1, 0]);
+      files = [];
+      await changed();
+      // Its chats are still open, but the user has removed it.
+      expect(row()).toBeNull();
+      await act(async () => gone({ ok: true }));
+      await settle();
+      expect(archivedNow().sort()).toEqual(['Login', 'Prices']);
+      expect(row()).toBeNull();
+      expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, leavingAgents: [] });
+      await typeInto(q('agent-search').querySelector('input')!, 'login');
+      expect(q('thread-item-Login')).not.toBeNull();
+    });
+
+    it('keeps the chats when the file could not be removed', async () => {
+      await have(thread('Login'));
+      for (const code of ['conflict', 'noBin']) {
+        remove.mockResolvedValue({ ok: false, code });
+        await press(row(), 'Delete');
+        await click(q('confirm-ok'));
+        if (code === 'noBin') await click(q('confirm-cancel'));
+        await settle();
+      }
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(archive).not.toHaveBeenCalled();
+      expect(ui.useAgentUi.getState().leavingAgents).toEqual([]);
+    });
+
+    it('says which chats are in the middle of something', async () => {
+      await have(thread('Build', { status: 'working' }), thread('Ask', { status: 'needsYou', needsYou: true }), thread('Later', { status: 'stopped', standstill: 'queue' }), thread('Quiet'));
+      const queued = { ok: true, page: { events: [{ event: { type: 'queueChanged', items: [{ id: 'm' }] } }] } };
+      readChat.mockImplementation(async (id: string) => (id === 'Build' ? queued : { ok: true, page: { events: [...queued.page.events, { event: { type: 'queueChanged', items: [] } }] } }));
+      await press(row(), 'Delete');
+      await settle();
+      expect(question()).toContain('Working chats (1): Build. They will be stopped.');
+      expect(question()).toContain('Chats waiting for your answer (1): Ask. Their questions will be closed.');
+      expect(question()).toContain('Chats with queued messages (2): Build, Later. These messages will not be sent.');
+      expect(await axeViolations(q('dialog-confirm'))).toEqual([]);
+      await click(q('confirm-cancel'));
+      expect(archive).not.toHaveBeenCalled();
+    });
+
+    it('does the same from the editor, and leaves the empty chat with the agent', async () => {
+      await have(thread('Login', { projectId: 'q' }));
+      await click(row());
+      expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: ref });
+      await open({ agentRef: ref });
+      await click(q('agent-editor-menu'));
+      await click(q('agent-menu-remove'));
+      expect(question()).toContain('the chats with this agent to the archive');
+      await click(q('confirm-ok'));
+      await settle();
+      expect([archivedNow(), q('agent-editor'), row()]).toEqual([['Login'], null, null]);
+      expect(ui.useAgentUi.getState().draft).toBeNull();
+    });
+
+    it('takes one that is gone off the list, with a question only when there is more than one quiet chat', async () => {
+      files = [];
+      await changed();
+      await have(thread('Login'));
+      expect(row().textContent).toContain('This agent is gone');
+      await menu('agent-item-unimux-reviewer');
+      expect(menuItems()).toEqual(['leave']);
+      act(() => row().focus());
+      await click(q('agent-menu-leave'));
+      await settle();
+      expect([archivedNow(), q('dialog-confirm'), row()]).toEqual([['Login'], null, null]);
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('agent-item-builtin-codex');
+      expect(document.body.textContent).toContain('The chats with reviewer are in the archive.');
+
+      archive.mockClear();
+      await have(thread('A'), thread('B', { projectId: 'q' }));
+      await press(row(), 'Delete');
+      expect(question()).toContain('Remove the agent reviewer from the list?');
+      expect(question()).toContain('The chats with this agent (2) go to the archive');
+      await click(q('confirm-cancel'));
+      expect(archive).not.toHaveBeenCalled();
+      // One that stays keeps the row, which says so.
+      archive.mockResolvedValueOnce({ ok: false, code: 'busy' });
+      await press(row(), 'Delete');
+      await click(q('confirm-ok'));
+      await settle();
+      expect(archivedNow()).toHaveLength(2);
+      expect(row()).not.toBeNull();
+      expect(document.body.textContent).toContain('Chats that stayed in the list: 1.');
+
+      archive.mockClear();
+      await have(thread('Busy', { status: 'working' }));
+      await press(row(), 'Delete');
+      await settle();
+      expect(question()).toContain('Working chats (1): Busy.');
+      await click(q('confirm-cancel'));
+      expect(archive).not.toHaveBeenCalled();
+    });
+
+    it('leads to the settings of a provider that is turned off', async () => {
+      await have(thread('Pi', { agentRef: 'builtin:pi', provider: 'pi' }));
+      await menu('agent-item-builtin-pi');
+      expect(menuItems()).toEqual(['settings', 'leave']);
+      await click(q('agent-menu-settings'));
+      expect(store.getUi().settingsSection).toMatchObject({ section: 'providers', provider: 'pi' });
+      store.setUi({ settingsActive: false });
+    });
   });
 
   it('asks about an agent by the name the list shows, with its file below', async () => {

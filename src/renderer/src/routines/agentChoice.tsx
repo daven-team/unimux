@@ -49,11 +49,12 @@ interface ChoiceProps { value: string; onChange: (value: string) => void; testId
 export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & { agents: readonly AgentEntry[] | null }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
+  const name = value.slice(value.lastIndexOf(':') + 1);
   const named = agents?.map((entry) => namedAgent(entry, settings as ProviderNameSource)) ?? [];
   return (
     <Select value={value} testId={testId} onChange={(e) => onChange(e.target.value)}>
       {/* Not read yet, or its file is gone: the choice stays until the user makes another one. */}
-      {!agents?.some((entry) => entry.agentRef === value) && <option value={value}>{value ? value.slice(value.lastIndexOf(':') + 1) : tr('Wybierz agenta')}</option>}
+      {!agents?.some((entry) => entry.agentRef === value) && <option value={value}>{!value ? tr('Wybierz agenta') : agents ? tr('{name} (niedostępny)', { name }) : name}</option>}
       {named.map((agent) => <option key={agent.agentRef} value={agent.agentRef}>{agentLabel(agent, named, tr)}</option>)}
     </Select>
   );

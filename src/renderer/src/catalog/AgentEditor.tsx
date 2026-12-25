@@ -30,8 +30,9 @@ import { Select } from '../ui/Select';
 import { Switch } from '../ui/Switch';
 import { Textarea } from '../ui/Textarea';
 import { cx } from '../ui/cx';
-import { agentMenu, copyAgent, KEPT_IN, removeAgent, request } from './agentActions';
+import { agentMenu, copyAgent, KEPT_IN, request } from './agentActions';
 import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
+import { removeAgent } from './agentRemoval';
 import {
   agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, freeTitle, hexColor, isReadable, NAME_PROBLEM,
   permissionOptions, refForForm, shownName, skillNotes, STARTERS_PROBLEM, TAKEN_PROBLEM, withModel, withProvider, type AgentDefaults, type AgentForm,
