@@ -6,6 +6,7 @@
 //! in the vault. Nothing here logs what a CLI printed.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use tokio::task::AbortHandle;
 use unimux_agents::cli::status::{CliSource, CliState, CliStatus, Env, clean_env, get_env, resolve_exec_file};
 use unimux_agents::cli::system::{process_env, run_program};
 use unimux_agents::cli::{CLI_WAIT_MS, ExecRequest, ExecResult, GetOptions, Os};
+use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 use unimux_providers::status::parse_probe;
 use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod};
 
@@ -182,18 +184,77 @@ struct Active {
     task: Option<AbortHandle>,
 }
 
+/// Who is signed in, kept in `<data>/providers` over a restart: `{ "version": 1, "signedIn": ["<id>"] }`. Who is signed out
+/// is not: the user may sign in outside of unimux, and most programs have no command that tells. A file with `version > 1` is
+/// read but never written.
+const KNOWN_FILE: &str = "signins.json";
+
+/// Provider id -> signed in.
+struct Known {
+    path: PathBuf,
+    read_only: bool,
+    signed_in: BTreeMap<String, bool>,
+}
+
+impl Known {
+    fn load(path: PathBuf) -> Self {
+        let json = std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let version = json.as_ref().and_then(|j| j.get("version")).and_then(Value::as_u64).unwrap_or(0);
+        let entries = json.as_ref().filter(|_| version > 0).and_then(|j| j.get("signedIn")).and_then(Value::as_array);
+        let signed_in = entries.into_iter().flatten().filter_map(|id| Some((id.as_str()?.to_string(), true))).collect();
+        Self { path, read_only: version > 1, signed_in }
+    }
+
+    /// A failed write keeps the answers for this run only.
+    fn save(&self) {
+        if self.read_only {
+            return;
+        }
+        let ids: Vec<&String> = self.signed_in.iter().filter(|(_, signed_in)| **signed_in).map(|(id, _)| id).collect();
+        let body = json!({ "version": 1, "signedIn": ids });
+        let result = self.path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
+            let text = serde_json::to_string_pretty(&body).map_err(std::io::Error::other)?;
+            atomic_write(&self.path, text.as_bytes(), &AtomicWriteOptions::default())
+        });
+        if let Err(e) = result {
+            eprintln!("provider sign-ins: not saved: {e}");
+        }
+    }
+}
+
 /// The sign-ins that run (by session id) and who is known to be signed in.
-#[derive(Default)]
 pub struct SignIns {
     active: Mutex<BTreeMap<String, Active>>,
-    known: Mutex<BTreeMap<String, bool>>,
+    known: Mutex<Known>,
     acp: Mutex<Option<Arc<dyn AcpSignIn>>>,
 }
 
 impl SignIns {
+    /// `dir` is `<data>/providers`.
+    pub(super) fn new(dir: &Path) -> Self {
+        Self { active: Mutex::default(), known: Mutex::new(Known::load(dir.join(KNOWN_FILE))), acp: Mutex::default() }
+    }
+
     /// Provider id -> signed in, as the last sign-in, sign-out or status command said.
     pub(super) fn known(&self) -> BTreeMap<String, bool> {
-        self.known.lock().clone()
+        self.known.lock().signed_in.clone()
+    }
+
+    pub(super) fn remember(&self, provider: &str, signed_in: bool) {
+        let mut known = self.known.lock();
+        if known.signed_in.insert(provider.to_string(), signed_in) != Some(signed_in) {
+            known.save();
+        }
+    }
+
+    /// Drops what is known of the providers `is_gone` names.
+    pub(super) fn forget(&self, is_gone: impl Fn(&str) -> bool) {
+        let mut known = self.known.lock();
+        let before = known.signed_in.len();
+        known.signed_in.retain(|id, _| !is_gone(id));
+        if known.signed_in.len() != before {
+            known.save();
+        }
     }
 
     /// The providers a sign-in runs for.
@@ -367,7 +428,7 @@ impl ProviderService {
         let Some(mut active) = self.sign_ins.take(session) else { return };
         active.session.phase = phase;
         if phase == "done" {
-            self.sign_ins.known.lock().insert(active.session.provider.clone(), true);
+            self.sign_ins.remember(&active.session.provider, true);
             self.sign_in_changed(&active.session.provider);
         }
         self.emit_sign_in(active.session.event(message));
@@ -417,7 +478,7 @@ impl ProviderService {
             None
         };
         if let Some(signed_in) = answer {
-            self.sign_ins.known.lock().insert(id.as_str().to_string(), signed_in);
+            self.sign_ins.remember(id.as_str(), signed_in);
         }
         answer
     }
@@ -456,7 +517,7 @@ impl ProviderService {
             return Err("failed");
         }
         if signed_in.is_none() {
-            self.sign_ins.known.lock().insert(id.to_string(), false);
+            self.sign_ins.remember(id, false);
         }
         Ok(())
     }

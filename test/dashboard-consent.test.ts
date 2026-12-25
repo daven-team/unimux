@@ -142,10 +142,11 @@ describe('the consent dialog', () => {
 });
 
 describe('the queue of questions', () => {
+  // The dialog is a part of its own that loads at the first question: on a busy machine that takes longer than a second.
   const open = async (...requests: Question[]) => {
     mounted ??= await mount(h(host.ConsentDialogHost));
     await act(async () => { for (const request of requests) emit(request); });
-    await vi.waitFor(() => expect(find('consent-dialog')).not.toBeNull());
+    await vi.waitFor(() => expect(find('consent-dialog')).not.toBeNull(), 10_000);
   };
 
   it('queues requests and drops withdrawn ones', async () => {
@@ -206,7 +207,7 @@ describe('the queue of questions', () => {
     await open(question({ id: 'q1' }));
     await readable();
     await click(find('consent-allow'));
-    await vi.waitFor(() => expect(find('consent-dialog')).not.toBeNull());
+    await vi.waitFor(() => expect(find('consent-dialog')).not.toBeNull(), 10_000);
     await readable();
     await click(find('consent-allow'));
     expect([answerConsent.mock.calls.length, find('consent-dialog')]).toEqual([2, null]);

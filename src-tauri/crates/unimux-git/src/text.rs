@@ -116,15 +116,25 @@ fn tail_of(text: &str, max: usize) -> String {
     format!("…{}", tail.trim_start_matches(is_js_space))
 }
 
-/// How much of a failed run is kept, and how much of the line with the reason.
-const ERROR_UNITS: usize = 600;
+/// The end of a long text after `…`: whole lines, unless the line that is cut is most of it.
+fn last_lines(text: &str, max: usize) -> String {
+    let tail = tail_of(text, max);
+    match tail.split_once('\n') {
+        Some((_, lines)) if tail != text && lines.encode_utf16().count() >= max / 2 => format!("…\n{lines}"),
+        _ => tail,
+    }
+}
+
+/// How much of a failed run is kept, and how much of the line with the reason. Git ends one message of its own at 4 KB, so all
+/// of it fits with what stands around it.
+const ERROR_UNITS: usize = 8000;
 const REASON_CHARS: usize = 300;
 
 /// The error of a failed run: like [`trim_git_text`], but a long one never loses the first line that says what is wrong. Git
 /// names the reason first and lists the files after it, so the tail alone would be a list of files.
 pub fn git_error_text(value: &str) -> String {
     let text = trim_git_text(value, usize::MAX);
-    let tail = tail_of(&text, ERROR_UNITS);
+    let tail = last_lines(&text, ERROR_UNITS);
     let Some(reason) = text.split('\n').find(|line| REASON.is_match(line)) else { return tail };
     if tail == text || tail.split('\n').skip(1).any(|line| line == reason) {
         return tail;
@@ -133,12 +143,8 @@ pub fn git_error_text(value: &str) -> String {
     if head.len() < js_trim(reason).len() {
         head.push('…');
     }
-    let rest = tail_of(&text, ERROR_UNITS.saturating_sub(head.encode_utf16().count()));
-    // Whole lines after the gap, unless the last line alone is longer than that.
-    match rest.split_once('\n') {
-        Some((_, lines)) => format!("{head}\n…\n{lines}"),
-        None => format!("{head}\n{rest}"),
-    }
+    let rest = last_lines(&text, ERROR_UNITS.saturating_sub(head.encode_utf16().count()));
+    format!("{head}\n{rest}")
 }
 
 #[cfg(test)]
@@ -182,18 +188,23 @@ mod tests {
     #[test]
     fn a_long_error_keeps_the_line_that_says_what_is_wrong() {
         // git 2.51: a pull over untracked files
-        let files: String = (0..30).map(|i| format!("\tnew-file-number-{i}.txt\n")).collect();
+        let list = |count: usize| (0..count).map(|i| format!("\tnew-file-number-{i:03}.txt\n")).collect::<String>();
+        let files = list(400);
         let reason = "error: The following untracked working tree files would be overwritten by merge:";
         let end = "Please move or remove them before you merge.\nAborting";
         let from = "From D:/lab/b\n   61ab924..ebeae8b  main       -> origin/main\n";
+        // Git's longest list of files (4 KB) comes whole, with all that stands around it.
+        let common = format!("{from}{reason}\n{}{end}", list(170));
+        assert_eq!(git_error_text(&common), common);
         let out = git_error_text(&format!("{from}{reason}\n{files}{end}\n"));
         assert!(out.starts_with(&format!("{reason}\n…\n\tnew-file-number-")), "{out}");
-        assert!(out.ends_with(&format!("\tnew-file-number-29.txt\n{end}")), "{out}");
-        assert!(out.encode_utf16().count() <= 603, "{out}");
+        assert!(out.ends_with(&format!("\tnew-file-number-399.txt\n{end}")), "{out}");
+        assert!(out.encode_utf16().count() <= 8003, "{out}");
         // a short one stays whole, and a reason the tail has is not said twice
         assert_eq!(git_error_text(&format!("{reason}\n\ta\n{end}\n")), format!("{reason}\n\ta\n{end}"));
         let late = git_error_text(&format!("{files}error: hook failed\n"));
-        assert_eq!((late.starts_with('…'), late.matches("hook failed").count()), (true, 1), "{late}");
+        assert_eq!((late.starts_with("…\n\tnew-file-number-"), late.matches("hook failed").count()), (true, 1), "{late}");
+        assert!(git_error_text(&files).starts_with("…\n\tnew-file-number-"));
         // the refused ref of a push, a server's own words, and a reason that is one very long line
         for line in [
             " ! [rejected]        main -> main (fetch first)",
@@ -202,8 +213,13 @@ mod tests {
         ] {
             assert!(git_error_text(&format!("{line}\n{files}{end}")).starts_with(line.trim()), "{line}");
         }
-        let wide = git_error_text(&format!("fatal: {}end", "x".repeat(900)));
-        assert!(wide.starts_with("fatal: x") && wide.ends_with("xend") && wide.encode_utf16().count() <= 605, "{wide}");
+        // a hook that prints one very long line before its last one
+        let hook = "husky - pre-commit hook exited with code 1";
+        let report = git_error_text(&format!("{}END-OF-REPORT\n{hook}", "x".repeat(9000)));
+        assert!(report.starts_with("…x") && report.ends_with(&format!("xEND-OF-REPORT\n{hook}")), "{report}");
+        assert_eq!(report.encode_utf16().count(), 8001);
+        let wide = git_error_text(&format!("fatal: {}end", "x".repeat(9000)));
+        assert!(wide.starts_with("fatal: x") && wide.ends_with("xend") && wide.encode_utf16().count() <= 8005, "{wide}");
     }
 
     #[test]
@@ -211,9 +227,9 @@ mod tests {
         assert_eq!(git_error_text("hint: a\nhint: b"), "hint: a\nhint: b");
         assert_eq!(git_error_text("error: x\r\nhint: y\n\n\n\nfatal: z\n"), "error: x\n\nfatal: z");
         assert_eq!(git_error_text("\x1b[31mred\x1b[0m"), "red");
-        let long = format!("{}end", "a".repeat(700));
+        let long = format!("{}end", "a".repeat(8100));
         let out = git_error_text(&long);
         assert!(out.starts_with('…'));
-        assert_eq!(out.encode_utf16().count(), 601);
+        assert_eq!(out.encode_utf16().count(), 8001);
     }
 }

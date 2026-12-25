@@ -120,8 +120,9 @@ import { automationsMessages } from './automationsMessages';
 import { skillsCalmMessages } from './skillsCalmMessages';
 import { teamCalmMessages } from './teamCalmMessages';
 import { calmMessages } from './calmMessages';
-/** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
-export const messages = {
+/** In parts, and without `as const`: the type of all rows in one object is longer than the compiler can write out (TS7056).
+ *  The names end with `Messages`, so that vite.messages.ts finds the parts too. A later part wins over an earlier one. */
+const olderMessages = {
   ...accountSwitchMessages,
   ...agentModeMessages,
   ...agentWorkMessages,
@@ -188,6 +189,9 @@ export const messages = {
   ...mcpAppMessages,
   ...shellMessages,
   ...designMessages,
+} satisfies Record<string, readonly [string, string, string, string, string]>;
+
+const agentAppMessages = {
   ...providerMessages,
   ...agentModeChatMessages,
   ...chatMediaMessages,
@@ -242,6 +246,9 @@ export const messages = {
   ...agentFaceMessages,
   ...faceMessages,
   ...stateMessages,
+} satisfies Record<string, readonly [string, string, string, string, string]>;
+
+const ownMessages = {
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],
@@ -493,3 +500,6 @@ export const messages = {
   'Otwórz stronę pobierania': ['Open download page', 'Downloadseite öffnen', 'Abrir página de descarga', 'Ouvrir la page de téléchargement', 'Abrir página de transferência'],
   'Nowa wersja {version} · pobierz': ['New version {version} · download', 'Neue Version {version} · herunterladen', 'Nueva versión {version} · descargar', 'Nouvelle version {version} · télécharger', 'Nova versão {version} · descarregar'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
+
+type Key = keyof typeof olderMessages | keyof typeof agentAppMessages | keyof typeof ownMessages;
+export const messages: Record<Key, readonly [string, string, string, string, string]> = { ...olderMessages, ...agentAppMessages, ...ownMessages };

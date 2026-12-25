@@ -335,6 +335,8 @@ export interface AgentModeSettings {
   approvalTimeoutMinutes: number;
   defaultPermission: 'ask' | 'auto';
   openThreads: string[];
+  /** The open threads that were in the chat, the last one first. Without the field nobody knows yet; an older version leaves it as it is. */
+  shownThreads?: string[];
   archiveAfterDays: number;
   caps: AgentModeCaps;
   /** The steps of a finished turn: one row (also without the field) or all of them. An older version leaves it as it is. */
@@ -430,6 +432,10 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
 
 /** Read without the normalizer: the chat asks with every change of the state. */
 export const turnStepsOf = ({ agentMode }: { agentMode?: unknown }): TurnSteps => (isRecord(agentMode) && agentMode.turnSteps === 'open' ? 'open' : 'folded');
+
+/** `shownThreads` as saved, only its texts. */
+export const shownThreadsOf = ({ shownThreads }: { shownThreads?: unknown }): string[] =>
+  (Array.isArray(shownThreads) ? shownThreads.filter((id) => typeof id === 'string') : []);
 
 /** The agent-mode settings of a state's settings, the defaults while none are saved. */
 export function agentModeSettingsOf(settings: { agentMode?: unknown }): AgentModeSettings {

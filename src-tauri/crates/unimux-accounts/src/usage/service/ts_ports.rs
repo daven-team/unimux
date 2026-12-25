@@ -1153,12 +1153,14 @@ async fn sends_the_notices_and_the_accounts_info_along_with_the_state() {
         accounts_info: Some(Arc::new(move || AccountsInfo {
             accounts_read_only: Some("/d/accounts.json".into()),
             set_aside: sa.clone(),
+            no_claude_config: true,
             ..Default::default()
         })),
         ..base.clone()
     });
     let v = s.state().to_value();
     assert_eq!((&v["accountsReadOnly"], &v["setAside"]), (&json!("/d/accounts.json"), &Value::Array(set_aside)));
+    assert_eq!(v["noClaudeConfig"], json!(true));
     let quiet = UsageService::new(UsageOptions { accounts_info: Some(Arc::new(AccountsInfo::default)), ..base });
     assert_eq!(quiet.state().to_value().as_object().unwrap().keys().collect::<Vec<_>>(), ["providers"]);
 }

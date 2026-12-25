@@ -21,4 +21,4 @@
 .ui-tree-row:hover, .ui-tree-row.is-hover { background: var(--surface-hover); }
 .ui-tree-row.is-selected, .ui-tree-row.is-selected:hover, .ui-tree-row.is-selected.is-hover { background: var(--accent-soft); }
 .ui-tree-row:hover > .ui-tree-row__actions, .ui-tree-row.is-hover > .ui-tree-row__actions, .ui-tree-row:focus-within > .ui-tree-row__actions, .ui-tree-row.is-focus > .ui-tree-row__actions { display: inline-flex; }
-.ui-tree-row:focus-visible, .ui-tree-row.is-focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.ui-tree-row:focus-visible, .ui-tree-row.is-focus { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }

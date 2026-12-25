@@ -147,7 +147,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     component: lazy(() => import('../providers/ProvidersSection')),
     rows: [
       { id: 'default', titleKey: 'Domyślny dostawca', descriptionKey: 'Nowe komórki i nowi agenci zaczynają od tego dostawcy.', keywords: ['Model'] },
-      { id: 'connected', titleKey: 'Połączeni' },
+      { id: 'connected', titleKey: 'Włączeni' },
       { id: 'others', titleKey: 'Inni dostawcy' },
       { id: 'custom', titleKey: 'Własne polecenia i punkty końcowe' },
       { id: 'ai-usage', titleKey: 'Pokazuj pierścienie limitów', descriptionKey: 'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.', keywords: ['Konta i limity'] },

@@ -17,12 +17,15 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 
 use crate::activate::{
-    ActivateDeps, RECOVERY_RETRY, activation_journal_pending, recover_activation_with_retry, recover_interrupted_activation,
+    ActivateDeps, RECOVERY_RETRY, activation_journal_pending, has_claude_config, recover_activation_with_retry,
+    recover_interrupted_activation,
 };
 use crate::cswap::{CswapRoster, Os, RealCswapFs, cswap_roster_path, cswap_wrote_since, read_cswap_roster};
 use crate::identity::{AccountIdentity, Custody, LiveIdentityUnknown, custody_of};
 use crate::legacy_swap::recover_interrupted_swap;
-use crate::live::{LoginIds, profile_expiry, profile_login_absent, read_live_owner_identity};
+use crate::live::{
+    LoginIds, LoginPresence, claude_login_presence, profile_expiry, profile_login_absent, read_live_owner_identity,
+};
 use crate::locks::LockOptions;
 use crate::migrate::{MigrationDeps, MigrationReport, migrate_accounts};
 use crate::reconcile::{
@@ -265,6 +268,34 @@ impl ClaudeAccounts {
             preferred.as_deref(),
             &mut |r| self.store.dir_of(&r.id).ok().and_then(|dir| saved_refresh_token(&RealSwapFs, &dir)),
         )
+    }
+
+    fn live_presence(&self) -> LoginPresence {
+        let env = |name| env_get(&self.env, name);
+        claude_login_presence(env("CLAUDE_CODE_OAUTH_TOKEN"), env("CLAUDE_CONFIG_DIR"), &self.cfg.home, &mut |p| {
+            crate::js::read_text(p)
+        })
+    }
+
+    /// Whether somebody is signed in to Claude, from the files alone (no request, no Keychain): Claude Code's own login, else
+    /// a saved account. `None`: a file cannot be read right now.
+    pub fn signed_in(&self) -> Option<bool> {
+        let has_main = match self.live_presence() {
+            LoginPresence::Present => true,
+            LoginPresence::Unknown => return None,
+            // The Keychain has the login there; the config names its account.
+            LoginPresence::Absent if self.cfg.darwin => self.read_live_identity().ok()?.is_some(),
+            LoginPresence::Absent => false,
+        };
+        Some(has_main || self.store.list().iter().any(|r| custody_of(r.custody) != Custody::Quarantined))
+    }
+
+    /// Claude Code has neither a login nor its config: no saved account can be made the main one before somebody signs in to
+    /// Claude Code itself.
+    pub fn needs_first_login(&self) -> bool {
+        !self.cfg.darwin
+            && self.live_presence() == LoginPresence::Absent
+            && !has_claude_config(&RealSwapFs, &self.cfg.home, &self.env)
     }
 
     /// The identity of the one visible saved account the live login's own ids name (the main card's labels when

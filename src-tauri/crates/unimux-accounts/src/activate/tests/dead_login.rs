@@ -365,6 +365,22 @@ fn ts_make_main_refuses_an_unparsable_login_the_dead_account_itself_and_a_dead_c
     assert_eq!(json(&s.live_creds()), cleared());
 }
 
+/// What the sign-in window offers ("set as main") is what the swap can do: both need Claude Code's config folder and config.
+#[test]
+fn an_account_can_be_made_main_exactly_where_claude_code_has_its_config() {
+    for (folder, config) in [(true, true), (true, false), (false, true), (false, false)] {
+        let s = setup();
+        if !folder {
+            std::fs::remove_dir_all(s.home.join(".claude")).unwrap();
+        }
+        if !config {
+            std::fs::remove_file(s.live_json()).unwrap();
+        }
+        assert_eq!(has_claude_config(&RealSwapFs, &s.home, &BTreeMap::new()), folder && config, "{folder} {config}");
+        assert_eq!(s.activate(&s.s).ok, folder && config, "{folder} {config}");
+    }
+}
+
 /// accounts-dead-login "rolls back cleanly when writing the config fails: the credentials file it created goes again"
 #[test]
 fn ts_a_failed_config_write_rolls_back_the_credentials_file_it_created() {

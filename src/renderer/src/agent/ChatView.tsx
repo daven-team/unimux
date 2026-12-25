@@ -1,5 +1,5 @@
 /** One thread, or the draft of one: its head, its notices and the conversation. */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { ConductorHeader } from '../routines/ConductorView';
 import { WorktreeCard } from '../routines/WorktreeCard';
@@ -12,16 +12,19 @@ import { draftKey } from './composerContent';
 import { focusComposer } from './focusComposer';
 import { MediaViewerHost } from './MediaViewer';
 import { isStarting } from './threadIndex';
+import { useToastLift } from './toastLift';
 
 /** One of the two is set. */
 export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: DraftThread | null }) {
   const shown = thread?.id ?? (draft && draftKey(draft));
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === thread?.projectId)?.path);
 
+  const view = useRef<HTMLElement>(null);
   useEffect(focusComposer, [shown]);
+  useToastLift(view);
 
   return (
-    <section className="chat-view" data-testid="chat-view">
+    <section ref={view} className="chat-view" data-testid="chat-view">
       <ChatHeader thread={thread} draft={draft} />
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {/* One that is on its way back works in it again. */}

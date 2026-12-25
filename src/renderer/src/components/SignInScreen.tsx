@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { cleanCode, signInReader } from '../../../shared/commandScreen';
 import type { ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
-import { confirmTerminalLink } from '../terminalLinks';
+import { openSignInPage } from '../terminalLinks';
 import { getUi } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { Button, Callout, Field, Input } from '../ui';
@@ -74,7 +74,7 @@ export function SignInScreen({ provider, ptyId, command, isWaiting, browserOpene
           {seen?.code && <DeviceCode code={seen.code} />}
           {seen?.link && (
             <div className="signin-open">
-              <Button variant="primary" icon="external" testId="signin-open-page" onClick={() => void confirmTerminalLink(seen.link!)}>{tr('Otwórz stronę logowania')}</Button>
+              <Button variant="primary" icon="external" testId="signin-open-page" onClick={() => openSignInPage(provider, seen.link!)}>{tr('Otwórz stronę logowania')}</Button>
               <span className="command-small">{tr('Kliknij, jeśli przeglądarka nie otworzyła się sama.')}</span>
             </div>
           )}
@@ -116,6 +116,8 @@ function CodeField({ ptyId, prompts, input }: { ptyId: string; prompts: number; 
     terminals.paste(ptyId, code, true, { focus: false });
     setSentAt(prompts);
     setValue('');
+    // The button turns off with the empty field and would take the keyboard with it: the next code goes here.
+    input.current?.focus();
   };
   const isRefused = sentAt !== null && prompts > sentAt;
   return (

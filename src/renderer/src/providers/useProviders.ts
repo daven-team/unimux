@@ -1,6 +1,7 @@
 // The rows of the Providers page: the backend's list, read again whenever something it depends on changed.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withProviderChoices, type ProviderView } from '../../../shared/providers';
+import type { UsageState } from '../../../shared/usage';
 import { useStore } from '../store';
 
 export interface ProvidersList {
@@ -12,6 +13,10 @@ export interface ProvidersList {
   failed: boolean;
   refresh: () => Promise<void>;
 }
+
+/** Who is signed in to what, as far as the limits of the accounts tell; their numbers are left out. */
+const signInsOf = (usage: UsageState): string =>
+  [...new Set(usage.providers.map((entry) => `${entry.provider} ${entry.status !== 'signedOut'}`))].sort().join();
 
 export function useProviders(): ProvidersList {
   const prefs = useStore((st) => st.s.settings.providers);
@@ -40,10 +45,20 @@ export function useProviders(): ProvidersList {
 
   useEffect(() => {
     const again = () => { void refresh(); };
+    let signIns: string | null = null;
     const off = [
       window.mc.on('cli:changed', again),
       window.mc.on('providers:versions', again),
       window.mc.on('providers:signin', again),
+      // Claude and Codex count as signed in by their accounts: a sign-in or sign-out shows here, and the limits come often.
+      window.mc.on('usage:state', (usage) => {
+        const now = signInsOf(usage);
+        if (now === signIns) return;
+        signIns = now;
+        again();
+      }),
+      // The limits say nothing while their rings are off: then only the end of the sign-in tells.
+      window.mc.on('auth:state', (login) => { if (login.status === 'success') again(); }),
       window.mc.on('state:changed', () => {
         if (!unsaved.current) return;
         unsaved.current = false;

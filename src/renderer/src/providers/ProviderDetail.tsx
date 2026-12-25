@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ModelInfo, ModelList } from '../../../shared/chat';
 import {
-  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusTone, STATUS_LABEL_KEYS, updatesByOf,
+  hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusBadge, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -175,7 +175,8 @@ export function ProviderDetail({ view, onBack, onChecked }: {
   const confirm = useConfirm();
   const { id } = view;
   const binaryPath = useStore((st) => st.s.settings.providers?.[id]?.binaryPath);
-  const custom = useStore((st) => st.s.settings.customProviders?.find((c) => c.id === id));
+  const customs = useStore((st) => st.s.settings.customProviders);
+  const custom = customs?.find((c) => c.id === id);
   const endpoint = useStore((st) => st.s.settings.endpoints?.find((e) => e.id === id));
   const [checking, setChecking] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -197,6 +198,18 @@ export function ProviderDetail({ view, onBack, onChecked }: {
     if (wasSigningIn.current && !signingIn) void refreshAll();
     wasSigningIn.current = signingIn;
   }, [signingIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Aktualizuj" was busy when its window opened, so that window has nothing to give the keyboard back to.
+  const updateButton = useRef<HTMLButtonElement>(null);
+  const windowOpen = useStore((st) => st.ui.install?.cli === id);
+  const hadWindow = useRef(false);
+  useEffect(() => {
+    if (hadWindow.current && !windowOpen && document.activeElement === document.body) updateButton.current?.focus();
+    hadWindow.current = windowOpen;
+  }, [windowOpen]);
+  const badge = statusBadge(view, customs);
+  const newer = view.newer ? view.latest : undefined;
+  /** The newest version, also while nobody knows the installed one. */
+  const newest = view.version ? newer : view.latest;
   const installed = view.enabled && !!view.updatable && view.status !== 'notInstalled' && view.status !== 'connecting' && view.status !== 'error';
 
   const check = async () => {
@@ -214,7 +227,7 @@ export function ProviderDetail({ view, onBack, onChecked }: {
 
   const startUpdate = async () => {
     setUpdating(true);
-    const result = await startProviderUpdate(id, { from: view.version, to: hasUpdate(view) ? view.latest : undefined });
+    const result = await startProviderUpdate(id, { from: view.version, to: newer });
     // The note counts the sessions that run now.
     await onChecked();
     setUpdated(result === 'failed' ? null : result);
@@ -268,16 +281,16 @@ export function ProviderDetail({ view, onBack, onChecked }: {
         <IconButton icon="arrow-left" label={tr('Wróć do listy dostawców')} autoFocus testId="provider-back" onClick={onBack} />
         <ProviderIcon provider={id} size={24} />
         <h3 className="providers-detail-name">{view.displayName}</h3>
-        <Badge tone={statusTone(view.status)}>{tr(STATUS_LABEL_KEYS[view.status])}</Badge>
+        <Badge tone={badge.tone}>{tr(badge.label)}</Badge>
         {view.version ? <span className="providers-version">{view.version}</span> : null}
-        {view.latest && view.latest !== view.version ? <span className="providers-version">{tr('Najnowsza: {version}', { version: view.latest })}</span> : null}
+        {newest ? <span className="providers-version">{tr('Najnowsza: {version}', { version: newest })}</span> : null}
         {endpoint ? <span className="providers-version">{tr('Działa w: {name}', { name: providerDisplayName(endpoint.runsIn, {}) })}</span> : null}
         <div className="providers-actions providers-detail-actions">
           {/* The user's own command has no installer. */}
           {view.status === 'notInstalled' && !custom && <Button size="sm" variant="primary" icon="download" testId={`provider-install-${id}`} onClick={() => offerInstall(id)}>{tr('Zainstaluj')}</Button>}
           {!endpoint && <SignInButtons view={view} keys={keys} onSignedOut={refreshAll} />}
-          {installed && <Button size="sm" variant={hasUpdate(view) ? 'primary' : undefined} icon="download" loading={updating} testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>}
-          <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
+          {installed && <Button ref={updateButton} size="sm" variant={newer || hasUpdate(view) ? 'primary' : undefined} icon="download" loading={updating} testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>}
+          <Button size="sm" icon="refresh" loading={checking} disabled={!view.enabled && view.status !== 'notInstalled'} testId="provider-check" onClick={() => void check()}>{tr('Sprawdź teraz')}</Button>
           {/* The app knows the documentation of built-in providers only. */}
           {own ? ownActions : <Button size="sm" variant="ghost" icon="external" testId="provider-docs" onClick={() => window.mc.cliOpenDocs(id)}>{tr('Instrukcja')}</Button>}
         </div>

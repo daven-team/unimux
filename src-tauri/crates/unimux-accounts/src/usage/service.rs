@@ -94,6 +94,8 @@ pub struct AccountsInfo {
     pub switch_offer: Option<Value>,
     /// Per provider, the primary account the automatic switch left.
     pub switch_away: Map<String, Value>,
+    /// Claude Code has neither a login nor its config: no saved account can be made the main one.
+    pub no_claude_config: bool,
 }
 
 /// `UsageState`.
@@ -126,6 +128,9 @@ impl UsageState {
         }
         if !self.info.switch_away.is_empty() {
             m.insert("switchAway".into(), Value::Object(self.info.switch_away.clone()));
+        }
+        if self.info.no_claude_config {
+            m.insert("noClaudeConfig".into(), true.into());
         }
         Value::Object(m)
     }

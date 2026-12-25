@@ -16,6 +16,11 @@
 @media (min-height: 601px) { .chat-pending__stack--many .chat-request__body { min-height: 72px; } }
 
 .chat-request { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; min-height: 0; padding: var(--space-5) var(--space-6); border: 1px solid color-mix(in srgb, var(--status-waiting) 45%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--status-waiting) 7%, var(--surface-card)); font-size: var(--text-sm); }
+/* The parts that never get lower need all the height there is. */
+@media (max-height: 600px) {
+  .chat-pending { padding-block: var(--space-2); }
+  .chat-request { gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+}
 .chat-request:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .chat-request__title { flex: none; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 /* The room around it is for the focus rings of what stands in it. It never gives up all its height: nobody allows what they
@@ -37,6 +42,10 @@
 .chat-request__options { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 /* The label says what an answer allows: it wraps, it is never cut. */
 .chat-request__options .ui-button { max-width: 100%; height: auto; min-height: var(--control-h-md); padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+@media (max-height: 600px) {
+  .chat-request__options { gap: var(--space-2); }
+  .chat-request__options .ui-button { padding-block: var(--space-1); }
+}
 .chat-request__options .chat-request__why { padding-inline: var(--space-2); }
 .chat-request__key { margin-left: var(--space-3); opacity: .75; vertical-align: baseline; }
 /* Plain text on the fill of the button, not a key cap. */

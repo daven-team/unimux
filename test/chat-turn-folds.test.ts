@@ -283,6 +283,26 @@ describe('the row', () => {
     expect(await count(...items(1, 'k'), ...answered('q', 'permissions', {}))).toBe('steps: 1 · failed: 1');
     mounted = await mount(h('div'));
   });
+  it('does not count what only the stop of the turn ended as failed', async () => {
+    const at = Date.now();
+    const count = async (status: TurnStatus['status'], ...events: ThreadEvent[]) => {
+      await show([user(1), ...events, end(1, status), user(2)], 'work');
+      const text = toggle().textContent!.replace('Worked for 2 min · ', '');
+      await mounted.unmount();
+      return text;
+    };
+    const cut = { endedAt: at };
+    const question = items(1, 'k', { ...cut, name: 'AskUserQuestion' });
+    expect(await count('interrupted', ...question)).toBe('steps: 1');
+    expect(await count('interrupted', ...items(1, 's', { ...cut, status: 'failed' }), ...items(1, 'c', { ...cut, exitCode: null, isError: true }))).toBe('steps: 2');
+    // What told why it failed did fail, and so did what ended long before the stop.
+    expect(await count('interrupted', ...items(1, 'k', { ...cut, id: 'told', resultSummary: 'no such file' }), ...question)).toBe('steps: 2 · failed: 1');
+    expect(await count('interrupted', ...items(1, 's', { endedAt: at - 60_000, status: 'failed' }), ...question)).toBe('steps: 2 · failed: 1');
+    expect(await count('interrupted', ...items(1, 'c', cut))).toBe('steps: 1 · failed: 1');
+    // Nobody stopped this one.
+    expect(await count('failed', ...question)).toBe('steps: 1 · failed: 1');
+    mounted = await mount(h('div'));
+  });
   it('does not call the loaded steps all of them', async () => {
     const page = (events: ThreadEvent[], from: number, cursor: string | null) => ({ threadId: 't1', events: events.map((event, i) => ({ seq: from + i, at: 1, event })), cursor, hasOlder: cursor !== null });
     const all = [user(1), ...items(1, 'crra'), end(1)];

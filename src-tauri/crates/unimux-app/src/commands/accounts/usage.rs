@@ -11,6 +11,7 @@
 //! Events: `usage:state` after every change, `usage:open` from a notice click, `accounts:swapPending` after a swap, a
 //! recovery or a page load.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -32,6 +33,7 @@ use unimux_accounts::codex_store::CodexAccountsStore;
 use unimux_accounts::identity::{Custody, IdentityMatch, TokenFamily, custody_of};
 use unimux_accounts::legacy_swap::{clear_pending_swap, has_pending_swap};
 use unimux_accounts::limit_alerts::{AlertSettings, LimitAlerter, LimitAlerterOptions, LimitNotice};
+use unimux_accounts::login::creds::read_codex_credentials;
 use unimux_accounts::notice_text::{auto_switch_text, limit_notice_text, switch_button_text};
 use unimux_accounts::refs::{AccountRef, panel_notices};
 use unimux_accounts::results::{SwapError, SwapResult};
@@ -47,6 +49,7 @@ use unimux_accounts::usage::{AccountsInfo, UsageOptions, UsageService, UsageStat
 use unimux_ipc::{IpcError, RouterBuilder};
 
 use crate::context::AppContext;
+use crate::providers::view::account_sign_ins;
 
 /// How long a poll waits for the retry of failed profile restores before it reads the accounts.
 const PARKED_RESTORE_WAIT: Duration = Duration::from_secs(2);
@@ -136,6 +139,18 @@ fn usage_key(settings: &Value) -> String {
     )
 }
 
+/// The limits of the accounts are shown, so they are read.
+fn rings_on(settings: &Value) -> bool {
+    settings.get("showAiUsage").and_then(Value::as_bool) == Some(true)
+}
+
+/// Whether somebody is signed in to Codex, from the files alone. An API key counts, though it names no account. `None`: the
+/// file cannot be read right now.
+fn codex_signed_in(deps: &CodexActivateDeps) -> Option<bool> {
+    let has_account = read_live_codex(deps).ok()?.is_some();
+    Some(has_account || read_codex_credentials(&(deps.live_home)()).is_some() || !deps.store.list().is_empty())
+}
+
 /// A card id (`claude:<record>` / `codex:<record>`) to its record id.
 fn record_of_card(card: &str) -> &str {
     card.strip_prefix("claude:").or_else(|| card.strip_prefix("codex:")).unwrap_or(card)
@@ -169,7 +184,7 @@ impl Hub {
         let rt = tauri::async_runtime::handle().inner().clone();
         let darwin = cfg!(target_os = "macos");
         let home = unimux_core::home::home_dir();
-        let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let env: BTreeMap<String, String> = std::env::vars().collect();
         let keychain = darwin.then(|| system_keychain(Arc::new(now_ms)));
         let credentials = CredentialSource::system(env, home, darwin, keychain);
         // One store per app run, shared with A4's Codex logins.
@@ -221,7 +236,7 @@ impl Hub {
                     .boxed()
                 }),
                 data_dir.join("usage-cache.json"),
-                Arc::new(move || settings(&s1).get("showAiUsage").and_then(Value::as_bool) == Some(true)),
+                Arc::new(move || rings_on(&settings(&s1))),
                 Arc::new(move || settings(&s2).get("usageIntervalMinutes").and_then(Value::as_f64).unwrap_or(0.0) * 60_000.0),
                 rt.clone(),
             );
@@ -417,7 +432,24 @@ impl Hub {
         }
         info.switch_offer = self.auto.current_offer().map(|o| o.to_value());
         info.switch_away = self.auto.away();
+        info.no_claude_config = self.claude.needs_first_login();
         info
+    }
+
+    /// Whether somebody is signed in to Claude and to Codex (provider id -> signed in; an absent id is not known). Reads files.
+    pub fn signed_in(&self) -> BTreeMap<String, bool> {
+        // Nobody reads the accounts while the rings are off: what the limits say is of the time before.
+        let limits = if rings_on(&settings(&self.ctx)) { self.usage.state().providers } else { Vec::new() };
+        let entries = limits.iter().map(|u| (u.provider.as_str(), u.status == Status::SignedOut));
+        let mut out = account_sign_ins(entries, &|provider| match provider {
+            "claude" => self.claude.signed_in(),
+            _ => codex_signed_in(&self.codex_deps()),
+        });
+        if self.claude.needs_first_login() {
+            // A saved account alone does not help: Claude Code itself still asks to sign in.
+            out.insert("claude".into(), false);
+        }
+        out
     }
 
     /// `beforeRun` of the polls.
@@ -916,6 +948,40 @@ mod tests {
         assert_eq!(record_of_card("claude:abc"), "abc");
         assert_eq!(record_of_card("codex:x1"), "x1");
         assert_eq!(record_of_card("other"), "other");
+    }
+
+    #[test]
+    fn codex_is_signed_in_by_its_file_or_a_saved_account_also_while_the_limits_are_off() {
+        use unimux_accounts::codex::CodexAccount;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("codex");
+        std::fs::create_dir_all(&home).unwrap();
+        let live_home = home.clone();
+        let deps = CodexActivateDeps {
+            store: Arc::new(CodexAccountsStore::new(dir.path().join("accounts"))),
+            live_home: Arc::new(move || live_home.clone()),
+            now: Arc::new(now_ms),
+            read_text: None,
+            write_text: None,
+            slot: Arc::new(unimux_accounts::slot::SwapSlot::new()),
+        };
+        assert_eq!(codex_signed_in(&deps), Some(false));
+        for (text, answer) in [
+            (r#"{"tokens":{"access_token":"a.b.c","account_id":"w1"}}"#, Some(true)),
+            (r#"{"OPENAI_API_KEY":"sk-1"}"#, Some(true)),
+            ("{}", Some(false)),
+            ("{\"tok", None),
+        ] {
+            std::fs::write(home.join("auth.json"), text).unwrap();
+            assert_eq!(codex_signed_in(&deps), answer, "{text}");
+        }
+        std::fs::remove_file(home.join("auth.json")).unwrap();
+        let (id, _) = deps.store.prepare().unwrap();
+        deps.store.commit(&CodexAccount { id, ..Default::default() }).unwrap();
+        assert_eq!(codex_signed_in(&deps), Some(true));
+        assert!(
+            rings_on(&json!({ "showAiUsage": true })) && !rings_on(&json!({ "showAiUsage": false })) && !rings_on(&json!({}))
+        );
     }
 
     /// accounts-ipc "gives the expected refusal shapes for a representative set" (the answers of 1.1.4's `refusalFor`)

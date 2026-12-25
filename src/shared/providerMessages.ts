@@ -13,11 +13,11 @@ export const providerMessages = {
   'Model': ['Model', 'Modell', 'Modelo', 'Modèle', 'Modelo'],
   'Domyślny model dostawcy': ["The provider's default model", 'Standardmodell des Anbieters', 'Modelo predeterminado del proveedor', 'Modèle par défaut du fournisseur', 'Modelo predefinido do fornecedor'],
   'Nieprawidłowa nazwa modelu': ['Invalid model name', 'Ungültiger Modellname', 'Nombre de modelo no válido', 'Nom de modèle non valide', 'Nome de modelo inválido'],
-  'Połączeni': ['Connected', 'Verbunden', 'Conectados', 'Connectés', 'Ligados'],
+  'Włączeni': ['Enabled', 'Aktiviert', 'Activados', 'Activés', 'Ativados'],
   'Inni dostawcy': ['Other providers', 'Andere Anbieter', 'Otros proveedores', 'Autres fournisseurs', 'Outros fornecedores'],
   'Własne polecenia i punkty końcowe': ['Custom commands and endpoints', 'Eigene Befehle und Endpunkte', 'Comandos y puntos de conexión propios', 'Commandes et points de terminaison personnalisés', 'Comandos e pontos de extremidade próprios'],
   'Szukaj dostawcy': ['Search providers', 'Anbieter suchen', 'Buscar proveedor', 'Rechercher un fournisseur', 'Procurar fornecedor'],
-  'Nie masz jeszcze połączonych dostawców': ['You have no connected providers yet', 'Du hast noch keine verbundenen Anbieter', 'Aún no tienes proveedores conectados', "Vous n'avez pas encore de fournisseur connecté", 'Ainda não tem fornecedores ligados'],
+  'Nie ma tu jeszcze żadnego dostawcy': ['There are no providers here yet', 'Hier sind noch keine Anbieter', 'Aún no hay proveedores aquí', "Il n'y a pas encore de fournisseur ici", 'Ainda não há fornecedores aqui'],
   'Włącz dostawcę z listy poniżej.': ['Turn on a provider from the list below.', 'Schalte einen Anbieter aus der Liste unten ein.', 'Activa un proveedor de la lista de abajo.', 'Activez un fournisseur dans la liste ci-dessous.', 'Ative um fornecedor da lista abaixo.'],
   'Brak wyników dla „{query}”': ['No results for “{query}”', 'Keine Treffer für „{query}“', 'Sin resultados para «{query}»', 'Aucun résultat pour « {query} »', 'Sem resultados para “{query}”'],
   'Nie udało się wczytać dostawców.': ['Could not load the providers.', 'Die Anbieter konnten nicht geladen werden.', 'No se pudieron cargar los proveedores.', "Impossible de charger les fournisseurs.", 'Não foi possível carregar os fornecedores.'],
@@ -25,6 +25,8 @@ export const providerMessages = {
   'Zatrzymaj sesje tego dostawcy, aby go wyłączyć.': ["Stop this provider's sessions to turn it off.", 'Beende die Sitzungen dieses Anbieters, um ihn auszuschalten.', 'Detén las sesiones de este proveedor para desactivarlo.', 'Arrêtez les sessions de ce fournisseur pour le désactiver.', 'Pare as sessões deste fornecedor para o desativar.'],
   // Provider statuses ("Wyłączony" and "Błąd" are in messages.ts and alertMessages.ts).
   'Połączony': ['Connected', 'Verbunden', 'Conectado', 'Connecté', 'Ligado'],
+  // Installed, and nobody knows whether it is signed in.
+  'Zainstalowany': ['Installed', 'Installiert', 'Instalado', 'Installé', 'Instalado'],
   'Łączenie': ['Connecting', 'Verbindung wird hergestellt', 'Conectando', 'Connexion en cours', 'A ligar'],
   'Wymaga logowania': ['Sign-in needed', 'Anmeldung nötig', 'Requiere iniciar sesión', 'Connexion requise', 'Requer início de sessão'],
   'Nie zainstalowano': ['Not installed', 'Nicht installiert', 'No instalado', 'Non installé', 'Não instalado'],

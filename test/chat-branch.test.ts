@@ -108,6 +108,11 @@ describe('branching', () => {
     await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
     expect(contentOf('old')).toMatchObject({ text: 'Look:', quotes: ['first\n\nsecond'] });
+    // An answer is quoted as it reads.
+    changeContent('old', { quotes: undefined });
+    await click(q('chat-row-menu-a1'));
+    await click(q('chat-row-quote-a1'));
+    expect(contentOf('old').quotes).toEqual(['some bold words']);
     // Only the marked words, when they are in this message.
     changeContent('old', { text: '', quotes: undefined });
     const words = document.querySelector('[data-testid="chat-row-a1"] strong')!;

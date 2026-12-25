@@ -7,7 +7,7 @@
 //! - [`models`]: the last model lists the CLIs reported (`<data>/providers/models.json`);
 //! - [`blocklist_store`], [`fetch`]: the online copy of the version blocklist;
 //! - [`versions`]: the newest published versions (`<data>/providers/versions.json`);
-//! - [`signin`]: sign-in and sign-out of a provider, and who is known to be signed in;
+//! - [`signin`]: sign-in and sign-out of a provider, and who is known to be signed in (`<data>/providers/signins.json`);
 //! - [`updates`]: how a provider is updated, and the queue of "update all".
 
 pub mod blocklist_store;
@@ -330,9 +330,10 @@ impl ProviderService {
             vault: Arc::new(SecretVault::open(dir.join("vault.json"), storage)),
             blocklist: Arc::new(BlocklistStore::new(dir.clone(), fetch.clone(), blocklist_store::blocklist_url(&ctx.overrides))),
             models: ModelStore::new(dir.clone()),
-            versions: VersionStore::new(dir, fetch, ctx.overrides.provider_versions_file.clone()).with_installed(installed),
+            versions: VersionStore::new(dir.clone(), fetch, ctx.overrides.provider_versions_file.clone())
+                .with_installed(installed),
             updates: Mutex::default(),
-            sign_ins: SignIns::default(),
+            sign_ins: SignIns::new(&dir),
             events: ctx.events.clone(),
             first_paint: crate::commands::agents::first_paint(ctx),
             providers_on: ctx.features.on(FeatureId::Providers),
@@ -369,6 +370,8 @@ impl ProviderService {
             return;
         }
         self.sessions_follow(previous, next);
+        // A new command under the id of a removed one has a sign-in of its own.
+        self.sign_ins.forget(|id| descriptor_of(previous, id).is_some() && descriptor_of(next, id).is_none());
         let (was, now) = (Detection::of(previous, self.providers_on), Detection::of(next, self.providers_on));
         if was == now {
             return;
@@ -766,15 +769,13 @@ impl ProviderService {
         running
     }
 
-    /// Who is known to be signed in (or out): Claude and Codex from the account limits, the others from their last sign-in,
-    /// sign-out or status check, or because a secret one of their API key methods reads (an endpoint: its key) is stored. An
-    /// absent id is not known.
+    /// Who is known to be signed in (or out): Claude and Codex from their accounts, the others from their last sign-in,
+    /// sign-out or status check (a sign-in also from before a restart), or because a secret one of their API key methods reads
+    /// (an endpoint: its key) is stored. An absent id is not known.
     fn signed_in(&self, state: &Value) -> BTreeMap<String, bool> {
         let mut out = self.sign_ins.known();
         if let Some(hub) = crate::commands::accounts::usage::existing() {
-            let usage = hub.usage.state();
-            let entries = usage.providers.iter().map(|p| (p.provider.as_str(), p.status.as_str() == "signedOut"));
-            view::merge_account_status(&mut out, entries);
+            out.extend(hub.signed_in());
         }
         // In one call: it may read the file.
         let stored = self.vault.all_names();
