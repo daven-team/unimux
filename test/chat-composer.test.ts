@@ -908,9 +908,14 @@ describe('queue', () => {
     await queued('c', 'a', 'b');
     await click(q('chat-queue-remove-a'));
     await queued('c', 'b');
+    const setCaret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
     await click(q('chat-queue-edit-b'));
     const edit = q('chat-queue-item-b').querySelector('textarea')!;
+    // The text is continued at its end, and the caret stays where the user puts it then.
+    expect([setCaret.mock.contexts, setCaret.mock.calls]).toEqual([[edit], [[1, 1]]]);
     await typeInto(edit, 'better');
+    expect(setCaret).toHaveBeenCalledTimes(1);
+    setCaret.mockRestore();
     await press(edit, 'Enter');
     expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('c'), { ...message('b'), text: 'better' }]);
     expect(queueRows()).toEqual(['C', 'better']);
@@ -1021,6 +1026,8 @@ describe('queue', () => {
       const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
       await passed();
       expect(q('chat-queue-resume')).toBeNull();
+      // Without a reason it is empty for the style sheet too (`:empty` in composer.css).
+      expect(q('chat-queue-wait').childNodes).toHaveLength(0);
       await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
       expect(q('chat-queue-resume')).toBeNull(); // the next turn may begin in a moment
       await passed();

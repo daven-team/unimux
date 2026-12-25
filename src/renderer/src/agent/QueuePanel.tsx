@@ -1,5 +1,5 @@
 /** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { errorText, tr as say, useI18n } from '../i18n';
@@ -93,6 +93,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   }, [threadId, editing, isEditedGone]);
 
   const editedId = editing?.item.id;
+  // The text is continued at its end.
+  useLayoutEffect(() => editField.current?.setSelectionRange(editField.current.value.length, editField.current.value.length), [editedId]);
   useEffect(() => {
     if (editedId === undefined) return undefined;
     // It is not sent while it is open here; when the service did not hear that, it goes out as it was.
