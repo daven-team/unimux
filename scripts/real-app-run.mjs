@@ -48,6 +48,7 @@ export const SCRIPTS = [
   { file: 'verify-update-gate.mjs', only: 'tauri', windowsOnly: true, timeout: 20, missing: () => (existsSync(join(ROOT, 'src-tauri', 'target', 'u1', `unimux-u1_${u1PayloadVersion()}_x64-setup.exe`)) ? null : 'the payload installer (node scripts/verify-update-gate.mjs --build)') },
   // A6: the GitHub sign-in with 1.1.4's token.json (a stand-in gh, never the user's sign-in).
   { file: 'verify-tauri-github.mjs', only: 'tauri', windowsOnly: true },
+  { file: 'verify-desk-base.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },

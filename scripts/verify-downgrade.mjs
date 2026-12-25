@@ -50,7 +50,21 @@ const FILES_OF_1_2_8 = [
 const PROCESSES = ['unimux.exe', 'msedgewebview2.exe', 'cmd.exe', 'conhost.exe', 'openconsole.exe'];
 /** The stores 1.3.0 added, and the SSH vault with a key type 1.2.8 does not know: phase A has to leave a file in each, or B proves nothing about it. */
 const NEW_STORES = ['agents/', 'automation/routines.json', 'automation/workflows.json', 'chat/channels.json', 'chat/threads.json', 'chat/threads/', 'dashboard/',
-  'mcp-servers/vault.json', 'providers/vault.json', 'trusted-folders.json', 'ssh/vault.json'];
+  'mcp-servers/vault.json', 'providers/vault.json', 'trusted-folders.json', 'ssh/vault.json', 'desk.json'];
+
+/** `desk.json` with every field it can have, none at its default, and one that no version knows. */
+const DESK = {
+  version: 1,
+  dock: { on: false, pins: ['unimux:qa-agent'], screen: 'QA screen', edge: 'left', offset: 0.25 },
+  island: { on: false, hiddenUntil: 4102444800000 },
+  background: false,
+  keepAwake: 'never',
+  graphics: 'off',
+  backgroundNoticeSeen: true,
+  dockNoticeSeen: true,
+  hasWorked: true,
+  qaFuture: { kept: true },
+};
 
 /** Every new setting with a value that is not its default. */
 const NEW_SETTINGS = {
@@ -125,6 +139,7 @@ const STORES = [
   ['the secret of the provider', `window.mc.providers.secretNames('gemini').then((names) => names.join())`],
   ['the SSH key', `window.mc.ssh.vaultInfo().then((v) => JSON.stringify([v.readOnly, v.keys.map((k) => [k.id, k.type, k.fingerprint, k.locked])]))`],
   ['the trusted folder', `window.mc.chat.trustedFolders().then((all) => all.join())`],
+  ['the desktop', `window.mc.behaviour.get().then((b) => JSON.stringify(b))`],
 ];
 
 /** Every file of a folder by its path with `/`, as a hash. */
@@ -172,6 +187,7 @@ class Check {
     // Only the grid on the screen starts.
     Object.assign(state.settings, { shell: 'cmd', backgroundLoad: 'visible' });
     writeFileSync(this.stateFile, js(state));
+    writeFileSync(join(this.dataDir, 'desk.json'), js(DESK));
     copyFileSync(join(FIXTURES, 'dashboard', 'dashboard-v1-rich.json'), join(this.dataDir, 'dashboard', 'dashboard-v1.json'));
     seedTrust(this.dataDir, this.project);
   }
