@@ -33,11 +33,19 @@ describe('rail pins', () => {
     expect(railHome('agent')).toBe('agents');
   });
   it('lists the home first and hides pages whose feature is off', () => {
-    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'library']);
-    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'library', 'threads', 'dashboard']);
+    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
+    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'threads', 'dashboard']);
     expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
     expect(railPagesFor('agent', all)[0].id).toBe('agents');
     expect(railPagesFor('agent', all).map((p) => p.id)).not.toContain('monitor');
+  });
+  it('keeps a stored pin of the Library and draws no tile for it', () => {
+    const stored = { cli: { library: true, usage: true }, agent: { library: false } };
+    expect(normalizeRailPins(stored, undefined)).toEqual(stored);
+    // Another pin does not drop it.
+    expect(withRailPin({ railPins: stored }, 'cli', 'git', false).railPins).toEqual({ cli: { git: false, library: true, usage: true }, agent: { library: false } });
+    expect(railPagesFor('cli', all).map((p) => p.id)).not.toContain('library');
+    expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'usage']);
   });
   it('writes sidePanels in sync for monitor and waiting', () => {
     expect(withRailPin({}, 'cli', 'monitor', true)).toEqual({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } });

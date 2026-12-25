@@ -15,6 +15,11 @@
 /* SH-2.1: the rail's "..." menu (the tile menu is the window's context menu). */
 .ui-popover.shell-rail-more { width: 240px; padding: var(--space-2); }
 .shell-rail-more .ui-item-media svg { width: 16px; height: 16px; }
+.shell-rail-more .ui-panel-list { padding: 0; overflow: visible; }
+.shell-rail-more__title { padding: var(--space-3) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.shell-rail-more__group + .shell-rail-more__group { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border-subtle); }
+/* The hint in the row of what is open: all of it, on two lines when it is long. */
+.shell-rail-more .ui-item-description { white-space: normal; }
 /* The count of a page stands in its row, not over its icon. */
 .shell-rail-more .ui-badge.rail-badge { position: static; }
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */

@@ -8,7 +8,7 @@ import { setUi, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Popover } from '../ui/Popover';
-import { dismissAgentModeIntro, setAppMode, useAppMode } from './appModeActions';
+import { chooseAppMode, dismissAgentModeIntro, useAppMode } from './appModeActions';
 import './shell.css';
 
 export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
@@ -18,7 +18,7 @@ export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
   const mode = useAppMode();
   const open = on && !dismissed && mode === 'cli' && !!anchor;
   const tryIt = () => {
-    setAppMode('agent');
+    chooseAppMode('agent');
     dismissAgentModeIntro();
   };
   return (

@@ -333,8 +333,10 @@ export async function openPage(app, id, ready) {
   if (!(await app.evaluate(has(tile)))) {
     await app.click(tid('rail-more'));
     await app.until(has(tid(`rail-more-${id}`)), 'the "..." menu');
-    await app.click(tid(`rail-more-${id}`));
-  } else await app.click(tile);
+    // A click on the row or the tile of the page in front would close it; the "..." tile closes the menu.
+    const isCurrent = await app.evaluate(`${q(tid(`rail-more-${id}`))}.getAttribute('aria-current') === 'true'`);
+    await app.click(tid(isCurrent ? 'rail-more' : `rail-more-${id}`));
+  } else if (!(await app.evaluate(`${q(tile)}.getAttribute('aria-pressed') === 'true'`))) await app.click(tile);
   await app.until(has(ready), `the page ${id}`);
   await app.parkMouse();
   await sleep(800);

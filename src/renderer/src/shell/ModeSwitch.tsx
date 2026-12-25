@@ -6,7 +6,7 @@ import { useI18n } from '../i18n';
 import { useFeature } from '../features';
 import { titleWithShortcut, useShortcutText } from '../shortcuts';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { setAppMode, useAppMode } from './appModeActions';
+import { chooseAppMode, useAppMode } from './appModeActions';
 import { AgentModeIntro } from './AgentModeIntro';
 import './shell.css';
 
@@ -32,7 +32,7 @@ function ModeSwitchOn() {
           { value: 'agent', label: tr('Agent'), testId: 'mode-switch-agent' },
           { value: 'cli', label: tr('CLI'), testId: 'mode-switch-cli' },
         ]}
-        onChange={setAppMode}
+        onChange={chooseAppMode}
       />
       <AgentModeIntro anchor={anchor} />
     </div>

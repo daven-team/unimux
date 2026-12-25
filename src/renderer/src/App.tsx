@@ -63,7 +63,7 @@ import { initConsentQueue } from './dashboard/consentQueue';
 import { isWindowShown, onWindowShown } from './windowShown';
 import { mainSurface } from '../../shared/mainSurface';
 import { useAppMode } from './shell/appModeActions';
-import { useRailView } from './shell/railView';
+import { useRailView, useSidePanelFolded } from './shell/railView';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { AgentEditorHost } from './catalog/agentEditorHost';
@@ -312,7 +312,8 @@ export function App() {
   // The right column holds the Library (libraryOpen); with the `library` switch off (MC_FEATURES=library=off) it is not shown.
   const libraryOn = useFeature('library');
   const libraryOpen = useStore((st) => st.s.libraryOpen);
-  const collapsed = useStore((st) => st.s.sidebarCollapsed);
+  // Folded by the user, or stepped aside for a page.
+  const collapsed = useSidePanelFolded();
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
   const snippetsWidth = useStore((st) => st.s.snippetsWidth);
   const body = useRef<HTMLDivElement>(null);
@@ -357,10 +358,12 @@ export function App() {
   if (!languageChosen) return <LanguageSetup />;
   const rightShown = libraryOn && libraryOpen;
   const widths = fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, collapsed, rightShown);
+  // The width the panel has when it shows: one that stepped aside keeps it, so nothing in it is laid out again when it is back.
+  const openSidebar = collapsed ? fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, false, rightShown).sidebar : widths.sidebar;
   const resizeProps = (panel: Panel) => ({
     panel,
     // The sidebar handle sizes the panel content; the rail in front of it is not part of that width.
-    width: panel === 'sidebar' ? widths.sidebar - RAIL_WIDTH : widths.snippets,
+    width: panel === 'sidebar' ? openSidebar - RAIL_WIDTH : widths.snippets,
     maxWidth: panel === 'sidebar'
       ? available - MIN_WORKSPACE_WIDTH - widths.snippets - RAIL_WIDTH
       : available - MIN_WORKSPACE_WIDTH - widths.sidebar,
@@ -378,7 +381,7 @@ export function App() {
     <div className="app">
       <div className="app-width-scope" style={sidebarWidthVar}>{titleBar}</div>
       <div className="app-body" ref={body}>
-        <div className="app-width-scope" style={sidebarWidthVar}>
+        <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${openSidebar}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
         <div data-testid="app-main" className="main">

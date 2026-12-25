@@ -1,0 +1,362 @@
+// @vitest-environment jsdom
+// One rule for the left rail (1.3.0): a tool opens beside the work in the left panel, a page takes the whole width. The panel
+// steps aside for a page and is back as it was (components/Sidebar.tsx, shell/railView.ts, the button in TitleBar.tsx).
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+const TOOLS = ['projects', 'agents', 'files', 'git', 'db', 'monitor', 'waiting'];
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
+  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }), statusLog: { size: 0 },
+}));
+// The panels and pages themselves are not what is tested: each has a field that forgets its text when it is mounted anew.
+vi.mock('../src/renderer/src/panelRegistry', async (original) => {
+  const { createElement } = await import('react');
+  const { useUnsavedEdits } = await import(/* @vite-ignore */ '../src/renderer/src/shell/unsavedEdits' as string);
+  const real = await original<any>();
+  const field = (id: string) => () => createElement('input', { 'data-testid': `field-${id}`, 'aria-label': id });
+  const form = () => { useUnsavedEdits(true); return createElement('input', { 'data-testid': 'form', 'aria-label': 'form' }); };
+  return { ...real, SIDEBAR_PANELS: real.SIDEBAR_PANELS.map((entry: any) => ({
+    ...entry, badge: undefined, actions: undefined,
+    ...(entry.component && { component: field(entry.id) }), ...(entry.view && { view: entry.id === 'mcpServers' ? form : field(entry.id) }),
+  })) };
+});
+vi.mock('../src/renderer/src/components/ssh/SshNav', async () => {
+  const { createElement } = await import('react');
+  return { SshNav: () => createElement('div', { 'data-testid': 'ssh-nav' }) };
+});
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
+let h: any; let store: any; let ssh: any; let view: any; let pins: any; let Window: any; let actions: any; let shortcuts: any; let modes: any;
+let mounted: Mounted | null = null;
+
+beforeAll(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { cb(); return 0; });
+  Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 48, 1200);
+  const never = () => new Promise(() => undefined);
+  const known: Record<string, unknown> = { platform: 'win32', on: () => () => undefined, features: async () => ({ agentMode: true, library: true, dashboard: true, usageLedger: true }) };
+  const domain = new Proxy({}, { get: () => never });
+  vi.stubGlobal('mc', new Proxy(known, { get: (all, key: string) => all[key] ?? new Proxy(never, { get: (_f, name) => Reflect.get(domain, name) }) }));
+  store = await load('store');
+  ssh = (await load('sshStore')).useSshStore;
+  view = await load('shell/railView');
+  pins = await load('shell/railPins');
+  actions = await load('actions');
+  shortcuts = await load('shortcuts');
+  modes = await load('shell/appModeActions');
+  const { Sidebar } = await load('components/Sidebar');
+  const { TitleBar } = await load('components/TitleBar');
+  const { RailViewHost } = await load('shell/RailViewHost');
+  const { SIDEBAR_PANELS } = await load('panelRegistry');
+  await (await load('features')).loadFeatures();
+  h = (await import('react')).createElement;
+  const resize = { panel: 'sidebar', width: 228, maxWidth: 480, onResize: () => undefined, onFinish: () => undefined };
+  Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.usePageOnScreen(), pages: SIDEBAR_PANELS }));
+}, 120000);
+
+const PINS = { cli: { usage: true, workflows: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
+beforeEach(async () => {
+  ssh.setState({ viewActive: false, viewOpen: false });
+  store.setUi({ ...view.NO_PAGE, settingsActive: false, settingsTabOpen: false, sidebarView: 'files', palette: false });
+  store.useStore.setState((st: any) => ({ ready: true, s: {
+    ...st.s, activeProjectId: 'p', sidebarCollapsed: false, libraryOpen: false,
+    projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
+    settings: { ...st.s.settings, language: 'en', appMode: 'cli', agentModeIntroDismissed: true, showAiUsage: false, railPins: PINS },
+  } }));
+  mounted = await mount(h(Window));
+});
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`);
+const click = (id: string) => act(async () => { $(id)!.click(); });
+const run = (f: () => void) => act(async () => { f(); });
+const lit = () => [...document.querySelectorAll<HTMLElement>('.rail-tile.on')].map((el) => el.dataset.testid);
+const page = () => store.getUi().railView;
+/** Which panel shows; one that stepped aside does not. */
+const shownPanel = () => TOOLS.find((id) => { const el = $(`side-panel-${id}`); return el && !el.classList.contains('is-aside') && !el.hasAttribute('inert'); }) ?? null;
+const foldedLook = () => $('sidebar')!.classList.contains('collapsed');
+const button = () => $('titlebar-sidebar')!.getAttribute('aria-pressed');
+
+describe('a page takes the whole width', () => {
+  it('sends the panel aside and brings the same one back, with what was typed and the stored fold untouched', async () => {
+    await typeInto($<HTMLInputElement>('field-files')!, 'read me');
+    const panel = $('side-panel-files');
+    await click('rail-tile-usage');
+    expect([page(), shownPanel(), foldedLook(), button(), lit()]).toEqual(['usage', null, true, 'false', ['rail-tile-usage']]);
+    expect(store.getS().sidebarCollapsed).toBe(false);
+    expect($('side-panel-files')).toBe(panel);
+    // From page to page the panel does not come up in between.
+    await click('rail-tile-workflows');
+    expect([page(), shownPanel(), lit()]).toEqual(['workflows', null, ['rail-tile-workflows']]);
+    // The tile of the page closes it.
+    await click('rail-tile-workflows');
+    expect([page(), shownPanel(), foldedLook(), button(), lit()]).toEqual([null, 'files', false, 'true', ['rail-tile-files']]);
+    expect($('side-panel-files')).toBe(panel);
+    expect($<HTMLInputElement>('field-files')!.value).toBe('read me');
+    expect(store.getS().sidebarCollapsed).toBe(false);
+  });
+
+  it('leaves a folded panel folded', async () => {
+    await click('rail-tile-files');
+    expect([shownPanel(), store.getS().sidebarCollapsed, lit()]).toEqual([null, true, []]);
+    await click('rail-tile-usage');
+    await click('rail-tile-usage');
+    expect([page(), shownPanel(), store.getS().sidebarCollapsed]).toEqual([null, null, true]);
+  });
+
+  it('gives way to a tool, a project and the other mode', async () => {
+    await click('rail-tile-usage');
+    await click('rail-tile-git');
+    expect([page(), shownPanel(), lit()]).toEqual([null, 'git', ['rail-tile-git']]);
+    await click('rail-tile-usage');
+    await run(() => actions.switchProject('p'));
+    expect([page(), shownPanel()]).toEqual([null, 'git']);
+    await click('rail-tile-usage');
+    await click('mode-switch-agent');
+    expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'agent', 'git']);
+    await click('rail-tile-usage');
+    await run(() => shortcuts.runShortcut('mode.toggle'));
+    expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'cli', 'git']);
+  });
+
+  it('goes back to SSH or Settings when it was opened there, also over another page', async () => {
+    await click('rail-tile-ssh');
+    expect([lit(), !!$('ssh-nav')]).toEqual([['rail-tile-ssh'], true]);
+    await click('rail-tile-usage');
+    expect($('ssh-nav')).toBeNull();
+    await click('rail-tile-workflows');
+    await click('rail-tile-workflows');
+    expect([page(), ssh.getState().viewActive, lit(), !!$('ssh-nav')]).toEqual([null, true, ['rail-tile-ssh'], true]);
+    await run(() => { ssh.setState({ viewActive: false }); store.setUi({ settingsTabOpen: true, settingsActive: true }); });
+    await run(() => view.openRailView('usage'));
+    expect(store.getUi().settingsActive).toBe(false);
+    await click('rail-tile-usage');
+    expect([page(), store.getUi().settingsActive]).toEqual([null, true]);
+    // Settings over a page: its tab was closed in the meantime, so the work comes back.
+    await run(() => view.openRailView('usage'));
+    await run(() => store.setUi({ settingsTabOpen: false }));
+    await click('rail-tile-usage');
+    expect([page(), store.getUi().settingsActive]).toEqual([null, false]);
+  });
+
+  it('keeps a form with unsaved edits when its own tile closes the page', async () => {
+    await click('rail-tile-mcpServers');
+    await typeInto($<HTMLInputElement>('form')!, 'typed');
+    await click('rail-tile-mcpServers');
+    expect([page(), shownPanel(), $<HTMLInputElement>('form')!.value]).toEqual([null, 'files', 'typed']);
+  });
+
+  it('gives way to a new project folder once it has a name, and stays when that is cancelled', async () => {
+    await click('rail-tile-files');
+    await click('rail-tile-usage');
+    await typeInto($<HTMLInputElement>('field-usage')!, 'search me');
+    const ask = async (name: string | null) => {
+      await run(() => { void actions.createProjectFolder(); });
+      expect([page(), store.getS().sidebarCollapsed]).toEqual(['usage', true]);
+      await run(() => { if (name === null) store.closeDialog(); else store.getUi().dialog.onSubmit(name); });
+    };
+    await ask(null);
+    expect([page(), store.getS().sidebarCollapsed, store.getUi().sidebarView, $<HTMLInputElement>('field-usage')!.value]).toEqual(['usage', true, 'files', 'search me']);
+    await ask('Clients');
+    expect([page(), shownPanel(), store.getS().projectFolders.map((f: any) => f.name)]).toEqual([null, 'projects', ['Clients']]);
+  });
+
+  it('goes back to the app mode it was opened from, when the page is one of the other mode', async () => {
+    const at = () => [page(), modes.getAppMode(), shownPanel()];
+    await run(() => { pins.setRailPinned('agent', 'skills', true); pins.openRailPage('skills'); });
+    expect(at()).toEqual(['skills', 'agent', null]);
+    await click('rail-tile-skills');
+    expect(at()).toEqual([null, 'cli', 'files']);
+    // Over other pages it is the mode of before the first one, and SSH comes back too.
+    await click('rail-tile-ssh');
+    await run(() => { pins.openRailPage('usage'); pins.openRailPage('skills'); pins.openRailPage('gallery'); });
+    expect(at()).toEqual(['gallery', 'agent', null]);
+    await click('rail-more');
+    await click('rail-more-gallery');
+    expect([at(), ssh.getState().viewActive]).toEqual([[null, 'cli', null], true]);
+    // The mode the user chooses on the page stays, also for the next page.
+    await run(() => { pins.openRailPage('skills'); });
+    await click('rail-tile-files');
+    await run(() => { pins.openRailPage('skills'); });
+    await click('rail-tile-skills');
+    expect(at()).toEqual([null, 'agent', 'files']);
+    await run(() => modes.chooseAppMode('cli'));
+  });
+});
+
+describe('a page without a tile', () => {
+  beforeEach(() => run(() => {
+    store.update((st: any) => ({ ...st, sidebarCollapsed: true, settings: { ...st.settings, railPins: undefined } }));
+  }));
+
+  it.each(['cli', 'agent'])('is closed by its row under "...", which leaves a folded panel folded (%s)', async (mode) => {
+    await run(() => modes.setAppMode(mode));
+    for (const id of ['usage', 'schedule', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills', 'gallery'] : [])]) {
+      await click('rail-more');
+      expect($(`rail-more-${id}`)!.textContent).not.toContain('Click again');
+      await click(`rail-more-${id}`);
+      expect([page(), lit()]).toEqual([id, ['rail-more']]);
+      await click('rail-more');
+      expect($(`rail-more-${id}`)!.textContent).toContain('Click again to go back');
+      expect(await axeViolations(document.querySelector('.shell-rail-more')!)).toEqual([]);
+      await click(`rail-more-${id}`);
+      expect([page(), shownPanel(), store.getS().sidebarCollapsed, modes.getAppMode(), lit()]).toEqual([null, null, true, mode, []]);
+      expect(document.activeElement).toBe($('rail-more'));
+    }
+  });
+
+  it('has a row while it is in front in the other mode, where it cannot be pinned', async () => {
+    await click('rail-more');
+    expect($('rail-more-gallery')).toBeNull();
+    await click('rail-more');
+    await run(() => view.openRailView('gallery'));
+    await click('rail-more');
+    expect([!!$('rail-more-gallery'), $('rail-more-gallery-pin'), !!$('rail-more-usage-pin')]).toEqual([true, null, true]);
+    await click('rail-more-gallery');
+    expect([page(), modes.getAppMode()]).toEqual([null, 'cli']);
+  });
+
+  it('is not the only thing its row closes: an open panel without a tile folds the same way', async () => {
+    await click('rail-more');
+    await click('rail-more-monitor');
+    expect([shownPanel(), lit()]).toEqual(['monitor', ['rail-more']]);
+    await click('rail-more');
+    expect($('rail-more-monitor')!.textContent).toContain('Click again to collapse the panel');
+    await click('rail-more-monitor');
+    expect([shownPanel(), store.getS().sidebarCollapsed, lit()]).toEqual([null, true, []]);
+    // SSH stays in front and its list folds, so with the list folded there is nothing to collapse.
+    await run(() => pins.setRailPinned('cli', 'ssh', false));
+    for (const [hint, list] of [[false, true], [true, false]]) {
+      if (!ssh.getState().viewActive) { await click('rail-more'); await click('rail-more-ssh'); }
+      await click('rail-more');
+      expect($('rail-more-ssh')!.textContent!.includes('Click again')).toBe(hint);
+      await click('rail-more-ssh');
+      expect([ssh.getState().viewActive, !!$('ssh-nav')]).toEqual([true, list]);
+    }
+  });
+});
+
+describe('the side panel button on a page', () => {
+  it('shows the panel beside this page only, and never changes the stored fold', async () => {
+    await typeInto($<HTMLInputElement>('field-files')!, 'read me');
+    await click('rail-tile-usage');
+    await click('titlebar-sidebar');
+    expect([page(), shownPanel(), foldedLook(), button(), lit()]).toEqual(['usage', 'files', false, 'true', ['rail-tile-usage']]);
+    await run(() => shortcuts.runShortcut('sidebar.toggle'));
+    expect([shownPanel(), button()]).toEqual([null, 'false']);
+    await click('titlebar-sidebar');
+    await click('rail-tile-workflows');
+    expect([page(), shownPanel(), button()]).toEqual(['workflows', null, 'false']);
+    // Opened again, the first page is a new one.
+    await click('rail-tile-usage');
+    expect([page(), shownPanel()]).toEqual(['usage', null]);
+    await click('rail-tile-usage');
+    expect([store.getS().sidebarCollapsed, shownPanel(), $<HTMLInputElement>('field-files')!.value]).toEqual([false, 'files', 'read me']);
+  });
+
+  it('shows a folded panel beside the page, which is folded again with the work', async () => {
+    await click('titlebar-sidebar');
+    expect([store.getS().sidebarCollapsed, button()]).toEqual([true, 'false']);
+    await click('rail-tile-usage');
+    // Never called back, it is not there at all.
+    expect($('side-panel-files')).toBeNull();
+    await click('titlebar-sidebar');
+    expect([shownPanel(), store.getS().sidebarCollapsed]).toEqual(['files', true]);
+    // Hidden again it keeps what was typed, also over another page and under Settings, for as long as a page is open.
+    await typeInto($<HTMLInputElement>('field-files')!, 'search me');
+    await click('titlebar-sidebar');
+    expect([shownPanel(), button()]).toEqual([null, 'false']);
+    await click('rail-tile-workflows');
+    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
+    expect([shownPanel(), foldedLook()]).toEqual([null, true]);
+    await run(() => store.setUi({ settingsActive: false }));
+    await click('titlebar-sidebar');
+    expect([shownPanel(), $<HTMLInputElement>('field-files')!.value]).toEqual(['files', 'search me']);
+    await click('rail-tile-workflows');
+    expect([page(), shownPanel(), $('side-panel-files'), store.getS().sidebarCollapsed]).toEqual([null, null, null, true]);
+  });
+
+  it('folds as before over Settings in front of a page', async () => {
+    await click('rail-tile-usage');
+    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
+    expect([shownPanel(), lit()]).toEqual(['files', ['rail-tile-files']]);
+    await click('titlebar-sidebar');
+    expect([store.getS().sidebarCollapsed, store.getUi().pagePanel]).toEqual([true, null]);
+  });
+});
+
+describe('the two groups', () => {
+  const tiles = (group: string) => [...$(group)!.querySelectorAll<HTMLElement>('.rail-tile')].map((el) => el.dataset.testid!.slice('rail-tile-'.length));
+
+  it('has the tools, a line and the pages, without the Library, which has its button in the title bar', async () => {
+    expect(tiles('rail-tools')).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
+    expect(tiles('rail-pages')).toEqual(['usage', 'workflows', 'mcpServers']);
+    expect([...$('rail-tiles')!.children].map((el) => (el as HTMLElement).dataset.testid)).toEqual(['rail-tools', 'rail-divider', 'rail-pages', 'rail-more']);
+    expect([$('rail-tools')!.getAttribute('aria-label'), $('rail-pages')!.getAttribute('aria-label')]).toEqual(['Panels', 'Pages']);
+    expect($('library-toggle')!.getAttribute('aria-label')).toMatch(/^Library/);
+    expect($('library-toggle')!.getAttribute('aria-pressed')).toBe('false');
+    await click('library-toggle');
+    expect([$('library-toggle')!.getAttribute('aria-pressed'), store.getS().libraryOpen, lit()]).toEqual(['true', true, ['rail-tile-files']]);
+    // A page that was unpinned with the last tile of its group takes the line with it.
+    await run(() => { for (const id of ['usage', 'workflows', 'mcpServers']) pins.setRailPinned('cli', id, false); });
+    expect([$('rail-divider'), $('rail-pages')]).toEqual([null, null]);
+  });
+
+  it('is one toolbar for the arrows, and says what is open to a screen reader', async () => {
+    const at = () => (document.activeElement as HTMLElement).dataset.testid;
+    $('rail-tile-ssh')!.focus();
+    await press(document.activeElement!, 'ArrowDown');
+    expect(at()).toBe('rail-tile-usage');
+    await press(document.activeElement!, 'ArrowUp');
+    expect(at()).toBe('rail-tile-ssh');
+    await press(document.activeElement!, 'End');
+    expect(at()).toBe('rail-more');
+    const stops = () => [...document.querySelectorAll<HTMLElement>('.rail-tile')].filter((el) => el.tabIndex === 0).map((el) => el.dataset.testid);
+    expect(stops()).toEqual(['rail-tile-files']);
+    expect($('rail-tile-files')!.getAttribute('aria-selected')).toBe('true');
+    expect(await axeViolations($('sidebar')!)).toEqual([]);
+    await click('rail-tile-usage');
+    expect(stops()).toEqual(['rail-tile-usage']);
+    expect([$('rail-tile-usage')!.getAttribute('aria-pressed'), $('rail-tile-files')!.getAttribute('aria-selected')]).toEqual(['true', 'false']);
+    expect($('rail-tile-usage')!.title).toBe('Usage · Click again to go back');
+    expect(await axeViolations($('sidebar')!)).toEqual([]);
+    await click('rail-tile-ssh');
+    expect([$('rail-tile-ssh')!.getAttribute('aria-selected'), $('rail-tile-ssh')!.getAttribute('aria-controls')]).toEqual(['true', 'sidebar-ssh']);
+    expect(await axeViolations($('sidebar')!)).toEqual([]);
+  });
+
+  it('has the same groups with headings under "...", and one list for the arrows', async () => {
+    await click('rail-more');
+    const rows = (group: string) => [...$(`rail-more-group-${group}`)!.querySelectorAll<HTMLElement>('.ui-item-title')].map((el) => el.textContent);
+    expect(rows('tools')).toEqual(['Files', 'Git', 'Databases', 'SSH', 'Monitor', 'Waiting for you']);
+    expect(rows('pages')).toEqual(['Threads', 'Dashboard', 'Usage', 'Schedule', 'Workflows', 'MCP servers']);
+    expect(['tools', 'pages'].map((group) => $(`rail-more-group-${group}`)!.firstElementChild!.textContent)).toEqual(['Panels', 'Pages']);
+    const all = [...document.querySelectorAll<HTMLElement>('.shell-rail-more [data-ui-item-focus]')];
+    all[5].focus();
+    await press(all[5], 'ArrowDown');
+    expect(document.activeElement).toBe(all[6]);
+    await press(all[6], 'ArrowUp');
+    expect(document.activeElement).toBe(all[5]);
+    await press(all[5], 'End');
+    expect(document.activeElement).toBe(all.at(-1));
+    expect(await axeViolations(document.querySelector('.shell-rail-more')!)).toEqual([]);
+  });
+
+  it('puts the "..." tile in for a page without a tile, and takes the focus out of the panel that steps aside', async () => {
+    $('field-files')!.focus();
+    await run(() => { pins.openRailPage('threads'); });
+    expect([page(), lit()]).toEqual(['threads', ['rail-more']]);
+    expect(document.activeElement).toBe($('rail-more'));
+    await click('titlebar-sidebar');
+    $('field-files')!.focus();
+    await run(() => view.toggleSidePanel());
+    expect(document.activeElement).toBe($('rail-more'));
+    // A page that is opened from somewhere else leaves the focus there.
+    await run(() => view.leaveMainViews());
+    $('titlebar-search')!.focus();
+    await run(() => { pins.openRailPage('usage'); });
+    expect(document.activeElement).toBe($('titlebar-search'));
+  });
+});

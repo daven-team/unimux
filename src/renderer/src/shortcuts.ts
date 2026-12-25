@@ -7,7 +7,7 @@ import { decideShortcut } from '../../shared/shortcutDispatch';
 import { displayCombo, matchShortcut, RepeatGuard, resolveShortcuts, shortcutDef, type ShortcutResolution } from '../../shared/shortcuts';
 import { addAgent, createProjectFolder, focusCellAt, moveCellBy, moveFocus, quickTab, toggleMaximize } from './actions';
 import { closeFrontTab, cycleWorkspace, frontKey } from './workspaceStrip';
-import { getS, getUi, setUi, update, useStore } from './store';
+import { getS, getUi, setUi, useStore } from './store';
 import { focusedTerminalCell, openTerminalFind } from './terminals/terminalFind';
 import { captureSelectionToNote } from './notesUi';
 import { openQueue } from './promptQueue';
@@ -17,6 +17,7 @@ import { stepTabSwitch, useTabSwitcher } from './tabSwitcher';
 import { hasModalLayer } from './ui/layers';
 import { newUntitledFile } from './files';
 import { toggleAppMode } from './shell/appModeActions';
+import { toggleSidePanel } from './shell/railView';
 import { featureFlags } from './features';
 import { showLibrary } from './library/libraryUi';
 
@@ -93,7 +94,7 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'notes.capture': captureSelectionToNote(); break;
     case 'folder.new': void createProjectFolder(); break;
     case 'file.new': newUntitledFile(); break;
-    case 'sidebar.toggle': update((s) => ({ ...s, sidebarCollapsed: !s.sidebarCollapsed })); break;
+    case 'sidebar.toggle': toggleSidePanel(); break;
     case 'cell.maximize': toggleMaximize(); break;
     case 'cell.queue': openQueue(); break;
     case 'agents.prompt': openAgentPrompt(); break;

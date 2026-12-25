@@ -56,6 +56,25 @@ beforeEach(() => { answer = sample; focusCell.mockClear(); restartCell.mockClear
 afterEach(async () => { await act(async () => { menu.closeMenu(); }); await mounted?.unmount(); mounted = null; });
 
 describe('MonitorPanel', () => {
+  it('takes no samples while a page has the place of the panel, and one at once when it is back', async () => {
+    const asked = vi.spyOn(window.mc as any, 'monitorSample');
+    try {
+      const box = await show();
+      expect(asked).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers();
+      await act(async () => { store.setUi({ railView: 'usage' }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(box.textContent).toContain('node.exe');
+      await act(async () => { store.setUi({ railView: null }); });
+      expect(asked).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      asked.mockRestore();
+      store.setUi({ railView: null });
+    }
+  });
+
   it('lists the cells, their processes and the app as one tree with a CPU meter per cell', async () => {
     const box = await show();
     const tree = box.querySelector('[role="tree"]')!;

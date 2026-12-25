@@ -233,14 +233,14 @@ const PARTS = {
         await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid="ssh-view"]') && getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display !== 'none'`, 'SSH view in the main area');
         if (await app.evaluate(`!!document.querySelector('[data-testid^="side-panel-"] [data-testid^="ssh-tile-"]')`)) throw new Error('hosts are still listed in the left panel');
-        // The SSH tile is a pressed toggle, not a second selected tab; in SSH mode no panel tile is selected (the side panel shows
-        // the SSH navigation). Behind Settings the SSH tile is not pressed and the open panel's tile is selected again.
-        const railState = `(() => { const t = document.querySelector('[data-testid="rail-tile-ssh"]'); return [t.getAttribute('aria-pressed'), t.hasAttribute('aria-selected'), document.querySelectorAll('[data-testid="rail-tiles"] [aria-selected=true]').length].join('|'); })()`;
-        if (await app.evaluate(railState) !== 'true|false|0') throw new Error(`rail state with the view in front: ${await app.evaluate(railState)}`);
+        // The SSH tile is one of the tools, whose tiles are the tabs of the side panel: in SSH mode it is the one that is selected (the
+        // side panel shows the SSH navigation). Behind Settings the open panel's tile is the selected one again.
+        const railState = `(() => { const t = document.querySelector('[data-testid="rail-tile-ssh"]'); return [t.getAttribute('aria-selected'), t.hasAttribute('aria-pressed'), document.querySelectorAll('[data-testid="rail-tiles"] [aria-selected=true]').length].join('|'); })()`;
+        if (await app.evaluate(railState) !== 'true|false|1') throw new Error(`rail state with the view in front: ${await app.evaluate(railState)}`);
         await app.click('button[aria-label="Ustawienia"]');
-        await app.until(`${railState} === 'false|false|1'`, 'SSH tile not pressed behind Settings');
+        await app.until(`${railState} === 'false|false|1'`, 'SSH tile not selected behind Settings');
         await app.click('[data-testid="rail-tile-ssh"]');
-        await app.until(`${railState} === 'true|false|0'`, 'SSH tile pressed again');
+        await app.until(`${railState} === 'true|false|1'`, 'SSH tile selected again');
         const heads = await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-group-head"] [data-testid="ssh-group-name"]')].map((e) => e.textContent)`);
         if (JSON.stringify(heads) !== JSON.stringify(['lab', 'Bez grupy'])) throw new Error(`groups: ${heads}`);
         if (await app.evaluate(`document.querySelector('[data-testid="ssh-view"]').textContent.includes('Lokalne powłoki')`)) throw new Error('local shells are still listed in Hosty');
@@ -408,7 +408,7 @@ const PARTS = {
         // Leaving SSH mode: the Projects tile brings the normal side panel and the grid back; the SSH view stays open in the background (no tab in the strip since 1.0.4).
         await app.click('[data-testid="rail-tile-projects"]');
         await app.until(`!document.querySelector('[data-testid="ssh-nav"]') && !!document.querySelector('#sidebar-projects') && getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none' && !!document.querySelector('[data-testid="ssh-workspace"]') && !document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="ssh"]')`, 'normal side panel back');
-        const rail = await app.evaluate(`[document.querySelector('[data-testid="rail-tile-ssh"]').getAttribute('aria-pressed'), document.querySelector('[data-testid="rail-tile-projects"]').getAttribute('aria-selected')].join('|')`);
+        const rail = await app.evaluate(`[document.querySelector('[data-testid="rail-tile-ssh"]').getAttribute('aria-selected'), document.querySelector('[data-testid="rail-tile-projects"]').getAttribute('aria-selected')].join('|')`);
         if (rail !== 'false|true') throw new Error(`rail after leaving SSH mode: ${rail}`);
         // The SSH tile brings SSH mode back on the section that was chosen; a grid tab ends it again.
         await app.click('[data-testid="rail-tile-ssh"]');

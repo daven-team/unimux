@@ -1,4 +1,4 @@
-// The pages of the rail as rows of the command palette, whether or not they are pinned.
+// The tools and the pages of the rail as rows of the command palette, whether or not they are pinned; the kind names the group.
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import { panelOpenable, RAIL_PAGES, visiblePanels } from '../../../shared/sidebarPanels';
 import { panelContext } from '../panelActions';
@@ -24,7 +24,7 @@ export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => str
     if (!ICONS[page.id] || !panel || !panelOpenable(panel, ctx) || (page.feature && ctx.features?.[page.feature] !== true)) return [];
     const other = page.mode !== 'both' && page.mode !== mode ? page.mode : null;
     return [{
-      kind: tr('Strona'), title: tr(panel.label), icon: ICONS[page.id],
+      kind: tr(page.group === 'tools' ? 'Panel' : 'Strona'), title: tr(panel.label), icon: ICONS[page.id],
       desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,
       run: () => { openRailPage(page.id); },
     }];

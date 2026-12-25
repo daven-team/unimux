@@ -11,8 +11,7 @@
 //   view             optional: a view page's main-area content (RailViewHost renders it; opened with openRailView)
 //   available        optional: false hides the tile altogether (platform)
 //   unavailableReason optional: the tile is shown but disabled, with this reason as its tooltip
-//   toggle           optional (1.3.0): the page lives outside the side panel (the Library in the right column); the tile runs
-//                    `onActivate` and looks pressed while `active` says so, the side panel stays as it is
+// The Library is not here: it is the column on the right, opened by its button in the title bar (`group: null` in RAIL_PAGES).
 import type { ComponentType, ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { gitPanelReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
@@ -25,7 +24,6 @@ import { BoardBadge } from './agent/BoardBadge';
 import { ApprovalsBadge } from './routines/ApprovalsBadge';
 import { openSshView } from './ssh';
 import { Icon } from './ui/Icon';
-import { showLibrary } from './library/libraryUi';
 import './components/gitPanel.css';
 
 export interface PanelProps { resize: PanelResizeProps }
@@ -93,8 +91,6 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   actions?: ComponentType;
 }
 
-/** The Library tile (rail page `library`, contract 13): it opens and closes the right column, it never fills the side panel. */
-function TLibrary() { return <Icon name="library" size={20} />; }
 const TProjects = () => <Icon name="projects" size={20} />;
 const TFiles = () => <Icon name="folder" size={20} />;
 const TGit = () => <Icon name="branch" size={20} />;
@@ -116,8 +112,6 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   // 1.0.9: every cell that needs you (a question, a permission, an error, a turn you have not seen), across grids and windows.
   { id: 'waiting', label: 'Czeka na Ciebie', icon: TWaiting, component: WaitingPanel, badge: WaitingBadge },
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy },
-  // 1.3.0 (behind the `library` switch): notes and prompts in the right column, next to the terminals (spec 5.7).
-  { id: 'library', label: 'Biblioteka', icon: TLibrary, available: (ctx) => ctx.features?.library === true, toggle: { onActivate: () => showLibrary(null), active: (s) => s.libraryOpen } },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
   { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, badge: BoardBadge, available: (ctx) => ctx.features?.agentMode === true },
