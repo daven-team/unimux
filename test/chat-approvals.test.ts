@@ -179,6 +179,7 @@ describe('pending approval cards', () => {
   it('leaves the focus on a button of the second card when the first one is settled', async () => {
     await ask();
     await ask({ requestId: 'r2' });
+    await click(q('approval-next'));
     const deny = card('r2').querySelector<HTMLElement>('[data-testid="approval-option-no"]')!;
     deny.focus();
     await done('r1', 'deny', 'timeout');
@@ -292,7 +293,7 @@ describe('pending approval cards', () => {
     await ask({ options: [...opts, session] });
     expect(q('approval-option-allowSession').textContent).toBe('Allow all Bash commands in this session');
     await ask({ requestId: 'r2', options: [{ ...session, label: 'Zezwalaj na każde użycie {tool} w tej sesji', labelParams: { tool: 'db\u200B: query' } }] });
-    expect(card('r2').textContent).toContain('Allow every use of db<U+200B>: query in this session');
+    expect(card('r2').textContent).toContain('Allow db<U+200B>: query in this session');
   });
 
   it('shows the text of a plan that Markdown does not draw', async () => {
@@ -332,13 +333,19 @@ describe('pending approval cards', () => {
   it('takes the reason of a denial for Claude, which hears it at once', async () => {
     await threadOf('claude');
     await ask();
+    // Nobody has to look at the field who does not want it.
+    expect(q('approval-reason-r1')).toBeNull();
+    await click(q('approval-why-r1'));
     const why = q('approval-reason-r1') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(why);
     expect(why.getAttribute('aria-label')).toBe('Why not, for the agent (optional)');
     // Typing with the focus on the card writes a message, not a reason.
     card().focus();
     await press(card(), 'x');
     expect(document.activeElement).toBe(composer);
-    why.focus();
+    // The field stays open, and the way to it leads back into it.
+    await click(q('approval-why-r1'));
+    expect(document.activeElement).toBe(why);
     await typeInto(why, ' use pnpm ');
     await click(q('approval-option-no'));
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'no', note: 'use pnpm' }]]);
@@ -348,18 +355,19 @@ describe('pending approval cards', () => {
   it('sends no reason with a yes, and asks for none in a request for access', async () => {
     await threadOf('claude');
     await ask();
+    await click(q('approval-why-r1'));
     await typeInto(q('approval-reason-r1') as HTMLTextAreaElement, 'never mind');
     await click(q('approval-option-once'));
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'once' }]]);
     await ask({ requestId: 'r2', kind: 'permissions', summary: 'x', details: {} });
-    expect(q('approval-reason-r2')).toBeNull();
+    expect(q('approval-why-r2')).toBeNull();
   });
 
   it.each(['codex', 'gemini'])('has no field for a reason with %s, which could not pass it on', async (provider) => {
     await threadOf(provider);
     await ask();
     expect(card()).not.toBeNull();
-    expect(q('approval-reason-r1')).toBeNull();
+    expect(q('approval-why-r1')).toBeNull();
     await click(q('approval-option-no'));
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'no' }]]);
   });
@@ -605,12 +613,13 @@ describe('pending approval cards', () => {
     expect([held(q('question-own-why')), held(q('question-submit-r1'))]).toEqual([true, true]);
     await threadOf('claude');
     await ask({ requestId: 'r2' });
+    await click(q('approval-why-r2'));
     expect(held(q('approval-reason-r2'))).toBe(false);
   });
 
   it('starts the next question with its text in view, and scrolls to a choice picked by its digit', async () => {
     await ask({ kind: 'question', summary: 'x', details: null, options: answering, questions: [which, { ...which, id: 'b', text: 'And here?' }] });
-    const box = mounted!.container.querySelector('.chat-pending')!;
+    const box = mounted!.container.querySelector('.chat-request__body')!;
     const tops = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       return { top: this === box ? 100 : this.matches('.chat-question__step') ? 40 : 0 } as DOMRect;
     });
@@ -798,5 +807,236 @@ describe('pending approval cards', () => {
     expect(card()).toBeNull();
     const entry = chatWire().store(threadId).get().entries.get('approval:r1');
     expect(entry).toMatchObject({ outcome: { kind: 'deny', by: 'closed' } });
+  });
+});
+
+describe('several requests at once', () => {
+  const shown = () => mounted!.container.querySelector<HTMLElement>('.chat-pending__card:not([hidden]) > .chat-request');
+  const shownId = () => shown()?.dataset.testid?.slice('approval-card-'.length);
+  /** In the card on screen. */
+  const own = (testId: string) => shown()!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+  const place = () => q('approval-place')?.textContent;
+  const askAll = async (...ids: string[]) => { for (const requestId of ids) await ask({ requestId, summary: requestId }); };
+  /** The service settles a request before it says that the answer went out. */
+  const settles = () => respond.mockImplementation(async (id: string) => { await done(id, 'allowOnce'); return { ok: true }; });
+  const claude = () => act(async () => changeThreads({
+    upserts: [{ id: threadId, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:\\p', title: 'T', provider: 'claude', status: 'needsYou', createdAt: 1, updatedAt: 1 }],
+    removed: [],
+  }));
+  const which = { id: 'db', text: 'Which database?', choices: ['sqlite', 'postgres'] };
+  const answering = [{ id: 'answer', label: 'Odpowiedz', kind: 'answer' as const }];
+  const askQuestion = (requestId: string, question: object = which) => ask({ requestId, kind: 'question', summary: 'x', details: null, options: answering, questions: [question as never] });
+  const openQuestion = (id: string, questions: object[] = [which]) =>
+    push({ type: 'itemStarted', item: { id, turnId: 't', startedAt: 1, endedAt: null, kind: 'question', state: 'open', questions: questions as never } });
+
+  it('shows one card, says which one it is, and brings the next one in its place', async () => {
+    settles();
+    composer.focus();
+    await ask();
+    expect([place(), card().getAttribute('aria-label')]).toEqual([undefined, 'The agent asks for permission']);
+    await askAll('r2', 'r3');
+    expect([shownId(), place(), document.activeElement === card()]).toEqual(['r1', '1 of 3', true]);
+    expect(mounted!.container.querySelector('[role="status"]')!.textContent).toBe('Request 1 of 3');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await press(card(), 'Enter');
+    expect([shownId(), place(), document.activeElement === card('r2')]).toEqual(['r2', '2 of 3', true]);
+    expect(card('r2').getAttribute('aria-label')).toBe('The agent asks for permission, 2 of 3');
+    await click(own('approval-option-no'));
+    expect([shownId(), place(), q('approval-next')]).toEqual(['r3', '3 of 3', null]);
+    ahead += 1000;
+    await press(card('r3'), 'Enter');
+    expect(respond.mock.calls.map(([id, { optionId }]) => [id, optionId])).toEqual([['r1', 'once'], ['r2', 'no'], ['r3', 'once']]);
+    expect(document.activeElement).toBe(composer);
+    await askAll('r4');
+    expect([shownId(), place()]).toEqual(['r4', undefined]);
+  });
+
+  it('goes to a later one with the arrows, which keep the focus and answer nothing', async () => {
+    await askAll('r1', 'r2', 'r3');
+    q('approval-next').focus();
+    await click(q('approval-next'));
+    await clickAtOnce(q('approval-next'));
+    expect([shownId(), place(), document.activeElement]).toEqual(['r3', '3 of 3', q('approval-next')]);
+    // The buttons are those of another request now.
+    await clickAtOnce(own('approval-option-once'));
+    expect(respond).not.toHaveBeenCalled();
+    await click(q('approval-next'));
+    await click(q('approval-previous'));
+    expect(shownId()).toBe('r3');
+    // The arrows go with the other ones, from under the focus.
+    q('approval-next').focus();
+    await done('r1', 'deny', 'timeout');
+    await done('r2', 'deny', 'timeout');
+    expect([shownId(), place(), document.activeElement === card('r3')]).toEqual(['r3', '3 of 3', true]);
+  });
+
+  it.each(['Enter', 'Escape'])('takes no second and no held %s for the next card', async (key) => {
+    settles();
+    composer.focus();
+    await askAll('r1', 'r2');
+    await press(card(), key);
+    expect(document.activeElement).toBe(card('r2'));
+    await press(card('r2'), key);
+    ahead += 1000;
+    await press(card('r2'), key, { repeat: true });
+    expect(respond).toHaveBeenCalledTimes(1);
+    await press(card('r2'), key);
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a held Escape from the rest of the app', async () => {
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    await ask();
+    await press(card(), 'Escape', { repeat: true });
+    window.removeEventListener('keydown', heard);
+    expect([heard.mock.calls.length, respond.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('takes no digit pressed twice for the next question', async () => {
+    composer.focus();
+    await askQuestion('r1');
+    await askQuestion('r2');
+    const isPicked = () => (own('question-choice-db-1') as HTMLInputElement).checked;
+    await press(card(), '2');
+    await done('r1', 'answer');
+    expect(document.activeElement).toBe(card('r2'));
+    await press(card('r2'), '2');
+    expect([isPicked(), document.activeElement === card('r2')]).toEqual([false, true]);
+    ahead += 1000;
+    await press(card('r2'), '2');
+    expect(isPicked()).toBe(true);
+  });
+
+  it('takes no double click for the next card', async () => {
+    settles();
+    await claude();
+    await askAll('r1', 'r2');
+    await click(own('approval-option-no'));
+    expect(shownId()).toBe('r2');
+    for (const id of ['approval-option-no', 'approval-option-once', 'approval-option-always', 'approval-why-r2']) await clickAtOnce(own(id));
+    expect([respond.mock.calls.length, q('approval-reason-r2')]).toEqual([1, null]);
+  });
+
+  it('keeps what was typed and picked in the cards that are not on screen', async () => {
+    await claude();
+    await ask();
+    await askQuestion('r2', { id: 'key', text: 'Which key?', secret: true });
+    await askAll('r3');
+    await click(q('approval-why-r1'));
+    await typeInto(q('approval-reason-r1') as HTMLTextAreaElement, 'use pnpm');
+    await click(q('approval-next'));
+    await typeInto(own('question-own-key') as HTMLInputElement, 'hunter2');
+    await done('r3', 'deny', 'timeout');
+    await click(q('approval-next'));
+    expect([shownId(), (own('approval-reason-r1') as HTMLTextAreaElement).value]).toEqual(['r1', 'use pnpm']);
+    await done('r1', 'deny', 'timeout');
+    expect([shownId(), (own('question-own-key') as HTMLInputElement).value]).toEqual(['r2', 'hunter2']);
+  });
+
+  it('opens the field for a reason with the keyboard, and Escape still leaves it first and denies then', async () => {
+    await claude();
+    await ask();
+    q('approval-why-r1').focus();
+    // Enter on a button is the button's: the card does not allow with it.
+    await press(q('approval-why-r1'), 'Enter');
+    expect(respond).not.toHaveBeenCalled();
+    await click(q('approval-why-r1'));
+    const why = q('approval-reason-r1') as HTMLTextAreaElement;
+    await typeInto(why, 'use pnpm');
+    await press(why, 'Enter');
+    await press(why, 'Escape');
+    expect([respond.mock.calls.length, document.activeElement === card()]).toEqual([0, true]);
+    await press(card(), 'Escape');
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'no', note: 'use pnpm' }]]);
+  });
+
+  it('gives the next card no focus while the user writes: in the composer, or a reason whose request is over', async () => {
+    await claude();
+    composer.focus();
+    composer.value = 'half typed';
+    await askAll('r1', 'r2', 'r3');
+    await done('r1', 'deny', 'timeout');
+    expect([shownId(), document.activeElement]).toEqual(['r2', composer]);
+    composer.value = '';
+    await click(q('approval-why-r2'));
+    await typeInto(q('approval-reason-r2') as HTMLTextAreaElement, 'no, bec');
+    await done('r2', 'deny', 'timeout');
+    expect([shownId(), document.activeElement]).toEqual(['r3', document.body]);
+  });
+
+  it('shows a request before an open question, but takes none away that the user is at', async () => {
+    composer.focus();
+    await openQuestion('q1');
+    expect([shownId(), place(), document.activeElement]).toEqual(['q1', undefined, composer]);
+    await askAll('r1');
+    expect([shownId(), place(), document.activeElement === card()]).toEqual(['r1', '1 of 2', true]);
+    await done('r1', 'allowOnce');
+    expect([shownId(), place(), document.activeElement === card('q1')]).toEqual(['q1', '2 of 2', false]);
+    own('question-own-db').focus();
+    await askAll('r2');
+    expect([shownId(), place(), document.activeElement]).toEqual(['q1', '2 of 2', own('question-own-db')]);
+    await typeInto(own('question-own-db') as HTMLInputElement, 'mysql');
+    answerQuestion.mockImplementationOnce(async () => {
+      await push({ type: 'itemCompleted', item: { id: 'q1', turnId: 't', startedAt: 1, endedAt: 2, kind: 'question', state: 'answered', questions: [which] } });
+      return { ok: true };
+    });
+    await press(own('question-own-db'), 'Enter');
+    expect([shownId(), document.activeElement === card('r2')]).toEqual(['r2', true]);
+    await press(card('r2'), 'Enter');
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('takes no Enter for the question that a request over its time turned into', async () => {
+    composer.focus();
+    await askQuestion('r1');
+    await press(card(), '1');
+    await done('r1', 'deny', 'timeout');
+    await openQuestion('q1');
+    expect(document.activeElement).toBe(card('q1'));
+    await press(card('q1'), 'Enter');
+    expect(answerQuestion).not.toHaveBeenCalled();
+    ahead += 1000;
+    await press(card('q1'), 'Enter');
+    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', { db: 'sqlite' }]]);
+  });
+
+  it('starts a batch of its own in another thread', async () => {
+    await askAll('r1', 'r2');
+    await done('r1', 'deny');
+    expect(place()).toBe('2 of 2');
+    await mounted!.rerender(React.createElement(PendingApprovals, { threadId: `other${threadId}` }));
+    await mounted!.rerender(React.createElement(PendingApprovals, { threadId }));
+    expect([shownId(), place()]).toEqual(['r2', undefined]);
+  });
+});
+
+describe('the input of a tool', () => {
+  let tools = 0;
+  const tool = async (input: unknown) => {
+    const requestId = `tool${++tools}`;
+    await ask({ requestId, kind: 'tool', summary: 'unimux: help', details: { tool: 'mcp__unimux__help', input } });
+    const lines = [...card(requestId).querySelectorAll('.chat-request__lines > div')].map((line) => line.textContent);
+    return { lines, json: card(requestId).querySelector('pre')?.textContent };
+  };
+
+  it('is one line for each field while it is short and flat', async () => {
+    const input = { topic: 'agents', page: 2, all: false, by: null, id: '7', empty: '', edge: ' x', flag: 'true' };
+    expect(await tool({ topic: 'agents' })).toEqual({ lines: ['topic: agents'], json: undefined });
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    const { flag, edge, ...six } = input;
+    expect((await tool(six)).lines).toEqual(['topic: agents', 'page: 2', 'all: false', 'by: null', 'id: "7"', 'empty: ""']);
+    expect((await tool({ flag, edge, hidden: 'a\u200Bb' })).lines).toEqual(['flag: "true"', 'edge: " x"', 'hidden: a<U+200B>b']);
+  });
+
+  it.each([
+    ['nested', { topic: { name: 'agents' } }],
+    ['a list', ['agents']],
+    ['of several lines', { text: 'a\nb' }],
+    ['long', { text: 'x'.repeat(200) }],
+    ['with many fields', Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`f${n}`, n]))],
+    ['with a name that could pass for a line', { 'topic: agents\nx': 1 }],
+  ])('stays whole when it is %s', async (_, input) => {
+    expect(await tool(input)).toEqual({ lines: [], json: JSON.stringify(input, null, 2) });
   });
 });

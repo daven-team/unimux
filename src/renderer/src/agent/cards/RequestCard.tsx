@@ -1,5 +1,5 @@
 /** The frame of a request that waits for the user: its title, its keys and the way its answer goes out. */
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { ApprovalDecision, ChatResult } from '../../../../shared/chat';
 import type { ApprovalOption, ApprovalRequest } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
@@ -12,6 +12,7 @@ import { approvalKeyAction, defaultAllow, defaultDeny } from '../approvalKeys';
 import { chatFailure } from '../chatCall';
 import { failureText, type ChatFailure } from '../chatErrors';
 import { composerField } from '../composerField';
+import { CardPlace } from './threadContext';
 
 export interface RequestProps {
   request: ApprovalRequest;
@@ -60,23 +61,26 @@ export const REASON_FIELD = 'chat-request__reason';
 const TEXT_INPUT = 'input:not([type="radio"], [type="checkbox"])';
 export const isTextField = (el: Element): boolean => el.matches(`textarea, ${TEXT_INPUT}`);
 
-/** Two clicks or two presses of Enter within this time are one action: the second one is not about what came up between them. */
+/** Two clicks or two presses of a key within this time are one action: the second one is not about what came up between them. */
 export const TWICE_MS = 500;
 
 const cameUp = new WeakMap<Element, number>();
 
-/** Gives the focus to a card the user did not go to. An Enter right then was meant for what had the focus before. */
+/** Gives the focus to a card the user did not go to. A key that answers was right then meant for what had the focus before. */
 export function focusNewCard(card: HTMLElement): void {
   cameUp.set(card, performance.now());
   card.focus();
 }
 
-/** Notes that a card came or went in the box of the requests: another button may stand under the pointer now. */
+/** Notes that another card is on screen in the box of the requests: its buttons stand where those of the one before stood. */
 export function cardsMoved(box: HTMLElement): void {
   cameUp.set(box, performance.now());
 }
 
 const isJustUp = (el: Element | null): boolean => el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
+
+/** Enter and Escape answer, and a digit picks an answer. */
+const ANSWER_KEY = /^(Enter|Escape|[1-9])$/;
 
 interface RequestCardProps {
   request: Pick<ApprovalRequest, 'requestId' | 'options'>;
@@ -91,13 +95,21 @@ interface RequestCardProps {
 
 export function RequestCard({ request: { requestId, options }, title, titleParams, onPick, onKey, children }: RequestCardProps) {
   const { tr } = useI18n();
+  const place = useContext(CardPlace);
   const ref = useRef<HTMLDivElement>(null);
+  const name = tr(title, titleParams);
+
+  /** This card came up a moment ago: a click or a key right then belongs to the one before, which the user saw. */
+  const isNew = (): boolean => isJustUp(ref.current) || isJustUp(ref.current!.closest('.chat-pending'));
 
   function onKeyDown(e: KeyboardEvent): void {
     const card = ref.current!;
     const target = e.target as Element;
     // A held Enter would go on by itself: it sends the form and clicks the button that has the focus. In a reason it is a new line.
-    if (e.key === 'Enter' && (e.repeat && !target.matches('textarea') || isJustUp(card))) {
+    // A held Escape stays here too: its first press left a field or answered the card before.
+    const isHeld = e.repeat && (e.key === 'Escape' || e.key === 'Enter' && !target.matches('textarea'));
+    const isOther = e.key !== 'Enter' && (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey || isTextField(target));
+    if (isHeld || ANSWER_KEY.test(e.key) && !isOther && isNew()) {
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -130,16 +142,15 @@ export function RequestCard({ request: { requestId, options }, title, titleParam
     }
   }
 
-  /** The second click of two on a button of the card before must not answer this one, which the user has not seen yet. */
   function onClickCapture(e: MouseEvent): void {
-    if (!(e.target as Element).closest('.chat-request__options') || !isJustUp(ref.current!.closest('.chat-pending'))) return;
+    if (!(e.target as Element).closest('.chat-request__options') || !isNew()) return;
     e.preventDefault();
     e.stopPropagation();
   }
 
   return (
-    <div ref={ref} className="chat-request" role="group" aria-label={tr(title, titleParams)} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
-      <div className="chat-request__title" role="alert">{tr(title, titleParams)}</div>
+    <div ref={ref} className="chat-request" role="group" aria-label={place ? `${name}, ${tr('{n} z {total}', { ...place })}` : name} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
+      <div className="chat-request__title" role="alert">{name}</div>
       {children}
     </div>
   );

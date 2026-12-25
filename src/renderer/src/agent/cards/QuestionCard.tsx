@@ -159,7 +159,8 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
     const at = form.current?.querySelector<HTMLElement>(isOwn ? `.${OWN_FIELD}` : PICKED) ?? form.current?.querySelector<HTMLElement>(CHOICE);
     at?.focus({ preventScroll: true });
     // Not scrollIntoView: it moves every box around.
-    const [box, start] = [form.current?.closest('.chat-pending'), form.current?.querySelector('.chat-question__step')];
+    const start = form.current?.querySelector('.chat-question__step');
+    const box = start?.parentElement;
     if (box && start) box.scrollTop += start.getBoundingClientRect().top - box.getBoundingClientRect().top;
   }, [step]);
 
@@ -233,12 +234,14 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
       {...titleOf()}
     >
       <form ref={form} className="chat-question__form" onSubmit={submit}>
-        {server && question && summary && <div className="chat-request__text">{visibleText(summary)}</div>}
-        {questions.length > 1 && <div className="chat-question__step" role="status">{tr('Pytanie {n} z {count}', { n: step + 1, count: questions.length })}</div>}
-        {question
-          ? <Question key={question.id} question={question} draft={draft.answers[question.id] ?? NO_ANSWER} onDraft={(answer) => answerWith(question, answer)} />
-          : <div className="chat-request__text">{visibleText(summary)}</div>}
-        {note && <div className="chat-question__note">{note}</div>}
+        <div className="chat-request__body chat-question__body">
+          {server && question && summary && <div className="chat-request__text">{visibleText(summary)}</div>}
+          {questions.length > 1 && <div className="chat-question__step" role="status">{tr('Pytanie {n} z {count}', { n: step + 1, count: questions.length })}</div>}
+          {question
+            ? <Question key={question.id} question={question} draft={draft.answers[question.id] ?? NO_ANSWER} onDraft={(answer) => answerWith(question, answer)} />
+            : <div className="chat-request__text">{visibleText(summary)}</div>}
+          {note && <div className="chat-question__note">{note}</div>}
+        </div>
         <div className="chat-request__options">
           {step > 0 && <Button disabled={sending} testId={`question-back-${id}`} onClick={goBack}>{tr('Wstecz')}</Button>}
           <Button key={isLast ? 'send' : 'next'} type="submit" variant="primary" disabled={!isReady || sending} testId={isLast ? `question-submit-${id}` : `question-next-${id}`}>
