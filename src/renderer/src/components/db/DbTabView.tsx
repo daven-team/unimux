@@ -4,15 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DbSort, DbValue } from '../../../../shared/db';
 import { DB_LIMITS, dbConnectionColor, isTruncated } from '../../../../shared/db';
 import { errorSpan, rowsToCsv, rowsToJson, splitSql, statementAt } from '../../../../shared/dbSql';
-import { addInsert, conflictRowIndex, isDeleted, rowOriginal, txToggle, parseStaged, removeInserts, rowKey, setInsertValue, stageCell, stagedCell, stagedCount, toggleDeletes, type DbRowKey, type DbStaged } from '../../../../shared/dbTabs';
+import { addInsert, conflictRowIndex, isDeleted, rowOriginal, txToggle, parseStaged, removeInserts, rowKey, sameKey, setInsertValue, stageCell, stagedCell, stagedCount, toggleDeletes, type DbRowKey, type DbStaged } from '../../../../shared/dbTabs';
 import { uid } from '../../../../shared/state';
 import type { SQLNamespace } from '@codemirror/lang-sql';
 import { closeFile, editFile, useFileStore, type FileDocument } from '../../files';
 import { dialectOf } from '../../db/tabs';
-import { resultError, useDbStore } from '../../db/dbClient';
+import { ensureShared, resultError, useDbStore } from '../../db/dbClient';
 import { useShownFileId } from '../../splitView';
 import {
-  applyStaged, cancelSql, connectionOf, loadDdl, loadMore, loadPage, openSqlTab, previewStaged, readOnlyReason, runSql, setStaged, sqlTransaction,
+  applyStaged, cancelSql, connectionOf, loadDdl, loadMore, loadPage, openSqlTab, previewStaged, readOnlyReason, runSql, setStaged, sqlTransaction, stagedOf,
   tabState, useDbTabs, type SqlResult, type SqlTabState, type TableTabState, type DdlTabState,
 } from '../../db/tabs';
 import { dropStaleValue, openValue } from '../../db/valueViewer';
@@ -148,16 +148,27 @@ function DbTableView({ id }: { id: string }) {
     // The edit is staged in the table as it is when it is applied: rows may have been edited, added or read again by then.
     const original = key ? st.rows[r][c] : null;
     const insertId = r >= st.rows.length ? insertAt(r)?.id : undefined;
-    const apply = (next: string | null) => {
-      const now = parseStaged(useFileStore.getState().documents.find((d) => d.id === id)?.text ?? '');
-      if (insertId !== undefined) setStaged(id, setInsertValue(now, insertId, col.name, next));
-      else if (key) setStaged(id, stageCell(now, key, col.name, next, original === null ? null : isTruncated(original) ? undefined : original));
+    const apply = (next: string | null): string | null => {
+      const tab = tabState<TableTabState>(id, 'table');
+      // What is staged into a row that is being saved goes with what was sent.
+      if (tab.saving) return tr('Trwa zapisywanie zmian. Spróbuj za chwilę.');
+      const now = stagedOf(id);
+      if (insertId !== undefined ? !now.inserts.some((row) => row.id === insertId) : !key || isDeleted(now, key)) return tr('Tego wiersza nie ma już wśród zmian: został zapisany albo usunięty. Skopiuj tekst, jeśli go potrzebujesz.');
+      if (insertId !== undefined) { setStaged(id, setInsertValue(now, insertId, col.name, next)); return null; }
+      // The value in the table may be another one since a save.
+      const at = tab.rows.find((row) => { const other = rowKey(row, tab.columns, tab.info?.editKey ?? null); return other !== null && sameKey(other, key!); });
+      const known = at ? at[tab.columns.findIndex((x) => x.name === col.name)] ?? null : original;
+      setStaged(id, stageCell(now, key!, col.name, next, known === null ? null : isTruncated(known) ? undefined : known));
+      return null;
     };
     void openValue(id, {
       title: col.name, kind: col.kind, typeName: col.typeName, value,
-      ...(key && value !== undefined && value !== null && isTruncated(value) && st.sessionId ? {
+      ...(key && value !== undefined && value !== null && isTruncated(value) ? {
         load: async () => {
-          const res = await window.mc.db.pg.cellValue(st.sessionId!, { schema: ref.schema, table: ref.table, key, column: col.name });
+          // The session of now: the one the page came from may have ended.
+          const session = await ensureShared(ref.connectionId, ref.database);
+          if (!session.ok) return { ok: false as const, error: session.error };
+          const res = await window.mc.db.pg.cellValue(session.sessionId, { schema: ref.schema, table: ref.table, key, column: col.name });
           return res.ok ? { ok: true as const, value: res.value } : { ok: false as const, error: resultError(res, ref.connectionId) };
         },
       } : {}),
@@ -272,6 +283,9 @@ function DbTableView({ id }: { id: string }) {
 
 // ── SQL editor ──────────────────────────────────────────────────────────────
 
+/** A result by its run: the object is a new one with every row that comes. */
+const resultSource = (queryId: string | null, { index }: SqlResult): string => `${queryId}:${index}`;
+
 function DbSqlView({ id }: { id: string }) {
   const { tr } = useI18n();
   const doc = useFileStore((s) => s.documents.find((d) => d.id === id))!;
@@ -331,7 +345,7 @@ function DbSqlView({ id }: { id: string }) {
     if (choice === 'commit' || choice === 'rollback') void sqlTransaction(id, choice);
   };
   const isHistoryOpen = useFrame((frame) => isTabShown(frame, 'history'));
-  useEffect(() => dropStaleValue(id, st.results), [id, st.results]);
+  useEffect(() => dropStaleValue(id, st.results.map((r) => resultSource(st.queryId, r))), [id, st.queryId, st.results]);
   /** History: a click puts the statement at the cursor; a double click puts it there and runs it. */
   const insertHistory = (sql: string, run: boolean) => {
     const e = api.current;
@@ -422,7 +436,7 @@ function DbSqlView({ id }: { id: string }) {
             <div className="db-messages"><div data-testid="db-msg" data-state="error" className="db-msg error" data-field="result-error">{shown.error}
               {shown.readOnly && <Button size="sm" onClick={() => void overrideRun()}>{tr('Uruchom z zapisem (jednorazowo)')}</Button>}</div></div>
           ) : shown.columns ? (
-            <ResultGrid key={`${st.queryId}:${shown.index}`} id={id} result={shown} name={doc.name} />
+            <ResultGrid key={`${st.queryId}:${shown.index}`} id={id} queryId={st.queryId} result={shown} name={doc.name} />
           ) : (
             <div className="db-messages"><div data-testid="db-msg" className="db-msg" data-field="affected">{shown.command}{shown.rowCount !== null ? ` · ${tr('wiersze: {count}', { count: shown.rowCount })}` : ''}{shown.timeMs !== null ? ` · ${shown.timeMs} ms` : ''}</div></div>
           )}
@@ -434,7 +448,7 @@ function DbSqlView({ id }: { id: string }) {
   );
 }
 
-function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name: string }) {
+function ResultGrid({ id, queryId, result, name }: { id: string; queryId: string | null; result: SqlResult; name: string }) {
   const { tr } = useI18n();
   const [widths, setWidths] = useState<Record<string, number>>({});
   const columns: GridColumn[] = (result.columns ?? []).map((c) => ({ name: c.name, typeName: c.typeName, kind: c.kind }));
@@ -443,7 +457,7 @@ function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name:
     <div data-testid="db-result" className="db-result-body">
       <div className="db-tab-body">
         <DbGrid label={name} columns={columns} rowCount={result.rows.length} cell={cell} widths={widths} onWidths={setWidths}
-          onOpenValue={(r, c, isByKey) => void openValue(id, { title: columns[c].name, kind: columns[c].kind, typeName: columns[c].typeName, value: result.rows[r][c] }, { source: result, isByKey })} />
+          onOpenValue={(r, c, isByKey) => void openValue(id, { title: columns[c].name, kind: columns[c].kind, typeName: columns[c].typeName, value: result.rows[r][c] }, { source: resultSource(queryId, result), isByKey })} />
       </div>
       <div data-testid="db-result-foot" className="db-result-foot">
         <span className="db-meta" data-testid="db-field-result-rows" data-field="result-rows">{tr('wiersze: {count}', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>

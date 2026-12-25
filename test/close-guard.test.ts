@@ -343,4 +343,24 @@ describe('quit question with a form that has unsaved edits', () => {
     useUnsavedForms.setState({ forms: [] });
     expect(guards.at(-1)).toBe(false);
   });
+
+  it('names each text that was typed, also in a window of its own, and speaks of a form only where there is one', async () => {
+    const { markUnsaved, useUnsavedForms } = await import(/* @vite-ignore */ `${'../src/renderer/src/'}shell/unsavedEdits`);
+    const ask = handlers.get('app:confirm-quit')!;
+    const body = () => { ask(); const { body: text, onChoose } = store.getUi().dialog; onChoose(null); return text; };
+    markUnsaved('value:file:t', true, 'Unsaved value: note in items');
+    expect(body()).toBe('Unsaved value: note in items');
+    await flush();
+    guard.setDetachedWork('w', { tx: 0, staged: 0, redis: 0, typed: ['Unsaved value: body in orders'] });
+    expect(body()).toBe('Unsaved value: note in items\nUnsaved value: body in orders');
+    await flush();
+    markUnsaved('value:file:t', false);
+    expect(guards.at(-1)).toBe(true);
+    useUnsavedForms.setState({ forms: [{ view: 'workflows', isDirty: true }] });
+    expect(body()).toBe('Quitting the app discards the changes in the open form.\nUnsaved value: body in orders');
+    await flush();
+    useUnsavedForms.setState({ forms: [] });
+    guard.setDetachedWork('w', null);
+    expect(guards.at(-1)).toBe(false);
+  });
 });

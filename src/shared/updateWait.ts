@@ -40,13 +40,15 @@ export interface UpdateWork {
   tx: number;
   staged: number;
   redis: number;
+  /** Texts that nothing keeps over the restart, one line on each. */
+  typed: string[];
   /** An account swap, or an account login (Claude or Codex), in progress in main. */
   swap: boolean;
   login: boolean;
 }
 
 export const NO_UPDATE_WORK: UpdateWork = {
-  working: [], asking: [], queued: [], tasks: [], unsaved: [], unsavedAway: 0, saving: 0, transfers: 0, tx: 0, staged: 0, redis: 0, swap: false, login: false,
+  working: [], asking: [], queued: [], tasks: [], unsaved: [], unsavedAway: 0, saving: 0, typed: [], transfers: 0, tx: 0, staged: 0, redis: 0, swap: false, login: false,
 };
 
 /** How long an agent that waits for the user's answer holds a waiting update (from the wait's start or its question, the later). */
@@ -66,8 +68,9 @@ export interface WorkFacts {
   waits: Readonly<Record<string, WaitMark>>;
   unsaved?: string[];
   saving?: number;
+  typed?: string[];
   /** What the detached windows report (unsaved files, saves, database work). */
-  away?: { files?: number; saving?: number; tx?: number; staged?: number; redis?: number };
+  away?: { files?: number; saving?: number; tx?: number; staged?: number; redis?: number; typed?: string[] };
   local?: { tx?: number; staged?: number; redis?: number };
   transfers?: number;
   swap?: boolean;
@@ -101,7 +104,7 @@ export function collectUpdateWork(f: WorkFacts): UpdateWork {
   return {
     working, asking, queued, tasks,
     unsaved: f.unsaved ?? [], unsavedAway: n(f.away?.files), saving: n(f.saving) + n(f.away?.saving),
-    transfers: n(f.transfers),
+    typed: [...(f.typed ?? []), ...(f.away?.typed ?? [])], transfers: n(f.transfers),
     tx: n(f.local?.tx) + n(f.away?.tx), staged: n(f.local?.staged) + n(f.away?.staged), redis: n(f.local?.redis) + n(f.away?.redis),
     swap: !!f.swap, login: !!f.login,
   };
@@ -110,10 +113,10 @@ export function collectUpdateWork(f: WorkFacts): UpdateWork {
 /** Whether the update should ask first: something would be interrupted or lost, or the user should know it is kept. */
 export function hasUpdateWork(w: UpdateWork): boolean {
   return w.working.length > 0 || w.asking.length > 0 || w.queued.some((q) => !q.paused) || w.unsaved.length > 0 || w.unsavedAway > 0
-    || w.saving > 0 || w.transfers > 0 || w.tx > 0 || w.staged > 0 || w.redis > 0 || w.swap || w.login;
+    || w.saving > 0 || w.typed.length > 0 || w.transfers > 0 || w.tx > 0 || w.staged > 0 || w.redis > 0 || w.swap || w.login;
 }
 
-export type BlockerKind = 'working' | 'asking' | 'queued' | 'saving' | 'transfers' | 'tx' | 'redis' | 'swap' | 'login' | 'download';
+export type BlockerKind = 'working' | 'asking' | 'queued' | 'saving' | 'typed' | 'transfers' | 'tx' | 'redis' | 'swap' | 'login' | 'download';
 export interface Blocker { kind: BlockerKind; cellId?: string; label?: string; count?: number }
 
 /**
@@ -126,6 +129,7 @@ export function updateBlockers(w: UpdateWork, startedAt: number, now: number, do
   for (const a of w.asking) if (now - Math.max(startedAt, a.since) < graceMs) out.push({ kind: 'asking', cellId: a.cellId, label: a.label });
   for (const q of w.queued) if (!q.paused) out.push({ kind: 'queued', cellId: q.cellId, label: q.label, count: q.count });
   if (w.saving) out.push({ kind: 'saving', count: w.saving });
+  if (w.typed.length) out.push({ kind: 'typed', count: w.typed.length });
   if (w.transfers) out.push({ kind: 'transfers', count: w.transfers });
   if (w.tx) out.push({ kind: 'tx', count: w.tx });
   if (w.redis) out.push({ kind: 'redis', count: w.redis });
@@ -190,6 +194,7 @@ export function updateWorkGroups(w: UpdateWork, graceMs = ASK_GRACE_MS): UpdateW
   if (w.tasks.length) add('tasks', 'Zadania MCP w toku ({count})', w.tasks.length, w.tasks.map((t) => `${t.title} - ${t.label}`), 'Zostaną na liście zadań; agent wróci do nich po wznowieniu rozmowy.', 'kept');
   if (paused.length) add('paused', 'Wstrzymane kolejki promptów ({count})', paused.length, queueNames(paused), 'Zostaną zachowane i nadal wstrzymane.', 'kept');
   if (w.saving) add('saving', 'Zapisywane pliki ({count})', w.saving, [], 'Poczekam na koniec zapisu.', 'wait');
+  if (w.typed.length) add('typed', 'Niezapisany tekst ({count})', w.typed.length, w.typed, 'Poczekam, aż go zapiszesz lub odrzucisz. „Zaktualizuj teraz” go odrzuci.', 'wait');
   const files = w.unsaved.length + w.unsavedAway;
   if (files) {
     const names = w.unsavedAway ? [...w.unsaved, `+${w.unsavedAway}`] : [...w.unsaved];

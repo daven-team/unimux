@@ -45,7 +45,7 @@ import { StatusBadges } from './StatusBadges';
 import { useStatusCounts } from '../statusCounts';
 import { RightPanel } from '../shell/RightPanel';
 import { useFrame, useRightPanel } from '../shell/rightPanelStore';
-import { hasUnsavedEdits, useUnsavedForms } from '../shell/unsavedEdits';
+import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from '../shell/unsavedEdits';
 import { Button, EmptyState, Icon } from '../ui';
 import './detached.css';
 
@@ -150,15 +150,18 @@ async function boot(): Promise<void> {
   initTurnTracking();
 }
 
-/** This window's unsaved database and editor work goes to the main window (its quit and update questions count it), whenever it changes. */
+/** What this window holds that is not saved: database and editor work, and texts that are kept nowhere. */
+export function windowWork(): ReturnType<typeof cleanWork> {
+  // 1.1.2: its unsaved editor files and running saves too (the main window's update question lists them).
+  const docs = useFileStore.getState().documents;
+  return cleanWork({ ...databaseWork(), typed: unsavedTexts(), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
+}
+
+/** It goes to the main window (its quit and update questions count it), whenever it changes. */
 function reportWork(): void {
   let last = '';
   const send = () => {
-    // 1.1.2: its unsaved editor files and running saves too (the main window's update question lists them).
-    const docs = useFileStore.getState().documents;
-    // A text typed into a value in the right panel counts as an edit of this one tab.
-    const db = databaseWork();
-    const work = cleanWork({ ...db, staged: Math.max(db.staged, hasUnsavedEdits() ? 1 : 0), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
+    const work = windowWork();
     const key = JSON.stringify(work);
     if (key === last) return;
     last = key;

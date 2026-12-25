@@ -102,6 +102,11 @@ describe('what an update would interrupt', () => {
     expect(cleanWork({ tx: 0, staged: 0, redis: 0, files: 0 })).toBeNull();
     expect(cleanWork({ tx: 0, staged: 0, redis: 0, files: 3 })).toEqual({ tx: 0, staged: 0, redis: 0, files: 3 });
     expect(cleanWork({ tx: 1, staged: 0, redis: 0, files: -1, saving: 'x' })).toEqual({ tx: 1, staged: 0, redis: 0 });
+    // A text that nothing keeps holds the update by itself, and is named.
+    const typed = cleanWork({ typed: ['note in t', '', 7, 'x'.repeat(501)] })!;
+    expect(typed).toEqual({ tx: 0, staged: 0, redis: 0, typed: ['note in t'] });
+    const work = collectUpdateWork(facts({ typed: ['a in b'], away: sumWork([typed]) }));
+    expect([work.typed, updateBlockers(work, 0, 0).filter((b) => b.kind === 'typed'), updateWorkGroups(work).filter((g) => g.key === 'typed').map((g) => [g.key, g.names, g.tone])]).toEqual([['a in b', 'note in t'], [{ kind: 'typed', count: 2 }], [['typed', ['a in b', 'note in t'], 'wait']]]);
   });
 });
 
