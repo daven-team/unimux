@@ -1,11 +1,12 @@
 /** A usage limit ended the turn: when it is over, and the one timer the user may set for it. Nothing goes on without their click. */
 import { useState } from 'react';
 import { manualCandidates } from '../../../../shared/autoSwitch';
+import type { MessageKey } from '../../../../shared/i18n';
 import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
 import { claudeLoginActions, type ProviderUsage, type UsageProvider } from '../../../../shared/usage';
 import { useI18n } from '../../i18n';
 import { StatusMark } from '../../components/StatusMark';
-import { useProviderLimits } from '../../shell/extraLimits';
+import { useLimitsHeardAt, useProviderLimits } from '../../shell/extraLimits';
 import { useAccountActions } from '../../shell/usageActions';
 import { useStore } from '../../store';
 import { Problem, type ProblemProps } from '../../ui/Problem';
@@ -13,7 +14,7 @@ import type { Action } from '../../ui/types';
 import { useUsage } from '../../usage';
 import { useWaitClock } from '../../waiting';
 import { chatFailure } from '../chatCall';
-import { accountWindows, limitResetAt, limitTimeText } from '../nextStep';
+import { limitResetAt, limitTimeParts, windowsNow } from '../nextStep';
 import { changeContent } from '../composerContent';
 import { useThread } from '../threadIndex';
 
@@ -24,9 +25,6 @@ const quietNotYet = (error: unknown): Awaited<Timer> => {
   if ((error as { code?: string } | null)?.code === 'MC_NOT_YET') return { ok: true };
   throw error;
 };
-
-/** The account a turn met its limit with, as this window first saw it: with another one the limit does not count any more. */
-const accountOfTurn = new Map<string, string>();
 
 const isUsageProvider = (provider: ProviderId): provider is UsageProvider => provider === 'claude' || provider === 'codex';
 
@@ -49,27 +47,23 @@ function WithSwitch({ to, children, ...props }: Omit<ProblemProps, 'second'> & {
 
 interface LimitRowProps extends Common {
   threadId: string;
-  turnId: string;
   provider: ProviderId;
   model: string | null;
   /** The next try, while the turn is the last one. */
   again?: Action;
 }
 
-export function LimitRow({ threadId, turnId, provider, model, again, ...common }: LimitRowProps) {
+export function LimitRow({ threadId, provider, model, again, ...common }: LimitRowProps) {
   const { tr, language } = useI18n();
   const now = useWaitClock(again !== undefined);
   const resumeAt = useThread(threadId)?.resumeAt;
   const settings = useStore((st) => st.s.settings);
   const [isBusy, setBusy] = useState(false);
   const usage = useUsage();
-  const limits = useProviderLimits()[provider] ?? [];
+  const limits = useProviderLimits()[provider];
+  const heardAt = useLimitsHeardAt(provider);
   const switchTo = useSwitchTo(provider, now);
-  const account = usage.providers.find((card) => card.provider === provider && card.active)?.accountId;
-  if (again && account && !accountOfTurn.has(turnId)) accountOfTurn.set(turnId, account);
-  const hasSwitched = account !== undefined && (accountOfTurn.get(turnId) ?? account) !== account;
-  // From what the chats of this run reported and from the account: a session knows only the windows it heard of.
-  const at = limitResetAt([...(hasSwitched ? [] : limits), ...accountWindows(usage, provider)], now, model);
+  const at = limitResetAt(windowsNow(usage, provider, limits, heardAt), now, model);
   const mark = <StatusMark kind="limit" />;
   const name = providerDisplayName(provider, settings);
 
@@ -80,15 +74,20 @@ export function LimitRow({ threadId, turnId, provider, model, again, ...common }
     setBusy(false);
   }
 
+  /** `later`: the words around another day. */
+  const whenText = (today: MessageKey, later: MessageKey, ms: number): string => {
+    const when = limitTimeParts(ms, now, language);
+    return tr(when.day === undefined ? today : later, { provider: name, ...when });
+  };
+
   if (again && resumeAt !== undefined) {
     const cancel: Action = { label: tr('Anuluj'), loading: isBusy, testId: 'chat-limit-cancel', onClick: () => void change(() => window.mc.chat.cancelResume(threadId)) };
-    return <Problem {...common} mark={mark} action={cancel}>{tr('Ruszy sam o {time}.', { time: limitTimeText(resumeAt, now, language) })}</Problem>;
+    return <Problem {...common} mark={mark} action={cancel}>{whenText('Ruszy sam o {time}.', 'Ruszy sam {day} o {time}.', resumeAt)}</Problem>;
   }
   // Without a time, and once it is over, only another try tells.
   if (at === null || !again) return <Problem {...common} mark={mark} action={again}>{tr('Osiągnięto limit użycia')}</Problem>;
-  const time = limitTimeText(at, now, language);
-  const resume: Action = { label: tr('Wznów o {time}', { time }), loading: isBusy, testId: 'chat-limit-resume', onClick: () => void change(() => window.mc.chat.resumeAtReset(threadId)) };
-  const text = tr('Limit {provider} do {time}.', { provider: name, time });
+  const resume: Action = { label: whenText('Wznów o {time}', 'Wznów {day} o {time}', at), loading: isBusy, testId: 'chat-limit-resume', onClick: () => void change(() => window.mc.chat.resumeAtReset(threadId)) };
+  const text = whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at);
   return switchTo
     ? <WithSwitch {...common} to={switchTo} mark={mark} action={resume}>{text}</WithSwitch>
     : <Problem {...common} mark={mark} action={resume}>{text}</Problem>;

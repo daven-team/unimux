@@ -438,7 +438,7 @@ describe('pending approval cards', () => {
     await push({ type: 'userMessage', itemId: 'u', text: 'go on', attachments: [] });
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
     expect(q('chat-missed')).toBeNull();
-    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toContain('Denied (timed out)rm -rf build');
+    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toContain('No approval in time: rm -rf build');
   });
 
   it('says what was answered, not only what was asked', async () => {

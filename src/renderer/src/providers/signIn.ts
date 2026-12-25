@@ -7,6 +7,16 @@ import { tr } from '../i18n';
 import { setUi } from '../store';
 import { openMenuAt } from '../ui';
 
+const keyListeners = new Set<(provider: ProviderId) => void>();
+
+/** Tells of every key that was saved as a sign-in: no event of the app does. Answers how to stop. */
+export function onKeySaved(listener: (provider: ProviderId) => void): () => void {
+  keyListeners.add(listener);
+  return () => { keyListeners.delete(listener); };
+}
+
+export const tellKeySaved = (provider: ProviderId): void => { for (const listener of [...keyListeners]) listener(provider); };
+
 /** Opens the sign-in window with a method, or with the choice of methods. */
 export const openProviderSignIn = (provider: ProviderId, method?: number): void => setUi({ modal: { kind: 'providerSignIn', provider, ...(method === undefined ? {} : { method }) } });
 

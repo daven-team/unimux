@@ -4,7 +4,7 @@ import { errorText, useI18n } from '../i18n';
 import { Problem } from '../ui/Problem';
 import { failureText } from './chatErrors';
 import { changeContent, useComposerContent } from './composerContent';
-import { asksSignIn } from './nextStep';
+import { toldRefusal } from './nextStep';
 import { fixOf, useProviderFix } from './providerFix';
 import { useThreadValue } from './threadStore';
 
@@ -13,10 +13,10 @@ export function ChatFailureNote({ id, provider }: { id: string; provider: Provid
   const { tr } = useI18n();
   const { failure } = useComposerContent(id);
   const close = (): void => changeContent(id, { failure: undefined });
-  const fix = useProviderFix(fixOf(failure?.code), provider, close);
+  const fix = useProviderFix(fixOf(failure?.code), provider, { onSignedIn: close });
   // The last row of the chat says so already.
-  const isTold = useThreadValue(id, asksSignIn);
-  if (!failure || failure.code === 'signedOut' && isTold) return null;
+  const told = useThreadValue(id, toldRefusal);
+  if (!failure || told !== null && fixOf(told) === fixOf(failure.code)) return null;
   const { code, message, key } = failure;
   // The other codes say it all; these two mean nothing without the service's own words.
   const detail = key === undefined && message && (code === 'failed' || code === 'refused') ? errorText(message) : null;

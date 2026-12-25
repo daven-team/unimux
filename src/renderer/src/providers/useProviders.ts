@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withProviderChoices, type ProviderView } from '../../../shared/providers';
 import type { UsageState } from '../../../shared/usage';
 import { useStore } from '../store';
+import { onKeySaved } from './signIn';
 
 export interface ProvidersList {
   /** The last list with the on/off choices of the settings on top; empty until the first answer. */
@@ -50,6 +51,7 @@ export function useProviders(): ProvidersList {
       window.mc.on('cli:changed', again),
       window.mc.on('providers:versions', again),
       window.mc.on('providers:signin', again),
+      onKeySaved(again),
       // Claude and Codex count as signed in by their accounts: a sign-in or sign-out shows here, and the limits come often.
       window.mc.on('usage:state', (usage) => {
         const now = signInsOf(usage);

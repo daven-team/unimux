@@ -14,17 +14,25 @@ export const chatRowsMessages = {
   '{provider} nie odpowiedział.': ['{provider} did not answer.', '{provider} hat nicht geantwortet.', '{provider} no respondió.', '{provider} n’a pas répondu.', '{provider} não respondeu.'],
   'Zaloguj się do {provider}, żeby pisać dalej.': ['Sign in to {provider} to keep writing.', 'Melde dich bei {provider} an, um weiterzuschreiben.', 'Inicia sesión en {provider} para seguir escribiendo.', 'Connectez-vous à {provider} pour continuer à écrire.', 'Inicie sessão em {provider} para continuar a escrever.'],
   'Zaktualizuj {provider}, żeby pisać dalej.': ['Update {provider} to keep writing.', 'Aktualisiere {provider}, um weiterzuschreiben.', 'Actualiza {provider} para seguir escribiendo.', 'Mettez à jour {provider} pour continuer à écrire.', 'Atualize {provider} para continuar a escrever.'],
+  // The same once it is put right, or history.
+  '{provider} poprosił o zalogowanie.': ['{provider} asked for a sign-in.', '{provider} verlangte eine Anmeldung.', '{provider} pidió iniciar sesión.', '{provider} a demandé une connexion.', '{provider} pediu para iniciar sessão.'],
+  '{provider} wymagał aktualizacji.': ['{provider} needed an update.', '{provider} brauchte ein Update.', '{provider} necesitaba una actualización.', '{provider} avait besoin d’une mise à jour.', '{provider} precisava de uma atualização.'],
+  '{provider} nie był zainstalowany.': ['{provider} was not installed.', '{provider} war nicht installiert.', '{provider} no estaba instalado.', '{provider} n’était pas installé.', '{provider} não estava instalado.'],
   'Nie udało się wczytać rozmowy.': ['Could not load the conversation.', 'Die Unterhaltung konnte nicht geladen werden.', 'No se pudo cargar la conversación.', 'Impossible de charger la conversation.', 'Não foi possível carregar a conversa.'],
 
-  // `time` has the day when it is not today.
   'Limit {provider} do {time}.': ['{provider} limit until {time}.', 'Limit von {provider} bis {time}.', 'Límite de {provider} hasta {time}.', 'Limite de {provider} jusqu’à {time}.', 'Limite de {provider} até {time}.'],
   'Wznów o {time}': ['Resume at {time}', 'Um {time} fortsetzen', 'Reanudar a las {time}', 'Reprendre à {time}', 'Retomar às {time}'],
+  // The same when it is not today.
+  'Limit {provider} do {day}, {time}.': ['{provider} limit until {day}, {time}.', 'Limit von {provider} bis {day}, {time}.', 'Límite de {provider} hasta el {day}, {time}.', 'Limite de {provider} jusqu’au {day}, {time}.', 'Limite de {provider} até {day}, {time}.'],
+  'Wznów {day} o {time}': ['Resume on {day} at {time}', 'Am {day} um {time} fortsetzen', 'Reanudar el {day} a las {time}', 'Reprendre le {day} à {time}', 'Retomar a {day} às {time}'],
+  'Ruszy sam {day} o {time}.': ['Resumes by itself on {day} at {time}.', 'Macht am {day} um {time} von selbst weiter.', 'Seguirá solo el {day} a las {time}.', 'Reprendra tout seul le {day} à {time}.', 'Retoma sozinho a {day} às {time}.'],
   // The user set the timer for it.
   'Ruszy sam o {time}.': ['Resumes by itself at {time}.', 'Macht um {time} von selbst weiter.', 'Seguirá solo a las {time}.', 'Reprendra tout seul à {time}.', 'Retoma sozinho às {time}.'],
   'Przełącz konto': ['Switch account', 'Konto wechseln', 'Cambiar de cuenta', 'Changer de compte', 'Mudar de conta'],
 
   'Nikt nie odpowiedział, więc agent tego nie zrobił.': ['Nobody answered, so the agent did not do it.', 'Niemand hat geantwortet, also hat der Agent es nicht getan.', 'Nadie respondió, así que el agente no lo hizo.', 'Personne n’a répondu, l’agent ne l’a donc pas fait.', 'Ninguém respondeu, por isso o agente não o fez.'],
   'Zapytaj ponownie': ['Ask again', 'Erneut fragen', 'Preguntar de nuevo', 'Redemander', 'Perguntar de novo'],
-  // The message of the user to the agent behind that button.
-  'Nie zdążyłem odpowiedzieć. Jeśli nadal tego potrzebujesz, zapytaj mnie jeszcze raz.': ['I did not answer in time. If you still need this, ask me again.', 'Ich habe nicht rechtzeitig geantwortet. Wenn du das noch brauchst, frag mich noch einmal.', 'No respondí a tiempo. Si todavía lo necesitas, pregúntame de nuevo.', 'Je n’ai pas répondu à temps. Si tu en as toujours besoin, redemande-moi.', 'Não respondi a tempo. Se ainda precisares disto, pergunta-me outra vez.'],
+  // The message of the user to the agent behind that button; the requests stand in a list between the two.
+  'Nikt nie odpowiedział w porę na:': ['Nobody answered in time:', 'Niemand hat rechtzeitig geantwortet auf:', 'Nadie respondió a tiempo a:', 'Personne n’a répondu à temps à :', 'Ninguém respondeu a tempo a:'],
+  'Jeśli nadal tego potrzebujesz, zapytaj mnie jeszcze raz.': ['If you still need this, ask me again.', 'Wenn du das noch brauchst, frag mich noch einmal.', 'Si todavía lo necesitas, pregúntame de nuevo.', 'Si tu en as toujours besoin, redemande-moi.', 'Se ainda precisares disto, pergunta-me outra vez.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

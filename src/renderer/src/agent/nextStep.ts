@@ -42,13 +42,13 @@ export function startNotice(m: ThreadModel): string | null {
   return null;
 }
 
-/** Whether the end of the chat asks the user to sign in. */
-export function asksSignIn(m: ThreadModel): boolean {
+/** What the end of the chat says that nothing starts for: a refused start, or a turn that failed for want of a sign-in. */
+export function toldRefusal(m: ThreadModel): ChatErrorCode | null {
   const id = startNotice(m);
   const notice = id === null ? undefined : m.entries.get(id);
-  if (notice?.kind === 'notice' && notice.key === SIGN_IN_KEY) return true;
+  if (notice?.kind === 'notice') return START_REFUSALS[notice.key] ?? null;
   const end = m.entries.get(m.order[lastEnd(m)]);
-  return end?.kind === 'turnEnd' && end.status.status === 'failed' && end.status.kind === 'auth';
+  return end?.kind === 'turnEnd' && end.status.status === 'failed' && end.status.kind === 'auth' ? 'signedOut' : null;
 }
 
 /** What goes out when the user goes on after `turnId`; `null` when there is nothing to go on from. */
@@ -90,10 +90,14 @@ export function queueWait(m: ThreadModel): MessageKey | null {
   return 'Kolejka czeka na Ciebie';
 }
 
-/** The windows of the account that the chats of a provider use. */
-export function accountWindows({ providers }: UsageState, provider: string): LimitWindow[] {
+/**
+ * The windows of the account that the chats of a provider use, and what they `reported` themselves at `heardAt`: a session knows only
+ * the windows it heard of. An account that was read later knows better: they may have reported those of another one.
+ */
+export function windowsNow({ providers }: UsageState, provider: string, reported: readonly LimitWindow[] = [], heardAt = Infinity): readonly LimitWindow[] {
   const account = ringAccount(providers.filter((card) => card.provider === provider && (card.active || !card.managed)));
-  return account ? limitWindowsOf(account) : [];
+  const windows = account ? limitWindowsOf(account) : [];
+  return account?.status === 'ok' && windows.length > 0 && account.fetchedAt > heardAt ? windows : [...reported, ...windows];
 }
 
 /** The windows that count one model only. */
@@ -110,10 +114,9 @@ export function limitResetAt(windows: readonly LimitWindow[], now: number, model
   return resets.length === 0 ? null : Math.max(...resets);
 }
 
-/** The time, with the day when it is not today. */
-export function limitTimeText(ms: number, now: number, language: Language): string {
+/** The time, and the day when it is not today: they need words of their own around them. */
+export function limitTimeParts(ms: number, now: number, language: Language): { time: string; day?: string } {
   const at = new Date(ms);
-  const clock = { hour: '2-digit', minute: '2-digit' } as const;
-  const isToday = at.toDateString() === new Date(now).toDateString();
-  return at.toLocaleString(language, isToday ? clock : { weekday: 'short', day: 'numeric', month: 'short', ...clock });
+  const time = at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date(now).toDateString() ? { time } : { time, day: at.toLocaleDateString(language, { day: 'numeric', month: 'long' }) };
 }

@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { accountWindows, limitResetAt, limitTimeText, nextInput, nextStepOf, queueWait } from '../src/renderer/src/agent/nextStep';
+import { limitResetAt, limitTimeParts, nextInput, nextStepOf, queueWait, windowsNow } from '../src/renderer/src/agent/nextStep';
 import { applyEvents, createThreadModel, rowsOf, type ThreadModel } from '../src/renderer/src/agent/threadModel';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ChatThread, ThreadPage } from '../src/shared/chat';
 import type { ChatItem, FailKind, ThreadEvent, TurnStatus } from '../src/shared/chatEvents';
 import type { LimitWindow, ProviderUsage } from '../src/shared/usage';
-import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
 
 const limitResetText = (windows: LimitWindow[], now: number, language: 'pl', model?: string | null) => {
   const at = limitResetAt(windows, now, model);
-  return at === null ? null : limitTimeText(at, now, language);
+  if (at === null) return null;
+  const { day, time } = limitTimeParts(at, now, language);
+  return [day, time].filter(Boolean).join(' ');
 };
 const failed = (kind: FailKind = 'provider'): TurnStatus => ({ status: 'failed', kind, message: 'overloaded' });
 const interrupted: TurnStatus = { status: 'interrupted' };
@@ -132,16 +134,23 @@ describe('what the user can do after a turn', () => {
       accountId, provider: 'claude', status: 'ok', windows: [{ id: '5h', usedPercent: 10, resetsAt: 1 }], fetchedAt: 1, source: 'live', ...more,
     });
     const full = { windows: [{ id: '5h' as const, usedPercent: 100, resetsAt: 9 }] };
+    const accountWindows = windowsNow;
     const saved = card('claude:x', { managed: true, ...full });
     expect(accountWindows({ providers: [saved] }, 'claude')).toEqual([]);
     expect(accountWindows({ providers: [saved, card('claude:main', {})] }, 'claude')).toMatchObject([{ kind: '5h', usedPercent: 10 }]);
     expect(accountWindows({ providers: [card('codex:main', { provider: 'codex' }), card('claude:main', full)] }, 'claude')).toMatchObject([{ kind: '5h', usedPercent: 100 }]);
+    // One that was read after a chat told the limits: they may be those of the account before it.
+    const told: LimitWindow[] = [{ kind: '5h', usedPercent: 100, resetsAt: 9 }];
+    const main = card('claude:main', { fetchedAt: 50 });
+    expect(windowsNow({ providers: [main] }, 'claude', told, 40).map(({ usedPercent }) => usedPercent)).toEqual([10]);
+    expect(windowsNow({ providers: [main] }, 'claude', told, 60).map(({ usedPercent }) => usedPercent)).toEqual([100, 10]);
+    expect(windowsNow({ providers: [] }, 'claude', told, 40)).toEqual(told);
   });
 });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ChatRowView: any; let store: any; let threadIndex: any; let limits: any; let contents: any;
+let React: any; let ChatRowView: any; let store: any; let threadIndex: any; let limits: any; let contents: any; let ready: any; let failure: any; let dialogs: any; let menus: any;
 let mounted: Mounted | null = null;
 let t = '';
 let count = 0;
@@ -175,6 +184,10 @@ beforeAll(async () => {
   threadIndex = await load('agent/threadIndex');
   limits = await load('shell/extraLimits');
   contents = await load('agent/composerContent');
+  ready = await load('agent/providerReady');
+  failure = await load('agent/ChatFailureNote');
+  dialogs = await load('providers/SignInDialog');
+  menus = await load('ui/ContextMenu');
   await (await load('features')).loadFeatures();
   await threadIndex.initThreadIndex();
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' } }));
@@ -196,9 +209,16 @@ async function show(provider: string, make: (e: ReturnType<typeof events>) => (T
   const page: ThreadPage = { threadId: t, events: log, cursor: null, hasOlder: false, wireSeq: seq } as ThreadPage;
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page });
   await chatWire().setVisible(t);
+  await draw();
+}
+async function draw() {
   const rows = rowsOf(chatWire().store(t).get());
   mounted = await mount(React.createElement('div', null, rows.map((row) => React.createElement(ChatRowView, { key: row.key, threadId: t, row }))));
 }
+/** The list of the providers says so (`AgentMain`). */
+const know = (id: string, view: object) => act(async () => ready.noteProviders([{ id, displayName: id, status: 'connected', version: '1', signedIn: null, agentReady: true, ...view }]));
+const hear = (channel: string, event: unknown) => act(async () => { for (const heard of all[channel] ?? []) heard(event); });
+const buttonsOf = (testId: string) => [...q(testId).querySelectorAll('button')].map((el) => el.textContent);
 
 /** How the text of a row reads without its buttons. */
 const sentence = (testId: string) => q(testId).querySelector('.ui-problem__text')!.textContent;
@@ -213,6 +233,7 @@ describe('a turn that failed', () => {
     ['auth', 'Sign in to Claude Code to keep writing.', 'chat-sign-in', 'Sign in'],
     ['version', 'Update Claude Code to keep writing.', 'chat-provider-update', 'Update'],
   ])('%s: one sentence and one button, read out once', async (kind, words, button, label) => {
+    await know('claude', { signedIn: false, agentReady: false });
     await show('claude', (e) => [e.begin(1), e.end(1, failed(kind))]);
     const row = `chat-error-${t}:1`;
     const id = button === 'chat-next' ? `chat-next-${t}:1` : button;
@@ -224,10 +245,10 @@ describe('a turn that failed', () => {
       await click(q(id));
       expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
     }
-    // The next turn takes the button away, and the sentence stays.
+    // The next turn takes the button away. The sentence stays, but it orders nothing any more.
     await push(...events(t).begin(2));
     expect(q(id)).toBeNull();
-    expect(sentence(row)).toBe(words);
+    expect(sentence(row)).toBe({ auth: 'Claude Code asked for a sign-in.', version: 'Claude Code needed an update.' }[kind as string] ?? words);
   });
 
   it('keeps the raw words and the diagnostics behind a click', async () => {
@@ -280,30 +301,100 @@ describe('a sign-in that is needed', () => {
   });
 
   it('opens from the row, and once it worked the message goes out by itself, once', async () => {
+    await know('codex', { signedIn: false });
     await show('codex', (e) => [e.begin(1), e.end(1, failed('auth'))]);
     await click(q('chat-sign-in'));
     expect(store.getUi().modal).toMatchObject({ kind: 'auth', provider: 'codex' });
-    const signIn = (signedIn: boolean, status = 'success') => act(async () => { providers = [{ id: 'codex', signedIn }]; for (const heard of all['auth:state'] ?? []) heard({ status }); });
-    // The login of another provider, and one that is not over.
-    await signIn(false);
-    await signIn(true, 'waiting');
+    await hear('auth:state', { status: 'waiting' });
     expect(goOn).not.toHaveBeenCalled();
-    await signIn(true);
-    await signIn(true);
-    expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
+    // The list of the providers says so only later, and the window closes in between.
+    await hear('auth:state', { status: 'success' });
     await act(async () => store.setUi({ modal: null }));
+    await know('codex', { signedIn: true });
+    await hear('auth:state', { status: 'success' });
+    expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
   });
 
-  it('sends nothing after a sign-in from elsewhere, only offers it', async () => {
-    await show('codex', (e) => [e.begin(1), e.end(1, failed('auth'))]);
+  it('sends the message after a key that was saved too', async () => {
+    const setSecret = vi.fn(async () => ({ ok: true }));
+    Object.assign(window.mc.providers, { setSecret });
+    await show('copilot', (e) => [e.begin(1), e.end(1, failed('auth'))]);
+    const host = await mount(React.createElement(menus.ContextMenuHost));
+    await click(q('chat-sign-in'));
+    const key = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'API key');
+    if (key) await click(key);
+    const { modal } = store.getUi();
+    expect(modal).toMatchObject({ kind: 'providerSignIn', provider: 'copilot' });
+    const dialog = await mount(React.createElement(dialogs.SignInDialog, modal));
+    await typeInto(q('provider-key') as HTMLInputElement, 'secret');
+    await click(q('provider-key-save'));
+    expect(setSecret).toHaveBeenCalledTimes(1);
+    expect(store.getUi().modal).toBeNull();
+    expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
+    await dialog.unmount();
+    await host.unmount();
+  });
+
+  it('sends nothing after a sign-in from elsewhere, and offers another try first, also in a chat that is opened later', async () => {
+    await know('codex', { signedIn: false });
+    await show('codex', (e) => [e.begin(1)]);
+    await push(events(t).end(1, failed('auth')));
+    await mounted!.unmount();
+    await draw();
+    const row = `chat-error-${t}:1`;
+    expect(buttonsOf(row)).toEqual(['Sign in', 'Details']);
     // Begun here, but given up.
     await click(q('chat-sign-in'));
     await act(async () => store.setUi({ modal: null }));
-    await act(async () => { providers = [{ id: 'codex', signedIn: true }]; for (const heard of all['auth:state'] ?? []) heard({ status: 'success' }); });
+    await hear('auth:state', { status: 'success' });
+    await know('codex', { signedIn: true });
+    for (const _ of [1, 2]) {
+      expect([sentence(row), buttonsOf(row)]).toEqual(['Codex asked for a sign-in.', ['Try again', 'Sign in', 'Details']]);
+      await mounted!.unmount();
+      await draw();
+    }
     expect(goOn).not.toHaveBeenCalled();
-    expect(q(`chat-next-${t}:1`).textContent).toBe('Try again');
     await click(q(`chat-next-${t}:1`));
     expect(goOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked for again when the provider refuses although it counts as signed in', async () => {
+    await know('codex', { signedIn: true });
+    await show('codex', (e) => [e.begin(1)]);
+    await push(events(t).end(1, failed('auth')));
+    await mounted!.unmount();
+    await draw();
+    const row = `chat-error-${t}:1`;
+    expect([sentence(row), buttonsOf(row)]).toEqual(['Sign in to Codex to keep writing.', ['Sign in', 'Try again', 'Details']]);
+    // One from before this window can only be told by the list.
+    await mounted!.unmount();
+    await know('gemini', { signedIn: true });
+    await show('gemini', (e) => [e.begin(1), e.end(1, failed('auth'))]);
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Try again', 'Sign in', 'Details']);
+  });
+
+  it('gives way to another try after an update', async () => {
+    await know('codex', { version: '1', agentReady: false });
+    await show('codex', (e) => [e.begin(1)]);
+    await push(events(t).end(1, failed('version')));
+    await mounted!.unmount();
+    await draw();
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Update', 'Details']);
+    await know('codex', { version: '2', agentReady: true });
+    expect([sentence(`chat-error-${t}:1`), buttonsOf(`chat-error-${t}:1`)]).toEqual(['Codex needed an update.', ['Try again', 'Update', 'Details']]);
+  });
+});
+
+describe('a start that was refused', () => {
+  it.each([
+    ['notInstalled', '{provider} nie jest zainstalowany.', 'Codex is not installed.'],
+    ['versionTooOld', 'Tryb agenta wymaga {provider} w wersji {min} lub nowszej (zainstalowana: {version}).', 'Update Codex to keep writing.'],
+  ])('%s: is told once, by the chat and not above the field too', async (code, key, words) => {
+    await show('codex', () => [{ type: 'notice', level: 'error', key, params: { provider: 'Codex', min: '2', version: '1' } }]);
+    contents.changeContent(t, { failure: { code, message: '' } });
+    const note = await mount(React.createElement(failure.ChatFailureNote, { id: t, provider: 'codex' }));
+    expect(alerts()).toEqual([words]);
+    await note.unmount();
   });
 });
 
@@ -360,6 +451,25 @@ describe('a limit', () => {
     expect(next().textContent).toBe('Try again');
   });
 
+  it('has words of its own for another day', async () => {
+    const at = new Date(Date.now() + 3 * 24 * hour * 1000);
+    await act(async () => limits.setProviderLimits('claude', windows(3 * 24 * hour)));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    const day = at.toLocaleDateString('en', { month: 'long', day: 'numeric' });
+    expect(row()).toMatch(new RegExp(`^Claude Code limit until ${day}, .*\\d.*\\.$`));
+    expect(q('chat-limit-resume').textContent).toMatch(new RegExp(`^Resume on ${day} at .*\\d`));
+    await thread({ resumeAt: at.getTime() });
+    expect(row()).toMatch(new RegExp(`^Resumes by itself on ${day} at .*\\d.*\\.$`));
+  });
+
+  it('does not hold for the account that was switched to, also in a chat that is opened later', async () => {
+    await act(async () => limits.setProviderLimits('claude', windows(hour)));
+    usage = { providers: [{ accountId: 'claude:main', provider: 'claude', status: 'ok', source: 'live', active: true, fetchedAt: Date.now() + 1000, windows: [{ id: '5h', usedPercent: 5, resetsAt: Date.now() / 1000 + hour }] }] };
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    await vi.waitFor(() => expect(next()?.textContent).toBe('Try again'));
+    expect(q('chat-limit-resume')).toBeNull();
+  });
+
   it('can be tried again only once its time has passed, or when no time is known', async () => {
     vi.useFakeTimers();
     try {
@@ -407,12 +517,26 @@ describe('a request nobody answered', () => {
     expect(await axeViolations(mounted!.container)).toEqual([]);
     expect([...q('chat-missed').querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Ask again']);
     await click(q('chat-ask-again'));
-    expect(send.mock.calls).toEqual([[t, { text: 'I did not answer in time. If you still need this, ask me again.', attachments: [] }, 'queue']]);
+    expect(send.mock.calls).toEqual([[t, { text: 'Nobody answered in time:\n- npm publish\n\nIf you still need this, ask me again.', attachments: [] }, 'queue']]);
     expect(respond).not.toHaveBeenCalled();
     expect(goOn).not.toHaveBeenCalled();
     // The agent is asked: there is nothing more to do here.
     await push(...events(t).begin(2, 'ask'));
     expect(q('chat-ask-again')).toBeNull();
+  });
+
+  it('has one row and one button for several, which names them all', async () => {
+    await show('claude', (e) => [e.begin(1), missed(1), missed(2).map((m) => (m.type === 'approval' ? { ...m, request: { ...m.request, summary: 'git push' } } : m)), e.end(1, { status: 'completed' })]);
+    expect(document.querySelectorAll('[data-testid="chat-missed"]')).toHaveLength(1);
+    expect([...document.querySelectorAll('.chat-missed__what')].map((el) => el.textContent)).toEqual(['npm publish', 'git push']);
+    const field = document.body.appendChild(document.createElement('textarea'));
+    (await import('../src/renderer/src/agent/composerField')).setComposerField(field);
+    q('chat-ask-again').focus();
+    await click(q('chat-ask-again'));
+    expect(send.mock.calls[0][1].text).toBe('Nobody answered in time:\n- npm publish\n- git push\n\nIf you still need this, ask me again.');
+    // The button goes with the turn that begins.
+    expect(document.activeElement).toBe(field);
+    field.remove();
   });
 
   it('waits for the end of the turn, in which the agent may ask again by itself', async () => {

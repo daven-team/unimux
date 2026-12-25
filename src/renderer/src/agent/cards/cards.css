@@ -7,15 +7,17 @@
 /* A picture or a file whose copy is gone (MediaRemovedNote). */
 .chat-media-removed { flex: 0 1 auto; min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
 
-/* What can be done with a message shows with the pointer on its row or the focus in it: beside a bubble, over the end of an answer. */
+/* What can be done with a message shows with the pointer on its row or the focus in it: beside a bubble, under an answer, in the gap
+   to the next row and a reserve as wide. */
 .chat-row { position: relative; }
 .chat-row--user { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: var(--space-3); }
 .chat-row--user > .chat-user { margin-left: 0; }
 .chat-row__speaker { display: flex; align-items: center; gap: var(--space-3); padding-bottom: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-row__stamp { padding-bottom: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.chat-row__actions { display: flex; flex: none; border-radius: var(--radius-sm); background: var(--surface-page); opacity: 0; }
+.chat-row__actions { display: flex; flex: none; opacity: 0; }
 .chat-row:hover > .chat-row__actions, .chat-row__actions:focus-within { opacity: 1; }
-.chat-row--assistant > .chat-row__actions { position: absolute; right: 0; bottom: 0; }
+.chat-row--assistant { padding-bottom: var(--space-5); }
+.chat-row--assistant > .chat-row__actions { position: absolute; right: 0; bottom: calc(-1 * var(--space-5)); }
 
 .chat-card { overflow: hidden; }
 .chat-card > .ui-card__header { padding-right: var(--space-6); }
@@ -102,12 +104,11 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-subagent__name { flex: 1; min-width: 0; color: var(--text-primary); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .chat-subagent__text { max-height: 160px; padding: 0 var(--space-5) var(--space-4); overflow-y: auto; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* The agents a turn started. In a narrow chat each has a line of its own beside their faces. */
+/* The agents a turn started, each in a place of its own that only the width of the chat decides: no word of theirs moves anything. */
 .chat-helpers { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; min-height: var(--control-h-md); font-size: var(--text-md); }
 .chat-helpers > .agent-avatar-row { align-items: center; height: var(--control-h-md); }
-.chat-helpers__list { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
-.chat-helpers__dot { color: var(--text-muted); }
-.chat-helper.ui-button { max-width: 100%; padding: 0 var(--space-3); color: var(--text-secondary); font-weight: var(--weight-regular); }
+.chat-helpers__list { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); min-width: 0; }
+.chat-helper.ui-button { justify-self: start; max-width: 100%; padding: 0 var(--space-3); color: var(--text-secondary); font-weight: var(--weight-regular); }
 .chat-helper > .ui-button__label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .chat-helper__name { flex: 0 1 auto; max-width: 28ch; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
 .chat-helper__doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
