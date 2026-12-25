@@ -551,10 +551,10 @@ pub fn is_browser(facts: &Facts) -> bool {
 /// Characters nobody sees: a program could hide a word from the rules with them, or turn the order of the rest around.
 pub fn is_invisible(c: char) -> bool {
     matches!(c,
-        '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
         | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
         | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
-        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// What is drawn over the letter before it: `o` and two dots are an `ö`. It belongs to a name the user reads, not to the
@@ -566,7 +566,7 @@ fn is_mark(c: char) -> bool {
 }
 
 /// `text` in small letters without accents, as words.
-fn words(text: &str) -> Vec<String> {
+pub fn words(text: &str) -> Vec<String> {
     let mut plain = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         match c {
@@ -597,11 +597,40 @@ fn words(text: &str) -> Vec<String> {
     plain.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(String::from).collect()
 }
 
+/// The words of a name in both ways it can be read. What stands inside of a word and is no letter belongs to it (`De&lete`),
+/// or it is the gap between two (`Pay&Send`, `Pay_now`): the rules look at both. `S e n d` is one word as well.
+fn readings(name: &str) -> [Vec<String>; 2] {
+    let glued = words(&name.replace('_', ""));
+    let mut whole: Vec<String> = Vec::with_capacity(glued.len());
+    for letters in glued.chunk_by(|a, b| a.chars().count() == 1 && b.chars().count() == 1) {
+        if letters.len() > 2 { whole.push(letters.concat()) } else { whole.extend_from_slice(letters) }
+    }
+    [whole, words(&name.replace(|c: char| c == '&' || is_invisible(c), " "))]
+}
+
+/// Signs that stand between two letters in ordinary names, beside the ones of ASCII and the gaps: quotes, dashes, dots.
+fn is_plain_sign(c: char) -> bool {
+    c.is_ascii()
+        || matches!(c, '\u{ab}' | '\u{b7}' | '\u{bb}' | '\u{d7}' | '\u{2010}'..='\u{2015}' | '\u{2018}'..='\u{201f}'
+        | '\u{2022}' | '\u{2026}' | '\u{2039}' | '\u{203a}' | '\u{20ac}')
+}
+
+/// Whether something nobody expects there stands inside of a word: it tears the word apart for the rules, not for the eye.
+fn is_torn(name: &str) -> bool {
+    let seen: Vec<char> = name.chars().filter(|c| !is_invisible(*c) && !is_mark(*c)).collect();
+    let is_strange = |c: char| !c.is_alphanumeric() && !c.is_whitespace() && !is_plain_sign(c);
+    seen.split(|c| c.is_whitespace()).any(|word| {
+        let is_letter = |c: &char| c.is_alphanumeric();
+        let ends = word.iter().position(is_letter).zip(word.iter().rposition(is_letter));
+        ends.is_some_and(|(first, last)| word[first..last].iter().any(|c| is_strange(*c)))
+    })
+}
+
 /// Whether a name tells what a button does: at least one word, in letters these rules can read. An icon, a sign, and a name in
 /// another script (or one letter of it in a word that looks right) do not.
 pub fn is_telling(name: &str) -> bool {
     let words = words(name);
-    let is_broken = name.chars().any(|c| c.is_control() && !c.is_whitespace());
+    let is_broken = name.chars().any(|c| c.is_control() && !c.is_whitespace()) || is_torn(name);
     !words.is_empty() && !is_broken && words.iter().all(|word| word.is_ascii())
 }
 
@@ -675,6 +704,13 @@ const FINAL: &[&str] = &[
     "deploy",
     "merge",
     "don t keep",
+    "throw away",
+    "get rid",
+    "destroy",
+    "purge",
+    "terminate",
+    "overwrite",
+    "add funds",
     // pl
     "wyslij",
     "wysylaj",
@@ -757,6 +793,17 @@ const FINAL: &[&str] = &[
     "podpisac",
     "zatwierdzam",
     "nie zachowuj",
+    "wyrzuc",
+    "zniszcz",
+    "nadaj",
+    "nadpisz",
+    "wesprzyj",
+    "wplacam",
+    "licytuj",
+    "usuwanie",
+    "usuniecie",
+    "skasowanie",
+    "zaplata",
     // de
     "senden",
     "sende",
@@ -814,6 +861,17 @@ const FINAL: &[&str] = &[
     "bestatige",
     "stimme zu",
     "nicht behalten",
+    "wegwerfen",
+    "vernichten",
+    "uberschreiben",
+    "spenden",
+    "spende",
+    "bieten",
+    "losch",
+    "loschung",
+    "schick",
+    "kundige",
+    "kundigung",
     // es
     "enviar",
     "envia",
@@ -869,6 +927,20 @@ const FINAL: &[&str] = &[
     "acepta",
     "confirma",
     "no conservar",
+    "tirar",
+    "destruir",
+    "sobrescribir",
+    "donar",
+    "pujar",
+    "eliminalo",
+    "eliminarlo",
+    "eliminarlos",
+    "borralo",
+    "borrarlo",
+    "envialo",
+    "enviarlo",
+    "pagalo",
+    "compralo",
     // fr
     "envoyer",
     "envoie",
@@ -925,6 +997,11 @@ const FINAL: &[&str] = &[
     "validez",
     "ne pas conserver",
     "ne pas garder",
+    "jeter",
+    "detruire",
+    "ecraser",
+    "faire un don",
+    "encherir",
     // pt
     "envie",
     "mande",
@@ -969,6 +1046,9 @@ const FINAL: &[&str] = &[
     "aceite",
     "confirme",
     "nao manter",
+    "deitar fora",
+    "sobrescrever",
+    "doar",
 ];
 
 /// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
@@ -995,9 +1075,8 @@ pub fn is_trash(name: &str) -> bool {
     TRASH.contains(&words(name).join(" ").as_str())
 }
 
-/// The words of a name without what [`NOT_FINAL`] covers. An empty word stays there, so nothing comes together over the gap.
-fn telling_words(name: &str) -> Vec<String> {
-    let mut words = words(name);
+/// The words without what [`NOT_FINAL`] covers. An empty word stays there, so nothing comes together over the gap.
+fn telling_words(mut words: Vec<String>) -> Vec<String> {
     let mut at = 0;
     while at < words.len() {
         let covered = NOT_FINAL.iter().find_map(|phrase| {
@@ -1022,8 +1101,7 @@ fn has_phrase(words: &[String], phrase: &str) -> bool {
 
 /// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees.
 pub fn is_final(name: &str) -> bool {
-    let words = telling_words(name);
-    FINAL.iter().any(|phrase| has_phrase(&words, phrase))
+    readings(name).into_iter().map(telling_words).any(|words| FINAL.iter().any(|phrase| has_phrase(&words, phrase)))
 }
 
 /// How the words begin in the sentence of a question (`Usunąć 3 pliki?`, `wird gelöscht`), without accents. What replaces a
@@ -1131,22 +1209,36 @@ const FINAL_STARTS: &[&str] = &[
 
 /// Whether the text of a question is about something final, so that its `OK` is.
 pub fn asks_final(text: &str) -> bool {
-    is_final(text) || words(text).iter().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
+    is_final(text) || readings(text).iter().flatten().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
 }
 
-/// The same for the name a programmer gave (`btnDeleteAll`, `send-button`).
+/// What programmers put around the word that matters (`btndelete`, `sendbtn`).
+const ID_PARTS: &[&str] = &["button", "btn", "command", "cmd", "action", "menu", "mnu", "link", "lnk", "item", "all", "form"];
+
+/// The same for the name a programmer gave (`btnDeleteAll`, `send-button`, `cmdDELETE`).
 pub fn is_final_id(id: &str) -> bool {
-    is_final(&split_id(id))
+    let id = split_id(id);
+    let bare = |mut word: String| {
+        while let Some(rest) = ID_PARTS.iter().find_map(|part| word.strip_prefix(part).or(word.strip_suffix(part))) {
+            word = rest.to_string();
+        }
+        word
+    };
+    is_final(&id) || is_final(&words(&id).into_iter().map(bare).collect::<Vec<_>>().join(" "))
 }
 
-/// `btnDeleteAll` -> `btn Delete All`.
+/// `btnDeleteAll` -> `btn Delete All`, `DELETEAll` -> `DELETE All`.
 fn split_id(id: &str) -> String {
     let mut out = String::with_capacity(id.len() + 8);
     let mut was_small = false;
-    for c in id.chars() {
-        if c.is_uppercase() && was_small {
+    let mut chars = id.chars().peekable();
+    let mut was_large = false;
+    while let Some(c) = chars.next() {
+        let begins = was_large && chars.peek().is_some_and(|next| next.is_lowercase());
+        if c.is_uppercase() && (was_small || begins) {
             out.push(' ');
         }
+        was_large = c.is_uppercase();
         was_small = c.is_lowercase() || c.is_ascii_digit();
         out.push(if c == '_' { ' ' } else { c });
     }
@@ -1233,6 +1325,33 @@ const KEEP_STARTS: &[&str] = &[
 /// Whether a question is about saving or keeping something, so that its `No` loses it.
 pub fn asks_to_keep(text: &str) -> bool {
     words(text).iter().any(|word| KEEP_STARTS.iter().any(|start| word.starts_with(start)))
+}
+
+/// The refusals that can also be the act a question is about: how the word begins there, and whether that is so rare in
+/// other texts that a short one counts without a question mark (`Cancel subscription`, but not `Closed issues`).
+const BOTH: &[(&str, &[&str], bool)] = &[
+    ("cancel", &["cancel"], true),
+    ("anuluj", &["anul"], true),
+    ("abbrechen", &["abbrech", "abbruch"], true),
+    ("cancelar", &["cancel"], true),
+    ("annuler", &["annul"], true),
+    ("abort", &["abort"], true),
+    ("przerwij", &["przerw", "przeryw"], true),
+    ("close", &["clos"], false),
+    ("zamknij", &["zamkn", "zamyk"], false),
+    ("schliessen", &["schliess", "geschlossen"], false),
+    ("cerrar", &["cerrar", "cierr"], false),
+    ("fermer", &["ferm"], false),
+    ("fechar", &["fech"], false),
+];
+
+/// Whether a text asks about just the thing the refusal `name` does: under `Cancel your order?` the `Cancel` cancels it.
+pub fn asks_about(text: &str, name: &str) -> bool {
+    let name = words(name).join(" ");
+    let Some((_, starts, is_rare)) = BOTH.iter().find(|(word, _, _)| *word == name) else { return false };
+    let words = words(text);
+    let is_question = text.contains(['?', '\u{ff1f}']) || *is_rare && words.len() <= 8;
+    is_question && words.iter().any(|word| starts.iter().any(|start| word.starts_with(start)))
 }
 
 /// Buttons of a question that only go on in it or show more of it.
@@ -1350,6 +1469,12 @@ const AGREEMENTS: &[&str] = &[
 
 /// Words that say yes however many others follow.
 const ALWAYS_YES: &[&str] = &["ok", "okay", "yes", "yep", "sure", "tak", "ja", "oui", "sim"];
+
+/// Whether a name is only a yes.
+pub fn is_bare_yes(name: &str) -> bool {
+    let words = words(name);
+    words.len() == 1 && (ALWAYS_YES.contains(&words[0].as_str()) || words[0] == "si")
+}
 
 /// Whether a button is a plain yes, so that only the text near it says to what.
 pub fn is_agreement(name: &str) -> bool {
@@ -1647,6 +1772,49 @@ mod tests {
     }
 
     #[test]
+    fn a_word_that_is_torn_apart_is_still_the_word() {
+        // An `&` inside of a word is the mark of its key, or stands for "and"; so with `_` and a gap nobody sees.
+        for name in ["De&lete", "De_lete", "Pay&Send", "Pay_now", "Save&Send", "Pay\u{200b}now", "S e n d", "D.E.L.E.T.E"] {
+            assert!(is_final(name), "{name}");
+        }
+        for c in ('\u{80}'..='\u{e0fff}').filter(|c| is_invisible(*c) || is_mark(*c)) {
+            assert!(is_final(&format!("De{c}lete")), "{:x}", u32::from(c));
+        }
+        // What the lists of signs do not know tears a word as well: such a name tells nothing.
+        for name in ["De\u{591}lete", "De\u{2800}lete", "De\u{1d159}lete", "De\u{302a}lete"] {
+            assert!(!is_telling(name), "{name:?}");
+        }
+        for name in ["Ola's page", "Ola\u{2019}s page", "2024\u{2013}2025", "C++", "a/b", "\u{2190} Back", "Home \u{2192}"] {
+            assert!(is_telling(name) && !is_final(name), "{name:?}");
+        }
+        for id in ["btndelete", "sendbtn", "cmdDELETE", "DELETEAll", "deleteallbutton", "mnuPay"] {
+            assert!(is_final_id(id), "{id}");
+        }
+        for id in ["sender", "payload", "btnAll", "menuButton", "postal", "BTN", "formitem"] {
+            assert!(!is_final_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_may_be_what_is_asked() {
+        for (text, name) in [
+            ("Cancel your order?", "Cancel"),
+            ("Cancel subscription", "Cancel"),
+            ("Anulować zamówienie?", "Anuluj"),
+            ("Zamknąć konto na zawsze?", "Zamknij"),
+            ("Konto schließen?", "Schließen"),
+            ("¿Cancelar el pedido?", "Cancelar"),
+            ("Annuler la commande ?", "Annuler"),
+            ("Fechar a conta?", "Fechar"),
+        ] {
+            assert!(asks_about(text, name), "{text}");
+        }
+        for (text, name) in [("Closed issues", "Close"), ("Usunąć 3 pliki?", "Anuluj"), ("Go back?", "Back"), ("", "Cancel")] {
+            assert!(!asks_about(text, name), "{text}");
+        }
+    }
+
+    #[test]
     fn purchases_trash_clearing_and_payouts_are_final() {
         for name in [
             "Check out",
@@ -1677,6 +1845,15 @@ mod tests {
             "Tout réinitialiser",
             "Mover para o lixo",
             "Limpar tudo",
+            "Throw away",
+            "Overwrite",
+            "Wyrzuć",
+            "Usuwanie konta",
+            "Lösch alles",
+            "Kündigung",
+            "Elimínalo",
+            "Jeter",
+            "Deitar fora",
             "Sacar dinheiro",
         ] {
             assert!(is_final(name), "{name}");
