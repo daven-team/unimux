@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { groupProviders, statusTone, STATUS_LABEL_KEYS, withProviderChoices, type ProviderView } from '../src/shared/providers';
+import { groupProviders, statusBadge, statusTone, STATUS_LABEL_KEYS, withProviderChoices, type ProviderView } from '../src/shared/providers';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { defaultState, setProviderEnabled, updateSettings } from '../src/shared/state';
 import { axeViolations, blur, mount, typeInto } from './helpers/dom';
@@ -11,7 +11,7 @@ const v = (id: string, enabled: boolean, status: ProviderView['status'], display
 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const handlers = new Map<string, Set<(...args: unknown[]) => void>>();
-const emit = (channel: string) => act(async () => { for (const cb of handlers.get(channel) ?? []) cb({}); });
+const emit = (channel: string, arg: unknown = {}) => act(async () => { for (const cb of handlers.get(channel) ?? []) cb(arg); });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
@@ -53,6 +53,15 @@ describe('providers page model', () => {
     expect(Object.keys(STATUS_LABEL_KEYS)).toHaveLength(8);
     expect([...icons.PROVIDER_ICON_IDS].sort()).toEqual([...BUILTIN_PROVIDER_IDS].sort());
   });
+  it('says "connected" only of a sign-in it knows of, or where there is none', () => {
+    const customs = [{ id: 'custom-in' as const, name: 'In', command: 'in', args: [], env: [], mode: 'cli' as const, loginCommand: 'in login' }];
+    const badge = (id: string, signedIn: boolean | null, status: ProviderView['status'] = 'connected') => statusBadge({ ...v(id, true, status), signedIn }, customs);
+    expect(badge('grok', null)).toEqual({ tone: 'neutral', label: 'Zainstalowany' });
+    expect(badge('custom-in', null)).toEqual({ tone: 'neutral', label: 'Zainstalowany' });
+    for (const [id, signedIn] of [['grok', true], ['custom-out', null], ['endpoint-lab', null]] as const) expect(badge(id, signedIn)).toEqual({ tone: 'ok', label: 'Połączony' });
+    expect(badge('grok', false, 'signInNeeded')).toEqual({ tone: 'warning', label: 'Wymaga logowania' });
+    expect(badge('grok', null, 'updateAvailable').label).toBe('Dostępna aktualizacja');
+  });
   it('shows a switch that was just used before the next list arrives', () => {
     const views = [v('claude', true, 'connected'), v('gemini', false, 'disabled'), v('kimi', true, 'notInstalled')];
     const shown = withProviderChoices(views, { claude: { enabled: false }, gemini: { enabled: true }, kimi: { enabled: true } });
@@ -66,7 +75,7 @@ describe('providers page', () => {
   const ids = (root: Element, group: string) => [...root.querySelectorAll(`[data-settings-row="providers.${group}"] [data-testid^="provider-row-"]`)].map((r) => r.getAttribute('data-testid')!.slice('provider-row-'.length));
   const settings = () => store.getS().settings;
   const VIEWS: ProviderView[] = [
-    { ...v('claude', true, 'connected', 'Claude Code'), version: '2.1.0', runningSessions: 2 },
+    { ...v('claude', true, 'connected', 'Claude Code'), signedIn: true, version: '2.1.0', runningSessions: 2 },
     v('codex', true, 'signInNeeded', 'Codex'),
     v('gemini', false, 'disabled', 'Gemini'),
   ];
@@ -115,12 +124,31 @@ describe('providers page', () => {
     list.mockReturnValueOnce(new Promise((resolve) => { answerOld = resolve; }));
     await act(async () => store.update((s: any) => setProviderEnabled(s, 'gemini', true)));
     expect(list).toHaveBeenCalledTimes(5);
-    list.mockResolvedValue([...VIEWS.slice(0, 2), { ...v('gemini', true, 'connected', 'Gemini') }]);
+    list.mockResolvedValue([...VIEWS.slice(0, 2), { ...v('gemini', true, 'connected', 'Gemini'), signedIn: true }]);
     await emit('state:changed');
     await emit('state:changed');
     expect(list).toHaveBeenCalledTimes(6);
     await act(async () => answerOld(VIEWS));
     expect(find(container, 'provider-row-gemini').textContent).toContain('Połączony');
+    await unmount();
+  });
+
+  it('follows a sign-in and a sign-out of an account, not every new reading of its limits', async () => {
+    const { container, unmount } = await mount(h(page.default));
+    const codex = () => find(container, 'provider-row-codex').textContent;
+    const usage = (status: string, usedPercent = 1) => emit('usage:state', { providers: [{ accountId: 'a', provider: 'codex', status, windows: [{ id: '5h', usedPercent, resetsAt: 0 }] }] });
+    await usage('signedOut');
+    expect(codex()).toContain('Wymaga logowania');
+    const read = list.mock.calls.length;
+    list.mockResolvedValue([VIEWS[0], { ...v('codex', true, 'connected', 'Codex'), signedIn: true }, VIEWS[2]]);
+    await usage('ok');
+    expect(codex()).toContain('Połączony');
+    await usage('ok', 50);
+    await usage('stale', 50);
+    expect(list).toHaveBeenCalledTimes(read + 1);
+    list.mockResolvedValue(VIEWS);
+    await usage('signedOut');
+    expect(codex()).toContain('Wymaga logowania');
     await unmount();
   });
 

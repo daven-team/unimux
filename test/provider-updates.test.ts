@@ -93,6 +93,33 @@ describe('the update of one provider', () => {
     await unmount();
   });
 
+  it('names both versions also while a sign-in is needed', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'signInNeeded', signedIn: false, latest: '1.1.0' }));
+    await click('provider-update-gemini');
+    expect(store.getUi().install.update).toMatchObject({ from: '1.0.0', to: '1.1.0' });
+    await unmount();
+  });
+
+  it('gets the keyboard back when its window closes', async () => {
+    list.mockResolvedValue([v('gemini', 'Gemini CLI')]);
+    const Install = () => { const install = store.useStore((st: any) => st.ui.install); return install ? h(InstallModal, { cli: install.cli }) : null; };
+    const { unmount } = await mount(h('div', null, h(page.default), h(Install)));
+    await click('provider-open-gemini');
+    let started: (result: InstallStartResult) => void = () => undefined;
+    updateOne.mockReturnValue(new Promise((resolve) => { started = resolve; }));
+    const button = () => tid('provider-update-gemini') as HTMLButtonElement;
+    await act(async () => { button().focus(); button().click(); });
+    expect(button().disabled).toBe(true);
+    button().blur(); // the browser does it to a button that is turned off, jsdom does not
+    await act(async () => started(STARTED));
+    expect(tid('dialog-install')!.contains(document.activeElement)).toBe(true);
+    await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
+    await click('dialog-install-cancel');
+    expect(tid('dialog-install')).toBeNull();
+    expect(document.activeElement).toBe(button());
+    await unmount();
+  });
+
   it('asks to stop the sessions that hold the program and reports other refusals', async () => {
     updateOne.mockResolvedValue({ ok: false, error: 'running' });
     const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 1 }));

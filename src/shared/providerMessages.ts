@@ -25,6 +25,8 @@ export const providerMessages = {
   'Zatrzymaj sesje tego dostawcy, aby go wyłączyć.': ["Stop this provider's sessions to turn it off.", 'Beende die Sitzungen dieses Anbieters, um ihn auszuschalten.', 'Detén las sesiones de este proveedor para desactivarlo.', 'Arrêtez les sessions de ce fournisseur pour le désactiver.', 'Pare as sessões deste fornecedor para o desativar.'],
   // Provider statuses ("Wyłączony" and "Błąd" are in messages.ts and alertMessages.ts).
   'Połączony': ['Connected', 'Verbunden', 'Conectado', 'Connecté', 'Ligado'],
+  // Installed, and nobody knows whether it is signed in.
+  'Zainstalowany': ['Installed', 'Installiert', 'Instalado', 'Installé', 'Instalado'],
   'Łączenie': ['Connecting', 'Verbindung wird hergestellt', 'Conectando', 'Connexion en cours', 'A ligar'],
   'Wymaga logowania': ['Sign-in needed', 'Anmeldung nötig', 'Requiere iniciar sesión', 'Connexion requise', 'Requer início de sessão'],
   'Nie zainstalowano': ['Not installed', 'Nicht installiert', 'No instalado', 'Non installé', 'Não instalado'],

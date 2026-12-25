@@ -2,7 +2,7 @@
 // status, version and on/off switch.
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import {
-  groupProviders, hasUpdate, normalizeDefaultModel, providerDisplayName, statusTone, STATUS_LABEL_KEYS,
+  groupProviders, hasUpdate, normalizeDefaultModel, providerDisplayName, statusBadge,
   type ProviderId, type ProviderNameSource, type ProviderView,
 } from '../../../shared/providers';
 import { ensureProviderProfile } from '../../../shared/profiles';
@@ -100,6 +100,7 @@ interface RowOptions { onOpen: (id: ProviderId) => void; returnTo: ProviderId | 
 function ProviderRow({ view, onOpen, returnTo, returnRef }: { view: ProviderView } & RowOptions) {
   const { tr } = useI18n();
   const open = () => onOpen(view.id);
+  const badge = statusBadge(view, useStore((st) => st.s.settings.customProviders));
   return (
     <Item
       className="providers-row"
@@ -108,7 +109,7 @@ function ProviderRow({ view, onOpen, returnTo, returnRef }: { view: ProviderView
       title={view.displayName}
       meta={<>
         {view.version ? <span className="providers-version">{view.version}</span> : null}
-        <Badge tone={statusTone(view.status)}>{tr(STATUS_LABEL_KEYS[view.status])}</Badge>
+        <Badge tone={badge.tone}>{tr(badge.label)}</Badge>
       </>}
       actions={<>
         <EnableSwitch view={view} />

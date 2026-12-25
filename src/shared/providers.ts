@@ -4,6 +4,7 @@
 import { PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId, type BuiltinProviderId, type ProviderSignInMethod, type ProviderUiDescriptor } from './providers.gen';
 import type { InstallOption, InstallStartResult } from './cliInstall';
 import type { MessageKey } from './i18n';
+import { compareVersions } from './changelog';
 
 /** A built-in registry id, `custom-<slug>` (settings.customProviders) or `endpoint-<slug>` (settings.endpoints). */
 export type ProviderId = string;
@@ -405,11 +406,25 @@ export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>>
   error: 'Błąd',
 };
 
+/** What the badge of a provider says: its status, but "connected" only when nothing is left to sign in to or somebody did. */
+export function statusBadge(view: ProviderView, customs?: readonly CustomProvider[]): { tone: ProviderStatusTone; label: MessageKey } {
+  if (view.status === 'connected' && view.signedIn === null && providerSignInMethods(view.id, customs).length > 0) return { tone: 'neutral', label: 'Zainstalowany' };
+  return { tone: statusTone(view.status), label: STATUS_LABEL_KEYS[view.status] };
+}
+
 /** The statuses of the upper list: working providers and those that need the user's attention. */
 const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
 
 /** An update waits: a newer version, or one the app needs (the installed one is blocked). */
 export const hasUpdate = (view: ProviderView): boolean => view.status === 'updateAvailable' || view.status === 'updateRequired';
+
+/** The published version when it is newer than the installed one, whatever the status says first (a sign-in that is needed). */
+export function newerVersion({ version, latest, status }: ProviderView): string | undefined {
+  if (!version || !latest || latest === version) return undefined;
+  const order = compareVersions(latest, version);
+  // 0: numbers this side cannot compare; the app could.
+  return order > 0 || (order === 0 && status === 'updateAvailable') ? latest : undefined;
+}
 
 /** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
 export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {

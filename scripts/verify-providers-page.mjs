@@ -188,7 +188,7 @@ async function run() {
   check(failure === null, `the install failed: ${failure}`);
   check(existsSync(qwenFile), 'the install command did not run');
   await press('dialog-install-cancel');
-  await waitFor(page, detailSays('qwen', 'Połączony', 'Wymaga logowania'), 30000, 'qwen connected');
+  await waitFor(page, detailSays('qwen', 'Zainstalowany', 'Wymaga logowania'), 30000, 'qwen installed');
   await present('provider-update-qwen');
 
   step = 'update for qwen';
