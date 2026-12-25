@@ -88,7 +88,7 @@ francusku i portugalsku.
 
 Naciśnij `Ctrl+Shift+A` albo użyj przełącznika na pasku tytułu. Agenci z drugiego trybu w tym czasie pracują dalej.
 
-- **Czat**: odpowiedzi, polecenia i zmiany w plikach to karty, a zmiany mają od razu podgląd różnic. Gdy agent prosi o zgodę, zezwalasz albo odmawiasz w czacie. Następną wiadomość możesz napisać, zanim agent skończy: poczeka w kolejce albo od razu pokieruje bieżącą turą. Wątek można rozgałęzić od wcześniejszej odpowiedzi.
+- **Czat**: odpowiedzi, polecenia i zmiany w plikach to karty, a zmiany mają od razu podgląd różnic. Gdy agent prosi o zgodę, zezwalasz albo odmawiasz w czacie. Pisz do agenta, gdy pracuje: wiadomość od razu trafia do rozmowy, a z `Ctrl+Enter` (`Cmd+Enter` na macOS) wyśle się, gdy agent skończy. Wątek można rozgałęzić od wcześniejszej odpowiedzi.
 - **Z gridu do czatu i z powrotem**: rozmowę Claude Code albo Codex przeniesiesz między trybami przez **Otwórz jako czat** i **Otwórz w terminalu**.
 - **Zaufane foldery**: przy pierwszej wiadomości w nowym folderze aplikacja pyta, czy mu ufasz, bo pliki projektu mogą sprawić, że agent uruchomi programy. Liczą się też foldery, którym już ufasz w Claude Code albo Codex.
 - **Wątki**: czaty i agenci z terminali na jednej tablicy. Widać, kto Cię potrzebuje, kto pracuje, kto czeka, co jest nieprzeczytane, a co gotowe.

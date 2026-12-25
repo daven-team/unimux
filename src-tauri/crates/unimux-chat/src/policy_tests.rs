@@ -461,7 +461,14 @@ async fn a_message_of_an_automation_is_on_disk_only_once_it_is_answered() {
         let h = harness(AdapterCaps::all());
         let t = h.started_thread().await.id;
         if waits {
-            let old = QueuedMessage { id: "old".into(), text: "old".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            let old = QueuedMessage {
+                id: "old".into(),
+                text: "old".into(),
+                attachments: vec![],
+                created_at: 1,
+                unseen: vec![],
+                parked: false,
+            };
             // Its start is refused, so it waits.
             h.deps.set_binary(None);
             h.svc.set_queue(&t, vec![old]).await.unwrap();
@@ -495,6 +502,7 @@ async fn a_message_refused_after_the_search_stays_with_its_sender_only() {
         attachments: vec![],
         created_at: 1,
         unseen: vec![],
+        parked: false,
     });
     for old in [&waiting[..0], &waiting[..]] {
         h.svc.set_queue(&t, old.to_vec()).await.unwrap();

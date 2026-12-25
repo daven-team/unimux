@@ -120,7 +120,7 @@ mod tests {
     use crate::store::test_support::{scratch, text_done, thread};
 
     fn message(text: &str) -> QueuedMessage {
-        QueuedMessage { id: text.into(), text: text.into(), attachments: vec![], created_at: 1, unseen: vec![] }
+        QueuedMessage { id: text.into(), text: text.into(), attachments: vec![], created_at: 1, unseen: vec![], parked: false }
     }
 
     /// The log of a build without the file: `queue` waits behind a turn that the quit ended.

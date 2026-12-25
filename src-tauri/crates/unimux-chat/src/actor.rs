@@ -1916,6 +1916,9 @@ impl Actor {
             }
         }
         self.join_turn().await;
+        if self.mark_parked() {
+            self.emit_queue();
+        }
         if self.turn.is_none() {
             self.show_unseen();
         }
@@ -2559,6 +2562,7 @@ impl Actor {
                 attachments: Vec::new(),
                 created_at: self.now(),
                 unseen: Vec::new(),
+                parked: false,
             });
             self.emit_queue();
             self.notice(NoticeLevel::Info, notices::AUTO_CONTINUED);
@@ -2918,7 +2922,14 @@ impl Actor {
         if let Some(origin) = automation_origin(origin) {
             self.queued_origins.insert(id.clone(), origin);
         }
-        QueuedMessage { id, text: input.text, attachments: input.attachments, created_at: self.now(), unseen: Vec::new() }
+        QueuedMessage {
+            id,
+            text: input.text,
+            attachments: input.attachments,
+            created_at: self.now(),
+            unseen: Vec::new(),
+            parked: false,
+        }
     }
 
     /// The user changed the queue, or the thread was closed. The pictures of what it lost go too, where nothing else shows them.
@@ -3011,6 +3022,16 @@ impl Actor {
         for (message, unseen) in self.queue.iter_mut().zip(marked) {
             is_changed |= message.unseen != unseen;
             message.unseen = unseen;
+        }
+        is_changed
+    }
+
+    /// Notes which messages wait however many turns end; whether that changed.
+    fn mark_parked(&mut self) -> bool {
+        let mut is_changed = false;
+        for message in &mut self.queue {
+            let parked = self.parked.contains_key(&message.id);
+            is_changed |= std::mem::replace(&mut message.parked, parked) != parked;
         }
         is_changed
     }
@@ -3134,6 +3155,7 @@ impl Actor {
 
     fn show_queue(&mut self) {
         self.mark_unseen();
+        self.mark_parked();
         self.joining.retain(|id| self.queue.iter().any(|m| m.id == *id));
         let items = self.queue.iter().cloned().collect();
         self.emit(ThreadEvent::QueueChanged { items });
@@ -3168,7 +3190,7 @@ impl Actor {
     fn waiting(&self, input: &UserInput, origin: TurnOrigin) -> WaitingMessage {
         let UserInput { text, attachments } = input.clone();
         let id = uuid::Uuid::new_v4().to_string();
-        let message = QueuedMessage { id, text, attachments, created_at: self.now(), unseen: Vec::new() };
+        let message = QueuedMessage { id, text, attachments, created_at: self.now(), unseen: Vec::new(), parked: false };
         WaitingMessage { message, origin: automation_origin(origin) }
     }
 

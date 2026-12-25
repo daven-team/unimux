@@ -43,11 +43,12 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
   return isOnItsWay || now === null ? null : shown;
 }
 
-/** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. */
+/** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. It promises nothing
+ *  as soon as one of them needs the user. */
 function useQueueTitle(threadId: string, count: number): string {
   const { tr } = useI18n();
   const isStart = isStarting(useThread(threadId));
-  const now = useThreadValue(threadId, (m) => (m.starting || isStart && !m.working ? 'start' : m.working ? 'turn' : 'user'));
+  const now = useThreadValue(threadId, (m) => (m.queue.some(({ parked, unseen }) => parked || unseen?.length) ? 'user' : m.starting || isStart && !m.working ? 'start' : m.working ? 'turn' : 'user'));
   const [shown, show] = useState(now);
   useEffect(() => {
     if (now !== 'user') return show(now);
@@ -63,6 +64,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
+  const isWorking = useThreadValue(threadId, (m) => m.working);
   const canSend = useThreadValue(threadId, (m) => !m.working || m.caps?.steer === true);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
@@ -73,8 +75,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const wait = useQueueWait(threadId);
   const title = useQueueTitle(threadId, items.length);
   /** What is edited, and what stood behind it, waits even when nothing else keeps the queue. */
-  const reason = editing && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
-  const next = items.find(({ unseen }) => !unseen?.length);
+  const reason = editing && !isWorking && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
+  const next = items.find(({ unseen, parked }) => !unseen?.length && (parked || !isWorking));
   /** The changes go to the service one after another: a message is let go only with its new text. */
   const calls = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef({ queue, items });

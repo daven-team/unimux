@@ -88,6 +88,8 @@ struct Claude {
     /// User messages that wait for their turn.
     queue: VecDeque<Value>,
     interrupted: bool,
+    /// `{"keepsQueued":true}`: an older CLI, whose queue an interrupt cannot empty.
+    keeps_queued: bool,
     session: Session,
     partial: bool,
     script: Script,
@@ -149,6 +151,7 @@ impl Claude {
             input_open: true,
             queue: VecDeque::new(),
             interrupted: false,
+            keeps_queued: false,
             script: Script::from_env(BINARY)?,
             mcp: None,
             turn: None,
@@ -244,8 +247,13 @@ impl Claude {
             Some("user") => self.queue.push_back(message),
             Some("control_request") => {
                 let queued: Vec<Value> = self.queue.iter().filter_map(|m| m.get("uuid").cloned()).collect();
-                write_stdout(&claude::control_response(&message, &queued));
-                if message["request"]["subtype"] == "interrupt" {
+                let is_interrupt = message["request"]["subtype"] == "interrupt";
+                let cancels = is_interrupt && message["request"]["cancel_queued"] == true && !self.keeps_queued;
+                write_stdout(&claude::control_response(&message, &queued, cancels.then_some(queued.as_slice())));
+                if cancels {
+                    self.queue.clear();
+                }
+                if is_interrupt {
                     self.interrupted = self.turn.is_some();
                 }
             }
@@ -505,6 +513,7 @@ impl Driver for Claude {
         match step {
             "toolUse" => self.tool_use(value),
             "toolResult" => self.tool_result(value)?,
+            "keepsQueued" => self.keeps_queued = true,
             "rateLimit" => write_stdout(&self.session.rate_limit(value)),
             "apiError" => {
                 self.close_message(false);
