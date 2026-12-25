@@ -909,6 +909,20 @@ const ITEM_ROWS: Record<ChatItem['kind'], RowKind> = {
 /** Whether the agent holds a request until the user answers it. An open question holds nobody: the agent goes on without its answer. */
 export const isHeldByRequest = (m: ThreadModel): boolean => [...m.entries.values()].some((entry) => entry.kind === 'approval' && entry.outcome === null);
 
+/** Whether the agent reads what the user writes into its turn only after a permission: `sent` once they wrote since it asked.
+ *  Words answer a request that asks questions, so that one holds nothing back. */
+export function heldMessage(m: ThreadModel): 'sent' | 'open' | null {
+  if (!m.working || !m.caps?.steer) return null;
+  let isSent = false;
+  let isHeld = false;
+  for (const key of m.order) {
+    const entry = m.entries.get(key);
+    if (entry?.kind === 'approval' && entry.outcome === null && !entry.request.questions?.length) isHeld = true;
+    else if (entry?.kind === 'user' && isHeld) isSent = true;
+  }
+  return isHeld ? isSent ? 'sent' : 'open' : null;
+}
+
 /** The keys of the approvals and open questions that wait for an answer, also of those outside the held part. */
 export function pendingApprovalKeys(m: ThreadModel): string[] {
   return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));
