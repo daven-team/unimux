@@ -35,7 +35,7 @@ const BUILTIN = [entry('builtin:claude'), entry('builtin:codex')];
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let React: any; let store: any; let ui: any; let host: any; let parts: any[];
+let React: any; let store: any; let ui: any; let host: any; let content: any; let parts: any[];
 let mounted: Mounted;
 let files: AgentEntry[] = [];
 const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
@@ -85,6 +85,7 @@ beforeAll(async () => {
   store = await load('store');
   ui = await load('agent/agentUi');
   host = await load('catalog/agentEditorHost');
+  content = await load('agent/composerContent');
   parts = [
     (await load('agent/AgentList')).AgentList, (await load('agent/AgentMain')).AgentMain, host.AgentEditorHost,
     (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost,
@@ -258,6 +259,93 @@ describe('agents with files in the list', () => {
       expect(await axeViolations(q('dialog-confirm'))).toEqual([]);
       await click(q('confirm-cancel'));
       expect(archive).not.toHaveBeenCalled();
+    });
+
+    it('says that messages wait behind a usage limit or a turn that was cut off', async () => {
+      readChat.mockResolvedValue({ ok: true, page: { events: [{ event: { type: 'queueChanged', items: [{ id: 'm' }] } }] } });
+      const own = files;
+      for (const standstill of ['limit', 'cut-off']) {
+        await have(thread('Held', { standstill }));
+        for (const [isGone, title] of [[false, 'Delete the agent reviewer?'], [true, 'Remove the agent reviewer from the list?']] as const) {
+          files = isGone ? [] : own;
+          await changed();
+          await press(row(), 'Delete');
+          await settle();
+          expect(question()).toContain(title);
+          expect(question()).toContain('Chats with queued messages (1): Held. These messages will not be sent.');
+          await click(q('confirm-cancel'));
+        }
+      }
+      expect(archive).not.toHaveBeenCalled();
+      // One with nothing behind the limit goes as quietly as any other.
+      readChat.mockResolvedValue({ ok: true, page: { events: [] } });
+      await press(row(), 'Delete');
+      await settle();
+      expect([archivedNow(), q('dialog-confirm')]).toEqual([['Held'], null]);
+    });
+
+    it('asks once, however often Delete is pressed before the question comes', async () => {
+      const twice = async () => {
+        await act(async () => { for (let i = 0; i < 2; i++) row().dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); });
+        await settle();
+      };
+      await have(thread('Login'));
+      await twice();
+      await click(q('confirm-cancel'));
+      expect(q('dialog-confirm')).toBeNull();
+      // A cancelled one can be asked for again.
+      await twice();
+      await click(q('confirm-ok'));
+      await settle();
+      expect([q('dialog-confirm'), remove.mock.calls.length, archivedNow()]).toEqual([null, 1, ['Login']]);
+      archive.mockClear();
+      await have(thread('A'), thread('B'));
+      await twice();
+      await click(q('confirm-cancel'));
+      expect([q('dialog-confirm'), archive.mock.calls.length]).toEqual([null, 0]);
+    });
+
+    it('says that a message begun in a new chat goes with the agent, and lets it go', async () => {
+      const key = (projectId: string, agentRef = ref) => content.draftKey({ agentRef, projectId });
+      const begin = (at: string, text = 'long typed text') => act(async () => content.changeContent(at, { text }));
+      const other = key('p', 'unimux:reviewer-2');
+      const lost = 'Unsent messages in new chats with this agent will be lost. Projects: P, Shop.';
+      await begin(key('p'));
+      await begin(key('q'));
+      await begin(other);
+      await have(thread('Login'));
+      await act(async () => { ui.openThread('Login'); });
+      await press(row(), 'Delete');
+      expect(question()).toContain(lost);
+      await click(q('confirm-cancel'));
+      expect(content.contentOf(key('p')).text).toBe('long typed text');
+      await click(row());
+      await act(async () => { ui.openDraft(ref); });
+      await press(row(), 'Delete');
+      await click(q('confirm-ok'));
+      await settle();
+      expect([key('p'), key('q'), other].map((at) => content.contentOf(at).text)).toEqual(['', '', 'long typed text']);
+      expect([row(), ui.useAgentUi.getState().draft]).toEqual([null, null]);
+      await begin(other, '');
+
+      // The same for one that is gone, though it has a single quiet chat.
+      await begin(key('q'));
+      await have(thread('A'));
+      await press(row(), 'Delete');
+      expect(question()).toContain('will be lost. Projects: Shop.');
+      await click(q('confirm-ok'));
+      await settle();
+      expect([content.contentOf(key('q')).text, row()]).toEqual(['', null]);
+    });
+
+    it('keeps the message begun for a built-in agent until its provider is back', async () => {
+      const at = content.draftKey({ agentRef: 'builtin:pi', projectId: 'p' });
+      await act(async () => content.changeContent(at, { text: 'later' }));
+      await have(thread('Pi', { agentRef: 'builtin:pi', provider: 'pi' }));
+      await press(q('agent-item-builtin-pi'), 'Delete');
+      await settle();
+      expect([archivedNow(), q('dialog-confirm'), content.contentOf(at).text]).toEqual([['Pi'], null, 'later']);
+      await act(async () => content.changeContent(at, { text: '' }));
     });
 
     it('does the same from the editor, and leaves the empty chat with the agent', async () => {
