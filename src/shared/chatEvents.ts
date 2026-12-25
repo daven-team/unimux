@@ -146,6 +146,8 @@ export interface ApprovalOutcome {
   by: ApprovedBy;
   /** What the user answered to the questions of the request; absent when one of them is secret, and in older logs. */
   answers?: Answers;
+  /** Why the user refused, in their own words; absent when they only pressed the button. */
+  note?: string;
 }
 
 export interface QueuedMessage {

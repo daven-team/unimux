@@ -54,6 +54,7 @@
     "src/renderer/src/agent/threadIndex.ts",
     "src/renderer/src/agent/threadModel.ts",
     "src/renderer/src/agent/wire.ts",
+    "src/renderer/src/agent/questionAnswer.ts",
     "test/**/*",
     "src/renderer/src/terminals/sshCellTheme.ts",
     "src/renderer/src/catalog/agentForm.ts",

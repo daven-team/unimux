@@ -4,75 +4,70 @@
    composer does (.chat-dock in composer.css). */
 .chat-pending { display: flex; flex: 0 1000 auto; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: 88px; max-height: 60%; padding: var(--space-4) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
 .chat-pending:empty { display: none; }
-@media (max-height: 600px) { .chat-pending { max-height: 70%; } }
 .chat-pending__stack { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; width: 100%; max-width: 860px; min-height: 0; }
 .chat-pending__card { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
 .chat-pending__card[hidden] { display: none; }
 /* In the head of the card, but not a part of it: the arrow keeps the focus while the cards change. */
 .chat-pending__pager { position: absolute; top: var(--space-4); right: var(--space-5); display: flex; align-items: center; gap: var(--space-1); color: var(--text-secondary); font-size: var(--text-xs); font-variant-numeric: tabular-nums; user-select: none; }
 .chat-pending__place { white-space: nowrap; }
-.chat-pending__stack--many .chat-request__title { padding-right: 84px; }
+.chat-pending__stack--many .chat-request__title, .chat-pending__stack--many .chat-request__from { padding-right: 84px; }
 /* A short card after a long one does not make the box jump. */
 @media (min-height: 601px) { .chat-pending__stack--many .chat-request__body { min-height: 72px; } }
 
-.chat-request { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; min-height: 0; padding: var(--space-5) var(--space-6); border: 1px solid color-mix(in srgb, var(--status-waiting) 45%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--status-waiting) 7%, var(--surface-card)); font-size: var(--text-sm); }
+.chat-request { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; min-height: 0; padding: var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); font-size: var(--text-md); }
 /* The parts that never get lower need all the height there is. */
 @media (max-height: 600px) {
-  .chat-pending { padding-block: var(--space-2); }
-  .chat-request { gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+  .chat-pending { max-height: 200px; padding-block: var(--space-2); }
+  .chat-request { gap: var(--space-2); padding: var(--space-4) var(--space-5); }
 }
 .chat-request:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.chat-request__title { flex: none; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.chat-request__from { flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+/* A long question scrolls in its own place: the answers under it stay in view. */
+.chat-request__title { flex: none; max-height: 4.5em; overflow-y: auto; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The room around it is for the focus rings of what stands in it. It never gives up all its height: nobody allows what they
-   cannot see. */
+   cannot see. It is the only part that scrolls: a box that scrolls in a box hides what is at its end. */
 .chat-request__body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); min-height: 44px; margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-y: auto; }
+.chat-request__body:empty { display: none; }
 .chat-request__body > * { flex: none; }
-.chat-request__text { max-height: 160px; overflow-y: auto; color: var(--text-secondary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-request__text { color: var(--text-secondary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-request__name { color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .chat-request__lines { margin: 0; color: var(--text-primary); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* A wrapped line never starts where the names of the fields do. */
 .chat-request__lines > div { padding-left: var(--space-7); text-indent: calc(-1 * var(--space-7)); }
 .chat-request__lines dt { display: inline; color: var(--text-secondary); }
 .chat-request__lines dd { display: inline; margin: 0; }
-.chat-request__code { max-height: min(240px, 25vh); margin: 0; padding: var(--space-3) var(--space-5); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-request__plan { max-height: min(320px, 30vh); overflow-y: auto; }
+.chat-request__code { margin: 0; padding: var(--space-4) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-request__code:focus-visible, .chat-request__plan:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.chat-request__files { flex: none; }
-/* Never lower than its buttons. */
-.chat-request__options { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.chat-request__body .chat-diff .git-diff, .chat-request__body .input-field__value { max-height: none; }
+/* What reaches further stands on the left, the two answers on the right. Never lower than its buttons. */
+.chat-request__options { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+.chat-request__main { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-left: auto; }
 /* The label says what an answer allows: it wraps, it is never cut. */
-.chat-request__options .ui-button { max-width: 100%; height: auto; min-height: var(--control-h-md); padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+.chat-request__options .ui-button { max-width: 100%; height: auto; min-height: var(--control-h-lg); padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+.chat-request__options .chat-request__other { padding-inline: var(--space-4); text-align: left; }
 @media (max-height: 600px) {
-  .chat-request__options { gap: var(--space-2); }
-  .chat-request__options .ui-button { padding-block: var(--space-1); }
+  .chat-request__options { gap: var(--space-2) var(--space-3); }
+  .chat-request__options .ui-button { min-height: var(--control-h-md); padding-block: var(--space-1); }
 }
-.chat-request__options .chat-request__why { padding-inline: var(--space-2); }
-.chat-request__key { margin-left: var(--space-3); opacity: .75; vertical-align: baseline; }
-/* Plain text on the fill of the button, not a key cap. */
-.chat-request__key .ui-kbd__key { min-width: 0; height: auto; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; }
-/* The keys work while the card has the focus. */
-.chat-request:not(:focus-within) .chat-request__key { opacity: .45; }
-
-.chat-request > .ui-textarea { min-height: var(--control-h-md); }
 /* The card is nearly as light as a field: on it a field is darker and has a clear border. */
 .chat-request .ui-input { --border-subtle: color-mix(in srgb, var(--text-muted) 65%, transparent); background: var(--surface-chrome); }
 
-.chat-question__form { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-5); min-height: 0; }
-.chat-question__body { gap: var(--space-5); }
-.chat-question { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
-.chat-question__step { color: var(--text-secondary); font-size: var(--text-xs); }
-.chat-question__header { display: block; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
-.chat-question__note { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
-.chat-question__text { margin-bottom: var(--space-3); padding: 0; color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; }
-.chat-question__form .ui-field__label { color: var(--text-primary); font-weight: var(--weight-regular); line-height: 1.5; overflow-wrap: anywhere; }
-.chat-question__choice { display: flex; align-items: flex-start; gap: var(--space-4); color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
-.chat-question__choice input, .chat-question__choice .ui-checkbox { flex: none; margin: var(--space-1) 0 0; }
-.chat-question__choice input { accent-color: var(--accent); }
-.chat-question__words { display: flex; flex-direction: column; min-width: 0; }
-.chat-question__about { display: block; color: var(--text-secondary); }
-/* In line with the words of the choice above it. */
-.chat-question .chat-question__own { margin-left: var(--space-6); width: auto; }
-.chat-question .ui-field .chat-question__own { margin-left: 0; width: 100%; }
-.chat-question__digit { margin-left: auto; opacity: .75; }
-/* The digits work while the card has the focus. */
-.chat-request:not(:focus-within) .chat-question__digit { opacity: .45; }
+.chat-question__form { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); min-height: 0; }
+.chat-question__step { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin-right: auto; color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-question__choices { display: flex; flex-direction: column; gap: var(--space-1); }
+.chat-question__choice { position: relative; display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; min-height: 40px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); color: var(--text-primary); line-height: 1.5; cursor: pointer; }
+.chat-question__choice:hover, .chat-question__choice.is-picked { background: var(--surface-hover); }
+.chat-question__choice > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.chat-question__choice:has(> input:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.chat-question__choice.ui-button { justify-content: flex-start; height: auto; padding-inline: calc(var(--space-4) - 1px); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
+.chat-question__choice.ui-button > .ui-button__label { display: flex; align-items: center; gap: var(--space-5); }
+.chat-question__mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-xs); background: var(--surface-active); color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-question__choice.is-picked .chat-question__mark { background: var(--accent); color: var(--text-on-accent); }
+.chat-question__words { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); min-width: 0; overflow-wrap: anywhere; }
+.chat-question__label { min-width: 0; font-weight: var(--weight-medium); }
+.chat-question__about { min-width: 0; color: var(--text-secondary); }
+.chat-question__given { color: var(--text-primary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What is left of a refusal in the chat: the user's own words, whole. */
+.chat-outcome:has(> .chat-outcome__said) { flex-wrap: wrap; }
+.chat-outcome__said { flex: 0 1 auto; min-width: 0; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }

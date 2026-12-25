@@ -31,16 +31,14 @@ export function questionDecision(request: ApprovalRequest, answers: Answers): Ap
 /** The option that approves a plan; a permanent one when the agent offers no other. */
 export const planApproval = (options: readonly ApprovalOption[]): ApprovalOption | null => defaultAllow(options) ?? firstOf(options, 'allowAlways');
 
-/** The answer with `optionId`; a denial takes the reason along that the user wrote for the agent. */
-export function decisionWith(request: ApprovalRequest, optionId: string, why: string): ApprovalDecision {
-  const kind = request.options.find((o) => o.id === optionId)?.kind;
-  const denies = kind === 'deny' || kind === 'cancel';
-  return denies && why.trim() ? { optionId, note: why.trim() } : { optionId };
+/** The answer with `optionId`. A plan is approved or refused, nothing else. */
+export function decisionOf(request: ApprovalRequest, optionId: string): ApprovalDecision {
+  if (request.kind !== 'plan' || optionId === planApproval(request.options)?.id) return { optionId };
+  return { optionId: defaultDeny(request.options)?.id ?? DENY };
 }
 
-export function planDecision(request: ApprovalRequest, approve: boolean, note: string): ApprovalDecision {
-  const option = approve ? planApproval(request.options) : defaultDeny(request.options);
-  // The service denies with an option the request does not have.
-  const optionId = option?.id ?? 'deny';
-  return !approve && note.trim() ? { optionId, note: note.trim() } : { optionId };
-}
+/** The service denies with an option the request does not have. */
+const DENY = 'deny';
+
+/** The refusal in the user's own words. Whatever they say, it never allows anything. */
+export const refusal = (request: ApprovalRequest, note: string): ApprovalDecision => ({ optionId: defaultDeny(request.options)?.id ?? DENY, note });

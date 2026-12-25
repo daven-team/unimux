@@ -7,7 +7,6 @@ export const chatComposerMessages = {
   'Agent nie może użyć tego obrazu. Działają PNG, JPG, GIF i WebP.': ['The agent cannot use this picture. PNG, JPG, GIF and WebP work.', 'Der Agent kann dieses Bild nicht verwenden. PNG, JPG, GIF und WebP funktionieren.', 'El agente no puede usar esta imagen. Funcionan PNG, JPG, GIF y WebP.', 'L\'agent ne peut pas utiliser cette image. PNG, JPG, GIF et WebP fonctionnent.', 'O agente não pode usar esta imagem. PNG, JPG, GIF e WebP funcionam.'],
   'Ten agent nie widzi obrazów.': ['This agent cannot see pictures.', 'Dieser Agent kann keine Bilder sehen.', 'Este agente no ve imágenes.', 'Cet agent ne voit pas les images.', 'Este agente não vê imagens.'],
 
-  'Dodaj obraz lub plik': ['Add a picture or a file', 'Bild oder Datei hinzufügen', 'Añadir una imagen o un archivo', 'Ajouter une image ou un fichier', 'Adicionar uma imagem ou um ficheiro'],
   'Obraz {time}': ['Picture {time}', 'Bild {time}', 'Imagen {time}', 'Image {time}', 'Imagem {time}'],
   'Usuń obraz {name}': ['Remove the picture {name}', 'Bild {name} entfernen', 'Quitar la imagen {name}', 'Retirer l\'image {name}', 'Remover a imagem {name}'],
   'Dodaję obraz': ['Adding the picture', 'Bild wird hinzugefügt', 'Añadiendo la imagen', 'Ajout de l\'image', 'A adicionar a imagem'],

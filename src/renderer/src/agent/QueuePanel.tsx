@@ -1,25 +1,31 @@
 /** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
+import { displayCombo, parseDefault } from '../../../shared/shortcuts';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getS, toast } from '../store';
 import { Button } from '../ui/Button';
+import { openMenu } from '../ui/ContextMenu';
+import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
 import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
-import { agentTransportOf, dropText, editQueued, moveQueued, removeQueued } from './composerLogic';
+import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
+import { useShownCard } from './questionAnswer';
 import { getThread, isStarting, useThread } from './threadIndex';
-import { useThreadValue } from './threadStore';
+import { usePendingApprovals, useThreadValue } from './threadStore';
 import { chatWire } from './wire';
+
+const keyText = (keys: string): string => displayCombo(parseDefault(keys, window.mc.platform)!, window.mc.platform);
 
 /** Tells the user when the service refused a change of the queue; whether it took it. */
 async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<boolean> {
@@ -74,6 +80,33 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
   const title = useQueueTitle(threadId, items.length);
+  const isCardUp = usePendingApprovals(threadId).length > 0;
+  /** The user opened the one line that stands for the messages while a card waits. */
+  const [isOpened, setOpened] = useState(false);
+  const isLine = isCardUp && !isOpened && editing === null;
+  const panel = useRef<HTMLElement>(null);
+  const line = useRef<HTMLButtonElement>(null);
+  /** The focus was in the panel that was folded. */
+  const hadFocus = useRef(false);
+  function fold(): void {
+    hadFocus.current = isCardUp && panel.current?.contains(document.activeElement) === true;
+    setOpened(false);
+  }
+  // Another card needs the height again; what is edited stays open.
+  const shownCard = useShownCard(threadId);
+  useEffect(() => { if (!isCardUp || editing === null) fold(); }, [isCardUp, shownCard]);
+  useLayoutEffect(() => {
+    if (isLine && hadFocus.current) line.current?.focus();
+    hadFocus.current = false;
+  }, [isLine]);
+  const editHint = useId();
+  const list = useRef<HTMLOListElement>(null);
+  /** The message whose row gets the focus back: moving it in the document takes it away. */
+  const focused = useRef<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
+  /** The drop may come before the state of the drag is drawn. */
+  const dragged = useRef<string | null>(null);
+  const [place, setPlace] = useState('');
   /** What is edited, and what stood behind it, waits even when nothing else keeps the queue. */
   const reason = editing && !isWorking && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
   const next = items.find(({ unseen, parked }) => !unseen?.length && (parked || !isWorking));
@@ -104,6 +137,13 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     // The user goes to another chat: a new text waits for them with its message.
     return () => { if (!keepQueueEdit(threadId, editedId)) hold(null); };
   }, [threadId, editedId]);
+
+  useLayoutEffect(() => {
+    if (focused.current === null) return;
+    const row = [...list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []].find(({ dataset }) => dataset.row === focused.current);
+    focused.current = null;
+    row?.focus();
+  }, [items, isLine, editedId]);
 
   async function change(next: QueuedMessage[]): Promise<boolean> {
     setChanged({ of: latest.current.queue, items: next });
@@ -139,24 +179,85 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     else void change(all.map((m) => (m.id === id ? { ...m, text, attachments } : m)));
   }
 
+  function endEdit(): void {
+    focused.current = editing?.item.id ?? null;
+    setEditing(null);
+  }
+
   function saveEdit(): void {
     if (!editing) return;
     const { item, words } = editing;
     if (!words.trim() && item.attachments.length === 0) return;
     const text = editedText(editing);
-    setEditing(null);
+    endEdit();
     if (text !== item.text) void change(editQueued(items, item.id, text));
   }
 
+  function move(id: string, dir: -1 | 1): void {
+    const next = moveQueued(items, id, dir);
+    const at = next.findIndex((m) => m.id === id);
+    if (items[at]?.id === id) return;
+    focused.current = id;
+    setPlace(tr('{n} z {total}', { n: at + 1, total: next.length }));
+    void change(next);
+  }
+
+  function remove(id: string): void {
+    const at = items.findIndex((m) => m.id === id);
+    // The row goes with the focus in it.
+    focused.current = (items[at + 1] ?? items[at - 1])?.id ?? null;
+    if (focused.current === null) composerField()?.focus();
+    void change(removeQueued(items, id));
+  }
+
+  function onRowKey(e: KeyboardEvent, id: string): void {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    e.stopPropagation();
+    move(id, e.key === 'ArrowUp' ? -1 : 1);
+  }
+
+  function openRow(e: { clientX: number; clientY: number; currentTarget: HTMLElement; preventDefault: () => void }, item: QueuedMessage, isSendable: boolean): void {
+    e.preventDefault();
+    const { id } = item;
+    const at = items.indexOf(item);
+    // A menu opened with a key has no place of its own.
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    const [x, y] = e.clientX === 0 && e.clientY === 0 ? [left, bottom] : [e.clientX, e.clientY];
+    openMenu(x, y, [
+      ...(isSendable ? [{ id: 'send', label: tr('Wyślij teraz'), onSelect: () => void sendNow(item) }] : []),
+      { id: 'edit', label: tr('Edytuj'), onSelect: () => setEditing(editOf(item)) },
+      { id: 'up', label: tr('Przesuń wyżej'), shortcut: keyText('Alt+Up'), disabled: at === 0, testId: `chat-queue-up-${id}`, onSelect: () => move(id, -1) },
+      { id: 'down', label: tr('Przesuń niżej'), shortcut: keyText('Alt+Down'), disabled: at === items.length - 1, testId: `chat-queue-down-${id}`, onSelect: () => move(id, 1) },
+      { separator: true },
+      { id: 'remove', label: tr('Usuń'), danger: true, onSelect: () => remove(id) },
+    ]);
+  }
+
   if (items.length === 0) return null;
+  if (isLine) {
+    return (
+      <Button
+        ref={line} variant="ghost" size="sm" iconRight="chevron-down" className="chat-queue-line" aria-expanded={false} testId="chat-queue-line"
+        onClick={() => {
+          focused.current = items[0].id;
+          setOpened(true);
+        }}
+      >
+        {tr('Czekające wiadomości: {count}', { count: items.length })}
+      </Button>
+    );
+  }
   return (
-    <section className="chat-queue" aria-label={title} data-testid="chat-queue">
+    <section ref={panel} className="chat-queue" aria-label={title} data-testid="chat-queue">
       <div className="chat-queue__head">
-        <div className="chat-queue__title">{title}</div>
-        <div className="chat-queue__wait" role="status" data-testid="chat-queue-wait">{next && reason && tr(reason)}</div>
+        {/* One line: why they wait says more than that they do. */}
+        {!(next && reason) && <div className="chat-queue__title">{title}</div>}
+        <div className="chat-queue__wait" role="status" title={next && reason ? tr(reason) : undefined} data-testid="chat-queue-wait">{next && reason && tr(reason)}</div>
+        <span className="sr-only" role="status">{place}</span>
         {next && !editing && wait && (
           <Button
-            size="sm" icon="play" testId="chat-queue-resume"
+            size="sm" testId="chat-queue-resume"
             onClick={() => {
               // The button goes with the turn that begins.
               composerField()?.focus();
@@ -166,8 +267,10 @@ export function QueuePanel({ threadId }: { threadId: string }) {
             {tr('Wznów')}
           </Button>
         )}
+        {isCardUp && !editing && <IconButton icon="chevron-down" size="sm" className="chat-queue__fold" aria-expanded label={tr('Zwiń')} testId="chat-queue-fold" onClick={fold} />}
+        <span id={editHint} hidden>{tr('Edytuj')}</span>
       </div>
-      <ol className="chat-queue__list">
+      <ol ref={list} className="chat-queue__list" onDragOver={(e) => { if (dragged.current) e.preventDefault(); }}>
         {items.map((item, i) => {
           const { id, text, attachments } = item;
           if (editing?.item.id === id) {
@@ -194,7 +297,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
                     onChange={(words) => setEditing({ ...editing, words })}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                      if (e.key === 'Escape') setEditing(null);
+                      if (e.key === 'Escape') endEdit();
                       else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
                       else return;
                       e.preventDefault();
@@ -203,20 +306,48 @@ export function QueuePanel({ threadId }: { threadId: string }) {
                   />
                 </div>
                 <IconButton icon="check" size="sm" label={tr('Zapisz')} onClick={saveEdit} />
-                <IconButton icon="close" size="sm" label={tr('Anuluj')} onClick={() => setEditing(null)} />
+                <IconButton icon="close" size="sm" label={tr('Anuluj')} onClick={endEdit} />
               </li>
             );
           }
           const unseen = attachments.filter(({ media }) => media && item.unseen?.includes(media.id));
+          const isSendable = canSend && unseen.length === 0;
           return (
             <Fragment key={id}>
-              <li className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-                <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
-                {canSend && unseen.length === 0 && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
-                <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
-                <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
-                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing(editOf(item))} />
-                <IconButton icon="trash" size="sm" label={tr('Usuń wiadomość')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
+              <li
+                className={cx('chat-queue__item', drag?.id === id && 'is-dragged', drag !== null && drag.over === i && drag.id !== id && 'is-over')}
+                data-testid={`chat-queue-item-${id}`}
+                draggable
+                onContextMenu={(e) => openRow(e, item, isSendable)}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', text);
+                  dragged.current = id;
+                  setDrag({ id, over: i });
+                }}
+                onDragOver={() => { if (drag && drag.over !== i) setDrag({ ...drag, over: i }); }}
+                onDrop={(e) => {
+                  if (!dragged.current) return;
+                  e.preventDefault();
+                  if (dragged.current !== id) void change(moveQueuedTo(items, dragged.current, i));
+                  dragged.current = null;
+                  setDrag(null);
+                }}
+                onDragEnd={() => {
+                  dragged.current = null;
+                  setDrag(null);
+                }}
+              >
+                <Button
+                  variant="ghost" className="chat-queue__row" data-row={id} aria-describedby={editHint} aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} testId={`chat-queue-edit-${id}`}
+                  onKeyDown={(e) => onRowKey(e, id)} onClick={() => setEditing(editOf(item))}
+                >
+                  <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
+                </Button>
+                <span className="chat-queue__actions">
+                  {isSendable && <IconButton icon="arrow-up" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
+                  <IconButton icon="trash" size="sm" label={tr('Usuń')} testId={`chat-queue-remove-${id}`} onClick={() => remove(id)} />
+                </span>
               </li>
               {unseen.length > 0 && (
                 <li className="chat-queue__held">

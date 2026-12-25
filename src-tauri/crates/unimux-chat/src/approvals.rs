@@ -166,12 +166,14 @@ impl ApprovalBroker {
             } else {
                 OptionKind::Deny
             });
+        let mut note = None;
         if matches!(kind, OptionKind::Deny | OptionKind::Cancel) {
             let why = d.note.as_deref().map(str::trim).filter(|why| !why.is_empty());
+            note = why.map(str::to_string);
             d.note = why.map(|why| format!("{DENIED} The user's reason: {why}"));
         }
         let answers = d.answers.clone().filter(|_| kind == OptionKind::Answer && !pending.request.has_secret());
-        let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User, answers };
+        let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User, answers, note };
         self.finish(id, pending, d, outcome);
         true
     }
@@ -185,7 +187,8 @@ impl ApprovalBroker {
         let Some(pending) = inner.open.remove(id) else { return };
         drop(inner);
         let decision = ApprovalDecision { option_id: option_id.clone(), ..Default::default() };
-        let outcome = ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None };
+        let outcome =
+            ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None, note: None };
         self.finish(id, pending, decision, outcome);
     }
 
@@ -254,7 +257,7 @@ impl ApprovalBroker {
         let note = note.map(str::to_string);
         let note = note.or_else(|| (by == ApprovedBy::Timeout).then(|| expired::note_for(&pending.request)));
         let decision = ApprovalDecision { option_id: option_id.clone(), note, ..Default::default() };
-        let outcome = ApprovalOutcome { option_id, kind, by, answers: None };
+        let outcome = ApprovalOutcome { option_id, kind, by, answers: None, note: None };
         self.finish(id, pending, decision, outcome);
     }
 
@@ -418,6 +421,16 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_log_keeps_the_words_of_a_refusal_and_no_others() {
+        for (option, note, kept) in [("deny", " use pnpm\n", Some("use pnpm")), ("deny", "  ", None), ("allow", "fine", None)] {
+            let (b, done) = broker();
+            let (id, _rx) = b.open(&ThreadId::new(), request(), Duration::from_secs(60));
+            b.answer(&id, ApprovalDecision { note: Some(note.into()), ..decision(option) });
+            assert_eq!(done.lock()[0].2.note.as_deref(), kept);
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn deny_all_closes_one_thread_only() {
         let (b, _) = broker();
@@ -454,7 +467,13 @@ mod tests {
         assert_eq!((done[0].0.clone(), done[0].1.clone()), (t, id.clone()));
         assert_eq!(
             done[0].2,
-            ApprovalOutcome { option_id: "stop".into(), kind: OptionKind::Cancel, by: ApprovedBy::Closed, answers: None }
+            ApprovalOutcome {
+                option_id: "stop".into(),
+                kind: OptionKind::Cancel,
+                by: ApprovedBy::Closed,
+                answers: None,
+                note: None
+            }
         );
         assert!(!b.answer(&id, decision("yes")));
         assert_eq!(b.thread_of(&id), None);

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  agentTransportOf, composerKey, dropText, moveQueued, pasteText, recalledText, removeQueued, seesPictures, splitDrop, startsWithMention,
+  agentTransportOf, composerKey, dropText, moveQueued, moveQueuedTo, pasteText, recalledText, removeQueued, seesPictures, splitDrop, startsWithMention,
 } from '../src/renderer/src/agent/composerLogic';
 import { ChatRequestError } from '../src/renderer/src/agent/chatErrors';
 import { chatWire } from '../src/renderer/src/agent/wire';
@@ -37,6 +37,11 @@ describe('composer', () => {
     expect(composerKey(later, { text: ' ', history: [], isAdding: true })).toBe('sendLater');
     expect(composerKey(later, { text: ' ', history: [] })).toBe('none');
     expect(composerKey({ ...later, shiftKey: true }, { text: 'x', history: [] })).toBe('newline');
+  });
+  it('sends with Ctrl+Enter once the user wants Enter for a new line', () => {
+    const says = (shiftKey: boolean, isMod: boolean) => composerKey({ ...k('Enter', shiftKey), isMod }, { text: 'x', history: [] }, 'modEnter');
+    expect([says(false, false), says(true, false), says(false, true), says(true, true)]).toEqual(['newline', 'newline', 'send', 'sendLater']);
+    expect(composerKey({ ...k('Enter'), isMod: true }, { text: ' ', history: [] }, 'modEnter')).toBe('none');
   });
   it('turns dropped files into Claude mentions and pictures', () => {
     const files = [
@@ -75,6 +80,8 @@ describe('composer', () => {
     expect(moveQueued(q, 'b', -1).map((m) => m.id)).toEqual(['b', 'a']);
     expect(moveQueued(q, 'a', -1).map((m) => m.id)).toEqual(['a', 'b']);
     expect(removeQueued(q, 'a').map((m) => m.id)).toEqual(['b']);
+    const three = [...q, { id: 'c', text: 'C', attachments: [], createdAt: 3 }];
+    expect([moveQueuedTo(three, 'a', 2), moveQueuedTo(three, 'c', 0), moveQueuedTo(three, 'gone', 0)].map((all) => all.map((m) => m.id).join(''))).toEqual(['bca', 'cab', 'abc']);
   });
 });
 
@@ -114,6 +121,8 @@ beforeAll(async () => {
   });
   Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => undefined });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
   React = await import('react');
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   ({ Composer } = await load('agent/Composer'));
@@ -130,7 +139,7 @@ beforeAll(async () => {
   store.update((s: any) => ({
     ...s,
     settings: { ...s.settings, language: 'en', appMode: 'agent' },
-    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p' }],
+    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [] }],
     activeProjectId: 'p',
     snippets: [
       { id: 's1', name: 'Review', text: 'review {{branch}} in {{path}} ({{project}})', autoSend: true },
@@ -144,7 +153,7 @@ const thread = (id: string) => ({
   id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:\\wt', worktree: { path: 'C:\\wt', branch: 'b' }, title: `Title ${id}`, provider: 'claude',
   model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false,
 });
-const element = (props: object) => React.createElement(React.Fragment, null, React.createElement(Composer, { threadId: null, draft: null, onFirstSend, ...props }), React.createElement(MediaViewerHost));
+const element = (props: object) => React.createElement(React.Fragment, null, React.createElement(Composer, { threadId: null, draft: null, onFirstSend, ...props }), React.createElement(MediaViewerHost), React.createElement(ContextMenuHost));
 async function show(id: string): Promise<void> {
   threadId = id;
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
@@ -154,6 +163,8 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
+  // What was sent in the test before was not sent a moment ago.
+  ahead += 1000;
   for (const f of [send, setQueue, sendQueued, holdQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
@@ -176,6 +187,18 @@ const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`
 const field = () => q('chat-composer') as HTMLTextAreaElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 const write = async (text: string) => { await act(async () => field().focus()); await typeInto(field(), text); };
+/** The clock runs ahead of the real one by this. */
+let ahead = 0;
+const STOPPING = 'Stopping';
+/** What the button that stops says while it stops. */
+const stopSays = () => (q('chat-stop').getAttribute('aria-label') === STOPPING ? STOPPING : '');
+/** The names in the menu of the plus. */
+const plus = async () => {
+  await click(q('chat-add'));
+  const names = [...q('context-menu').querySelectorAll('[role^="menuitem"]')].map((el) => el.textContent);
+  await press(q('context-menu').querySelector('[role^="menuitem"]')!, 'Escape');
+  return names;
+};
 const input = (text: string, attachments: object[] = []) => ({ text, attachments });
 const work = (steer = true) => push(
   { type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, steer } },
@@ -285,42 +308,90 @@ describe('composer of a thread', () => {
     expect(field().selectionStart).toBe(4);
   });
 
-  it('sends into the conversation while the agent works, or later when the user says so, and stops it', async () => {
-    expect([q('chat-send-menu'), q('chat-stop'), q('chat-send').title]).toEqual([null, null, 'Send message']);
+  it('has one button: it sends, and stops while the agent works and nothing is written', async () => {
+    const buttons = () => ['chat-send', 'chat-stop'].filter((id) => q(id) !== null);
+    expect([buttons(), field().placeholder, field().getAttribute('aria-label')]).toEqual([['chat-send'], 'Write to Claude Code', 'Write to Claude Code']);
     await work();
-    expect(q('chat-send').title).toBe('Send message. Ctrl+Enter sends it when the agent is done.');
-    expect(q('chat-send').getAttribute('aria-label')).toBe('Send message');
+    expect(buttons()).toEqual(['chat-stop']);
     expect(await axeViolations(mounted.container)).toEqual([]);
-    const menu = await mount(React.createElement(ContextMenuHost));
-    await click(q('chat-send-menu'));
-    expect(q('chat-send-later').getAttribute('aria-disabled')).toBe('true'); // nothing is written yet
-    await press(q('chat-send-later'), 'Escape');
+    // Both can be meant: the one that stops stands beside it, and quietly.
+    await write('a');
+    expect([buttons(), q('chat-stop').matches('.ui-button--ghost')]).toEqual([['chat-send', 'chat-stop'], true]);
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await write('');
+    ahead += 1000;
+    await click(q('chat-stop'));
+    expect(interrupt).toHaveBeenCalledWith(threadId);
+    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
+    expect(buttons()).toEqual(['chat-send']);
+  });
+
+  it('sends into the conversation while the agent works, or later when the user says so', async () => {
+    const two = ['Add a file or an image', 'Use a skill or a prompt'];
+    await write('x');
+    expect(await plus()).toEqual(two);
+    await work();
+    expect(await plus()).toEqual([...two, 'Send when the agent is doneCtrl+Enter']);
+    await write('');
+    // Nothing is written that could wait.
+    expect(await plus()).toEqual(two);
     await write('a');
     await press(field(), 'Enter');
     await write('b');
     await press(field(), 'Enter', { ctrlKey: true });
     await write('c');
-    await click(q('chat-send-menu'));
-    expect(q('chat-send-later').textContent).toBe('Send when the agent is doneCtrl+Enter');
+    await click(q('chat-add'));
     expect(await axeViolations(q('context-menu'))).toEqual([]);
     await click(q('chat-send-later'));
-    await menu.unmount();
     expect([field().value, document.activeElement === field()]).toEqual(['', true]);
     expect(send.mock.calls).toEqual([[threadId, input('a'), 'steer'], [threadId, input('b'), 'queue'], [threadId, input('c'), 'queue']]);
+  });
+
+  it('does not stop the agent with the second click of two on the button that sends', async () => {
+    await work();
+    await write('a');
+    await click(q('chat-send'));
+    // The button that stops came under the pointer.
+    expect(q('chat-send')).toBeNull();
     await click(q('chat-stop'));
-    expect(interrupt).toHaveBeenCalledWith(threadId);
-    await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
-    expect(q('chat-stop')).toBeNull();
-    await write('d');
-    await press(field(), 'Enter');
-    expect(send).toHaveBeenLastCalledWith(threadId, input('d'), 'steer');
+    expect(interrupt).not.toHaveBeenCalled();
+    ahead += 500;
+    await click(q('chat-stop'));
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends with the key of the settings', async () => {
+    const set = (sendKey?: string) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, sendKey } } })));
+    await set('modEnter');
+    try {
+      await work();
+      await write('a');
+      expect((await plus()).at(-1)).toBe('Send when the agent is doneCtrl+Shift+Enter');
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      await act(async () => { field().dispatchEvent(enter); });
+      // The browser writes the new line.
+      expect([enter.defaultPrevented, send.mock.calls.length]).toEqual([false, 0]);
+      await press(field(), 'Enter', { ctrlKey: true });
+      expect(send).toHaveBeenLastCalledWith(threadId, input('a'), 'steer');
+    } finally {
+      await set(undefined);
+    }
+  });
+
+  it('says how to write to one of a group', async () => {
+    await act(async () => listeners['chat:threads']({ upserts: [{ ...thread(threadId), channelId: 'ch' }], removed: [] }));
+    Object.assign(window.mc.chat, { channels: { list: async () => [{ id: 'ch', name: 'Team', projectId: 'p', leadAgentRef: 'builtin:claude', memberAgentRefs: ['project:p:reviewer'], maxParallel: 1, maxAutoAssignmentsPerRequest: 1 }] } });
+    await mounted.unmount();
+    mounted = await mount(element({ threadId }));
+    await vi.waitFor(() => expect(field().placeholder).toBe('Write to the group or to one of them: @reviewer'));
   });
 
   it('sends later with Cmd on macOS, where Ctrl+Enter sends at once', async () => {
     Object.assign(window.mc, { platform: 'darwin' });
     try {
       await work();
-      expect(q('chat-send').title).toContain('Cmd');
+      await write('a');
+      expect((await plus()).at(-1)).toContain('Cmd');
       for (const init of [{ metaKey: true }, { ctrlKey: true }]) {
         await write('a');
         await press(field(), 'Enter', init);
@@ -372,19 +443,20 @@ describe('composer of a thread', () => {
     await status(mine, 'working');
     await work();
     await click(q('chat-stop'));
-    expect([q('chat-stop').textContent, q('chat-send-menu')]).toEqual(['Stopping', null]);
+    await write('x');
+    expect([stopSays(), (await plus()).length]).toEqual(['Stopping', 2]);
     await show(`c${++threads}`);
     const other = threadId;
     await look(other);
     expect(q('chat-stop')).toBeNull();
     await look(mine);
-    expect(q('chat-stop').textContent).toBe('Stopping');
+    expect(stopSays()).toBe('Stopping');
     // The next turn began while the other chat was shown: nobody stopped that one.
     await look(other);
     threadId = mine;
     await push({ type: 'turnEnded', turnId: `${mine}:1`, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
     await look(mine);
-    expect([q('chat-stop').textContent, q('chat-send-menu') !== null]).toEqual(['', true]);
+    expect([stopSays(), (await plus()).length]).toEqual(['', 3]);
   });
 
   /** The newest page is read on return: of a long turn, without the end of any. */
@@ -414,7 +486,7 @@ describe('composer of a thread', () => {
     await click(q('chat-stop'));
     await lookAway();
     await comeBack(mine, `${mine}:1`);
-    expect(q('chat-stop').textContent).toBe('Stopping');
+    expect(stopSays()).toBe('Stopping');
     await push(ended(`${mine}:1`));
     expect(q('chat-stop')).toBeNull();
   });
@@ -425,10 +497,10 @@ describe('composer of a thread', () => {
     await work();
     await click(q('chat-stop'));
     await push(ended(`${mine}:1`), { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
-    expect(q('chat-stop').textContent).toBe('');
+    expect(stopSays()).toBe('');
     await lookAway();
     await comeBack(mine, `${mine}:2`);
-    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
+    expect([stopSays(), (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
   });
 
   it('follows a stop of a start into the turn that just began, and not into the next start', async () => {
@@ -436,12 +508,12 @@ describe('composer of a thread', () => {
     await click(q('chat-stop'));
     const begun = (n: number): ThreadEvent => ({ type: 'turnStarted', turnId: `${threadId}:${n}`, origin: 'user' });
     await push(begun(1), { type: 'starting', message: null });
-    expect(q('chat-stop').textContent).toBe('Stopping');
+    expect(stopSays()).toBe('Stopping');
     await push(ended(`${threadId}:1`), { type: 'starting', message: message('b') });
-    expect(q('chat-stop').textContent).toBe('');
+    expect(stopSays()).toBe('');
     await click(q('chat-stop'));
     await push({ type: 'starting', message: null }, { type: 'starting', message: message('c') });
-    expect(q('chat-stop').textContent).toBe('');
+    expect(stopSays()).toBe('');
   });
 
   it('does not take the next start for one that is stopping when the stop ended while another chat was shown', async () => {
@@ -449,20 +521,19 @@ describe('composer of a thread', () => {
     const status = (status: string) => act(async () => listeners['chat:threads']({ upserts: [{ ...thread(mine), status }], removed: [] }));
     await status('starting');
     await click(q('chat-stop'));
-    expect(q('chat-stop').textContent).toBe('Stopping');
+    expect(stopSays()).toBe('Stopping');
     await show(`c${++threads}`);
     await mounted.rerender(element({ threadId }));
     await status('stopped');
     await status('starting');
     threadId = mine;
     await mounted.rerender(element({ threadId }));
-    expect(q('chat-stop').textContent).toBe('');
+    expect(stopSays()).toBe('');
   });
 
   it('can be stopped from the send on, before the agent works', async () => {
     await push({ type: 'starting', message: message('a') });
     expect(q('chat-stop')).not.toBeNull();
-    expect(q('chat-send-menu')).toBeNull();
     expect(queueRows()).toEqual([]);
     await click(q('chat-stop'));
     expect(interrupt).toHaveBeenCalledWith(threadId);
@@ -480,7 +551,8 @@ describe('composer of a thread', () => {
     try {
       const title = () => q('chat-queue').getAttribute('aria-label');
       await work(false);
-      expect([q('chat-send-menu'), q('chat-send').title]).toEqual([null, 'Send message']);
+      await write('x');
+      expect([(await plus()).length, q('chat-send').title]).toEqual([2, 'Send message']);
       await queued('a');
       expect([title(), q('chat-queue-send-a')]).toEqual(['Goes out when the agent is done', null]);
       await queued('a', 'b');
@@ -513,6 +585,7 @@ describe('composer of a thread', () => {
   });
 
   it('sends an image alone and lets it be removed', async () => {
+    await click(q('chat-add'));
     await click(q('chat-add-file'));
     expect(media.addPath).toHaveBeenCalledWith({ draft: expect.any(String) }, 'C:\\p\\chosen.png');
     const [owner] = media.addPath.mock.calls[0];
@@ -793,6 +866,46 @@ describe('prompts behind "/"', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('are also in the menu of the plus, and go where the caret is', async () => {
+    await write('first  then this');
+    field().setSelectionRange(6, 6);
+    await click(q('chat-add'));
+    await click(q('chat-add-prompt'));
+    expect([shown(), document.activeElement]).toEqual([['Review', 'Tests'], q('chat-prompt-s1')]);
+    expect(await axeViolations(q('chat-prompts'))).toEqual([]);
+    // Here a letter finds a row.
+    await press(q('chat-prompt-s1'), 't');
+    expect(document.activeElement).toBe(q('chat-prompt-s2'));
+    await click(q('chat-prompt-s2'));
+    expect([field().value, shown()]).toEqual(['first run the tests then this', []]);
+    await click(q('chat-add'));
+    await click(q('chat-add-prompt'));
+    await press(q('chat-prompt-s1'), 'Escape');
+    expect([shown(), document.activeElement]).toEqual([[], field()]);
+  });
+
+  it('do not come up from the menu of the plus once the user writes or sends', async () => {
+    let read = (_: unknown) => {};
+    skills.mockReturnValue(new Promise((resolve) => { read = resolve; }));
+    const { snippets } = store.getS();
+    await act(async () => store.update((s: any) => ({ ...s, snippets: [] })));
+    await click(q('chat-add'));
+    await click(q('chat-add-prompt'));
+    await write('hello wor');
+    await act(async () => read([{ skillRef: 'user:zed', name: 'zed', description: '', projectId: null, enabled: true, readBy: ['claude'] }]));
+    expect([q('chat-prompts'), document.activeElement]).toEqual([null, field()]);
+    await act(async () => store.update((s: any) => ({ ...s, snippets })));
+  });
+
+  it('say so when there are none', async () => {
+    const { snippets } = store.getS();
+    await act(async () => store.update((s: any) => ({ ...s, snippets: [] })));
+    await click(q('chat-add'));
+    await click(q('chat-add-prompt'));
+    await vi.waitFor(() => expect(q('chat-prompts')?.textContent).toBe('You have no skills or prompts yet'));
+    await act(async () => store.update((s: any) => ({ ...s, snippets })));
+  });
+
   it('lets a command of the agent through', async () => {
     await slash('compact');
     expect(shown()).toEqual([]);
@@ -853,16 +966,16 @@ describe('prompts behind "/"', () => {
 describe('the stop button', () => {
   it('says that the agent is stopping until the turn ends, also when another one follows at once', async () => {
     await work();
-    expect(q('chat-stop').textContent).toBe('');
+    expect(stopSays()).toBe('');
     await click(q('chat-stop'));
-    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['Stopping', true]);
+    expect([stopSays(), (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['Stopping', true]);
     expect(document.activeElement).toBe(field());
     expect(await axeViolations(mounted.container)).toEqual([]);
     await push(
       { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
       { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },
     );
-    expect([q('chat-stop').textContent, (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
+    expect([stopSays(), (q('chat-stop') as HTMLButtonElement).disabled]).toEqual(['', false]);
     interrupt.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'gone' });
     await click(q('chat-stop'));
     expect((q('chat-stop') as HTMLButtonElement).disabled).toBe(false);
@@ -905,8 +1018,17 @@ describe('queue', () => {
     expect(q('chat-queue').textContent).toContain('Waiting to be sent (3)');
     expect(q('chat-queue-send-a')).not.toBeNull(); // nothing runs: it starts the next turn
     expect(await axeViolations(mounted.container)).toEqual([]);
+    const row = q('chat-queue-edit-a');
+    expect(document.getElementById(row.getAttribute('aria-describedby')!)!.textContent).toBe('Edit');
+    // A row is its text; what else can be done with it comes with the pointer or the focus.
+    expect([...q('chat-queue-item-a').querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['A', 'Send now', 'Delete']);
+    const menu = () => act(async () => { q('chat-queue-item-c').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await menu();
+    expect(await axeViolations(q('context-menu'))).toEqual([]);
     await click(q('chat-queue-up-c'));
-    await click(q('chat-queue-up-c')); // before the service reports the first move
+    q('chat-queue-edit-c').focus();
+    await press(q('chat-queue-edit-c'), 'ArrowUp', { altKey: true }); // before the service reports the first move
+    expect(document.activeElement).toBe(q('chat-queue-edit-c'));
     expect(queueRows()).toEqual(['C', 'A', 'B']);
     expect(setQueue).toHaveBeenLastCalledWith(threadId, ['c', 'a', 'b'].map(message));
     await queued('c', 'a', 'b');
@@ -923,6 +1045,18 @@ describe('queue', () => {
     await press(edit, 'Enter');
     expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('c'), { ...message('b'), text: 'better' }]);
     expect(queueRows()).toEqual(['C', 'better']);
+  });
+
+  it('puts a message where it is dropped', async () => {
+    await queued('a', 'b', 'c');
+    const drag = (type: string, id: string) => act(async () => {
+      q(`chat-queue-item-${id}`).dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { types: [], setData: () => undefined } }));
+    });
+    await drag('dragstart', 'a');
+    await drag('dragover', 'c');
+    await drag('drop', 'c');
+    expect(queueRows()).toEqual(['B', 'C', 'A']);
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, ['b', 'c', 'a'].map(message));
   });
 
   // The service takes the message out itself (service_tests.rs): once, with its origin, and in the order of the queue.
@@ -1261,6 +1395,23 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     expect(q('chat-failure').textContent).toContain('50 open threads');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('does not stop the start of its thread with the second click of two on the button that sends', async () => {
+    let started = (_: string) => {};
+    onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
+    await mounted.rerender(element({ draft }));
+    await write('hello');
+    await click(q('chat-send'));
+    await show(`c${++threads}`);
+    await push({ type: 'starting', message: message('hello') });
+    await act(async () => started(threadId));
+    await mounted.rerender(element({ threadId }));
+    await click(q('chat-stop'));
+    expect(interrupt).not.toHaveBeenCalled();
+    ahead += 500;
+    await click(q('chat-stop'));
+    expect(interrupt.mock.calls).toEqual([[threadId]]);
   });
 
   it('starts it also when the user is in another thread before the picture is there', async () => {

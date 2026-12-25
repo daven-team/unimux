@@ -6,7 +6,7 @@
 //   tool-calls       a row of steps and a command with its exit code
 //   file-edit        a file change shows its diff only when asked
 //   approval         a request takes the focus; a click allows it, Escape denies the next one
-//   question         a choice and "Send answer" go to the agent and the turn goes on
+//   question         a click on a choice is the answer, and the turn goes on
 //   slow-stream      messages wait in the queue, change places and start the next turn; one steers a running turn; stop
 //   crash-mid-turn   a crash while the user reads older messages leaves the list where it is and shows the failed turn
 //   usage            what turns, threads and agents cost (chat-checks/costs.mjs)
@@ -210,11 +210,9 @@ async function question(run) {
   await ui.openAgentMode();
   const thread = await ui.newThread('store the data');
   const id = await ui.request();
-  const submit = tid(`question-submit-${id}`);
-  assert(await page.evaluate(`document.querySelector(${js(submit)}).disabled`), 'an answer could be sent before a choice');
-  await ui.click(tidStart('question-choice-')); // the first one
-  await waitFor(page, `!document.querySelector(${js(submit)}).disabled`, 5000, 'the button that sends the answer');
-  await ui.click(submit);
+  assert(!(await ui.has(tid(`question-submit-${id}`))), 'an answer could be sent before a choice');
+  // The first one, with a click of a mouse: only that is an answer by itself, a choice by keyboard waits for Enter.
+  await page.evaluate(`document.querySelector(${js(tidStart('question-choice-'))}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))`);
   const model = await ui.turns(thread, 1);
   assertCompleted(model);
   assert(lastAnswer(model) === 'Thank you, I will use that.', `the agent went on with ${js(lastAnswer(model))}`);
@@ -234,6 +232,8 @@ async function slowStream(run) {
   await ui.sayLater('second queued');
   const { queue: [first, second] } = await ui.model(thread, 'two messages in the queue', (m) => m.queue.length === 2);
   assert(first.text === 'first queued', `the queue starts with ${js(first.text)}`);
+  await ui.openMenu(tid(`chat-queue-item-${first.id}`));
+  await ui.see(tid(`chat-queue-down-${first.id}`), 'the menu of the message');
   await ui.click(tid(`chat-queue-down-${first.id}`));
   await ui.model(thread, 'the new order of the queue', (m, id) => m.queue.length === 2 && m.queue[0].id === id, second.id);
   const shown = await page.evaluate(`[...document.querySelectorAll(${js(`${tid('chat-queue')} ${tidStart('chat-queue-item-')}`)})].map((el) => el.dataset.testid)`);
@@ -253,6 +253,8 @@ async function slowStream(run) {
   // No message starts after the stop: the one that Claude has not read is back in the queue and waits for the user.
   await ui.click(tid(`chat-queue-remove-${first.id}`));
   await ui.gone(tid('chat-queue'), 'queue');
+  // The stop takes no click right after a message went out (TWICE_MS in Composer.tsx).
+  await sleep(600);
   await ui.click(tid('chat-stop'));
   const stopped = await ui.model(thread, 'the end of the stopped turn', (m, id) => m.entries.some((e) => e.kind === 'turnEnd' && e.turnId === id), turnId);
   const { status } = stopped.entries.find((e) => e.kind === 'turnEnd' && e.turnId === turnId);
