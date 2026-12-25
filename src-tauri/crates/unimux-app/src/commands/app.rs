@@ -193,7 +193,7 @@ mod tests {
         assert!(ctx.features.on(unimux_core::features::FeatureId::AgentMode));
         assert_eq!(v["agentMode"], json!(ctx.features.on(unimux_core::features::FeatureId::AgentMode)));
         assert_eq!(v["dashboard"], json!(false));
-        assert_eq!(v.as_object().unwrap().len(), 6);
+        assert_eq!(v.as_object().unwrap().len(), unimux_core::features::FeatureId::ALL.len());
         ctx.saver.stop();
     }
 
