@@ -94,7 +94,8 @@ const LINE_NAME = /^[\w.$-]{1,40}$/;
 /** A value as a line shows it: a text in quotes where it would read as something else; `null` when it needs more than a line. */
 function lineOf(value: unknown): string | null {
   if (typeof value !== 'string') return typeof value === 'object' && value !== null ? null : JSON.stringify(value);
-  if (value.length > LINE_LENGTH || /\s/.test(value.replaceAll(' ', ''))) return null;
+  // A run of spaces could push its end to the next line, where it would read as a field of its own.
+  if (value.length > LINE_LENGTH || /[^\S ]| {2}/.test(value)) return null;
   const isPlain = value !== '' && value === value.trim() && !/^(["'\d[{+-]|(true|false|null)$)/.test(value);
   return isPlain ? value : JSON.stringify(value);
 }

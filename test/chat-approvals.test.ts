@@ -908,6 +908,20 @@ describe('several requests at once', () => {
     expect(isPicked()).toBe(true);
   });
 
+  it('leaves a digit that picks nothing on a new card to the message of the user', async () => {
+    composer.focus();
+    await askNow();
+    expect(document.activeElement).toBe(card());
+    await press(card(), '3');
+    expect([document.activeElement, respond.mock.calls.length]).toEqual([composer, 0]);
+    await done('r1', 'deny');
+    // Two choices and an own answer: there is no fourth.
+    await askNow({ requestId: 'r2', kind: 'question', summary: 'x', details: null, options: answering, questions: [which] });
+    expect(document.activeElement).toBe(card('r2'));
+    await press(card('r2'), '4');
+    expect(document.activeElement).toBe(own('question-own-db'));
+  });
+
   it('takes no double click for the next card', async () => {
     settles();
     await claude();
@@ -1034,6 +1048,8 @@ describe('the input of a tool', () => {
     ['a list', ['agents']],
     ['of several lines', { text: 'a\nb' }],
     ['long', { text: 'x'.repeat(200) }],
+    ['with spaces that could push its end to a line of its own', { path: `docs/tmp${' '.repeat(60)}recursive: false`, recursive: true }],
+    ['with two spaces in a row', { text: 'a  b' }],
     ['with many fields', Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`f${n}`, n]))],
     ['with a name that could pass for a line', { 'topic: agents\nx': 1 }],
   ])('stays whole when it is %s', async (_, input) => {

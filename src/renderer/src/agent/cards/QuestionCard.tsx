@@ -197,7 +197,7 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
     change({ ...draft, step: step - 1 });
   }
 
-  function onKey(e: KeyboardEvent, card: HTMLElement): boolean {
+  function onKey(e: KeyboardEvent, card: HTMLElement, isNew: boolean): boolean {
     const target = e.target as Element;
     if (e.key === 'Enter') {
       if (target.closest('button:not([role="checkbox"]), a')) return false;
@@ -207,6 +207,7 @@ function QuestionsCard({ id, options, questions, summary, server, sending, onAns
     if (isTextField(target) || !question) return false;
     const pick = digitPick(question, e.key);
     if (pick === null) return false;
+    if (isNew) return true;
     const answer = draft.answers[question.id] ?? NO_ANSWER;
     if (pick === 'own') {
       answerWith(question, choosingOwn(question, answer, true));

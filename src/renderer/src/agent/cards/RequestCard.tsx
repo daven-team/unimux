@@ -79,8 +79,7 @@ export function cardsMoved(box: HTMLElement): void {
 
 const isJustUp = (el: Element | null): boolean => el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
 
-/** Enter and Escape answer, and a digit picks an answer. */
-const ANSWER_KEY = /^(Enter|Escape|[1-9])$/;
+const ANSWER_KEY = /^(Enter|Escape)$/;
 
 interface RequestCardProps {
   request: Pick<ApprovalRequest, 'requestId' | 'options'>;
@@ -88,8 +87,9 @@ interface RequestCardProps {
   titleParams?: MessageParams;
   /** Answers with an option picked by its key. */
   onPick: (optionId: string) => void;
-  /** The keys of the card itself, before the common ones; true when it took the key. */
-  onKey?: (e: KeyboardEvent, card: HTMLElement) => boolean;
+  /** The keys of the card itself, before the common ones; true when it took the key. `isNew`: the card came up a moment ago, so a
+   *  key that would answer was meant for the one before. */
+  onKey?: (e: KeyboardEvent, card: HTMLElement, isNew: boolean) => boolean;
   children: ReactNode;
 }
 
@@ -115,7 +115,7 @@ export function RequestCard({ request: { requestId, options }, title, titleParam
       return;
     }
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey && e.key.length > 1) return;
-    if (!e.nativeEvent.isComposing && onKey?.(e, card)) {
+    if (!e.nativeEvent.isComposing && onKey?.(e, card, isNew())) {
       e.preventDefault();
       e.stopPropagation();
       return;
