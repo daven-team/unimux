@@ -109,7 +109,7 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-helpers__dot { color: var(--text-muted); }
 .chat-helper.ui-button { max-width: 100%; padding: 0 var(--space-3); color: var(--text-secondary); font-weight: var(--weight-regular); }
 .chat-helper > .ui-button__label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.chat-helper__name { flex: none; max-width: 60%; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
+.chat-helper__name { flex: 0 1 auto; max-width: 28ch; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
 .chat-helper__doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-list__starting > .chat-helpers { margin-bottom: var(--space-5); }
 
