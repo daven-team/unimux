@@ -743,7 +743,7 @@ struct Actor {
     failure: Option<FailKind>,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
     just_ended: Option<TurnStatus>,
-    /// The app quits: what still changes is no use of the thread.
+    /// The app quits and nothing worked here: what still changes is no use of the thread.
     is_closing: bool,
     /// The account changed while a turn ran: stop the session once it ends.
     restart: Option<RestartWhy>,
@@ -2603,7 +2603,8 @@ impl Actor {
 
     /// App exit: the session stops now; an open turn ends `interrupted`.
     async fn on_shutdown(&mut self) {
-        self.is_closing = true;
+        // A turn that works until the quit is a use up to this moment.
+        self.is_closing = self.current_status() != ThreadStatus::Working;
         self.keep_asked();
         self.shared.broker.deny_all(&self.thread, "the app is closing");
         self.deferred.clear();
@@ -3698,7 +3699,7 @@ impl Actor {
     }
 
     /// Changes the thread in the index and schedules a save. A use of the thread moves its `updated_at`; the quit of the app
-    /// is none.
+    /// is none (`is_closing`).
     fn update_thread(&self, change: impl FnOnce(&mut ChatThread)) {
         let now = (!self.is_closing).then(|| self.now());
         self.mark_thread(|t| {

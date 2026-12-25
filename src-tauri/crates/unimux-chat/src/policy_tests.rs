@@ -13,7 +13,7 @@ use crate::notices;
 use crate::orchestration::Withdrawal;
 use crate::service::RestartWhy;
 use crate::testing::{FakeDeps, Harness, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
-use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{Standstill, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 fn notice_keys(events: &[ThreadEvent]) -> Vec<(String, BTreeMap<String, String>)> {
     events
@@ -948,14 +948,20 @@ async fn a_quit_is_no_use_of_a_thread() {
     let busy = h.started_thread().await;
     h.svc.send(&busy.id, input("work"), SendMode::Queue).await.unwrap();
     h.settle().await;
-    before.insert(0, h.thread(&busy.id));
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    let sent = h.thread(&busy.id).updated_at;
+    // Shorter than the time after which the approval of the other thread expires.
+    let work = Duration::from_secs(20 * 60);
+    tokio::time::sleep(work).await;
     h.svc.shutdown(Duration::from_secs(1)).await;
     h.settle().await;
     let after = h.svc.list(&ThreadFilter::default());
-    let times = |threads: &[crate::thread::ChatThread]| threads.iter().map(|t| (t.id.clone(), t.updated_at)).collect::<Vec<_>>();
-    assert_eq!(times(&after), times(&before));
     assert!(after.iter().all(|t| t.status == ThreadStatus::Stopped));
+    // The agent worked until the quit, so that is its last use.
+    assert_eq!((&after[0].id, after[0].standstill), (&busy.id, Some(Standstill::CutOff)));
+    let moved = after[0].updated_at - sent;
+    assert!(u128::try_from(moved).unwrap() >= work.as_millis(), "{moved}");
+    let times = |threads: &[crate::thread::ChatThread]| threads.iter().map(|t| (t.id.clone(), t.updated_at)).collect::<Vec<_>>();
+    assert_eq!(times(&after[1..]), times(&before));
 }
 
 #[tokio::test(start_paused = true)]
