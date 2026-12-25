@@ -1,8 +1,9 @@
 import { createTerminalLinkOpener } from '../../shared/terminalLinks';
-import { isTrustedLink, linkHost, withTrustedHost } from '../../shared/linkTrust';
+import { isSignInPage, isTrustedLink, linkHost, withTrustedHost } from '../../shared/linkTrust';
 import { updateSettings } from '../../shared/state';
 import { askChoiceChecked, getS, getUi, toast, update } from './store';
 import { tr } from './i18n';
+
 export const confirmTerminalLink = createTerminalLinkOpener({
   // The sign-in windows have links of their own (the page to sign in on, their terminal): the question opens above them.
   isBusy: () => { const { dialog, modal, palette } = getUi(); return !!(dialog || palette || (modal && modal.kind !== 'auth' && modal.kind !== 'providerSignIn')); },
@@ -25,3 +26,9 @@ export const confirmTerminalLink = createTerminalLinkOpener({
   },
   open: (address) => window.mc.openExternal(address),
 });
+
+/** "Otwórz stronę logowania": the provider's own sign-in page opens at once, any other address asks like every link. */
+export const openSignInPage = (provider: string, address: string): void => {
+  if (isSignInPage(provider, address)) window.mc.openExternal(address);
+  else void confirmTerminalLink(address);
+};

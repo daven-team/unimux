@@ -99,6 +99,9 @@ export function useDetails(ptyId: string | null | undefined, need: string | null
   return [open, setOpen];
 }
 
+/** In a small window the dialog scrolls: the end of the terminal, where the command asks, must not stay under the footer. */
+const showWhole = (terminal: HTMLElement | null) => terminal?.scrollIntoView?.({ block: 'nearest' });
+
 /**
  * "Pokaż szczegóły": the command and its terminal, at any moment and also after the end. `need` (what useDetails got) puts the
  * keyboard into the terminal each time it changes. Shift+Tab leaves the terminal, and once the command ended Tab does too.
@@ -119,9 +122,14 @@ export function TerminalDetails({ ptyId, command, open, setOpen, need, isRunning
     const el = container.current;
     if (!open || !el) return;
     terminals.attach(ptyId, el);
+    showWhole(el);
     return () => terminals.detach(ptyId, el);
   }, [ptyId, open]);
-  useEffect(() => { if (open && need) terminals.focus(ptyId); }, [ptyId, open, need]);
+  useEffect(() => {
+    if (!open || !need) return;
+    terminals.focus(ptyId);
+    showWhole(container.current); // the note above it may have moved it
+  }, [ptyId, open, need]);
   return (
     <div className={open ? 'command-details is-open' : 'command-details'}>
       <Button className="command-details-toggle" variant="link" size="sm" icon={open ? 'chevron-down' : 'chevron-right'} aria-expanded={open} aria-controls={open ? id : undefined} testId="command-details" onClick={() => setOpen(!open)}>

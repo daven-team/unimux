@@ -147,15 +147,16 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
     <Dialog
       open
       onClose={closeModal}
-      // A stray press or Esc must not end a sign-in that runs; "Anuluj" does.
+      // A stray press or Esc must not end a sign-in that runs; "Anuluj" and the X do.
       dismissable={!waiting}
+      onCloseButton={closeModal}
       title={tr('Zaloguj się do {name}', { name })}
       initialFocus="dialog"
       className="auth-dialog"
       testId="dialog-provider-signin"
       footer={<>
-        {phase === 'failed' || phase === 'timeout' ? <Button variant="primary" testId="provider-signin-retry" onClick={() => setAttempt((n) => n + 1)}>{tr('Spróbuj ponownie')}</Button> : null}
         <Button testId="provider-signin-cancel" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</Button>
+        {phase === 'failed' || phase === 'timeout' ? <Button variant="primary" testId="provider-signin-retry" onClick={() => setAttempt((n) => n + 1)}>{tr('Spróbuj ponownie')}</Button> : null}
       </>}
     >
       <SignInScreen

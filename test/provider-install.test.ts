@@ -152,10 +152,24 @@ describe('the install window', () => {
     await press(tid('dialog-install')!, 'Escape');
     expect([!!tid('dialog-install'), store.getUi().dialog]).toEqual([true, null]);
     await click(tid('dialog-install-close'));
-    expect(store.getUi().dialog).toMatchObject({ title: 'Przerwać instalację?' });
+    expect(store.getUi().dialog).toMatchObject({ title: 'Przerwać instalację?', cancelLabel: 'Kontynuuj', actions: [{ value: 'stop', label: 'Przerwij instalację' }] });
     expect(store.getUi().install).toMatchObject({ cli: 'qwen', locked: true });
     await act(async () => { store.getUi().dialog.onChoose('stop'); });
     expect(store.getUi().install).toBeNull();
+  });
+
+  it('calls an update an update, also in the question before it stops', async () => {
+    store.setUi({ install: { cli: 'codex', locked: true, update: { sessionId: 'u', ptyId: 'install:u', command: 'npm x' } } });
+    await open('codex');
+    expect(tid('dialog-install-stop')!.textContent).toBe('Przerwij aktualizację');
+    await click(tid('dialog-install-stop'));
+    expect(store.getUi().dialog).toMatchObject({
+      title: 'Przerwać aktualizację?', body: 'Aktualizacja Codex zostanie przerwana, a uruchomione procesy zatrzymane.', cancelLabel: 'Kontynuuj',
+      actions: [{ value: 'stop', label: 'Przerwij aktualizację' }],
+    });
+    expect(document.body.textContent).not.toMatch(/instalacj/i);
+    await act(async () => { store.getUi().dialog.onChoose(null); });
+    expect(store.getUi().install).toMatchObject({ cli: 'codex', locked: true });
   });
 
   it('a manual method shows the page of the vendor and opens it', async () => {

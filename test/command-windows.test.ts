@@ -48,7 +48,7 @@ beforeEach(() => {
   providers.signIn.mockResolvedValue({ ok: true, sessionId: 's', ptyId: 'auth:s' });
   focus = vi.spyOn(terminals, 'focus');
   paste = vi.spyOn(terminals, 'paste').mockImplementation(() => undefined);
-  store.useStore.setState({ s: updateSettings(defaultState('win32'), { language: 'pl', trustedLinkHosts: ['claude.com', 'github.com'] }) });
+  store.useStore.setState({ s: updateSettings(defaultState('win32'), { language: 'pl', trustedLinkHosts: ['github.com'] }) });
   store.setUi({ install: null, modal: null, dialog: null });
 });
 
@@ -148,6 +148,22 @@ describe('the window of an install', () => {
     expect(paste).not.toHaveBeenCalled();
   });
 
+  it('brings the terminal into view when it opens and when a new question moves it', async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element, options) { shown(this.getAttribute('data-testid'), options); };
+    try {
+      await update();
+      await prints('install:u', PROMPT);
+      await click('command-details');
+      expect(shown.mock.calls).toEqual([['auth-terminal', { block: 'nearest' }]]);
+      shown.mockClear();
+      await prints('install:u', '\nDo you want to continue? [Y/n] ');
+      expect(shown.mock.calls).toEqual([['auth-terminal', { block: 'nearest' }]]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it('does not ask for a password again that was typed, and says less when only the silence asks', async () => {
     await update();
     await prints('install:u', `${PROMPT}Password: `);
@@ -196,7 +212,9 @@ describe('the window of a Claude or Codex sign-in', () => {
     const input = tid('signin-code') as HTMLInputElement;
     expect((tid('signin-code-send') as HTMLButtonElement).disabled).toBe(true);
     await typeInto(input, ' abc#\ndef ');
+    await act(async () => { tid('signin-code-send')!.focus(); });
     await click('signin-code-send');
+    expect(document.activeElement).toBe(input);
     expect(paste.mock.calls).toEqual([['auth:l', 'abc#def', true, { focus: false }]]);
     expect([input.value, input.getAttribute('aria-invalid')]).toEqual(['', null]);
     await prints('auth:l', '\nInvalid code\nPaste code here if prompted > ');
@@ -230,14 +248,14 @@ describe('the window of a Claude or Codex sign-in', () => {
     expect([store.getUi().modal, calls.cancelLogin.mock.calls]).toEqual([null, [['l']]]);
   });
 
-  it('asks before it opens a page of a host the user does not trust yet', async () => {
-    store.useStore.setState({ s: updateSettings(store.getS(), { trustedLinkHosts: [] }) });
+  it('asks before it opens a page that is not a known sign-in page of the provider', async () => {
+    const other = 'https://claude.com.example.com/cai/oauth/authorize?code=true&state=abc';
     await claude();
-    await prints('auth:l', OUTPUT);
+    await prints('auth:l', OUTPUT.replace(URL, other));
     await click('signin-open-page');
     expect([store.getUi().dialog !== null, calls.openExternal.mock.calls]).toEqual([true, []]);
     await act(async () => { store.getUi().dialog.onChoose('open', false); });
-    expect(calls.openExternal.mock.calls).toEqual([[URL]]);
+    expect(calls.openExternal.mock.calls).toEqual([[other]]);
   });
 
   it('opens the terminal when no page shows up, and tries again after a failure', async () => {

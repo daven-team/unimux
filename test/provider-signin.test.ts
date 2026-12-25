@@ -152,7 +152,6 @@ describe('the sign-in window', () => {
     expect(terminals.ensure).toHaveBeenLastCalledWith('auth:qwen:s', { fontSize: 13, agent: false, cols: 100, rows: 28 });
     expect(tid('provider-signin-terminal')).not.toBeNull();
     expect(tid('dialog-provider-signin')!.textContent).toContain('Wpisz /auth w terminalu');
-    expect(tid('dialog-provider-signin-close')).toBeNull();
     await phase({ sessionId: 'other', phase: 'failed' });
     expect(tid('provider-signin-status')!.dataset.phase).toBe('running');
     await phase({ phase: 'done' });
@@ -166,6 +165,11 @@ describe('the sign-in window', () => {
     await dialog('qwen', 0);
     await click(tid('provider-signin-cancel'));
     expect(cancelSignIn.mock.calls).toEqual([['s']]);
+    // The X does the same, as in the window of Claude and Codex.
+    cancelSignIn.mockClear();
+    await act(async () => openProviderSignIn('qwen', 0));
+    await click(tid('dialog-provider-signin-close'));
+    expect([store.getUi().modal, cancelSignIn.mock.calls]).toEqual([null, [['s']]]);
     let answer: (start: ProviderSignInStart) => void = () => undefined;
     signIn.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     await act(async () => openProviderSignIn('qwen', 0));
@@ -178,6 +182,8 @@ describe('the sign-in window', () => {
     signIn.mockResolvedValueOnce({ ok: false, error: 'unavailable' });
     await dialog('antigravity', 0);
     expect(tid('provider-signin-status')!.textContent).toContain('Ten sposób logowania nie jest teraz dostępny.');
+    const footer = tid('provider-signin-retry')!.parentElement!;
+    expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Zamknij', 'Spróbuj ponownie']);
     signIn.mockResolvedValue({ ok: true, sessionId: 's', headless: true });
     await click(tid('provider-signin-retry'));
     expect(tid('provider-signin-terminal')).toBeNull();

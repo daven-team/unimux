@@ -31,12 +31,13 @@
 html[data-window-shown='false'] .command-bar::after { animation-play-state: paused; }
 
 /* "Pokaż szczegóły": the terminal takes a wider dialog. A flex basis, not a fixed height: in a short window it shrinks, and the
-   dialog scrolls only when even its smallest size has no room. */
+   dialog scrolls only when even its smallest size has no room. The two least heights: the command, a terminal of 96px and the
+   line under it (160px), and the link above them. */
 .auth-dialog:has(.command-details.is-open) { width: var(--dialog-w-lg); }
 .command-details { display: flex; flex-direction: column; gap: var(--space-4); }
 .command-details-toggle { align-self: flex-start; }
-.auth-dialog > .ui-dialog__body > .command-details.is-open { flex: 0 1 auto; min-height: 226px; }
-.command-details-body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); min-height: 200px; }
+.auth-dialog > .ui-dialog__body > .command-details.is-open { flex: 0 1 auto; min-height: 186px; }
+.command-details-body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); min-height: 160px; }
 .command-details-body > * { flex: none; }
 .command-details-body > .auth-terminal {
   flex: 0 1 min(300px, 45vh); min-height: 96px; box-sizing: border-box; padding: var(--space-3); overflow: hidden;

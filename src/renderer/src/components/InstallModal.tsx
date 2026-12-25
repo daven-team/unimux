@@ -164,11 +164,14 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   // asks first.
   const dismiss = () => { if (!getUi().install?.locked) closeInstall(); };
 
+  const stopLabel = tr(updating ? 'Przerwij aktualizację' : 'Przerwij instalację');
   const stop = async () => {
-    const choice = await askChoice(tr('Przerwać instalację?'), tr('Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.', { name }), [
-      { label: tr('Kontynuuj'), value: 'continue' },
-      { label: tr('Przerwij instalację'), value: 'stop', danger: true },
-    ]);
+    const choice = await askChoice(
+      tr(updating ? 'Przerwać aktualizację?' : 'Przerwać instalację?'),
+      tr(updating ? 'Aktualizacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.' : 'Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.', { name }),
+      [{ label: stopLabel, value: 'stop', danger: true }],
+      { cancelLabel: tr('Kontynuuj') },
+    );
     if (choice !== 'stop') return;
     if (sessionRef.current) window.mc.cancelInstall(sessionRef.current.sessionId);
     closeInstall();
@@ -214,8 +217,8 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
       case 'notOnPath': return dir
         ? tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.', { command, dir })
         : tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Dodaj katalog instalacji do PATH i sprawdź ponownie.', { command });
-      case 'timeout': return tr('Instalacja trwała zbyt długo i została przerwana. Sprawdź połączenie z internetem i spróbuj ponownie.');
-      case 'aborted': return tr('Instalacja została przerwana w terminalu (Ctrl+C).');
+      case 'timeout': return tr(updating ? 'Aktualizacja trwała zbyt długo i została przerwana. Sprawdź połączenie z internetem i spróbuj ponownie.' : 'Instalacja trwała zbyt długo i została przerwana. Sprawdź połączenie z internetem i spróbuj ponownie.');
+      case 'aborted': return tr(updating ? 'Aktualizacja została przerwana w terminalu (Ctrl+C).' : 'Instalacja została przerwana w terminalu (Ctrl+C).');
       default: return tr('Instalator zakończył się błędem. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.');
     }
   };
@@ -265,7 +268,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
               : <Button variant="primary" testId="dialog-install-install" disabled={!method || !options} loading={starting} onClick={() => method && void begin(method)}>{starting ? tr('Sprawdzam…') : tr('Zainstaluj')}</Button>}
           </>
         )}
-        {status === 'running' && <Button testId="dialog-install-stop" onClick={() => void stop()}>{tr('Przerwij instalację')}</Button>}
+        {status === 'running' && <Button testId="dialog-install-stop" onClick={() => void stop()}>{stopLabel}</Button>}
         {live?.status === 'succeeded' && (
           <>
             <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Zamknij')}</Button>
@@ -339,7 +342,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
           {running && !waits && seen?.step && <p className="command-small" data-testid="install-step" data-step={seen.step}>{tr(STEP_TEXTS[seen.step])}</p>}
           {ask && <AskNote ask={ask.kind} />}
           {running && !ask && takesLong && <p className="auth-note" data-testid="install-long">{tr('To nadal trwa. Duży program albo wolne łącze może potrzebować kilku minut.')}</p>}
-          {running && <p className="command-small">{tr('Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.')}</p>}
+          {running && <p className="command-small">{tr(updating ? 'Zamknięcie okna przerwie aktualizację, ale najpierw pojawi się pytanie.' : 'Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.')}</p>}
           {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
           {live?.status === 'succeeded' && cli === 'claude' && method === 'native' && live.dir
             && pathNote(live.dir, <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>)}
