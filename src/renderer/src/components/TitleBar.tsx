@@ -23,7 +23,7 @@ import { MenuBar } from './MenuBar';
 import { ModeSwitch } from '../shell/ModeSwitch';
 import { AgentStripSlot } from '../shell/AgentStripSlot';
 import { useAppMode } from '../shell/appModeActions';
-import { useRailView } from '../shell/railView';
+import { toggleSidePanel, useRailView, useSidePanelFolded } from '../shell/railView';
 import { stripKeysForMode } from '../../../shared/appMode';
 import { activateFile, closeFile, closeFiles, keepFile, useFileStore, type FileDocument } from '../files';
 import { useStatusCounts } from '../statusCounts';
@@ -56,7 +56,8 @@ import { showLibrary } from '../library/libraryUi';
 export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
   useShortcutText(); // memoized: the shortcuts in the tooltips must still follow the settings
-  const sidebarCollapsed = useStore((st) => st.s.sidebarCollapsed);
+  // As it is on screen: on a page the panel stepped aside, whatever its stored fold.
+  const sidebarFolded = useSidePanelFolded();
   const libraryOn = useFeature('library');
   const libraryOpen = useStore((st) => st.s.libraryOpen);
   const automationOpen = useStore((st) => st.ui.automationOpen);
@@ -64,7 +65,7 @@ export const TitleBar = memo(function TitleBar() {
   const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);
   return (
     <div data-testid="titlebar" className="titlebar">
-      <Brand collapsed={sidebarCollapsed}><MenuBar /></Brand>
+      <Brand collapsed={sidebarFolded}><MenuBar /></Brand>
       <ModeSwitch />
       <div className="titlebar-spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
@@ -72,7 +73,7 @@ export const TitleBar = memo(function TitleBar() {
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />
-        <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr("Panel boczny"), 'sidebar.toggle')} pressed={!sidebarCollapsed} onClick={() => update((st) => ({ ...st, sidebarCollapsed: !st.sidebarCollapsed }))} />
+        <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr("Panel boczny"), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
         <span className="titlebar-team">
           <IconButton icon="team" testId="team-toggle" label={tr('Zespół AI: zadania i wiadomości agentów')} pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })} />
           {pendingTasks > 0 && <Badge tone="accent" testId="team-count" className="titlebar-team-count" aria-hidden="true">{pendingTasks}</Badge>}

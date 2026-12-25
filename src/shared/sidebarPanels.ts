@@ -5,7 +5,7 @@ import type { FeatureId } from './features';
 import type { GitProbe } from './git';
 import type { MessageKey } from './i18n';
 import type { AppPlatform } from './platform';
-import type { AppState, Settings } from './types';
+import type { Settings } from './types';
 
 /** `git`: what a probe of the active project found (null: not known yet, which never blocks the tile). */
 export interface PanelContext {
@@ -40,11 +40,6 @@ export interface PanelDef {
   unavailableReason?: (ctx: PanelContext) => string | null;
   /** The tile opens a view in the main area (the SSH view, a rail view) instead of a panel next to the rail. */
   opensView?: boolean;
-  /**
-   * 1.3.0: the tile toggles a page shown outside the side panel (the Library in the right column): a click runs
-   * `onActivate`, the tile looks pressed while `active` says so and the side panel stays as it is.
-   */
-  toggle?: { onActivate: () => void; active: (s: AppState) => boolean };
 }
 
 export const DEFAULT_PANEL = 'projects';
@@ -60,20 +55,12 @@ export function visiblePanels<T extends PanelDef>(defs: readonly T[], ctx: Panel
 
 export const panelOpenable = (def: PanelDef, ctx: PanelContext): boolean => !def.unavailableReason?.(ctx);
 
-/** Whether the tile's panel fills the side panel: a view tile (`opensView`) and a toggle tile (the Library) never do. */
-export const fillsSidePanel = (def: Pick<PanelDef, 'opensView' | 'toggle'>): boolean => !def.opensView && !def.toggle;
-
-/** The ids of the toggle tiles that look pressed in this state, as one string (a stable store selector value). */
-export function toggledTileIds(defs: readonly Pick<PanelDef, 'id' | 'toggle'>[], s: AppState): string {
-  return defs.filter((def) => def.toggle?.active(s)).map((def) => def.id).join(' ');
-}
-
 /**
  * The panel to show for a wanted id (a stored or older value, or one from a newer version): the wanted one when it exists,
  * is visible and can be opened, otherwise `fallback` (the mode's home: Projects in CLI mode, Agents in Agent mode).
  */
 export function resolvePanelId(defs: readonly PanelDef[], wanted: unknown, ctx: PanelContext, fallback: string = DEFAULT_PANEL): string {
-  const found = typeof wanted === 'string' ? visiblePanels(defs, ctx).find((def) => def.id === wanted && fillsSidePanel(def)) : undefined;
+  const found = typeof wanted === 'string' ? visiblePanels(defs, ctx).find((def) => def.id === wanted && !def.opensView) : undefined;
   return found && panelOpenable(found, ctx) ? found.id : fallback;
 }
 
@@ -105,21 +92,36 @@ export interface RailAction extends RailState {
   openView: boolean;
   /** Send the view to the background, so the normal side panel and the grid or file come back (SSH mode ends). */
   leaveView: boolean;
+  /** Close the page in front: back to where the user was before it. */
+  closePage?: true;
 }
+
+/** What a click needs to know about a tile; `isPage`: its view takes the whole width (every view but SSH). */
+export type RailTileDef = Pick<PanelDef, 'id' | 'opensView'> & { isPage?: boolean };
 
 /**
  * A click on a tile, also in view mode (a view in front of the main area; for SSH its navigation in the side panel):
  * - a view tile opens its view and leaves the fold of the side panel as it is (like the palette); while its own view is
- *   on screen it folds and unfolds the side panel like an open panel's tile;
+ *   on screen the SSH tile folds and unfolds the side panel like an open panel's tile, and the tile of a page closes it;
  * - a panel tile in view mode leaves the view and shows that panel (never folds it); otherwise railClick, and a view that
  *   waits behind Settings goes to the background too (choosing a panel ends view mode).
  */
-export function railTileAction(state: RailState & { activeView: string | null; settingsActive: boolean }, def: Pick<PanelDef, 'id' | 'opensView'>): RailAction {
+export function railTileAction(state: RailState & { activeView: string | null; settingsActive: boolean }, def: RailTileDef): RailAction {
   const { collapsed, view, activeView, settingsActive } = state;
   const viewMode = activeView !== null && !settingsActive;
+  if (def.isPage && viewMode && activeView === def.id) return { collapsed, view, openView: false, leaveView: false, closePage: true };
   if (def.opensView) return viewMode && activeView === def.id ? { collapsed: !collapsed, view, openView: false, leaveView: false } : { collapsed, view, openView: true, leaveView: false };
   if (viewMode) return { collapsed: false, view: def.id, openView: false, leaveView: true };
   return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: activeView !== null };
+}
+
+/**
+ * Whether only the rail shows. A page takes the whole width, so the panel steps aside while one is on screen (`page`, else
+ * null) and the stored fold (`collapsed`) stays untouched under it; `pagePanel` is the page the user called the panel back
+ * beside, for as long as that page is open.
+ */
+export function sidePanelFolded(i: { collapsed: boolean; page: string | null; pagePanel: string | null }): boolean {
+  return i.page === null ? i.collapsed : i.pagePanel !== i.page;
 }
 
 /** What the side panel next to the rail shows: nothing when folded, the view's navigation in view mode, otherwise the panel. */
@@ -144,9 +146,17 @@ export function railFocusTarget(count: number, index: number, key: string): numb
 // unimux-state `normalize::shell::normalize_rail_pins` with the same `RAIL_PAGES` table (the normalize goldens keep both
 // byte-equal). `cli.monitor` and `cli.waiting` follow `settings.sidePanels`, which 1.2.8 reads and writes too.
 
+export type RailGroup = 'tools' | 'pages';
+
 /** A page the rail can show: a panel next to the rail or a view in the main area, in one mode or in both. */
 export interface RailPage {
   id: string;
+  /**
+   * What a click on its tile does, the same for the whole group: `tools` open beside the work, in the left panel (SSH has its
+   * list there), `pages` take the whole width. null: no tile. The Library is the column on the right with a button of its
+   * own in the title bar; it stays a known page because `railPins` of 1.3.0 test builds may hold it.
+   */
+  group: RailGroup | null;
   mode: 'cli' | 'agent' | 'both';
   kind: 'panel' | 'view';
   /** Pinned while the user has made no choice, per mode (a mode the page is not in is always false). */
@@ -155,25 +165,25 @@ export interface RailPage {
   feature?: FeatureId;
 }
 
-/** Every rail page in rail order (the Rust `RAIL_PAGES` lists the same ids and modes in the same order). */
+/** Every rail page in rail order, the tools before the pages (the Rust `RAIL_PAGES` lists the same ids and modes in the same order). */
 export const RAIL_PAGES: readonly RailPage[] = [
-  { id: 'projects', mode: 'cli', kind: 'panel', defaultPinned: { cli: true, agent: false } },
-  { id: 'agents', mode: 'agent', kind: 'panel', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
-  { id: 'files', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
-  { id: 'git', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
-  { id: 'db', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: false } },
-  { id: 'ssh', mode: 'both', kind: 'view', defaultPinned: { cli: true, agent: false } },
-  { id: 'monitor', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
-  { id: 'waiting', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
-  { id: 'library', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true }, feature: 'library' },
-  { id: 'threads', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
-  { id: 'dashboard', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'dashboard' },
-  { id: 'usage', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'usageLedger' },
-  { id: 'schedule', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
-  { id: 'workflows', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
-  { id: 'skills', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
-  { id: 'gallery', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
-  { id: 'mcpServers', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
+  { id: 'projects', group: 'tools', mode: 'cli', kind: 'panel', defaultPinned: { cli: true, agent: false } },
+  { id: 'agents', group: 'tools', mode: 'agent', kind: 'panel', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  { id: 'files', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
+  { id: 'git', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
+  { id: 'db', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: false } },
+  { id: 'ssh', group: 'tools', mode: 'both', kind: 'view', defaultPinned: { cli: true, agent: false } },
+  { id: 'monitor', group: 'tools', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
+  { id: 'waiting', group: 'tools', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
+  { id: 'library', group: null, mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true }, feature: 'library' },
+  { id: 'threads', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  { id: 'dashboard', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'dashboard' },
+  { id: 'usage', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'usageLedger' },
+  { id: 'schedule', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'workflows', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'skills', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'gallery', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
+  { id: 'mcpServers', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
 ];
 
 /** `settings.railPins`: the user's pin choices per mode (page id -> pinned); absent = the page's default. */
@@ -229,10 +239,10 @@ export function resolvePinned(page: RailPage, mode: AppMode, pins: RailPins | un
 
 const featureOn = (page: RailPage, ctx: PanelContext): boolean => !page.feature || ctx.features?.[page.feature] === true;
 
-/** Every page of a mode whose feature is on, the home first (the "..." list of the rail). */
+/** Every page of a mode that can have a tile and whose feature is on, the home first (the "..." list of the rail). */
 export function railPagesFor(mode: AppMode, ctx: PanelContext): RailPage[] {
   const home = railHome(mode);
-  const pages = RAIL_PAGES.filter((page) => inMode(page, mode) && featureOn(page, ctx));
+  const pages = RAIL_PAGES.filter((page) => page.group !== null && inMode(page, mode) && featureOn(page, ctx));
   return [...pages.filter((page) => page.id === home), ...pages.filter((page) => page.id !== home)];
 }
 

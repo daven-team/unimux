@@ -6,6 +6,7 @@
 //   - Files is unpinned through its tile's context menu and its tile goes away;
 //   - the "..." menu still opens the Files panel, and the "..." tile is then marked aria-current="page";
 //   - Agent mode shows its own rail: the Agents home first and no Monitor tile;
+//   - a page takes the whole width, the side panel button shows the panel beside it, and its own tile closes it;
 //   - a short window (320 px) keeps the home tile and the "..." tile on screen with fewer pinned tiles, nothing overlapping;
 //   - the pins survive a restart on the same data dir, and the saved `settings.sidePanels` is { monitor: true, waiting: true }
 //     (1.2.8 keeps reading it).
@@ -133,6 +134,30 @@ try {
   const agentTiles = await tileIds();
   assert(agentTiles[0] === 'agents', `the Agents home is the first tile in Agent mode (${agentTiles.join(', ')})`);
   assert(!agentTiles.includes('monitor'), 'no Monitor tile in Agent mode');
+  assert(!agentTiles.includes('library') && (await page.evaluate(has('library-toggle'))), 'the Library has its button in the title bar and no tile');
+
+  // One rule: a tool opens beside the work, a page (under the line) takes the whole width, and the panel is back with the work.
+  const line = await box('rail-divider');
+  const files = await box('rail-tile-files');
+  const threads = await box('rail-tile-threads');
+  assert(!!line && files.bottom <= line.top && line.bottom <= threads.top, 'a line stands between the tools and the pages');
+  await waitFor(page, has('side-panel-agents'), 15000, 'the Agents panel');
+  const sidebar = `document.querySelector(${js(tid('sidebar'))}).getBoundingClientRect().width`;
+  const brand = `document.querySelector(${js(tid('titlebar-sidebar'))}).getAttribute('aria-pressed')`;
+  const seen = `getComputedStyle(document.querySelector(${js(tid('side-panel-agents'))})).visibility`;
+  const wide = await page.evaluate(sidebar);
+  const inside = await page.evaluate(`document.querySelector(${js(tid('side-panel-agents'))}).getBoundingClientRect().width`);
+  await click('rail-tile-threads');
+  await waitFor(page, `${has('threads-board')} && ${sidebar} === 48 && ${seen} === 'hidden' && ${brand} === 'false'`, 15000, 'the Threads page on the whole width');
+  assert(await page.evaluate(`document.querySelector(${js(tid('side-panel-agents'))}).getBoundingClientRect().width === ${inside}`), 'the panel that stepped aside keeps its width');
+  await click('titlebar-sidebar');
+  await waitFor(page, `${sidebar} === ${wide} && ${seen} === 'visible' && ${brand} === 'true'`, 5000, 'the panel beside the page');
+  await click('titlebar-sidebar');
+  await waitFor(page, `${sidebar} === 48`, 5000, 'the page alone again');
+  assert(await page.evaluate('window.__mc.useStore.getState().s.sidebarCollapsed === false'), 'the stored fold stays as it was');
+  await click('rail-tile-threads');
+  await waitFor(page, `!${has('threads-board')} && ${sidebar} === ${wide} && ${seen} === 'visible'`, 5000, 'the panel back with the work');
+  ok('a page takes the whole width and its own tile closes it');
   await page.evaluate(`document.querySelector(${js(tid('mode-switch-cli'))}).click()`);
   await waitFor(page, `${modeIs('cli')} && ${has('rail-tile-projects')}`, 15000, 'the CLI rail back');
 

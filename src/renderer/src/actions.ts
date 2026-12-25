@@ -31,6 +31,7 @@ import { worktreeUser } from '../../shared/worktreeUse';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
+import { leaveMainViews } from './shell/railView';
 import { hasModalLayer } from './ui/layers';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
@@ -786,6 +787,7 @@ export function toggleMaximize(cellId?: string): void {
 /** 1.2.5: the name is asked first; a cancelled dialog makes no folder (an empty "Nowy folder" stayed behind before). */
 export async function createProjectFolder(): Promise<string | null> {
   update((s) => ({ ...s, sidebarCollapsed: false }));
+  leaveMainViews(); // a page keeps the panel aside, and the SSH view shows its own list there
   setUi({ sidebarView: 'projects' });
   const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
   if (!name) return null;

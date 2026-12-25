@@ -112,6 +112,20 @@ describe('the palette in 1.3.0', () => {
     expect([store.getUi().railView, mode()]).toEqual(['gallery', 'agent']);
   });
 
+  it('names the tools of the rail panels and the others pages, the panels first', async () => {
+    await open();
+    await settle();
+    const kinds = new Map<string, string[]>();
+    let kind = '';
+    for (const el of rows()) {
+      kind = el.querySelector('[data-testid="palette-item-kind"]')!.textContent || kind;
+      kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
+    }
+    expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
+    expect(kinds.get('Strona')).toEqual(['Wątki', 'Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Galeria', 'Serwery MCP']);
+    expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
+  });
+
   it('opens a thread and an empty chat with an agent, and leaves out what cannot be opened', async () => {
     await open();
     await search('napraw');

@@ -92,6 +92,8 @@ async function press(id) {
 
 async function openDashboard() {
   await until(`!!${element('rail-more')} || !!${element('rail-tile-dashboard')}`, 'the rail');
+  // A click on the tile of the page in front would close it.
+  if (await present('dashboard-view') && await ev(`${element('rail-tile-dashboard')}?.getAttribute('aria-pressed') === 'true'`)) return;
   if (await present('rail-tile-dashboard')) await press('rail-tile-dashboard');
   else { await press('rail-more'); await press('rail-more-dashboard'); }
   await until(`!!${element('dashboard-view')}`, 'the Dashboard');

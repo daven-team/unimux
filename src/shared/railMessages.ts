@@ -1,8 +1,12 @@
 // The tile rail of the left panel and dropping files and folders onto a cell.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const railMessages = {
-  'Panele boczne': ['Side panels', 'Seitenleisten', 'Paneles laterales', 'Panneaux latéraux', 'Painéis laterais'],
+  'Panele i strony': ['Panels and pages', 'Bereiche und Seiten', 'Paneles y páginas', 'Panneaux et pages', 'Painéis e páginas'],
+  // The two groups of the rail (the heading of the first, 'Panele', is in shortcutMessages.ts) and their rows in the palette.
+  'Strony': ['Pages', 'Seiten', 'Páginas', 'Pages', 'Páginas'],
+  'Panel': ['Panel', 'Bereich', 'Panel', 'Panneau', 'Painel'],
   'Kliknij ponownie, aby zwinąć panel': ['Click again to collapse the panel', 'Erneut klicken, um das Panel einzuklappen', 'Haz clic de nuevo para contraer el panel', 'Cliquez à nouveau pour réduire le panneau', 'Clique novamente para recolher o painel'],
+  'Kliknij ponownie, aby wrócić': ['Click again to go back', 'Erneut klicken, um zurückzukehren', 'Haz clic de nuevo para volver', 'Cliquez à nouveau pour revenir', 'Clique novamente para voltar'],
   'Upuść, aby wkleić': ['Drop to paste', 'Zum Einfügen ablegen', 'Suelta para pegar', 'Déposez pour coller', 'Largue para colar'],
   'Komórka nie jest uruchomiona': ['The cell is not running', 'Die Zelle läuft nicht', 'La celda no está en ejecución', 'La cellule n’est pas lancée', 'A célula não está em execução'],
   'Nie dodano ścieżki: komórka nie jest uruchomiona.': [

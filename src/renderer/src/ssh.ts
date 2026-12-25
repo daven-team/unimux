@@ -9,6 +9,7 @@ import { menuHosts, sectionChange, sectionForDetail, type SshDetail } from '../.
 import { createProject, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
+import { NO_PAGE } from './shell/railView';
 import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
@@ -259,7 +260,7 @@ export async function confirmRemoveSshHost(hostId: string): Promise<boolean> {
  */
 export function openSshView(detail?: SshDetail): void {
   useSshStore.setState((st) => (detail ? { viewOpen: true, viewActive: true, detail, section: sectionForDetail(detail) ?? st.section } : { viewOpen: true, viewActive: true }));
-  setUi({ settingsActive: false, railView: null });
+  setUi({ settingsActive: false, ...NO_PAGE });
 }
 
 /**

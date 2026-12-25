@@ -4,7 +4,8 @@
 import { effectiveAppMode, type AppMode } from '../../../shared/appMode';
 import { updateSettings } from '../../../shared/state';
 import { featureOn, useFeature } from '../features';
-import { getS, update, useStore } from '../store';
+import { getS, getUi, setUi, update, useStore } from '../store';
+import { NO_PAGE } from './railView';
 
 /** The mode the window shows (effective: 'cli' while Agent mode is switched off). */
 export function useAppMode(): AppMode {
@@ -27,9 +28,16 @@ export function setAppMode(mode: AppMode): void {
   update((st) => updateSettings(st, mode === 'agent' ? { appMode: mode, agentModeIntroDismissed: true } : { appMode: mode }));
 }
 
+/** The user chose the mode (the switch, its key, the palette, the intro card): the work of that mode comes to the front, so a page over it closes. */
+export function chooseAppMode(mode: AppMode): void {
+  if (!featureOn('agentMode')) return;
+  if (getUi().railView !== null) setUi(NO_PAGE);
+  setAppMode(mode);
+}
+
 /** Switches to the other mode (the `mode.toggle` shortcut and the palette entry). */
 export function toggleAppMode(): void {
-  setAppMode(getAppMode() === 'agent' ? 'cli' : 'agent');
+  chooseAppMode(getAppMode() === 'agent' ? 'cli' : 'agent');
 }
 
 /** Hides the Agent mode intro card for good (every way of closing it). */

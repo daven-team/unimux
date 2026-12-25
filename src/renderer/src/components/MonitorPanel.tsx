@@ -12,6 +12,7 @@ import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
 import { askChoice, toast, useStore } from '../store';
+import { useSidePanelFolded } from '../shell/railView';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
@@ -22,12 +23,14 @@ import { PanelList } from '../ui/Panel';
 import { PanelEmpty } from './PanelEmpty';
 import './monitorPanel.css';
 
-/** Samples while mounted; a hidden window (minimized, another app in front on macOS) pauses until it is visible again. */
+/** Samples while the panel shows; a hidden window (minimized, another app in front on macOS) and a page that took the panel's place pause it. */
 function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; refresh: () => void } {
   const [sample, setSample] = useState<MonitorSample | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const folded = useSidePanelFolded();
   useEffect(() => {
+    if (folded) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
@@ -49,7 +52,7 @@ function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; re
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [nonce]);
+  }, [nonce, folded]);
   return { sample, failed, refresh: () => setNonce((n) => n + 1) };
 }
 
