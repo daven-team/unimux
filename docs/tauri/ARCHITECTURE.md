@@ -93,6 +93,7 @@ src-tauri/
     unimux-db/        service, vault, history, PG / MySQL / Redis / SQLite sessions, tunnels, result routing
     unimux-accounts/  stores, locks, activation/swap, reconcile/refresh, logins, usage, auto-switch, limit alerts, github token
     unimux-update/    coordinator, startup gate flow, feed + minisign verify, progress model, Windows/macOS install
+    unimux-control/   1.3.0: control of the programs of this computer by an agent (Windows)
     unimux-hostd/     test bin: stdio host so Node .int suites and fake servers drive Rust code
 src/renderer/src/bridge/mc.ts   window.mc implementation (generated part + hand part); api.d.ts stays the contract
 vite.config.ts                  plain Vite for the renderer (replaces electron.vite.config.ts at R1)
