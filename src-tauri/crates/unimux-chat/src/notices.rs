@@ -98,8 +98,8 @@ pub const ALLOW_THESE_FILES: &str = "Zezwalaj na zmiany tych plików w tej sesji
 pub const ALLOW_THIS_ACCESS: &str = "Zezwalaj na ten dostęp w tej sesji";
 pub const ALLOW_ALWAYS: &str = "Zawsze zezwalaj";
 pub const APPROVE_PLAN: &str = "Zatwierdź plan";
+/// In `src/shared/stateMessages.ts`, like the next one.
 pub const ANSWER: &str = "Odpowiedz";
-/// In `src/shared/mcpAppMessages.ts`.
 pub const DENY: &str = "Odmów";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
 pub const MCP_SERVER_TAKEN: &str =
@@ -119,7 +119,7 @@ pub const CANCEL: &str = "Anuluj";
 pub const STOP_NOT_CONFIRMED: &str =
     "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
 
-/// Every key of `agentModeChatMessages.ts` this module names.
+/// Every key of the chat this module names.
 pub const CHAT_KEYS: &[&str] = &[
     CAP_REACHED,
     CAP_STOPPED,
@@ -167,12 +167,9 @@ pub const CHAT_KEYS: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use unimux_core::i18n::translate;
 
-    fn table(name: &str) -> String {
-        let path = format!("{}/../../../src/shared/{name}", env!("CARGO_MANIFEST_DIR"));
-        std::fs::read_to_string(path).unwrap()
-    }
+    use super::*;
 
     #[test]
     fn the_open_limit_names_its_number() {
@@ -181,26 +178,24 @@ mod tests {
 
     #[test]
     fn every_key_is_in_a_message_table() {
-        let chat = table("agentModeChatMessages.ts");
-        for key in CHAT_KEYS {
-            assert!(chat.contains(&format!("'{key}': [")), "{key} is missing in agentModeChatMessages.ts");
-        }
-        assert!(table("mcpAppMessages.ts").contains(&format!("'{DENY}': [")));
-        for (name, key) in [
-            ("messages.ts", CANCEL),
-            ("messages.ts", WORKTREE_FAILED),
-            ("safetyMessages.ts", WORKTREE_IN_USE),
-            ("safetyMessages.ts", WORKTREE_CONTENTS),
-            ("safetyMessages.ts", WORKTREE_FOLDER),
-            ("safetyMessages.ts", WORKTREE_UNFINISHED),
-            ("orchestrationMessages.ts", WORKTREE_KEPT),
-            ("savedDataMessages.ts", WORKTREE_LATER),
-            ("orchestrationMessages.ts", STOPPED),
-            ("mcpServersMessages.ts", MCP_SERVER_HTTP),
-            ("questionMessages.ts", QUESTION_NOT_OPEN),
-            ("nextStepMessages.ts", STOP_NOT_CONFIRMED),
-        ] {
-            assert!(table(name).contains(&format!("'{key}': [")), "{key} is missing in {name}");
+        let others = [
+            DENY,
+            CANCEL,
+            WORKTREE_FAILED,
+            WORKTREE_IN_USE,
+            WORKTREE_CONTENTS,
+            WORKTREE_FOLDER,
+            WORKTREE_UNFINISHED,
+            WORKTREE_KEPT,
+            WORKTREE_LATER,
+            STOPPED,
+            MCP_SERVER_HTTP,
+            QUESTION_NOT_OPEN,
+            STOP_NOT_CONFIRMED,
+        ];
+        // A key without a row comes back as it is.
+        for key in CHAT_KEYS.iter().copied().chain(others) {
+            assert_ne!(translate("en", key, &[]), key);
         }
     }
 }
