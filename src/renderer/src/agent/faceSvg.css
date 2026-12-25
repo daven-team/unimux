@@ -1,5 +1,6 @@
 /* The motion of the one face that may move (FaceSvg.tsx): short moves by transform with long waits between them, during
-   which nothing is drawn. The end of the blink starts the round again. */
+   which nothing is drawn. The end of the blink starts the round again: `both` keeps it in `getAnimations()` once it is over,
+   and one that is not in there cannot begin again. */
 .agent-face { display: block; flex: none; overflow: visible; }
 .agent-face__gap { fill: var(--ground); stroke: var(--ground); stroke-width: 4.5; stroke-linejoin: round; }
 .agent-face__blink { transform-box: fill-box; transform-origin: 50% 50%; }
@@ -9,9 +10,9 @@
 @keyframes agent-face-hop { 40% { transform: translateY(-6%); } 75% { transform: translateY(1%); } }
 
 @media (prefers-reduced-motion: no-preference) {
-  .agent-face--idle .agent-face__blink { animation: agent-face-blink .2s var(--ease-standard) 6s; }
+  .agent-face--idle .agent-face__blink { animation: agent-face-blink .2s var(--ease-standard) 6s both; }
   .agent-face--working .agent-face__look { animation: agent-face-away .2s var(--ease-standard) 1.4s forwards, agent-face-back .2s var(--ease-standard) 2.8s forwards; }
-  .agent-face--working .agent-face__blink { animation: agent-face-blink .2s var(--ease-standard) 4.4s; }
+  .agent-face--working .agent-face__blink { animation: agent-face-blink .2s var(--ease-standard) 4.4s both; }
   .agent-face--waiting, .agent-face--done { animation: agent-face-hop .36s var(--ease-standard); }
 }
 html[data-window-shown='false'] .agent-face, html[data-window-shown='false'] .agent-face * { animation-play-state: paused; }

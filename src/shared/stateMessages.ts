@@ -6,7 +6,7 @@ export const stateMessages = {
   'Ma pytanie': ['Has a question', 'Hat eine Frage', 'Tiene una pregunta', 'A une question', 'Tem uma pergunta'],
   'Czeka na zgodę': ['Needs approval', 'Wartet auf Freigabe', 'Espera aprobación', 'Attend une autorisation', 'Aguarda aprovação'],
   'Czeka na zgodę: {what}': ['Needs approval: {what}', 'Wartet auf Freigabe: {what}', 'Espera aprobación: {what}', 'Attend une autorisation : {what}', 'Aguarda aprovação: {what}'],
-  'Nie doczekał się zgody: {what}': ['No approval in time: {what}', 'Freigabe blieb aus: {what}', 'Sin aprobación a tiempo: {what}', 'Autorisation jamais reçue : {what}', 'Sem aprovação a tempo: {what}'],
+  'Nie doczekał się zgody: {what}': ['No approval in time: {what}', 'Freigabe blieb aus: {what}', 'Sin aprobación a tiempo: {what}', 'Pas d’autorisation à temps : {what}', 'Sem aprovação a tempo: {what}'],
   'Gotowe': ['Done', 'Fertig', 'Listo', 'Terminé', 'Concluído'],
   'Gotowe: {name}': ['Done: {name}', 'Fertig: {name}', 'Listo: {name}', 'Terminé : {name}', 'Concluído: {name}'],
   'Błąd': ['Error', 'Fehler', 'Error', 'Erreur', 'Erro'],

@@ -8,7 +8,7 @@ export const faceMessages = {
   'Kot': ['Cat', 'Katze', 'Gato', 'Chat', 'Gato'],
   'Miś': ['Bear', 'Bär', 'Oso', 'Ours', 'Urso'],
   'Robot': ['Robot', 'Roboter', 'Robot', 'Robot', 'Robô'],
-  'Kiełek': ['Sprout', 'Sprössling', 'Brote', 'Pousse', 'Rebento'],
+  'Kiełek': ['Sprout', 'Keimling', 'Brote', 'Pousse', 'Rebento'],
   'Jeżyk': ['Hedgehog', 'Igel', 'Erizo', 'Hérisson', 'Ouriço'],
   'Żabka': ['Frog', 'Frosch', 'Rana', 'Grenouille', 'Rã'],
   'Królik': ['Rabbit', 'Hase', 'Conejo', 'Lapin', 'Coelho'],

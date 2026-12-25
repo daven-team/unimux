@@ -1,5 +1,5 @@
 /** Choosing the face of an agent: which character, and in which colour. The big face it makes stands beside it. */
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FACE_IDS, type FaceId } from '../../../shared/agentFaces';
 import type { MessageKey } from '../../../shared/i18n';
 import { AgentFace } from '../agent/FaceSvg';
@@ -34,7 +34,7 @@ function Choices<T extends string>({ label, value, options, className, onPick }:
     onPick(options[next].value);
   }
   return (
-    <div role="radiogroup" aria-label={label} className={cx('face-picker__row', className)}>
+    <div role="radiogroup" aria-label={label} className={className}>
       {options.map((option, index) => (
         <Button
           key={option.value}
@@ -67,7 +67,10 @@ export interface FacePickerProps {
 
 export function FacePicker({ face, color, onFace, onColor }: FacePickerProps) {
   const { tr } = useI18n();
-  const colors = FACE_COLORS.includes(color) ? FACE_COLORS : [...FACE_COLORS, color];
+  /** The colour of the file stays to choose when the user walks on from it. */
+  const [own, setOwn] = useState<string | null>(null);
+  if (color !== own && !FACE_COLORS.includes(color)) setOwn(color);
+  const colors = own === null ? FACE_COLORS : [...FACE_COLORS, own];
   return (
     <div className="face-picker" data-testid="face-picker">
       <Choices

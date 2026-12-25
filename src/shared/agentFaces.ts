@@ -185,17 +185,20 @@ const CHARACTERS: Readonly<Record<FaceId, Character>> = {
 const curve = (x: number, y: number, width: number, bend: number): string =>
   `M${num(x - width)} ${num(y)}Q${num(x)} ${num(y + bend)} ${num(x + width)} ${num(y)}`;
 
-function eyesOf([left, right, y, r]: Character['eyes'], mood: FaceMood, isSmall: boolean): FacePart[] {
+function eyesOf({ eyes: [left, right, y, r], mouth }: Character, mood: FaceMood, isSmall: boolean): FacePart[] {
   const both = (draw: (x: number, side: 1 | -1) => string): string => draw(left, 1) + draw(right, -1);
   const line = isSmall ? 2.4 : 1.7;
   if (mood === 'done') return [{ line, d: both((x) => curve(x, y + 0.9, 2.3, -3.6)) }];
   if (mood === 'asleep') return [{ line, d: both((x) => curve(x, y - 0.2, 2.3, 2.6)) }];
   const size = r * (isSmall ? 1.2 : 1) * (mood === 'waiting' ? 1.22 : mood === 'worried' ? 0.92 : 1);
-  const [dx, dy] = mood === 'working' ? [0.9, 0.9] : mood === 'waiting' ? [0, -0.6] : mood === 'worried' ? [0, 0.7] : [0, 0];
+  const [dx, dy] = mood === 'working' ? [isSmall ? 1.2 : 0.9, 0.9] : mood === 'waiting' ? [0, -0.6] : mood === 'worried' ? [0, 0.7] : [0, 0];
   const parts: FacePart[] = [{ fill: 'ink', d: both((x) => oval(x + dx, y + dy, size)) }];
   if (!isSmall) parts.push({ fill: 'light', d: both((x) => oval(x + dx + size * 0.34, y + dy - size * 0.36, size * 0.33)) });
-  // The inner ends are up: worried, not angry. In a small face they run into the eyes; the mouth says it there.
-  if (mood === 'worried' && !isSmall) parts.push({ line: 1.5, d: both((x, side) => `M${num(x - 2.3 * side)} ${num(y - 2.7)}L${num(x + 1.7 * side)} ${num(y - 4.2)}`) });
+  if (mood !== 'worried') return parts;
+  // The brows with the inner ends up: worried, not angry. In a small face they run into the eyes and the mouth says it; one
+  // without a mouth has them longer, heavier and further up.
+  if (!isSmall) parts.push({ line: 1.5, d: both((x, side) => `M${num(x - 2.3 * side)} ${num(y - 2.7)}L${num(x + 1.7 * side)} ${num(y - 4.2)}`) });
+  else if (mouth.width === 0) parts.push({ line: 2.2, d: both((x, side) => `M${num(x - 4.5 * side)} ${num(y - 3.2)}L${num(x + 2.5 * side)} ${num(y - 6.8)}`) });
   return parts;
 }
 
@@ -220,11 +223,11 @@ export function faceDrawing(face: FaceId, mood: FaceMood, isSmall: boolean): Fac
   const key = `${face} ${mood} ${isSmall}`;
   let drawing = drawings.get(key);
   if (!drawing) {
-    const { head, eyes, mouth } = CHARACTERS[face];
+    const character = CHARACTERS[face];
     drawing = {
-      head: head.flatMap(({ isFine, ...part }) => (isFine && isSmall ? [] : [part])),
-      eyes: eyesOf(eyes, mood, isSmall),
-      mouth: mouthOf(mouth, mood, isSmall),
+      head: character.head.flatMap(({ isFine, ...part }) => (isFine && isSmall ? [] : [part])),
+      eyes: eyesOf(character, mood, isSmall),
+      mouth: mouthOf(character.mouth, mood, isSmall),
     };
     drawings.set(key, drawing);
   }
