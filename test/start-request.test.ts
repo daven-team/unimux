@@ -10,8 +10,9 @@ const load = (file: string): Promise<any> => import(/* @vite-ignore */ `../src/r
 const start = vi.fn(); const list = vi.fn(); const trustFolder = vi.fn();
 let startRequest: any; let ui: any; let store: any; let contents: any;
 
-const view = (id: string, over: object = {}) => ({ id, displayName: id, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, ...over });
+const view = (id: string, over: object = {}) => ({ id, displayName: id, status: 'connected', version: '2.0.0', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, ...over });
 const providers = (...views: object[]) => list.mockResolvedValue(views);
+const chosen = async () => { await startRequest('x', { projectId: 'p' }); return start.mock.lastCall![0].agentRef; };
 const failure = (text = 'do it') => startRequest(text, { projectId: 'p' }).then(() => null, (e: any) => e.failure);
 
 beforeAll(async () => {
@@ -50,7 +51,6 @@ it('starts a chat with the text and leaves the user where they are, also in the 
 });
 
 it('takes the default provider when it is ready and has the unimux tools, else the first such one', async () => {
-  const chosen = async () => { await startRequest('x', { projectId: 'p' }); return start.mock.lastCall![0].agentRef; };
   const usual = (defaultProvider: string) => store.update((s: any) => ({ ...s, settings: { ...s.settings, defaultProvider } }));
   usual('codex');
   expect(await chosen()).toBe('builtin:codex');
@@ -67,11 +67,40 @@ it('also starts one while an earlier version has the unimux tools turned off', a
   expect(start).toHaveBeenCalledTimes(1);
 });
 
-it('says what is missing when no provider is ready', async () => {
-  providers(view('claude', { agentReady: false, status: 'signInNeeded' }));
-  expect(await failure()).toEqual({ code: 'signedOut' });
-  providers(view('claude', { agentReady: false, status: 'updateRequired' }));
-  expect(await failure()).toEqual({ code: 'versionTooOld' });
+// As Rust `providers/view.rs` makes them: `agentReady` tells of the version alone, and a version below the minimum of Agent mode
+// does not change the status.
+const signedOut = { status: 'signInNeeded', signedIn: false };
+const tooOld = { status: 'updateAvailable', agentReady: false };
+const searched = { status: 'connecting', version: undefined, signedIn: null, agentReady: false };
+const unchecked = { status: 'error', version: undefined, signedIn: null, agentReady: false };
+const missing = { status: 'notInstalled', version: undefined, signedIn: null, agentReady: false };
+
+it('passes over a provider that is signed out or too old while another one can work', async () => {
+  for (const claude of [signedOut, tooOld, unchecked, missing]) {
+    providers(view('claude', claude), view('codex'));
+    expect(await chosen(), claude.status).toBe('builtin:codex');
+  }
+});
+
+it('leaves it to the service while the version of the program is not known', async () => {
+  for (const claude of [searched, unchecked]) {
+    providers(view('claude', claude), view('codex', signedOut));
+    expect(await chosen(), claude.status).toBe('builtin:claude');
+  }
+  // The default one is being looked for; of the others a ready one comes first.
+  providers(view('claude', searched), view('codex'));
+  expect(await chosen()).toBe('builtin:claude');
+  providers(view('claude', searched), view('codex'), view('opencode', signedOut));
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, defaultProvider: 'opencode' } }));
+  expect(await chosen()).toBe('builtin:codex');
+});
+
+it('says what is missing when no provider can work', async () => {
+  const reason = async (over: object) => { providers(view('claude', over)); return failure(); };
+  expect(await reason(signedOut)).toEqual({ code: 'signedOut' });
+  expect(await reason(tooOld)).toEqual({ code: 'versionTooOld' });
+  expect(await reason({ status: 'updateRequired', agentReady: false })).toEqual({ code: 'versionTooOld' });
+  expect(await reason(missing)).toEqual({ code: 'notInstalled' });
   providers(view('claude', { enabled: false }), view('pi'));
   expect(await failure()).toEqual({ code: 'notInstalled' });
   expect(start).not.toHaveBeenCalled();
