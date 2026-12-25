@@ -12,6 +12,8 @@ pub const MAX_NAME: usize = 120;
 pub const MAX_VALUE: usize = 300;
 /// Characters of a document in the text of a window.
 pub const MAX_DOCUMENT: usize = 3000;
+/// Characters of one text that `find` sees and a change is looked for in.
+pub const MAX_SEARCHED: usize = 200_000;
 /// Lines about what changed after an act.
 pub const MAX_CHANGES: usize = 40;
 /// Pixels of the longer side of a picture.
@@ -273,6 +275,8 @@ pub enum ControlError {
     Disabled,
     /// It takes no text: read only.
     ReadOnly,
+    /// To add a text there would write everything in it anew: its format and the way back would be lost.
+    WouldRewrite,
     NotResponding {
         program: String,
     },
@@ -281,6 +285,9 @@ pub enum ControlError {
     },
     Stopped,
     Cancelled,
+    /// The act was sent and nobody knows whether it happened: the helper broke, the program did not answer in time, or the
+    /// call was cancelled in the middle.
+    MayHaveHappened,
     /// The helper broke.
     Failed,
 }
@@ -333,6 +340,11 @@ impl ControlError {
             Self::NotFromHere => "This element cannot be used from here. Try another one, or ask the user to do it.".into(),
             Self::Disabled => "This element is switched off in the program right now.".into(),
             Self::ReadOnly => "This field is read only.".into(),
+            Self::WouldRewrite => {
+                "Nothing was done: to add a text here would write the whole content anew, and its format and undo would be lost. \
+                 Ask the user to add it, or give the whole new text with `replace`: the user is asked first."
+                    .into()
+            }
             Self::NotResponding { program } => format!("{program} does not respond."),
             Self::NoPicture { why } => match why {
                 PictureProblem::Blank => "The window gave an empty picture. Use `look`: it reads the window as text.",
@@ -347,6 +359,9 @@ impl ControlError {
             .into(),
             Self::Stopped => "The user stopped the control. Do not use it again in this turn.".into(),
             Self::Cancelled => "Cancelled, nothing was done.".into(),
+            Self::MayHaveHappened => {
+                "It may have happened: look at the window before you try again. Do not repeat it without a look.".into()
+            }
             Self::Failed => "The control does not work right now. Try once more.".into(),
         }
     }

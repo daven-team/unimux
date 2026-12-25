@@ -4,14 +4,15 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData};
-use windows::Win32::System::Variant::{VARIANT, VT_ARRAY, VT_I4};
+use windows::Win32::System::Variant::{VARIANT, VT_ARRAY, VT_I4, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface, Result as ComResult};
 
 use super::{Hwnd, Rect, program};
-use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS};
+use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED};
 use crate::text::{Kind, Node};
 
 /// How long Windows looks for a program behind a window, and how long one answer of it may take (milliseconds).
@@ -28,12 +29,25 @@ const MAX_PARTS: usize = 600;
 /// Fields asked one by one for their value then.
 const MAX_SLOW_VALUES: usize = 60;
 const MAX_NESTING: usize = 60;
+/// Characters of a field that is written anew without a question. Windows tells 4096 of a classic one and not that there are
+/// more, and they would be lost.
+const MAX_LINE: usize = 4000;
 /// Documents read for one look.
 const MAX_DOCUMENTS: usize = 3;
 
 const E_NOT_ENABLED: i32 = UIA_E_ELEMENTNOTENABLED as i32;
 const E_GONE: i32 = UIA_E_ELEMENTNOTAVAILABLE as i32;
 const E_TIMEOUT: i32 = UIA_E_TIMEOUT as i32;
+/// Answers of a program that did not do what was asked.
+const NOT_DONE: [i32; 7] = [
+    UIA_E_NOTSUPPORTED as i32,
+    UIA_E_INVALIDOPERATION as i32,
+    E_NOTIMPL.0,
+    E_NOINTERFACE.0,
+    E_ACCESSDENIED.0,
+    E_INVALIDARG.0,
+    E_FAIL.0,
+];
 
 /// What an element can do from behind.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -107,6 +121,8 @@ pub struct Element {
     pub pid: u32,
     pub rect: Rect,
     pub is_secret: bool,
+    /// A document that is a text field of its program ([`Node::is_box`]).
+    pub is_box: bool,
     pub is_enabled: bool,
     pub is_open: Option<bool>,
     pub has: Patterns,
@@ -135,7 +151,8 @@ pub struct Reader {
     visible: IUIAutomationCondition,
     has_value: IUIAutomationCondition,
     numbers: HashMap<Vec<i32>, u32>,
-    next: u32,
+    /// The number given last.
+    pub next: u32,
     /// Windows that did not give everything at once, and until when they are not asked for it again.
     slow: HashMap<Hwnd, Instant>,
 }
@@ -150,9 +167,20 @@ pub fn why(error: &windows::core::Error) -> ControlError {
     }
 }
 
-pub fn is_timeout(error: &windows::core::Error) -> bool {
-    error.code().0 == E_TIMEOUT
+/// What came of an act that was sent. No answer in time is one that takes long, a question that opened for example.
+fn acted(result: ComResult<()>) -> Result<(), ControlError> {
+    let Err(error) = result else { return Ok(()) };
+    match error.code().0 {
+        E_TIMEOUT => Ok(()),
+        E_NOT_ENABLED => Err(ControlError::Disabled),
+        code if NOT_DONE.contains(&code) => Err(ControlError::NotFromHere),
+        // The program went away in the middle: it may have been because of the act.
+        _ => Err(ControlError::MayHaveHappened),
+    }
 }
+
+/// What a document shows, and the whole of it.
+type Texts = Option<(String, Option<String>)>;
 
 /// Numbers of elements that do not say what tells them from others (the entries of a menu): by their place.
 type Places = HashMap<(u32, Kind, String), i32>;
@@ -171,7 +199,8 @@ struct Building<'a> {
 
 impl Reader {
     /// On a thread of the multi-threaded apartment.
-    pub fn new() -> ComResult<Self> {
+    /// The numbers go on after `last`, the last one an earlier helper gave.
+    pub fn new(last: u32) -> ComResult<Self> {
         // SAFETY: COM is started on this thread; every call is a plain method call on objects that live here.
         unsafe {
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
@@ -229,7 +258,7 @@ impl Reader {
                 has_value,
                 uia,
                 numbers: HashMap::new(),
-                next: 1,
+                next: last,
                 slow: HashMap::new(),
             })
         }
@@ -307,7 +336,9 @@ impl Reader {
         unsafe {
             if one_by_one {
                 for field in fields.take(MAX_SLOW_VALUES) {
-                    let value = field.pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue());
+                    let value = field
+                        .pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                        .and_then(|p| p.CurrentValue().map_err(|e| why(&e)));
                     values.extend(value.ok().map(|value| (field.number, value.to_string())));
                 }
             } else if let Ok(found) = root.FindAllBuildCache(TreeScope_Subtree, &self.has_value, &self.values) {
@@ -327,7 +358,7 @@ impl Reader {
         give_values(&mut seen.root, &mut values, &mut |number| {
             let element = elements.get(&number).filter(|element| element.has.text && !element.is_secret && documents > 0)?;
             documents -= 1;
-            element.visible_text()
+            Some((element.visible_text()?, element.whole_text()))
         });
     }
 
@@ -339,8 +370,10 @@ impl Reader {
     }
 }
 
-/// Gives every node its value. A document without one, and without children that say what is in it, is read as text.
-fn give_values(node: &mut Node, values: &mut HashMap<u32, String>, text: &mut dyn FnMut(u32) -> Option<String>) {
+/// Gives every node its value. A document without one, and without children that say what is in it, is read as text; a long
+/// one too: Windows tells only the start of its value, and the agent hears where the user is in it. `text` is the part of a
+/// document that can be seen, and the whole.
+fn give_values(node: &mut Node, values: &mut HashMap<u32, String>, text: &mut dyn FnMut(u32) -> Texts) {
     if node.is_secret() {
         node.value = None;
         return;
@@ -349,7 +382,21 @@ fn give_values(node: &mut Node, values: &mut HashMap<u32, String>, text: &mut dy
     match node.kind {
         // The value of a web page is its address.
         Kind::Document if node.children.iter().any(|child| child.kind != Kind::Scenery) => {}
-        Kind::Document => node.value = value.filter(|value| !value.is_empty()).or_else(|| text(node.number)),
+        Kind::Document => {
+            let length = |text: &String| text.chars().count();
+            if value.as_ref().is_some_and(|value| !value.is_empty() && length(value) <= MAX_DOCUMENT) {
+                node.value = value;
+            } else {
+                let (seen, whole) = text(node.number).map_or((None, None), |(seen, whole)| (Some(seen), whole));
+                node.value = [value, whole].into_iter().flatten().max_by_key(length);
+                // Empty and with something to see is a program that does not tell it.
+                if node.value.as_ref().is_some_and(String::is_empty) && seen.as_ref().is_some_and(|seen| !seen.trim().is_empty())
+                {
+                    node.value = None;
+                }
+                node.visible = seen.filter(|_| node.value.as_ref().is_none_or(|value| length(value) > MAX_DOCUMENT));
+            }
+        }
         Kind::Field | Kind::Choice | Kind::Item | Kind::Row | Kind::TreeItem | Kind::Slider | Kind::Other => {
             node.value = value.or(node.value.take());
         }
@@ -403,6 +450,8 @@ impl Building<'_> {
             name: element.name.clone(),
             id: element.id.clone(),
             value: element.has.range.then(|| range_value(com)).flatten(),
+            visible: None,
+            is_box: element.is_box,
             is_password: flag(com, UIA_IsPasswordPropertyId),
             is_enabled: element.is_enabled,
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
@@ -438,7 +487,14 @@ impl Building<'_> {
             return;
         }
         // SAFETY: plain calls on objects of this thread.
-        let Ok(children) = (unsafe { element.GetCachedChildren() }) else { return };
+        let children = match unsafe { element.GetCachedChildren() } {
+            Ok(children) => children,
+            Err(error) => {
+                // No children is no error, only nothing.
+                self.seen.is_whole &= error.code().is_ok();
+                return;
+            }
+        };
         if nesting >= MAX_NESTING {
             self.seen.is_whole = false;
             return;
@@ -447,7 +503,10 @@ impl Building<'_> {
             if self.is_full() {
                 return;
             }
-            let Ok(child) = (unsafe { children.GetElement(at) }) else { continue };
+            let Ok(child) = (unsafe { children.GetElement(at) }) else {
+                self.seen.is_whole = false;
+                continue;
+            };
             if let Some(mut inner) = self.node(&child, node.number) {
                 self.deep(&child, &mut inner, nesting + 1);
                 node.children.push(inner);
@@ -502,34 +561,86 @@ impl Element {
         self.kind == now.kind && self.pid == now.pid && (self.name == now.name || self.kind.takes_text())
     }
 
-    pub fn press(&self, press: Press) -> ComResult<()> {
+    pub fn press(&self, press: Press) -> Result<(), ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
-            match press {
+            let pressed = match press {
                 Press::Invoke => self.pattern::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke(),
                 Press::Toggle => self.pattern::<IUIAutomationTogglePattern>(UIA_TogglePatternId)?.Toggle(),
                 Press::Select => self.pattern::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?.Select(),
                 Press::Expand => self.pattern::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)?.Expand(),
                 Press::Collapse => self.pattern::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)?.Collapse(),
-            }
+            };
+            acted(pressed)
         }
     }
 
-    /// Puts `text` in the field, at the end of what is there or in place of it.
-    pub fn type_text(&self, text: &str, replace: bool) -> Result<(), ControlError> {
-        let done = |result: ComResult<()>| match result {
-            Err(e) if !is_timeout(&e) => Err(why(&e)),
-            _ => Ok(()),
-        };
+    /// What stands in a field that takes text now; None for one that takes only a number.
+    pub fn value(&self) -> Result<Option<String>, ControlError> {
+        if !self.has.value {
+            return if self.has.range { Ok(None) } else { Err(ControlError::NotFromHere) };
+        }
+        // SAFETY: plain calls on an object of this thread.
+        unsafe {
+            let field = self.pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId)?;
+            if field.CurrentIsReadOnly().map_err(|e| why(&e))?.as_bool() {
+                return Err(ControlError::ReadOnly);
+            }
+            Ok(Some(field.CurrentValue().map_err(|e| why(&e))?.to_string()))
+        }
+    }
+
+    /// Whether more than the letters stand in the field, so that a new value would lose something for good: several lines,
+    /// which are a text somebody wrote, a very long one, or a format.
+    pub fn is_written_in(&self, value: &str, node: &Node) -> bool {
+        let rich = [Kind::Link, Kind::Image, Kind::List, Kind::Table, Kind::Header];
+        !value.is_empty()
+            && (self.kind == Kind::Document
+                || value.chars().nth(MAX_LINE).is_some()
+                || value.trim_end().contains(['\n', '\r', '\u{b}', '\u{2028}'])
+                || node.children.iter().any(|child| rich.contains(&child.kind))
+                || self.has_format())
+    }
+
+    /// Whether parts of the text look different from others.
+    fn has_format(&self) -> bool {
+        let looks = [
+            UIA_FontWeightAttributeId,
+            UIA_IsItalicAttributeId,
+            UIA_UnderlineStyleAttributeId,
+            UIA_FontSizeAttributeId,
+            UIA_ForegroundColorAttributeId,
+        ];
+        if !self.has.text {
+            return false;
+        }
+        // SAFETY: plain calls on objects of this thread.
+        unsafe {
+            let range =
+                self.pattern::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange().map_err(|e| why(&e)));
+            // The value for "not the same everywhere" is an object, every other one a number or nothing.
+            range.is_ok_and(|range| {
+                looks
+                    .iter()
+                    .any(|look| range.GetAttributeValue(*look).is_ok_and(|value| value.Anonymous.Anonymous.vt.0 == VT_UNKNOWN.0))
+            })
+        }
+    }
+
+    /// Puts `text` in the field: in place of what is there, or at the end of `before`, which has to stand there still.
+    pub fn type_text(&self, text: &str, before: Option<&str>) -> Result<(), ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
             if self.has.value {
-                let field = self.pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId).map_err(|e| why(&e))?;
-                if field.CurrentIsReadOnly().map_err(|e| why(&e))?.as_bool() {
-                    return Err(ControlError::ReadOnly);
+                let field = self.pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId)?;
+                let whole = BSTR::from(format!("{}{text}", before.unwrap_or_default()));
+                // The user goes on working meanwhile: what came in since would be lost.
+                if let Some(before) = before
+                    && field.CurrentValue().map_err(|e| why(&e))? != before
+                {
+                    return Err(ControlError::Changed);
                 }
-                let before = if replace { String::new() } else { field.CurrentValue().map_err(|e| why(&e))?.to_string() };
-                return done(field.SetValue(&BSTR::from(format!("{before}{text}"))));
+                return acted(field.SetValue(&whole));
             }
             if self.has.range {
                 let number: f64 = text
@@ -537,12 +648,12 @@ impl Element {
                     .replace(',', ".")
                     .parse()
                     .map_err(|_| ControlError::BadInput { what: "this element takes a number".into() })?;
-                let range = self.pattern::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId).map_err(|e| why(&e))?;
+                let range = self.pattern::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId)?;
                 let ends = (range.CurrentMinimum().map_err(|e| why(&e))?, range.CurrentMaximum().map_err(|e| why(&e))?);
                 if !(ends.0..=ends.1).contains(&number) {
                     return Err(ControlError::BadInput { what: format!("the number is between {} and {}", ends.0, ends.1) });
                 }
-                return done(range.SetValue(number));
+                return acted(range.SetValue(number));
             }
         }
         Err(ControlError::NotFromHere)
@@ -552,7 +663,7 @@ impl Element {
     pub fn scroll(&self, direction: Direction, pages: u32) -> Result<Option<f64>, ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
-            let pattern = self.pattern::<IUIAutomationScrollPattern>(UIA_ScrollPatternId).map_err(|e| why(&e))?;
+            let pattern = self.pattern::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)?;
             let is_upright = matches!(direction, Direction::Up | Direction::Down);
             let can = if is_upright { pattern.CurrentVerticallyScrollable() } else { pattern.CurrentHorizontallyScrollable() };
             if !can.map_err(|e| why(&e))?.as_bool() {
@@ -569,6 +680,16 @@ impl Element {
             }
             let at = if is_upright { pattern.CurrentVerticalScrollPercent() } else { pattern.CurrentHorizontalScrollPercent() };
             Ok(Some(at.unwrap_or(-1.0)))
+        }
+    }
+
+    /// The whole of a document, as far as it is searched.
+    fn whole_text(&self) -> Option<String> {
+        let most = i32::try_from(MAX_SEARCHED + 1).unwrap_or(i32::MAX);
+        // SAFETY: plain calls on an object of this thread.
+        unsafe {
+            let pattern = self.pattern::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?;
+            pattern.DocumentRange().ok()?.GetText(most).ok().map(|text| text.to_string())
         }
     }
 
@@ -595,9 +716,9 @@ impl Element {
         }
     }
 
-    unsafe fn pattern<T: Interface>(&self, id: UIA_PATTERN_ID) -> ComResult<T> {
+    unsafe fn pattern<T: Interface>(&self, id: UIA_PATTERN_ID) -> Result<T, ControlError> {
         // SAFETY: the caller is on the thread of the object.
-        unsafe { self.com.GetCurrentPatternAs(id) }
+        unsafe { self.com.GetCurrentPatternAs(id) }.map_err(|e| why(&e))
     }
 }
 
@@ -630,16 +751,20 @@ fn facts(com: IUIAutomationElement, number: u32, parent: u32) -> Element {
     let has = Patterns { expand: is_open.is_some(), ..has };
     let is_password = flag(&com, UIA_IsPasswordPropertyId);
     let is_enabled = flag(&com, UIA_IsEnabledPropertyId);
-    let probe = Node { kind, is_password, name: name.clone(), id: id.clone(), ..Node::default() };
     // SAFETY: a cached property, read on the thread of the object.
-    let maker = match unsafe { com.CachedFrameworkId() }.unwrap_or_default().to_string().as_str() {
+    let framework = unsafe { com.CachedFrameworkId() }.unwrap_or_default().to_string();
+    let maker = match framework.as_str() {
         "Win32" => Maker::Classic,
         "WinForm" => Maker::Forms,
         "" => Maker::Unknown,
         _ => Maker::Other,
     };
+    // A field with several lines is a document to Windows. Browsers name other makers for their pages.
+    let is_box = kind == Kind::Document && has.value && matches!(framework.as_str(), "Win32" | "WinForm" | "WPF" | "XAML");
+    let probe = Node { kind, is_password, is_box, name: name.clone(), id: id.clone(), ..Node::default() };
     Element {
         is_secret: probe.is_secret(),
+        is_box,
         maker,
         com,
         number,

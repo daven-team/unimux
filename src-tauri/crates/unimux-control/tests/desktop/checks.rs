@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,12 +38,14 @@ use crate::program;
 /// Answers every question the same way and remembers them.
 struct User {
     says: Mutex<Said>,
+    /// How long the user thinks about it.
+    takes: Mutex<Duration>,
     asked: Mutex<Vec<Question>>,
 }
 
 impl User {
     fn who_says(says: Said) -> Self {
-        Self { says: Mutex::new(says), asked: Mutex::default() }
+        Self { says: Mutex::new(says), takes: Mutex::default(), asked: Mutex::default() }
     }
 
     fn asked(&self) -> usize {
@@ -54,7 +57,11 @@ impl Ask for User {
     fn ask<'a>(&'a self, _: &'a Actor, question: Question) -> BoxFuture<'a, Said> {
         self.asked.lock().unwrap().push(question);
         let says = *self.says.lock().unwrap();
-        Box::pin(async move { says })
+        let takes = *self.takes.lock().unwrap();
+        Box::pin(async move {
+            tokio::time::sleep(takes).await;
+            says
+        })
     }
 }
 
@@ -269,6 +276,11 @@ impl Desk {
 
     async fn run(&self, action: Action) -> Result<Outcome, ControlError> {
         self.control.run(&agent("a"), action, &self.user, &self.cancel).await
+    }
+
+    /// Why the control ended, as the app heard it last.
+    fn last_end(&self) -> Option<Ended> {
+        self.states.lock().unwrap().last().and_then(|state| state.ended)
     }
 
     async fn look(&self) -> String {
@@ -569,10 +581,67 @@ async fn text_goes_into_a_field() {
     assert_eq!(done.step.text.as_deref(), Some(" ma kota"));
     let done = desk.run(type_in(name, "Żółw", true)).await.unwrap();
     assert!(done.text.contains("= \"Żółw\""), "{}", done.text);
-    let done = desk.run(type_in(number(&text, "document"), "Trzecia\r\nlinia", true)).await.unwrap();
+    // One line without a format is no question; a text of several lines is, and it is never written anew by an addition.
+    assert_eq!(desk.user.asked(), 1);
+    let notes = number(&text, "document");
+    assert_eq!(desk.run(type_in(notes, "x", false)).await, Err(ControlError::WouldRewrite));
+    *desk.user.says.lock().unwrap() = Said::No;
+    assert_eq!(desk.run(type_in(notes, "x", true)).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert!(desk.look().await.contains("| Druga linia"));
+    *desk.user.says.lock().unwrap() = Said::Yes;
+    let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    assert!(matches!(asked, Some(Question::Rewrite { program, .. }) if program == "Okienko"));
     assert!(done.text.contains("| Trzecia"), "{}", done.text);
     assert_eq!(desk.run(type_in(number(&text, "field \"Numer:\""), "1", true)).await, Err(ControlError::ReadOnly));
     assert_eq!(desk.run(type_in(number(&text, "\"Zapisz\""), "1", true)).await, Err(ControlError::NotFromHere));
+}
+
+async fn a_format_is_not_lost_by_an_addition() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::RICH);
+    let text = desk.look().await;
+    let line = text.lines().position(|line| line.contains("plain BOLDWORD end")).unwrap_or_else(|| panic!("{text}"));
+    let letter = number(text.lines().nth(line - 1).unwrap(), "[");
+    let before = used.count("set 118");
+    assert_eq!(desk.run(type_in(letter, " more", false)).await, Err(ControlError::WouldRewrite));
+    assert_eq!(used.count("set 118"), before);
+}
+
+async fn what_the_user_writes_meanwhile_is_not_lost() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let name = number(&desk.look().await, "field \"Imię:\"");
+    used.ask(program::USER_TYPES);
+    assert_eq!(desk.run(type_in(name, " ma kota", false)).await, Err(ControlError::Changed));
+    assert_eq!(used.count("set 103"), 0);
+}
+
+async fn a_long_document_is_read_to_its_end() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::LONG);
+    let text = desk.look().await;
+    // More than the 4096 characters Windows tells as the value of a classic field.
+    let length = |text: &str| -> usize {
+        let count = text.split("(cut, ").nth(1).unwrap_or_else(|| panic!("nothing is cut in\n{text}"));
+        count.split(' ').next().unwrap().parse().unwrap()
+    };
+    let before = length(&text);
+    assert!(before > 6000 && text.contains("| wiersz 1\n") && !text.contains("wiersz 599"), "{text}");
+    let find = |what: &str| Action::Look { target: Target::Window(1), find: Some(what.into()), page: None };
+    assert!(desk.run(find("wiersz 599")).await.unwrap().text.contains("| wiersz 599"));
+    let element = Some(number(&text, "(cut, "));
+    let down = Action::Scroll { window: 1, element, direction: Direction::Down, pages: 10 };
+    let done = desk.run(down).await.unwrap().text;
+    assert!(done.contains("now: | wiersz ") && !done.contains("nothing changed yet"), "{done}");
+    // Behind the part that is shown: the user added it.
+    let wait = Action::Wait { window: 1, text: Some("KONIEC".into()), gone: false, seconds: 10 };
+    used.ask(program::ADD_END);
+    let done = desk.run(wait).await.unwrap().text;
+    assert!(done.starts_with("The text is there.") && done.contains("KONIEC"), "{done}");
+    assert_eq!(length(&done), before + 6);
 }
 
 async fn a_password_field_gets_nothing() {
@@ -651,6 +720,20 @@ async fn the_password_is_painted_over_in_a_picture() {
     assert!(part.width < whole.width / 2 && part.height < whole.height / 5, "{} x {}", part.width, part.height);
     let far = Area::Rect { x: 5000, y: 5000, width: 10, height: 10 };
     assert!(matches!(desk.run(act(Some(far))).await, Err(ControlError::NoPicture { .. })));
+}
+
+async fn a_browser_without_its_page_gives_no_picture() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::BROWSER);
+    let text = desk.look().await;
+    let window = if text.contains("Window 1 \"Nowa karta\"") { 1 } else { 2 };
+    assert!(text.contains(&format!("Window {window} \"Nowa karta\"")), "{text}");
+    let picture = desk.run(Action::Picture { target: Target::Window(window), area: None }).await;
+    assert_eq!(picture, Err(ControlError::NoPicture { why: PictureProblem::Passwords }));
+    let look = Action::Look { target: Target::Window(window), find: None, page: None };
+    let text = desk.run(look).await.unwrap().text;
+    assert!(text.contains("\"Odśwież\"") && text.contains("(not everything could be read)"), "{text}");
 }
 
 async fn a_stop_during_a_hung_read_is_quick() {
@@ -790,8 +873,8 @@ async fn five_idle_minutes_and_the_helper_goes() {
     });
     desk.look().await;
     assert_eq!(helpers().len(), 1);
-    eventually("the control goes on", || desk.control.state().is_none()).await;
-    assert_eq!(desk.states.lock().unwrap().last().unwrap().ended, Some(Ended::Idle));
+    eventually("the control goes on", || desk.last_end() == Some(Ended::Idle)).await;
+    assert_eq!(desk.control.state(), None);
     eventually("the helper still runs", || helpers().is_empty()).await;
     desk.look().await;
     assert_eq!(desk.user.asked(), 2);
@@ -809,6 +892,110 @@ async fn a_helper_that_dies_is_started_again() {
     assert_eq!(desk.run(save).await, Err(ControlError::NoWindow));
     assert!(desk.look().await.contains("Zapisz"));
     assert_eq!(used.count("pressed 101"), 0);
+}
+
+async fn a_number_of_an_earlier_helper_means_nothing() {
+    let used = Used::start("Okienko.exe");
+    let other = Used::start("Inne.exe");
+    let desk = Desk::new(Scope::Only(vec![used.path.clone(), other.path.clone()]), Said::Yes);
+    let save = number(&desk.look().await, "\"Zapisz\"");
+    // It goes after a minute without a control, after a stop, when it hangs and when it breaks.
+    helpers().into_iter().map(Ends).for_each(drop);
+    let inne = Action::Look { target: Target::Program("Inne".into()), find: None, page: None };
+    let text = desk.run(inne).await.unwrap().text;
+    assert!(text.contains("Window 2 "), "{text}");
+    assert_eq!(desk.run(click(save)).await, Err(ControlError::NoWindow));
+    assert_eq!(desk.run(Action::Click { window: 2, element: save, double: false }).await, Err(ControlError::Changed));
+    assert_eq!((used.count("pressed 101"), other.count("pressed 101")), (0, 0));
+}
+
+async fn a_press_nobody_heard_about_may_have_happened() {
+    let used = Used::start("Okienko.exe");
+    let desk = Arc::new(Desk::of(&used));
+    let press = |element: u32, window: u32| {
+        let desk = desk.clone();
+        tokio::spawn(async move { desk.run(Action::Click { window, element, double: false }).await })
+    };
+    let pressed = async |count: usize| {
+        while used.count("pressed 101") < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    // The helper breaks right after it.
+    let running = press(number(&desk.look().await, "\"Zapisz\""), 1);
+    pressed(1).await;
+    helpers().into_iter().map(Ends).for_each(drop);
+    assert_eq!(running.await.unwrap(), Err(ControlError::MayHaveHappened));
+    // The call is cancelled right after it.
+    let running = press(number(&desk.look().await, "\"Zapisz\""), 2);
+    pressed(2).await;
+    desk.cancel.cancel();
+    assert_eq!(running.await.unwrap(), Err(ControlError::MayHaveHappened));
+}
+
+async fn the_control_ends_also_without_its_helper() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, |options| options.idle = Duration::from_secs(3));
+    desk.look().await;
+    helpers().into_iter().map(Ends).for_each(drop);
+    assert!(desk.control.state().is_some());
+    eventually("the control goes on without a helper", || desk.last_end() == Some(Ended::Idle)).await;
+    assert_eq!(desk.control.state(), None);
+}
+
+async fn a_yes_after_the_turn_starts_nothing() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    *desk.user.takes.lock().unwrap() = Duration::from_secs(2);
+    let (done, ()) = tokio::join!(desk.run(look()), async {
+        eventually("nothing was asked", || desk.user.asked() == 1).await;
+        desk.control.turn_ended("a");
+    });
+    assert_eq!(done, Err(ControlError::Cancelled));
+    assert_eq!(desk.control.state(), None);
+    assert_eq!(desk.states.lock().unwrap().last().unwrap().phase, Phase::Ended);
+}
+
+async fn a_question_may_take_longer_than_the_idle_time() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, |options| {
+        (options.idle, options.linger) = (Duration::from_secs(3), Duration::from_secs(1));
+    });
+    let text = desk.look().await;
+    *desk.user.takes.lock().unwrap() = Duration::from_secs(7);
+    let done = desk.run(click(number(&text, "\"Usuń\""))).await.unwrap();
+    assert!(done.text.starts_with("Pressed "), "{}", done.text);
+    assert_eq!((used.count("pressed 102"), desk.user.asked()), (1, 2));
+}
+
+async fn a_lock_withdraws_the_consents_also_without_a_helper() {
+    let used = Used::start("Okienko.exe");
+    let is_locked = Arc::new(AtomicBool::new(false));
+    let seen = is_locked.clone();
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, |options| {
+        options.linger = Duration::from_millis(300);
+        options.is_locked = Arc::new(move || seen.load(Ordering::Relaxed));
+    });
+    desk.look().await;
+    desk.control.turn_ended("a");
+    eventually("the helper still runs", || helpers().is_empty()).await;
+    desk.look().await;
+    assert_eq!(desk.user.asked(), 1, "the consent outlives the control");
+    desk.control.turn_ended("a");
+    eventually("the helper still runs", || helpers().is_empty()).await;
+    is_locked.store(true, Ordering::Relaxed);
+    assert_eq!(desk.run(look()).await, Err(ControlError::Locked));
+    is_locked.store(false, Ordering::Relaxed);
+    desk.look().await;
+    assert_eq!(desk.user.asked(), 2);
+    // The same when no agent wants anything while it is locked.
+    desk.control.turn_ended("a");
+    eventually("the helper still runs", || helpers().is_empty()).await;
+    is_locked.store(true, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    is_locked.store(false, Ordering::Relaxed);
+    desk.look().await;
+    assert_eq!(desk.user.asked(), 3);
 }
 
 async fn a_minimized_window_comes_back_behind_the_others() {
@@ -897,11 +1084,15 @@ const CHECKS: &[Check] = checks![
     another_program_in_the_window_is_hidden,
     only_its_own_web_view_is_a_part_of_a_window,
     text_goes_into_a_field,
+    a_format_is_not_lost_by_an_addition,
+    what_the_user_writes_meanwhile_is_not_lost,
+    a_long_document_is_read_to_its_end,
     a_password_field_gets_nothing,
     a_button_with_another_name_is_not_pressed,
     a_list_scrolls,
     a_wait_ends_with_the_text,
     the_password_is_painted_over_in_a_picture,
+    a_browser_without_its_page_gives_no_picture,
     a_stop_during_a_hung_read_is_quick,
     nothing_happens_after_a_cancel,
     a_program_that_is_never_used_is_not_even_read,
@@ -912,6 +1103,12 @@ const CHECKS: &[Check] = checks![
     nobody_there_means_no_control,
     five_idle_minutes_and_the_helper_goes,
     a_helper_that_dies_is_started_again,
+    a_number_of_an_earlier_helper_means_nothing,
+    a_press_nobody_heard_about_may_have_happened,
+    the_control_ends_also_without_its_helper,
+    a_yes_after_the_turn_starts_nothing,
+    a_question_may_take_longer_than_the_idle_time,
+    a_lock_withdraws_the_consents_also_without_a_helper,
     a_minimized_window_comes_back_behind_the_others,
     a_program_is_started_by_its_name,
     the_frame_is_around_the_window_and_above_nothing_else,

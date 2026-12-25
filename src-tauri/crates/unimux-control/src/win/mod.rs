@@ -1,5 +1,6 @@
-//! The Windows half: it runs in the helper process only.
+//! The Windows half: it runs in the helper process, all but [`is_locked`].
 
+mod final_press;
 mod frame;
 mod picture;
 mod program;
@@ -70,6 +71,11 @@ impl From<RECT> for Rect {
     fn from(r: RECT) -> Self {
         Self { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
     }
+}
+
+/// Whether the user locked the computer.
+pub fn is_locked() -> bool {
+    program::is_locked()
 }
 
 fn wide(text: &str) -> Vec<u16> {

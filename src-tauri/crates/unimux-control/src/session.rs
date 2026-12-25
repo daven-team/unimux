@@ -95,6 +95,8 @@ pub struct Session {
     /// Chats the user stopped in this turn.
     stopped: HashSet<String>,
     holder: Option<Holder>,
+    /// Chats with an open question, and how many. The user may take the time an answer has: it is no idle time.
+    questions: HashMap<String, u32>,
     /// How often everything of a chat ended, and why the last time.
     voided: HashMap<String, (u64, Ended)>,
     all_voided: Option<(u64, Ended)>,
@@ -172,6 +174,33 @@ impl Session {
         Some(holder.state(Phase::Acts, None))
     }
 
+    /// A question of `actor` stands before the user, until [`Self::answered`].
+    pub fn asked(&mut self, actor: &str) {
+        *self.questions.entry(actor.to_string()).or_default() += 1;
+    }
+
+    /// One question of `actor` is over, answered or not.
+    pub fn answered(&mut self, actor: &str, now: Instant) {
+        if let Some(count) = self.questions.get_mut(actor) {
+            *count -= 1;
+            if *count == 0 {
+                self.questions.remove(actor);
+            }
+        }
+        if let Some(holder) = self.holder.as_mut().filter(|holder| holder.actor.id == actor) {
+            holder.last = now;
+        }
+    }
+
+    /// Whether somebody uses a program, or is about to as soon as the user says yes.
+    pub fn is_busy(&self) -> bool {
+        self.holder.is_some() || !self.questions.is_empty()
+    }
+
+    pub fn has_consents(&self) -> bool {
+        !self.consents.is_empty()
+    }
+
     /// The state while `actor` waits for an answer, also when it does not hold the control yet.
     pub fn asking(&self, actor: &Actor, program: &str, at: i64) -> ControlState {
         match &self.holder {
@@ -204,6 +233,13 @@ impl Session {
         self.holder.take_if(|holder| holder.actor.id == actor).map(|holder| holder.state(Phase::Ended, Some(Ended::Done)))
     }
 
+    /// The turn of `actor` is over: what it still waits for is void, also a question that stands before the user. Its consents
+    /// stay for the rest of the chat.
+    pub fn end_turn(&mut self, actor: &str) -> Option<ControlState> {
+        self.void(actor, Ended::Done);
+        self.finish(actor)
+    }
+
     /// The user stops `actor`: its consents go, and it gets nothing before its next turn.
     pub fn stop(&mut self, actor: &str) -> Option<ControlState> {
         self.stopped.insert(actor.to_string());
@@ -232,14 +268,19 @@ impl Session {
 
     /// Ends a control without a step for `idle`; the consents of its chat go with it.
     pub fn end_idle(&mut self, now: Instant, idle: Duration) -> Option<ControlState> {
-        let holder = self.holder.as_ref().filter(|holder| now.saturating_duration_since(holder.last) >= idle)?;
+        let holder = self.holder.as_ref().filter(|holder| !self.questions.contains_key(&holder.actor.id))?;
+        let holder = Some(holder).filter(|holder| now.saturating_duration_since(holder.last) >= idle)?;
         let actor = holder.actor.id.clone();
         self.forget(&actor, Ended::Idle)
     }
 
-    fn forget(&mut self, actor: &str, why: Ended) -> Option<ControlState> {
+    fn void(&mut self, actor: &str, why: Ended) {
         let voided = self.voided.entry(actor.to_string()).or_insert((0, why));
         *voided = (voided.0 + 1, why);
+    }
+
+    fn forget(&mut self, actor: &str, why: Ended) -> Option<ControlState> {
+        self.void(actor, why);
         self.consents.retain(|(who, _)| who != actor);
         self.holder.take_if(|holder| holder.actor.id == actor).map(|holder| holder.state(Phase::Ended, Some(why)))
     }
@@ -317,6 +358,36 @@ mod tests {
         let state = s.end_idle(now + IDLE + Duration::from_secs(60), IDLE).unwrap();
         assert_eq!((state.ended, state.steps), (Some(Ended::Idle), 1));
         assert!(!s.is_allowed("a", "x") && s.state().is_none());
+    }
+
+    #[test]
+    fn the_time_of_a_question_is_not_idle() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        s.enter(&actor("a"), "X", now, 0).unwrap();
+        s.asked("a");
+        let answered = now + IDLE * 5;
+        assert_eq!(s.end_idle(answered, IDLE), None);
+        s.answered("a", answered);
+        assert_eq!(s.end_idle(answered + IDLE / 2, IDLE), None);
+        assert_eq!(s.end_idle(answered + IDLE, IDLE).unwrap().ended, Some(Ended::Idle));
+        // The question of somebody else holds nobody.
+        s.enter(&actor("a"), "X", now, 0).unwrap();
+        s.asked("b");
+        assert!(s.is_busy() && s.end_idle(now + IDLE, IDLE).is_some() && s.is_busy());
+        s.answered("b", now);
+        assert!(!s.is_busy());
+    }
+
+    #[test]
+    fn the_end_of_a_turn_voids_its_open_question_and_keeps_its_consents() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        allowed(&mut s, "a", "x");
+        let (a, b) = (s.ticket("a"), s.ticket("b"));
+        assert_eq!(s.end_turn("a"), None);
+        assert!(!s.allow("a", "y", a) && s.why_void("b", b).is_none());
+        assert!(s.is_allowed("a", "x") && s.has_consents());
+        s.enter(&actor("a"), "X", now, 0).unwrap();
+        assert_eq!(s.end_turn("a").unwrap().ended, Some(Ended::Done));
     }
 
     #[test]

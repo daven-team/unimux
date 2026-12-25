@@ -2,11 +2,12 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -24,6 +25,11 @@ pub const SECOND_WINDOW: usize = 7;
 pub const LOTS: usize = 8;
 pub const DRAW_QUESTION: usize = 9;
 pub const WEB_VIEW: usize = 10;
+pub const LONG: usize = 11;
+pub const ADD_END: usize = 12;
+pub const RICH: usize = 13;
+pub const USER_TYPES: usize = 14;
+pub const BROWSER: usize = 15;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -42,10 +48,13 @@ const PRINT: usize = 114;
 const TABS: usize = 115;
 const TREE: usize = 116;
 const YES: usize = 117;
+const LETTER: usize = 118;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
+/// The user writes in the first field all the time.
+static TYPES: AtomicBool = AtomicBool::new(false);
 
 fn log(line: &str) {
     if let Some(file) = LOG.get() {
@@ -232,8 +241,16 @@ unsafe extern "system" fn watch(window: HWND, message: u32, w: WPARAM, l: LPARAM
         WM_SETFOCUS => log(&format!("focus {id}")),
         _ => {}
     }
-    // SAFETY: the next procedure of this control.
-    unsafe { DefSubclassProc(window, message, w, l) }
+    // SAFETY: the next procedure of this control, also for a letter that comes in after each look at the text.
+    unsafe {
+        let answer = DefSubclassProc(window, message, w, l);
+        if message == WM_GETTEXT && id == NAME && TYPES.load(Ordering::Relaxed) {
+            let letter = wide("x");
+            DefSubclassProc(window, EM_SETSEL, WPARAM(0), LPARAM(0));
+            DefSubclassProc(window, EM_REPLACESEL, WPARAM(1), LPARAM(letter.as_ptr() as isize));
+        }
+        answer
+    }
 }
 
 unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -275,6 +292,11 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
         }
         DefWindowProcW(window, message, w, l)
     }
+}
+
+unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: what Windows does with every message.
+    unsafe { DefWindowProcW(window, message, w, l) }
 }
 
 unsafe fn ask(window: HWND, what: usize) -> LRESULT {
@@ -331,6 +353,63 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     CreateWindowExW(none, class, text, style, 20, y, 200, 26, Some(window), id, Some(module.into()), None)
                         .unwrap();
                 }
+            }
+            LONG => {
+                let text: String = (1..=600).map(|i| format!("wiersz {i}\r\n")).collect();
+                let _ = SetWindowTextW(control(NOTES), PCWSTR(wide(&text).as_ptr()));
+            }
+            ADD_END => {
+                let text = wide("KONIEC");
+                SendMessageW(control(NOTES), EM_SETSEL, Some(WPARAM(100_000)), Some(LPARAM(100_000)));
+                SendMessageW(control(NOTES), EM_REPLACESEL, None, Some(LPARAM(text.as_ptr() as isize)));
+            }
+            // A field that keeps a format.
+            RICH => {
+                LoadLibraryW(w!("Msftedit.dll")).unwrap();
+                let module = GetModuleHandleW(None).unwrap();
+                let style = WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_MULTILINE as u32);
+                let (id, none) = (Some(HMENU(LETTER as *mut _)), WINDOW_EX_STYLE(0));
+                let made = CreateWindowExW(
+                    none,
+                    w!("RICHEDIT50W"),
+                    w!(""),
+                    style,
+                    20,
+                    390,
+                    300,
+                    60,
+                    Some(window),
+                    id,
+                    Some(module.into()),
+                    None,
+                )
+                .unwrap();
+                // `EM_SETTEXTEX` with the flags and the code page: it reads the format.
+                let how = [0u32, 0];
+                let text = c"{\\rtf1 plain \\b BOLDWORD\\b0  end}";
+                let (how, text) = (WPARAM(how.as_ptr() as usize), LPARAM(text.as_ptr() as isize));
+                SendMessageW(made, WM_USER + 97, Some(how), Some(text));
+                let _ = SetWindowSubclass(made, Some(watch), LETTER, 0);
+            }
+            USER_TYPES => TYPES.store(true, Ordering::Relaxed),
+            // The window of a browser that did not describe its page yet.
+            BROWSER => {
+                let module = GetModuleHandleW(None).unwrap();
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(plain),
+                    hInstance: module.into(),
+                    lpszClassName: w!("Chrome_WidgetWin_1"),
+                    hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
+                    ..Default::default()
+                };
+                RegisterClassW(&class);
+                let (none, style) = (WINDOW_EX_STYLE(0), WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+                let (title, module) = (w!("Nowa karta"), Some(module.into()));
+                let made =
+                    CreateWindowExW(none, class.lpszClassName, title, style, 90, 90, 400, 300, None, None, module, None).unwrap();
+                let style = WS_CHILD | WS_VISIBLE;
+                CreateWindowExW(none, w!("BUTTON"), w!("Odśwież"), style, 10, 10, 120, 26, Some(made), None, module, None)
+                    .unwrap();
             }
             // A program of the name of the web view, started by this one. Its log lies beside it.
             WEB_VIEW => {

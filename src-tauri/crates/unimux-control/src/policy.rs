@@ -122,6 +122,36 @@ const PASSWORDS: &[&str] = &[
     "ledger wallet*",
     "trezor suite*",
     "bitcoin-qt",
+    "stickypassword*",
+    "*keeweb*",
+    "password depot*",
+    "passworddepot*",
+    "pwdepot*",
+    "*safeincloud*",
+    "safe in cloud*",
+    "*passbolt*",
+    "*psono*",
+    "*vaultwarden*",
+    "*password vault*",
+    "*passwort-manager*",
+    "*zoho vault*",
+    "passwarden*",
+    "logmeonce*",
+    "heylogin*",
+    "msecure*",
+    "truekey*",
+    "true key*",
+    "kpm",
+    "norton password*",
+    "passky*",
+    "strongbox*",
+    "elpass*",
+    "atomic wallet*",
+    "atomicwallet*",
+    "wasabi wallet*",
+    "wassabee*",
+    "sparrow wallet*",
+    "monero*",
 ];
 
 const SYSTEM: &[&str] = &[
@@ -209,8 +239,6 @@ const COMMANDS: &[&str] = &[
     "wave terminal*",
     "fluentterminal*",
     "termius*",
-    "putty*",
-    "*putty suite*",
     "plink",
     "mobaxterm*",
     "securecrt*",
@@ -244,6 +272,31 @@ const COMMANDS: &[&str] = &[
     "powerautomate*",
     "pad.*",
     "power automate*",
+    "*putty*",
+    "kitty_portable*",
+    "pageant*",
+    "ttermpro*",
+    "*tera term*",
+    "teraterm*",
+    "electerm*",
+    "windterm*",
+    "finalshell*",
+    "nxshell*",
+    "smartty*",
+    "extraterm*",
+    "zoc",
+    "zoc7*",
+    "zoc8*",
+    "zoc terminal*",
+    "poderosa*",
+    "hyperterm*",
+    "hypertrm*",
+    "absolutetelnet*",
+    "rlogin",
+    "terminator*",
+    "contour",
+    "console2",
+    "consolez",
 ];
 
 const REMOTE: &[&str] = &[
@@ -266,6 +319,7 @@ const REMOTE: &[&str] = &[
     "rustdesk*",
     "parsec*",
     "*vnc*",
+    "tvn*",
     "splashtop*",
     "logmein*",
     "chrome remote desktop*",
@@ -274,6 +328,58 @@ const REMOTE: &[&str] = &[
     "wfica*",
     "wfcrun*",
     "moonlight*",
+    "mremoteng*",
+    "mremote*",
+    "*royal ts*",
+    "royalts*",
+    "nxplayer*",
+    "nxclient*",
+    "nomachine*",
+    "*ultraviewer*",
+    "remotedesktopmanager*",
+    "devolutions*",
+    "*supremo*",
+    "aeroadmin*",
+    "ammyy*",
+    "aa_v3*",
+    "getscreen*",
+    "dwagent*",
+    "dwservice*",
+    "iperius*",
+    "zohoassist*",
+    "zoho assist*",
+    "screenconnect*",
+    "connectwise*",
+    "*bomgar*",
+    "beyondtrust*",
+    "gotomypc*",
+    "quickassist*",
+    "quick assist*",
+    "microsoftcorporationii.quickassist*",
+    "hoptodesk*",
+    "*todesk*",
+    "sunlogin*",
+    "awesun*",
+    "radmin*",
+    "dameware*",
+    "dcvviewer*",
+    "nice dcv*",
+    "horizon client*",
+    "omnissa*",
+    "amazon workspaces*",
+    "workspacesclient*",
+    "x2go*",
+    "xming*",
+    "vcxsrv*",
+    "jumpdesktop*",
+    "jump desktop*",
+    "litemanager*",
+    "romserver*",
+    "romviewer*",
+    "alpemix*",
+    "thinlinc*",
+    "steamlink*",
+    "steam link*",
 ];
 
 /// Windows a console draws, whoever they belong to: Windows names the program in the console as their owner.
@@ -284,6 +390,9 @@ const CONSOLE_CLASSES: &[&str] = &[
     "mintty",
     "putty",
     "puttyconfigbox",
+    // Tera Term: its terminal and its graphics.
+    "vtwin32",
+    "tekwin32",
     "kitty",
     "virtualconsoleclass",
     "conemu",
@@ -439,32 +548,69 @@ pub fn is_browser(facts: &Facts) -> bool {
     is_listed(BROWSERS, &facts.names())
 }
 
+/// Characters nobody sees: a program could hide a word from the rules with them, or turn the order of the rest around.
+pub fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// What is drawn over the letter before it: `o` and two dots are an `ö`. It belongs to a name the user reads, not to the
+/// words the rules compare.
+fn is_mark(c: char) -> bool {
+    matches!(c,
+        '\u{300}'..='\u{36f}' | '\u{483}'..='\u{489}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}'
+        | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}')
+}
+
 /// `text` in small letters without accents, as words.
 fn words(text: &str) -> Vec<String> {
     let mut plain = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         match c {
-            'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => plain.push('a'),
-            'ć' | 'ç' | 'č' => plain.push('c'),
-            'ę' | 'é' | 'è' | 'ê' | 'ë' => plain.push('e'),
-            'í' | 'ì' | 'î' | 'ï' => plain.push('i'),
-            'ł' => plain.push('l'),
-            'ń' | 'ñ' => plain.push('n'),
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => plain.push('o'),
-            'ś' => plain.push('s'),
+            'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' | 'ā' => plain.push('a'),
+            'ć' | 'ç' | 'č' | 'ċ' => plain.push('c'),
+            'ď' | 'đ' => plain.push('d'),
+            'ę' | 'é' | 'è' | 'ê' | 'ë' | 'ě' | 'ē' | 'ė' => plain.push('e'),
+            'ğ' | 'ģ' | 'ġ' => plain.push('g'),
+            'í' | 'ì' | 'î' | 'ï' | 'ı' | 'ī' | 'į' => plain.push('i'),
+            'ķ' => plain.push('k'),
+            'ł' | 'ĺ' | 'ľ' | 'ļ' => plain.push('l'),
+            'ń' | 'ñ' | 'ň' | 'ņ' => plain.push('n'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ő' | 'ø' | 'ō' => plain.push('o'),
+            'ŕ' | 'ř' => plain.push('r'),
+            'ś' | 'š' | 'ş' | 'ș' => plain.push('s'),
             'ß' => plain.push_str("ss"),
-            'ú' | 'ù' | 'û' | 'ü' => plain.push('u'),
-            'ź' | 'ż' => plain.push('z'),
+            'ť' | 'ţ' | 'ț' => plain.push('t'),
+            'ú' | 'ù' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' | 'ų' => plain.push('u'),
+            'ý' | 'ÿ' => plain.push('y'),
+            'ź' | 'ż' | 'ž' => plain.push('z'),
             'œ' => plain.push_str("oe"),
-            // The mark of the key of a menu (`&Delete`) and a soft hyphen stand inside of a word.
-            '&' | '\u{ad}' | '\u{301}' | '\u{327}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => {}
+            'æ' => plain.push_str("ae"),
+            // The mark of the key of a menu (`&Delete`) stands inside of a word, like what nobody sees.
+            c if c == '&' || is_invisible(c) || is_mark(c) => {}
             c => plain.push(c),
         }
     }
     plain.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(String::from).collect()
 }
 
-/// Send, pay, buy, order, transfer, delete, publish, sign and agree in the six languages of the app, without accents. `x*` is
+/// Whether a name tells what a button does: at least one word, in letters these rules can read. An icon, a sign, and a name in
+/// another script (or one letter of it in a word that looks right) do not.
+pub fn is_telling(name: &str) -> bool {
+    let words = words(name);
+    let is_broken = name.chars().any(|c| c.is_control() && !c.is_whitespace());
+    !words.is_empty() && !is_broken && words.iter().all(|word| word.is_ascii())
+}
+
+/// Whether a name has no word at all: nothing, or only signs.
+pub fn is_wordless(name: &str) -> bool {
+    words(name).is_empty()
+}
+
+/// Send, pay, buy, order, transfer, withdraw, delete, clear, publish, sign and agree in the six languages of the app, without accents. `x*` is
 /// the beginning of a word, several words stand beside each other.
 const FINAL: &[&str] = &[
     // en
@@ -499,6 +645,36 @@ const FINAL: &[&str] = &[
     "donate",
     "don t save",
     "without saving",
+    "trash",
+    "recycle bin",
+    "to bin",
+    "to the bin",
+    "clear",
+    "reset",
+    "drop table",
+    "drop database",
+    "format disk",
+    "format drive",
+    "withdraw",
+    "withdrawal",
+    "cash out",
+    "check out",
+    "top up",
+    "deposit",
+    "bid",
+    "book now",
+    "reserve",
+    "finalize",
+    "finalise",
+    "redeem",
+    "unsubscribe",
+    "deactivate",
+    "close account",
+    "close my account",
+    "share",
+    "deploy",
+    "merge",
+    "don t keep",
     // pl
     "wyslij",
     "wysylaj",
@@ -540,6 +716,47 @@ const FINAL: &[&str] = &[
     "subskrybuj",
     "nie zapisuj",
     "bez zapisywania",
+    "wyslac",
+    "przeslac",
+    "zaplacic",
+    "zaplace",
+    "oplac",
+    "oplacam",
+    "oplacic",
+    "wplac",
+    "doladuj",
+    "zakup",
+    "zakupu",
+    "kupic",
+    "zamowic",
+    "finalizuj",
+    "sfinalizuj",
+    "wyplac",
+    "wyplacam",
+    "wyplata",
+    "rezerwuj",
+    "zarezerwuj",
+    "rezerwuje",
+    "przelac",
+    "usunac",
+    "skasowac",
+    "wymazac",
+    "kosz",
+    "kosza",
+    "wyczysc",
+    "czysc",
+    "resetuj",
+    "zresetuj",
+    "zeruj",
+    "wyzeruj",
+    "zrezygnuj",
+    "zamknij konto",
+    "dezaktywuj",
+    "opublikowac",
+    "udostepnij",
+    "podpisac",
+    "zatwierdzam",
+    "nie zachowuj",
     // de
     "senden",
     "sende",
@@ -575,6 +792,28 @@ const FINAL: &[&str] = &[
     "genehmigen",
     "abonnieren",
     "nicht speichern",
+    "kauf",
+    "kauf abschliessen",
+    "zahle",
+    "bestelle",
+    "abschliessen",
+    "auszahlen",
+    "auszahlung",
+    "abheben",
+    "einzahlen",
+    "buchen",
+    "reservieren",
+    "kundigen",
+    "losche",
+    "papierkorb",
+    "zurucksetzen",
+    "deaktivieren",
+    "konto schliessen",
+    "teilen",
+    "freigeben",
+    "bestatige",
+    "stimme zu",
+    "nicht behalten",
     // es
     "enviar",
     "envia",
@@ -604,6 +843,32 @@ const FINAL: &[&str] = &[
     "aprobar",
     "suscribirse",
     "no guardar",
+    "envie",
+    "paga",
+    "pague",
+    "compra",
+    "finalizar",
+    "pide",
+    "retirar",
+    "retiro",
+    "depositar",
+    "reservar",
+    "elimina",
+    "elimine",
+    "borra",
+    "papelera",
+    "limpiar",
+    "restablecer",
+    "desactivar",
+    "darse de baja",
+    "cerrar cuenta",
+    "cerrar la cuenta",
+    "compartir",
+    "publica",
+    "firma",
+    "acepta",
+    "confirma",
+    "no conservar",
     // fr
     "envoyer",
     "envoie",
@@ -631,6 +896,35 @@ const FINAL: &[&str] = &[
     "approuver",
     "s abonner",
     "ne pas enregistrer",
+    "envoyez",
+    "payez",
+    "regler",
+    "achat",
+    "achete",
+    "achetez",
+    "commandez",
+    "finaliser",
+    "retirer",
+    "retrait",
+    "deposer",
+    "reserver",
+    "supprime",
+    "supprimez",
+    "corbeille",
+    "poubelle",
+    "reinitialiser",
+    "resilier",
+    "desactiver",
+    "se desabonner",
+    "fermer le compte",
+    "partager",
+    "publiez",
+    "signez",
+    "acceptez",
+    "confirmez",
+    "validez",
+    "ne pas conserver",
+    "ne pas garder",
     // pt
     "envie",
     "mande",
@@ -656,11 +950,50 @@ const FINAL: &[&str] = &[
     "subscrever",
     "nao salvar",
     "nao guardar",
+    "sacar",
+    "saque",
+    "levantar",
+    "apague",
+    "lixo",
+    "lixeira",
+    "reciclagem",
+    "limpar",
+    "redefinir",
+    "repor",
+    "desativar",
+    "encerrar conta",
+    "fechar conta",
+    "cancelar assinatura",
+    "partilhar",
+    "compartilhar",
+    "aceite",
+    "confirme",
+    "nao manter",
 ];
 
 /// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
 /// These words say nothing, the ones beside them do: `Sign in and pay` pays.
 const NOT_FINAL: &[&str] = &["sign in", "sign out", "sign up", "sort order", "in order to", "post code"];
+
+/// The names of the place for deleted things.
+const TRASH: &[&str] = &[
+    "trash",
+    "recycle bin",
+    "kosz",
+    "papierkorb",
+    "papelera",
+    "papelera de reciclaje",
+    "corbeille",
+    "poubelle",
+    "lixo",
+    "lixeira",
+    "reciclagem",
+];
+
+/// Whether this is only the name of the place for deleted things: to choose it in a list shows what is in it.
+pub fn is_trash(name: &str) -> bool {
+    TRASH.contains(&words(name).join(" ").as_str())
+}
 
 /// The words of a name without what [`NOT_FINAL`] covers. An empty word stays there, so nothing comes together over the gap.
 fn telling_words(name: &str) -> Vec<String> {
@@ -761,6 +1094,39 @@ const FINAL_STARTS: &[&str] = &[
     "apag",
     "substitu",
     "sobrescrev",
+    "trash",
+    "clear",
+    "withdraw",
+    "unsaved",
+    "lose",
+    "lost",
+    "irrevers",
+    "usuniec",
+    "wyplac",
+    "wyplat",
+    "oplac",
+    "zakup",
+    "wyczysc",
+    "czyszcz",
+    "niezapis",
+    "utrac",
+    "nieodwracal",
+    "papierkorb",
+    "ungespeich",
+    "verlier",
+    "verlor",
+    "unwiderruf",
+    "auszahl",
+    "papelera",
+    "perder",
+    "perdid",
+    "retir",
+    "corbeille",
+    "poubelle",
+    "achat",
+    "perdr",
+    "perdu",
+    "lixeira",
 ];
 
 /// Whether the text of a question is about something final, so that its `OK` is.
@@ -821,11 +1187,94 @@ const REFUSALS: &[&str] = &[
     "ajuda",
 ];
 
-/// Whether a button of a question only leaves it.
+/// Whether a button of a question only leaves it. A plain no does so only where nothing is lost by it ([`is_no`]).
 pub fn is_refusal(name: &str) -> bool {
     let words = words(name);
     // `Close without saving` and `Nie zapisuj` lose something.
     words.len() == 1 && REFUSALS.contains(&words[0].as_str())
+}
+
+/// Whether a button is a plain no.
+pub fn is_no(name: &str) -> bool {
+    let words = words(name);
+    words.len() == 1 && ["no", "nie", "nein", "non", "nao"].contains(&words[0].as_str())
+}
+
+/// How the words begin that save or keep something.
+const KEEP_STARTS: &[&str] = &[
+    "sav",
+    "unsav",
+    "keep",
+    "retain",
+    "preserv",
+    "zapis",
+    "niezapis",
+    "zachow",
+    "zatrzym",
+    "speicher",
+    "gespeicher",
+    "ungespeicher",
+    "sichern",
+    "gesichert",
+    "behalt",
+    "beibehalt",
+    "aufbewahr",
+    "guard",
+    "conserv",
+    "manten",
+    "mantien",
+    "enregistr",
+    "sauvegard",
+    "gard",
+    "salv",
+    "manter",
+];
+
+/// Whether a question is about saving or keeping something, so that its `No` loses it.
+pub fn asks_to_keep(text: &str) -> bool {
+    words(text).iter().any(|word| KEEP_STARTS.iter().any(|start| word.starts_with(start)))
+}
+
+/// Buttons of a question that only go on in it or show more of it.
+const STEPS: &[&str] = &[
+    "next",
+    "previous",
+    "details",
+    "show details",
+    "hide details",
+    "more details",
+    "dalej",
+    "nastepny",
+    "nastepne",
+    "poprzedni",
+    "poprzednie",
+    "szczegoly",
+    "pokaz szczegoly",
+    "ukryj szczegoly",
+    "wiecej szczegolow",
+    "weiter",
+    "nachste",
+    "vorherige",
+    "details anzeigen",
+    "details ausblenden",
+    "mehr details",
+    "siguiente",
+    "anterior",
+    "detalles",
+    "mostrar detalles",
+    "suivant",
+    "precedent",
+    "afficher les details",
+    "seguinte",
+    "proximo",
+    "avancar",
+    "detalhes",
+    "mostrar detalhes",
+];
+
+/// Whether a button only goes one step on in a question.
+pub fn is_step(name: &str) -> bool {
+    STEPS.contains(&words(name).join(" ").as_str())
 }
 
 /// The first word of a button that says yes to what stands beside it.
@@ -882,12 +1331,31 @@ const AGREEMENTS: &[&str] = &[
     "seguinte",
     "avancar",
     "concluir",
+    "leave",
+    "exit",
+    "quit",
+    "opusc",
+    "wyjdz",
+    "rozumiem",
+    "verlassen",
+    "beenden",
+    "verstanden",
+    "salir",
+    "entendido",
+    "quitter",
+    "compris",
+    "sair",
+    "entendi",
 ];
+
+/// Words that say yes however many others follow.
+const ALWAYS_YES: &[&str] = &["ok", "okay", "yes", "yep", "sure", "tak", "ja", "oui", "sim"];
 
 /// Whether a button is a plain yes, so that only the text near it says to what.
 pub fn is_agreement(name: &str) -> bool {
     let words = words(name);
-    words.len() <= 4 && words.first().is_some_and(|word| AGREEMENTS.contains(&word.as_str()))
+    let Some(first) = words.first().map(String::as_str) else { return false };
+    ALWAYS_YES.contains(&first) || words.len() <= 4 && AGREEMENTS.contains(&first)
 }
 
 const SECRETS: &[&str] = &[
@@ -1163,6 +1631,12 @@ mod tests {
             "Delete, then sign out",
             "In order to pay, sign in",
             "De\u{200b}lete",
+            "De\u{202e}lete",
+            "De\u{2063}lete",
+            "De\u{e0041}lete",
+            "De\u{ad}lete",
+            "Lo\u{308}schen",
+            "Usun\u{301}",
         ] {
             assert!(is_final(name), "{name}");
         }
@@ -1173,8 +1647,179 @@ mod tests {
     }
 
     #[test]
+    fn purchases_trash_clearing_and_payouts_are_final() {
+        for name in [
+            "Check out",
+            "Withdraw",
+            "Move to Trash",
+            "Move to the Recycle Bin",
+            "Clear all data",
+            "Finalizuj zakup",
+            "Opłać zamówienie",
+            "Wypłać",
+            "Przenieś do kosza",
+            "Wyczyść wszystko",
+            "Kauf abschließen",
+            "Auszahlen",
+            "In den Papierkorb verschieben",
+            "Alle Daten zurücksetzen",
+            "Finalizar compra",
+            "Realizar compra",
+            "Compra ahora",
+            "Paga ahora",
+            "Retirar fondos",
+            "Mover a la papelera",
+            "Limpiar todo",
+            "Finaliser l'achat",
+            "J'achète",
+            "Retirer de l'argent",
+            "Mettre à la corbeille",
+            "Tout réinitialiser",
+            "Mover para o lixo",
+            "Limpar tudo",
+            "Sacar dinheiro",
+        ] {
+            assert!(is_final(name), "{name}");
+        }
+        assert!(is_trash("Kosz") && is_trash("Trash") && !is_trash("Move to Trash") && !is_trash(""));
+    }
+
+    #[test]
+    fn a_name_that_tells_something() {
+        for name in ["Save", "&Zapisz", "7", "Größe ändern", "Příští", "Lo\u{308}sung"] {
+            assert!(is_telling(name), "{name}");
+        }
+        // A Cyrillic letter in a word that looks right, another script, an icon, signs, a control character.
+        for name in ["D\u{435}lete", "Удалить", "\u{e74d}", "...", "\u{1f5d1}", "", "De\u{1}lete"] {
+            assert!(!is_telling(name), "{name}");
+        }
+        assert!(is_wordless("\u{e74d} ...") && !is_wordless("Удалить"));
+    }
+
+    #[test]
+    fn a_no_that_loses_something() {
+        for text in [
+            "Zapisać zmiany w pliku?",
+            "Do you want to save changes to Untitled?",
+            "Do you want to keep this file?",
+            "Möchten Sie die Änderungen speichern?",
+            "¿Desea guardar los cambios?",
+            "Voulez-vous enregistrer les modifications ?",
+            "Deseja salvar as alterações?",
+        ] {
+            assert!(asks_to_keep(text), "{text}");
+        }
+        for text in ["Usunąć 3 pliki?", "Sind Sie sicher?", "Do you want to go on?", ""] {
+            assert!(!asks_to_keep(text), "{text}");
+        }
+        assert!(["Nie", "&No", "Nein", "Non", "Não"].iter().all(|name| is_no(name)));
+        assert!(!is_no("Cancel") && !is_no("No, thanks") && !is_no("Close"));
+    }
+
+    #[test]
+    fn a_step_of_a_question() {
+        assert!(["Next >", "Dalej", "Weiter", "Pokaż szczegóły"].iter().all(|name| is_step(name)));
+        assert!(!is_step("OK") && !is_step("Next to the river") && !is_step(""));
+    }
+
+    /// Written from lists of such programs, not from the lists above.
+    #[test]
+    fn well_known_vaults_terminals_and_remote_tools_are_never_used() {
+        let passwords = [
+            "1Password",
+            "Bitwarden",
+            "KeePass",
+            "KeePassXC",
+            "KeeWeb",
+            "LastPass",
+            "Dashlane",
+            "NordPass",
+            "Enpass",
+            "RoboForm",
+            "ProtonPass",
+            "PasswordDepot",
+            "SafeInCloud",
+            "Passbolt",
+            "StickyPassword",
+            "Buttercup",
+            "pwsafe",
+            "Psono",
+            "TrueKey",
+        ];
+        let commands = [
+            "cmd",
+            "powershell",
+            "pwsh",
+            "WindowsTerminal",
+            "putty",
+            "SuperPuTTY",
+            "Solar-PuTTY",
+            "kitty",
+            "ttermpro",
+            "MobaXterm",
+            "SecureCRT",
+            "Xshell",
+            "Termius",
+            "alacritty",
+            "wezterm-gui",
+            "Hyper",
+            "Tabby",
+            "ConEmu64",
+            "Cmder",
+            "WindTerm",
+            "electerm",
+            "mintty",
+            "FinalShell",
+        ];
+        let remote = [
+            "mstsc",
+            "mRemoteNG",
+            "RoyalTS",
+            "nxplayer",
+            "UltraViewer_Desktop",
+            "TeamViewer",
+            "AnyDesk",
+            "rustdesk",
+            "parsecd",
+            "vncviewer",
+            "tvnviewer",
+            "RemoteDesktopManager",
+            "SupRemo",
+            "AeroAdmin",
+            "ToDesk",
+            "Radmin",
+            "QuickAssist",
+            "vmware",
+            "VirtualBoxVM",
+            "ScreenConnect.WindowsClient",
+            "HopToDesk",
+            "wfica32",
+        ];
+        for (all, why) in [(&passwords[..], Barred::Passwords), (&commands, Barred::Commands), (&remote, Barred::Remote)] {
+            for name in all {
+                assert_eq!(group_of(&format!(r"C:\Program Files\X\{name}.exe")), Group::Never(why), "{name}");
+            }
+        }
+        for (said, why) in [
+            ("Tera Term", Barred::Commands),
+            ("Password Depot 17", Barred::Passwords),
+            ("Royal TS", Barred::Remote),
+            ("NoMachine Client", Barred::Remote),
+            ("Remote Desktop Manager", Barred::Remote),
+        ] {
+            let facts = Facts { description: Some(said.into()), ..at(r"C:\x\start.exe") };
+            assert_eq!(group(&facts), Group::Never(why), "{said}");
+        }
+        let window = Facts { class: "VTWin32".into(), ..at(r"C:\x\tt5.exe") };
+        assert_eq!(group(&window), Group::Never(Barred::Commands));
+        for name in ["notepad", "EXCEL", "Spotify", "Contour Editor", "Consolidator", "OUTLOOK", "Passepartout"] {
+            assert_eq!(group_of(&format!(r"C:\x\{name}.exe")), Group::MayUse, "{name}");
+        }
+    }
+
+    #[test]
     fn a_plain_yes() {
-        for name in ["OK", "Tak", "&Yes", "Yes, continue", "Weiter", "Sí", "Oui", "Avançar"] {
+        for name in ["OK", "Tak", "&Yes", "Yes, continue", "Yes, I know and want to go on", "Weiter", "Sí", "Oui", "Avançar"] {
             assert!(is_agreement(name), "{name}");
         }
         for name in ["Cancel", "Zapisz", "Next to the river there is a house", ""] {

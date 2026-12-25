@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -15,14 +14,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
 };
 
+use super::final_press::{Around, asks_first, texts_in, way_to};
 use super::frame::Frame;
 use super::program::{self, Known, Programs};
 use super::start::{self, Installed};
-use super::tree::{Element, Press, Reader, Seen, press_of};
+use super::tree::{Element, Reader, Seen, press_of};
 use super::{Hwnd, Rect, picture};
-use crate::helper::{Found, Incoming, Outgoing, Reply, Request, Row, Start};
+use crate::helper::{Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
 use crate::model::{Action, Area, Barred, ControlError, Direction, Outcome, Picture, PictureProblem, Step, StepKind, Target};
-use crate::policy::{self, Group, file_stem};
+use crate::policy::{Group, file_stem, is_telling};
 use crate::text::{self, Kind, Line, Node};
 
 /// How long a program has to answer a press before the agent hears what changed.
@@ -101,33 +101,18 @@ pub fn run() -> i32 {
         std::process::exit(0);
     });
 
-    let is_used = Arc::new(AtomicBool::new(false));
-    watch_lock(is_used.clone());
     let mut server = is_ready.then(|| Server::new(&start)).flatten();
     while let Ok((id, request)) = asked.recv() {
         let call = Call { id, cancelled: cancelled.clone() };
-        is_used.store(!matches!(request, Request::Rest), Ordering::Release);
         let answer = match &mut server {
             Some(server) => server.answer(request, &call),
             None => Err(ControlError::Failed),
         };
         cancelled.lock().remove(&id);
-        say(&Outgoing::Answer { id, answer });
+        let numbers = server.as_ref().map_or(start.numbers, Server::numbers);
+        say(&Outgoing::Answer { id, answer, numbers });
     }
     0
-}
-
-/// Tells the app when the user locks the computer during a control.
-fn watch_lock(is_used: Arc<AtomicBool>) {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-            if is_used.load(Ordering::Acquire) && program::is_locked() {
-                is_used.store(false, Ordering::Release);
-                say(&Outgoing::Locked);
-            }
-        }
-    });
 }
 
 /// What the agent knows about a window.
@@ -142,8 +127,11 @@ struct Server {
     programs: Programs,
     reader: Reader,
     frame: Frame,
-    /// The windows the agent heard about; the number is the place in the list and never means another window.
+    /// The windows the agent heard about; the number is the place in the list, after those of the helpers before this one, and
+    /// never means another window.
     windows: Vec<(Hwnd, u32)>,
+    /// The last number of a window an earlier helper gave.
+    earlier: u32,
     looks: HashMap<u32, Look>,
     installed: Option<Vec<Installed>>,
 }
@@ -160,12 +148,18 @@ impl Server {
     fn new(start: &Start) -> Option<Self> {
         Some(Self {
             programs: Programs::new(start.scope.clone(), start.app),
-            reader: Reader::new().ok()?,
+            reader: Reader::new(start.numbers.element).ok()?,
             frame: Frame::start(),
             windows: Vec::new(),
+            earlier: start.numbers.window,
             looks: HashMap::new(),
             installed: None,
         })
+    }
+
+    /// The last numbers given.
+    fn numbers(&self) -> Numbers {
+        Numbers { window: self.earlier + self.windows.len() as u32, element: self.reader.next }
     }
 
     fn answer(&mut self, request: Request, call: &Call) -> Result<Reply, ControlError> {
@@ -236,7 +230,7 @@ impl Server {
 
     /// The window with this number, as long as it is the same one.
     fn window(&self, number: u32) -> Result<Hwnd, ControlError> {
-        let known = (number as usize).checked_sub(1).and_then(|at| self.windows.get(at));
+        let known = number.checked_sub(self.earlier + 1).and_then(|at| self.windows.get(at as usize));
         let (window, pid) = known.copied().ok_or(ControlError::NoWindow)?;
         if program::exists(window) && program::pid_of(window) == pid { Ok(window) } else { Err(ControlError::NoWindow) }
     }
@@ -247,7 +241,7 @@ impl Server {
             self.windows.push(entry);
             self.windows.len() - 1
         });
-        at as u32 + 1
+        self.earlier + at as u32 + 1
     }
 
     /// The windows of a program, the front one first.
@@ -318,7 +312,10 @@ impl Server {
         let mut is_part = |other| programs.part(other, &open.known).is_some();
         let mut seen = self.reader.read(open.window, pid, &mut is_part).map_err(named)?;
         for popup in popups(open.window) {
-            let Ok(more) = self.reader.read(popup, program::pid_of(popup), &mut is_part) else { continue };
+            let Ok(mut more) = self.reader.read(popup, program::pid_of(popup), &mut is_part) else {
+                seen.is_whole &= !program::exists(popup);
+                continue;
+            };
             if seen.elements.contains_key(&more.root.number) {
                 continue;
             }
@@ -328,18 +325,19 @@ impl Server {
             for (number, element) in more.elements {
                 seen.elements.entry(number).or_insert(element);
             }
+            more.root.is_dialog |= is_question(popup);
             seen.root.children.push(more.root);
         }
+        seen.is_whole &= !misses_page(&program::class_of(open.window), &seen.root);
         Ok(seen)
     }
 
     /// The same, with patience for browsers: they describe a page only after the first question about it.
     fn read_patiently(&mut self, open: &Open, call: &Call) -> Result<Seen, ControlError> {
         let class = program::class_of(open.window);
-        let is_slow = class.starts_with("Chrome_WidgetWin") || class.starts_with("Mozilla");
         let mut seen = self.read(open)?;
         for _ in 0..3 {
-            if !is_slow || has_page(&seen.root) {
+            if !misses_page(&class, &seen.root) {
                 break;
             }
             call.sleep(Duration::from_millis(400))?;
@@ -365,9 +363,11 @@ impl Server {
         self.frame.show(open.window, color);
         let done = match act {
             Action::Look { find, page, .. } => self.look(&open, find.as_deref(), page.unwrap_or(1), call),
-            Action::Picture { area, .. } => self.picture(&open, area.as_ref()),
+            Action::Picture { area, .. } => self.picture(&open, area.as_ref(), call),
             Action::Click { element, double, .. } => return self.click(&open, *element, *double, agreed, call),
-            Action::Type { element, text, replace, .. } => self.type_text(&open, *element, text, *replace, call),
+            Action::Type { element, text, replace, .. } => {
+                return self.type_text(&open, *element, (text, *replace), agreed, call);
+            }
             Action::Scroll { element, direction, pages, .. } => self.scroll(&open, *element, *direction, *pages, call),
             Action::Wait { text, gone, seconds, .. } => self.wait(&open, text.as_deref(), *gone, *seconds, color, call),
             Action::Programs | Action::Open { .. } | Action::Done => Err(ControlError::Failed),
@@ -437,8 +437,8 @@ impl Server {
         self.title(number, window)
     }
 
-    fn picture(&mut self, open: &Open, area: Option<&Area>) -> Result<Outcome, ControlError> {
-        let seen = self.read(open)?;
+    fn picture(&mut self, open: &Open, area: Option<&Area>, call: &Call) -> Result<Outcome, ControlError> {
+        let seen = self.read_patiently(open, call)?;
         let no = |why| ControlError::NoPicture { why };
         let place = program::rect_of(open.window).ok_or(ControlError::NoWindow)?;
         let part = match area {
@@ -473,7 +473,7 @@ impl Server {
         }
         let mut shot = picture::take(open.window)?;
         // Again after the picture: a password field that came in between is painted over as well.
-        let after = self.read(open)?;
+        let after = self.read_patiently(open, call)?;
         if !after.is_whole || program::rect_of(open.window) != Some(place) {
             return Err(no(PictureProblem::Passwords));
         }
@@ -548,36 +548,56 @@ impl Server {
         let (element, seen) = self.element(open, number)?;
         let press =
             press_of(element.kind, element.has, element.maker, element.is_open, double).ok_or(ControlError::NotFromHere)?;
-        let label = label_of(&element);
-        let title = program::title_of(open.window);
-        let is_dialog = seen.is_dialog || program::class_of(open.window) == "#32770";
         let mut way = Vec::new();
         way_to(&seen.root, number, &mut way);
-        let node = way.pop().ok_or(ControlError::Changed)?;
-        if asks_first(&seen.root, node, &element.help, press, is_dialog.then_some(title.as_str()))
-            && agreed != Some(label.as_str())
-        {
+        let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
+        let title = program::title_of(open.window);
+        let is_dialog = seen.is_dialog || is_question(open.window);
+        let around = Around { root: &seen.root, title: &title, is_dialog, is_whole: seen.is_whole && !seen.has_foreign };
+        if asks_first(&around, number, &element.help, press) && agreed != Some(label.as_str()) {
             return Ok(Reply::Final { button: label });
         }
         let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
         let now = self.last_check(open, &element, call)?;
-        now.press(press).or_else(|error| if super::tree::is_timeout(&error) { Ok(()) } else { Err(super::tree::why(&error)) })?;
+        now.press(press)?;
         let mut step = Step::new(StepKind::Pressed, Some(&open.known.name));
         step.element = Some(label.clone());
         let text = self.after(open, before, &format!("Pressed {} \"{label}\".", element.kind.word()));
         Ok(Reply::Done(Outcome { text, picture: None, step }))
     }
 
-    fn type_text(&mut self, open: &Open, number: u32, typed: &str, replace: bool, call: &Call) -> Result<Outcome, ControlError> {
+    /// `typed` with whether it comes in place of what is there.
+    fn type_text(
+        &mut self,
+        open: &Open,
+        number: u32,
+        (typed, replace): (&str, bool),
+        agreed: Option<&str>,
+        call: &Call,
+    ) -> Result<Reply, ControlError> {
         let (element, seen) = self.element(open, number)?;
-        let label = label_of(&element);
+        let label = label_of(&element, &[]);
+        let value = element.value()?;
+        let mut way = Vec::new();
+        way_to(&seen.root, number, &mut way);
+        // There is only one way to write from behind: the whole value anew. A text somebody wrote does not survive it.
+        if let (Some(value), Some(node)) = (&value, way.last())
+            && element.is_written_in(value, node)
+        {
+            if !replace {
+                return Err(ControlError::WouldRewrite);
+            }
+            if agreed != Some(label.as_str()) {
+                return Ok(Reply::Final { button: label });
+            }
+        }
         let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
         let now = self.last_check(open, &element, call)?;
-        now.type_text(typed, replace)?;
+        now.type_text(typed, value.as_deref().filter(|_| !replace))?;
         let mut step = Step::new(StepKind::Typed, Some(&open.known.name));
         (step.element, step.text) = (Some(label.clone()), Some(typed.into()));
         let text = self.after(open, before, &format!("Typed into \"{label}\"."));
-        Ok(Outcome { text, picture: None, step })
+        Ok(Reply::Done(Outcome { text, picture: None, step }))
     }
 
     fn scroll(
@@ -744,95 +764,31 @@ fn popups(window: Hwnd) -> Vec<Hwnd> {
     all
 }
 
+/// Whether a window asks something: a classic question, or one that keeps the window behind it from being used.
+fn is_question(window: Hwnd) -> bool {
+    // SAFETY: a plain query.
+    let owner = unsafe { GetWindow(window.raw(), GW_OWNER) }.ok().map(Hwnd::from);
+    program::class_of(window) == "#32770" || owner.is_some_and(|owner| !program::is_enabled(owner))
+}
+
+/// Whether the window of a browser, or of a program built on one, did not tell its page yet: it does so only after the first
+/// question about it. What is on the page is not known then, nor where its password fields are.
+fn misses_page(class: &str, root: &Node) -> bool {
+    (class.starts_with("Chrome_WidgetWin") || class.starts_with("Mozilla")) && !has_page(root)
+}
+
 /// Whether a browser already told what is on the page.
 fn has_page(node: &Node) -> bool {
     let is_page = node.kind == Kind::Document && !node.children.is_empty();
     is_page || node.children.iter().any(has_page)
 }
 
-/// How the user and the agent call an element.
-fn label_of(element: &Element) -> String {
-    let names = [&element.name, &element.help, &element.id];
-    names
-        .into_iter()
-        .map(|name| text::clean_name(name))
-        .find(|name| !name.is_empty())
-        .unwrap_or_else(|| element.kind.word().into())
-}
-
-/// Whether a press sends, pays or deletes something, so that the user is asked every time.
-fn asks_first(root: &Node, element: &Node, help: &str, press: Press, dialog_title: Option<&str>) -> bool {
-    let (by_name, is_told) = (policy::is_final(&element.name), policy::asks_final(help) || policy::is_final_id(&element.id));
-    if is_told {
-        return true;
-    }
-    match press {
-        Press::Expand | Press::Collapse => return false,
-        // To choose a mail named "Send me the invoice when you are back" sends nothing.
-        Press::Select if matches!(element.kind, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Tab) => {
-            return by_name && element.name.split_whitespace().count() <= 6;
-        }
-        _ if by_name => return true,
-        _ => {}
-    }
-    if !matches!(element.kind, Kind::Button | Kind::Link | Kind::Other) || policy::is_refusal(&element.name) {
-        return false;
-    }
-    // `Do you want to delete it?` with an OK: the nearest question it lies in, drawn in the window or the window itself.
-    let mut way = Vec::new();
-    way_to(root, element.number, &mut way);
-    let inside = way.iter().skip(1).rev().find(|node| node.is_dialog && node.number != element.number);
-    if let Some(inside) = inside {
-        return policy::asks_final(&inside.name) || has_final_text(inside);
-    }
-    if let Some(title) = dialog_title {
-        return policy::asks_final(title) || has_final_text(root);
-    }
-    // Many programs, web pages above all, draw a question without saying that it is one.
-    policy::is_agreement(&element.name) && is_near_final(root, element.number)
-}
-
-/// The nodes from the window to the one with this number, both with it; empty when it is not there.
-fn way_to<'a>(node: &'a Node, number: u32, way: &mut Vec<&'a Node>) -> bool {
-    way.push(node);
-    if node.number == number || node.children.iter().any(|child| way_to(child, number, way)) {
-        return true;
-    }
-    way.pop();
-    false
-}
-
-/// What a node tells by itself, not what can be pressed in it.
-fn told(node: &Node) -> impl Iterator<Item = &str> {
-    let name = matches!(node.kind, Kind::Text | Kind::Header | Kind::Group | Kind::Image | Kind::Document | Kind::Other);
-    let value = node.value.as_deref().filter(|_| node.kind == Kind::Document);
-    name.then_some(node.name.as_str()).into_iter().chain(value)
-}
-
-fn has_final_text(node: &Node) -> bool {
-    told(node).any(policy::asks_final) || node.children.iter().any(has_final_text)
-}
-
-/// Texts that count as near: a question stands before its buttons, a remark sometimes behind them.
-const NEAR_BEFORE: usize = 10;
-const NEAR_AFTER: usize = 3;
-
-fn is_near_final(root: &Node, number: u32) -> bool {
-    fn walk<'a>(node: &'a Node, number: u32, texts: &mut Vec<&'a str>, at: &mut Option<usize>) {
-        if node.number == number {
-            *at = Some(texts.len());
-            return;
-        }
-        texts.extend(told(node).filter(|text| !text.trim().is_empty()));
-        for child in &node.children {
-            walk(child, number, texts, at);
-        }
-    }
-    let (mut texts, mut at) = (Vec::new(), None);
-    walk(root, number, &mut texts, &mut at);
-    let Some(at) = at else { return true };
-    let near = &texts[at.saturating_sub(NEAR_BEFORE)..(at + NEAR_AFTER).min(texts.len())];
-    near.iter().any(|text| policy::asks_final(text))
+/// How the user and the agent call an element: by a name that says something, if it has one. `inside` are the texts in it.
+fn label_of(element: &Element, inside: &[&str]) -> String {
+    let names = [element.name.as_str()].into_iter().chain(inside.iter().copied()).chain([&*element.help, &*element.id]);
+    let names: Vec<String> = names.map(text::clean_name).filter(|name| !name.is_empty()).collect();
+    let told = names.iter().find(|name| is_telling(name)).or(names.first());
+    told.cloned().unwrap_or_else(|| element.kind.word().into())
 }
 
 #[cfg(test)]
@@ -853,71 +809,16 @@ mod tests {
         assert_eq!(picked("Excel", &all).unwrap_err(), ControlError::NoProgram { name: "Excel".into() });
     }
 
-    fn node(number: u32, kind: Kind, name: &str, children: Vec<Node>) -> Node {
-        Node { number, kind, name: name.into(), children, ..Node::default() }
-    }
-
-    fn page(children: Vec<Node>) -> Node {
-        node(1, Kind::Window, "Strona", vec![node(2, Kind::Document, "Sklep", children)])
-    }
-
-    /// Whether a press on number 9 asks, in a window that is no question itself.
-    fn asks(root: &Node, press: Press) -> bool {
-        let mut way = Vec::new();
-        assert!(way_to(root, 9, &mut way));
-        asks_first(root, way[way.len() - 1], "", press, None)
-    }
-
     #[test]
-    fn a_long_name_hides_no_press() {
-        let long = "Delete this account and everything that was ever saved in it";
-        for kind in [Kind::Link, Kind::Item, Kind::Row, Kind::TreeItem] {
-            assert!(asks(&page(vec![node(9, kind, long, vec![])]), Press::Invoke), "{kind:?}");
+    fn a_browser_without_its_page_was_not_read() {
+        let node = |kind, children| Node { kind, children, ..Node::default() };
+        let bars = || node(Kind::Toolbar, vec![node(Kind::Button, vec![])]);
+        let empty = node(Kind::Window, vec![bars(), node(Kind::Document, vec![])]);
+        let page = node(Kind::Window, vec![bars(), node(Kind::Document, vec![node(Kind::Text, vec![])])]);
+        for class in ["Chrome_WidgetWin_1", "MozillaWindowClass"] {
+            assert!(misses_page(class, &node(Kind::Window, vec![bars()])) && misses_page(class, &empty), "{class}");
+            assert!(!misses_page(class, &page), "{class}");
         }
-        // To choose a line of a list starts nothing, unless the program says that it does.
-        let mut row = node(9, Kind::Row, "Send me the invoice when you are back, please", vec![]);
-        assert!(!asks(&page(vec![row.clone()]), Press::Select));
-        assert!(asks(&page(vec![node(9, Kind::Item, "Delete", vec![])]), Press::Select));
-        row.id = "deleteAll".into();
-        assert!(asks(&page(vec![row.clone()]), Press::Select));
-        row.id.clear();
-        assert!(asks_first(&page(vec![row.clone()]), &row, "Deletes the mail", Press::Select, None));
-    }
-
-    #[test]
-    fn a_question_drawn_inside_of_a_window_is_one() {
-        let question = |text: &str, button: &str| Node {
-            is_dialog: true,
-            ..node(5, Kind::Group, "", vec![node(6, Kind::Text, text, vec![]), node(9, Kind::Button, button, vec![])])
-        };
-        assert!(asks(&page(vec![question("Usunąć 3 pliki?", "Rozumiem")]), Press::Invoke));
-        assert!(!asks(&page(vec![question("Usunąć 3 pliki?", "Anuluj")]), Press::Invoke));
-        // The nearest question counts, not the page behind it.
-        let behind = node(4, Kind::Text, "Delete old files", vec![]);
-        assert!(!asks(&page(vec![behind, question("Pick a color", "OK")]), Press::Invoke));
-    }
-
-    #[test]
-    fn a_plain_yes_is_about_the_text_near_it() {
-        let shown = |text: &str, between: usize, button: &str| {
-            let mut all = vec![node(4, Kind::Text, text, vec![])];
-            all.extend((0..between).map(|at| node(20 + at as u32, Kind::Text, "Zdanie", vec![])));
-            all.push(node(50, Kind::Group, "", vec![node(9, Kind::Button, button, vec![])]));
-            page(all)
-        };
-        assert!(asks(&shown("Do you want to permanently delete this file?", 0, "OK"), Press::Invoke));
-        assert!(asks(&shown("Zamówienie zostanie wysłane po zapłaceniu", 3, "Dalej"), Press::Invoke));
-        assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Cancel"), Press::Invoke));
-        assert!(!asks(&shown("Do you want to permanently delete this file?", 0, "Search"), Press::Invoke));
-        assert!(!asks(&shown("Delete old files", 40, "OK"), Press::Invoke));
-        assert!(!asks(&shown("Pick a color", 0, "OK"), Press::Invoke));
-    }
-
-    #[test]
-    fn a_window_that_is_a_question() {
-        let root = node(1, Kind::Window, "", vec![node(9, Kind::Button, "OK", vec![])]);
-        let button = &root.children[0];
-        assert!(asks_first(&root, button, "", Press::Invoke, Some("Usuwanie plików")));
-        assert!(!asks_first(&root, button, "", Press::Invoke, Some("Informacja")));
+        assert!(!misses_page("Notepad", &node(Kind::Window, vec![bars()])));
     }
 }

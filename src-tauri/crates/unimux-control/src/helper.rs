@@ -46,6 +46,15 @@ impl Scope {
     }
 }
 
+/// The last numbers given to windows and elements. They go on from one helper to the next: a number the agent got from an
+/// earlier one means nothing any more, and never something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Numbers {
+    pub window: u32,
+    pub element: u32,
+}
+
 /// The first line the helper gets.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +62,7 @@ pub struct Start {
     pub scope: Scope,
     /// The process of the app: its windows are never touched.
     pub app: u32,
+    pub numbers: Numbers,
 }
 
 /// The program an action is about.
@@ -103,7 +113,8 @@ pub enum Reply {
         rows: Vec<Row>,
     },
     Found(Found),
-    /// Nothing happened yet: this press sends, pays or deletes something, so the user is asked first.
+    /// Nothing happened yet: this press sends, pays or deletes something, or a text would replace one somebody wrote, so the
+    /// user is asked first. `button` is the element.
     Final {
         button: String,
     },
@@ -122,12 +133,7 @@ pub(crate) enum Incoming {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Outgoing {
-    Answer {
-        id: u64,
-        answer: Result<Reply, ControlError>,
-    },
-    /// The user locked the computer.
-    Locked,
+    Answer { id: u64, answer: Result<Reply, ControlError>, numbers: Numbers },
 }
 
 /// Whether this process was started as the helper.
@@ -178,7 +184,7 @@ impl Link {
         program: &std::path::Path,
         args: &[OsString],
         start: Start,
-        on_locked: impl Fn() + Send + 'static,
+        numbers: Arc<Mutex<Numbers>>,
     ) -> Result<Self, ControlError> {
         let program = unimux_exec::Program::Args { program: program.to_path_buf(), args: args.to_vec() };
         let options = PipedOptions { stderr_ring_bytes: 4096, ..PipedOptions::default() };
@@ -199,14 +205,15 @@ impl Link {
         tokio::spawn(async move {
             let mut reader = LineReader::new(stdout, MAX_LINE);
             while let Some(Ok(line)) = reader.next_line().await {
-                match serde_json::from_str(&line) {
-                    Ok(Outgoing::Answer { id, answer }) => {
-                        if let Some(answer_to) = answers.lock().remove(&id) {
-                            let _ = answer_to.send(answer);
-                        }
-                    }
-                    Ok(Outgoing::Locked) => on_locked(),
-                    Err(_) => {}
+                let Ok(Outgoing::Answer { id, answer, numbers: given }) = serde_json::from_str(&line) else { continue };
+                {
+                    // Before the answer goes on: whoever reads it may need the next helper.
+                    let mut last = numbers.lock();
+                    last.window = last.window.max(given.window);
+                    last.element = last.element.max(given.element);
+                }
+                if let Some(answer_to) = answers.lock().remove(&id) {
+                    let _ = answer_to.send(answer);
                 }
             }
             // Dropped senders tell everybody who waits.
@@ -219,6 +226,11 @@ impl Link {
 
     pub fn is_dead(&self) -> bool {
         self.is_dead.load(Ordering::Acquire)
+    }
+
+    /// Whether somebody waits for an answer.
+    pub fn is_busy(&self) -> bool {
+        !self.waiting.lock().is_empty()
     }
 
     /// Ends the process at once, whatever it is doing.
@@ -287,10 +299,12 @@ mod tests {
         assert!(!line.contains('\n'));
         assert!(matches!(serde_json::from_str(&line).unwrap(), Incoming::Ask { id: 7, request } if request == act));
         let error = ControlError::Barred { program: "KeePass".into(), why: crate::model::Barred::Passwords };
-        let line = serde_json::to_string(&Outgoing::Answer { id: 1, answer: Err(error.clone()) }).unwrap();
+        let line =
+            serde_json::to_string(&Outgoing::Answer { id: 1, answer: Err(error.clone()), numbers: Numbers::default() }).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Err(e), .. } if e == error));
         let done = Reply::Final { button: "Wyślij".into() };
-        let line = serde_json::to_string(&Outgoing::Answer { id: 1, answer: Ok(done.clone()) }).unwrap();
+        let line =
+            serde_json::to_string(&Outgoing::Answer { id: 1, answer: Ok(done.clone()), numbers: Numbers::default() }).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Ok(r), .. } if r == done));
     }
 }
