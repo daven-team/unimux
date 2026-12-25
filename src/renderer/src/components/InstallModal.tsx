@@ -212,8 +212,9 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
       case 'proxy': return tr('Pobieranie zostało odrzucone (błąd 403 albo strona HTML zamiast instalatora). Zwykle blokuje je sieć firmowa lub proxy.');
       case 'permission': return hasInstaller ? tr('Brak uprawnień do zapisu w katalogu docelowym. Wybierz oficjalny instalator, który instaluje w katalogu użytkownika (nie używaj sudo).')
         : tr('Brak uprawnień do zapisu w katalogu docelowym. Sprawdź szczegóły albo skorzystaj z instrukcji.');
-      case 'npmMissing': return tr('Nie znaleziono npm. Zainstaluj Node.js albo wybierz inny sposób instalacji.');
-      case 'policy': return tr('Zasady wykonywania skryptów blokują uruchomienie. Wybierz inny sposób instalacji albo skorzystaj z instrukcji.');
+      // An update has no other way to choose.
+      case 'npmMissing': return updating ? tr('Nie znaleziono npm. Zainstaluj Node.js i spróbuj ponownie.') : tr('Nie znaleziono npm. Zainstaluj Node.js albo wybierz inny sposób instalacji.');
+      case 'policy': return updating ? tr('Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.') : tr('Zasady wykonywania skryptów blokują uruchomienie. Wybierz inny sposób instalacji albo skorzystaj z instrukcji.');
       case 'notOnPath': return dir
         ? tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.', { command, dir })
         : tr('Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Dodaj katalog instalacji do PATH i sprawdź ponownie.', { command });
@@ -222,9 +223,12 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
       default: return tr('Instalator zakończył się błędem. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.');
     }
   };
-  const refusalText = (code: string) => (code === 'busy' ? tr('Inna instalacja jest w toku. Poczekaj, aż się zakończy.')
-    : code === 'unavailable' ? tr('Ten sposób instalacji nie jest dostępny na tym komputerze.')
-      : code === 'running' ? tr('Zatrzymaj działające sesje {name} i spróbuj ponownie.', { name }) : tr('Nie udało się uruchomić instalacji.'));
+  const refusalText = (code: string) => {
+    if (code === 'busy') return tr('Inna instalacja jest w toku. Poczekaj, aż się zakończy.');
+    if (code === 'running') return tr('Zatrzymaj działające sesje {name} i spróbuj ponownie.', { name });
+    if (updating) return tr('Nie udało się uruchomić aktualizacji.');
+    return code === 'unavailable' ? tr('Ten sposób instalacji nie jest dostępny na tym komputerze.') : tr('Nie udało się uruchomić instalacji.');
+  };
 
   const title = updating ? tr('Aktualizacja: {name}', { name }) : tr('Zainstaluj {name}', { name });
   const doneText = (version: string | undefined) => {

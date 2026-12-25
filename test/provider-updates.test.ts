@@ -216,6 +216,20 @@ describe('the install window of an update', () => {
     await emit('install:state', { sessionId: 's1', status: 'failed', reason: 'network' });
     expect(tid('dialog-install')!.textContent).toContain('Aktualizacja nie powiodła się');
     expect(tid('dialog-install-choose-another')).toBeNull();
+    const shows = (text: string) => expect(tid('dialog-install')!.textContent).toContain(text);
+    for (const [reason, text] of [
+      ['policy', 'Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.'],
+      ['permission', 'Brak uprawnień do zapisu w katalogu docelowym. Sprawdź szczegóły albo skorzystaj z instrukcji.'],
+      ['npmMissing', 'Nie znaleziono npm. Zainstaluj Node.js i spróbuj ponownie.'],
+    ]) {
+      await emit('install:state', { sessionId: 's1', status: 'failed', reason });
+      shows(text);
+    }
+    for (const error of ['spawn', 'unavailable'] as const) {
+      updateOne.mockResolvedValueOnce({ ok: false, error });
+      await click('dialog-install-retry');
+      shows('Nie udało się uruchomić aktualizacji.');
+    }
     await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
     expect(tid('dialog-install')!.textContent).toContain('Zaktualizowano Gemini do 1.1.0');
     await unmount();

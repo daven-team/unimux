@@ -172,10 +172,10 @@ describe('providers page', () => {
     expect(container.querySelector('.ui-skeleton')).not.toBeNull();
     await act(async () => answer([VIEWS[2]]));
     expect(container.querySelector('.ui-skeleton')).toBeNull();
-    expect(container.textContent).toContain('Nie masz jeszcze połączonych dostawców');
+    expect(container.textContent).toContain('Nie ma tu jeszcze żadnego dostawcy');
     await typeInto(container.querySelector('input[role="searchbox"]') as HTMLInputElement, 'zzz');
     expect(container.textContent).toContain('Brak wyników dla „zzz”');
-    expect(container.textContent).not.toContain('Nie masz jeszcze');
+    expect(container.textContent).not.toContain('Nie ma tu jeszcze');
     await unmount();
     list.mockRejectedValueOnce(new Error('closed'));
     const failed = await mount(h(page.default));

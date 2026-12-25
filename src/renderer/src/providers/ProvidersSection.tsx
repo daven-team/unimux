@@ -196,8 +196,8 @@ export default function ProvidersSection() {
     if (failed && !views.length) {
       return <EmptyState icon="plug" title={tr('Nie udało się wczytać dostawców.')} actions={<Button onClick={() => void refresh()}>{tr('Spróbuj ponownie')}</Button>} />;
     }
-    if (connected.length) return <ProviderList label={tr('Połączeni')} views={connected} {...rows} />;
-    if (!searched) return <EmptyState icon="plug" title={tr('Nie masz jeszcze połączonych dostawców')} description={tr('Włącz dostawcę z listy poniżej.')} />;
+    if (connected.length) return <ProviderList label={tr('Włączeni')} views={connected} {...rows} />;
+    if (!searched) return <EmptyState icon="plug" title={tr('Nie ma tu jeszcze żadnego dostawcy')} description={tr('Włącz dostawcę z listy poniżej.')} />;
     return nothing ? <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query: searched })} /> : null;
   };
 
@@ -206,7 +206,7 @@ export default function ProvidersSection() {
       <DefaultProviderCard views={views} loading={loading} />
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
         <div className="providers-head">
-          <h3 id={`${headingId}-connected`} className="providers-title">{tr('Połączeni')}</h3>
+          <h3 id={`${headingId}-connected`} className="providers-title">{tr('Włączeni')}</h3>
           <div className="providers-actions providers-tools">
             {views.some((view) => view.enabled && hasUpdate(view)) && <Button icon="download" loading={startingAll} testId="provider-update-all" onClick={() => void startAll()}>{tr('Aktualizuj wszystkie')}</Button>}
             <SearchField className="providers-search" value={query} placeholder={tr('Szukaj dostawcy')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />
