@@ -39,7 +39,7 @@ export function useThreadCost(threadId: string): SessionCost | null {
 const startOfDay = (): number => new Date().setHours(0, 0, 0, 0);
 
 /** The start of the current day; a new one comes just after midnight. */
-function useDay(): number {
+export function useDay(): number {
   const [day, setDay] = useState(startOfDay);
   useEffect(() => {
     const midnight = new Date(day);

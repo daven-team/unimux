@@ -7,6 +7,16 @@ import { tr } from '../i18n';
 import { setUi } from '../store';
 import { openMenuAt } from '../ui';
 
+const keyListeners = new Set<(provider: ProviderId) => void>();
+
+/** Tells of every key that was saved as a sign-in: no event of the app does. Answers how to stop. */
+export function onKeySaved(listener: (provider: ProviderId) => void): () => void {
+  keyListeners.add(listener);
+  return () => { keyListeners.delete(listener); };
+}
+
+export const tellKeySaved = (provider: ProviderId): void => { for (const listener of [...keyListeners]) listener(provider); };
+
 /** Opens the sign-in window with a method, or with the choice of methods. */
 export const openProviderSignIn = (provider: ProviderId, method?: number): void => setUi({ modal: { kind: 'providerSignIn', provider, ...(method === undefined ? {} : { method }) } });
 
@@ -29,19 +39,21 @@ export function signInChoices(methods: readonly ProviderSignInMethod[]): Array<{
     .sort((a, b) => rank(methods[a.index]) - rank(methods[b.index]));
 }
 
-/** Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. */
-export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[]): void {
+/** Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. `onOpen`: its window is open. */
+export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], onOpen: () => void = () => {}): void {
   if (provider === 'claude' || provider === 'codex') {
     setUi({ modal: { kind: 'auth', provider, target: { type: 'main' } } });
+    onOpen();
   } else if (methods.length === 1) {
     openProviderSignIn(provider, 0);
+    onOpen();
   } else {
     openMenuAt(el, signInChoices(methods).map(({ index, label, command }) => ({
       id: String(index),
       label: tr(label),
       shortcut: command,
       testId: `provider-signin-method-${index}`,
-      onSelect: () => openProviderSignIn(provider, index),
+      onSelect: () => { openProviderSignIn(provider, index); onOpen(); },
     })));
   }
 }

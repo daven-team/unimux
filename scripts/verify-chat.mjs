@@ -97,10 +97,11 @@ function assertCompleted(model) {
 /** Runs in the page: the agent writes its answer. */
 const isWriting = (m) => m.working && m.entries.some((e) => e.kind === 'item' && e.item.kind === 'agentMessage' && e.streaming && e.item.text !== '');
 
-/** Opens the steps of the last finished turn, which are one row. */
-async function openSteps(ui, model) {
+/** Opens the steps of the last finished turn, which are one row, and the step `id` among them. */
+async function openSteps(ui, model, id) {
   const { turnId } = lastTurn(model);
   await ui.click(`${tid(`chat-row-work:${turnId}`)} ${tid('chat-work-toggle')}[aria-expanded="false"]`);
+  if (id) await ui.click(`${tid(`chat-step-toggle-${id}`)}[aria-expanded="false"]`);
 }
 
 /** Waits until the settings on disk pass `ready` (an expression of `settings`): a restart brings back what is saved. */
@@ -118,12 +119,12 @@ async function lazy(run) {
   assert((await loaded()).some((name) => name.includes('AgentMain')), 'Agent mode loaded no AgentMain chunk');
 }
 
-/** Keeps the lengths the last answer on the page had before the footer of its turn. */
+/** Keeps the lengths the last answer on the page had while its turn ran. */
 const WATCH_ANSWER = `(() => {
   const lengths = window.__answerLengths = [];
   new MutationObserver(() => {
     const length = [...document.querySelectorAll('${rowOf('assistant')}')].at(-1)?.textContent.length ?? 0;
-    if (!document.querySelector('${rowOf('turnFooter')}') && length > (lengths.at(-1) ?? 0)) lengths.push(length);
+    if (document.querySelector('${tid('chat-live')}') && length > (lengths.at(-1) ?? 0)) lengths.push(length);
   }).observe(document.body, { childList: true, subtree: true, characterData: true });
   return true;
 })()`;
@@ -137,7 +138,7 @@ async function streamText(run) {
   const thread = await ui.newThread('hello');
   const model = await ui.turns(thread, 1);
   assertCompleted(model);
-  await ui.see(rowOf('turnFooter'), 'the footer of the turn');
+  await ui.gone(tid('chat-live'), 'line of the running turn');
   const lengths = await page.evaluate('window.__answerLengths');
   assert(lengths.length >= 2, `the answer did not grow on the page: ${js(lengths)}`);
   assert(lastAnswer(model) === text, `the window holds ${js(lastAnswer(model))}`);
@@ -151,11 +152,11 @@ async function toolCalls(run) {
   const model = await ui.turns(await ui.newThread('look around'), 1);
   assertCompleted(model);
   const [command] = items(model, 'command');
-  assert(!(await ui.has(tid(`chat-row-${command.id}`))), 'the steps of the finished turn are not folded');
-  await openSteps(ui, model);
+  assert(!(await ui.has(tid(`chat-step-${command.id}`))), 'the steps of the finished turn are not folded');
+  await openSteps(ui, model, command.id);
   await ui.see(rowOf('steps'), 'the row of steps');
   assert(command?.exitCode === 0, `the command is ${js(command)}`);
-  const card = await ui.text(tid(`chat-row-${command.id}`));
+  const card = await ui.text(tid(`chat-step-${command.id}`));
   assert(card?.includes(command.command) && card.includes('Exit code 0'), `the command card says ${js(card)}`);
 }
 
@@ -167,10 +168,10 @@ async function fileEdit(run) {
   const [change] = items(model, 'fileChange');
   assert(change?.changes[0]?.path.endsWith('hello.txt'), `the file change is ${js(change)}`);
   await openSteps(ui, model);
-  const card = tid(`chat-row-${change.id}`);
-  await ui.see(card, 'the file change card');
+  const card = tid(`chat-step-${change.id}`);
+  await ui.see(card, 'the line of the file change');
   assert(!(await ui.has(tid('git-diff-line'))), 'a diff is open before anybody asked');
-  await ui.click(`${card} ${tid('chat-diff-toggle-0')}`);
+  await ui.click(tid(`chat-step-toggle-${change.id}`));
   await ui.see(`${card} ${tid('git-diff-line')}`, 'the lines of the diff');
 }
 
@@ -198,7 +199,7 @@ async function approval(run) {
   assert(outcome(model, second)?.kind === 'deny' && outcome(model, second).by === 'user', `Escape gave ${js(outcome(model, second))}`);
   assert(lastAnswer(model) === 'I left the build folder in place.', `the agent went on with ${js(lastAnswer(model))}`);
   await openSteps(ui, model);
-  const row = tid(`chat-row-approval:${second}`);
+  const row = tid(`chat-step-approval:${second}`);
   await ui.see(row, 'the row of the denied request');
   assert((await ui.text(row)).includes('Denied'), `the row of the denied request says ${js(await ui.text(row))}`);
 }
@@ -299,9 +300,7 @@ async function crashMidTurn(run) {
   assert(after.row === before.row && Math.abs(after.offset - before.offset) <= 1, `the list went from ${js(before)} to ${js(after)}`);
 
   await ui.click(tid('chat-new-messages'));
-  const ended = tid(`chat-row-turn:${turnId}`);
-  await ui.see(`${ended}${rowOf('turnFooter')}`, 'the footer of the failed turn');
-  await ui.see(`${ended}${rowOf('error')}`, 'the error of the failed turn');
+  await ui.see(tid(`chat-error-${turnId}`), 'the error of the failed turn');
   await ui.gone(tid('chat-new-messages'), 'button to the new messages');
 }
 

@@ -11,7 +11,7 @@ import { useI18n } from '../i18n';
 import { closeModal, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { Button, Callout, Dialog, Field, Input, toast } from '../ui';
-import { signInChoices } from './signIn';
+import { signInChoices, tellKeySaved } from './signIn';
 
 const CLOSE_AFTER_SUCCESS_MS = 1200;
 
@@ -56,6 +56,7 @@ function ApiKeyForm({ id, name, method }: FormProps) {
     setFailed(!ok);
     if (!ok) return;
     toast({ tone: 'ok', text: tr('Zapisano klucz API') });
+    tellKeySaved(id);
     closeModal();
   };
   return (

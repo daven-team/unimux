@@ -8,6 +8,9 @@ export const RowThread = createContext('');
 /** Its id; empty outside a thread. */
 export const useRowThread = (): string => useContext(RowThread);
 
+/** The chat stands in a small window: its rows show less. */
+export const CompactChat = createContext(false);
+
 /** The place of the card on screen among the requests that wait; `null` while there is only one. */
 export const CardPlace = createContext<Place | null>(null);
 

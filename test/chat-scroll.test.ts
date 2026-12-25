@@ -61,10 +61,10 @@ describe('chat scrolling', () => {
     expect(anchorAt([], [], 0)).toBeNull();
   });
 
-  it('counts the messages added at the end, without turn footers', () => {
+  it('counts the messages added at the end, without the ends of turns', () => {
     const before = [row('u1', 'user'), row('a1')];
     expect(appendedRows(before, [row('u0', 'user'), ...before])).toEqual([]);
-    expect(appendedRows(before, [...before, row('turn:1', 'turnFooter'), row('u2', 'user'), row('a2')]).map((r) => r.key)).toEqual(['u2', 'a2']);
+    expect(appendedRows(before, [...before, row('turn:1', 'stopped'), row('u2', 'user'), row('a2')]).map((r) => r.key)).toEqual(['u2', 'a2']);
     expect(appendedRows(before, [row('x')])).toEqual([]);
   });
 });

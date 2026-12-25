@@ -39,15 +39,14 @@ const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 
 describe('pictures of steps', () => {
-  it('shows a few of all steps while they are folded, and those of each step when they are open', async () => {
+  it('shows those of each step under its line, a few and the number of the others', async () => {
     await show('steps', { a: call('a', pictures('a', 3)), b: call('b', pictures('b', 6)), c: call('c') });
-    expect(shown()).toEqual(['a0', 'a1', 'a2', 'b0']);
-    expect(q('chat-media-b0').textContent).toBe('+5');
-    expect(await axeViolations(mounted!.container)).toEqual([]);
-
-    await click(q('chat-steps-toggle'));
     expect(shown()).toEqual(['a0', 'a1', 'a2', 'b0', 'b1', 'b2', 'b3']);
     expect(q('chat-media-b3').textContent).toBe('+2');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    // Open, the step shows them once.
+    await click(q('chat-step-toggle-a'));
+    expect(shown()).toEqual(['a0', 'a1', 'a2', 'b0', 'b1', 'b2', 'b3']);
   });
 
   it('opens the viewer with all of them', async () => {
@@ -58,7 +57,8 @@ describe('pictures of steps', () => {
   });
 
   it('shows those of a command below its output, and one that is too large to draw as a file', async () => {
-    await show('command', { c: command([...pictures('c', 1), huge]) });
+    await show('steps', { c: command([...pictures('c', 1), huge]) });
+    await click(q('chat-step-toggle-c'));
     expect(shown()).toEqual(['c0']);
     expect(q('chat-media-huge').textContent).toContain('huge0.png');
     // Its card has no space of its own: the tiles would touch the border, and a focused one would be cut.
@@ -67,10 +67,9 @@ describe('pictures of steps', () => {
   });
 
   it('counts with their height before they are drawn', () => {
-    const height = (media: ChatMedia[], kind: 'steps' | 'command' = 'steps') => estimateRowHeight({ kind, media }, 800) - estimateRowHeight({ kind }, 800);
+    const height = (media: ChatMedia[]) => estimateRowHeight({ kind: 'steps', media }, 800) - estimateRowHeight({ kind: 'steps' }, 800);
     expect(height(pictures('a', 1))).toBe(64 + 8);
     expect(height(pictures('a', 9))).toBe(64 + 8);
     expect(height([huge])).toBe(50 + 8);
-    expect(height(pictures('a', 1), 'command')).toBe(8 + 64 + 8);
   });
 });

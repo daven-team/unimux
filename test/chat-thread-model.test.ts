@@ -25,7 +25,7 @@ describe('thread model', () => {
     expect(m.entries.get('u1')).toBe(user);
   });
 
-  it('groups consecutive reasoning, tool calls and web searches of a turn into one steps row', () => {
+  it('groups the steps that follow each other in a turn into one row', () => {
     const m = applyEvents(createThreadModel('t1'), [
       { type: 'itemCompleted', item: { id: 'r1', turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'think' } },
       { type: 'itemCompleted', item: { id: 'k1', turnId: turn, startedAt: 2, endedAt: 3, kind: 'toolCall', server: 'unimux', name: 'grids', inputSummary: '{}', resultSummary: 'ok', isError: false } },
@@ -33,9 +33,7 @@ describe('thread model', () => {
       { type: 'itemCompleted', item: { id: 'c1', turnId: turn, startedAt: 4, endedAt: 5, kind: 'command', command: 'npm test', cwd: 'C:/p', exitCode: 1, outputTail: 'x', durationMs: 10 } },
       { type: 'itemCompleted', item: { id: 'r2', turnId: turn, startedAt: 6, endedAt: 7, kind: 'reasoning', text: 'again' } },
     ], vis);
-    expect(rowsOf(m).map((r) => [r.kind, r.entryIds.join(',')])).toEqual([
-      ['steps', 'r1,k1,w1'], ['command', 'c1'], ['steps', 'r2'],
-    ]);
+    expect(rowsOf(m).map((r) => [r.kind, r.entryIds.join(',')])).toEqual([['steps', 'r1,k1,w1,c1,r2']]);
   });
 
   it('marks where the answer to each message of the user begins, and only there', () => {
@@ -46,6 +44,52 @@ describe('thread model', () => {
     // A page that begins in the middle of an answer, and a turn that ended without one.
     expect(answers([{ type: 'itemCompleted', item: msg('a1', 'one', 2) }])).toEqual([]);
     expect(answers([user('u1'), { type: 'turnEnded', turnId: turn, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'itemCompleted', item: msg('a1', 'one', 2) }])).toEqual([]);
+  });
+
+  it('says when the user wrote above the first message and after a pause, not above every one', () => {
+    const minute = 60_000;
+    const at = (seq: number, time: number, event: ThreadEvent) => ({ seq, at: time * minute, event });
+    const user = (id: string): ThreadEvent => ({ type: 'userMessage', itemId: id, text: 'hi', attachments: [] });
+    const answer = (id: string, end: number): ThreadEvent => ({ type: 'itemCompleted', item: { ...msg(id, 'x', end * minute), startedAt: end * minute } });
+    const events = [at(1, 100, user('u1')), at(2, 130, answer('a1', 130)), at(3, 189, user('u2')), at(4, 190, answer('a2', 190)), at(5, 251, user('u3'))];
+    const stamps = (hasOlder: boolean) => rowsOf(applyPage(createThreadModel('t1'), { threadId: 't1', events, cursor: hasOlder ? 'c' : null, hasOlder }, 'tail')).flatMap((r) => (r.stamp ? [[r.key, r.stamp / minute]] : []));
+    expect(stamps(false)).toEqual([['u1', 100], ['u3', 251]]);
+    // What came before is not known yet.
+    expect(stamps(true)).toEqual([['u3', 251]]);
+  });
+
+  it('keeps a request nobody answered in sight until the user writes, without the notice that says it again', () => {
+    const request = { requestId: 'q1', kind: 'command' as const, summary: 'npm publish', details: null, options: [] };
+    const events: ThreadEvent[] = [
+      { type: 'turnStarted', turnId: turn, origin: 'user' }, { type: 'userMessage', itemId: `${turn}:0`, text: 'go', attachments: [] },
+      { type: 'itemCompleted', item: { id: 'c1', turnId: turn, startedAt: 4, endedAt: 5, kind: 'command', command: 'ls', cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } },
+      { type: 'approval', request }, { type: 'approvalDone', requestId: 'q1', decision: { optionId: '', kind: 'deny', by: 'timeout' } },
+      { type: 'notice', level: 'warning', key: 'Prośba o zgodę wygasła bez odpowiedzi i została odrzucona.', params: {} },
+      { type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5000 },
+    ];
+    const folding = { isOpenByDefault: false, chosen: new Map() };
+    const m = applyEvents(createThreadModel('t1'), events, vis);
+    expect(rowsOf(m, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed']);
+    const next = applyEvents(m, [{ type: 'userMessage', itemId: 't1:2:0', text: 'again', attachments: [] }], vis);
+    expect(rowsOf(next, folding).map((r) => r.kind)).toEqual(['user', 'work', 'user']);
+    // What a helper or a routine sends is no word of the user.
+    const told = applyEvents(m, [{ type: 'turnStarted', turnId: 't1:2', origin: 'wait' }, { type: 'userMessage', itemId: 't1:2:0', text: 'done', attachments: [] }], vis);
+    expect(rowsOf(told, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed', 'user']);
+    // Several stand in one row.
+    const both = applyEvents(m, [{ type: 'approval', request: { ...request, requestId: 'q2' } }, { type: 'approvalDone', requestId: 'q2', decision: { optionId: '', kind: 'deny', by: 'timeout' } }], vis);
+    expect(rowsOf(both, folding).filter((r) => r.kind === 'missed').map((r) => r.entryIds)).toEqual([['approval:q1', 'approval:q2']]);
+    // One the user answered was never missed.
+    const answered = applyEvents(createThreadModel('t1'), events.map((e) => (e.type === 'approvalDone' ? { ...e, decision: { ...e.decision, by: 'user' as const } } : e)), vis);
+    expect(rowsOf(answered, folding).map((r) => r.kind)).not.toContain('missed');
+  });
+
+  it('asks for a sign-in once', () => {
+    const notice: ThreadEvent = { type: 'notice', level: 'error', key: 'Zaloguj się do {provider}, aby kontynuować.', params: { provider: 'Claude Code' } };
+    const kinds = (events: ThreadEvent[]) => rowsOf(applyEvents(createThreadModel('t1'), events, vis)).map((r) => r.key);
+    expect(kinds([notice, notice, notice])).toEqual(['notice:2']);
+    const failed: ThreadEvent = { type: 'turnEnded', turnId: turn, status: { status: 'failed', kind: 'auth', message: '401' }, durationMs: 5 };
+    expect(kinds([failed, notice])).toEqual([`error:${turn}`]);
+    expect(kinds([failed, { ...notice, key: 'x' } as ThreadEvent])).toEqual([`error:${turn}`, 'notice:0']);
   });
 
   it('gives shown files a row of their own between the steps', () => {
@@ -62,14 +106,14 @@ describe('thread model', () => {
     expect(m.entries.get('approval:q1')).toMatchObject({ outcome: { by: 'user' } });
   });
 
-  it('ends a crashed turn with a failed footer and an error row', () => {
+  it('ends a crashed turn with an error row', () => {
     const m = applyEvents(createThreadModel('t1'), [
       { type: 'turnStarted', turnId: turn, origin: 'user' },
       { type: 'itemStarted', item: msg('a1', 'half') },
       { type: 'turnEnded', turnId: turn, status: { status: 'failed', kind: 'process-exited', message: 'exit 3' }, durationMs: 900 },
       { type: 'sessionEnded', reason: 'crashed' },
     ], vis);
-    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter', 'error']);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'error']);
     expect(m.entries.get('a1')).toMatchObject({ streaming: false });
     expect(m.working).toBe(false);
   });
@@ -133,6 +177,22 @@ describe('thread model', () => {
     expect(m.hasOlder).toBe(true);
   });
 
+  it('keeps the message that began the newest turn however long its work gets, until the next one', () => {
+    const steps = (count: number): ThreadEvent[] => Array.from({ length: count }, (_, i) => ({ type: 'itemCompleted', item: { id: `c${i}`, turnId: turn, startedAt: 4, endedAt: 5, kind: 'command', command: 'ls', cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } }));
+    const user = (id: string): ThreadEvent => ({ type: 'userMessage', itemId: `${id}:0`, text: 'go', attachments: [] });
+    const fold = { isOpenByDefault: false, chosen: new Map() };
+    const kindsOf = (m: ReturnType<typeof trimToTail>) => rowsOf(m, fold).map((r) => r.kind);
+    const events: ThreadEvent[] = [user('t1:0'), { type: 'turnEnded', turnId: 't1:0', status: { status: 'completed' }, durationMs: 1 }, { type: 'turnStarted', turnId: turn, origin: 'user' }, user(turn), ...steps(320)];
+    let m = trimToTail(applyEvents(createThreadModel('t1'), events, vis));
+    expect(kindsOf(m)).toEqual(['user', 'user']);
+    m = trimToTail(applyEvents(m, [{ type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5000 }], vis));
+    expect(kindsOf(m)).toEqual(['user', 'user', 'work']);
+    m = trimToTail(applyEvents(m, [{ type: 'turnStarted', turnId: 't1:2', origin: 'user' }, user('t1:2')], vis));
+    expect(m.order).toHaveLength(MAX_HELD_ITEMS);
+    // Not without end.
+    expect(trimToTail(applyEvents(createThreadModel('t1'), [...events, ...steps(3000).slice(320)], vis)).order).toHaveLength(1200);
+  });
+
   it('prepends an older page and drops the newest beyond 900 while browsing', () => {
     let m = applyPage(createThreadModel('t1'), { threadId: 't1', events: Array.from({ length: 300 }, (_, i) => ({ seq: 1000 + i, at: 1, event: { type: 'itemCompleted', item: msg(`n${i}`, 'x', 2) } })), cursor: 'f:100', hasOlder: true }, 'tail');
     for (let p = 0; p < 3; p++) {
@@ -156,11 +216,9 @@ describe('thread model', () => {
     let m = applyPage(createThreadModel('t1'), page(10, [usage(1, null), ended], 'f:10'), 'tail');
     m = applyEvents(m, [usage(2, 0.5)], vis);
     expect(m.entries.get(`turn:${turn}`)).toMatchObject({ usage: { tokens: { inputUncached: 3, inputCached: null, output: 3 }, reportedCostUsd: 0.5 } });
-    const before = rowsOf(m)[0].version;
     m = applyPage(m, page(8, [usage(4, 0.25), done('a1')], null), 'older');
     expect(m.entries.get(`turn:${turn}`)).toMatchObject({ usage: { tokens: { inputUncached: 7 }, reportedCostUsd: 0.75 } });
-    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant', 'turnFooter']);
-    expect(rowsOf(m)[1].version).not.toBe(before);
+    expect(rowsOf(m).map((r) => r.kind)).toEqual(['assistant']);
   });
 
   it('joins an item and an approval that span two pages', () => {
@@ -320,7 +378,7 @@ describe('thread model', () => {
   it('shows one notice for a crash the service also reports', () => {
     const key = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
     const m = applyEvents(createThreadModel('t1'), [{ type: 'sessionEnded', reason: 'crashed' }, { type: 'notice', level: 'warning', key, params: {} }], vis);
-    expect(m.order.map((k) => m.entries.get(k))).toEqual([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
+    expect(m.order.map((k) => m.entries.get(k))).toMatchObject([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
   });
 
   it('has one row for a crash in the middle of a turn: the end of the turn', () => {

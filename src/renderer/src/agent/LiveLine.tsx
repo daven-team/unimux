@@ -1,32 +1,36 @@
-/** The last line of the chat while a turn runs: what the agent does now and for how long. */
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+/** The last line of the chat while a turn runs: the face of the agent, what it does now and for how long. The steps are behind it. */
+import { memo, useEffect, useId, useReducer, useRef } from 'react';
+import type { ChatThread } from '../../../shared/chat';
 import type { MessageParams, MessageKey } from '../../../shared/i18n';
+import { wordOf } from '../../../shared/stateMarks';
 import { useI18n } from '../i18n';
-import { Icon } from '../ui/Icon';
-import { Spinner } from '../ui/Spinner';
-import { useSeenThreadId } from './agentUi';
+import { Button } from '../ui/Button';
+import { AgentAvatar } from './AgentAvatar';
+import { moodOf } from './agentDirectory';
+import { useAgent, useSeenThreadId } from './agentUi';
 import { formatDuration } from './chatText';
 import { liveState, type Live as Work } from './liveState';
 import { useIsStopping } from './stopping';
+import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
+import { setTurnOpen } from './turnFolds';
+import { useSettled } from './useSettled';
 
-/** What lasts shorter is not worth a line, */
-const STAND_MS = 700;
-/** but with one short step after another the line still goes on. */
-const LONGEST_STAND_MS = 2100;
 /** The clock starts here. */
 const CLOCK_FROM_MS = 5000;
 
 /** Once the user pressed stop, whatever still goes on is about to end. */
-type Live = Work | { kind: 'stopping'; since: null };
+type Live = Work | { kind: 'stopping' | 'starting'; since: null };
 const STOPPING = JSON.stringify({ kind: 'stopping', since: null } satisfies Live);
+const STARTING = JSON.stringify({ kind: 'starting', since: null } satisfies Live);
 
 type Say = (key: MessageKey, params?: MessageParams) => string;
 
 function textOf(live: Live, tr: Say): string {
   switch (live.kind) {
     case 'stopping': return tr('Zatrzymuje się');
-    case 'waiting': return tr('Czeka na Ciebie');
+    case 'starting': return tr('Budzi się');
+    case 'waiting': return tr(wordOf(live.for)!.key);
     case 'retry':
       return live.max === null
         ? tr('Zapytanie się nie udało, próbuje ponownie ({attempt})', { attempt: live.attempt })
@@ -39,25 +43,6 @@ function textOf(live: Live, tr: Say): string {
   }
 }
 
-/** `now` once it stood for a moment; what was shown stays until then. */
-function useSettled(now: string): Live | null {
-  const [shown, show] = useState('null');
-  /** Since when something else goes on; 0: nothing else does. */
-  const since = useRef(0);
-  useEffect(() => {
-    const isShown = now === shown;
-    if (isShown && since.current === 0) return undefined;
-    since.current ||= Date.now();
-    const timer = setTimeout(() => {
-      since.current = 0;
-      show(now);
-      // Back between two short steps for an instant is not back.
-    }, isShown ? STAND_MS : Math.min(STAND_MS, Math.max(0, since.current + LONGEST_STAND_MS - Date.now())));
-    return () => clearTimeout(timer);
-  }, [now, shown]);
-  return useMemo(() => JSON.parse(shown) as Live | null, [shown]);
-}
-
 /** The time since the start, or until the next try. Its timer runs only while somebody can see it. */
 function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
   const { tr } = useI18n();
@@ -68,43 +53,73 @@ function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [isSeen]);
-  if (live.kind === 'waiting') return null;
+  if (live.kind === 'waiting' || live.kind === 'starting') return null;
   const now = Date.now();
   const left = live.kind === 'retry' && live.nextAt !== null ? live.nextAt - now : 0;
   const passed = live.since === null ? 0 : now - live.since;
   if (left < 1000 && passed < CLOCK_FROM_MS) return null;
   return (
-    <span className="chat-live__clock" data-testid="chat-live-clock">
+    <span data-testid="chat-live-clock">
       {left >= 1000 ? tr('za {time}', { time: formatDuration(left) }) : formatDuration(Math.floor(passed / 1000) * 1000)}
     </span>
   );
 }
 
-function Line({ threadId }: { threadId: string }) {
+interface LineProps {
+  threadId: string;
+  /** The turn that runs, once it has steps to show. */
+  turnId: string | null;
+  isOpen: boolean;
+}
+
+/** The one face of the window that moves. */
+function Face({ thread, isWaiting }: { thread: ChatThread; isWaiting: boolean }) {
+  const agent = useAgent(thread.agentRef, thread.provider);
+  return <AgentAvatar agent={agent} size="live" mood={moodOf([thread], agent, isWaiting ? 'needsYou' : 'working')} />;
+}
+
+function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: boolean }) {
   const { tr } = useI18n();
+  const id = useId();
+  const thread = useThread(threadId);
   const isStopping = useIsStopping(threadId);
   const work = useThreadValue(threadId, (m) => JSON.stringify(liveState(m)));
-  const live = useSettled(isStopping ? STOPPING : work);
+  const live = useSettled<Live | null>(isStopping ? STOPPING : isWorking ? work : STARTING, 'null');
   const isSeen = useSeenThreadId() === threadId;
   // A screen reader hears of another kind of work, not of every step; of the stop it hears from the composer, at once.
   const said = useRef<{ kind: string; text: string } | null>(null);
   const text = live && textOf(live, tr);
   if (live && live.kind !== 'stopping' && said.current?.kind !== live.kind) said.current = { kind: live.kind, text: text! };
+  // What was told is not left there to be read as what goes on now.
+  else if (said.current && said.current.text !== text) said.current.text = '';
+  const words = live && (
+    <>
+      <span id={`${id}-text`} className="chat-live__text" data-testid="chat-live-text">{text}</span>
+      <span id={`${id}-clock`} className="chat-live__clock"><Clock key={live.kind} live={live} isSeen={isSeen} /></span>
+    </>
+  );
   return (
     <div className="chat-live" aria-live="off" data-testid="chat-live">
-      {live && (
-        <>
-          {live.kind === 'waiting' ? <Icon name="bell" size={12} /> : <Spinner size={12} />}
-          <span className="chat-live__text" title={text!} data-testid="chat-live-text">{text}</span>
-          <Clock key={live.kind} live={live} isSeen={isSeen} />
-        </>
+      {thread && <Face thread={thread} isWaiting={live?.kind === 'waiting'} />}
+      {turnId === null ? <span className="chat-live__words">{words}</span> : (
+        // The list keeps its end in sight by the class (`onClickCapture`). The clock is no part of the name, which would change with
+        // every second under the focus.
+        <Button
+          className="chat-live__toggle" variant="ghost" size="md" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen}
+          aria-labelledby={`${id}-text ${id}-steps`} aria-describedby={live ? `${id}-clock` : undefined} title={tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki')} testId="chat-live-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
+        >
+          <span className="chat-live__words">{words}</span>
+          <span id={`${id}-steps`} className="sr-only">{tr('Kroki')}</span>
+        </Button>
       )}
       <span className="sr-only" role="status" aria-live="polite">{said.current?.text}</span>
     </div>
   );
 }
 
-export function LiveLine({ threadId }: { threadId: string }) {
-  const isWorking = useThreadValue(threadId, (m) => m.working && !m.hasNewer);
-  return isWorking ? <Line threadId={threadId} /> : null;
-}
+/** Also while the session starts: the agent wakes up. */
+export const LiveLine = memo(function LiveLine(props: LineProps) {
+  const isWorking = useThreadValue(props.threadId, (m) => m.working && !m.hasNewer);
+  const starts = isStarting(useThread(props.threadId));
+  return isWorking || starts ? <Line {...props} isWorking={isWorking} /> : null;
+});

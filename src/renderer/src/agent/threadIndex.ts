@@ -99,6 +99,9 @@ export function whenThread(threadId: string, done: (thread: ChatThread | undefin
   });
 }
 
+/** `read` picks a plain value: only another one renders again. */
+export const useThreadsValue = <T extends string | number | boolean>(read: () => T): T => useSyncExternalStore(subscribe, read, read);
+
 export function useThreads(filter?: ThreadFilter): readonly ChatThread[] {
   const get = () => listThreads(filter);
   return useSyncExternalStore(subscribe, get, get);

@@ -77,17 +77,15 @@ describe('branching', () => {
       row('assistant', item('a2', { kind: 'agentMessage', text: 'hel' }, true)),
       // Cut off by a stop or a crash: it streams no more, but it never completed.
       row('assistant', item('a3', { kind: 'agentMessage', text: 'hel', endedAt: null })),
-      row('command', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
+      row('steps', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
       React.createElement(Host)));
-    expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1', 'chat-row-menu-a3']);
+    expect([...document.querySelectorAll('[data-testid^="chat-row-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-menu-u1', 'chat-row-menu-a1']);
+    expect([...document.querySelectorAll('[data-testid^="chat-row-copy-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['chat-row-copy-u1', 'chat-row-copy-a1', 'chat-row-copy-a3']);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-row-menu-a1'));
     expect(q('chat-row-branch-a1').textContent).toContain('Branch from here');
     await click(q('chat-row-branch-a1'));
     expect(branch).toHaveBeenCalledWith('old', 'a1');
-    await click(q('chat-row-menu-a3'));
-    expect(q('chat-row-copy-a3')).not.toBeNull();
-    expect(q('chat-row-branch-a3')).toBeNull();
   });
 
   it('stands next to copying and quoting, and the time is on the button', async () => {
@@ -101,41 +99,54 @@ describe('branching', () => {
       row('assistant', item('a1', { kind: 'agentMessage', text: 'some **bold** words' })),
       React.createElement(Host)));
     expect(q('chat-row-menu-u1').title).toMatch(/^More, May 3, 2026, 2:05\sPM$/);
-    await click(q('chat-row-menu-a1'));
     await click(q('chat-row-copy-a1'));
     expect(clipboardWrite).toHaveBeenCalledWith('some **bold** words');
     expect(toastRows().at(-1)).toMatchObject({ text: 'Copied' });
-    await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
     expect(contentOf('old')).toMatchObject({ text: 'Look:', quotes: ['first\n\nsecond'] });
     // An answer is quoted as it reads.
     changeContent('old', { quotes: undefined });
-    await click(q('chat-row-menu-a1'));
     await click(q('chat-row-quote-a1'));
     expect(contentOf('old').quotes).toEqual(['some bold words']);
     // Only the marked words, when they are in this message.
     changeContent('old', { text: '', quotes: undefined });
     const words = document.querySelector('[data-testid="chat-row-a1"] strong')!;
     window.getSelection()!.selectAllChildren(words);
-    await click(q('chat-row-menu-a1'));
     await click(q('chat-row-quote-a1'));
     expect(contentOf('old')).toMatchObject({ text: '', quotes: ['bold'] });
     // Another one stands below it, the same one does not come twice.
-    await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
-    await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
     expect(contentOf('old').quotes).toEqual(['bold', 'first\n\nsecond']);
     // One that is sent and waits for its picture goes without a quote.
     changeContent('old', { text: 'sent', quotes: undefined, due: true });
-    await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
     expect(contentOf('old')).toMatchObject({ text: 'sent', quotes: undefined });
     changeContent('old', { text: '', due: false });
     // A message without words can only be branched at.
-    await click(q('chat-row-menu-u2'));
     expect([q('chat-row-copy-u2'), q('chat-row-quote-u2')]).toEqual([null, null]);
+    await click(q('chat-row-menu-u2'));
     expect(q('chat-row-branch-u2')).not.toBeNull();
+  });
+
+  it('has the same on a right click, but leaves links, pictures and what is marked elsewhere alone', async () => {
+    const clipboardWrite = vi.fn();
+    Object.assign(window.mc, { clipboardWrite });
+    await mounted.rerender(React.createElement('div', null,
+      row('assistant', item('a1', { kind: 'agentMessage', text: 'some **bold** [words](https://a.b)' })),
+      row('steps', item('c1', { kind: 'command', command: 'ls', cwd: 'C:/p', exitCode: 0, outputTail: '', durationMs: 1 })),
+      React.createElement(Host)));
+    const rightClick = async (el: Element) => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); await act(async () => { el.dispatchEvent(e); }); return e.defaultPrevented; };
+    const menu = () => [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+    expect(await rightClick(q('chat-row-a1').querySelector('a')!)).toBe(false);
+    expect(await rightClick(q('chat-step-c1'))).toBe(false);
+    window.getSelection()!.selectAllChildren(q('chat-row-a1').querySelector('strong')!);
+    expect(await rightClick(q('chat-row-a1').querySelector('strong')!)).toBe(true);
+    expect(menu().map((el) => el.textContent)).toEqual(['Copy', 'Quote', 'Branch from here']);
+    expect(document.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBeNull();
+    await click(menu()[0]);
+    expect(clipboardWrite).toHaveBeenCalledWith('bold');
+    window.getSelection()!.removeAllRanges();
   });
 
   it('is in the menu of the header once something was said', async () => {

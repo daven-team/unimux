@@ -261,6 +261,10 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const by = SETTLED_BY[outcome.by];
   const isUnanswered = request.kind === 'question' && outcome.by !== 'user';
   const what = visibleText(accessLines(request, tr).join(', ') || request.summary);
+  if (outcome.by === 'timeout' && !isUnanswered) {
+    const missed = tr('Nie doczekał się zgody: {what}', { what });
+    return <div className="chat-outcome"><span className="chat-outcome__what" title={missed}>{missed}</span></div>;
+  }
   return (
     <div className="chat-outcome">
       <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>

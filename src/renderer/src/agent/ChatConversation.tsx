@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatRowView } from './cards/ChatRowView';
+import { CompactChat } from './cards/threadContext';
 import { ChatWelcome } from './ChatWelcome';
 import { Composer } from './Composer';
 import { draftKey } from './composerContent';
@@ -39,7 +40,7 @@ export function ChatConversation({ thread, draft, isCompact = false }: { thread:
   const threadId = thread?.id ?? null;
   return (
     <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
-      {thread ? <ThreadMessages thread={thread} /> : <div className="chat-view__blank">{draft && <ChatWelcome key={draftKey(draft)} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
+      {thread ? <CompactChat value={isCompact}><ThreadMessages thread={thread} /></CompactChat> : <div className="chat-view__blank">{draft && <ChatWelcome key={draftKey(draft)} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
     </div>
   );

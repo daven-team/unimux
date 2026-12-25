@@ -317,6 +317,28 @@ export async function showSteps(app, isOpen = true) {
 }
 const foldSteps = (app) => showSteps(app, false);
 
+/** Opens the last changed file among the open steps, and only the step that has it. */
+export async function openDiff(app) {
+  const isFound = await app.evaluate(`(async () => {
+    const wait = () => new Promise((done) => setTimeout(done, 100));
+    for (const step of [...document.querySelectorAll(${js(tidStart('chat-step-toggle-'))})].reverse()) {
+      const isOpen = step.getAttribute('aria-expanded') === 'true';
+      if (!isOpen) step.click();
+      await wait();
+      const file = ${q(tid('chat-diff-toggle-0'))};
+      if (file) {
+        if (file.getAttribute('aria-expanded') !== 'true') file.click();
+        file.scrollIntoView({ block: 'center' });
+        return true;
+      }
+      if (!isOpen) step.click();
+    }
+    return false;
+  })()`);
+  if (!isFound) throw new Error('no step changed a file');
+  await app.until(has(tid('git-diff-line')), 'the diff');
+}
+
 export const scrollTo = (app, top) => app.evaluate(`(${q(tid('chat-list'))}.scrollTop = ${top}, true)`);
 const closeMenu = (app) => app.key('Escape');
 
@@ -432,9 +454,7 @@ export const AGENT_SCREENS = [
     await startLive(app);
     await openThread(app, CART);
     await showSteps(app);
-    const card = `${tid('chat-diff-toggle-0')}`;
-    await app.evaluate(`(() => { const el = ${q(card)}; if (el.getAttribute('aria-expanded') !== 'true') el.click(); el.scrollIntoView({ block: 'center' }); return true; })()`);
-    await app.until(has(tid('git-diff-line')), 'the diff');
+    await openDiff(app);
     await sleep(500);
   }, foldSteps),
   screen('question', async (app) => { await startLive(app); await openThread(app, live.question); }),

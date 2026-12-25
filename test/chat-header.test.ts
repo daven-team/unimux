@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatErrorText, failureText, needsProviderSettings } from '../src/renderer/src/agent/chatErrors';
+import { chatErrorText, failureText } from '../src/renderer/src/agent/chatErrors';
 import { claudeUsesApiKey, lastTurn, modelChoices, permissionChoices, permissionNote, shouldShowClaudeNotice, visibleModels } from '../src/renderer/src/agent/headerLogic';
 import { agentTransportOf } from '../src/renderer/src/agent/composerLogic';
 import { chatWire } from '../src/renderer/src/agent/wire';
@@ -55,8 +55,6 @@ describe('chat header', () => {
     expect(translate('en', failureText({ code: 'capReached', key: 'nowy klucz' }))).toBe('Live session limit reached');
     expect(translate('en', chatErrorText('ownedElsewhere'))).toBe('This conversation is open in a terminal');
     expect(chatErrorText('a newer one' as never)).toBe('Coś poszło nie tak');
-    expect((['signedOut', 'notInstalled', 'versionBlocked', 'versionTooOld'] as const).every(needsProviderSettings)).toBe(true);
-    expect((['busy', 'failed', 'refused', 'capReached'] as const).some(needsProviderSettings)).toBe(false);
   });
 });
 

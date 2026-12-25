@@ -1141,6 +1141,10 @@ impl Shared {
 
     pub fn set_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
         self.limits.lock().insert(provider.as_str().to_string(), windows.to_vec());
+        self.tell_limits(provider, windows);
+    }
+
+    fn tell_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
         let listeners = self.limit_listeners.lock().clone();
         for listener in listeners {
             listener(provider, windows);
@@ -2384,8 +2388,10 @@ impl ChatService {
         // A session that starts from now on must not join a process that still runs with the old account or version.
         self.shared.pools.codex.forget(provider.as_str());
         self.shared.pools.acp.forget(provider.as_str());
-        // The windows of the old account.
-        self.shared.limits.lock().remove(provider.as_str());
+        // The windows of the old account; whoever shows them forgets them too.
+        if self.shared.limits.lock().remove(provider.as_str()).is_some() {
+            self.shared.tell_limits(provider, &[]);
+        }
         {
             let mut models = self.shared.codex_models.lock();
             models.account += 1;

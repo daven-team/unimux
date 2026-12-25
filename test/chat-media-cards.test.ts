@@ -267,7 +267,7 @@ describe('pictures that came after their message', () => {
   it('are drawn in it, not once more under it', async () => {
     const before = fold(createThreadModel('t'), message, end);
     const after = fold(before, item('late', 't:1', { kind: 'media', items: [answer('2', b)] }));
-    expect(rows(after)).toEqual([['m', ['1', '2']], ['turn:t:1', undefined]]);
+    expect(rows(after)).toEqual([['m', ['1', '2']]]);
     const [row] = rowsOf(after);
     expect(row.version).not.toBe(rowsOf(before)[0].version);
     mounted = await mount(h(cards.ChatRowViewForTest, { threadId: T, cwd: '', row, entries: Object.fromEntries(after.entries) }));

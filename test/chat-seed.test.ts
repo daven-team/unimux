@@ -25,7 +25,7 @@ describe('chat seed', () => {
     expect(events.map(({ seq }) => seq)).toEqual(events.map((_, i) => i + 1));
     const model = applyPage(createThreadModel('t1'), { threadId: 't1', events, cursor: null, hasOlder: false }, 'tail');
     const kinds = rowsOf(model).map((row) => row.kind);
-    expect(kinds.filter((kind) => kind !== 'turnFooter')).toEqual(Array.from({ length: 20 }, (_, i) => (i % 2 ? 'assistant' : 'user')));
+    expect(kinds).toEqual(Array.from({ length: 20 }, (_, i) => (i % 2 ? 'assistant' : 'user')));
     expect(events.filter(({ event }) => event.type === 'itemCompleted' && 'text' in event.item && event.item.text.includes('```'))).toHaveLength(2);
   });
 

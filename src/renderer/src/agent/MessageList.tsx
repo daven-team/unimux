@@ -14,9 +14,13 @@ import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, pxToEnd, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
+import { HelpersRow } from './cards/HelpersRow';
+import { StepPictures } from './cards/StepPictures';
+import { RowThread } from './cards/threadContext';
+import { useHelpers, withHelpers } from './helpers';
 import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
-import { MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
+import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
 import { keepUnfolded, useFolding, withKept } from './turnFolds';
 import { chatWire } from './wire';
@@ -47,7 +51,7 @@ const Row = memo(
   function Row({ row, renderRow, watch }: RowProps) {
     return <div ref={watch} className="chat-list__row">{renderRow(row)}</div>;
   },
-  (a, b) => a.row.key === b.row.key && a.row.version === b.row.version && a.row.isReply === b.row.isReply && a.renderRow === b.renderRow && a.watch === b.watch,
+  (a, b) => isSameRow(a.row, b.row) && a.renderRow === b.renderRow && a.watch === b.watch,
 );
 
 /** What the last layout left behind, for the next one and for the event handlers. */
@@ -71,6 +75,8 @@ interface View {
   loadedFor: string;
   /** The cursor the last trim left: the page it reads was dropped, or is not needed at the end. */
   trimmedTo?: string | null;
+  /** The turn whose steps the live line shows and hides. */
+  liveTurn: string | null;
   /** The rows in the DOM. */
   drawn: { rows: readonly ChatRow[]; window: VariableRowWindow };
 }
@@ -79,6 +85,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const { tr } = useI18n();
   const model = useThreadModel(threadId);
   const folding = useFolding();
+  const helpers = useHelpers(threadId);
   const { hasOlder, hasNewer, cursor } = model;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [unseen, setUnseen] = useState(0);
@@ -88,17 +95,20 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const rowsRef = useRef<HTMLDivElement>(null);
   const olderRequested = useRef(false);
   const viewRef = useRef<View>({
-    follow: true, anchor: null, scrollTop: 0, placedAt: null, standsSince: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '',
+    follow: true, anchor: null, scrollTop: 0, placedAt: null, standsSince: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '', liveTurn: null,
     drawn: { rows: [], window: { start: 0, end: 0, padTop: 0, padBottom: 0 } },
   });
   const view = viewRef.current;
 
-  let rows = rowsOf(model, folding);
+  let { rows, last: lastHelpers } = withHelpers(rowsOf(model, folding), model, helpers);
   // A turn that ends does not take away what the user reads.
   const folded = foldedTurns(view.rows, rows);
   const used = folded.length > 0 ? usedRows() : null;
   const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
-  if (kept.length > 0) rows = rowsOf(model, withKept(folding, kept));
+  if (kept.length > 0) ({ rows, last: lastHelpers } = withHelpers(rowsOf(model, withKept(folding, kept)), model, helpers));
+  const steps = liveSteps(model, folding);
+  /** The live line goes with its turn, and the focus that is in it goes to what has the steps from then on. */
+  const focusedTurn = view.liveTurn !== null && document.activeElement?.classList.contains('chat-live__toggle') && scrollRef.current?.contains(document.activeElement) ? view.liveTurn : null;
 
   // Where this layout goes. Nothing of what was read is left only when all rows were read again: with the newest page while
   // newer rows were missing (they go on from its start), or with a fresh tail.
@@ -253,8 +263,16 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     }
   });
 
+  useLayoutEffect(() => {
+    view.liveTurn = steps?.turnId ?? null;
+    if (focusedTurn === null || scrollRef.current!.contains(document.activeElement)) return;
+    const at = rows.findIndex((row) => row.work?.turnId === focusedTurn);
+    const button = at >= shown.start && at < shown.end ? rowsRef.current!.children[1 + at - shown.start].querySelector('button') : null;
+    (button ?? scrollRef.current!).focus({ preventScroll: true });
+  });
+
   /** The list holds all it may hold at its end; another page would only be trimmed and read again, without an end. */
-  const isFull = (held: ThreadModel): boolean => held.order.length >= MAX_HELD_ITEMS || held.cursor === view.trimmedTo;
+  const isFull = (held: ThreadModel): boolean => isTailFull(held) || held.cursor === view.trimmedTo;
 
   function trimToTail(): void {
     const wire = chatWire();
@@ -333,8 +351,12 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     if (!view.follow && !hasNewer && isAtBottom(scrollRef.current!)) followEnd();
   }
 
-  /** Before the button of a `work` row does its work: its steps come or go under it, and it stays where it was clicked. */
+  /**
+   * Before the button of a `work` row does its work: its steps come or go under it, and it stays where it was clicked. Those of the
+   * running turn come above the live line, which is the end of the list, so the list keeps its end in sight.
+   */
   function onClickCapture(e: MouseEvent): void {
+    if ((e.target as Element).closest('.chat-live__toggle')) return followEnd();
     const el = (e.target as Element).closest('.chat-work__toggle')?.closest('.chat-list__row');
     if (!el) return;
     const { drawn } = view;
@@ -394,15 +416,22 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     <div className="chat-list">
       <div
         ref={scrollRef} className="chat-list__scroll" role="log" aria-live="polite" tabIndex={0} data-testid="chat-list"
-        onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown}
+        onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown} onClickCapture={onClickCapture}
       >
-        <div ref={rowsRef} className="chat-list__rows" onClickCapture={onClickCapture}>
+        <div ref={rowsRef} className="chat-list__rows">
           <div style={{ height: shown.padTop }} />
           {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}
           <div style={{ height: shown.padBottom }} />
         </div>
         <div ref={watch} className="chat-list__starting">
-          {!hasNewer && <><StartingMessage threadId={threadId} /><LiveLine threadId={threadId} /></>}
+          {!hasNewer && (
+            <>
+              <HelpersRow threads={lastHelpers} />
+              <StartingMessage threadId={threadId} />
+              {steps && <RowThread value={threadId}><StepPictures items={steps.media} /></RowThread>}
+              <LiveLine threadId={threadId} turnId={steps?.turnId ?? null} isOpen={!!steps?.isOpen} />
+            </>
+          )}
         </div>
       </div>
       {loadingOlder && (

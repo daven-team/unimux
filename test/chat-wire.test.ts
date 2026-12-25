@@ -214,7 +214,8 @@ describe('chat wire', () => {
     expect(m.order.slice(-3)).toEqual(['live', 'turn:t1:1', 'next']);
     expect(m.entries.get('live')).toMatchObject({ streaming: false, item: { text: 'AB' } });
     expect(m.entries.get('turn:t1:1')).toMatchObject({ usage: { tokens: { output: 15 } } });
-    expect(rowsOf(m)).toHaveLength(m.order.length);
+    // The end of the turn has no row.
+    expect(rowsOf(m)).toHaveLength(m.order.length - 1);
   });
 });
 

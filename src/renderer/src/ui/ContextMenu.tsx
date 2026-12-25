@@ -15,7 +15,7 @@ import type { MenuItem } from './types';
  * owner: who opened the menu (the title bar's menu bar marks its menus, useMenuOwner). onSide: Left / Right while the menu
  * is open (the menu bar moves to the neighbouring menu).
  */
-export interface MenuOptions { owner?: string; onSide?: (dir: -1 | 1) => void }
+export interface MenuOptions { owner?: string; onSide?: (dir: -1 | 1) => void; /** Names the menu for screen readers. */ label?: string }
 
 interface OpenMenu {
   /** A new menu per open: the Menu remounts (focus, submenu and Esc layer start fresh). */
@@ -98,6 +98,7 @@ function OpenContextMenu({ menu }: { menu: OpenMenu }) {
       autoFocus="first"
       onClose={onClose}
       onSide={menu.options.onSide}
+      ariaLabel={menu.options.label}
       testId="context-menu"
       contextTestIds
     />

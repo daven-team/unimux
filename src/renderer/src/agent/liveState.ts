@@ -2,11 +2,11 @@
 import type { ChatItem } from '../../../shared/chatEvents';
 import { shortText } from '../../../shared/secretMask';
 import { LABEL_CHARS, stepLabel, type StepLabel } from '../../../shared/stepLabel';
-import { isHeldByRequest, type ThreadModel } from './threadModel';
+import type { ThreadModel } from './threadModel';
 
 /** `since`: when it began. Plain data, compared as JSON. */
 export type Live =
-  | { kind: 'waiting' }
+  | { kind: 'waiting'; for: 'question' | 'permission' }
   | { kind: 'retry'; attempt: number; max: number | null; nextAt: number | null; since: number }
   | { kind: 'compacting'; since: number }
   | { kind: 'step'; label: StepLabel; since: number }
@@ -31,7 +31,8 @@ const hasSubagent = (m: ThreadModel): boolean => m.order.some((key) => {
 /** The first of these that holds: it waits for the user, tries again, shortens the conversation, runs a step, writes, is at a step of its plan, thinks; a subagent and its calls count only when it does nothing itself. */
 export function liveState(m: ThreadModel): Live | null {
   if (!m.working || m.hasNewer) return null;
-  if (isHeldByRequest(m)) return { kind: 'waiting' };
+  const held = [...m.entries.values()].find((entry) => entry.kind === 'approval' && entry.outcome === null);
+  if (held?.kind === 'approval') return { kind: 'waiting', for: held.request.kind === 'question' ? 'question' : 'permission' };
   if (m.activity) {
     const { at: since, ...activity } = m.activity;
     return activity.kind === 'retry' ? { kind: 'retry', attempt: activity.attempt, max: activity.max ?? null, nextAt: activity.nextAt ?? null, since } : { kind: 'compacting', since };

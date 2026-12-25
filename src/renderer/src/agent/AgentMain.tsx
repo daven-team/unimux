@@ -12,6 +12,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
 import { ChatView } from './ChatView';
+import { noteProviders } from './providerReady';
 import { useChatInFrame } from './rightPanelActions';
 import { initThreadIndex, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
@@ -40,7 +41,11 @@ function useThreadFeed(): void {
 
 function useProviderFeed(): readonly ProviderView[] {
   const { views, loading, failed } = useProviders();
-  useEffect(() => { if (!loading && !(failed && views.length === 0)) setProviderViews(views); }, [views, loading, failed]);
+  useEffect(() => {
+    if (loading || failed && views.length === 0) return;
+    setProviderViews(views);
+    noteProviders(views);
+  }, [views, loading, failed]);
   return views;
 }
 

@@ -164,7 +164,7 @@ describe('a picture that is gone', () => {
     const file = { ...media('f'), name: 'f.pdf', kind: 'file', mime: 'application/pdf' };
     await show(
       row('t6', 'assistant', item('agentMessage', { text: 'Here: ![plan](a.png)', media: [kept, file] })),
-      row('t6', 'command', item('command', { command: 'shot', cwd: '/p', exitCode: 0, outputTail: '', durationMs: 1, media: [media('s')] })),
+      row('t6', 'steps', item('command', { command: 'shot', cwd: '/p', exitCode: 0, outputTail: '', durationMs: 1, media: [media('s')] })),
     );
     const answer = document.querySelector('.chat-markdown')!;
     expect(answer.textContent).toContain('plan Removed to free up space');

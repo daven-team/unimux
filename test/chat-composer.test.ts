@@ -240,8 +240,10 @@ describe('composer of a thread', () => {
     await write('next');
     await act(async () => answer({ ok: false, code: 'failed', message: 'no way' }));
     expect(field().value).toBe('lost\nnext');
-    expect(q('chat-failure').textContent).toBe('Something went wrongno way');
-    expect(q('chat-provider-settings')).toBeNull();
+    // The words of the service wait behind a click.
+    expect(q('chat-failure').textContent).toBe('Something went wrongSzczegóły');
+    await click(q('chat-failure').querySelector('[aria-expanded]')!);
+    expect(q('chat-failure').textContent).toContain('no way');
     await press(field(), 'Enter');
     expect(q('chat-failure')).toBeNull();
   });
@@ -258,16 +260,16 @@ describe('composer of a thread', () => {
     await dialogs.unmount();
   });
 
-  it('leads to the settings of a provider that needs something', async () => {
+  it('offers what puts the provider right, and can be put away', async () => {
     send.mockResolvedValueOnce({ ok: false, code: 'notInstalled', message: 'claude is not installed' });
     await write('hello');
     await press(field(), 'Enter');
-    expect(q('chat-failure').textContent).toBe('The provider is not installedOpen provider settings');
+    expect(q('chat-failure').textContent).toBe('Claude Code is not installed.Install');
     expect(await axeViolations(mounted.container)).toEqual([]);
-    await click(q('chat-provider-settings'));
-    expect(store.useStore.getState().ui).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers', provider: 'claude' } });
-    store.setUi({ settingsActive: false });
-    await click(q('chat-failure').querySelector('.ui-callout__dismiss')!);
+    await click(q('chat-provider-install'));
+    expect(store.useStore.getState().ui.install).toMatchObject({ cli: 'claude' });
+    store.setUi({ install: null });
+    await click(q('chat-failure').querySelector('[aria-label="Zamknij"]')!);
     expect(q('chat-failure')).toBeNull();
     expect(field().value).toBe('hello');
   });
@@ -881,8 +883,8 @@ describe('the stop and the live line', () => {
       await click(q('chat-stop'));
       await passed();
       expect(text()).toBe('Stopping');
-      // A screen reader heard it from the composer already.
-      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('Thinking');
+      // A screen reader heard it from the composer already, and does not find what is over.
+      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('');
       await push(
         { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
         { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },
@@ -1252,7 +1254,7 @@ describe('composer of a draft', () => {
     await write('again');
     await press(field(), 'Enter');
     expect(field().value).toBe('again');
-    expect(q('chat-failure').textContent).toBe('Something went wrongno agent');
+    expect(q('chat-failure').textContent).toBe('Something went wrongSzczegóły');
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({
       code: 'capReached', key: 'Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.',
     }));

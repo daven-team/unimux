@@ -432,9 +432,13 @@ describe('pending approval cards', () => {
     await done('r3', 'answer');
     await done('r4', 'deny', 'closed');
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
-    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual([
-      'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (interrupted)curl',
-    ]);
+    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['Allowednpm test', 'AnsweredWhich?', 'Denied (interrupted)curl']);
+    // One that nobody answered can be asked again, until the user writes.
+    expect(q('chat-missed').textContent).toContain('rm -rf build');
+    await push({ type: 'userMessage', itemId: 'u', text: 'go on', attachments: [] });
+    await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
+    expect(q('chat-missed')).toBeNull();
+    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toContain('No approval in time: rm -rf build');
   });
 
   it('says what was answered, not only what was asked', async () => {
@@ -792,7 +796,7 @@ describe('pending approval cards', () => {
     await askQuestion({ id: 'key', text: 'Which key?', secret: true });
     await done('r1', 'deny', 'timeout');
     await drawRows();
-    expect(mounted!.container.querySelector('.chat-outcome')!.textContent).toBe('No answer (timed out)xTell the agent to ask again if it still needs this.');
+    expect(q('chat-missed').textContent).toBe('Nobody answered, so the agent did not do it.xAsk again');
   });
 
   it('names the agent that asks', async () => {
