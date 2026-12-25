@@ -13,6 +13,7 @@ import { adoptDbTab, exportDbTab, forgetMovedDbTab, openSqlTab, reopenDbTab, set
 import { activateFile, draftStorageKey, dropTab, openDiffTab, openFile, openLocalFile, openRemoteFile, retryFile, useFileStore, type FileDocument } from './files';
 import { tr } from './i18n';
 import { adoptRedisTab, exportRedisTab, markRedisTabMoved, openRedisTab, reopenRedisTab } from './redis/redisClient';
+import { closeDetail, fileKey } from './shell/rightPanelStore';
 import { getS, setUi, toast, useStore } from './store';
 import { terminals } from './terminals/TerminalManager';
 import { cellShownHere, detachedId } from './windowRole';
@@ -44,6 +45,8 @@ export const portableDoc = (doc: FileDocument): FileDocument => ({ ...doc, savin
  */
 export async function tabHandoff(doc: FileDocument): Promise<TabHandoff | null | false> {
   if (doc.db) {
+    // A text typed into a value in the right panel has no place in the handoff.
+    if (!await closeDetail(fileKey(doc.id))) return false;
     if (!await settleQueryBeforeMove(doc.id)) return false;
     // A page, a save or a DDL that loads ends in a moment; what it brings must arrive in this tab before it moves.
     await waitDbTabIdle(doc.id, 30_000);

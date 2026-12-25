@@ -100,6 +100,20 @@ describe('a value with a typed text', () => {
     expect([await closing, detail()]).toEqual([true, null]);
   });
 
+  it('is asked about before its tab moves to another window', async () => {
+    const { tabHandoff } = await load('detach');
+    const table = { ...doc('a'), db: { kind: 'table', connectionId: 'c', schema: 's', table: 't' } };
+    await typeInto(text()!, 'typed');
+    let moving = tabHandoff(table);
+    await run(() => undefined);
+    await answer(null);
+    expect([await moving, detail()]).toEqual([false, 'note']);
+    moving = tabHandoff(table);
+    await run(() => undefined);
+    await answer('yes');
+    expect([await moving, detail()]).toEqual([expect.objectContaining({ handoff: 'tab', fileId: 'a' }), null]);
+  });
+
   it('is told about when its tab went away on its own', async () => {
     await typeInto(text()!, 'typed');
     await run(() => files.useFileStore.setState({ documents: [doc('b')], activeFileId: 'b' }));

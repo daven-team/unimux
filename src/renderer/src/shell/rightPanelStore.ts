@@ -74,13 +74,14 @@ let current: FrameNow | null = null;
 let currentKey = '';
 let seen: readonly unknown[] = [];
 
-const STORES = [useStore, useRightPanel, useSshStore, useFileStore, useSplitStore, useForms];
+/** What the frame depends on. Read when it is asked for: some of these modules import this one. */
+const stores = () => [useStore, useRightPanel, useSshStore, useFileStore, useSplitStore, useForms];
 
 /** The frame as it is now; the same object until something in it changes. */
 export function frameNow(): FrameNow {
   const hasLibrary = detachedId === null && featureOn('library');
   // Every follower asks after every change of a store: only the first one counts it out.
-  const inputs = [hasLibrary, ...STORES.map((store) => store.getState())];
+  const inputs = [hasLibrary, ...stores().map((store) => store.getState())];
   if (current !== null && inputs.every((input, i) => input === seen[i])) return current;
   seen = inputs;
   const { s, ui } = useStore.getState();
@@ -119,7 +120,7 @@ export function frameNow(): FrameNow {
 }
 
 function subscribeFrame(listener: () => void): () => void {
-  const offs = STORES.map((store) => store.subscribe(listener));
+  const offs = stores().map((store) => store.subscribe(listener));
   return () => { for (const off of offs) off(); };
 }
 

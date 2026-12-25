@@ -45,6 +45,7 @@ import { StatusBadges } from './StatusBadges';
 import { useStatusCounts } from '../statusCounts';
 import { RightPanel } from '../shell/RightPanel';
 import { useFrame, useRightPanel } from '../shell/rightPanelStore';
+import { hasUnsavedEdits, useUnsavedForms } from '../shell/unsavedEdits';
 import { Button, EmptyState, Icon } from '../ui';
 import './detached.css';
 
@@ -74,7 +75,7 @@ export async function attachBack(overMain = false, closing = false): Promise<boo
     const docOf = () => useFileStore.getState().documents.find((d) => d.id === fileId);
     const before = docOf();
     // A question (a query that runs) or a page that loads takes longer than main waits for a closing window.
-    if (closing && before?.db && dbTabBusy(before.id)) window.mc.detach.stay();
+    if (closing && before?.db && (dbTabBusy(before.id) || hasUnsavedEdits())) window.mc.detach.stay();
     const handoff = before ? await tabHandoff(before) : null;
     if (handoff === false) return false;
     const doc = docOf();
@@ -155,7 +156,9 @@ function reportWork(): void {
   const send = () => {
     // 1.1.2: its unsaved editor files and running saves too (the main window's update question lists them).
     const docs = useFileStore.getState().documents;
-    const work = cleanWork({ ...databaseWork(), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
+    // A text typed into a value in the right panel counts as an edit of this one tab.
+    const db = databaseWork();
+    const work = cleanWork({ ...db, staged: Math.max(db.staged, hasUnsavedEdits() ? 1 : 0), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
     const key = JSON.stringify(work);
     if (key === last) return;
     last = key;
@@ -164,6 +167,7 @@ function reportWork(): void {
   useDbStore.subscribe((st, prev) => { if (st.sessions !== prev.sessions || st.tabSessions !== prev.tabSessions) send(); });
   useFileStore.subscribe((st, prev) => { if (st.documents !== prev.documents) send(); });
   useRedisDrafts.subscribe((st, prev) => { if (st.drafts !== prev.drafts) send(); });
+  useUnsavedForms.subscribe(send);
   send();
 }
 
