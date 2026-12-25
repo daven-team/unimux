@@ -115,7 +115,7 @@ export function WaitingPanel() {
                 media={<AgentMark agent={info.agent} />}
                 title={<span data-testid="waiting-name" title={info.label}>{info.label}</span>}
                 description={<>
-                  <span className={`waiting-what is-${tone}`}><StatusMark kind={TONE_MARK[tone]} /><span data-testid="waiting-what">{tr(what.key, what.params)}</span></span>
+                  <span className={cx('waiting-what', entry.kind !== 'limit' && `is-${tone}`)}><StatusMark kind={entry.kind === 'limit' ? 'limit' : TONE_MARK[tone]} /><span data-testid="waiting-what">{tr(what.key, what.params)}</span></span>
                   <span data-testid="waiting-place" title={info.place}>{info.place}{info.detached ? ` · ${tr('w osobnym oknie')}` : ''}</span>
                 </>}
                 meta={<>

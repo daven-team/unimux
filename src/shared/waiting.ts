@@ -34,7 +34,7 @@ export type WaitKind =
 export const ATTENTION_KINDS: ReadonlySet<WaitKind> = new Set(['permission', 'question', 'elicitation', 'input']);
 const KINDS: ReadonlySet<string> = new Set(['permission', 'question', 'elicitation', 'input', 'limit', 'error', 'failed', 'interrupted', 'done']);
 /** Failure codes shown as a limit (the turn ended because of how much was used, not because something broke). */
-const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_limit']);
+export const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_limit']);
 
 export interface WaitState { kind: WaitKind; tool?: string; error?: string; code?: number }
 

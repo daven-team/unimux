@@ -903,7 +903,7 @@ export const SURFACES = [
         const at = (minutes) => Date.now() - minutes * 60000;
         window.__mc.useStore.getState().setUi({ waits: {
           ${js(SEED_CELLS[0])}: { kind: 'permission', tool: 'Bash', since: at(130) },
-          ${js(SEED_CELLS[1])}: { kind: 'limit', error: 'rate_limit', since: at(12) },
+          ${js(SEED_CELLS[1])}: { kind: 'error', error: 'server_error', since: at(12) },
           ${js(SEED_CELLS[2])}: { kind: 'done', since: at(3) },
         } });
         return true;

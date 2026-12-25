@@ -54,7 +54,7 @@ describe('WaitingPanel', () => {
       expect(row.getAttribute('role')).toBe('listitem');
     }
     expect(rows.map((r) => r.dataset.cell)).toEqual(['ask', 'fail', 'done']);
-    expect(rows.map((r) => r.querySelector<HTMLElement>('[data-testid="state-mark"]')!.dataset.state)).toEqual(['ask', 'error', 'done']);
+    expect(rows.map((r) => r.querySelector<HTMLElement>('[data-testid="state-mark"]')!.dataset.state)).toEqual(['ask', 'limit', 'done']);
     expect(rows[0]!.querySelector('[data-testid="waiting-what"]')!.textContent).toBe('czeka na zgodę: Bash');
     expect(rows[0]!.querySelector('[data-testid="waiting-place"]')!.textContent).toBe('Grid · Sklep');
     expect(rows[0]!.querySelector('[data-testid="waiting-age"]')!.textContent).toBe('3 min');

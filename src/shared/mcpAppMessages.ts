@@ -3,7 +3,6 @@
 // German, Spanish, French, Portuguese. Polish is the key.
 export const mcpAppMessages = {
   'Agent {name} chce: {action}': ['Agent {name} wants to: {action}', 'Agent {name} möchte: {action}', 'El agente {name} quiere: {action}', 'L\'agent {name} veut : {action}', 'O agente {name} quer: {action}'],
-  'Odmów': ['Deny', 'Ablehnen', 'Denegar', 'Refuser', 'Recusar'],
   'Pytanie agenta': ['Agent question', 'Frage eines Agenten', 'Pregunta de un agente', 'Question d\'un agent', 'Pergunta de um agente'],
   'Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.': ['Without an answer within 2 minutes the agent does not do this and is told that nobody answered.', 'Ohne Antwort innerhalb von 2 Minuten tut der Agent das nicht und erfährt, dass niemand geantwortet hat.', 'Sin respuesta en 2 minutos, el agente no lo hace y se le avisa de que nadie ha respondido.', 'Sans réponse dans les 2 minutes, l\'agent ne le fait pas et apprend que personne n\'a répondu.', 'Sem resposta em 2 minutos, o agente não o faz e fica a saber que ninguém respondeu.'],
   'unimux potrzebuje hasła dla {target} (prosi agent {name})': ['unimux needs a password for {target} (asked by the agent {name})', 'unimux braucht ein Passwort für {target} (angefragt vom Agenten {name})', 'unimux necesita una contraseña para {target} (la pide el agente {name})', 'unimux a besoin d\'un mot de passe pour {target} (demandé par l\'agent {name})', 'o unimux precisa de uma palavra-passe para {target} (pedida pelo agente {name})'],
