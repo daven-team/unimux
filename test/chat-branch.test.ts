@@ -107,23 +107,25 @@ describe('branching', () => {
     expect(toastRows().at(-1)).toMatchObject({ text: 'Copied' });
     await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
-    expect(contentOf('old').text).toBe('Look:\n> first\n>\n> second\n\n');
+    expect(contentOf('old')).toMatchObject({ text: 'Look:', quotes: ['first\n\nsecond'] });
     // Only the marked words, when they are in this message.
-    changeContent('old', { text: '' });
+    changeContent('old', { text: '', quotes: undefined });
     const words = document.querySelector('[data-testid="chat-row-a1"] strong')!;
     window.getSelection()!.selectAllChildren(words);
     await click(q('chat-row-menu-a1'));
     await click(q('chat-row-quote-a1'));
-    expect(contentOf('old').text).toBe('> bold\n\n');
-    changeContent('old', { text: '' });
+    expect(contentOf('old')).toMatchObject({ text: '', quotes: ['bold'] });
+    // Another one stands below it, the same one does not come twice.
     await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
-    expect(contentOf('old').text).toBe('> first\n>\n> second\n\n');
+    await click(q('chat-row-menu-u1'));
+    await click(q('chat-row-quote-u1'));
+    expect(contentOf('old').quotes).toEqual(['bold', 'first\n\nsecond']);
     // One that is sent and waits for its picture goes without a quote.
-    changeContent('old', { text: 'sent', due: true });
+    changeContent('old', { text: 'sent', quotes: undefined, due: true });
     await click(q('chat-row-menu-u1'));
     await click(q('chat-row-quote-u1'));
-    expect(contentOf('old').text).toBe('sent');
+    expect(contentOf('old')).toMatchObject({ text: 'sent', quotes: undefined });
     changeContent('old', { text: '', due: false });
     // A message without words can only be branched at.
     await click(q('chat-row-menu-u2'));

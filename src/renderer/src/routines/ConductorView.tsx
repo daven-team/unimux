@@ -9,6 +9,7 @@ import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/team
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
+import { ownWords } from '../agent/quotes';
 import { StatusMark } from '../agent/threadMarks';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -255,7 +256,7 @@ function RequestCard({ heir, ...props }: RequestProps & { heir: RefObject<HTMLBu
     return () => { if (list?.contains(document.activeElement)) heir.current?.focus(); };
   }, [heir]);
   return (
-    <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{request.text}</span>}>
+    <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{ownWords(request.text)}</span>}>
       {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
       <ul ref={members} className="conductor-request__members">
         {requestMembers(request).map((member) => {

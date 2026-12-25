@@ -83,6 +83,7 @@ import { dashboardMessages } from './dashboardMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
+import { chatQuoteMessages } from './chatQuoteMessages';
 import { questionMessages } from './questionMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
@@ -171,6 +172,7 @@ export const messages = {
   ...savedDataMessages,
   ...galleryMessages,
   ...needsYouMessages,
+  ...chatQuoteMessages,
   ...questionMessages,
   ...paletteMessages,
   ...agentFaceMessages,

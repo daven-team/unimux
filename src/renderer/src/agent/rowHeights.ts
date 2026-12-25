@@ -1,6 +1,7 @@
 /** The heights of the message list's rows: measured when a row is drawn, estimated by its kind before that. */
 import { hasOwnCard, isDrawnAtOnce } from '../../../shared/chatMedia';
 import { filesHeight, isPicture, MEDIA_GAP, mediaHeight, PICTURE_LEAST, pictureHeight, STEP_TILES_SHOWN, tilesHeight } from './mediaLayout';
+import { isLongQuote } from './quotes';
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
@@ -12,12 +13,28 @@ const OTHER_ESTIMATE = 48;
 const ROW_GAP = 12;
 const BUBBLE_SIDES = 24;
 
+/** How wide a bubble gets, and about how wide a letter of a quote is; the lines of a quote, the space around it and the button of
+ *  a long one (`quotes.css`). */
+const BUBBLE_WIDTH = 0.72;
+const QUOTE_LETTER = 6.2;
+const QUOTE_BAR = 10;
+const QUOTE_LINE = 18;
+const QUOTE_GAP = 6;
+const QUOTE_FOLDED = 3 * QUOTE_LINE + 26;
+
+/** About how high a quote is before it is drawn: a long one is folded, so it never is far off. */
+function quoteHeight(text: string, width: number): number {
+  if (isLongQuote(text)) return QUOTE_FOLDED + QUOTE_GAP;
+  const letters = Math.max(20, (width * BUBBLE_WIDTH - BUBBLE_SIDES - QUOTE_BAR) / QUOTE_LETTER);
+  return text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / letters)), 0) * QUOTE_LINE + QUOTE_GAP;
+}
+
 /** The pictures of a row are as high as their sizes say, long before they are loaded. `width`: that of the list. */
-export function estimateRowHeight({ kind, media = [] }: Pick<ChatRow, 'kind' | 'media'>, width: number): number {
+export function estimateRowHeight({ kind, media = [], quotes = [] }: Pick<ChatRow, 'kind' | 'media' | 'quotes'>, width: number): number {
   if (kind === 'media' && media.length > 0) return mediaHeight(media, width) + ROW_GAP;
-  const plain = ESTIMATES[kind] ?? OTHER_ESTIMATE;
+  const plain = quotes.reduce((sum, text) => sum + quoteHeight(text, width), ESTIMATES[kind] ?? OTHER_ESTIMATE);
   if (media.length === 0) return plain;
-  if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * 0.72 - BUBBLE_SIDES);
+  if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * BUBBLE_WIDTH - BUBBLE_SIDES);
   if (kind === 'assistant') {
     const own = media.filter((m) => !hasOwnCard(m));
     const pictures = own.filter(isPicture);

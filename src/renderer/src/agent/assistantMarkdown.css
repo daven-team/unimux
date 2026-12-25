@@ -11,7 +11,6 @@
 .markdown-preview.chat-markdown h2 { font-size: var(--text-lg); }
 .markdown-preview.chat-markdown a { color: var(--accent-text); }
 .markdown-preview.chat-markdown a:hover { color: var(--accent-text); }
-.markdown-preview.chat-markdown blockquote { padding: var(--space-3) var(--space-5); border-left-color: var(--border-subtle); background: var(--surface-card); color: var(--text-secondary); }
 .markdown-preview.chat-markdown :is(code, kbd) { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); }
 .markdown-preview.chat-markdown .md-code { border-color: var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
 .markdown-preview.chat-markdown .md-code > pre { padding: var(--space-2) var(--space-5) var(--space-4); background: transparent; line-height: 1.6; }

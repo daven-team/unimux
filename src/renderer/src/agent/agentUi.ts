@@ -139,7 +139,7 @@ export async function startFromDraft(draft: DraftThread, input: UserInput, onOpe
     }
     // What the user began to write there is not lost with the thread.
     if (isOpen) returnToContent(draftKey(draft), contentOf(threadId));
-    changeContent(threadId, { text: '', attachments: [] });
+    changeContent(threadId, { text: '', attachments: [], quotes: undefined });
     changeTabs((tabs) => closeThreadTab(tabs, threadId));
     if (left && useAgentUi.getState().visibleThreadId === threadId) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
     throw e;

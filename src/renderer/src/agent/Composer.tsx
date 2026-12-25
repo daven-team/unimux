@@ -1,5 +1,5 @@
 /** Where the user writes to an agent: the message with its pictures, the queue above it and the stop button while the agent works. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
@@ -20,16 +20,18 @@ import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
+import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, removeQuote, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
 import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
 import { addPasted, addPictureFile, dropPictures, pictureError } from './pictureCopy';
 import { PictureList, UnseenPictures } from './ComposerPictures';
+import { ComposerQuotes } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
+import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { isStarting, useThread } from './threadIndex';
@@ -76,7 +78,7 @@ function allSent(threadId: string): readonly string[] {
     const entry = entries.get(key);
     return entry?.kind === 'user' && !entry.isAutomatic && entry.text.trim() ? [entry.text] : [];
   });
-  return [...new Set([...before, ...now].reverse())].reverse();
+  return [...new Set([...before, ...now].map(sameQuotes).reverse())].reverse();
 }
 
 interface MessageBoxProps {
@@ -99,7 +101,7 @@ interface MessageBoxProps {
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, starting = false, due = false, adding = 0, later } = content;
+  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -108,6 +110,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const unseen = unseenOf(content);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const quotesId = useId();
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [slash, setSlash] = useState(false);
   const isSlash = slash && text.startsWith('/');
@@ -145,7 +148,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     if (isAdding(now)) return sendWhenAdded(id, () => latestSend.current());
     if (!now.text.trim() && now.attachments.length === 0) return;
     setSlash(false);
-    onSend({ text: now.text.trim(), attachments: [...now.attachments] });
+    onSend({ text: withQuotes(now.quotes, now.text.trim()), attachments: [...now.attachments] });
     field.current?.focus();
   }
 
@@ -184,15 +187,20 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         return;
       }
     }
+    // One held to clear the text does not take the quote too.
+    if (e.key === 'Backspace' && !e.repeat && text === '' && quotes.length > 0) return removeQuote(id, quotes.length - 1);
     const history = threadId === null ? sentTexts(id) : allSent(threadId);
-    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing }, { text, history, attachments, isAdding: isAdding(contentOf(id)) })) {
+    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing }, { text, quotes, history, attachments, isAdding: isAdding(contentOf(id)) })) {
       case 'send':
         send();
         break;
-      case 'recall':
+      case 'recall': {
         e.preventDefault();
-        writeText(id, field, 0, text.length, recalledText(history, text)!);
+        const back = splitQuotes(recalledText(history, text, quotes)!);
+        changeContent(id, { quotes: back.quotes });
+        writeText(id, field, 0, text.length, back.text);
         break;
+      }
       case 'slash':
         setSlash(true);
         break;
@@ -278,6 +286,15 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
   return (
     <div ref={box} className={cx('chat-composer', isDropTarget && 'is-drop-target')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      <ComposerQuotes
+        id={quotesId}
+        quotes={quotes}
+        isLocked={isLocked}
+        onRemove={(index) => {
+          removeQuote(id, index);
+          field.current?.focus();
+        }}
+      />
       <Textarea
         ref={fieldRef}
         className="chat-composer__field"
@@ -288,6 +305,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         readOnly={isLocked}
         placeholder={tr('Napisz wiadomość')}
         aria-label={tr('Napisz wiadomość')}
+        aria-describedby={quotes.length > 0 ? quotesId : undefined}
         testId="chat-composer"
         onChange={(next) => {
           changeContent(id, { text: next });
@@ -443,7 +461,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
         caps={caps}
         isInChannel={thread?.channelId !== undefined}
         onSend={(input) => {
-          changeContent(threadId, { text: '', attachments: [] });
+          changeContent(threadId, { text: '', attachments: [], quotes: undefined });
           void send(input);
         }}
       >
@@ -493,8 +511,9 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       isTaken = true;
       rememberSent(threadId, input.text);
       // The message of an earlier start that was refused meanwhile stands above this one.
-      const { text, attachments } = contentOf(id);
+      const { text, attachments, quotes = [] } = contentOf(id);
       changeContent(id, {
+        quotes: quotes.slice(0, quotes.length - (sent.quotes?.length ?? 0)),
         text: text.slice(0, text.length - sent.text.length).trimEnd(),
         attachments: attachments.filter((a) => !sent.attachments.includes(a)),
         starting: false,

@@ -1,0 +1,36 @@
+import { Fragment, useState } from 'react';
+import { useI18n } from '../../i18n';
+import { Button } from '../../ui/Button';
+import { isLongQuote, MAX_DEPTH, partsOf, plainQuote } from '../quotes';
+import '../quotes.css';
+
+/** What a quote says, with the quotes in it. */
+function QuotedText({ text, depth = 1 }: { text: string; depth?: number }) {
+  if (depth === MAX_DEPTH) return <div className="chat-quote__text">{text}</div>;
+  return partsOf(text).map((part, i) => (part.isQuote
+    ? <blockquote key={i} className="chat-quote"><QuotedText text={part.text} depth={depth + 1} /></blockquote>
+    : <div key={i} className="chat-quote__text">{part.text}</div>));
+}
+
+function Quote({ text }: { text: string }) {
+  const { tr } = useI18n();
+  const [isOpen, setIsOpen] = useState(false);
+  const isLong = isLongQuote(text);
+  return (
+    <blockquote className="chat-quote">
+      {isLong && !isOpen ? <div className="chat-quote__text is-folded">{plainQuote(text)}</div> : <QuotedText text={text} />}
+      {isLong && (
+        <Button className="chat-quote__more" variant="ghost" size="sm" aria-expanded={isOpen} testId="chat-quote-more" onClick={() => setIsOpen(!isOpen)}>
+          {tr(isOpen ? 'Zwiń' : 'Pokaż całość')}
+        </Button>
+      )}
+    </blockquote>
+  );
+}
+
+/** The text of a message of the user: its quotes as blocks, everything else as it was written. */
+export function UserText({ text }: { text: string }) {
+  return partsOf(text).map((part, i) => (
+    <Fragment key={i}>{part.isQuote ? <Quote text={part.text} /> : <div className="chat-user__text">{part.text}</div>}</Fragment>
+  ));
+}

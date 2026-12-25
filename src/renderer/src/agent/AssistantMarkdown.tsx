@@ -15,6 +15,7 @@ import { pictureProblem, readUrl } from './mediaThumb';
 import { useRemovedMedia } from './removedMedia';
 import { useRowThread } from './cards/threadContext';
 import './assistantMarkdown.css';
+import './quotes.css';
 
 const ChartBlock = lazy(() => import('../ui/charts/ChartBlock').then((m) => ({ default: m.ChartBlock })));
 

@@ -13,8 +13,10 @@ import { changeContent, returnToContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
+import { ComposerQuotes, QueuedText } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
+import { splitQuotes } from './quotes';
 import { keepQueueEdit, setQueueEdit, useQueueEdit, type QueueEdit } from './queueEdit';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -41,6 +43,9 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
   }, [now]);
   return isOnItsWay || now === null ? null : shown;
 }
+
+/** The quotes above the words of a waiting message, as they stand in its text: an edit leaves them as they are. */
+const headOf = ({ text, attachments }: QueuedMessage): string => splitQuotes(text, attachments.length > 0).head;
 
 export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
@@ -117,7 +122,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   function saveEdit(): void {
     if (!editing) return;
     const { item, text } = editing;
-    if (!text.trim() && item.attachments.length === 0) return;
+    if (!text.slice(headOf(item).length).trim() && item.attachments.length === 0) return;
     setEditing(null);
     if (text !== item.text) void change(editQueued(items, item.id, text));
   }
@@ -148,35 +153,37 @@ export function QueuePanel({ threadId }: { threadId: string }) {
           if (editing?.item.id === id) {
             return (
               <li key={id} className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-                <Textarea
-                  className="chat-queue__field"
-                  aria-label={tr('Edytuj')}
-                  autoFocus
-                  autoGrow
-                  rows={1}
-                  value={editing.text}
-                  data-ui-own-escape=""
-                  onChange={(next) => setEditing({ item, text: next })}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Escape') setEditing(null);
-                    else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
-                    else return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                />
+                <div className="chat-queue__edit">
+                  <ComposerQuotes id={`chat-queue-quotes-${id}`} quotes={splitQuotes(editing.item.text, attachments.length > 0).quotes} />
+                  <Textarea
+                    className="chat-queue__field"
+                    aria-label={tr('Edytuj')}
+                    autoFocus
+                    autoGrow
+                    rows={1}
+                    value={editing.text.slice(headOf(editing.item).length)}
+                    data-ui-own-escape=""
+                    onChange={(next) => setEditing({ item: editing.item, text: headOf(editing.item) + next })}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Escape') setEditing(null);
+                      else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
+                      else return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  />
+                </div>
                 <IconButton icon="check" size="sm" label={tr('Zapisz')} onClick={saveEdit} />
                 <IconButton icon="close" size="sm" label={tr('Anuluj')} onClick={() => setEditing(null)} />
               </li>
             );
           }
           const unseen = attachments.filter(({ media }) => media && item.unseen?.includes(media.id));
-          const shown = [text, ...attachments.map(({ path, media }) => media?.name ?? fileName(path))].filter(Boolean).join(' · ');
           return (
             <Fragment key={id}>
               <li className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-                <span className="chat-queue__text" title={shown}>{shown}</span>
+                <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
                 {canSend && unseen.length === 0 && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
                 <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
                 <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />

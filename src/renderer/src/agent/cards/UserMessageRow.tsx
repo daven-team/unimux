@@ -4,6 +4,7 @@ import { fileName } from '../chatText';
 import { MediaRemovedNote } from '../MediaRemovedNote';
 import { MediaThumbs } from './MediaCard';
 import { useRowThread } from './threadContext';
+import { UserText } from './UserText';
 
 /** Pictures unimux keeps are drawn; what is only a path, like all of an older message, is a name. */
 export function UserMessageRow({ entry: { text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
@@ -12,7 +13,7 @@ export function UserMessageRow({ entry: { text, attachments } }: { entry: Extrac
   const names = attachments.filter(({ media }) => media?.kind !== 'image');
   return (
     <div className="chat-user">
-      {text && <div className="chat-user__text">{text}</div>}
+      {text && <UserText text={text} />}
       <MediaThumbs owner={{ thread: threadId }} items={pictures} size="md" max={pictures.length} />
       {names.length > 0 && (
         <div className="chat-user__files">
