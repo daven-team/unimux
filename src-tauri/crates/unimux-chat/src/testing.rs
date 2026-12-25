@@ -846,7 +846,7 @@ impl ProviderAdapter for ScriptedAdapter {
         })
     }
 
-    fn take_unsent(&mut self) -> Vec<UserInput> {
+    fn take_unsent(&mut self, _is_gone: bool) -> Vec<UserInput> {
         std::mem::take(&mut self.unsent)
     }
 

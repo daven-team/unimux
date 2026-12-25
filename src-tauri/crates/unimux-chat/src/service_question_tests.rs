@@ -320,7 +320,8 @@ async fn an_answer_and_a_message_during_a_start_keep_their_order() {
     h.settle_for(Duration::from_secs(2)).await;
     let calls = h.calls();
     let sent = &calls[calls.len() - 3..];
-    assert_eq!(sent, ["send:queue:a routine", "send:queue:> Which database?\nsqlite", "send:queue:and hurry"]);
+    // Like any message of the user the answer goes into the turn that begins, and "and hurry" was to wait for its end.
+    assert_eq!(sent, ["send:queue:a routine", "send:steer:> Which database?\nsqlite", "send:queue:and hurry"]);
     assert_eq!(shown(h.events(&t)), [(item, QuestionState::Answered, Some("sqlite".to_string()))]);
 }
 
@@ -392,14 +393,17 @@ async fn an_answer_on_its_way_is_the_only_one() {
 
 #[tokio::test(start_paused = true)]
 async fn a_message_while_the_agent_waits_answers_its_question() {
-    let h = harness(AdapterCaps::all());
-    let t = asked(&h, vec![which()]).await;
-    h.svc.send(&t, input("use postgres"), SendMode::Queue).await.unwrap();
-    h.settle_for(HOUR).await;
-    assert_eq!((h.thread(&t).needs_you, shown(h.events(&t))), (false, Vec::new()));
-    assert_eq!(messages(&h.events(&t)), ["go", "use postgres"]);
-    // It was no request for a permission either.
-    assert!(!h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::APPROVAL_EXPIRED)));
+    for mode in [SendMode::Queue, SendMode::Steer] {
+        let h = harness(AdapterCaps::all());
+        let t = asked(&h, vec![which()]).await;
+        h.svc.send(&t, input("use postgres"), mode).await.unwrap();
+        h.settle_for(HOUR).await;
+        assert_eq!((h.thread(&t).needs_you, shown(h.events(&t))), (false, Vec::new()));
+        assert_eq!(messages(&h.events(&t)), ["go", "use postgres"]);
+        // It was no request for a permission either.
+        let is_expired = |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::APPROVAL_EXPIRED);
+        assert!(!h.events(&t).iter().any(is_expired));
+    }
 }
 
 #[tokio::test(start_paused = true)]

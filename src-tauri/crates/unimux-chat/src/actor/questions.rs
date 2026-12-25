@@ -139,7 +139,7 @@ impl Actor {
             self.shared.touch(&self.thread);
             self.release_queue(TurnOrigin::User);
             self.settle_questions(TurnOrigin::User);
-            self.enqueue_behind_turn(input, TurnOrigin::User);
+            self.enqueue_behind_turn(input, SendMode::Steer, TurnOrigin::User);
             let _ = reply.send(Ok(()));
         }
         self.answering = earlier;

@@ -114,6 +114,7 @@ async fn a_thread_with_work_to_come_is_not_archived() {
         attachments: Vec::new(),
         created_at: 1,
         unseen: vec![],
+        parked: false,
     };
     factory.push_turn(vec![ScriptStep::DieOnSend]);
     lab.chat.set_queue(&queued, vec![message("a"), message("b")]).await.unwrap();

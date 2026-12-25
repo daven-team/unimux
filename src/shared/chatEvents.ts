@@ -145,6 +145,8 @@ export interface QueuedMessage {
   createdAt: number;
   /** The ids of the pictures that keep it in the queue: its agent sees none, and the user has not said what to do with them. */
   unseen?: string[];
+  /** It waits until the user lets it go, however many turns end meanwhile: they stopped the turn before it, or an earlier run of unimux left it. */
+  parked?: boolean;
 }
 
 /** Work of the provider that no item shows: a failed request that is sent again (`nextAt`: when), or a conversation made shorter. */

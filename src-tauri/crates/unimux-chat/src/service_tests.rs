@@ -202,7 +202,14 @@ async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_th
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
     h.svc.set_visible("main", Some(t.clone()));
-    let message = |id: &str| QueuedMessage { id: id.into(), text: id.into(), attachments: vec![], created_at: 0, unseen: vec![] };
+    let message = |id: &str| QueuedMessage {
+        id: id.into(),
+        text: id.into(),
+        attachments: vec![],
+        created_at: 0,
+        unseen: vec![],
+        parked: false,
+    };
     h.deps.set_binary(None);
     h.svc.set_queue(&t, vec![message("a"), message("b")]).await.unwrap();
     h.settle().await;
@@ -2428,7 +2435,8 @@ async fn an_edit_of_the_queue_starts_nothing_in_an_archived_thread() {
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
     h.svc.archive(&t, true).await.unwrap();
-    let later = QueuedMessage { id: "m".into(), text: "later".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+    let later =
+        QueuedMessage { id: "m".into(), text: "later".into(), attachments: vec![], created_at: 1, unseen: vec![], parked: false };
     h.svc.set_queue(&t, vec![later]).await.unwrap();
     h.settle().await;
     assert!(h.calls().is_empty(), "{:?}", h.calls());
@@ -2455,6 +2463,7 @@ async fn the_picture_of_a_message_that_leaves_the_queue_goes_with_it() {
         text: id.into(),
         created_at: 0,
         unseen: vec![],
+        parked: false,
         attachments: vec![Attachment {
             kind: AttachmentKind::Image,
             path: media.name.clone(),
@@ -2786,8 +2795,14 @@ async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
         let told = notice_keys(&h, &id);
 
         if waits_in_queue {
-            let work =
-                QueuedMessage { id: "m".into(), text: "@a work".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            let work = QueuedMessage {
+                id: "m".into(),
+                text: "@a work".into(),
+                attachments: vec![],
+                created_at: 1,
+                unseen: vec![],
+                parked: false,
+            };
             h.svc.set_queue(&id, vec![work]).await.unwrap();
             send_now(&h, &id, "m".into()).await.unwrap();
         } else {

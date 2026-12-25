@@ -298,8 +298,10 @@ async fn steer_interrupt_limits_models_and_fork() {
     let t = h.thread().await;
     h.say(&t, "start").await;
     h.svc.send(&t, input("go left"), SendMode::Steer).await.unwrap();
-    h.svc.interrupt(&t).await.unwrap();
+    h.svc.stop_turn(&t).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    // Codex had not read it and forgets it with the stop.
+    assert!(h.svc.has_queued(&t).await);
     assert_eq!(h.params("turn/steer")[0]["input"][0]["text"], "go left");
     assert_eq!(h.params("turn/start").len(), 1);
     h.wait("limits", || h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Limits { .. }))).await;

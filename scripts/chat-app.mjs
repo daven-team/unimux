@@ -196,12 +196,11 @@ function uiOf(page) {
       await ui.write(text);
       await ui.click(tid('chat-send'));
     },
-    /** What the next message does while the agent works: 'queue' or 'steer'. */
-    async chooseMode(mode) {
-      const option = `document.querySelectorAll(${js(`${tid('chat-mode-toggle')} [role="radio"]`)})[${mode === 'steer' ? 1 : 0}]`;
-      await waitFor(page, `!!${option}`, 15000, `the option to ${mode}`);
-      await page.evaluate(`(${option}.click(), true)`);
-      await waitFor(page, `${option}.getAttribute('aria-checked') === 'true'`, 5000, `the choice to ${mode}`);
+    /** A message that waits until the agent, which works now, is done. */
+    async sayLater(text) {
+      await ui.write(text);
+      await ui.click(tid('chat-send-menu'));
+      await ui.click(tid('chat-send-later'));
     },
     /** Waits until a request of the agent other than `after` is on screen, and gives its id once its buttons take a click. */
     async request(after = null) {

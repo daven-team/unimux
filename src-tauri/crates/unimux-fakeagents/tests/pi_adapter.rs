@@ -194,8 +194,9 @@ async fn pi_turns_stream_steer_abort_and_resume() {
     assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "fake/pi-large")));
     h.say(&t, "/scenario slow-stream\nx").await;
     h.svc.send(&t, input("left"), SendMode::Steer).await.unwrap();
-    h.svc.interrupt(&t).await.unwrap();
+    h.svc.stop_turn(&t).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    assert!(h.svc.has_queued(&t).await, "Pi gave it back");
     // The steered message must not start a run of its own, so the queue goes first.
     assert_eq!(h.sent_types(), ["get_state", "prompt", "prompt", "steer", "clear_queue", "abort"]);
 
@@ -239,6 +240,7 @@ async fn a_steered_message_reaches_the_running_turn() {
     h.svc.send(&t, input("left"), SendMode::Steer).await.unwrap();
     let events = h.until_turn_end(&t).await;
     assert_eq!(texts(&events), ["Working.", "Steered: left"]);
+    assert!(!h.svc.has_queued(&t).await, "Pi read it");
 }
 
 #[tokio::test]
@@ -252,6 +254,7 @@ async fn a_message_steered_too_late_starts_a_turn() {
     assert_eq!(h.sent_types(), ["get_state", "prompt", "steer", "clear_queue", "prompt"]);
     let sent = h.sent();
     assert_eq!(sent[4]["message"], sent[2]["message"]);
+    assert!(!h.svc.has_queued(&t).await, "the message is not there twice");
 }
 
 #[tokio::test]

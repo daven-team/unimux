@@ -4,7 +4,7 @@
 //!
 //! The agent's messages are handled one at a time in the order they arrive, and so are the answers to `session/new`,
 //! `session/load` and `session/prompt`: a turn ends only after its last update.
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
@@ -25,14 +25,14 @@ use unimux_providers::flavor::{AgentLaunch, agent_argv};
 
 use super::RpcError;
 use super::bridge::{mcp_servers_for, write_bridge_file};
-use super::flavor::{AcpFlavor, SteerSupport, UsageSource, credits_window, flavor_for, mode_for};
+use super::flavor::{AcpFlavor, UsageSource, credits_window, flavor_for, mode_for};
 use super::fs::FsGate;
 use super::map::{AcpMapper, permission_request};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
     ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput, piped_start,
 };
-use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnOrigin, TurnStatus};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
 use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
@@ -164,18 +164,9 @@ struct RouteState {
     replaying: bool,
     /// The running prompt was cancelled: nothing asks the user any more.
     cancelled: bool,
-    /// Prompts for the running turn, sent one by one as the one before ends ([`SteerSupport::Deferred`]). What is left when
-    /// the turn ends goes back to the actor's queue ([`ProviderAdapter::take_unsent`]).
-    held: VecDeque<Prompt>,
     /// Permission requests on screen.
     pending: HashMap<RequestId, Pending>,
     next_request: u64,
-}
-
-/// A message and the `session/prompt` made of it.
-struct Prompt {
-    input: UserInput,
-    request: UntypedMessage,
 }
 
 struct Pending {
@@ -321,7 +312,6 @@ impl Route {
                 live: true,
                 replaying,
                 cancelled: false,
-                held: VecDeque::new(),
                 pending: HashMap::new(),
                 next_request: 0,
             }),
@@ -415,23 +405,17 @@ impl Route {
         Ok(json!({}))
     }
 
-    /// Sends `prompt`, or holds it while another runs. The lock keeps this apart from [`Route::prompt_ended`], whose
-    /// `turnEnded` may bring the next prompt before it is through.
-    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: Prompt, mode: SendMode) -> Result<(), ChatError> {
+    /// Sends the `session/prompt` of a turn. The lock keeps this apart from [`Route::prompt_ended`], whose `turnEnded` may
+    /// bring the next one before it is through.
+    fn prompt(self: &Arc<Self>, cx: &ConnectionTo<Agent>, prompt: UntypedMessage) -> Result<(), ChatError> {
         let mut state = self.state.lock();
-        // Held ones without a running prompt wait for the actor to take them: this one stays behind them.
-        if *self.prompting.borrow() || (mode == SendMode::Steer && !state.held.is_empty()) {
-            state.held.push_back(prompt);
-            return Ok(());
+        if *self.prompting.borrow() {
+            return Err(ChatError::new(ChatErrorCode::Busy, "the agent takes one prompt at a time"));
         }
         state.cancelled = false;
         self.count_dropped(&mut state.mapper);
         state.mapper.begin_turn();
-        if mode == SendMode::Steer {
-            // The turn it was meant for just ended.
-            self.emit(vec![ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::User }]);
-        }
-        self.send_prompt(cx, prompt.request).map_err(|e| chat_error(&e))?;
+        self.send_prompt(cx, prompt).map_err(|e| chat_error(&e))?;
         self.prompting.send_replace(true);
         Ok(())
     }
@@ -445,8 +429,7 @@ impl Route {
         })
     }
 
-    /// The answer to `session/prompt`: the turn is over, unless a held prompt goes on with it. A lost connection is reported
-    /// by [`Route::crashed`].
+    /// The answer to `session/prompt`: the turn is over. A lost connection is reported by [`Route::crashed`].
     fn prompt_ended(self: &Arc<Self>, cx: &ConnectionTo<Agent>, result: Result<Value, Error>) {
         let status = match &result {
             Ok(answer) if answer["stopReason"] == "cancelled" => TurnStatus::Interrupted,
@@ -465,18 +448,6 @@ impl Route {
         self.drop_requests(&mut state);
         self.count_dropped(&mut state.mapper);
         let mut events = state.mapper.finish_turn();
-        if status == TurnStatus::Completed
-            && state.live
-            && !state.cancelled
-            && let Some(next) = state.held.front().map(|next| next.request.clone())
-        {
-            self.emit_mapped(&mut state.mapper, events);
-            // Fails only when the connection is gone, which ends the turn.
-            if self.send_prompt(cx, next).is_ok() {
-                state.held.pop_front();
-            }
-            return;
-        }
         state.cancelled = false;
         events.push(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
         if state.live {
@@ -511,12 +482,11 @@ impl Route {
         }
     }
 
-    /// The bytes of the requests, held prompts and items that are not finished.
+    /// The bytes of the requests and items that are not finished.
     fn buffered_bytes(&self) -> usize {
         let state = self.state.lock();
         let pending: usize = state.pending.values().map(|p| p.call.capacity() + serialized(&p.options)).sum();
-        let held: usize = state.held.iter().map(|p| p.input.text.capacity() + serialized(&p.request.params)).sum();
-        pending + held + state.mapper.buffered_bytes()
+        pending + state.mapper.buffered_bytes()
     }
 
     fn crashed(&self) {
@@ -1035,7 +1005,8 @@ impl ProviderAdapter for AcpAdapter {
         let offers = |what: &str| self.session.as_ref().is_some_and(|s| choice(&s.state, what).is_some());
         let flavor = self.session.as_ref().map(|s| s.route.flavor);
         AdapterCaps {
-            steer: flavor.is_some_and(|f| f.steer != SteerSupport::None),
+            // The protocol has one prompt at a time: a message waits in the queue of the thread.
+            steer: false,
             interrupt: true,
             resume: self.session.as_ref().is_none_or(|s| s.host.capability("/loadSession")),
             fork: false,
@@ -1052,7 +1023,7 @@ impl ProviderAdapter for AcpAdapter {
         Box::pin(self.open(spec, events))
     }
 
-    fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
+    fn send(&mut self, input: UserInput, _mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         Box::pin(async move {
             let session = self.session()?;
             let images = session.host.capability(TAKES_IMAGES);
@@ -1068,17 +1039,8 @@ impl ProviderAdapter for AcpAdapter {
             let mut prompt: Vec<_> = texts.map(|t| schema::ContentBlock::Text(schema::TextContent::new(t))).collect();
             prompt.extend(blocks);
             let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
-            session.route.prompt(&session.host.cx, Prompt { input, request }, mode)
+            session.route.prompt(&session.host.cx, request)
         })
-    }
-
-    fn take_unsent(&mut self) -> Vec<UserInput> {
-        let Some(session) = &self.session else { return Vec::new() };
-        session.route.state.lock().held.drain(..).map(|p| p.input).collect()
-    }
-
-    fn unsent(&self) -> usize {
-        self.session.as_ref().map_or(0, |s| s.route.state.lock().held.len())
     }
 
     fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
@@ -1308,7 +1270,6 @@ mod tests {
                 live: true,
                 replaying: false,
                 cancelled: false,
-                held: VecDeque::new(),
                 pending: HashMap::new(),
                 next_request: 0,
             }),
@@ -1324,20 +1285,20 @@ mod tests {
             preface: None,
         };
         let cx = &session.host.cx;
-        let prompt = |mode| {
+        let prompt = || {
             let text = schema::ContentBlock::Text(schema::TextContent::new("x"));
             let request = message("session/prompt", schema::PromptRequest::new("s", vec![text])).unwrap();
-            let input = UserInput { text: "x".into(), attachments: Vec::new() };
-            route.prompt(cx, Prompt { input, request }, mode).unwrap();
+            route.prompt(cx, request)
         };
         let ended = || Ok(json!({ "stopReason": "end_turn" }));
         // The prompt ends just before the cancel gets to it.
-        prompt(SendMode::Queue);
+        prompt().unwrap();
+        assert_eq!(prompt().unwrap_err().code, ChatErrorCode::Busy);
         route.prompt_ended(cx, ended());
         assert!(!session.cancel());
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
 
-        prompt(SendMode::Queue);
+        prompt().unwrap();
         let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/request_permission", "params": {
             "sessionId": "s", "toolCall": { "toolCallId": "c", "title": "ls", "kind": "execute" },
             "options": [{ "optionId": "o", "name": "Allow", "kind": "allow_once" }] } });
@@ -1347,29 +1308,18 @@ mod tests {
         assert!(matches!(next().await, ThreadEvent::Approval { .. }));
         // One in time cancels, and the prompt after it starts afresh.
         assert!(session.cancel() && route.state.lock().cancelled && route.state.lock().pending.is_empty());
-        prompt(SendMode::Steer);
         route.prompt_ended(cx, ended());
         while !matches!(next().await, ThreadEvent::TurnEnded { .. }) {}
-        // What was held for the turn waits for the actor's queue, and one that comes before it is taken stays behind it.
-        prompt(SendMode::Steer);
-        assert!(!*route.prompting.borrow());
-        assert_eq!(std::mem::take(&mut route.state.lock().held).len(), 2);
-
-        // One for the running turn goes out when the prompt before it ends; one that comes too late has its own turn.
-        prompt(SendMode::Queue);
+        prompt().unwrap();
         assert!(!route.state.lock().cancelled);
-        prompt(SendMode::Steer);
-        route.prompt_ended(cx, ended());
-        assert!(*route.prompting.borrow() && events.try_recv().is_err());
         route.prompt_ended(cx, ended());
         assert!(matches!(events.recv().await, Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
-        // Text that came between the two is no start of the next answer.
+        // Text that comes between two turns is no start of the next answer.
         let text = |text: &str| json!({ "update": { "sessionUpdate": "agent_message_chunk", "content": { "text": text } } });
         route.on_notification("session/update", &text("late"));
-        prompt(SendMode::Steer);
+        prompt().unwrap();
         assert!(matches!(events.recv().await, Some(ThreadEvent::ItemStarted { .. })));
         assert!(matches!(events.recv().await, Some(ThreadEvent::TextDelta { .. })));
-        assert!(matches!(events.recv().await, Some(ThreadEvent::TurnStarted { .. })));
         route.on_notification("session/update", &text("next"));
         assert!(matches!(events.recv().await, Some(ThreadEvent::ItemStarted { .. })));
     }

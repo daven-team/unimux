@@ -521,7 +521,7 @@ describe('chat view', () => {
     send.mockResolvedValue({ ok: true });
     await typeInto(composer(), 'second');
     await press(composer(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, { text: 'second', attachments: [] }, 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, { text: 'second', attachments: [] }, 'steer');
     list.mockResolvedValueOnce([t(threadId, { status: 'error' })]);
     await answer({ ok: false, code: 'notInstalled', message: 'no program' });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: threadId, draft: null });
@@ -621,7 +621,7 @@ describe('a chat opened with a prepared message', () => {
     expect([field().selectionStart, field().selectionEnd]).toEqual([16, 16]);
     expect(send).not.toHaveBeenCalled();
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith('a', { text: 'Refresh the card', attachments: [] }, 'queue');
+    expect(send).toHaveBeenCalledWith('a', { text: 'Refresh the card', attachments: [] }, 'steer');
   });
 
   it('gives the text to the thread on the screen, also when it is there already', async () => {

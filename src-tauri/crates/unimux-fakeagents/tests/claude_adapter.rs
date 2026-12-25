@@ -255,3 +255,69 @@ async fn a_5000_event_claude_session_stays_under_2_mb() {
     assert!(bytes >= 65_536, "the full stderr ring is counted: {bytes}");
     assert!(bytes < 2_097_152, "{bytes}");
 }
+
+/// The user regrets what they wrote and stops the agent: Claude must not carry it out, and it is not lost.
+#[tokio::test]
+async fn a_stop_takes_back_what_claude_has_not_read() {
+    for is_older in [false, true] {
+        let older = if is_older { r#"{"keepsQueued":true},"# } else { "" };
+        let tool = r#"{"toolUse":{"name":"Bash","input":{"command":"ls"}}},{"sleepMs":60000}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("scenario.jsonl");
+        std::fs::write(
+            &file,
+            format!(
+                "{{\"phase\":\"turn\",\"n\":1,\"steps\":[{older}{tool}]}}\n{}\n",
+                r#"{"phase":"turn","n":"*","steps":[{"text":"Fine."},{"end":{}}]}"#
+            ),
+        )
+        .unwrap();
+        let h = Harness::claude_with_scenario_file(&file).await;
+        let t = h.thread().await;
+        h.say(&t, "go").await;
+        h.until(&t, |e| matches!(e, ThreadEvent::ItemStarted { .. })).await;
+        h.svc.send(&t, input("also drop the table"), SendMode::Steer).await.unwrap();
+        h.svc.stop_turn(&t).await.unwrap();
+        let ended = h.until_turn_end(&t).await;
+        assert!(matches!(ended.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. })));
+        h.until(&t, |e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::NOT_READ)).await;
+        // Time for a turn that must not come.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(h.svc.has_queued(&t).await, "older CLI: {is_older}");
+
+        // The next message goes out alone, to the same conversation.
+        h.say(&t, "/scenario stream-text\nsomething else").await;
+        let since = h.until_turn_end(&t).await;
+        assert!(matches!(since.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+        assert_eq!(since.iter().filter(|e| matches!(e, ThreadEvent::TurnStarted { .. })).count(), 1, "older CLI: {is_older}");
+        assert!(since.iter().any(|e| matches!(e, ThreadEvent::UserMessage { text, .. } if text.ends_with("something else"))));
+        assert!(h.svc.has_queued(&t).await);
+        let processes = h.fake_log().iter().filter(|l| l.get("argv").is_some()).count();
+        assert_eq!(processes, if is_older { 2 } else { 1 }, "an older CLI is ended, a newer one lives on");
+        if is_older {
+            assert_eq!(value(&h.argv(1), "--resume"), value(&h.argv(0), "--session-id"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_claude_had_not_read_as_its_process_died_is_in_the_queue_and_one_it_reads_is_not() {
+    let steps = |end: &str| {
+        let tool = r#"{"toolUse":{"name":"Bash","input":{"command":"ls"}}},{"sleepMs":1500},{"toolResult":{"content":"ok"}}"#;
+        let first = format!(r#"{{"phase":"turn","n":1,"steps":[{tool},{end}]}}"#);
+        format!("{first}\n{}\n", r#"{"phase":"turn","n":"*","steps":[{"text":"Fine."},{"end":{}}]}"#)
+    };
+    for (end, waits) in [(r#"{"exit":3}"#, true), (r#"{"text":"Done."},{"sleepMs":300},{"exit":3}"#, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("scenario.jsonl");
+        std::fs::write(&file, steps(end)).unwrap();
+        let h = Harness::claude_with_scenario_file(&file).await;
+        let t = h.thread().await;
+        h.say(&t, "go").await;
+        h.until(&t, |e| matches!(e, ThreadEvent::ItemStarted { .. })).await;
+        h.svc.send(&t, input("left"), SendMode::Steer).await.unwrap();
+        assert_eq!(failure(&h.until_turn_end(&t).await), Some(FailKind::ProcessExited));
+        h.until(&t, |e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::CRASHED)).await;
+        assert_eq!(h.svc.has_queued(&t).await, waits, "{end}");
+    }
+}
