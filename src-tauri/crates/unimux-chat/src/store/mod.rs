@@ -124,7 +124,10 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
     let mut repaired = 0;
     for id in ids {
         let thread = ThreadId(id);
-        let Some(turn_id) = open_turn(dirs, &thread) else { continue };
+        let Some(turn_id) = open_turn(dirs, &thread) else {
+            note_first_question(dirs, index, &thread);
+            continue;
+        };
         let mut log = EventLog::open(dirs, &thread);
         let mut asked = 0;
         for questions in waiting_questions(dirs, &thread) {
@@ -145,7 +148,7 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
             let open = u32::try_from(questions.len()).unwrap_or(u32::MAX);
             index.update(&thread, |t| {
                 t.standstill = Some(Standstill::CutOff);
-                if open != known {
+                if open != known || t.asks.is_none() {
                     (t.open_questions, t.needs_you, t.asks) = (open, open > 0, asks);
                 }
             });
@@ -153,6 +156,16 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
         }
     }
     repaired
+}
+
+/// An open question says what the thread asks, also when a permission that ended with the process stood before it.
+fn note_first_question(dirs: &ChatDirs, index: &ThreadIndex, thread: &ThreadId) {
+    let Some(known) = index.get(thread).filter(|t| t.open_questions > 0 && t.asks.is_none()) else { return };
+    let questions = open_questions(dirs, thread, known.open_questions as usize);
+    if let Some(asks) = questions.first().and_then(|question| said::of_question(question, &[])) {
+        index.update(thread, |t| t.asks = Some(asks));
+        index.schedule_save();
+    }
 }
 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
