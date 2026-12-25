@@ -70,19 +70,28 @@ export async function checkCosts(page, { home }) {
     return cost && cost.usd !== null ? cost : null;
   })`, timeoutMs, 'the cost of the thread in the ledger');
 
-  /** The footers, the details, the head with its card and the tooltip of the agent. */
+  /** The menus of the answers, the details, the head with its card and the tooltip of the agent. */
   async function checkShown(id, provider, turns, counted) {
     await click(`agent-item-builtin-${provider}`);
     await click(`thread-item-${id}`);
     await waitFor(page, `${element(tid(`thread-item-${id}`))}?.getAttribute('aria-selected') === 'true'`, 15000, 'the thread in front');
-    for (const turnId of turns) {
-      const footer = tid(`chat-turn-cost-${turnId}`);
-      await waitFor(page, `!!${element(footer)}`, 15000, `the cost of turn ${turnId}`);
-      const text = await page.evaluate(`${element(footer)}.textContent`);
-      assert(text === money(TURN_USD), `${provider}: the footer of ${turnId} says ${js(text)}`);
-    }
-    const shown = await page.evaluate(`document.querySelectorAll(${js(tidStart('chat-turn-cost-'))}).length`);
-    assert(shown === turns.length, `${provider}: ${shown} footers have a cost, not ${turns.length}`);
+    const menus = `[data-row-kind="assistant"] ${tidStart('chat-row-menu-')}`;
+    await waitFor(page, `document.querySelectorAll(${js(menus)}).length >= ${turns.length}`, 15000, 'the answers');
+    // The first line of the menu of the last answer of each turn; what the agent said on the way has none.
+    const facts = await page.evaluate(`(async () => {
+      const wait = () => new Promise((done) => setTimeout(done, 150));
+      const found = [];
+      for (const button of document.querySelectorAll(${js(menus)})) {
+        button.click();
+        await wait();
+        const line = ${element(tid('chat-row-facts'))};
+        if (line) found.push(line.textContent);
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await wait();
+      }
+      return found;
+    })()`);
+    assert(facts.length === turns.length && facts.every((line) => line.endsWith(money(TURN_USD))), `${provider}: the answers say ${js(facts)} for ${turns.length} turns`);
 
     const { costUsd } = await threadOf(id);
     assert(Math.abs(costUsd - turns.length * TURN_USD) < 1e-9, `${provider}: the thread costs ${costUsd}`);

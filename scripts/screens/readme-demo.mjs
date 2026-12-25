@@ -8,7 +8,7 @@ import { STORE } from '../demo-workspace.mjs';
 import { fakeProvidersDir } from '../fake-providers.mjs';
 import { bridgeCall } from '../real-app.mjs';
 import { tid } from '../testids.mjs';
-import { AGENT, SKILL, chat, openPage, openThread, scrollTo, showSteps, toAgent, writeThread } from './agent-demo.mjs';
+import { AGENT, SKILL, chat, openDiff, openPage, openThread, scrollTo, showSteps, toAgent, writeThread } from './agent-demo.mjs';
 
 const js = JSON.stringify;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -255,8 +255,7 @@ export const README_SCREENS = {
     await startLive(app);
     await openThread(app, CART);
     await showSteps(app);
-    await app.evaluate(`(() => { const el = ${q(tid('chat-diff-toggle-0'))}; if (el.getAttribute('aria-expanded') !== 'true') el.click(); return true; })()`);
-    await app.until(has(tid('git-diff-line')), 'the diff');
+    await openDiff(app);
     await sleep(500);
     await scrollTo(app, 1e6);
     await sleep(500);
