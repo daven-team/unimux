@@ -2,14 +2,14 @@
 // until it is complete; its owner then flips the default to true here and in Rust in the same commit. Release builds read
 // the defaults only; builds with the MC_* overrides take `MC_FEATURES` (`agentMode=on,dashboard=off`) on top of them.
 
-export type FeatureId = 'agentMode' | 'providers' | 'usageLedger' | 'dashboard' | 'library' | 'htmlPages';
+export type FeatureId = 'agentMode' | 'providers' | 'usageLedger' | 'dashboard' | 'library' | 'htmlPages' | 'desk' | 'computerControl';
 
 /** Every switch, in the order of the Rust `FeatureId::ALL`. */
-export const FEATURE_IDS: readonly FeatureId[] = ['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages'];
+export const FEATURE_IDS: readonly FeatureId[] = ['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages', 'desk', 'computerControl'];
 
 export type FeatureFlags = Record<FeatureId, boolean>;
 
-/** The default of each switch (the Rust `DEFAULTS`). */
+/** The default of each switch (the Rust `DEFAULTS`, where `desk` is on only in Windows; the app tells the page). */
 export const FEATURE_DEFAULTS: FeatureFlags = {
   agentMode: true,
   providers: true,
@@ -17,4 +17,6 @@ export const FEATURE_DEFAULTS: FeatureFlags = {
   dashboard: true,
   library: true,
   htmlPages: true,
+  desk: true,
+  computerControl: false,
 };

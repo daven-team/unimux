@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { FEATURE_DEFAULTS, FEATURE_IDS } from '../src/shared/features';
 
 describe('feature switches', () => {
-  it('lists the six pillars in the Rust order', () => {
-    expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages']);
+  it('lists the switches in the Rust order', () => {
+    expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages', 'desk', 'computerControl']);
   });
-  it('all features are on for release', () => {
-    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual([]);
+  it('all features but the control of the computer are on for release', () => {
+    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(['computerControl']);
   });
   it('has a default for every id and nothing else', () => {
     expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());

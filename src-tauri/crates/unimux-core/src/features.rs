@@ -13,16 +13,22 @@ pub enum FeatureId {
     Dashboard,
     Library,
     HtmlPages,
+    /// The faces and the pill on the desktop.
+    Desk,
+    /// Control of the programs of this computer by an agent.
+    ComputerControl,
 }
 
 impl FeatureId {
-    pub const ALL: [FeatureId; 6] = [
+    pub const ALL: [FeatureId; 8] = [
         FeatureId::AgentMode,
         FeatureId::Providers,
         FeatureId::UsageLedger,
         FeatureId::Dashboard,
         FeatureId::Library,
         FeatureId::HtmlPages,
+        FeatureId::Desk,
+        FeatureId::ComputerControl,
     ];
 
     /// The id as TS and `MC_FEATURES` spell it.
@@ -34,6 +40,8 @@ impl FeatureId {
             FeatureId::Dashboard => "dashboard",
             FeatureId::Library => "library",
             FeatureId::HtmlPages => "htmlPages",
+            FeatureId::Desk => "desk",
+            FeatureId::ComputerControl => "computerControl",
         }
     }
 
@@ -43,12 +51,12 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 6] = [true; 6];
+pub const DEFAULTS: [bool; 8] = [true, true, true, true, true, true, cfg!(windows), false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
-    on: [bool; 6],
+    on: [bool; 8],
 }
 
 impl Default for Features {
@@ -109,7 +117,7 @@ mod tests {
         assert_eq!(FeatureId::parse("htmlPages"), Some(FeatureId::HtmlPages));
         assert_eq!(
             FeatureId::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
-            ["agentMode", "providers", "usageLedger", "dashboard", "library", "htmlPages"]
+            ["agentMode", "providers", "usageLedger", "dashboard", "library", "htmlPages", "desk", "computerControl"]
         );
     }
 
@@ -127,15 +135,16 @@ mod tests {
         let off = Features::parse(Some("providers=1,providers=0"));
         assert!(!off.on(FeatureId::Providers));
         let json = f.to_json();
-        assert_eq!(json.as_object().unwrap().len(), 6);
+        assert_eq!(json.as_object().unwrap().len(), 8);
         assert_eq!(json["providers"], serde_json::json!(true));
     }
 
     #[test]
-    fn all_on_for_release() {
+    fn all_but_computer_control_on_for_release() {
         let f = Features::defaults();
         let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
-        assert!(off.is_empty(), "switched off at release: {off:?}");
+        let expected: &[&str] = if cfg!(windows) { &["computerControl"] } else { &["desk", "computerControl"] };
+        assert_eq!(off, expected);
     }
 
     #[test]
