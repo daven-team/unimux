@@ -1,9 +1,0 @@
-{
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "desk-trial",
-  "version": "0.0.0",
-  "identifier": "local.unimux.desk-trial",
-  "build": { "frontendDist": "pages" },
-  "app": { "withGlobalTauri": false, "windows": [], "security": { "csp": null } },
-  "bundle": { "active": false, "icon": ["../../resources/icon.ico"] }
-}
