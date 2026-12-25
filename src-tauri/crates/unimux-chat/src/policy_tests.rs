@@ -1,8 +1,10 @@
 //! Session limits, gates, crashes and account swaps (AG-1.9) against the scripted adapter of `testing`, plus the pure
 //! rules of `policy`.
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use tokio::time::Instant;
 
 use super::*;
@@ -1022,10 +1024,14 @@ async fn models_and_limits() {
     h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.svc.limits().get("claude"), Some(&windows));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let heard = told.clone();
+    h.svc.on_limits(Arc::new(move |provider, windows| heard.lock().push((provider.clone(), windows.len()))));
     h.svc.account_changed(&pid("codex"));
-    assert!(!h.svc.limits().is_empty());
+    assert!(!h.svc.limits().is_empty() && told.lock().is_empty());
     h.svc.account_changed(&pid("claude"));
     assert!(h.svc.limits().is_empty(), "they were the ones of the other account");
+    assert_eq!(*told.lock(), [(pid("claude"), 0)], "the windows of the app forget them too");
 }
 
 #[tokio::test(start_paused = true)]
