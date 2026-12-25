@@ -184,6 +184,12 @@ function uiOf(page) {
       return ui.shown();
     },
 
+    /** Opens the context menu of what is there. */
+    openMenu: (selector) => page.evaluate(`(() => {
+      const el = document.querySelector(${js(selector)});
+      const { left, top } = el.getBoundingClientRect();
+      return el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left + 10, clientY: top + 10 })), true;
+    })()`),
     /** Types into the composer. */
     async write(text) {
       const composer = js(tid('chat-composer'));
@@ -199,7 +205,8 @@ function uiOf(page) {
     /** A message that waits until the agent, which works now, is done. */
     async sayLater(text) {
       await ui.write(text);
-      await ui.click(tid('chat-send-menu'));
+      await ui.click(tid('chat-add'));
+      await ui.see(tid('chat-send-later'), 'the message can wait');
       await ui.click(tid('chat-send-later'));
     },
     /** Waits until a request of the agent other than `after` is on screen, and gives its id once its buttons take a click. */
