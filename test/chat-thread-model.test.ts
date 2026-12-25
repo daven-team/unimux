@@ -72,6 +72,12 @@ describe('thread model', () => {
     expect(rowsOf(m, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed']);
     const next = applyEvents(m, [{ type: 'userMessage', itemId: 't1:2:0', text: 'again', attachments: [] }], vis);
     expect(rowsOf(next, folding).map((r) => r.kind)).toEqual(['user', 'work', 'user']);
+    // What a helper or a routine sends is no word of the user.
+    const told = applyEvents(m, [{ type: 'turnStarted', turnId: 't1:2', origin: 'wait' }, { type: 'userMessage', itemId: 't1:2:0', text: 'done', attachments: [] }], vis);
+    expect(rowsOf(told, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed', 'user']);
+    // Several stand in one row.
+    const both = applyEvents(m, [{ type: 'approval', request: { ...request, requestId: 'q2' } }, { type: 'approvalDone', requestId: 'q2', decision: { optionId: '', kind: 'deny', by: 'timeout' } }], vis);
+    expect(rowsOf(both, folding).filter((r) => r.kind === 'missed').map((r) => r.entryIds)).toEqual([['approval:q1', 'approval:q2']]);
     // One the user answered was never missed.
     const answered = applyEvents(createThreadModel('t1'), events.map((e) => (e.type === 'approvalDone' ? { ...e, decision: { ...e.decision, by: 'user' as const } } : e)), vis);
     expect(rowsOf(answered, folding).map((r) => r.kind)).not.toContain('missed');
@@ -169,6 +175,22 @@ describe('thread model', () => {
     expect(m.order).toHaveLength(MAX_HELD_ITEMS);
     expect(m.order[0]).toBe('a150');
     expect(m.hasOlder).toBe(true);
+  });
+
+  it('keeps the message that began the newest turn however long its work gets, until the next one', () => {
+    const steps = (count: number): ThreadEvent[] => Array.from({ length: count }, (_, i) => ({ type: 'itemCompleted', item: { id: `c${i}`, turnId: turn, startedAt: 4, endedAt: 5, kind: 'command', command: 'ls', cwd: '', exitCode: 0, outputTail: '', durationMs: 1 } }));
+    const user = (id: string): ThreadEvent => ({ type: 'userMessage', itemId: `${id}:0`, text: 'go', attachments: [] });
+    const fold = { isOpenByDefault: false, chosen: new Map() };
+    const kindsOf = (m: ReturnType<typeof trimToTail>) => rowsOf(m, fold).map((r) => r.kind);
+    const events: ThreadEvent[] = [user('t1:0'), { type: 'turnEnded', turnId: 't1:0', status: { status: 'completed' }, durationMs: 1 }, { type: 'turnStarted', turnId: turn, origin: 'user' }, user(turn), ...steps(320)];
+    let m = trimToTail(applyEvents(createThreadModel('t1'), events, vis));
+    expect(kindsOf(m)).toEqual(['user', 'user']);
+    m = trimToTail(applyEvents(m, [{ type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5000 }], vis));
+    expect(kindsOf(m)).toEqual(['user', 'user', 'work']);
+    m = trimToTail(applyEvents(m, [{ type: 'turnStarted', turnId: 't1:2', origin: 'user' }, user('t1:2')], vis));
+    expect(m.order).toHaveLength(MAX_HELD_ITEMS);
+    // Not without end.
+    expect(trimToTail(applyEvents(createThreadModel('t1'), [...events, ...steps(3000).slice(320)], vis)).order).toHaveLength(1200);
   });
 
   it('prepends an older page and drops the newest beyond 900 while browsing', () => {
@@ -356,7 +378,7 @@ describe('thread model', () => {
   it('shows one notice for a crash the service also reports', () => {
     const key = 'Proces dostawcy zakończył się w trakcie odpowiedzi. Następna wiadomość wznowi rozmowę.';
     const m = applyEvents(createThreadModel('t1'), [{ type: 'sessionEnded', reason: 'crashed' }, { type: 'notice', level: 'warning', key, params: {} }], vis);
-    expect(m.order.map((k) => m.entries.get(k))).toEqual([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
+    expect(m.order.map((k) => m.entries.get(k))).toMatchObject([{ kind: 'notice', id: m.order[0], level: 'error', key, params: {} }]);
   });
 
   it('has one row for a crash in the middle of a turn: the end of the turn', () => {

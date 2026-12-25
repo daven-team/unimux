@@ -81,6 +81,10 @@ describe('where the agents a turn started stand', () => {
   it('is the end of the chat for one that works or waits, however long ago it was started', () => {
     expect(place(model(1, 2, 3), [{ id: 'x', at: 150, isActive: true }, { id: 'y', at: 160, isActive: false }])).toEqual([['t:1:0', 'a1', 'y', 't:2:0', 'a2', 't:3:0', 'a3'], ['x']]);
   });
+  it('stays with a long turn of which only the end is held', () => {
+    const held = applyPage(createThreadModel('t'), { ...pageOf('t', turn(3).slice(1)), cursor: 'c', hasOlder: true }, 'tail');
+    expect(place(held, [{ id: 'x', at: 250, isActive: false }])[1]).toEqual(['x']);
+  });
   it('is nowhere for one of a turn that is not held, unless it still works', () => {
     expect(place(model(2, 3), [{ id: 'x', at: 150, isActive: false }])).toEqual([['t:2:0', 'a2', 't:3:0', 'a3'], []]);
     expect(place(model(2, 3), [{ id: 'x', at: 150, isActive: true }])[1]).toEqual(['x']);
@@ -104,7 +108,9 @@ describe('the row of the agents a chat started', () => {
     expect(said()[1]).toMatch(/^Tester:Has a question/);
     expect(q('chat-helpers').querySelectorAll('.agent-avatar-row > *')).toHaveLength(2);
     await push(`${parent}r`, { type: 'itemStarted', item: { id: 'x', turnId: `${parent}r:1`, startedAt: 1, endedAt: null, kind: 'toolCall', server: null, name: 'Read', inputSummary: 'src/cart.ts', resultSummary: null, isError: false } });
-    expect(said()[0]).toMatch(/^Reviewer:Reading cart\.ts/);
+    // A step stands for a moment, as in the live line.
+    expect(said()[0]).toMatch(/^Reviewer:Working/);
+    await vi.waitFor(() => expect(said()[0]).toMatch(/^Reviewer:Reading cart\.ts/), 2000);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await act(async () => { q(`chat-helper-${parent}r`).click(); });
     expect(ui.useAgentUi.getState().visibleThreadId).toBe(`${parent}r`);
@@ -120,6 +126,49 @@ describe('the row of the agents a chat started', () => {
     expect(document.querySelector('[data-testid="chat-row-a3"]')!.compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => { q(`chat-helper-${parent}r`).click(); });
     expect(ui.useAgentUi.getState().visibleThreadId).toBe(`${parent}r`);
+  });
+
+  it('tells a screen reader that one waits or is done, not every step', async () => {
+    const news = () => q('chat-helpers').querySelector('[role="status"]')!.textContent;
+    await change(helper('r', { status: 'working' }));
+    expect([q('chat-helpers').getAttribute('aria-live'), news()]).toEqual(['off', '']);
+    await push(`${parent}r`, { type: 'itemStarted', item: { id: 'x', turnId: `${parent}r:1`, startedAt: 1, endedAt: null, kind: 'toolCall', server: null, name: 'Read', inputSummary: 'src/cart.ts', resultSummary: null, isError: false } });
+    expect(news()).toBe('');
+    await change(helper('r', { needsYou: true, asks: { kind: 'question', text: 'Which?' } }));
+    expect(news()).toBe('Reviewer: Has a question');
+    await change(helper('r', { status: 'working' }));
+    expect(news()).toBe('');
+    await change(helper('r', { unread: 1 }));
+    expect(news()).toBe('Reviewer: Done');
+  });
+
+  it('stays at the end with a failure or an answer nobody saw, until the user writes', async () => {
+    const next = (n: number, at: number): ThreadEvent[] => [{ type: 'turnStarted', turnId: `${parent}:${n}`, origin: 'user' }, { type: 'userMessage', itemId: `${parent}:${n}:0`, text: 'next', attachments: [] }, { ...answer(n), item: { ...(answer(n) as any).item, turnId: `${parent}:${n}`, startedAt: at, endedAt: at } } as ThreadEvent, { type: 'turnEnded', turnId: `${parent}:${n}`, status: { status: 'completed' }, durationMs: 1 }];
+    const isAtEnd = () => q('chat-helpers').parentElement!.classList.contains('chat-list__starting');
+    await change(helper('r', { status: 'working' }));
+    await push(parent, ...next(2, Date.now()));
+    for (const ended of [{ status: 'error', unseenFailure: 'provider' }, { unread: 1 }, { standstill: 'limit' }]) {
+      await change(helper('r', { ...ended, updatedAt: Date.now() + 5 }));
+      expect(isAtEnd()).toBe(true);
+    }
+    // Its answer was read.
+    await change(helper('r', { updatedAt: Date.now() + 5 }));
+    expect(isAtEnd()).toBe(false);
+    await change(helper('r', { unread: 1, updatedAt: Date.now() }));
+    expect(isAtEnd()).toBe(true);
+    await new Promise((done) => setTimeout(done, 20));
+    await push(parent, ...next(3, Date.now()));
+    expect(isAtEnd()).toBe(false);
+  });
+
+  it('stands beside the pictures of steps that are still behind the live line', async () => {
+    const media = [{ id: 'm1', name: 'shot.png', mime: 'image/png', size: 1, sha256: '0', kind: 'image', origin: 'toolResult', width: 8, height: 6 }];
+    const [step] = [command(2) as any];
+    await push(parent, { type: 'turnStarted', turnId: `${parent}:2`, origin: 'user' }, { type: 'itemCompleted', item: { ...step.item, turnId: `${parent}:2`, media } });
+    const pictures = () => [...document.querySelectorAll('.chat-list__starting .chat-step__pictures img')];
+    expect(pictures()).toHaveLength(1);
+    await push(parent, { type: 'turnEnded', turnId: `${parent}:2`, status: { status: 'completed' }, durationMs: 1 });
+    expect([pictures().length, document.querySelectorAll('.chat-work .chat-step__pictures img').length]).toEqual([0, 1]);
   });
 
   it('shows three of many, first those that wait or work, and the others on a click', async () => {

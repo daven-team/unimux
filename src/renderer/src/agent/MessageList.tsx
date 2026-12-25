@@ -15,10 +15,12 @@ import { Spinner } from '../ui/Spinner';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, pxToEnd, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
 import { HelpersRow } from './cards/HelpersRow';
+import { StepPictures } from './cards/StepPictures';
+import { RowThread } from './cards/threadContext';
 import { useHelpers, withHelpers } from './helpers';
 import { LiveLine } from './LiveLine';
 import { StartingMessage } from './StartingMessage';
-import { isSameRow, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
+import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
 import { keepUnfolded, useFolding, withKept } from './turnFolds';
 import { chatWire } from './wire';
@@ -73,6 +75,8 @@ interface View {
   loadedFor: string;
   /** The cursor the last trim left: the page it reads was dropped, or is not needed at the end. */
   trimmedTo?: string | null;
+  /** The turn whose steps the live line shows and hides. */
+  liveTurn: string | null;
   /** The rows in the DOM. */
   drawn: { rows: readonly ChatRow[]; window: VariableRowWindow };
 }
@@ -91,7 +95,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const rowsRef = useRef<HTMLDivElement>(null);
   const olderRequested = useRef(false);
   const viewRef = useRef<View>({
-    follow: true, anchor: null, scrollTop: 0, placedAt: null, standsSince: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '',
+    follow: true, anchor: null, scrollTop: 0, placedAt: null, standsSince: null, height: 0, rows: [], hasNewer: false, unseen: [], loadedFor: '', liveTurn: null,
     drawn: { rows: [], window: { start: 0, end: 0, padTop: 0, padBottom: 0 } },
   });
   const view = viewRef.current;
@@ -103,6 +107,8 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
   if (kept.length > 0) ({ rows, last: lastHelpers } = withHelpers(rowsOf(model, withKept(folding, kept)), model, helpers));
   const steps = liveSteps(model, folding);
+  /** The live line goes with its turn, and the focus that is in it goes to what has the steps from then on. */
+  const focusedTurn = view.liveTurn !== null && document.activeElement?.classList.contains('chat-live__toggle') && scrollRef.current?.contains(document.activeElement) ? view.liveTurn : null;
 
   // Where this layout goes. Nothing of what was read is left only when all rows were read again: with the newest page while
   // newer rows were missing (they go on from its start), or with a fresh tail.
@@ -257,8 +263,16 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
     }
   });
 
+  useLayoutEffect(() => {
+    view.liveTurn = steps?.turnId ?? null;
+    if (focusedTurn === null || scrollRef.current!.contains(document.activeElement)) return;
+    const at = rows.findIndex((row) => row.work?.turnId === focusedTurn);
+    const button = at >= shown.start && at < shown.end ? rowsRef.current!.children[1 + at - shown.start].querySelector('button') : null;
+    (button ?? scrollRef.current!).focus({ preventScroll: true });
+  });
+
   /** The list holds all it may hold at its end; another page would only be trimmed and read again, without an end. */
-  const isFull = (held: ThreadModel): boolean => held.order.length >= MAX_HELD_ITEMS || held.cursor === view.trimmedTo;
+  const isFull = (held: ThreadModel): boolean => isTailFull(held) || held.cursor === view.trimmedTo;
 
   function trimToTail(): void {
     const wire = chatWire();
@@ -414,6 +428,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
             <>
               <HelpersRow threads={lastHelpers} />
               <StartingMessage threadId={threadId} />
+              {steps && <RowThread value={threadId}><StepPictures items={steps.media} /></RowThread>}
               <LiveLine threadId={threadId} turnId={steps?.turnId ?? null} isOpen={!!steps?.isOpen} />
             </>
           )}

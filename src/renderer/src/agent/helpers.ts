@@ -9,15 +9,29 @@ import { stepLabel, type StepLabel } from '../../../shared/stepLabel';
 import { agentStatus, type AgentStatus } from './agentDirectory';
 import { getThread, listThreads, useThreadsValue } from './threadIndex';
 import { statusWord } from './threadMarks';
-import type { ChatRow, ThreadModel } from './threadModel';
+import { userWroteAt, type ChatRow, type ThreadModel } from './threadModel';
+import { useSettled } from './useSettled';
 import { chatWire } from './wire';
 
-interface Helper { id: string; at: number; /** It works or waits for the user: the end of the chat shows it, whichever turn started it. */ isActive: boolean }
+interface Helper {
+  id: string;
+  at: number;
+  /** It works or waits for the user: the end of the chat shows it, whichever turn started it. */
+  isActive: boolean;
+  /** When it stopped with something the user did not see yet: an answer, a failure. The end of the chat shows it until they write. */
+  newsAt?: number;
+}
 
 const isActive = (status: AgentStatus): boolean => status === 'working' || status === 'needsYou';
+const hasNews = (t: ChatThread): boolean => t.unread > 0 || t.unseenFailure !== undefined || t.standstill === 'cut-off' || t.standstill === 'limit';
+
+function helperOf(t: ChatThread, at: number): Helper {
+  const isBusy = isActive(agentStatus([t]));
+  return { id: t.id, at, isActive: isBusy, ...(!isBusy && hasNews(t) && { newsAt: t.updatedAt }) };
+}
 
 function helpersOf(threadId: string): Helper[] {
-  return listThreads({ includeArchived: true }).flatMap((t) => (t.spawn?.byThreadId === threadId ? [{ id: t.id, at: t.spawn.at, isActive: isActive(agentStatus([t])) }] : []))
+  return listThreads({ includeArchived: true }).flatMap((t) => (t.spawn?.byThreadId === threadId ? [helperOf(t, t.spawn.at)] : []))
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
@@ -43,18 +57,21 @@ function turnStarts(m: ThreadModel): { turnId: string; at: number; key: string }
 
 /**
  * `rows` with the finished helpers of each earlier turn under its answer. `last`: those the end of the chat shows, which the last
- * turn started or which are still at work.
+ * turn started, which are still at work or which ended since the user wrote.
  */
 export function withHelpers(rows: readonly ChatRow[], m: ThreadModel, helpers: readonly Helper[]): { rows: readonly ChatRow[]; last: readonly string[] } {
   if (helpers.length === 0) return { rows, last: [] };
   const starts = turnStarts(m);
+  // Of a long turn only the end may be held: what it started came before that.
+  if (m.hasOlder && starts.length > 0 && starts[0].key !== `${starts[0].turnId}:0`) starts[0].at = -Infinity;
+  const wroteAt = userWroteAt(m);
   const last: string[] = [];
   /** By the entry their row stands before. */
   const before = new Map<string, { turnId: string; threads: string[] }>();
-  for (const { id, at, isActive: isBusy } of helpers) {
+  for (const { id, at, isActive: isBusy, newsAt = -1 } of helpers) {
     let turn = starts.length - 1;
     while (turn >= 0 && starts[turn].at > at) turn--;
-    if (isBusy || turn >= 0 && turn === starts.length - 1) last.push(id);
+    if (isBusy || newsAt >= wroteAt || turn >= 0 && turn === starts.length - 1) last.push(id);
     else if (turn >= 0) {
       const { key } = starts[turn + 1];
       const known = before.get(key);
@@ -86,7 +103,13 @@ function follow(threadId: string, events: readonly ThreadEvent[]): void {
 }
 let isWatching = false;
 
-/** What the helper does, in words: its step while it works, else its state. */
+/** The state of a helper, in a word. */
+export function helperWord(thread: ChatThread, status: AgentStatus = agentStatus([thread])): MessageKey {
+  const asked = status === 'needsYou' && thread.asks ? wordOf(thread.asks.kind)?.key : undefined;
+  return asked ?? statusWord(status, [thread]) ?? 'Gotowe';
+}
+
+/** What the helper does, in words: its step while it works, which stands for a moment, else its state. */
 export function useDoing(thread: ChatThread | undefined): { status: AgentStatus; word: StepLabel } {
   const step = useSteps((all) => (thread ? all[thread.id] : undefined));
   useEffect(() => {
@@ -94,8 +117,9 @@ export function useDoing(thread: ChatThread | undefined): { status: AgentStatus;
     isWatching = true;
   }, []);
   const status = thread ? agentStatus([thread]) : 'idle';
-  if (status === 'working' && step) return { status, word: step };
-  const asked = status === 'needsYou' && thread?.asks ? wordOf(thread.asks.kind)?.key : undefined;
-  const word: MessageKey = asked ?? (thread && statusWord(status, [thread])) ?? 'Gotowe';
-  return { status, word: { key: word } };
+  const word: StepLabel = { key: thread ? helperWord(thread, status) : 'Gotowe' };
+  const now = JSON.stringify(status === 'working' && step ? step : word);
+  const settled = useSettled<StepLabel>(now, now);
+  // Its state is told at once.
+  return { status, word: status === 'working' ? settled : word };
 }

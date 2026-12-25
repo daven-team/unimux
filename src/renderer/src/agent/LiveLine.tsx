@@ -1,5 +1,5 @@
 /** The last line of the chat while a turn runs: the face of the agent, what it does now and for how long. The steps are behind it. */
-import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { memo, useEffect, useId, useReducer, useRef } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import type { MessageParams, MessageKey } from '../../../shared/i18n';
 import { wordOf } from '../../../shared/stateMarks';
@@ -14,11 +14,8 @@ import { useIsStopping } from './stopping';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { setTurnOpen } from './turnFolds';
+import { useSettled } from './useSettled';
 
-/** What lasts shorter is not worth a line, */
-const STAND_MS = 700;
-/** but with one short step after another the line still goes on. */
-const LONGEST_STAND_MS = 2100;
 /** The clock starts here. */
 const CLOCK_FROM_MS = 5000;
 
@@ -46,25 +43,6 @@ function textOf(live: Live, tr: Say): string {
   }
 }
 
-/** `now` once it stood for a moment; what was shown stays until then. */
-function useSettled(now: string): Live | null {
-  const [shown, show] = useState('null');
-  /** Since when something else goes on; 0: nothing else does. */
-  const since = useRef(0);
-  useEffect(() => {
-    const isShown = now === shown;
-    if (isShown && since.current === 0) return undefined;
-    since.current ||= Date.now();
-    const timer = setTimeout(() => {
-      since.current = 0;
-      show(now);
-      // Back between two short steps for an instant is not back.
-    }, isShown ? STAND_MS : Math.min(STAND_MS, Math.max(0, since.current + LONGEST_STAND_MS - Date.now())));
-    return () => clearTimeout(timer);
-  }, [now, shown]);
-  return useMemo(() => JSON.parse(shown) as Live | null, [shown]);
-}
-
 /** The time since the start, or until the next try. Its timer runs only while somebody can see it. */
 function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
   const { tr } = useI18n();
@@ -81,7 +59,7 @@ function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
   const passed = live.since === null ? 0 : now - live.since;
   if (left < 1000 && passed < CLOCK_FROM_MS) return null;
   return (
-    <span className="chat-live__clock" data-testid="chat-live-clock">
+    <span data-testid="chat-live-clock">
       {left >= 1000 ? tr('za {time}', { time: formatDuration(left) }) : formatDuration(Math.floor(passed / 1000) * 1000)}
     </span>
   );
@@ -102,32 +80,36 @@ function Face({ thread, isWaiting }: { thread: ChatThread; isWaiting: boolean })
 
 function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: boolean }) {
   const { tr } = useI18n();
+  const id = useId();
   const thread = useThread(threadId);
   const isStopping = useIsStopping(threadId);
   const work = useThreadValue(threadId, (m) => JSON.stringify(liveState(m)));
-  const live = useSettled(isStopping ? STOPPING : isWorking ? work : STARTING);
+  const live = useSettled<Live | null>(isStopping ? STOPPING : isWorking ? work : STARTING, 'null');
   const isSeen = useSeenThreadId() === threadId;
   // A screen reader hears of another kind of work, not of every step; of the stop it hears from the composer, at once.
   const said = useRef<{ kind: string; text: string } | null>(null);
   const text = live && textOf(live, tr);
   if (live && live.kind !== 'stopping' && said.current?.kind !== live.kind) said.current = { kind: live.kind, text: text! };
+  // What was told is not left there to be read as what goes on now.
+  else if (said.current && said.current.text !== text) said.current.text = '';
   const words = live && (
     <>
-      <span className="chat-live__text" data-testid="chat-live-text">{text}</span>
-      <Clock key={live.kind} live={live} isSeen={isSeen} />
+      <span id={`${id}-text`} className="chat-live__text" data-testid="chat-live-text">{text}</span>
+      <span id={`${id}-clock`} className="chat-live__clock"><Clock key={live.kind} live={live} isSeen={isSeen} /></span>
     </>
   );
-  const label = tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki');
   return (
     <div className="chat-live" aria-live="off" data-testid="chat-live">
       {thread && <Face thread={thread} isWaiting={live?.kind === 'waiting'} />}
       {turnId === null ? <span className="chat-live__words">{words}</span> : (
-        // The list keeps its end in sight by the class (`onClickCapture`).
+        // The list keeps its end in sight by the class (`onClickCapture`). The clock is no part of the name, which would change with
+        // every second under the focus.
         <Button
           className="chat-live__toggle" variant="ghost" size="md" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen}
-          aria-label={label} title={label} testId="chat-live-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
+          aria-labelledby={`${id}-text ${id}-steps`} aria-describedby={live ? `${id}-clock` : undefined} title={tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki')} testId="chat-live-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
         >
           <span className="chat-live__words">{words}</span>
+          <span id={`${id}-steps`} className="sr-only">{tr('Kroki')}</span>
         </Button>
       )}
       <span className="sr-only" role="status" aria-live="polite">{said.current?.text}</span>

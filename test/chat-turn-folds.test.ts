@@ -45,10 +45,10 @@ describe('the fold of a finished turn', () => {
   it('stands behind the live line while the turn runs, and in its row from the end on', () => {
     const running = [start(1), user(1), ...asked('q1', 'command'), ...items(1, 'rcSa')];
     expect(kinds(running)).toBe('user assistant');
-    expect(liveSteps(model(...running), folding())).toEqual({ turnId: 't1:1', isOpen: false });
+    expect(liveSteps(model(...running), folding())).toEqual({ turnId: 't1:1', isOpen: false, media: [] });
     // What the user chose holds after the end.
     const open = folding({ 't1:1': 'open' });
-    expect(liveSteps(model(...running), open)).toEqual({ turnId: 't1:1', isOpen: true });
+    expect(liveSteps(model(...running), open)).toEqual({ turnId: 't1:1', isOpen: true, media: [] });
     expect(kinds(running, open)).toBe('user steps assistant');
     expect(kinds([...running, end(1)], open)).toBe('user work steps subagent assistant');
     expect(kinds([...running, end(1)])).toBe('user work subagent assistant');
@@ -57,6 +57,12 @@ describe('the fold of a finished turn', () => {
     // Nothing to show yet, and nothing of a session that went away without an end.
     expect(liveSteps(model(start(1), user(1), ...items(1, 'a')), folding())).toBeNull();
     expect(kinds([...running, { type: 'sessionEnded', reason: 'exit' } as ThreadEvent])).toContain('steps');
+  });
+  it('tells the pictures of the steps behind the live line, which otherwise nothing shows until the end', () => {
+    const media = [{ id: 'm1' }] as unknown as ChatMedia[];
+    const running = model(start(1), user(1), ...items(1, 'c', { media }));
+    expect(liveSteps(running, folding())!.media).toEqual(media);
+    expect(liveSteps(running, folding({ 't1:1': 'open' }))!.media).toEqual([]);
   });
   it('keeps the steps of a running turn behind the line while an earlier one is open', () => {
     const events = [user(1), ...items(1, 'ca'), end(1), start(2), user(2), ...items(2, 'cc')];

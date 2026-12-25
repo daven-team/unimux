@@ -211,6 +211,20 @@ describe('MessageList', () => {
 
   // Consecutive steps of a turn are one short row, so no number of them fills the view. A list trimmed at a notice holds
   // a little less than 300 entries.
+  it('reads up to the message that began the turn which runs, however many steps it has', async () => {
+    const events = [{ type: 'userMessage', itemId: 't:1:0', text: 'go', attachments: [] } as ThreadEvent, ...ids('c', 500).map(step)];
+    read.mockImplementation(async (_id: string, cursor: string | null) => {
+      const to = cursor === null ? events.length : Number(cursor);
+      const from = Math.max(0, to - 100);
+      return { ok: true, page: { threadId: thread, events: events.slice(from, to).map((event, i) => ({ seq: from + i, at: 1, event })), cursor: from > 0 ? String(from) : null, hasOlder: from > 0 } };
+    });
+    await chatWire().setVisible(thread);
+    mounted = await mount(h(MessageList, { threadId: thread, renderRow }));
+    await settle();
+    expect(drawn()).toEqual(['t:1:0']);
+    expect(atEnd()).toBe(true);
+  });
+
   it.each([['steps', false], ['steps and notices', true]])('stops reading pages of nothing but %s until the user goes up', async (_, notices) => {
     const PAGE = 200;
     rowPx = () => 36;
@@ -219,7 +233,8 @@ describe('MessageList', () => {
       const n = cursor === null ? 20 : Number(cursor);
       const events = ids(`p${n}-`, PAGE).map((id, i) => ({
         seq: n * PAGE + i, at: 1,
-        event: notices && i === PAGE / 2 ? { type: 'notice', level: 'info', key: 'x', params: {} } : step(id),
+        // The turn is over, and its beginning is far above.
+        event: cursor === null && i === PAGE - 1 ? { type: 'turnEnded', turnId: 't:1', status: { status: 'completed' }, durationMs: 5 } : notices && i === PAGE / 2 ? { type: 'notice', level: 'info', key: 'x', params: {} } : step(id),
       }));
       return { ok: true, page: { threadId: thread, events, cursor: String(n - 1), hasOlder: true } };
     });
@@ -581,6 +596,14 @@ describe('MessageList', () => {
         // Its row stands above now, where the answer begins.
         await scrollTo(PADDING + 2900);
         expect(drawn()).toContain(`work:${turn()}`);
+      });
+
+      it('leaves the focus at the steps when the live line goes', async () => {
+        const row = (r: ChatRow) => h('p', { 'data-row': r.key }, r.work ? h('button', { id: 'work' }, 'x') : r.key);
+        await run(row as never, [begin(), ...ids('c', 4).map(command)]);
+        await act(async () => { live().focus(); });
+        await stream(answer(), end());
+        expect(document.activeElement?.id).toBe('work');
       });
 
       it('leaves the steps the user opened open after its end', async () => {

@@ -13,6 +13,8 @@ import { partsOf } from './quotes';
 
 /** Entries kept while the list follows the newest message. */
 export const MAX_HELD_ITEMS = 300;
+/** With the steps of the newest turn, which stand behind one line: they do not push away the message that began it. */
+const MAX_TAIL_ITEMS = 1200;
 /** Entries kept while the user browses older messages, without the steps of finished turns: those stand in one row of their turn. */
 export const MAX_BROWSE_ITEMS = 900;
 
@@ -41,8 +43,8 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
   | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true; /** When the request that held it was answered. */ resumedAt?: number; /** It ended with its turn, which was interrupted, and nothing says that it failed. */ isStopped?: true }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
-  | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null; /** The end of unimux stopped it, not the user. */ isCutOff?: true }
-  | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
+  | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null; /** When it ended. */ at?: number; /** The end of unimux stopped it, not the user. */ isCutOff?: true }
+  | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string>; at?: number };
 
 /** What the provider does between its items, since `at`. */
 export type LiveActivity = Exclude<Activity, { kind: 'none' }> & { at: number };
@@ -87,7 +89,7 @@ export type RowKind =
   | 'work'
   /** The end of a turn that was stopped. One that came to its end has no row. */
   | 'stopped'
-  /** A request nobody answered in time, until the user writes again. */
+  /** The requests nobody answered in time, until the user writes again. */
   | 'missed'
   /** The agents a turn started (`helpers.ts`). */
   | 'helpers';
@@ -182,8 +184,7 @@ const turnKey = (turnId: string): string => `turn:${turnId}`;
 const isNotice = (key: string): boolean => key.startsWith('notice:');
 const isFinished = (e: Entry | undefined): boolean => e?.kind === 'item' && e.item.endedAt !== null;
 const isOpenQuestion = (e: Entry | undefined): boolean => e?.kind === 'item' && e.item.kind === 'question' && e.item.state === 'open';
-/** Nobody answered the request in time, so the agent did without. */
-/** A question stays open below the chat after its time, and can still be answered; only one for a secret has to be asked again. */
+/** Nobody answered the request in time, so the agent did without. A question stays open below the chat after its time, and can still be answered; only one for a secret has to be asked again. */
 const isUnanswered = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome?.by === 'timeout'
   && (e.request.kind !== 'question' || !!e.request.questions?.some(({ secret }) => secret));
 const isPending = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome === null || isOpenQuestion(e);
@@ -419,7 +420,7 @@ class Draft {
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
-        this.put(turnKey(turnId), { kind: 'turnEnd', turnId, status, durationMs, usage: this.usage.get(turnId) ?? null });
+        this.put(turnKey(turnId), { kind: 'turnEnd', turnId, status, durationMs, usage: this.usage.get(turnId) ?? null, at });
         break;
       }
       case 'queueChanged':
@@ -440,7 +441,7 @@ class Draft {
           const { isCutOff: _, ...end } = last;
           this.put(turnKey(last.turnId), end);
         }
-        this.addNotice(e.level, e.key, e.params);
+        this.addNotice(e.level, e.key, e.params, at);
         break;
       }
       case 'sessionEnded':
@@ -450,7 +451,7 @@ class Draft {
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
-        if (e.reason === 'crashed') this.foldCrash();
+        if (e.reason === 'crashed') this.foldCrash(at);
         break;
       default:
         // `limits` and `titleChanged` live in the thread index; types of a newer version are skipped.
@@ -470,10 +471,10 @@ class Draft {
   }
 
   /** Right after a turn that was interrupted it is the end of unimux, which writes the two together. */
-  private foldCrash(): void {
+  private foldCrash(at: number): void {
     const last = this.last();
     if (last?.kind === 'turnEnd' && last.status.status === 'interrupted') this.put(turnKey(last.turnId), { ...last, isCutOff: true });
-    else if (!this.tellsCrash()) this.addNotice('error', CRASHED_KEY, {});
+    else if (!this.tellsCrash()) this.addNotice('error', CRASHED_KEY, {}, at);
   }
 
   private foldEnd(item: ChatItem): void {
@@ -551,9 +552,9 @@ class Draft {
     this.activity = null;
   }
 
-  private addNotice(level: NoticeLevel, key: string, params: Record<string, string>): void {
+  private addNotice(level: NoticeLevel, key: string, params: Record<string, string>, at: number): void {
     const id = `notice:${this.notices++}`;
-    this.put(id, { kind: 'notice', id, level, key, params });
+    this.put(id, { kind: 'notice', id, level, key, params, at });
   }
 
   /** Replaces an entry in place or adds it at the end; past a gap (`hasNewer`) only an unanswered approval is kept. */
@@ -626,9 +627,40 @@ export function applyPage(m: ThreadModel, page: ThreadPage, where: Where): Threa
   return replaceWithTail(model, page);
 }
 
-/** Drops the oldest entries beyond `MAX_HELD_ITEMS`. A model with `hasNewer` is not at the tail and stays as it is. */
+/** Drops the oldest entries beyond what the tail holds (`tailOf`). A model with `hasNewer` is not at the tail and stays as it is. */
 export function trimToTail(m: ThreadModel): ThreadModel {
-  return m.hasNewer ? m : dropOldest(m as Model, m.order.length - MAX_HELD_ITEMS);
+  return m.hasNewer ? m : dropOldest(m as Model, tailOf(m).from);
+}
+
+/** Whether the list holds all it may hold at its end. */
+export const isTailFull = (m: ThreadModel): boolean => tailOf(m).isFull;
+
+/**
+ * The newest turn when its steps are not counted: one that runs, and after its end while the message that began it is held. Else
+ * that message would go in the middle of the work, and with it everything the user sees of a turn that only works.
+ */
+function uncountedTurn(m: ThreadModel): string | null {
+  const live = liveTurnOf(m);
+  if (live !== null) return live;
+  for (let i = m.order.length - 1; i >= 0; i--) {
+    const entry = m.entries.get(m.order[i]);
+    if (entry?.kind === 'turnEnd') return m.entries.has(`${entry.turnId}:0`) ? entry.turnId : null;
+    if (entry?.kind === 'user') return null;
+  }
+  return null;
+}
+
+/** The first of the newest `MAX_HELD_ITEMS` entries, without the steps of the newest turn. */
+function tailOf(m: ThreadModel): { from: number; isFull: boolean } {
+  const { length } = m.order;
+  if (length < MAX_HELD_ITEMS) return { from: 0, isFull: false };
+  const turnId = uncountedTurn(m);
+  if (turnId === null) return { from: length - MAX_HELD_ITEMS, isFull: true };
+  const { steps } = foldedSteps(m, liveTurnOf(m));
+  let from = length;
+  let shown = 0;
+  for (; from > 0 && shown < MAX_HELD_ITEMS && length - from < MAX_TAIL_ITEMS; from--) if (steps.get(m.order[from - 1]) !== turnId) shown++;
+  return { from, isFull: shown >= MAX_HELD_ITEMS || length - from >= MAX_TAIL_ITEMS };
 }
 
 /** While the user reads older messages: drops the newest entries beyond `MAX_BROWSE_ITEMS`, for `newer` to read again. */
@@ -1044,11 +1076,19 @@ function isStep(entry: Entry, isLive: boolean): boolean {
 /** The turn whose steps stand behind the live line: that line is drawn only with the newest messages. */
 const liveTurnOf = (m: ThreadModel): string | null => (m.working && !m.hasNewer ? openTurnOf(m) : null);
 
-/** The place of the last message of the user; -1 without one. */
+/** The place of the last message the user wrote; -1 without one. What a routine or another agent sends is none. */
 function lastUserAt(m: ThreadModel): number {
-  let at = m.order.length - 1;
-  while (at >= 0 && m.entries.get(m.order[at])?.kind !== 'user') at--;
-  return at;
+  for (let at = m.order.length - 1; at >= 0; at--) {
+    const entry = m.entries.get(m.order[at]);
+    if (entry?.kind === 'user' && !entry.isAutomatic) return at;
+  }
+  return -1;
+}
+
+/** When the user wrote last; 0 when nothing of theirs is held. */
+export function userWroteAt(m: ThreadModel): number {
+  const entry = m.entries.get(m.order[lastUserAt(m)]);
+  return entry?.kind === 'user' ? entry.at : 0;
 }
 
 interface FoldedSteps {
@@ -1153,7 +1193,7 @@ function repeatedNotices(m: ThreadModel): ReadonlySet<string> {
 /** A pause this long before a message of the user is worth a word. */
 const PAUSE_MS = 60 * 60_000;
 
-interface Rows { folding: Folding | undefined; live: string | null; hasLiveSteps: boolean; hasOlder: boolean; rows: readonly ChatRow[] }
+interface Rows { folding: Folding | undefined; live: string | null; hasLiveSteps: boolean; liveMedia: readonly ChatMedia[]; hasOlder: boolean; rows: readonly ChatRow[] }
 
 /**
  * The rows of an entries map; every change of what is shown makes a new map, a change of the queue does not. With what they were
@@ -1170,10 +1210,11 @@ export function rowsOf(m: ThreadModel, folding?: Folding): readonly ChatRow[] {
   return builtRows(m, folding).rows;
 }
 
-/** The turn that runs, when it has steps the live line can show or hide, and whether they are in sight. */
-export function liveSteps(m: ThreadModel, folding: Folding): { turnId: string; isOpen: boolean } | null {
-  const { live, hasLiveSteps } = builtRows(m, folding);
-  return live !== null && hasLiveSteps ? { turnId: live, isOpen: isUnfolded(folding, live) } : null;
+/** The turn that runs, when it has steps the live line can show or hide, whether they are in sight, and the pictures and files of
+ *  those that are not. */
+export function liveSteps(m: ThreadModel, folding: Folding): { turnId: string; isOpen: boolean; media: readonly ChatMedia[] } | null {
+  const { live, hasLiveSteps, liveMedia } = builtRows(m, folding);
+  return live !== null && hasLiveSteps ? { turnId: live, isOpen: isUnfolded(folding, live), media: liveMedia } : null;
 }
 
 function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
@@ -1188,9 +1229,12 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
   let group: { turnId: string; newest: number; row: ChatRow & { entryIds: string[] } } | null = null;
   let isAsked = false;
   let hasLiveSteps = false;
+  const liveMedia: ChatMedia[] = [];
   /** When the last thing before the entry happened. */
   let before: number | null = null;
   const lastUser = lastUserAt(m);
+  /** One row for all of them: one message asks for them again. */
+  const missed = m.order.filter((key, i) => i > lastUser && isUnanswered(m.entries.get(key)));
   const repeated = repeatedNotices(m);
   const add = (row: ChatRow): void => {
     if (row.kind === 'user') isAsked = true;
@@ -1204,7 +1248,9 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
   const addToWork = (turnId: string, key: string, version: number, media: readonly ChatMedia[]): boolean => {
     if (turnId === live) {
       hasLiveSteps = true;
-      return isUnfolded(folding!, turnId);
+      if (isUnfolded(folding!, turnId)) return true;
+      liveMedia.push(...media);
+      return false;
     }
     let work = works.get(turnId);
     if (!work) {
@@ -1223,7 +1269,7 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
     row.version = (work.newest * 1000 + row.entryIds.length) * 2 + Number(isOpen);
     return isOpen;
   };
-  for (const [i, key] of m.order.entries()) {
+  for (const key of m.order) {
     const entry = m.entries.get(key);
     if (!entry) continue;
     let stamp: number | undefined;
@@ -1255,6 +1301,7 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
       group.row.version = group.newest * 1000 + group.row.entryIds.length;
       continue;
     }
+    if (missed.includes(key) && key !== missed.at(-1)) continue;
     group = null;
     if (entry.kind === 'turnEnd') {
       isAsked = false;
@@ -1265,10 +1312,14 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
       continue;
     }
     const quotes = quotesOf(entry);
-    const kind = isUnanswered(entry) && i > lastUser ? 'missed' : rowKind(entry);
+    if (key === missed.at(-1)) {
+      add({ key: 'missed', kind: 'missed', entryIds: missed, version: version * 1000 + missed.length });
+      continue;
+    }
+    const kind = rowKind(entry);
     add({ key, kind, entryIds: [key], version, ...(quotes.length > 0 && { quotes }), ...(media.length > 0 && { media }), ...(stamp !== undefined && { stamp }) });
   }
-  const built: Rows = { folding, live, hasLiveSteps, hasOlder, rows };
+  const built: Rows = { folding, live, hasLiveSteps, liveMedia, hasOlder, rows };
   rowsCache.set(m.entries, built);
   return built;
 }

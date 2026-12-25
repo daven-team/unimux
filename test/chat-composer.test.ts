@@ -883,8 +883,8 @@ describe('the stop and the live line', () => {
       await click(q('chat-stop'));
       await passed();
       expect(text()).toBe('Stopping');
-      // A screen reader heard it from the composer already.
-      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('Thinking');
+      // A screen reader heard it from the composer already, and does not find what is over.
+      expect(line.container.querySelector('[role="status"]')!.textContent).toBe('');
       await push(
         { type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 },
         { type: 'turnStarted', turnId: `${threadId}:2`, origin: 'routine' },

@@ -240,7 +240,8 @@ describe('the live line', () => {
     expect(said()).toBe('Running git');
     await stream(ended('a', command('git status')), started('b', command('npm test'), 1_000_000));
     await wait(700);
-    expect([text(), said()]).toEqual(['Running tests', 'Running git']);
+    // Nor does it find the step that is over.
+    expect([text(), said()]).toEqual(['Running tests', '']);
     await stream({ type: 'activity', activity: { kind: 'retry', attempt: 2, max: 5, nextAt: Date.now() + 10_000 } });
     await wait(700);
     expect(text()).toBe('The request failed, trying again (2 of 5)');
@@ -249,7 +250,7 @@ describe('the live line', () => {
     expect(q('chat-live')!.getAttribute('aria-live')).toBe('off');
   });
 
-  it('is the handle of the steps, which says the same to a screen reader however the work goes on', async () => {
+  it('is the handle of the steps, named by what the agent does now', async () => {
     await stream(begin, started('a', command('git status'), 1_000_000));
     await wait(700);
     expect(q('chat-live-toggle')).toBeNull();
@@ -257,9 +258,15 @@ describe('the live line', () => {
     await mounted.rerender(h(Handle));
     await wait(700);
     const toggle = () => q('chat-live-toggle') as HTMLButtonElement;
-    expect([toggle().getAttribute('aria-label'), toggle().getAttribute('aria-expanded'), text()]).toEqual(['Show steps', 'false', 'Running git']);
+    const name = () => toggle().getAttribute('aria-labelledby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ');
+    expect([name(), toggle().title, toggle().getAttribute('aria-expanded')]).toEqual(['Running git Steps', 'Show steps', 'false']);
+    await stream(started('b', command('npm test'), 1_000_000));
+    await wait(6000);
+    // The clock is beside the name: it would be read with every second.
+    expect([name(), document.getElementById(toggle().getAttribute('aria-describedby')!)!.textContent]).toEqual(['Running tests Steps', '7 s']);
+    expect(await vi.waitFor(() => axeViolations(mounted.container))).toEqual([]);
     await act(async () => { toggle().click(); });
-    expect([toggle().getAttribute('aria-label'), toggle().getAttribute('aria-expanded')]).toEqual(['Hide steps', 'true']);
+    expect([toggle().title, toggle().getAttribute('aria-expanded')]).toEqual(['Hide steps', 'true']);
     await act(async () => { toggle().click(); });
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });

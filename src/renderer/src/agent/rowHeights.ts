@@ -15,6 +15,8 @@ const ROW_GAP = 12;
 const STEP_LINE = 24;
 const STAMP = 28;
 const BUBBLE_SIDES = 24;
+/** Each request more in the row of those nobody answered. */
+const MISSED_LINE = 20;
 
 /** How wide a bubble gets, and about how wide a letter of a quote is; the lines of a quote, the space around it and the button of
  *  a long one (`quotes.css`). */
@@ -35,7 +37,8 @@ function quoteHeight(text: string, width: number): number {
 /** The pictures of a row are as high as their sizes say, long before they are loaded. `width`: that of the list. */
 export function estimateRowHeight({ kind, media = [], quotes = [], entryIds = [], stamp }: Pick<ChatRow, 'kind' | 'media' | 'quotes'> & Partial<Pick<ChatRow, 'entryIds' | 'stamp'>>, width: number): number {
   if (kind === 'media' && media.length > 0) return mediaHeight(media, width) + ROW_GAP;
-  const plain = quotes.reduce((sum, text) => sum + quoteHeight(text, width), kind === 'steps' ? entryIds.length * STEP_LINE + ROW_GAP : (ESTIMATES[kind] ?? OTHER_ESTIMATE) + (stamp === undefined ? 0 : STAMP));
+  const plain = quotes.reduce((sum, text) => sum + quoteHeight(text, width), kind === 'steps' ? entryIds.length * STEP_LINE + ROW_GAP
+    : (ESTIMATES[kind] ?? OTHER_ESTIMATE) + (stamp === undefined ? 0 : STAMP) + (kind === 'missed' ? Math.max(0, entryIds.length - 1) * MISSED_LINE : 0));
   if (media.length === 0) return plain;
   if (kind === 'user') return plain + tilesHeight(media.filter(isPicture).length, 'md', width * BUBBLE_WIDTH - BUBBLE_SIDES);
   if (kind === 'assistant') {
