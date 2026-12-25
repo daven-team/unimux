@@ -122,7 +122,7 @@ pub struct RunState {
 
 /// A sign-in or a version only the user can change; anything else may work with the next message. Once they have seen it they
 /// know: it may be put right long before the next message shows that.
-fn is_for_the_user(kind: FailKind) -> bool {
+pub(crate) fn is_for_the_user(kind: FailKind) -> bool {
     matches!(kind, FailKind::Auth | FailKind::Version)
 }
 

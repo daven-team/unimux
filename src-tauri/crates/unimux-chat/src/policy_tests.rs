@@ -1133,6 +1133,7 @@ async fn a_failure_nobody_saw_is_kept_until_a_window_shows_the_thread_or_the_nex
         h.thread(t).unseen_failure
     };
     // The harness shows a thread that it starts.
+    h.svc.set_focus("main", true);
     let t = h.started_thread().await.id;
     assert_eq!(fails(&t).await, None, "the user sees it");
     h.svc.set_visible("main", None);

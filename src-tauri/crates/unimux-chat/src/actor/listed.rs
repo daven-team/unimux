@@ -23,13 +23,12 @@ impl Actor {
         }
         let is_button = attachments.is_empty() && text.trim() == CONTINUE_TEXT;
         let said = said::of_user(text, attachments, &self.secrets(), self.now()).filter(|_| !is_button);
-        self.update_thread(|t| {
-            t.missed = None;
-            if let Some(said) = said {
+        if let Some(said) = said {
+            self.update_thread(|t| {
                 t.last_message = Some(said);
                 t.user_wrote = true;
-            }
-        });
+            });
+        }
     }
 
     /// The agent finished a message or gave the user a picture or a file. Not told for every part of a text.
@@ -37,7 +36,7 @@ impl Actor {
         let Some(said) = said::of_agent(body, &self.secrets(), now) else { return };
         // Its words say more than what it shows beside them.
         let is_beside = said.kind.is_some() && self.turn.as_ref().is_none_or(|turn| turn.last_text.is_some());
-        let is_new_answer = self.is_counted && !self.shared.is_visible(&self.thread);
+        let is_new_answer = self.is_counted && !self.shared.is_watched(&self.thread);
         if is_beside && !is_new_answer {
             return;
         }
@@ -55,7 +54,7 @@ impl Actor {
     pub(super) fn count_answer(&mut self, turn: &OpenTurn) {
         self.is_counted = true;
         let has_answer = turn.has_handed_over || turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
-        if has_answer && !self.shared.is_visible(&self.thread) {
+        if has_answer && !self.shared.is_watched(&self.thread) {
             self.update_thread(|t| t.unread += 1);
         }
     }
@@ -68,7 +67,7 @@ impl Actor {
         }
     }
 
-    /// A request ended because nobody answered. The text is empty when its answer was a secret.
+    /// A request ended because nobody answered. The text is empty when its answer was a secret or nobody knows what it was about.
     pub(super) fn note_missed(&self, ask: Option<ThreadAsk>) {
         let missed = MissedAsk { text: ask.map(|ask| ask.text).unwrap_or_default(), at: self.now() };
         self.update_thread(|t| t.missed = Some(missed));

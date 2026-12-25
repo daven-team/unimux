@@ -28,11 +28,12 @@ use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId, is_effort
 use crate::actor::{self, ActorHandle, Before, Cmd, Kept, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::{AppAnswer, ApprovalBroker, ApprovalNews, OpenApproval};
+use crate::attention::is_for_the_user;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::codex::session as codex;
 use crate::event::{
-    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
+    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, FailKind, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
     ThreadEvent, TitleSource, TurnOrigin,
 };
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
@@ -332,7 +333,13 @@ impl Drop for Removing<'_> {
 struct StartPlace<'a> {
     shared: &'a Shared,
     place: u64,
+    id: ThreadId,
+    /// What went to the archive for it.
+    made_room: MadeRoom,
 }
+
+/// The threads that went to the archive so that another one has room, with the time of their last use.
+type MadeRoom = Vec<(ThreadId, i64)>;
 
 impl StartPlace<'_> {
     /// [`ChatService::starting`] tells about the thread from now on.
@@ -367,6 +374,10 @@ pub(crate) fn project_removed() -> ChatError {
 impl Drop for StartPlace<'_> {
     fn drop(&mut self) {
         self.shared.starting.lock().retain(|s| s.place != self.place);
+        // Nothing came of it.
+        if self.shared.index.get(&self.id).is_none_or(|t| t.archived) {
+            self.shared.give_room_back(std::mem::take(&mut self.made_room));
+        }
     }
 }
 
@@ -421,9 +432,7 @@ impl Shared {
         project: &str,
     ) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
-        if !scheduled {
-            self.make_room(&starting, agent_ref, by_agent)?;
-        }
+        let made_room = if scheduled { MadeRoom::new() } else { self.make_room(&starting, agent_ref, by_agent)? };
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
         let place = self.next_place.fetch_add(1, Ordering::Relaxed);
         starting.push(Starting {
@@ -436,7 +445,7 @@ impl Shared {
             stopped: false,
             shown: None,
         });
-        Ok(StartPlace { shared: self, place })
+        Ok(StartPlace { shared: self, place, id: id.clone(), made_room })
     }
 
     /// See [`ChatService::media_place`].
@@ -630,10 +639,10 @@ impl Shared {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        self.check_not_removed(&known)?;
         if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.make_room(&starting, &known.agent_ref, false)?;
         }
-        self.check_not_removed(&known)?;
         let now = self.deps.now_ms();
         self.index.update(thread, |t| {
             if let Some(made) = made {
@@ -648,18 +657,33 @@ impl Shared {
     }
 
     /// [`Shared::check_open`], after the oldest finished thread of the agent went to the archive when that is what it takes.
-    /// Refused when every one of them has something to keep, and before a window told what the user has written.
-    fn make_room(&self, starting: &[Starting], agent_ref: &str, by_agent: bool) -> Result<(), ChatError> {
-        let Err(full) = self.check_open(starting, agent_ref, by_agent) else { return Ok(()) };
-        if full.code != ChatErrorCode::CapReached || self.drafts.lock().is_empty() {
-            return Err(full);
+    /// Refused when every one of them has something to keep, before a window told what the user has written, and when the user
+    /// wants nothing archived by itself (`archiveAfterDays` is 0). Whatever is refused archives nothing.
+    fn make_room(&self, starting: &[Starting], agent_ref: &str, by_agent: bool) -> Result<MadeRoom, ChatError> {
+        let mut made = MadeRoom::new();
+        loop {
+            let Err(full) = self.check_open(starting, agent_ref, by_agent) else { return Ok(made) };
+            let may_archive = full.code == ChatErrorCode::CapReached
+                && self.deps.settings().archive_after_days > 0
+                && !self.drafts.lock().is_empty();
+            let threads = if may_archive { self.index.all() } else { Vec::new() };
+            let facts = self.facts_of(&threads);
+            let oldest = makes_room(&facts, agent_ref, |id| self.is_kept(id));
+            match oldest.and_then(|id| threads.iter().find(|t| t.id.0 == id)) {
+                Some(oldest) if self.archive_unused(oldest) => made.push((oldest.id.clone(), oldest.updated_at)),
+                _ => {
+                    self.give_room_back(made);
+                    return Err(full);
+                }
+            }
         }
-        let threads = self.index.all();
-        let facts = self.facts_of(&threads);
-        let oldest = makes_room(&facts, agent_ref, |id| self.is_kept(id));
-        match oldest.and_then(|id| threads.iter().find(|t| t.id.0 == id)) {
-            Some(oldest) if self.archive_unused(oldest) => self.check_open(starting, agent_ref, by_agent),
-            _ => Err(full),
+    }
+
+    /// Brings the threads of [`Shared::make_room`] back, unless somebody did something with them since.
+    fn give_room_back(&self, made: MadeRoom) {
+        for (id, used_at) in made {
+            self.index.update(&id, |t| t.archived &= t.updated_at != used_at);
+            self.index.schedule_save();
         }
     }
 
@@ -988,6 +1012,11 @@ impl Shared {
         self.focused.lock().iter().filter_map(|label| visible.get(label).cloned()).collect()
     }
 
+    /// Whether the user has `thread` in front of them: only then they see what comes in it.
+    pub fn is_watched(&self, thread: &ThreadId) -> bool {
+        self.watched().contains(thread)
+    }
+
     /// Runs `change` of what the windows show or which one has the focus, and tells the listeners when the user has other
     /// threads in front of them then.
     fn watching(&self, change: impl FnOnce()) {
@@ -1004,9 +1033,17 @@ impl Shared {
     }
 
     /// The user knows that a request of `thread` ran out.
-    fn forget_missed(&self, thread: &ThreadId) {
+    pub fn forget_missed(&self, thread: &ThreadId) {
         if self.index.get(thread).is_some_and(|t| t.missed.is_some()) {
             self.index.update(thread, |t| t.missed = None);
+            self.index.schedule_save();
+        }
+    }
+
+    /// The user sees what is new in `thread`: its answers, why it failed and what nobody answered.
+    fn note_seen(&self, thread: &ThreadId) {
+        if self.index.get(thread).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some() || t.missed.is_some()) {
+            self.index.update(thread, |t| (t.unread, t.unseen_failure, t.missed) = (0, None, None));
             self.index.schedule_save();
         }
     }
@@ -2203,11 +2240,8 @@ impl ChatService {
     /// its `unread` count, its unseen failure and what nobody answered in it reset.
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>) {
         // First, so that nobody is told of a thread that needs the user and is in front of them.
-        if let Some(t) = &thread
-            && self.shared.index.get(t).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some() || t.missed.is_some())
-        {
-            self.shared.index.update(t, |t| (t.unread, t.unseen_failure, t.missed) = (0, None, None));
-            self.shared.index.schedule_save();
+        if let Some(t) = &thread {
+            self.shared.note_seen(t);
         }
         let left = self.shared.visible.lock().get(label).filter(|left| Some(*left) != thread.as_ref()).cloned();
         // What they had in front of them and leave they know about.
@@ -2232,7 +2266,7 @@ impl ChatService {
         }
     }
 
-    /// Whether window `label` has the focus. The thread it shows is in front of the user then.
+    /// Whether window `label` has the focus. The thread it shows is in front of the user then, with all that came meanwhile.
     pub fn set_focus(&self, label: &str, has_focus: bool) {
         let shared = &self.shared;
         shared.watching(|| {
@@ -2245,7 +2279,7 @@ impl ChatService {
         });
         let shown = shared.visible.lock().get(label).cloned().filter(|_| has_focus);
         if let Some(shown) = shown {
-            shared.forget_missed(&shown);
+            shared.note_seen(&shown);
         }
     }
 
@@ -2273,10 +2307,16 @@ impl ChatService {
         }
     }
 
-    /// The user has read all of `threads`. Their place in the list stays.
+    /// The user has read all of `threads`. Their place in the list stays, and so does a failure that only the user can clear
+    /// (a sign-in, a version): it is no answer to read, and goes when they open the thread.
     pub fn mark_read(&self, threads: &[ThreadId]) {
-        for thread in threads.iter().filter(|t| self.shared.index.get(t).is_some_and(|t| t.unread > 0)) {
-            self.shared.index.update(thread, |t| t.unread = 0);
+        let is_read = |kind: &FailKind| !is_for_the_user(*kind);
+        let is_new = |t: ChatThread| t.unread > 0 || t.unseen_failure.as_ref().is_some_and(is_read);
+        for thread in threads.iter().filter(|t| self.shared.index.get(t).is_some_and(is_new)) {
+            self.shared.index.update(thread, |t| {
+                t.unread = 0;
+                t.unseen_failure = t.unseen_failure.filter(|kind| !is_read(kind));
+            });
             self.shared.index.schedule_save();
         }
     }

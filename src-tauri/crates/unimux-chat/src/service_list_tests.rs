@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::tests::next_run;
 use crate::adapter::{AdapterCaps, ApprovalDecision, ChatErrorCode, SendMode};
 use crate::approvals::AppAnswer;
+use crate::attention::{Section, Seen, ThreadState, of_thread};
 use crate::event::{ApprovalKind, ApprovalQuestion, ApprovalRequest, FailKind, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::ThreadId;
 use crate::service::ChatService;
@@ -20,7 +21,7 @@ use crate::testing::{
 use crate::thread::{
     AppAsk, AppAskLine, AskKind, ChatThread, LastMessage, MissedAsk, Speaker, Standstill, StartThreadRequest, ThreadStatus,
 };
-use crate::thread_rules::MAX_OPEN_PER_AGENT;
+use crate::thread_rules::{MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT};
 
 const DAY: i64 = 86_400_000;
 const HOUR: Duration = Duration::from_secs(60 * 60);
@@ -67,9 +68,36 @@ async fn a_turn_with_five_remarks_is_one_unread_answer() {
     assert_eq!((h.thread(&t).unread, said(&h.thread(&t))), (2, (Speaker::Agent, "half")));
     h.svc.set_visible("main", Some(t.clone()));
     assert_eq!(h.thread(&t).unread, 0);
+    h.svc.set_focus("main", true);
     h.factory.push_turn(vec![says("a", "seen"), done()]);
     say(&h, &t, "and now").await;
-    assert_eq!(h.thread(&t).unread, 0, "a window shows it");
+    assert_eq!(h.thread(&t).unread, 0, "the user reads it");
+}
+
+/// The user works in another program: the chat is on the screen, and they do not look at it.
+#[tokio::test(start_paused = true)]
+async fn what_comes_in_a_window_in_the_background_is_new_until_the_user_is_back() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await.id;
+    let state = |h: &Harness| {
+        let thread = h.thread(&t);
+        let seen = Seen { shown: h.svc.watched().contains(&t), ..Seen::default() };
+        let rule = of_thread(&ThreadState::from(&thread), seen);
+        (thread.unread, thread.unseen_failure, rule.section.unwrap(), rule.counts)
+    };
+    h.svc.set_focus("main", false);
+    h.factory.push_turn(vec![says("a", "yes"), done()]);
+    say(&h, &t, "go").await;
+    assert_eq!(state(&h), (1, None, Section::Unread, false));
+    h.svc.set_focus("main", true);
+    assert_eq!(state(&h), (0, None, Section::Done, false));
+    h.svc.set_focus("main", false);
+    let failed = TurnStatus::Failed { kind: FailKind::Auth, message: "signed out".into() };
+    h.factory.push_turn(vec![ScriptStep::EndTurn(failed)]);
+    say(&h, &t, "go").await;
+    assert_eq!(state(&h), (0, Some(FailKind::Auth), Section::NeedsYou, true));
+    h.svc.set_focus("main", true);
+    assert_eq!(state(&h), (0, None, Section::Done, false));
 }
 
 #[tokio::test(start_paused = true)]
@@ -86,6 +114,25 @@ async fn read_chats_keep_their_place() {
     let after = h.thread(&a);
     assert_eq!((before.unread, after.unread, h.thread(&b).unread), (1, 0, 1));
     assert_eq!((after.updated_at, after.ordered_at()), (before.updated_at, before.ordered_at()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_chats_keep_only_a_failure_that_the_user_has_to_clear() {
+    let h = harness(AdapterCaps::all());
+    for (kind, left, section) in
+        [(FailKind::Provider, None, Section::Done), (FailKind::Auth, Some(FailKind::Auth), Section::NeedsYou)]
+    {
+        let t = h.started_thread().await.id;
+        h.svc.set_visible("main", None);
+        let failed = TurnStatus::Failed { kind, message: "no".into() };
+        h.factory.push_turn(vec![says("a", "I begin"), ScriptStep::EndTurn(failed)]);
+        say(&h, &t, "go").await;
+        assert_eq!((h.thread(&t).unread, h.thread(&t).unseen_failure), (1, Some(kind)));
+        h.svc.mark_read(std::slice::from_ref(&t));
+        let read = h.thread(&t);
+        assert_eq!((read.unread, read.unseen_failure), (0, left));
+        assert_eq!(of_thread(&ThreadState::from(&read), Seen::default()).section, Some(section));
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -202,6 +249,38 @@ async fn what_nobody_answered_stays_until_the_user_comes() {
         }
         assert_eq!(h.thread(&t).missed, None, "{way}");
     }
+}
+
+/// A message from the evening goes out by itself after the request ran out: nobody was there.
+#[tokio::test(start_paused = true)]
+async fn a_message_queued_before_a_request_ran_out_does_not_answer_it() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await.id;
+    say(&h, &t, "then update the docs").await;
+    h.svc.set_visible("main", None);
+    h.settle_for(HOUR).await;
+    assert_eq!(said(&h.thread(&t)), (Speaker::User, "then update the docs"), "its turn was there");
+    assert_eq!(h.thread(&t).missed.map(|m| m.text).as_deref(), Some("ls"));
+    // One they write now does.
+    say(&h, &t, "go on").await;
+    assert_eq!(h.thread(&t).missed, None);
+}
+
+/// From the island or a notification, without opening the chat.
+#[tokio::test(start_paused = true)]
+async fn an_answer_to_the_next_request_ends_what_ran_out_before() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await.id;
+    h.svc.set_visible("main", None);
+    h.settle_for(HOUR).await;
+    assert!(h.thread(&t).missed.is_some());
+    h.factory.push_turn(vec![ScriptStep::Approval(command_request()), done()]);
+    h.svc.send_as(&t, input("again"), SendMode::Queue, TurnOrigin::Routine).await.unwrap();
+    h.settle().await;
+    assert!(h.thread(&t).missed.is_some());
+    h.svc.respond(&h.pending_request(&t), allow()).await.unwrap();
+    h.settle().await;
+    assert_eq!((h.thread(&t).asks, h.thread(&t).missed), (None, None));
 }
 
 /// It ran out before the eyes of nobody: the chat was open in front all night.
@@ -334,6 +413,77 @@ async fn the_51st_chat_is_refused_when_every_other_one_has_something_to_keep() {
     assert!(ids.iter().all(|id| !h.thread(id).archived));
 }
 
+#[tokio::test(start_paused = true)]
+async fn nothing_makes_room_when_the_user_wants_no_archive_by_itself() {
+    let h = harness_with(|s| s.archive_after_days = 0, AdapterCaps::all());
+    let ids = full_agent(&h, 0).await;
+    assert_eq!(h.svc.start(new_chat()).await.unwrap_err().code, ChatErrorCode::CapReached);
+    assert!(ids.iter().all(|id| !h.thread(id).archived));
+}
+
+/// An agent with as many open threads as it may have, the last `helpers` of them started by agents.
+async fn full_agent(h: &Harness, helpers: usize) -> Vec<ThreadId> {
+    h.svc.draft_threads("main", Vec::new());
+    let mut ids = Vec::new();
+    for n in 0..MAX_OPEN_PER_AGENT {
+        let origin = (n >= MAX_OPEN_PER_AGENT - helpers).then_some(TurnOrigin::Agent);
+        ids.push(h.svc.start(StartThreadRequest { origin, ..new_chat() }).await.unwrap().id);
+        h.settle().await;
+    }
+    ids
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_is_refused_archives_nothing() {
+    let archived = |h: &Harness, ids: &[ThreadId]| ids.iter().filter(|id| h.thread(id).archived).count();
+    // The agents have their eight.
+    let h = harness(AdapterCaps::all());
+    let ids = full_agent(&h, MAX_OPEN_AGENT_STARTED).await;
+    let helper = StartThreadRequest { origin: Some(TurnOrigin::Agent), ..new_chat() };
+    assert_eq!(h.svc.start(helper).await.unwrap_err().code, ChatErrorCode::Refused);
+    assert_eq!(archived(&h, &ids), 0);
+    // The program is not there.
+    let h = harness_deps(FakeDeps::default().without_binary(), AdapterCaps::all());
+    let ids = full_agent(&h, 0).await;
+    let before = h.thread(&ids[0]);
+    let first = StartThreadRequest { initial_message: Some(input("go")), ..new_chat() };
+    assert_eq!(h.svc.start(first).await.unwrap_err().code, ChatErrorCode::NotInstalled);
+    assert_eq!((archived(&h, &ids), h.thread(&ids[0])), (0, before));
+    // Git still removes the worktree of the one that is to come back.
+    let h = harness(AdapterCaps::all());
+    let back = h.svc.start(StartThreadRequest { worktree: true, ..new_chat() }).await.unwrap();
+    h.svc.shared.index.update(&back.id, |t| t.archived = true);
+    let ids = full_agent(&h, 0).await;
+    let folder = back.worktree.unwrap().path;
+    h.svc.shared.removing.lock().insert(folder.clone());
+    assert_eq!(h.svc.shared.reopen(&back.id, None).unwrap_err().code, ChatErrorCode::Busy);
+    assert_eq!(archived(&h, &ids), 0);
+    h.svc.shared.removing.lock().remove(&folder);
+    h.svc.shared.reopen(&back.id, None).unwrap();
+    assert_eq!(archived(&h, &ids), 1);
+}
+
+/// More than fit, as when a refused start gave its room back while another one took it: all or none go.
+#[tokio::test(start_paused = true)]
+async fn as_many_go_to_the_archive_as_it_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let ids: Vec<String> = (0..MAX_OPEN_PER_AGENT + 1).map(|n| format!("t{n:02}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let svc = with_old_threads(dir.path(), &ids, |t| {
+        t.agent_ref = "builtin:claude".into();
+        t.unread = u32::from(t.id.0 != "t07" && t.id.0 != "t09");
+    });
+    let archived = |svc: &ChatService| ids.iter().filter(|id| is_archived(svc, id)).copied().collect::<Vec<_>>();
+    // Told while the archive by itself has nothing to do.
+    svc.draft_threads("main", vec![ThreadId("t07".into()), ThreadId("t09".into())]);
+    svc.draft_threads("main", vec![ThreadId("t07".into())]);
+    assert_eq!(svc.start(new_chat()).await.unwrap_err().code, ChatErrorCode::CapReached);
+    assert_eq!(archived(&svc), [""; 0]);
+    svc.draft_threads("main", Vec::new());
+    svc.start(new_chat()).await.unwrap();
+    assert_eq!(archived(&svc), ["t07", "t09"]);
+}
+
 // ---- data of earlier builds ----
 
 #[tokio::test(start_paused = true)]
@@ -385,6 +535,18 @@ async fn what_a_chat_asked_ends_with_unimux_but_an_open_question_does_not() {
     let h = next_run(h, true).await;
     let asks = h.thread(&t).asks.map(|ask| ask.text);
     assert_eq!(asks.as_deref(), Some("The key of the shop?"));
+
+    // A question is open and the next turn asks for a permission when the process ends.
+    h.factory.push_turn(vec![ScriptStep::Approval(command_request())]);
+    h.svc.send_as(&t, input("run"), SendMode::Queue, TurnOrigin::Routine).await.unwrap();
+    h.settle_for(Duration::from_secs(10)).await;
+    assert_eq!(h.thread(&t).asks.unwrap().text, "ls");
+    let dirs = ChatDirs::in_data_dir(h.dir.path());
+    let index = ThreadIndex::load(&dirs);
+    assert_eq!(index.get(&t).unwrap().asks, None, "nobody waits for a permission any more");
+    crate::store::recover_open_turns(&dirs, &index, 1);
+    let after = index.get(&t).unwrap();
+    assert_eq!((after.asks.unwrap().text.as_str(), after.open_questions), ("The key of the shop?", 1));
 }
 
 #[tokio::test(start_paused = true)]

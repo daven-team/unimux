@@ -1048,6 +1048,7 @@ impl Actor {
                 let _ = reply.send(self.keep_for_others(input, before).await);
             }
             Cmd::Record { input, reply } => {
+                self.shared.forget_missed(&self.thread);
                 self.record(input);
                 let _ = reply.send(());
             }
@@ -1250,6 +1251,7 @@ impl Actor {
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
                 if origin == TurnOrigin::User {
+                    self.shared.forget_missed(&self.thread);
                     self.close_questions();
                 }
                 let id = self.enqueue(input, origin);
@@ -1278,6 +1280,7 @@ impl Actor {
                 let _ = reply.send(false);
             }
             Cmd::Record { input, reply } => {
+                self.shared.forget_missed(&self.thread);
                 self.record(input);
                 let _ = reply.send(());
             }
@@ -1287,6 +1290,7 @@ impl Actor {
             }
             Cmd::SendQueued { id, before, reply } => {
                 self.note_before(before);
+                self.shared.forget_missed(&self.thread);
                 self.resume_queue();
                 // One for others needs no session, only a thread that is back.
                 let is_back = self.shared.index.get(&self.thread).is_some_and(|t| !t.archived);
@@ -1360,6 +1364,9 @@ impl Actor {
                 self.note_before(before);
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
+                if origin == TurnOrigin::User {
+                    self.shared.forget_missed(&self.thread);
+                }
                 self.settle_questions(origin);
                 let _ = reply.send(Ok(()));
                 self.enqueue_behind_turn(input, mode, origin);
@@ -1429,6 +1436,7 @@ impl Actor {
         self.bury().await;
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
+            self.shared.forget_missed(&self.thread);
             self.forgive_crashes();
         }
         if self.adapter.is_some() {
@@ -1579,6 +1587,7 @@ impl Actor {
         if self.shared.shutting_down.load(Ordering::SeqCst) {
             return Err(closing());
         }
+        self.shared.forget_missed(&self.thread);
         self.hold(&input, TurnOrigin::User);
         self.show_held();
         self.before = Some(before);
@@ -1621,6 +1630,7 @@ impl Actor {
 
     /// The queued message `id` may go out: with `goes_on` alone, as a new message would, else with the queue behind it.
     fn let_go(&mut self, id: &str, goes_on: bool) {
+        self.shared.forget_missed(&self.thread);
         if goes_on {
             self.parked.remove(id);
             self.release_queue(TurnOrigin::User);
@@ -3647,6 +3657,7 @@ impl Actor {
                 }
             }
         }
+        let outcome_by = outcome.by;
         let expired = outcome.by == ApprovedBy::Timeout;
         let unanswered = self.asked.remove(&id).filter(|_| outcome.by != ApprovedBy::User);
         if let Some(summary) = self.untold.remove(&id) {
@@ -3664,6 +3675,8 @@ impl Actor {
                 self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);
                 self.note_missed(ask);
             }
+            // Whoever answers here has seen what ran out before.
+            None if outcome_by == ApprovedBy::User => self.shared.forget_missed(&self.thread),
             None => {}
         }
         self.refresh_status();
@@ -3827,7 +3840,7 @@ impl Actor {
         match &event {
             ThreadEvent::ItemCompleted { item } => self.note_agent_message(&item.body, now),
             ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind, .. }, .. } => {
-                let unseen = (!self.shared.is_visible(&self.thread)).then_some(*kind);
+                let unseen = (!self.shared.is_watched(&self.thread)).then_some(*kind);
                 let limit = (*kind == FailKind::Limit).then_some(Standstill::Limit);
                 if unseen.is_some() || limit.is_some() {
                     self.update_thread(|t| (t.unseen_failure, t.standstill) = (unseen, limit));
