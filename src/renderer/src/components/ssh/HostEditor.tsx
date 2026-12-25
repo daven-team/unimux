@@ -101,7 +101,6 @@ export function HostEditor({ paneId, hostId }: { paneId: string; hostId?: string
 
   return (
     <form data-testid="ssh-editor" className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
-      <h2 data-testid="ssh-detail-title">{host ? host.label : tr('Nowy host')}</h2>
       <section className="ssh-he-card" aria-label={tr('Adres')}>
         <h3>{tr('Adres')}</h3>
         <div className="ssh-he-row">

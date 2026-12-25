@@ -23,7 +23,7 @@ const mc = {
 const handlers = new Map<string, Set<(payload: unknown) => void>>();
 const emit = (channel: string, payload: unknown) => act(async () => { for (const fn of handlers.get(channel) ?? []) fn(payload); });
 let h: any; let store: any; let mcp: any;
-let Modals: any; let McpAppDialog: any; let HelpPopover: any; let LanguageSetup: any; let GridView: any; let boundary: any;
+let Modals: any; let McpAppDialog: any; let LanguageSetup: any; let GridView: any; let boundary: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -47,7 +47,6 @@ beforeAll(async () => {
   mcp = await load('mcpDialogs');
   ({ Modals } = await load('components/Modals'));
   ({ McpAppDialog } = await load('components/McpAppDialog'));
-  ({ HelpPopover } = await load('components/HelpPopover'));
   ({ LanguageSetup } = await load('components/LanguageSetup'));
   ({ GridView } = await load('components/GridView'));
   boundary = await load('components/ErrorBoundary');
@@ -202,20 +201,6 @@ describe("what's new", () => {
     mc.getChangelog.mockResolvedValue({ entries: [], stale: false, error: 'offline' });
     await open({ modal: { kind: 'changelog' } });
     await vi.waitFor(() => expect(tid('dialog-changelog')!.querySelector('[role="alert"]')?.textContent).toContain('Nie udało się pobrać listy zmian.'));
-  });
-});
-
-describe('the help card', () => {
-  it('opens on a click, stays until Esc and reads as the description of its button', async () => {
-    await show(h(HelpPopover, { label: 'Pomoc', intro: 'Notes', rows: [['Enter', 'opens it']] }));
-    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Pomoc"]')!;
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    await click(button);
-    const card = tid('help-popover')!;
-    expect([button.getAttribute('aria-expanded'), button.getAttribute('aria-describedby'), card.textContent]).toEqual(['true', card.id, 'NotesEnteropens it']);
-    expect(await axeViolations(document.body)).toEqual([]);
-    await press(document.body, 'Escape');
-    expect([tid('help-popover'), button.getAttribute('aria-expanded')]).toEqual([null, 'false']);
   });
 });
 

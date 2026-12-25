@@ -11,7 +11,7 @@ import { describeLayout } from '../../../shared/layout';
 import type { Project, ProjectFolder } from '../../../shared/types';
 import { addProjectFolder, closeTab, createProject, createProjectFolder, relocateProject, removeProject, renameProjectFolder, selectTab, switchProject } from '../actions';
 import { askText, getS, setUi, toast, update, useStore } from '../store';
-import { leaveMainViews } from '../shell/railView';
+import { showTool } from '../shell/homes';
 import { Button } from '../ui/Button';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
@@ -170,9 +170,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
   };
   const openFiles = (p: Project) => {
     if (activeProjectId !== p.id) switchProject(p.id);
-    update((st) => ({ ...st, sidebarCollapsed: false }));
-    leaveMainViews(); // the SSH view or a rail view ends, so the Files panel shows
-    setUi({ sidebarView: 'files' });
+    showTool('files');
   };
 
   const backgroundMenu = (e: React.MouseEvent) => {

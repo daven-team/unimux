@@ -67,7 +67,6 @@ export function KeyEditor({ keyId }: { keyId: string }) {
 
   return (
     <div data-testid="ssh-editor" className="ssh-editor">
-      <h2 data-testid="ssh-detail-title">{key.label}</h2>
       {readOnly && <Callout tone="warning" testId="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</Callout>}
       {key.locked && <div className="ssh-error">{tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.')}</div>}
       {key.ephemeral && <div className="ssh-card-hint">{tr('do zamknięcia aplikacji')}</div>}

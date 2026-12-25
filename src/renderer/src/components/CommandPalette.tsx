@@ -40,6 +40,7 @@ import { featureOn } from '../features';
 import { effectiveAppMode } from '../../../shared/appMode';
 import { toggleAppMode, useAppMode } from '../shell/appModeActions';
 import { toggleSidePanel } from '../shell/railView';
+import { toggleRightPanel } from '../shell/rightPanelStore';
 import { isCliId } from '../../../shared/cliStatus';
 import { useUsage } from '../usage';
 import { switchToBest } from '../shell/usageActions';
@@ -226,7 +227,8 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: 'note-blank', run: () => createNote() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: 'calendar', run: () => createNote('daily') });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: 'capture', combo: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });
-    out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj panel projektów"), icon: 'sidebar', combo: keys('sidebar.toggle') || undefined, run: () => toggleSidePanel() });
+    out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj lewy panel'), icon: 'sidebar', combo: keys('sidebar.toggle') || undefined, run: () => toggleSidePanel() });
+    out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj prawy panel'), icon: 'panel-right', combo: keys('rightPanel.toggle') || undefined, run: () => toggleRightPanel() });
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
     // 1.3.0: the panel opens whether or not its tile is pinned (in Agent mode it goes back to CLI, where the panel lives).
     out.push({ kind: tr('Akcja'), title: tr('Czeka na Ciebie: pokaż listę'), icon: 'bell', run: () => { openSidebarPanel('waiting'); } });

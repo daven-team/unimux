@@ -690,6 +690,51 @@ export async function openPanel(app, id) {
   await app.until(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true'`, `panel ${id}`, 5000);
 }
 
+/** Waits until `expression` holds in the page of any helper that has `evaluate`. */
+async function seen(app, expression, label, ms = 30000) {
+  for (const end = Date.now() + ms; ;) {
+    if (await app.evaluate(expression)) return;
+    if (Date.now() > end) throw new Error(`Timed out: ${label}`);
+    await sleep(100);
+  }
+}
+const isThere = (sel) => `!!document.querySelector(${js(sel)})`;
+const press = (app, sel) => app.evaluate(`(document.querySelector(${js(sel)})?.click(), true)`);
+
+/** What each tab of the right panel shows. */
+const RIGHT_CONTENT = { agent: '.chat-details', files: tid('files-view'), git: tid('git-panel'), history: tid('db-field-history'), library: tid('library-panel') };
+
+/** Shows a tab of the right panel: agent, files, git, history or library. `app`: any page helper with `evaluate`. */
+export async function openRight(app, tab) {
+  const content = `.right-panel-place:not(.is-aside) ${RIGHT_CONTENT[tab]}`;
+  if (await app.evaluate(isThere(content))) return;
+  const own = tid(`right-tab-${tab}`);
+  if (!(await app.evaluate(isThere('.right-panel-place:not(.is-aside)')))) await press(app, tid('titlebar-right-panel'));
+  await seen(app, `${isThere(own)} || ${isThere(content)}`, `the right panel with ${tab}`);
+  await press(app, own);
+  await seen(app, isThere(content), `the tab ${tab} of the right panel`);
+}
+
+/** Closes the right panel with all it holds. */
+export async function closeRight(app) {
+  const shown = isThere('.right-panel-place:not(.is-aside)');
+  // The X closes a detail first, and the tab under it with the next press.
+  for (let i = 0; i < 2 && (await app.evaluate(shown)); i++) { await press(app, tid('right-panel-close')); await sleep(200); }
+  await seen(app, `!${shown}`, 'the right panel closed');
+}
+
+/** Shows the SSH view on one of its lists: hosts, keys or knownHosts. */
+export async function openSshList(app, section = 'hosts') {
+  const nav = tid(`ssh-nav-${section}`);
+  if (!(await app.evaluate(isThere(tid('ssh-nav'))))) await press(app, tid('rail-tile-ssh'));
+  await seen(app, `${isThere(nav)} && !document.querySelector(${js(nav)}).disabled`, `the SSH view with ${section}`);
+  await press(app, nav);
+  await seen(app, `document.querySelector(${js(nav)})?.getAttribute('aria-selected') === 'true'`, `the SSH list ${section}`);
+}
+
+/** Shows the files of a host beside those of this computer. */
+export const openSftp = (app) => openSshList(app, 'sftp');
+
 /** The main grid again: the Agents grid with the project list, no menu, dialog, palette, Settings or side panel in front. */
 export async function resetView(app) {
   for (let i = 0; i < 3; i++) await app.key('Escape');

@@ -39,6 +39,20 @@ const choose = async (path: string, label: string) => {
   await act(async () => { item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
 };
 
+it('leads back to the list of projects only in CLI mode, which has one', async () => {
+  const { useStore } = await load('store');
+  const menu = async (mode: string) => {
+    await act(async () => useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, appMode: mode } } })));
+    await act(async () => { document.querySelector<HTMLElement>('.tree-rows')!.parentElement!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
+    const items = [...document.querySelectorAll('[data-testid="context-menu-item"]')].map((el) => el.textContent);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    return items;
+  };
+  const [cli, agent] = [await menu('cli'), await menu('agent')];
+  expect(cli).toContain('Wróć do projektów');
+  expect(agent).toEqual(cli.filter((label) => label !== 'Wróć do projektów'));
+});
+
 it('goes to the new copy after Duplicate', async () => {
   await choose('a.ts', 'Duplikuj');
   await vi.waitFor(async () => { await act(async () => undefined); expect(document.activeElement).toBe(row('a - copy.ts')); });

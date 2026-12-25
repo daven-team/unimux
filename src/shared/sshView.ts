@@ -104,9 +104,6 @@ export function clickedDetail(current: SshDetail | null, clicked: SshDetail): Ss
   return current && detailKey(current) === detailKey(clicked) ? null : clicked;
 }
 
-/** Esc pressed with the focus inside the pane closes it; Esc elsewhere is not the pane's. */
-export const paneEscape = (focusInPane: boolean, detail: SshDetail | null): boolean => focusInPane && detail !== null;
-
 /** Typing in the host search keeps only the selected hosts that are still shown, so "Otwórz jako siatkę (n)" counts visible hosts. */
 export function visibleSelection(selected: readonly string[], shown: ReadonlyArray<Pick<SshHost, 'id'>>): string[] {
   const ids = new Set(shown.map((h) => h.id));

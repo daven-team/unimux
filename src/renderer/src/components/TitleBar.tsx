@@ -2,7 +2,7 @@ import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { activeWorkspaceKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
+import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
 import { readLegacyOrders } from '../workspaceStrip';
 import type { Project } from '../../../shared/types';
 import { describeLayout } from '../../../shared/layout';
@@ -50,16 +50,17 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { cx } from '../ui/cx';
 import './titleBar.css';
-import { useFeature } from '../features';
-import { showLibrary } from '../library/libraryUi';
+import { toggleRightPanel, useFrame } from '../shell/rightPanelStore';
+import { closeForm, openNewForm, useForms } from '../shell/formStore';
+import { NEW_FORMS } from '../shell/formRegistry';
 
 export const TitleBar = memo(function TitleBar() {
   const { tr } = useI18n();
   useShortcutText(); // memoized: the shortcuts in the tooltips must still follow the settings
   // As it is on screen: on a page the panel stepped aside, whatever its stored fold.
   const sidebarFolded = useSidePanelFolded();
-  const libraryOn = useFeature('library');
-  const libraryOpen = useStore((st) => st.s.libraryOpen);
+  const isRightShown = useFrame((frame) => frame.right > 0);
+  const hasRight = useFrame((frame) => frame.right > 0 || frame.page !== null || frame.view.detail !== null || frame.view.tabs.length > 0);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);
@@ -73,13 +74,12 @@ export const TitleBar = memo(function TitleBar() {
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />
-        <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr("Panel boczny"), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
+        <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
         <span className="titlebar-team">
           <IconButton icon="team" testId="team-toggle" label={tr('Zespół AI: zadania i wiadomości agentów')} pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })} />
           {pendingTasks > 0 && <Badge tone="accent" testId="team-count" className="titlebar-team-count" aria-hidden="true">{pendingTasks}</Badge>}
         </span>
-        {/* 1.3.0: one button for the Library column (notes and prompts together); none with the `library` switch off. */}
-        {libraryOn && <IconButton icon="library" testId="library-toggle" label={titleWithShortcut(tr('Biblioteka'), 'library.toggle')} pressed={libraryOpen} onClick={() => showLibrary(null)} />}
+        {hasRight && <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />}
         <span className="titlebar-sep" aria-hidden="true" />
         {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
         <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />
@@ -120,6 +120,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const activeFileId = documents.some((doc) => doc.id === selectedFile && tabShown(doc, project?.id)) ? selectedFile : null;
   const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
+  const forms = useForms();
   // The SSH view has no tab (1.0.4), nor has a rail view (1.3.0); while one is in front no tab of the strip is.
   const sshActive = useSshStore((st) => st.viewActive);
   const railView = useRailView();
@@ -244,7 +245,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
   }, []);
-  const activeKey = activeWorkspaceKey({ settingsActive, sshActive: sshActive || railView !== null, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
+  const activeKey = activeWorkspaceKey({ settingsActive, sshActive: sshActive || railView !== null, form: forms.front, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
   useEffect(() => {
     const el = stripRef.current;
     if (!el || !activeKey) return;
@@ -263,6 +264,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     const item = (key: string) => {
       const hint = key === activeKey ? '✓' : undefined;
       if (key === 'settings') return [{ id: key, label: tr('Ustawienia'), shortcut: hint, onSelect: () => setUi({ settingsActive: true }) }];
+      const form = forms.open.find((f) => formTabKey(f.kind) === key);
+      if (form) return [{ id: key, label: tr(NEW_FORMS[form.kind].title), shortcut: hint, onSelect: () => openNewForm(form.kind) }];
       const owner = gridProject.get(key);
       if (owner) {
         const t = owner.tabs.find((tab) => `grid:${tab.id}` === key)!;
@@ -273,7 +276,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     };
     // Grouped by project: Settings and files outside the projects first, then each project with its grids and files.
     const projectOf = (key: string) => gridProject.get(key)?.id ?? (documents.find((d) => `file:${d.id}` === key)?.projectId || null);
-    const groups = groupWorkspaceKeys(shown, projectOf, projects.map((p) => p.id));
+    const groups = groupWorkspaceKeys([...shown, ...forms.open.map((f) => formTabKey(f.kind))], projectOf, projects.map((p) => p.id));
     openMenuAt(el, [
       { header: tr('Wszystkie karty') },
       ...groups.flatMap((group) => [
@@ -396,6 +399,17 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="settings" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr('Ustawienia')}</span>
         {closeButton(() => setUi({ settingsTabOpen: false, settingsActive: false }))}
       </div>}
+      {/* The forms of new things: at the end, out of the stored order. */}
+      {forms.open.map(({ kind }) => {
+        const key = formTabKey(kind);
+        return (
+          <div key={key} data-workspace-id={key} data-testid={`workspace-tab-${key}`} data-kind="form" aria-selected={activeKey === key} style={{ order: order.length }}
+            className={cx('workspace-tab form-tab', activeKey === key && 'is-active')} onClick={() => openNewForm(kind)} onAuxClick={(e) => { if (e.button === 1) void closeForm(kind); }}>
+            <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="plus" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr(NEW_FORMS[kind].title)}</span>
+            {closeButton(() => void closeForm(kind))}
+          </div>
+        );
+      })}
       {/* The open grids of every project (1.0.0); a click on a grid of another project switches the project. */}
       {projects.flatMap((project) => project.tabs.map((t) => {
             if (!visible.has(`grid:${t.id}`) || awayGrids.has(t.id)) return null;

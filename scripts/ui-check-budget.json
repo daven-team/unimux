@@ -340,8 +340,6 @@
     "components/GridDialog.tsx",
     "components/GridDividers.tsx",
     "components/GridView.tsx",
-    "components/helpPopover.css",
-    "components/HelpPopover.tsx",
     "components/InstallModal.tsx",
     "components/itemFind.tsx",
     "components/languageSetup.css",

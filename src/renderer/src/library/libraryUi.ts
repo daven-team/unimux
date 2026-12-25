@@ -1,12 +1,14 @@
-// The Library column's view state (1.3.0): the item open in it, the search, the chip and the order, plus the actions that open,
-// toggle and fill it. The items themselves live in the app state (`snippets[]` and `notes[]`, see shared/library.ts).
+// The view state of the Library, a tab of the right panel (1.3.0): the item open in it, the search, the chip and the order,
+// plus the actions that open, toggle and fill it. The items themselves live in the app state (`snippets[]` and `notes[]`, see
+// shared/library.ts).
 import { create } from 'zustand';
 import type { Snippet } from '../../../shared/types';
-import { nextLibraryView, setLibraryOpen, type LibraryFilter } from '../../../shared/library';
+import { nextLibraryView, type LibraryFilter } from '../../../shared/library';
 import { normalizeNoteSort, NOTE_SORT_KEY, type NoteSort } from '../../../shared/noteTools';
 import { uid } from '../../../shared/state';
 import { tr } from '../i18n';
-import { getS, update } from '../store';
+import { closeRight, frameNow, isTabShown, openRight } from '../shell/rightPanelStore';
+import { update } from '../store';
 
 /** localStorage key of the chosen order (a view setting of this computer, not part of the items). */
 export const LIBRARY_SORT_KEY = 'mc-library-sort-v1';
@@ -36,30 +38,25 @@ export const useLibraryUi = create<LibraryUiState>(() => ({
   openId: null, rename: false, fresh: false, cursor: null, seq: 0, query: '', filter: 'all', sort: readSort(),
 }));
 
-/** Opens or closes the column (the 1.2.8 flags follow it). */
-const setColumnOpen = (open: boolean): void => {
-  if (getS().libraryOpen !== open || getS().notesOpen !== open || getS().snippetsOpen !== false) update((s) => setLibraryOpen(s, open));
-};
-
-/** Shows an item in the column (the column opens when closed). */
+/** Shows an item in the Library, which comes to the front of the right panel. */
 export function openLibraryItem(id: string, opts: { rename?: boolean; fresh?: boolean; cursor?: number } = {}): void {
-  setColumnOpen(true);
+  openRight('library');
   useLibraryUi.setState((st) => ({ openId: id, rename: !!opts.rename, fresh: !!opts.fresh, cursor: opts.cursor ?? null, seq: st.seq + 1 }));
 }
 
 /** Back to the list. */
 export const closeLibraryItem = (): void => useLibraryUi.setState({ openId: null, rename: false, fresh: false, cursor: null });
 
-/** The list in the column (opened when closed) searching for `query`, e.g. a #tag clicked in a preview. */
+/** The list of the Library (brought to the front) searching for `query`, e.g. a #tag clicked in a preview. */
 export function showLibraryList(query: string): void {
-  setColumnOpen(true);
+  openRight('library');
   useLibraryUi.setState({ openId: null, rename: false, fresh: false, cursor: null, query });
 }
 
-/** The Library key (`null`) toggles the column; the notes key (`'notes'`) opens it on the notes or closes it when it is there. */
-export function showLibrary(asked: LibraryFilter | null): void {
-  const next = nextLibraryView(getS().libraryOpen, useLibraryUi.getState().filter, asked);
-  setColumnOpen(next.open);
+/** The Library key (`null`) brings the Library to the front of the right panel or closes it; the notes key (`'notes'`) does so on the notes. */
+export function showLibrary(asked: LibraryFilter | null, isByKey = false): void {
+  const next = nextLibraryView(isTabShown(frameNow(), 'library'), useLibraryUi.getState().filter, asked);
+  if (next.open) openRight('library', isByKey); else closeRight();
   if (next.filter !== useLibraryUi.getState().filter) useLibraryUi.setState({ filter: next.filter });
 }
 

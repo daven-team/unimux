@@ -31,7 +31,7 @@ import { worktreeUser } from '../../shared/worktreeUse';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
-import { leaveMainViews } from './shell/railView';
+import { leaveMainViews, showSidePanel } from './shell/railView';
 import { hasModalLayer } from './ui/layers';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
@@ -788,7 +788,7 @@ export function toggleMaximize(cellId?: string): void {
 export async function createProjectFolder(): Promise<string | null> {
   const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
   if (!name) return null;
-  update((s) => ({ ...s, sidebarCollapsed: false }));
+  showSidePanel();
   leaveMainViews(); // a page keeps the panel aside, and the SSH view shows its own list there
   setUi({ sidebarView: 'projects' });
   let id = '';

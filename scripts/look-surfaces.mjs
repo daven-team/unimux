@@ -17,6 +17,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
+import { openSshList } from './demo-workspace.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
 
@@ -485,11 +486,7 @@ const lookSshHosts = (page, ctx) => (sshServers ??= (async () => {
 async function openSshSection(page, ctx, section) {
   await openApp(page);
   const servers = await lookSshHosts(page, ctx);
-  const nav = `document.querySelector(${js(tid(`ssh-nav-${section}`))})`;
-  if (!(await page.evaluate(`!!${nav}`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-ssh'))}).click(), true)`);
-  await waitFor(page, `!!${nav} && !${nav}.disabled`, 30000, 'the SSH view');
-  await page.evaluate(`(${nav}.click(), true)`);
-  await waitFor(page, `${nav}?.getAttribute('aria-selected') === 'true'`, 10000, `the SSH section ${section}`);
+  await openSshList(page, section);
   await settle(page);
   return servers;
 }
@@ -1504,7 +1501,7 @@ export const SURFACES = [
       }
       await waitFor(page, `!!${key}`, 10000, 'the key user:1');
       await page.evaluate(`(${key}.click(), true)`);
-      await waitFor(page, `!!document.querySelector(${js(tid('redis-value-key'))})`, 10000, 'the value of user:1');
+      await waitFor(page, `!!document.querySelector(${js(tid('right-panel-title'))})`, 10000, 'the value of user:1');
       await settle(page);
     },
   },

@@ -29,7 +29,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 58] = [
+const DEFS: [Def; 59] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -72,6 +72,7 @@ const DEFS: [Def; 58] = [
     def("notes.capture", Global, Some("Mod+Shift+L"), true),
     def("folder.new", Global, Some("Mod+Shift+K"), true),
     def("sidebar.toggle", Global, Some("Mod+Shift+E"), true),
+    def("rightPanel.toggle", Global, Some("Mod+Alt+B"), true),
     def("git.commit", GitPanel, Some("Mod+Enter"), true),
     def("file.new", Global, Some("Mod+N"), true),
     def("editor.save", Editor, Some("Mod+S"), true),

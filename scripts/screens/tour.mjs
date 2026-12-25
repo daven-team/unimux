@@ -11,7 +11,7 @@
 //   open     brings the screen up from the main grid; may return another page of the app (a detached window) to capture
 //   close    returns to the main grid (capture-screens.mjs runs resetView of the demo module before every screen as well)
 // Later plans append their screens (append-only).
-import { CELL, CTRL, STORE, closeFileTabs, openPanel, selectGrid } from '../demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, openPanel, openRight, openSftp, openSshList, selectGrid } from '../demo-workspace.mjs';
 import { tid, tidStart } from '../testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
 import { AGENT_SCREENS } from './agent-demo.mjs';
@@ -57,17 +57,8 @@ const closeLibrary = (app) => updateState(app, '(st) => ({ ...st, libraryOpen: f
 
 /** Opens the Library column on its list (an item left open by an earlier screen goes back to the list). */
 async function openLibrary(app) {
-  if (!(await app.evaluate(has(tid('library-panel'))))) await app.click(tid('library-toggle'));
-  await app.until(has(tid('library-panel')), 'library panel');
+  await openRight(app, 'library');
   if (await app.evaluate(has(tid('library-back')))) await app.click(tid('library-back'));
-}
-
-/** Shows the SSH view and one of its sections: hosts, keys, known or sftp. */
-async function openSsh(app, section) {
-  const nav = tid(`ssh-nav-${section}`);
-  if (!(await app.evaluate(has(tid('ssh-nav'))))) await app.click(tid('rail-tile-ssh'));
-  await app.until(`${has(nav)} && !${q(nav)}.disabled`, 'SSH view');
-  await app.click(nav);
 }
 
 /** Opens the database tree of a connection until its row `child` shows. */
@@ -296,7 +287,7 @@ export const SCREENS = [
   {
     name: 'ssh', mode: 'cli',
     async open(app) {
-      await openSsh(app, 'hosts');
+      await openSshList(app);
       await app.until(has(tidStart('ssh-tile-')), 'host cards');
       await app.parkMouse();
     },
@@ -318,7 +309,7 @@ export const SCREENS = [
   {
     name: 'sftp', mode: 'cli',
     async open(app) {
-      await openSsh(app, 'sftp');
+      await openSftp(app);
       const remoteList = `${tid('sftp-pane-remote')} ${tid('sftp-list')}`;
       if (!(await app.evaluate(has(remoteList)))) {
         await app.until(has(`${tid('sftp-connect')} button`), 'SFTP connect');
@@ -565,7 +556,7 @@ export const SCREENS = [
   {
     name: 'ssh-host-editor', mode: 'cli',
     async open(app) {
-      await openSsh(app, 'hosts');
+      await openSshList(app);
       await app.until(has(tid('ssh-host-edit')), 'host cards');
       await app.evaluate(`${q(tid('ssh-host-edit'))}.click(), true`);
       await app.until(has(`${tid('ssh-detail')} [data-field=label]`), 'host editor');

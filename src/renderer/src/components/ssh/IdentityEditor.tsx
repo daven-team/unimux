@@ -66,7 +66,6 @@ export function IdentityEditor({ identityId }: { identityId?: string }) {
 
   return (
     <form data-testid="ssh-editor" className="ssh-editor ssh-he" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <h2 data-testid="ssh-detail-title">{identity ? identity.label : tr('Nowa tożsamość')}</h2>
       <section className="ssh-he-card" aria-label={tr('Tożsamość')}>
         <h3>{tr('Tożsamość')}</h3>
         <Input data-field="identityLabel" value={draft.label} maxLength={80} placeholder={tr('Etykieta')} aria-label={tr('Etykieta')} autoFocus={!identity}

@@ -41,7 +41,7 @@ export interface LibraryCardProps {
 }
 
 /** What a click on a prompt does. */
-export const promptHint = (mode: AppMode): MessageKey => (mode === 'agent'
+const promptHint = (mode: AppMode): MessageKey => (mode === 'agent'
   ? 'Klik: wyślij do czatu · Shift+klik: do wszystkich komórek'
   : 'Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę');
 

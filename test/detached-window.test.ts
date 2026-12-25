@@ -16,7 +16,7 @@ const base = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${base}${file}`);
 const WINDOW = 'win-1';
 const mc = { attach: vi.fn(async () => true) };
-let h: any; let store: any; let files: any; let DetachedApp: any;
+let h: any; let store: any; let files: any; let DetachedApp: any; let windowWork: any;
 let mounted: Mounted | null = null;
 
 const project = {
@@ -42,7 +42,7 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await load('store');
   files = await load('files');
-  ({ DetachedApp } = await load('components/DetachedApp'));
+  ({ DetachedApp, windowWork } = await load('components/DetachedApp'));
 }, 60000);
 
 afterEach(async () => {
@@ -93,6 +93,14 @@ describe('the detached window', () => {
     await vi.waitFor(() => expect(mc.attach).toHaveBeenCalledTimes(1));
     const [docs, overMain] = mc.attach.mock.calls[0] as unknown as [Array<{ id: string; text: string }>, boolean];
     expect([docs[0].id, docs[0].text, overMain]).toEqual(['f', 'changed', false]);
+  });
+
+  it('reports a text that is kept nowhere by its name, not as a changed table', async () => {
+    const { markUnsaved } = await load('shell/unsavedEdits');
+    markUnsaved('value:file:f', true, 'Niezapisana wartość: body w orders');
+    expect(windowWork()).toMatchObject({ staged: 0, typed: ['Niezapisana wartość: body w orders'] });
+    markUnsaved('value:file:f', false);
+    expect(windowWork()?.typed).toBeUndefined();
   });
 
   it('says that its tab went back, under a title bar the window can be moved by', async () => {

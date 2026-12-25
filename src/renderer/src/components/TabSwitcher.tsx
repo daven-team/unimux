@@ -2,6 +2,8 @@
 // chosen one marked. It shows only after a short hold; a quick tap switches without it.
 import { useEffect, type CSSProperties } from 'react';
 import { gridTabLabels, parseWorkspaceKey } from '../../../shared/workspaceOrder';
+import type { NewFormKind } from '../../../shared/rightPanel';
+import { NEW_FORMS } from '../shell/formRegistry';
 import { stripTabColor } from '../../../shared/tabStrip';
 import { describeLayout } from '../../../shared/layout';
 import { useFileStore } from '../files';
@@ -31,6 +33,7 @@ export function TabSwitcher() {
   const rows = order.map((key) => {
     const target = parseWorkspaceKey(key);
     if (target?.kind === 'settings') return { key, icon: <Icon name="settings" />, name: tr('Ustawienia'), place: '', color: null };
+    if (target?.kind === 'form') return { key, icon: <Icon name="plus" />, name: tr(NEW_FORMS[target.id as NewFormKind].title), place: '', color: null };
     if (target?.kind === 'grid') {
       const project = projects.find((p) => p.tabs.some((t) => t.id === target.id));
       const tab = project?.tabs.find((t) => t.id === target.id);

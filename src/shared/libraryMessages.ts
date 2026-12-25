@@ -72,7 +72,6 @@ export const libraryMessages = {
   // A prompt in the command palette in Agent mode.
   'Enter: do czatu · Shift+Enter: do wszystkich komórek': ['Enter: to the chat · Shift+Enter: to all cells', 'Enter: in den Chat · Umschalt+Enter: in alle Zellen', 'Enter: al chat · Mayús+Enter: a todas las celdas', 'Entrée : vers le chat · Maj+Entrée : vers toutes les cellules', 'Enter: para o chat · Shift+Enter: para todas as células'],
   // The panel (LB-2.4).
-  'Panel biblioteki': ['Library panel', 'Bibliotheksbereich', 'Panel de la biblioteca', 'Panneau de la bibliothèque', 'Painel da biblioteca'],
   'Szukaj w bibliotece': ['Search the library', 'Bibliothek durchsuchen', 'Buscar en la biblioteca', 'Rechercher dans la bibliothèque', 'Pesquisar na biblioteca'],
   'Szukaj, #tag albo typ:prompt': ['Search, #tag or type:prompt', 'Suchen, #tag oder type:prompt', 'Buscar, #tag o type:prompt', 'Rechercher, #tag ou type:prompt', 'Pesquisar, #tag ou type:prompt'],
   'Wszystko': ['All', 'Alle', 'Todo', 'Tout', 'Tudo'],

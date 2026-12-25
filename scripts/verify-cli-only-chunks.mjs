@@ -17,6 +17,7 @@ import { seedTrust } from './chat-seed.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { closeUsageCard, openUsageCard } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
@@ -120,7 +121,7 @@ async function run() {
   await page.evaluate('(window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true)');
   await open('rail-tile-files', 'files-view', 'Files');
   await open('rail-tile-git', 'git-panel', 'Git');
-  await open('library-toggle', 'library-panel', 'the Library');
+  await openRight(page, 'library');
   await openUsageCard(page, 'claude');
   await closeUsageCard(page);
   await sleep(3000); // what loads or saves a moment later

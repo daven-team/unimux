@@ -10,6 +10,7 @@ import { createProject, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
 import { NO_PAGE } from './shell/railView';
+import { raiseRight } from './shell/rightPanelStore';
 import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
@@ -261,6 +262,7 @@ export async function confirmRemoveSshHost(hostId: string): Promise<boolean> {
 export function openSshView(detail?: SshDetail): void {
   useSshStore.setState((st) => (detail ? { viewOpen: true, viewActive: true, detail, section: sectionForDetail(detail) ?? st.section } : { viewOpen: true, viewActive: true }));
   setUi({ settingsActive: false, ...NO_PAGE });
+  if (detail) raiseRight();
 }
 
 /**
@@ -279,4 +281,5 @@ export function selectSshSection(clicked: string): void {
 /** Shows a host or key in the details pane, switching to its section (a new key from Hosty opens Klucze). */
 export function showSshDetail(detail: SshDetail | null): void {
   useSshStore.setState((st) => ({ detail, section: sectionForDetail(detail) ?? st.section }));
+  if (detail) raiseRight();
 }

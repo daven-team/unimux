@@ -98,7 +98,7 @@ beforeEach(async () => {
   for (const f of [save, duplicate, remove, reveal]) f.mockReset();
   save.mockImplementation(async (ref: string, def: AgentDefinition) => ({ ok: true, entry: entry(ref, {}, def) }));
   files = [entry('unimux:reviewer', {}, { description: 'Reviews', extra: { permissionMode: 'plan' }, unimux: fields({ provider: 'codex', extra: { budget: 5 } }) })];
-  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
   store.update((s: any) => ({
     ...s,
     settings: { ...s.settings, language: 'en', appMode: 'agent', agentMode: undefined, mcpServers: [{ id: 'm', name: 'github', transport: 'stdio', command: 'x', enabled: true, scope: {} }] },

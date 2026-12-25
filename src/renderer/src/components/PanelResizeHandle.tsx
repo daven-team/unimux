@@ -1,6 +1,6 @@
 import { useI18n } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
-import { PANEL_LIMITS, type Panel } from '../../../shared/panels';
+import { PANEL_LIMITS, SHOWN_MIN, type Panel } from '../../../shared/panels';
 import { terminals } from '../terminals/TerminalManager';
 import './resizeHandles.css';
 
@@ -14,7 +14,7 @@ export interface PanelResizeProps {
 
 export function PanelResizeHandle({ panel, width, maxWidth, onResize, onFinish }: PanelResizeProps) {
   const { tr } = useI18n();
-  const limits = PANEL_LIMITS[panel];
+  const limits = { ...PANEL_LIMITS[panel], min: SHOWN_MIN[panel] };
   const max = Math.max(limits.min, Math.min(limits.max, maxWidth));
   const direction = panel === 'sidebar' ? 1 : -1;
   const drag = useRef<{ id: number; x: number; start: number; current: number } | null>(null);
@@ -25,7 +25,7 @@ export function PanelResizeHandle({ panel, width, maxWidth, onResize, onFinish }
   const releaseFits = () => { fitHold.current?.(); fitHold.current = null; };
   useEffect(() => releaseFits, []);
   const clamp = (value: number) => Math.round(Math.max(limits.min, Math.min(max, value)));
-  const label = panel === 'sidebar' ? tr("Szerokość panelu projektów") : tr("Szerokość panelu Biblioteki");
+  const label = panel === 'sidebar' ? tr('Szerokość panelu po lewej') : tr('Szerokość panelu po prawej');
 
   useEffect(() => {
     if (!dragging) return;

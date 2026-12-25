@@ -1,4 +1,4 @@
-// The value of one key (1.0.0): its type, TTL (set / persist), length and size, rename (overwrite only after a confirmation),
+// The value of one key (1.0.0), whose name is in the head of the right panel: its type, TTL (set / persist), length and size, rename (overwrite only after a confirmation),
 // copy, delete (confirmed), and the view of its type (RedisValues.tsx). Read-only connections show no edit controls.
 import { useEffect, useState } from 'react';
 import { redisDataDisplay, type RedisData, type RedisKeyInfo } from '../../../../shared/dbRedis';
@@ -7,9 +7,8 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { resultText, whereText, withTab } from '../../redis/redisClient';
 import { openMenuAt } from '../../ui/ContextMenu';
-import { PANE_CLOSE } from '../../ui/coveringPane';
 import { Button, Field, IconButton, Input } from '../../ui';
-import { DataText, RedisDialog, TypeBadge, useOffline } from './common';
+import { BinaryMark, RedisDialog, TypeBadge, useOffline } from './common';
 import { HashView, ListView, SetView, StreamView, StringView, ZsetView } from './RedisValues';
 
 export interface ValueProps {
@@ -24,8 +23,8 @@ export interface ValueProps {
   where: string;
 }
 
-export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone, onClose }: {
-  tabId: string; info: RedisKeyInfo; readOnly: boolean; onChanged: (key: RedisData) => void; onGone: (key: RedisData, renamedTo?: RedisData) => void; onClose: () => void;
+export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone }: {
+  tabId: string; info: RedisKeyInfo; readOnly: boolean; onChanged: (key: RedisData) => void; onGone: (key: RedisData, renamedTo?: RedisData) => void;
 }) {
   const { tr } = useI18n();
   const offline = useOffline();
@@ -56,8 +55,12 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
     <div className="redis-value">
       <header data-testid="redis-value-head" className="redis-value-head">
         <TypeBadge type={info.type} />
-        <DataText data={key} testId="redis-value-key" className="redis-value-key" title={redisDataDisplay(key)} />
-        <span className="redis-grow" />
+        <BinaryMark data={key} />
+        <span className="redis-meta-item">TTL: {readOnly
+          ? <span data-testid="redis-ttl-btn" className="redis-strong">{ttl ?? tr('bez wygaśnięcia')}</span>
+          : <Button testId="redis-ttl-btn" size="sm" icon="clock" disabled={offline} onClick={() => setDialog('ttl')}>{ttl ?? tr('bez wygaśnięcia')}</Button>}</span>
+        {info.length !== undefined && <span className="redis-meta-item">{info.type === 'string' ? tr('Rozmiar: {size}', { size: formatBytes(info.length) }) : tr('Elementów: {count}', { count: info.length.toLocaleString() })}</span>}
+        {info.memory !== undefined && <span className="redis-meta-item">{tr('Pamięć: {size}', { size: formatBytes(info.memory) })}</span>}
         <span className="redis-value-actions">
           <Button variant="ghost" size="sm" title={tr('Kopiuj nazwę klucza')} onClick={copyName}>{tr('Kopiuj nazwę')}</Button>
           {!readOnly && <Button testId="redis-rename" variant="ghost" size="sm" icon="edit" disabled={offline} onClick={() => setDialog('rename')}>{tr('Zmień nazwę')}</Button>}
@@ -65,16 +68,7 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
           {!readOnly && <Button testId="redis-delete-key" variant="danger" size="sm" disabled={offline} onClick={() => void remove()}>{tr('Usuń')}</Button>}
         </span>
         <IconButton className="redis-value-more" size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => moreMenu(e.currentTarget)} />
-        {/* Only where the value lies over the keys (redis.css). */}
-        <IconButton {...PANE_CLOSE} className="redis-value-close" size="sm" icon="close" label={tr('Zamknij szczegóły')} testId="redis-value-close" onClick={onClose} />
       </header>
-      <div className="redis-value-meta">
-        <span className="redis-meta-item">TTL: {readOnly
-          ? <span data-testid="redis-ttl-btn" className="redis-strong">{ttl ?? tr('bez wygaśnięcia')}</span>
-          : <Button testId="redis-ttl-btn" size="sm" icon="clock" disabled={offline} onClick={() => setDialog('ttl')}>{ttl ?? tr('bez wygaśnięcia')}</Button>}</span>
-        {info.length !== undefined && <span className="redis-meta-item">{info.type === 'string' ? tr('Rozmiar: {size}', { size: formatBytes(info.length) }) : tr('Elementów: {count}', { count: info.length.toLocaleString() })}</span>}
-        {info.memory !== undefined && <span className="redis-meta-item">{tr('Pamięć: {size}', { size: formatBytes(info.memory) })}</span>}
-      </div>
       <div className="redis-value-body" key={generation}>
         {info.type === 'string' ? <StringView {...props} />
           : info.type === 'hash' ? <HashView {...props} />

@@ -11,12 +11,15 @@ import { sshModeActive } from '../../../shared/sshView';
 import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
+import { homeOf, type HomeTool } from '../../../shared/rightPanel';
+import { isOnTheRight, toggleTool } from '../shell/homes';
+import { isTabShown, setWorkTab, useFrame } from '../shell/rightPanelStore';
 import { BoardBadge } from '../agent/BoardBadge';
 import { ApprovalsBadge } from '../routines/ApprovalsBadge';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
-import { closeRailPage, leaveMainViews, openRailView, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
+import { closeRailPage, leaveMainViews, openRailView, showSidePanel, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
 import { useSshStore } from '../sshStore';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
@@ -33,8 +36,9 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * Left side: a rail of tiles and, next to it, the content of the selected panel with the resize handle.
  * Clicking the open panel's tile folds the content away; the rail stays (the collapsed state).
  * One rule for the tiles: the tools (first) open beside the work in the left panel, the pages (after the divider) take the
- * whole width. While a page is on screen the panel steps aside: it stays mounted, hidden, and is back as it was with the work.
- * A click on the tile of the page closes it. The Library has no tile, it is the column on the right (its title bar button).
+ * whole width. While a page or Settings is on screen the panel steps aside: it stays mounted, hidden, and is back as it was with
+ * the work; so it does for the right panel where there is room for one of the two. A click on the tile of the page closes it.
+ * Beside a chat Files and Git open in the right panel (shared/rightPanel.ts `homeOf`). The Library has no tile, it is a tab there.
  * 1.3.0: the tiles are the mode's home and the pages pinned for the app mode (`settings.railPins`); every other page of
  * the mode is in the "..." menu, and a right click on a tile other than the home unpins it. Pinned tiles that do not fit the
  * rail's height (railLayout) are left out in rail order; the "..." menu still lists them, and the "..." tile is marked
@@ -49,12 +53,17 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const features = useFeatureFlags();
   const pins = useStore((st) => st.s.settings.railPins);
   const railView = useRailView();
-  const collapsed = useStore((st) => st.s.sidebarCollapsed);
+  const isStoredFolded = useStore((st) => st.s.sidebarCollapsed);
   const page = usePageOnScreen();
   const folded = useSidePanelFolded();
+  const isAsideForRight = useFrame((frame) => frame.aside === 'left');
+  const isChat = useFrame((frame) => frame.work.chat);
+  const rightTab = useFrame((frame) => (isTabShown(frame, 'files') ? 'files' : isTabShown(frame, 'git') ? 'git' : null));
+  // As the tiles see it: on a page the fold under it counts, elsewhere whether the panel is on the screen.
+  const collapsed = page !== null && page !== 'settings' ? isStoredFolded : folded;
   const kept = useStore((st) => st.ui.pagePanelKept);
   /** Mounted, but hidden: open and stepped aside for the page in front, or called back beside a page and hidden again. */
-  const aside = folded && ((page !== null && !collapsed) || kept);
+  const aside = folded && ((page !== null && !isStoredFolded) || isAsideForRight || kept);
   const wanted = useStore((st) => st.ui.sidebarView);
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);
@@ -90,7 +99,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   // The view in front of the main area by its page id: the SSH view, else a rail view (they never are in front together).
   const activeView = sshActive ? 'ssh' : railView;
   const sshMode = sshModeActive({ viewActive: sshActive, settingsActive });
-  const content = active ? sidePanelContent({ collapsed: folded && !aside, viewMode: sshMode, panelId: active.id }) : null;
+  const content = active ? sidePanelContent({ collapsed: folded && (!aside || sshMode), viewMode: sshMode, panelId: active.id }) : null;
   // While the edge is dragged the app re-renders with a new width on every move; the panel content and the limit
   // rings keep the same elements (the content reads the latest resize props through this stable object), so they are skipped.
   const latest = useRef(resize);
@@ -107,17 +116,46 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
   const tileDef = ({ page, entry }: RailTile): RailTileDef => ({ id: entry.id, opensView: page.kind === 'view', isPage: page.group === 'pages' });
+  // When a chat opens while the left panel shows a tool that lives on the right, the agents come back and the tool is a tab there.
+  // It is only chosen, not raised: where one panel fits the agents stay, and under a page it waits for the work. CLI gets its
+  // own panel back, and then the right one is as the user left it in Agent mode.
+  const movedTool = useRef<HomeTool | null>(null);
+  const returnedTool = useRef<HomeTool | null>(null);
+  useLayoutEffect(() => {
+    if (mode === 'cli') {
+      const back = movedTool.current;
+      movedTool.current = null;
+      if (back !== null && wanted === railHome('agent')) {
+        returnedTool.current = back;
+        setUi({ sidebarView: back });
+      } else if (view !== returnedTool.current) returnedTool.current = null;
+      return;
+    }
+    if (homeOf(view, { mode, chat: isChat }) !== 'right') return;
+    const tool = view as HomeTool;
+    setUi({ sidebarView: home });
+    if (returnedTool.current !== tool && !isStoredFolded && !isAsideForRight) setWorkTab(tool);
+    returnedTool.current = null;
+    movedTool.current = tool;
+  }, [view, mode, isChat]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What was called back beside Settings goes with them.
+  useEffect(() => {
+    if (page !== 'settings') setUi((ui) => (ui.pagePanel === 'settings' || ui.pageRight === 'settings' ? { pagePanel: null, pageRight: null, pagePanelKept: false } : {}));
+  }, [page]);
+
   const choose = (tile: RailTile) => {
     const def = tileDef(tile);
+    if (isOnTheRight(def.id)) { toggleTool(def.id); return; }
     const next = railTileAction({ collapsed, view, activeView, settingsActive }, def);
-    if (next.collapsed !== collapsed) update((st) => ({ ...st, sidebarCollapsed: next.collapsed }));
+    if (next.collapsed !== collapsed && next.collapsed) update((st) => ({ ...st, sidebarCollapsed: true }));
+    else if (!next.collapsed && (!def.opensView || next.collapsed !== collapsed)) showSidePanel();
     if (next.closePage) closeRailPage();
     if (next.openView) {
       if (tile.entry.onActivate) tile.entry.onActivate();
       else openRailView(def.id);
     }
     if (next.leaveView) leaveMainViews();
-    if (!def.opensView) setUi({ sidebarView: next.view });
+    if (!def.opensView) setUi({ sidebarView: next.view, settingsActive: false });
   };
   /**
    * A right click (or the menu key) on a tile other than the home opens its menu at the pointer (or under the tile). It is
@@ -132,8 +170,9 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     else openMenu(e.clientX, e.clientY, items);
   };
   // One tile is the rail's tab stop: the selected one, else the open panel's, else the first.
-  const selected = (tile: RailTile) => railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView, settingsActive });
-  const tabStop = (tiles.find(selected) ?? tiles.find((t) => t.entry.id === active?.id) ?? tiles[0])?.entry.id;
+  const selected = (tile: RailTile) => (rightTab !== null && rightTab === tile.entry.id) || railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView, settingsActive });
+  const selectedTile = tiles.find((t) => t.entry.id !== rightTab && selected(t)) ?? tiles.find(selected);
+  const tabStop = (selectedTile ?? tiles.find((t) => t.entry.id === active?.id) ?? tiles[0])?.entry.id;
   // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
   const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
@@ -177,7 +216,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         className={`rail-tile ${shown ? 'on' : ''}`}
         aria-selected={isTab ? shown : undefined}
         aria-pressed={isTab ? undefined : shown}
-        aria-controls={isTab && shown && content ? `sidebar-${panel.id}` : undefined}
+        aria-controls={isTab && shown && content && panel.id !== rightTab ? `sidebar-${panel.id}` : undefined}
         aria-disabled={reason ? true : undefined}
         aria-label={label}
         aria-describedby={Badge && `${panel.id}-count`}
@@ -192,7 +231,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const hasTile = (id: string) => tiles.some((t) => t.entry.id === id);
 
   return (
-    <aside data-testid="sidebar" data-state={folded ? 'collapsed' : undefined} className={`sidebar ${folded ? 'collapsed' : ''}`} aria-label={tr("Panel projektów")}>
+    <aside data-testid="sidebar" data-state={folded ? 'collapsed' : undefined} className={`sidebar ${folded ? 'collapsed' : ''}`} aria-label={tr('Panel po lewej')}>
       <div ref={railBox} className="rail">
         <div ref={rail} data-testid="rail-tiles" className="rail-tiles" role="toolbar" aria-orientation="vertical" aria-label={tr('Panele i strony')} onKeyDown={onKeyDown}>
           <div data-testid="rail-tools" className="rail-group" role="tablist" aria-orientation="vertical" aria-label={tr('Panele')}>

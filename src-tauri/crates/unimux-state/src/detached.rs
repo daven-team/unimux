@@ -478,7 +478,11 @@ fn work_count(x: Option<&Value>) -> f64 {
 pub fn has_work(w: &Value) -> bool {
     let n = |k: &str| w.get(k).and_then(Value::as_f64).unwrap_or(0.0);
     n("tx") + n("staged") + n("redis") + n("files") + n("saving") > 0.0
+        || w.get("typed").and_then(Value::as_array).is_some_and(|t| !t.is_empty())
 }
+
+const TYPED_MAX: usize = 20;
+const TYPED_LINE_MAX: usize = 500;
 
 /// `cleanWork(raw)`: a window's report, repaired; None when nothing is pending.
 pub fn clean_work(raw: Option<&Value>) -> Option<Value> {
@@ -496,6 +500,15 @@ pub fn clean_work(raw: Option<&Value>) -> Option<Value> {
     if saving != 0.0 {
         work["saving"] = js::num(saving);
     }
+    let lines = o.get("typed").and_then(Value::as_array).into_iter().flatten();
+    let typed: Vec<Value> = lines
+        .filter(|x| x.as_str().is_some_and(|line| !line.is_empty() && js::len16(line) <= TYPED_LINE_MAX))
+        .take(TYPED_MAX)
+        .cloned()
+        .collect();
+    if !typed.is_empty() {
+        work["typed"] = Value::Array(typed);
+    }
     has_work(&work).then_some(work)
 }
 
@@ -503,8 +516,10 @@ pub fn clean_work(raw: Option<&Value>) -> Option<Value> {
 pub fn sum_work<'a>(list: impl IntoIterator<Item = &'a Value>) -> Value {
     // Keys in the order the TS code first sets them (`files` / `saving` only once a report has them).
     let mut out: Vec<(&str, f64)> = vec![("tx", 0.0), ("staged", 0.0), ("redis", 0.0)];
+    let mut typed: Vec<Value> = Vec::new();
     let n = |w: &Value, k: &str| w.get(k).and_then(Value::as_f64).unwrap_or(0.0);
     for w in list {
+        typed.extend(w.get("typed").and_then(Value::as_array).into_iter().flatten().cloned());
         for key in ["tx", "staged", "redis", "files", "saving"] {
             let v = n(w, key);
             let optional = matches!(key, "files" | "saving");
@@ -517,7 +532,11 @@ pub fn sum_work<'a>(list: impl IntoIterator<Item = &'a Value>) -> Value {
             }
         }
     }
-    Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), js::num(v))).collect())
+    let mut sum = Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), js::num(v))).collect());
+    if !typed.is_empty() {
+        sum["typed"] = Value::Array(typed);
+    }
+    sum
 }
 
 // ── tabs a detached window opens in the main window ──────────────────────────
@@ -778,6 +797,12 @@ mod tests {
         assert_eq!(sum, json!({ "tx": 1, "staged": 3, "redis": 3 }));
         assert!(has_work(&sum));
         assert!(!has_work(&sum_work([])));
+        // A text that is kept nowhere holds the quit by itself; what is no line of text is left out.
+        let typed = clean_work(Some(&json!({ "typed": ["note in t", "", 7, "x".repeat(501)] }))).unwrap();
+        assert_eq!(typed, json!({ "tx": 0, "staged": 0, "redis": 0, "typed": ["note in t"] }));
+        assert!(has_work(&typed));
+        assert_eq!(sum_work([&typed, &a, &typed])["typed"], json!(["note in t", "note in t"]));
+        assert_eq!(clean_work(Some(&json!({ "typed": [] }))), None);
     }
 
     #[test]

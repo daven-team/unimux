@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, startTestServer, testHost, writeKnownHost, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { openSftp } from './demo-workspace.mjs';
 
 const shot = (app, name) => app.screenshot(`099-edit-${name}.png`);
 const log = (m) => process.stdout.write(`  ${m}\n`);
@@ -90,9 +91,7 @@ try {
   };
 
   // 1. Connect the SFTP view (password in the view; the host key is known).
-  await app.click('[data-testid="rail-tile-ssh"]');
-  await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry');
-  await app.click('[data-testid="ssh-nav-sftp"]');
+  await openSftp(app);
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state');
   await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
   await app.click('[data-testid="sftp-host-option"]', 'vps');
@@ -234,9 +233,7 @@ try {
   writeFileSync(join(home, 'm.txt'), 'remote move me\n');
   mkdirSync(join(local, 'ldest'), { recursive: true });
   writeFileSync(join(local, 'loc-move.txt'), 'local move me\n');
-  await app.click('[data-testid="rail-tile-ssh"]');
-  await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]')`, 'SFTP entry after the reload');
-  await app.click('[data-testid="ssh-nav-sftp"]');
+  await openSftp(app);
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state after the reload');
   await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
   await app.click('[data-testid="sftp-host-option"]', 'vps');

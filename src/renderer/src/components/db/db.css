@@ -152,15 +152,13 @@
 .db-null-btn { flex: none; }
 .db-cell-error { position: absolute; top: 28px; left: 0; padding: var(--space-2) var(--space-4); border: 1px solid var(--status-danger); border-radius: var(--radius-xs); background: var(--surface-popover); color: var(--status-danger); font-family: var(--font-ui); font-size: var(--text-xs); white-space: nowrap; }
 
-/* ── side panels of a tab: the value viewer and the history ── */
-.db-viewer, .db-history { flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.db-viewer { width: 360px; }
-.db-side-head { border-bottom: 1px solid var(--border-subtle); }
-.db-viewer .db-viewer-text { flex: 1; width: auto; min-height: 0; margin: var(--space-4); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; resize: none; }
-.db-viewer-foot, .db-history-foot { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); }
+/* ── in the right panel: one value, and the history of a SQL editor ── */
+.db-value, .db-history { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.db-value .db-value-text { flex: 1; width: auto; min-height: 0; margin: var(--space-4); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; resize: none; }
+.db-value-wait { flex: 1; padding: var(--space-6); }
+.db-value-foot, .db-history-foot { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); }
 
-/* The History panel (1.0.6): newest first, a star per entry, the statement on two lines, its time, duration and rows. */
-.db-history { width: min(360px, 45%); min-width: 220px; }
+/* The history: newest first, a star per entry, the statement on two lines, its time, duration and rows. */
 .db-history-tools { display: flex; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--border-subtle); }
 .db-history-tools .ui-search-field { flex: 1; min-width: 0; }
 .db-history-list { flex: 1; min-height: 0; overflow-y: auto; }

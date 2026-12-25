@@ -2,18 +2,18 @@
 // keys as a ":"-tree or a flat list loaded page by page ("load more" for millions of keys), type, TTL and size per key,
 // multi-select with delete, delete by pattern (count first, then confirmed with the count, cancellable), a new key of any type,
 // and the value panel of the chosen key. Keyboard: the list is a listbox (arrows move and open, Left/Right fold folders,
-// Space selects, Delete deletes after a confirmation). In a narrow view the value lies over the keys: Enter or a click opens it,
-// the close button or Esc goes back.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// Space selects, Delete deletes after a confirmation). The value is a detail of the right panel; Enter goes into it.
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { isBinaryData, REDIS_EDITABLE_TYPES, redisDataDisplay, redisDataKey, type RedisData, type RedisDbList, type RedisEditableType, type RedisKeyInfo, type RedisNewValue } from '../../../../shared/dbRedis';
 import { afterPatternCount, afterPatternDelete, folderPattern, formatBytes, formatTtl, mergeKeys, parseTtlInput, REDIS_KEY_SEPARATOR, redisKeyRows, scanPattern, validScore, type RedisKeyRow } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
+import { DetailSlot } from '../../shell/DetailSlot';
+import { fileKey, hasRoomBeside, raiseRight } from '../../shell/rightPanelStore';
 import { askChoice, toast } from '../../store';
 import { moveTabToDb, onCarryTab, onForgetTab, resultText, takeKeyFocus, useKeyFocus, whereText, withTab } from '../../redis/redisClient';
 import { openMenu } from '../../ui/ContextMenu';
-import { isCovering, useCoveringPane } from '../../ui/coveringPane';
-import { Button, Callout, Checkbox, EmptyState, Field, Icon, Input, RefreshIcon, SearchField, SegmentedControl, Select, Textarea } from '../../ui';
+import { Button, Callout, Checkbox, Field, Icon, Input, RefreshIcon, SearchField, SegmentedControl, Select, Textarea } from '../../ui';
 import { RedisDialog, TypeBadge, useOffline, VirtualList } from './common';
 import { RedisValuePanel } from './RedisValuePanel';
 import type { RedisViewProps } from './RedisTabView';
@@ -93,6 +93,7 @@ async function showKey(tabId: string, key: RedisData): Promise<void> {
   patchB(tabId, (b) => ({ mode: 'tree', open: [...new Set([...b.open, ...folders])], active: id }));
   await refreshKey(tabId, key);
   patchB(tabId, (b) => ({ current: b.keys.find((k) => redisDataKey(k.key) === id) ?? b.current }));
+  raiseRight();
 }
 
 /** A key the value panel renamed or deleted. */
@@ -164,29 +165,16 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
     { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(info.key)) },
     ...(readOnly ? [] : [{ id: 'toggle-select', label: selected.has(redisDataKey(info.key)) ? tr('Odznacz') : tr('Zaznacz'), onSelect: () => toggleSelect(redisDataKey(info.key)) }]),
   ]);
-  const list = useRef<HTMLElement>(null);
-  const pane = useRef<HTMLElement>(null);
-  // The value that covered the list is gone (closed, deleted, expired) and the focus with it: it goes to the list.
-  useCoveringPane(pane, currentId, (isCovered) => {
-    if (isCovered || currentId !== null || (document.activeElement && document.activeElement !== document.body)) return;
-    list.current?.querySelector<HTMLElement>('.redis-vlist')?.focus({ preventScroll: true });
-  });
   const closeValue = () => patchB(tabId, { current: null });
-  const onPaneKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !isCovering(pane.current)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeValue();
-  };
-  /** The arrows show each key they pass, but not where its value would cover the list (redis.css hides the empty pane there). */
-  const moveTo = (row: RedisKeyRow) => {
-    if (pane.current && getComputedStyle(pane.current).display === 'none') patchB(tabId, { active: row.id });
-    else activate(row);
-  };
-  const activate = (row: RedisKeyRow) => {
+  const activate = (row: RedisKeyRow, isByKey = false) => {
     if (row.kind === 'folder') patchB(tabId, { active: row.id });
-    else patchB(tabId, { active: row.id, current: row.info });
+    else {
+      patchB(tabId, { active: row.id, current: row.info });
+      raiseRight(isByKey);
+    }
   };
+  /** The arrows show each key they pass, but not where its value would lie over the list. */
+  const moveTo = (row: RedisKeyRow) => { if (hasRoomBeside()) activate(row); else patchB(tabId, { active: row.id }); };
   const onListKey = (e: React.KeyboardEvent<HTMLDivElement>, index: number) => {
     const row = rows[index];
     if (!row) return;
@@ -200,14 +188,14 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
       // To the folder this key is in.
       for (let i = index - 1; i >= 0; i--) { const r = rows[i]; if (r.kind === 'folder' && r.depth === row.depth - 1) { e.preventDefault(); patchB(tabId, { active: r.id }); return; } }
     }
-    if (e.key === 'Enter') { e.preventDefault(); activate(row); }
+    if (e.key === 'Enter') { e.preventDefault(); activate(row, true); }
     else if (e.key === ' ' && !readOnly) { e.preventDefault(); toggleSelect(row.id); }
     else if (e.key === 'Delete' && !readOnly) { e.preventDefault(); void (b.selected.length ? deleteSelected() : deleteKeys([row.info.key])); }
   };
 
   return (
     <div data-testid="redis-browser" className="redis-browser">
-      <section ref={list} data-testid="redis-keys-pane" className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
+      <section data-testid="redis-keys-pane" className="redis-keys-pane" aria-label={tr('Przeglądarka kluczy')}>
         <div className="redis-toolbar">
           <Select testId="redis-db-select" className="redis-db-select" value={String(ref.db)} title={tr('Baza danych')} onChange={(e) => switchDb(Number(e.target.value))}>
             {Array.from({ length: Math.max(dbCount, ref.db + 1) }, (_, i) => <option key={i} value={String(i)}>{`DB ${i}${dbKeys(i) ? ` (${dbKeys(i).toLocaleString()})` : ''}`}</option>)}
@@ -276,12 +264,12 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
           </>}
         </footer>
       </section>
-      <section ref={pane} className="redis-value-pane" onKeyDown={onPaneKeyDown}>
-        {b.current
-          ? <RedisValuePanel key={`${ref.db}:${redisDataKey(b.current.key)}`} tabId={tabId} info={b.current} readOnly={readOnly} onChanged={(k) => void refreshKey(tabId, k)} onGone={(k, to) => keyGone(tabId, k, to)} onClose={closeValue} />
-          : <EmptyState className="redis-fill" icon="key" title={tr('Wybierz klucz, aby zobaczyć jego wartość')} />}
-      </section>
-      {dialog === 'new' && <NewKeyDialog tabId={tabId} onClose={() => setDialog(null)} onCreated={(k) => { setDialog(null); void refreshKey(tabId, k).then(() => patchB(tabId, (cur) => ({ current: cur.keys.find((x) => redisDataKey(x.key) === redisDataKey(k)) ?? null }))); void loadDbs(tabId); }} />}
+      {b.current && (
+        <DetailSlot owner={fileKey(tabId)} kind="redisKey" id={`${ref.db}:${currentId}`} title={redisDataDisplay(b.current.key)} onClose={closeValue}>
+          <RedisValuePanel key={`${ref.db}:${currentId}`} tabId={tabId} info={b.current} readOnly={readOnly} onChanged={(k) => void refreshKey(tabId, k)} onGone={(k, to) => keyGone(tabId, k, to)} />
+        </DetailSlot>
+      )}
+      {dialog === 'new' && <NewKeyDialog tabId={tabId} onClose={() => setDialog(null)} onCreated={(k) => { setDialog(null); void refreshKey(tabId, k).then(() => { patchB(tabId, (cur) => ({ current: cur.keys.find((x) => redisDataKey(x.key) === redisDataKey(k)) ?? null })); raiseRight(); }); void loadDbs(tabId); }} />}
       {dialog && dialog !== 'new' && <PatternDeleteDialog tabId={tabId} initial={dialog.pattern} type={b.type} where={where} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); void loadKeys(tabId, true); void loadDbs(tabId); }} />}
     </div>
   );

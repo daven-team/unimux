@@ -45,18 +45,8 @@
 .redis-seg { align-self: flex-start; max-width: 100%; }
 
 /* key browser */
-.redis-browser { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 38%) minmax(0, 1fr); }
-.redis-keys-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.redis-value-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-/* No room for the value beside the keys: it lies over them until it is closed (ui/coveringPane.ts). */
-@container redis-view (max-width: 440px) {
-  .redis-browser { grid-template-columns: minmax(0, 1fr); }
-  .redis-keys-pane { border-right: 0; }
-  .redis-value-pane { position: absolute; inset: 0; }
-  .redis-value-pane:not(:has(> .redis-value)) { display: none; }
-  .redis-keys-pane:has(+ .redis-value-pane > .redis-value) { visibility: hidden; }
-  .redis-value-head .redis-value-close { display: inline-flex; }
-}
+.redis-browser { display: flex; flex: 1; min-height: 0; }
+.redis-keys-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .redis-vlist { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
 /* The keyboard row of a focused list (aria-activedescendant). */
 .redis-vlist:focus-visible .redis-vrow.active > * { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
@@ -93,15 +83,13 @@
 
 /* value panel */
 .redis-value { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; container: redis-value / inline-size; }
-.redis-value-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.redis-value-head .redis-value-more, .redis-value-head .redis-value-close { display: none; }
+.redis-value-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.redis-value-head .redis-value-more { display: none; margin-left: auto; }
 @container redis-value (max-width: 420px) {
   .redis-value-actions { display: none; }
   .redis-value-head .redis-value-more { display: inline-flex; }
 }
-.redis-value-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-width: 0; padding: var(--space-4) var(--space-5) var(--space-2); }
-.redis-value-key { flex: 1 1 120px; min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--text-md); text-overflow: ellipsis; user-select: text; white-space: nowrap; }
-.redis-value-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-6); padding: 0 var(--space-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-sm); }
+.redis-value-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-5); min-width: 0; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-sm); }
 .redis-meta-item { display: inline-flex; align-items: center; gap: var(--space-3); }
 .redis-value-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--space-4); }
 .redis-data { min-width: 0; }

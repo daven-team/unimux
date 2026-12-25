@@ -90,12 +90,17 @@ export function TypeBadge({ type }: { type?: string }) {
   return <span className={`redis-type t-${TYPE_SHORT[t] ? t : 'other'}`} title={t}>{TYPE_SHORT[t] ?? t.slice(0, 6).toUpperCase()}</span>;
 }
 
+/** Says that the data is binary and shown escaped. */
+export function BinaryMark({ data }: { data: RedisData }) {
+  const { tr } = useI18n();
+  return isBinaryData(data) && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>;
+}
+
 /** A key, field or member as text; binary data gets a marker and its escaped form. */
 export function DataText({ data, className = '', testId, title }: { data: RedisData; className?: string; testId?: string; title?: string }) {
-  const { tr } = useI18n();
   return (
     <span data-testid={testId} className={`redis-data ${className}`} title={title}>
-      {isBinaryData(data) && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
+      <BinaryMark data={data} />
       {redisDataDisplay(data)}
     </span>
   );

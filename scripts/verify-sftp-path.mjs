@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import ssh2 from 'ssh2';
 import { launchApp, scratchRoot, sleep, startTestServer, testHost, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { openSftp } from './demo-workspace.mjs';
 
 const shot = (app, name) => app.screenshot(`108-sftp-path-${name}.png`);
 const log = (m) => process.stdout.write(`  ${m}\n`);
@@ -56,9 +57,7 @@ try {
   const selectedRows = (side) => ev(`[...document.querySelectorAll('[data-testid="sftp-pane-${side}"] [data-testid="sftp-list"] [data-testid^="sftp-row-"][aria-selected="true"]')].map((r) => r.dataset.name).join('|')`);
 
   // Open the view; the local pane starts in the remembered folder.
-  await app.click('[data-testid="rail-tile-ssh"]');
-  await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
-  await app.click('[data-testid="ssh-nav-sftp"]');
+  await openSftp(app);
   await app.until(hasRow('local', 'Projekty'), 'local pane listed');
 
   // ── local pane ──

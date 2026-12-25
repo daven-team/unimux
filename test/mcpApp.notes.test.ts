@@ -13,7 +13,7 @@ type Handler = (args: Record<string, unknown>, ctx: { cellId: string; projectId:
 type Handlers = Record<string, Handler>;
 let store: any;
 let libraryUi: any;
-let files: any;
+let files: any; let toastUi: any;
 let split: any;
 let notes: Handlers;
 let fileActions: Handlers;
@@ -23,6 +23,7 @@ beforeAll(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
   vi.stubGlobal('window', {
+    innerWidth: 1400,
     mc: {
       platform: 'linux',
       // Edits stay local: no acknowledgement, so the test's state is never replaced by a snapshot.
@@ -38,8 +39,8 @@ beforeAll(async () => {
     getSelection: () => null,
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
-  const paths = ['../src/renderer/src/store', '../src/renderer/src/library/libraryUi', '../src/renderer/src/files', '../src/renderer/src/splitView', '../src/renderer/src/mcpApp/notes', '../src/renderer/src/mcpApp/files'];
-  [store, libraryUi, files, split, { notesActions: notes }, { filesActions: fileActions }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  const paths = ['../src/renderer/src/store', '../src/renderer/src/library/libraryUi', '../src/renderer/src/files', '../src/renderer/src/splitView', '../src/renderer/src/mcpApp/notes', '../src/renderer/src/mcpApp/files', '../src/renderer/src/ui/Toast'];
+  [store, libraryUi, files, split, { notesActions: notes }, { filesActions: fileActions }, toastUi] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
 });
 
 const project = (id: string, path: string) => ({ id, name: id.toUpperCase(), path, activeTabId: null, tabs: [], archive: [] });
@@ -133,10 +134,30 @@ describe('notes', () => {
   });
 
   it('opens a note of another project in the panel with that project in front', async () => {
-    expect(await notes.open({ action: 'open', noteId: 'n2' }, ctx)).toEqual({ opened: true, noteId: 'n2' });
+    // The user writes a commit message in the panel: the note waits behind a button.
+    const typing = { closest: () => ({}) };
+    vi.stubGlobal('document', { activeElement: typing, body: null });
+    expect(await notes.open({ action: 'open', noteId: 'n2' }, ctx)).toEqual({ opened: false, noteId: 'n2', reason: expect.stringContaining('not open yet') });
+    expect([store.getS().activeProjectId, libraryUi.useLibraryUi.getState().openId]).not.toEqual(['p2', 'n2']);
+    expect(toastUi.toastRows()).toMatchObject([{ text: 'An agent wants to show you a note: Other', action: { label: 'Show' } }]);
+    vi.stubGlobal('document', { activeElement: null });
+    toastUi.toastRows()[0].action.onClick();
+    vi.stubGlobal('document', undefined);
     expect(store.getS().activeProjectId).toBe('p2');
     expect(store.getS()).toMatchObject({ libraryOpen: true, notesOpen: true });
     expect(libraryUi.useLibraryUi.getState().openId).toBe('n2');
+  });
+
+  it('leaves a detail that the user has in the panel alone, and tells the agent that the note waits', async () => {
+    const right = await import(/* @vite-ignore */ `${'../src/renderer/src/'}shell/rightPanelStore`);
+    vi.stubGlobal('document', { activeElement: null, body: null });
+    libraryUi.useLibraryUi.setState({ openId: null });
+    right.showDetail({ kind: 'sshHost', owner: '', id: 'w', title: 'w' });
+    expect(await notes.open({ action: 'open', noteId: 'g1' }, ctx)).toMatchObject({ opened: false });
+    expect([right.frameNow().view.detail?.title, libraryUi.useLibraryUi.getState().openId]).toEqual(['w', null]);
+    right.dropDetail('');
+    expect(await notes.open({ action: 'open', noteId: 'g1' }, ctx)).toEqual({ opened: true, noteId: 'g1' });
+    vi.stubGlobal('document', undefined);
   });
 });
 

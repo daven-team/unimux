@@ -1,10 +1,10 @@
 // A detached window (1.0.6): one tab of the app on its own, e.g. on a second monitor. A grid keeps its running terminals (this
 // window adopts them, like a reloaded window) and gets the grid's own tools: add a cell, maximize, the cell menus. A file tab
-// keeps its editor or diff and its unsaved text. No sidebar, no strip of other tabs. "Przypnij z powrotem", the close button
-// or dragging the tab onto the main window puts it back. See main/detachedWindows.ts and shared/detached.ts.
+// keeps its editor or diff and its unsaved text. No sidebar, no strip of other tabs; the right panel holds the details of its
+// tab alone. "Przypnij z powrotem", the close button or dragging the tab onto the main window puts it back. See main/detachedWindows.ts and shared/detached.ts.
 // 1.0.8: a database, Redis or remote file tab too: it keeps its sessions (an open transaction, Pub/Sub), what it showed and its
 // unsaved values; this window reports its unsaved database work to the main window's quit question.
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { cleanWork, DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS, findDetached, viewOverlay } from '../../../shared/detached';
 import { activeProject, activeTab, updateCell } from '../../../shared/state';
 import { describeLayout } from '../../../shared/layout';
@@ -43,6 +43,9 @@ import { LazyScreen } from './LazyScreen';
 import { Modals } from './Modals';
 import { StatusBadges } from './StatusBadges';
 import { useStatusCounts } from '../statusCounts';
+import { RightPanel } from '../shell/RightPanel';
+import { useFrame, useRightPanel } from '../shell/rightPanelStore';
+import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from '../shell/unsavedEdits';
 import { Button, EmptyState, Icon } from '../ui';
 import './detached.css';
 
@@ -72,7 +75,7 @@ export async function attachBack(overMain = false, closing = false): Promise<boo
     const docOf = () => useFileStore.getState().documents.find((d) => d.id === fileId);
     const before = docOf();
     // A question (a query that runs) or a page that loads takes longer than main waits for a closing window.
-    if (closing && before?.db && dbTabBusy(before.id)) window.mc.detach.stay();
+    if (closing && before?.db && (dbTabBusy(before.id) || hasUnsavedEdits())) window.mc.detach.stay();
     const handoff = before ? await tabHandoff(before) : null;
     if (handoff === false) return false;
     const doc = docOf();
@@ -147,13 +150,18 @@ async function boot(): Promise<void> {
   initTurnTracking();
 }
 
-/** This window's unsaved database and editor work goes to the main window (its quit and update questions count it), whenever it changes. */
+/** What this window holds that is not saved: database and editor work, and texts that are kept nowhere. */
+export function windowWork(): ReturnType<typeof cleanWork> {
+  // 1.1.2: its unsaved editor files and running saves too (the main window's update question lists them).
+  const docs = useFileStore.getState().documents;
+  return cleanWork({ ...databaseWork(), typed: unsavedTexts(), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
+}
+
+/** It goes to the main window (its quit and update questions count it), whenever it changes. */
 function reportWork(): void {
   let last = '';
   const send = () => {
-    // 1.1.2: its unsaved editor files and running saves too (the main window's update question lists them).
-    const docs = useFileStore.getState().documents;
-    const work = cleanWork({ ...databaseWork(), files: docs.filter(isFileDirty).length, saving: docs.filter((d) => d.saving).length });
+    const work = windowWork();
     const key = JSON.stringify(work);
     if (key === last) return;
     last = key;
@@ -162,6 +170,7 @@ function reportWork(): void {
   useDbStore.subscribe((st, prev) => { if (st.sessions !== prev.sessions || st.tabSessions !== prev.tabSessions) send(); });
   useFileStore.subscribe((st, prev) => { if (st.documents !== prev.documents) send(); });
   useRedisDrafts.subscribe((st, prev) => { if (st.drafts !== prev.drafts) send(); });
+  useUnsavedForms.subscribe(send);
   send();
 }
 
@@ -205,6 +214,15 @@ export function DetachedApp() {
   }, [language]);
   // The grid of a detached window keeps the main window's cell gap and density.
   useAppliedAppearance();
+  const body = useRef<HTMLDivElement>(null);
+  const isCovered = useFrame((frame) => frame.over);
+  const hasBody = ready && entry !== undefined;
+  useLayoutEffect(() => {
+    if (!hasBody) return;
+    const observer = new ResizeObserver(([box]) => useRightPanel.setState({ available: box.contentRect.width }));
+    observer.observe(body.current!);
+    return () => observer.disconnect();
+  }, [hasBody]);
   useShortcuts(kind === 'file' ? DETACHED_FILE_SHORTCUTS : DETACHED_GRID_SHORTCUTS);
   if (!ready) return failed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setFailed(false)} /> : <div className="app detached-app" />;
   if (!entry) {
@@ -218,10 +236,11 @@ export function DetachedApp() {
   return (
     <div data-testid="detached-window" className="app detached-app">
       <DetachedTitleBar />
-      <div className="detached-body">
+      <div className="detached-body" ref={body}>
         {kind === 'grid'
           ? <div data-testid="terminal-workspace" className="terminal-workspace"><GridView /></div>
-          : <div data-testid="file-pane" className="file-pane"><LazyScreen load={view === 'redis' ? loadRedisTab : view === 'db' ? loadDbTab : loadFileEditor} key={view} /></div>}
+          : <div data-testid="file-pane" className="file-pane" inert={isCovered} data-under-panel={isCovered ? '' : undefined}><LazyScreen load={view === 'redis' ? loadRedisTab : view === 'db' ? loadDbTab : loadFileEditor} key={view} /></div>}
+        <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel /></ErrorBoundary>
       </div>
       <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} />}><Modals /></ErrorBoundary>
       <ContextMenuHost />

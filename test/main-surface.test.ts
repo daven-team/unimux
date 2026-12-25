@@ -9,14 +9,14 @@ const shellBase = '../src/renderer/src/shell/';
 let RailViewHost: ComponentType<{ active: string | null; pages: readonly { id: string; view?: ComponentType }[] }>;
 beforeAll(async () => { RailViewHost = (await import(/* @vite-ignore */ `${shellBase}RailViewHost`)).RailViewHost; });
 
-const base: SurfaceInput = { mode: 'cli', settingsActive: false, sshActive: false, railView: null, fileOpen: false, split: false };
+const base: SurfaceInput = { mode: 'cli', settingsActive: false, sshActive: false, railView: null, formOpen: false, fileOpen: false, split: false };
 
 describe('main surface', () => {
   it.each([
     [{}, 'grid'], [{ mode: 'agent' }, 'agent'],
     [{ mode: 'agent', settingsActive: true }, 'settings'], [{ mode: 'agent', sshActive: true }, 'ssh'],
     [{ railView: 'usage', fileOpen: true }, 'railView'], [{ mode: 'agent', fileOpen: true, split: true }, 'file'],
-    [{ fileOpen: true, split: true }, 'split'], [{ settingsActive: true, sshActive: true, railView: 'x' }, 'settings'],
+    [{ fileOpen: true, split: true }, 'split'], [{ formOpen: true, fileOpen: true, split: true }, 'form'], [{ mode: 'agent', formOpen: true }, 'form'], [{ formOpen: true, railView: 'usage' }, 'railView'], [{ settingsActive: true, sshActive: true, railView: 'x' }, 'settings'],
   ] as const)('%o -> %s', (patch, want) => {
     expect(mainSurface({ ...base, ...patch })).toBe(want);
   });

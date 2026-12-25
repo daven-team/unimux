@@ -5,6 +5,7 @@ import { refreshGitBadges } from './git/gitBadges';
 import { tr } from './i18n';
 import { useSshStore } from './sshStore';
 import { leaveMainViews } from './shell/railView';
+import { closeDetail, fileKey, hasUnsaved } from './shell/rightPanelStore';
 import type { GitDiffSource } from '../../shared/git';
 import type { ProjectFilePreview } from '../../shared/types';
 import { documentId, documentsUnder, removeDocuments, retargetDocuments, type FileMoveRecord } from '../../shared/fileOps';
@@ -636,6 +637,8 @@ export async function closeFile(id: string): Promise<boolean> {
   if (doc.saving || closing.has(id) || getUi().dialog) return false;
   closing.add(id);
   try {
+    // What was typed into the panel about this tab is asked about before the tab itself.
+    if (hasUnsaved(fileKey(id)) && !await closeDetail(fileKey(id))) return false;
     if (doc.db || doc.redis) {
       if (dbHooks && !await dbHooks.confirmClose(doc)) return false;
     } else if (isFileDirty(doc)) {

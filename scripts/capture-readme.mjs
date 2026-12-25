@@ -10,7 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { verifyWorkspaceUI } from './verify-workspace-ui.mjs';
-import { CELL, CTRL, STORE, closeFileTabs, createDemoWorkspace, isMac, launchDemoApp, openPanel, resetView, selectGrid } from './demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, createDemoWorkspace, isMac, launchDemoApp, openPanel, openRight, openSftp, openSshList, resetView, selectGrid } from './demo-workspace.mjs';
 import { appVersion, requireBuild, sleep } from './real-app.mjs';
 import { resetAgentView } from './screens/agent-demo.mjs';
 import { copyDemoData, README_SCREENS, prepareReadmeDemo } from './screens/readme-demo.mjs';
@@ -77,23 +77,15 @@ step('palette', async () => {
   await screenshot('palette');
 });
 
-/** Shows the SSH view (its rail tile) and one of its sections: hosts, keys, known or sftp. */
-async function openSsh(section) {
-  const nav = tid(`ssh-nav-${section}`);
-  if (!(await evaluate(`!!document.querySelector(${js(tid('ssh-nav'))})`))) await click(tid('rail-tile-ssh'));
-  await until(`!!document.querySelector(${js(nav)}) && !document.querySelector(${js(nav)}).disabled`, 'SSH view');
-  await click(nav);
-}
-
 step('ssh', async () => {
   // A generated key, used by the staging hosts.
   const key = await evaluate(`window.mc.ssh.generateKey({ label: 'deploy key', type: 'ed25519', savePassphrase: false })`);
   if (!key.ok) throw new Error(`key generation failed: ${JSON.stringify(key)}`);
   await evaluate(`${store}.update((st) => ({ ...st, sshHosts: st.sshHosts.map((h) => h.group === 'staging' ? { ...h, keyId: ${JSON.stringify(key.key.id)} } : h) }))`);
-  await openSsh('hosts');
+  await openSshList({ evaluate });
   await until(`!!document.querySelector(${js(tidStart('ssh-tile-'))})`, 'host cards');
   await evaluate(`(() => { const tile = [...document.querySelectorAll(${js(tidStart('ssh-tile-'))})].find(c => c.textContent.includes('web-1')); tile.parentElement.querySelector(${js(tid('ssh-host-edit'))}).click(); })()`);
-  await until(`document.querySelector(${js(`${tid('ssh-detail')} ${tid('ssh-detail-title')}`)})?.textContent === 'web-1'`, 'web-1 details');
+  await until(`document.querySelector(${js(tid('right-panel-title'))})?.textContent === 'web-1'`, 'web-1 details');
   await parkMouse();
   await screenshot('ssh');
 });
@@ -118,7 +110,7 @@ step('ssh-session', async () => {
 });
 
 step('sftp', async () => {
-  await openSsh('sftp');
+  await openSftp({ evaluate });
   if (!(await evaluate(`!!document.querySelector(${js(`${tid('sftp-pane-remote')} ${tid('sftp-list')}`)})`))) {
     await click(`${tid('sftp-connect')} button`, undefined);
     await until(`document.querySelectorAll(${js(tid('sftp-host-option'))}).length > 0`, 'host picker');
@@ -253,9 +245,9 @@ step('sql', async () => {
     'ORDER BY revenue DESC;',
   ].join('\n'));
   await until(`${dbCell(0, 0)}?.textContent.length > 0`, 'revenue rows');
-  await click(`${DB_TAB} [data-action=history]`);
-  await until(`document.querySelectorAll(${js(`${DB_TAB} ${tid('db-history-item')}`)}).length >= 3`, 'query history');
-  await evaluate(`document.querySelectorAll(${js(`${DB_TAB} ${tid('db-history-item')} ${tid('db-history-star')}`)})[1]?.click()`);
+  await openRight({ evaluate }, 'history');
+  await until(`document.querySelectorAll(${js(tid('db-history-item'))}).length >= 3`, 'query history');
+  await evaluate(`document.querySelectorAll(${js(`${tid('db-history-item')} ${tid('db-history-star')}`)})[1]?.click()`);
   await parkMouse();
   await screenshot('sql');
 });

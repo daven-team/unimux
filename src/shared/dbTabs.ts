@@ -68,7 +68,7 @@ export const EMPTY_STAGED: DbStaged = { updates: [], inserts: [], deletes: [] };
 
 /** One text per key (column order does not matter). */
 export const keyText = (key: DbRowKey): string => JSON.stringify(Object.keys(key).sort().map((k) => [k, key[k]]));
-const sameKey = (a: DbRowKey, b: DbRowKey): boolean => keyText(a) === keyText(b);
+export const sameKey = (a: DbRowKey, b: DbRowKey): boolean => keyText(a) === keyText(b);
 
 /** The edit key of a row; null when a key value is NULL or arrived truncated (such a row cannot be edited). */
 export function rowKey(row: readonly DbValue[], columns: ReadonlyArray<{ name: string }>, editKey: readonly string[] | null): DbRowKey | null {

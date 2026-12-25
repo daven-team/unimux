@@ -2,17 +2,13 @@
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
-import { mainSurface } from '../../../shared/mainSurface';
 import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
 import { tr } from '../i18n';
-import { getAppMode, useAppMode } from '../shell/appModeActions';
-import { useRailView } from '../shell/railView';
-import { getShownFileId, useShownFileId } from '../splitView';
-import { useSshStore } from '../sshStore';
-import { getS, getUi, toast, update, useStore } from '../store';
+import { frameNow, useFrame } from '../shell/rightPanelStore';
+import { getS, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
@@ -23,18 +19,13 @@ import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
 
-export type RightPanelId = 'details' | 'files' | 'git' | 'library';
-
 export interface AgentUi {
   visibleThreadId: string | null;
   /** The thread that starts with the first message, while no thread is shown. */
   draft: DraftThread | null;
   /** The agent a new thread is for. */
   selectedAgentRef: string | null;
-  rightPanel: RightPanelId | null;
-  /** The panel lies over the chat, as there is no room for both: the user does not see the chat. */
-  isChatCovered: boolean;
-  /** A chat was opened and the panel has not made room for it yet. */
+  /** A chat was opened and the right panel has not made room for it yet. */
   isChatWanted: boolean;
   /** A text prepared for the composer of `key` (a thread id or `draftKey`). */
   composerSeed: { key: string; text: string } | null;
@@ -43,7 +34,7 @@ export interface AgentUi {
 }
 
 export const useAgentUi = create<AgentUi>(() => ({
-  visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, isChatCovered: false, isChatWanted: false, composerSeed: null, leavingAgents: [],
+  visibleThreadId: null, draft: null, selectedAgentRef: null, isChatWanted: false, composerSeed: null, leavingAgents: [],
 }));
 
 function changeTabs(change: (open: readonly string[]) => string[]): void {
@@ -252,22 +243,7 @@ export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary 
 }
 
 /** Whether the chat is what the main area shows. */
-export function useIsChatInFront(): boolean {
-  const mode = useAppMode();
-  const settingsActive = useStore((st) => st.ui.settingsActive);
-  const sshActive = useSshStore((st) => st.viewActive);
-  const railView = useRailView();
-  const fileOpen = useShownFileId() !== null;
-  return mainSurface({ mode, settingsActive, sshActive, railView, fileOpen, split: false }) === 'agent';
-}
-
-/** Whether the chat is what the main area shows, outside React. */
-function isChatInFront(): boolean {
-  const { settingsActive, railView } = getUi();
-  return mainSurface({
-    mode: getAppMode(), settingsActive, sshActive: useSshStore.getState().viewActive, railView, fileOpen: getShownFileId() !== null, split: false,
-  }) === 'agent';
-}
+export const useIsChatInFront = (): boolean => useFrame((frame) => frame.surface === 'agent');
 
 function subscribeWindow(listener: () => void): () => void {
   const off = onWindowShown(listener);
@@ -278,7 +254,7 @@ function subscribeWindow(listener: () => void): () => void {
   };
 }
 
-/** Whether the chat is on the screen, though the panel may lie over it. */
+/** Whether the chat is on the screen, though the right panel may lie over it. */
 export function useIsChatSeen(): boolean {
   const isWindowSeen = useSyncExternalStore(subscribeWindow, isWindowShown);
   return useIsChatInFront() && isWindowSeen;
@@ -287,11 +263,12 @@ export function useIsChatSeen(): boolean {
 /** The thread whose messages the user can see. */
 export function useSeenThreadId(): string | null {
   const isSeen = useIsChatSeen();
-  return useAgentUi((ui) => (isSeen && !ui.isChatCovered ? ui.visibleThreadId : null));
+  const isCovered = useFrame((frame) => frame.over);
+  return useAgentUi((ui) => (isSeen && !isCovered ? ui.visibleThreadId : null));
 }
 
 /** Whether the messages of this thread are on the screen, outside React. */
 export function isThreadInFront(threadId: string): boolean {
-  const { visibleThreadId, isChatCovered } = useAgentUi.getState();
-  return visibleThreadId === threadId && !isChatCovered && isChatInFront();
+  const { surface, over } = frameNow();
+  return useAgentUi.getState().visibleThreadId === threadId && surface === 'agent' && !over;
 }

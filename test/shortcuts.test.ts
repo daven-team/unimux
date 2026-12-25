@@ -88,6 +88,13 @@ describe('matching key events', () => {
     expect(matchCombo(event('Ctrl+Alt+Left', { getModifierState: (key) => key === 'AltGraph' }), chord)).toBe(false);
   });
 
+  // B is on the same key on the keyboards of all six languages, and Windows reports AltGr as Ctrl+Alt with a mark of its own.
+  it('leaves AltGr+B, with whatever character it types, to what has the keyboard', () => {
+    const chord = defaultCombo(SHORTCUT_DEFS.find((d) => d.id === 'rightPanel.toggle')!, 'win32');
+    expect(matchCombo(event('Ctrl+Alt+B'), chord)).toBe(true);
+    expect(matchCombo(event('Ctrl+Alt+B', { getModifierState: (name) => name === 'AltGraph' }), chord)).toBe(false);
+  });
+
   it('turns a key press into a combo, but not a lone modifier', () => {
     expect(eventToCombo(event('Ctrl+Shift+E'))).toEqual(combo('Ctrl+Shift+E'));
     expect(eventToCombo({ code: 'ControlLeft', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false })).toBeNull();
@@ -438,6 +445,8 @@ describe('the default map reproduces the old behaviour', () => {
       return 'tab.close';
     }
     if (ctrlShift && e.code === 'KeyB') return 'library.toggle';
+    // 1.3.0, added after the old handler: the panel on the right. AltGr+B is a character (below).
+    if (primary && e.altKey && !e.shiftKey && e.code === 'KeyB' && !e.getModifierState?.('AltGraph')) return 'rightPanel.toggle';
     if (ctrlShift && e.code === 'KeyE') return 'sidebar.toggle';
     // Added after the old handler: a new project folder.
     if (ctrlShift && e.code === 'KeyK') return 'folder.new';

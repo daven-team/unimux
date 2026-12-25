@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// The key browser of Redis where the value lies over the keys: the list by keyboard, and the way back to it.
-import { readFileSync } from 'node:fs';
+// The key browser of Redis with its value in the right panel: the list by keyboard, and the way back to it.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { mount, press, type Mounted } from './helpers/dom';
@@ -15,9 +14,9 @@ vi.mock('../src/renderer/src/redis/redisClient', async () => {
 });
 vi.mock('../src/renderer/src/components/redis/RedisValues', () => Object.fromEntries(['HashView', 'ListView', 'SetView', 'StreamView', 'StringView', 'ZsetView'].map((name) => [name, () => null])));
 
-// jsdom has no container queries: this is what the narrow rule of redis.css does.
-const NARROW = '.redis-value-pane:not(:has(> .redis-value)) { display: none; } .redis-keys-pane:has(+ .redis-value-pane > .redis-value) { visibility: hidden; }';
-let h: any; let Browser: any; let style: HTMLElement; let m: Mounted; let tab = 0;
+/** No room for the panel beside the list. */
+const narrow = () => act(async () => right.useRightPanel.setState({ available: 700 }));
+let h: any; let Browser: any; let right: any; let RightPanel: any; let store: any; let files: any; let m: Mounted; let tab = 0;
 /** What Redis knows of a key when it is read again. */
 let info: any = null;
 beforeAll(async () => {
@@ -29,71 +28,94 @@ beforeAll(async () => {
   const base = '../src/renderer/src/';
   Browser = (await import(/* @vite-ignore */ `${base}components/redis/RedisKeyBrowser`)).default;
   h = (await import('react')).createElement;
+  store = await import(/* @vite-ignore */ `${base}store`);
+  files = await import(/* @vite-ignore */ `${base}files`);
+  right = await import(/* @vite-ignore */ `${base}shell/rightPanelStore`);
+  ({ RightPanel } = await import(/* @vite-ignore */ `${base}shell/RightPanel`));
 });
 beforeEach(async () => {
-  style = document.head.appendChild(document.createElement('style'));
-  m = await mount(h(Browser, { tabId: `t${++tab}`, sessionId: 's', ref: { kind: 'redis', view: 'keys', connectionId: 'c', db: 0 }, readOnly: false }));
+  const id = `t${++tab}`;
+  store.update((s: any) => ({ ...s, libraryOpen: false }));
+  files.useFileStore.setState({ documents: [{ id, name: 'local', projectId: '', redis: {} }], activeFileId: id });
+  right.useRightPanel.setState({ available: 1400, tab: null });
+  m = await mount(h('div', null,
+    h('div', { 'data-under-panel': '' }, h(Browser, { tabId: id, sessionId: 's', ref: { kind: 'redis', view: 'keys', connectionId: 'c', db: 0 }, readOnly: false })),
+    h(RightPanel)));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 });
-afterEach(async () => { await m.unmount(); style.remove(); });
+afterEach(async () => { await m.unmount(); });
 
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const real = HTMLElement.prototype.focus;
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
 
 it('shows each key the arrows pass while the value has its place beside the list', async () => {
   get('redis-keys-list')!.focus();
   await press(get('redis-keys-list')!, 'ArrowDown');
-  expect(get('redis-value-key')!.textContent).toBe('alpha');
-  expect(get('redis-value-key')!.title).toBe('alpha');
+  expect(get('right-panel-title')!.textContent).toBe('alpha');
+  expect(get('right-panel-title')!.title).toBe('alpha');
   expect(document.activeElement).toBe(get('redis-keys-list'));
+  // The name stands once, in the head of the panel.
+  expect(get('right-panel')!.textContent!.split('alpha')).toHaveLength(2);
+});
+
+it('goes into the value with Enter although the first buttons of it are not displayed in a narrow panel', async () => {
+  // What a browser does with an element that a container query hides; jsdom knows no such queries.
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+    if (!this.closest('.redis-value-actions')) real.call(this, options);
+  });
+  const list = get('redis-keys-list')!;
+  list.focus();
+  await press(list, 'ArrowDown');
+  await press(list, 'Enter');
+  await settle();
+  expect(document.activeElement!.closest('.right-panel__content')).not.toBeNull();
+  focus.mockRestore();
+  await press(document.activeElement!, 'Escape');
+  await settle();
+  expect([get('right-panel-title'), document.activeElement]).toEqual([null, list]);
 });
 
 it('opens the value over the list with Enter, and Esc or the close button goes back to the list', async () => {
-  style.textContent = NARROW;
+  await narrow();
   const list = get('redis-keys-list')!;
   list.focus();
   await press(list, 'ArrowDown');
   await press(list, 'ArrowDown');
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   await press(list, 'Enter');
-  expect(get('redis-value-key')!.textContent).toBe('beta');
-  expect(document.activeElement).toBe(get('redis-value-close'));
-  await press(get('redis-value-close')!, 'Escape');
+  expect(get('right-panel-title')!.textContent).toBe('beta');
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
+  await press(document.activeElement!, 'Escape');
+  await settle();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
   await press(list, 'Enter');
-  await act(async () => get('redis-value-close')!.click());
+  await act(async () => get('right-panel-close')!.click());
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
 });
 
 it('gives the keyboard back to the list when the key under the value is gone, not when it has another name', async () => {
-  style.textContent = NARROW;
+  await narrow();
   const { keyGone, refreshKey } = await import(/* @vite-ignore */ `${'../src/renderer/src/'}components/redis/RedisKeyBrowser`);
   const list = get('redis-keys-list')!;
   list.focus();
   await press(list, 'ArrowDown');
   await press(list, 'Enter');
-  expect(document.activeElement).toBe(get('redis-value-close'));
+  await settle();
+  expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   info = { ...keys[0], key: 'gamma' };
   await act(async () => keyGone(`t${tab}`, 'alpha', 'gamma'));
   await settle();
-  expect(get('redis-value-key')!.textContent).toBe('gamma');
-  expect(document.activeElement).toBe(get('redis-value-close'));
+  expect(get('right-panel-title')!.textContent).toBe('gamma');
+  await settle();
+  expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   info = null;
   await act(async () => refreshKey(`t${tab}`, 'gamma'));
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
-});
-
-it('has the rules for it', () => {
-  const css = readFileSync('src/renderer/src/components/redis/redis.css', 'utf8');
-  const narrow = css.slice(css.indexOf('@container redis-view (max-width: 440px)')).split('\n}')[0];
-  for (const rule of NARROW.split(/(?<=\}) /)) expect(narrow).toContain(rule);
-  expect(narrow).toContain('.redis-value-pane { position: absolute; inset: 0; }');
-  expect(css).toMatch(/\n\.redis-browser \{ position: relative;/);
-  expect(css).toMatch(/\n\.redis-view \{[^}]*container: redis-view \/ inline-size/);
 });

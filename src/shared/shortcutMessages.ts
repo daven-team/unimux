@@ -33,7 +33,6 @@ export const shortcutMessages = {
   'Przejdź do komórki 8': ['Go to cell 8', 'Zu Zelle 8 wechseln', 'Ir a la celda 8', 'Aller à la cellule 8', 'Ir para a célula 8'],
   'Przejdź do komórki 9': ['Go to cell 9', 'Zu Zelle 9 wechseln', 'Ir a la celda 9', 'Aller à la cellule 9', 'Ir para a célula 9'],
   'Nowy folder projektów': ['New project folder', 'Neuer Projektordner', 'Nueva carpeta de proyectos', 'Nouveau dossier de projets', 'Nova pasta de projetos'],
-  'Pokaż lub ukryj panel boczny': ['Show or hide the side panel', 'Seitenbereich ein- oder ausblenden', 'Mostrar u ocultar el panel lateral', 'Afficher ou masquer le panneau latéral', 'Mostrar ou ocultar o painel lateral'],
   'Zapisz plik w edytorze': ['Save the file in the editor', 'Datei im Editor speichern', 'Guardar el archivo en el editor', 'Enregistrer le fichier dans l’éditeur', 'Guardar o ficheiro no editor'],
   'Drzewo plików: zmień nazwę': ['File tree: rename', 'Dateibaum: umbenennen', 'Árbol de archivos: renombrar', 'Arborescence : renommer', 'Árvore de ficheiros: mudar o nome'],
   'Drzewo plików: przenieś do kosza': ['File tree: move to trash', 'Dateibaum: in den Papierkorb', 'Árbol de archivos: mover a la papelera', 'Arborescence : mettre à la corbeille', 'Árvore de ficheiros: mover para o lixo'],

@@ -10,6 +10,7 @@ import { useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
+import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
 import { archiveThread, branchThread, renameThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
@@ -139,29 +140,26 @@ function NextTurnNote({ threadId, changedIn }: { threadId: string; changedIn: st
   return isWaiting ? <span className="chat-head__note" role="status" data-testid="chat-next-turn">{tr('Zmiana od następnej tury')}</span> : null;
 }
 
-/** What both heads share: the agent, the title, the controls and the switch of the panel beside the chat. */
+/** What both heads share: the agent (a click tells more in the right panel), the title and the controls. */
 function Head({ agentRef, provider, thread, hasJob = false, title, children }: { agentRef: string; provider?: ProviderId; thread?: ChatThread; hasJob?: boolean; title: ReactNode; children: ReactNode }) {
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const job = useAgentJob(agent);
   const settings = useStore((st) => st.s.settings);
-  const isPanelOpen = useAgentUi((ui) => ui.rightPanel !== null);
+  const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
+  const label = tr('{name}: ustawienia i szczegóły', { name: agent.name });
   return (
     <header className="chat-head" data-testid="chat-header">
-      <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
-      <span className="chat-head__agent" title={job ? `${agent.name}\n${job}` : agent.name} style={{ '--agent-color': agent.color } as CSSProperties}>{agent.name}</span>
+      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={label} aria-pressed={isOpen}
+        title={job ? `${label}\n${job}` : label} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
+        <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
+        <span className="chat-head__agent" style={{ '--agent-color': agent.color } as CSSProperties}>{agent.name}</span>
+      </Button>
       {hasJob && !agent.builtin && job && <span className="chat-head__job" data-testid="chat-agent-job">{job}</span>}
       {/* A built-in agent has the name of its provider. */}
       {!agent.builtin && <Chip provider={agent.provider}>{providerDisplayName(agent.provider, settings)}</Chip>}
       {title}
       {children}
-      <IconButton
-        icon="panel-right"
-        label={tr('Szczegóły')}
-        pressed={isPanelOpen}
-        testId="chat-panel-toggle"
-        onClick={() => useAgentUi.setState({ rightPanel: isPanelOpen ? null : 'details' })}
-      />
     </header>
   );
 }

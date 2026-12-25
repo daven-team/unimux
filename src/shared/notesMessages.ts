@@ -11,7 +11,6 @@ export const notesMessages = {
   'Pusta notatka': ['Empty note', 'Leere Notiz', 'Nota vacía', 'Note vide', 'Nota vazia'],
   'Pokaż lub ukryj notatki': ['Show or hide notes', 'Notizen ein- oder ausblenden', 'Mostrar u ocultar las notas', 'Afficher ou masquer les notes', 'Mostrar ou ocultar as notas'],
   'Pokaż / ukryj notatki': ['Show / hide notes', 'Notizen ein- / ausblenden', 'Mostrar / ocultar notas', 'Afficher / masquer les notes', 'Mostrar / ocultar notas'],
-  'zmień kolejność albo wklej do komórki': ['reorder or paste into a cell', 'Reihenfolge ändern oder in eine Zelle einfügen', 'reordenar o pegar en una celda', 'réordonner ou coller dans une cellule', 'mudar a ordem ou colar numa célula'],
   'Tylko w tym projekcie': ['Only in this project', 'Nur in diesem Projekt', 'Solo en este proyecto', 'Uniquement dans ce projet', 'Só neste projeto'],
   'We wszystkich projektach': ['In all projects', 'In allen Projekten', 'En todos los proyectos', 'Dans tous les projets', 'Em todos os projetos'],
   'Usuń notatkę': ['Delete note', 'Notiz löschen', 'Eliminar nota', 'Supprimer la note', 'Eliminar nota'],
@@ -26,8 +25,6 @@ export const notesMessages = {
   'Kolejność': ['Order', 'Reihenfolge', 'Orden', 'Ordre', 'Ordem'],
   'Własna (przeciągnij)': ['Custom (drag)', 'Eigene (ziehen)', 'Personalizado (arrastrar)', 'Personnalisé (glisser)', 'Personalizada (arrastar)'],
   'Ostatnio zmienione': ['Recently changed', 'Zuletzt geändert', 'Modificadas recientemente', 'Modifiées récemment', 'Alteradas recentemente'],
-  'słowo z # w treści to tag; kliknij go, aby filtrować': ['a word with # in the text is a tag; click it to filter', 'ein Wort mit # im Text ist ein Tag; klicke darauf zum Filtern', 'una palabra con # en el texto es una etiqueta; haz clic para filtrar', 'un mot avec # dans le texte est une étiquette ; cliquez dessus pour filtrer', 'uma palavra com # no texto é uma etiqueta; clique para filtrar'],
-  'notatka z zaznaczonego tekstu': ['a note from the selected text', 'eine Notiz aus dem markierten Text', 'una nota desde el texto seleccionado', 'une note à partir du texte sélectionné', 'uma nota a partir do texto selecionado'],
   'Przypięte': ['Pinned', 'Angeheftet', 'Fijadas', 'Épinglées', 'Afixadas'],
   'Pozostałe': ['Others', 'Weitere', 'Otras', 'Autres', 'Outras'],
   'Odepnij': ['Unpin', 'Lösen', 'Desfijar', 'Désépingler', 'Desafixar'],
@@ -70,7 +67,5 @@ export const notesMessages = {
   'Notatki: notatka dzienna': ['Notes: daily note', 'Notizen: Tagesnotiz', 'Notas: nota diaria', 'Notes : note du jour', 'Notas: nota diária'],
   'Notatki: nowa z zaznaczonego tekstu': ['Notes: new from the selected text', 'Notizen: neu aus dem markierten Text', 'Notas: nueva desde el texto seleccionado', 'Notes : nouvelle à partir du texte sélectionné', 'Notas: nova a partir do texto selecionado'],
   // The "?" help card of the panel (1.0.8).
-  'otwórz w karcie, wklej do komórki, przypnij i więcej': ['open in a tab, paste into a cell, pin and more', 'in einem Tab öffnen, in eine Zelle einfügen, anheften und mehr', 'abrir en una pestaña, pegar en una celda, fijar y más', 'ouvrir dans un onglet, coller dans une cellule, épingler et plus', 'abrir num separador, colar numa célula, fixar e mais'],
-  'upuść pliki .md lub .txt na panel, aby dodać je jako notatki': ['drop .md or .txt files on the panel to add them as notes', '.md- oder .txt-Dateien auf den Bereich ziehen, um sie als Notizen hinzuzufügen', 'suelta archivos .md o .txt en el panel para añadirlos como notas', 'déposez des fichiers .md ou .txt sur le panneau pour les ajouter comme notes', 'largue ficheiros .md ou .txt no painel para os adicionar como notas'],
   'Notatka': ['Note', 'Notiz', 'Nota', 'Note', 'Nota'],
 } as const;

@@ -104,10 +104,12 @@ export interface Ui {
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
   railView: string | null;
-  /** 1.3.0: the page the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
+  /** 1.3.0: the page (a rail view, or 'settings') the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
   pagePanel: string | null;
   /** 1.3.0: the left panel was called back beside a page: hidden again it stays mounted, with what was typed in it, until no page is open. */
   pagePanelKept: boolean;
+  /** 1.3.0: like `pagePanel`, for the right panel. */
+  pageRight: string | null;
   /** 1.3.0: what was in front when the first page opened, for the way back (shell/railView.ts `closeRailPage`); null: the grid, the file or the chat. */
   pageFrom: 'ssh' | 'settings' | null;
   /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), also for the way back; null: it did not. */
@@ -188,6 +190,7 @@ export const useStore = create<Store>((set, get) => ({
     railView: null,
     pagePanel: null,
     pagePanelKept: false,
+    pageRight: null,
     pageFrom: null,
     pageFromMode: null,
     mcpInfo: { running: false },

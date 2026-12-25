@@ -8,6 +8,7 @@ import ssh2 from 'ssh2';
 import { join } from 'node:path';
 import { connected, connectWithPassword, LANGUAGE, launchApp, sleep, scratchRoot, sshState, startTestServer, testHost, writeKnownHost, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { openSftp, openSshList } from './demo-workspace.mjs';
 import { tid } from './testids.mjs';
 
 /** Expression: the xterm buffer text of every cell of the active tab, in cell order (what the terminal really shows, not a screenshot). */
@@ -134,7 +135,7 @@ const PARTS = {
         await connected(app, 1);
         // Back in the view: the pane edits the saved host and its tile shows it connected.
         await app.click('[data-testid="rail-tile-ssh"]');
-        await app.until(`document.querySelector('${D} [data-testid="ssh-detail-title"]')?.textContent === 'local test' && !!document.querySelector('[data-testid^="ssh-tile-"] [data-testid="ssh-state"][data-state="connected"]')`, 'saved host with a connected tile');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'local test' && !!document.querySelector('[data-testid^="ssh-tile-"] [data-testid="ssh-state"][data-state="connected"]')`, 'saved host with a connected tile');
         await app.screenshot('ssh-view-host.png');
         // D4: a typed passphrase does not survive the view going to the background; the label does.
         await app.click('[data-testid="ssh-view-head"] button', 'Nowy klucz');
@@ -213,7 +214,7 @@ const PARTS = {
         await app.setValue(`${A} [data-field=address]`, 'example.invalid');
         await app.setValue(`${A} [data-field=username]`, 'bob');
         await app.click(`${A} [data-testid="ssh-editor"] [data-testid="ssh-editor-primary"]`, 'Zapisz');
-        await app.until(`document.querySelector('${A} [data-testid="ssh-detail-title"]')?.textContent === 'example.invalid'`, 'host saved without a project');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'example.invalid'`, 'host saved without a project');
         await app.screenshot('ssh-editor-no-project.png');
         await sleep(2500); // state.json is written debounced
       } finally { await app.close(); }
@@ -269,7 +270,7 @@ const PARTS = {
         await app.click('[data-testid^="ssh-tile-"]', 'web-1');
         await app.until(`!!document.querySelector('[data-testid^="ssh-tile-"][data-state="picked"]') && !document.querySelector('[data-testid="ssh-detail"]')`, 'a click picked the card without opening the pane');
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1' && [...document.querySelectorAll('[data-testid="ssh-detail-actions"] button')].map((b) => b.textContent).join('|') === 'Połącz|Otwórz w nowej siatce|Otwórz SFTP'`, 'host details');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1' && [...document.querySelectorAll('[data-testid="ssh-detail-actions"] button')].map((b) => b.textContent).join('|') === 'Połącz|Otwórz w nowej siatce|Otwórz SFTP'`, 'host details');
         await app.screenshot('ssh-view-details.png');
         // Ctrl+click selects; the bar counts the selection and clears it.
         await app.evaluate(`(() => { for (const tile of [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].filter((t) => /web-1|pi/.test(t.textContent))) tile.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); return true; })()`);
@@ -287,19 +288,19 @@ const PARTS = {
         await app.evaluate(`(() => { const t = [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].find((e) => e.textContent.includes('pi')); t.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); t.focus(); return true; })()`);
         await app.until(`document.querySelectorAll('[data-testid^="ssh-tile-"][aria-pressed="true"]').length === 1`, 'one host selected');
         await app.press('Escape');
-        await app.until(`!document.querySelector('[data-testid^="ssh-tile-"][aria-pressed="true"]') && document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'Esc cleared the selection, details kept');
+        await app.until(`!document.querySelector('[data-testid^="ssh-tile-"][aria-pressed="true"]') && document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1'`, 'Esc cleared the selection, details kept');
         // The pane closes: Esc with the focus in it, the X. Each time the tiles get the whole width back; a click on a card keeps it.
         const paneGone = `!document.querySelector('[data-testid="ssh-detail"]') && document.querySelector('[data-testid="ssh-view-main"]').getBoundingClientRect().width === document.querySelector('[data-testid="ssh-view"]').getBoundingClientRect().width`;
         await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-field=label]').focus()`);
         await app.press('Escape');
         await app.until(`${paneGone} && document.activeElement?.dataset.hostId === [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].find((t) => t.textContent.includes('web-1'))?.dataset.hostId`, 'Esc in the pane closed it, focus back on the tile');
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'pane open again');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1'`, 'pane open again');
         await app.click('[data-testid^="ssh-tile-"]', 'pi');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1' && document.querySelector('[data-testid^="ssh-tile-"][data-state="picked"]')?.textContent.includes('pi')`, 'a click on another card keeps the pane');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1' && document.querySelector('[data-testid^="ssh-tile-"][data-state="picked"]')?.textContent.includes('pi')`, 'a click on another card keeps the pane');
         await editHost(app, 'web-1');
-        await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]')`, 'pane with its X');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.until(`!!document.querySelector('[data-testid="right-panel-close"]')`, 'pane with its X');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(paneGone, 'the X closed the pane');
         // "Nowy klucz > mode" always switches an open new-key pane to that mode, also after the mode was changed inside it.
         // Nowy klucz from Hosty switches to Klucze (the key forms belong there); Klucze has its own Nowy klucz button.
@@ -313,7 +314,7 @@ const PARTS = {
         await pickKey('Importuj z pliku');
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-drop"]')`, 'file mode from the header');
         if (await app.evaluate(`document.querySelector('[data-testid^="ssh-nav-"][aria-selected="true"]')?.dataset.section`) !== 'keys') throw new Error('a new key did not switch to Klucze');
-        await app.click('[data-testid="ssh-nav-hosts"]');
+        await openSshList(app);
         await app.until(`!!document.querySelector('[data-testid="ssh-view-group"]') && !document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-drop"]')`, 'back in Hosty, the new-key draft dropped');
         // A group opens as an SSH-only grid named after it; the SSH tab stays open.
         await app.evaluate(`(() => { const group = [...document.querySelectorAll('[data-testid="ssh-view-group"]')].find((g) => g.querySelector('[data-testid="ssh-group-head"]')?.textContent.includes('lab')); group.querySelector('[data-testid="ssh-group-open"]').click(); return true; })()`);
@@ -359,25 +360,25 @@ const PARTS = {
         if (await app.evaluate(`document.querySelector('[data-testid="ssh-nav-sftp"]').textContent.includes('wkrótce')`)) throw new Error('SFTP still has the coming-soon note');
         if (await app.evaluate(`!!document.querySelector('[data-testid="side-panel-projects"]')`)) throw new Error('the projects panel is still shown in SSH mode');
         // 0.9.8: SFTP is a section: it shows the SFTP view (the host tiles go), Hosty brings them back.
-        await app.click('[data-testid="ssh-nav-sftp"]');
+        await openSftp(app);
         await app.until(`${navState} === 'hosts|keys|knownHosts|sftp:on' && !!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && getComputedStyle(document.querySelector('[data-testid="ssh-view"]')).display === 'none'`, 'SFTP section');
-        await app.click('[data-testid="ssh-nav-hosts"]');
+        await openSshList(app);
         await app.until(`${navState} === 'hosts:on|keys|knownHosts|sftp' && getComputedStyle(document.querySelector('[data-testid="sftp-host"]')).display === 'none'`, 'Hosty again');
         await app.until(`document.querySelectorAll('[data-testid="ssh-group-tile"]').length === 3 && !document.querySelector('[data-testid="ssh-detail"]')`, 'group tiles, no details pane');
         await shot('hosts');
         // Klucze: the empty state, then a generated key as a tile with its editor.
-        await app.click('[data-testid="ssh-nav-keys"]');
+        await openSshList(app, 'keys');
         await app.until(`!!document.querySelector('[data-testid="ssh-view-main"] [data-testid="ssh-empty"]') && !document.querySelector('[data-testid="ssh-view-head"]')`, 'empty Klucze');
         await shot('keys-empty');
         const generated = await app.evaluate(`window.mc.ssh.generateKey({ label: 'deploy', type: 'ed25519', savePassphrase: false })`);
         if (!generated.ok) throw new Error(`key generation failed: ${JSON.stringify(generated)}`);
         await app.until(`document.querySelectorAll('[data-testid^="ssh-key-tile-"]').length === 1`, 'key tile');
         await app.click('[data-testid^="ssh-key-tile-"]', 'deploy');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'deploy' && !!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-public-key"]')`, 'key editor');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'deploy' && !!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-public-key"]')`, 'key editor');
         if (!(await app.evaluate(`document.querySelector('[data-testid^="ssh-key-tile-"]').textContent.includes('SHA256:')`))) throw new Error('the key tile shows no fingerprint');
         await shot('keys');
         // A host link in the key editor would switch back to Hosty; Znane hosty lists the trusted test server.
-        await app.click('[data-testid="ssh-nav-knownHosts"]');
+        await openSshList(app, 'knownHosts');
         await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1 && !document.querySelector('[data-testid="ssh-detail"]')`, 'known hosts list without a details pane');
         const row = await app.evaluate(`document.querySelector('[data-testid="ssh-known-row"]').textContent`);
         if (!row.includes(server.fingerprint) || !row.includes(String(server.port))) throw new Error(`known host row: ${row}`);
@@ -396,12 +397,12 @@ const PARTS = {
         await shot('collapsed');
         await app.click('[data-testid="rail-tile-ssh"]');
         await app.until(`!!document.querySelector('[data-testid^="side-panel-"] [data-testid="ssh-nav"]') && !document.querySelector('[data-testid="ssh-nav"][aria-orientation="horizontal"]')`, 'side panel back');
-        await app.click('[data-testid="ssh-nav-hosts"]');
+        await openSshList(app);
         // A narrow window (1100x700) with the side panel open.
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false });
         await sleep(400);
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
         const overflow = await app.evaluate(`(() => { const m = document.querySelector('[data-testid="ssh-view-main"]'); return m.scrollWidth > m.clientWidth + 1; })()`);
         if (overflow) throw new Error('the host column overflows in a narrow window');
         await shot('narrow');
@@ -457,9 +458,9 @@ const PARTS = {
         await app.click('[data-testid^="ssh-tile-"]', 'web-1');
         await app.until(`!!document.querySelector('[data-testid^="ssh-tile-"][data-state="picked"]') && ${fullWidth}`, 'a click only picks the card');
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1' && document.querySelector('[data-testid="ssh-view-main"]').getBoundingClientRect().width < document.querySelector('[data-testid="ssh-view"]').getBoundingClientRect().width`, 'pane next to the tiles');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1' && document.querySelector('[data-testid="right-panel"]').getBoundingClientRect().left >= document.querySelector('[data-testid="ssh-view"]').getBoundingClientRect().right - 1`, 'details in the right panel next to the tiles');
         await shot('host-selected');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(fullWidth, 'pane closed by its X');
         // Unsaved edits are never dropped silently: Esc and the X ask; "Anuluj" keeps the edit, "Odrzuć zmiany" closes.
         const discardAsked = `[...document.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].some((b) => b.textContent === 'Odrzuć zmiany')`;
@@ -470,7 +471,7 @@ const PARTS = {
         await app.until(discardAsked, 'Esc asks before dropping the edit');
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await app.until(`!document.querySelector('[data-testid="dialog-confirm-foot"]') && document.querySelector('[data-testid="ssh-detail"] [data-field=label]')?.value === 'web-1 edited'`, 'edit kept after Anuluj');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(discardAsked, 'the X asks too');
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Odrzuć zmiany');
         await app.until(fullWidth, 'pane closed after discarding');
@@ -484,7 +485,7 @@ const PARTS = {
         await app.until(discardAsked, 'another tile asks before dropping the edit');
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await app.until(`${noModal} && ${labelIs('web-1 edited')} && document.querySelector('[data-testid^="ssh-tile-"][aria-current="true"]')?.textContent.includes('web-1')`, 'Anuluj keeps the item and the edit');
-        await app.click('[data-testid="ssh-nav-keys"]');
+        await openSshList(app, 'keys');
         await app.until(discardAsked, 'another section asks too');
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
         await app.until(`${noModal} && ${labelIs('web-1 edited')} && document.querySelector('[data-testid^="ssh-nav-"][aria-selected="true"]')?.dataset.section === 'hosts'`, 'Anuluj keeps the section');
@@ -504,13 +505,13 @@ const PARTS = {
         await app.until(`${noModal} && ${sshShown} && ${labelIs('web-1 edited')}`, 'back in the view with the edit');
         // 1.0.4: the SSH view has no tab in the strip to close; closing the edited pane asks, "Odrzuć zmiany" closes it.
         await app.until(`!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="ssh"]')`, 'no SSH tab in the strip');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(discardAsked, 'closing the edited pane asks');
         await app.click('[data-testid="dialog-confirm-foot"] button', 'Odrzuć zmiany');
         await app.until(`${noModal} && ${sshShown} && ${fullWidth}`, 'the discarded pane closed');
         await editHost(app, 'web-1');
         await app.until(labelIs('web-1'), 'clean host form again');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(fullWidth, 'pane closed after the switch checks');
         // A clean form closes without a question.
         await editHost(app, 'web-1');
@@ -521,14 +522,14 @@ const PARTS = {
         // "Nowy host" opens the pane too.
         await app.click('[data-testid="ssh-view-actions"] button', 'Nowy host');
         await app.until(`!!document.querySelector('[data-testid="ssh-detail"] [data-field=address]')`, 'new host form in the pane');
-        await app.click('[data-testid="ssh-detail"] [data-testid="ssh-detail-close"]');
+        await app.click('[data-testid="right-panel-close"]');
         await app.until(fullWidth, 'new host form closed');
         // Klucze: a generated key; the pane only after a click on its tile.
         const generated = await app.evaluate(`window.mc.ssh.generateKey({ label: 'deploy', type: 'ed25519', savePassphrase: false })`);
         if (!generated.ok) throw new Error(`key generation failed: ${JSON.stringify(generated)}`);
-        await app.click('[data-testid="ssh-nav-keys"]');
+        await openSshList(app, 'keys');
         await app.until(`document.querySelectorAll('[data-testid^="ssh-key-tile-"]').length === 1 && ${fullWidth}`, 'Klucze at full width');
-        const openKey = async () => { await app.click('[data-testid^="ssh-key-tile-"]', 'deploy'); await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'deploy' && !!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-reveal"]')`, 'key editor'); };
+        const openKey = async () => { await app.click('[data-testid^="ssh-key-tile-"]', 'deploy'); await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'deploy' && !!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-reveal"]')`, 'key editor'); };
         const revealed = `document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-private-text"]')?.value ?? ''`;
         const reveal = async () => {
           await app.click('[data-testid="ssh-detail"] [data-testid="ssh-reveal"]');
@@ -551,9 +552,9 @@ const PARTS = {
         await app.until(`!document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-private-text"]')`, 'Ukryj klucz hides it');
         // A section change drops it (the pane closes); the key reopened shows no text.
         await reveal();
-        await app.click('[data-testid="ssh-nav-hosts"]');
+        await openSshList(app);
         await app.until(`!!document.querySelector('[data-testid="ssh-view"] [data-testid^="ssh-tile-"]') && !document.querySelector('[data-testid="ssh-private-text"]')`, 'section change cleared it');
-        await app.click('[data-testid="ssh-nav-keys"]');
+        await openSshList(app, 'keys');
         await openKey();
         if (await app.evaluate(`!!document.querySelector('[data-testid="ssh-private-text"]')`)) throw new Error('the private key came back after a section change');
         // The view in the background drops it too.
@@ -561,7 +562,7 @@ const PARTS = {
         await showGrid();
         await app.until(`getComputedStyle(document.querySelector('[data-testid="ssh-workspace"]')).display === 'none'`, 'grid in front');
         await app.click('[data-testid="rail-tile-ssh"]');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'deploy' && !document.querySelector('[data-testid="ssh-private-text"]')`, 'hidden pane cleared it');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'deploy' && !document.querySelector('[data-testid="ssh-private-text"]')`, 'hidden pane cleared it');
         // Esc in the pane closes it and drops the text.
         await reveal();
         await app.evaluate(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-private-text"]').focus()`);
@@ -583,15 +584,15 @@ const PARTS = {
         await shot('key-replaced');
         // A narrow window (1100x700): Hosty with and without the pane.
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false });
-        await app.click('[data-testid="ssh-nav-hosts"]');
+        await openSshList(app);
         await sleep(400);
         await shot('narrow-empty');
         await editHost(app, 'web-1');
-        await app.until(`document.querySelector('[data-testid="ssh-detail"] [data-testid="ssh-detail-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
+        await app.until(`document.querySelector('[data-testid="right-panel-title"]')?.textContent === 'web-1'`, 'host details in the narrow window');
         if (await app.evaluate(`(() => { const m = document.querySelector('[data-testid="ssh-view-main"]'); return m.scrollWidth > m.clientWidth + 1; })()`)) throw new Error('the host column overflows in a narrow window');
-        // Narrow: the search has its own line, the buttons sit under it; the Library column is open next to the pane.
-        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, document.querySelector('[data-testid="library-panel"]')?.getBoundingClientRect().width > 0, Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
-        if (!layout[0] || !layout[1] || layout[2] < 260) throw new Error(`narrow layout: ${JSON.stringify(layout)}`);
+        // Narrow: the search has its own line, the buttons sit under it.
+        const layout = await app.evaluate(`(() => { const s = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-search"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="ssh-view-head"] [data-testid="ssh-view-actions"] button').getBoundingClientRect(); return [b.top >= s.bottom, Math.round(document.querySelector('[data-testid="ssh-detail"]').getBoundingClientRect().width)]; })()`);
+        if (!layout[0] || layout[1] < 260) throw new Error(`narrow layout: ${JSON.stringify(layout)}`);
         await shot('narrow');
         await app.screenshot('092-final-narrow.png');
         await sleep(2500); // state.json is written debounced

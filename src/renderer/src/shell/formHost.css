@@ -1,0 +1,5 @@
+/* A form of a new thing: one narrow column in the middle of the work. */
+.new-form { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; background: var(--surface-page); }
+.new-form[hidden] { display: none; }
+.new-form__body { display: flex; flex-direction: column; gap: var(--space-6); box-sizing: border-box; width: min(100%, calc(420px + 2 * var(--space-6))); margin: 0 auto; padding: var(--space-8) var(--space-6); }
+.new-form__title { margin: 0; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }

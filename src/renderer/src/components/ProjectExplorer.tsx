@@ -25,6 +25,7 @@ import {
 } from '../explorer';
 import { useTreeListings } from '../treeListings';
 import { onTurnRefresh, refreshMatches } from '../turnRefresh';
+import { getAppMode } from '../shell/appModeActions';
 import {
   flattenTree, inIgnoredFolder, indentFor, indentGuides, scrollToShow, scrollTopForPinned, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
 } from '../../../shared/treeRows';
@@ -542,6 +543,8 @@ export function ProjectExplorer({ project }: { project: Project }) {
     }
   };
 
+  // Agent mode has no list of projects, and beside a chat the files are in the right panel.
+  const backToProjects = () => (getAppMode() === 'cli' ? [{ id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left' as const, onSelect: () => setUi({ sidebarView: 'projects' }) }] : []);
   const menu = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, input')) return;
     e.preventDefault();
@@ -559,7 +562,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
       { id: 'open-project', label: tr("Otwórz projekt w edytorze"), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
       { separator: true },
       { id: 'copy-path', label: tr("Kopiuj ścieżkę projektu"), icon: 'link', onSelect: () => window.mc.clipboardWrite(project.path) },
-      { id: 'projects', label: tr("Wróć do projektów"), icon: 'arrow-left', onSelect: () => setUi({ sidebarView: 'projects' }) },
+      ...backToProjects(),
     ]);
   };
   const moreActions = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -570,7 +573,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
       { separator: true },
       { id: 'open-folder', label: tr('Otwórz folder w menedżerze plików'), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
       { id: 'open-project', label: tr('Otwórz projekt w edytorze'), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
-      { id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left', onSelect: () => setUi({ sidebarView: 'projects' }) },
+      ...backToProjects(),
     ]);
   };
 
