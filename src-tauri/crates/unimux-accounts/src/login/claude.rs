@@ -53,6 +53,10 @@ pub trait LoginDeps: Send + Sync + 'static {
     fn has_main_login(&self) -> Option<Fut<Result<bool, ()>>> {
         None
     }
+    /// Whether an account could be made the main one now (Claude Code's own config is there): only then it is offered.
+    fn can_make_main(&self) -> Fut<bool> {
+        async { true }.boxed()
+    }
     fn kill_pty(&self, id: &str);
     /// Fingerprint (never the token) of the credentials the login writes, `None` when there are none yet.
     fn fingerprint(&self, provider: Provider, config_dir: Option<PathBuf>) -> Fut<Result<Option<String>, ()>>;
@@ -650,7 +654,7 @@ impl LoginManager {
         match &session.target {
             LoginTarget::New => {
                 let offer_main = match self.deps.has_main_login() {
-                    Some(f) => f.await.map(|has| !has).unwrap_or(false),
+                    Some(f) => f.await == Ok(false) && self.deps.can_make_main().await,
                     None => false,
                 };
                 if session.ended() {

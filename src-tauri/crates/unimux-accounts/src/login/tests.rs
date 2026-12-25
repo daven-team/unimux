@@ -63,6 +63,7 @@ struct Fake {
     cli_missing: AtomicBool,
     /// `hasMainLogin`: `None` = not asked.
     has_main: Mutex<Option<bool>>,
+    can_make_main: AtomicBool,
     /// When set, starting the terminal waits for a permit.
     spawn_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     swap_running: AtomicBool,
@@ -84,6 +85,7 @@ impl Fake {
             resets: AtomicUsize::new(0),
             cli_missing: AtomicBool::new(false),
             has_main: Mutex::new(None),
+            can_make_main: AtomicBool::new(true),
             spawn_gate: Mutex::new(None),
             swap_running: AtomicBool::new(false),
             store: AccountsStore::new(root.join("accounts")),
@@ -155,6 +157,10 @@ impl LoginDeps for Fake {
     fn has_main_login(&self) -> Option<Fut<Result<bool, ()>>> {
         let has = (*self.has_main.lock())?;
         Some(async move { Ok(has) }.boxed())
+    }
+    fn can_make_main(&self) -> Fut<bool> {
+        let can = self.can_make_main.load(Ordering::SeqCst);
+        async move { can }.boxed()
     }
     fn kill_pty(&self, id: &str) {
         self.killed.lock().push(id.to_string());

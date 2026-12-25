@@ -689,14 +689,16 @@ async fn ts_first_login_replaces_an_empty_record_of_the_same_account() {
     assert_eq!(fake.store.live().and_then(|l| l.record_id), None);
 }
 
-/// auth-first-login "with no main login it is offered as main; with a main login it is not"
+/// auth-first-login "with no main login it is offered as main; with a main login it is not"; and never where making it main
+/// would be refused (Claude Code has no config yet)
 #[tokio::test(start_paused = true)]
 async fn ts_first_login_is_offered_as_main_only_without_a_main_login() {
-    for (has_main, offered) in [(false, true), (true, false)] {
+    for (has_main, can, offered) in [(false, true, true), (true, true, false), (false, false, false)] {
         let dir = tempfile::tempdir().unwrap();
         let fake = Fake::new(dir.path());
         *fake.identity.lock() = maksy();
         *fake.has_main.lock() = Some(has_main);
+        fake.can_make_main.store(can, Ordering::SeqCst);
         let m = manager(&fake);
         run_success(&fake, &m, new_request()).await;
         let last = fake.states.lock().last().unwrap().clone();
