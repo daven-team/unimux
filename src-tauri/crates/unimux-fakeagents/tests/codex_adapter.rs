@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
-    EventSink, FailKind, HostPools, ItemBody, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted,
+    EventSink, FailKind, HostPools, ItemBody, ModelChoice, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted,
     StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
 };
 use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
@@ -306,7 +306,7 @@ async fn steer_interrupt_limits_models_and_fork() {
     assert_eq!(h.params("turn/start").len(), 1);
     h.wait("limits", || h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Limits { .. }))).await;
 
-    let models = h.svc.models(&pid("codex")).await;
+    let models = h.svc.models(&pid("codex")).await.models;
     assert_eq!(
         models.iter().map(|m| (m.id.as_str(), m.default)).collect::<Vec<_>>(),
         [("gpt-fake", true), ("gpt-fake-mini", false)]
@@ -385,7 +385,7 @@ async fn a_model_change_needs_no_restart() {
     let t = h.thread().await;
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
-    h.svc.set_model(&t, Some("gpt-fake-mini".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("gpt-fake-mini".into()))).await.unwrap();
     h.say(&t, "y").await;
     let events = h.until_turn_end(&t).await;
     assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "gpt-fake-mini")));
@@ -436,7 +436,7 @@ async fn the_models_are_listed_without_a_session() {
     let codex = pid("codex");
     // Asked for at once: one process tells both.
     let (first, second) = tokio::join!(h.svc.models(&codex), h.svc.models(&codex));
-    assert_eq!(first.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gpt-fake", "gpt-fake-mini"]);
+    assert_eq!(first.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gpt-fake", "gpt-fake-mini"]);
     assert_eq!(first, second);
     assert_eq!(h.processes(), 1);
     assert!(h.params("thread/start").is_empty());
@@ -461,7 +461,7 @@ async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
             true => h.deps.set_secret_env("OPENAI_BASE_URL", URL),
             false => h.deps.set_env("OPENAI_BASE_URL", URL),
         }
-        assert!(!h.svc.models(&pid("codex")).await.is_empty());
+        assert!(!h.svc.models(&pid("codex")).await.models.is_empty());
         let t = h.thread().await;
         assert_eq!(h.deps.session_envs(), 0, "nothing tells of unreadable secrets while no session starts");
         h.say(&t, "x").await;
@@ -525,7 +525,7 @@ async fn a_thread_goes_on_when_the_gateway_is_set_or_removed() {
             .unwrap();
         let first = h.provider_session(&t);
         if picked {
-            h.svc.set_model(&t, Some("gpt-picked".into())).await.unwrap();
+            h.svc.set_model(&t, ModelChoice::model(Some("gpt-picked".into()))).await.unwrap();
         }
 
         match secret {
@@ -593,7 +593,7 @@ async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_en
     h.until_turn_end(&a).await;
     assert_eq!(h.processes(), 2);
     h.svc.close(&a).await.unwrap();
-    assert!(!h.svc.models(&pid("codex")).await.is_empty());
+    assert!(!h.svc.models(&pid("codex")).await.models.is_empty());
     h.say(&c, "/scenario stream-text\nx").await;
     assert_eq!(status(&h.until_turn_end(&c).await), &TurnStatus::Completed);
     assert_eq!(h.processes(), 2);

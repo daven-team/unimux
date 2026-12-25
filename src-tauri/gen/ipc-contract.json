@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 371,
-  "invokeMethods": 320,
+  "methods": 375,
+  "invokeMethods": 324,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 337,
-  "invokeChannels": 290,
+  "channels": 341,
+  "invokeChannels": 294,
   "sendChannels": 47,
-  "events": 66
+  "events": 67
  },
  "ports": [
   "mc:pty-port",
@@ -324,6 +324,13 @@
     "chat.branch"
    ]
   },
+  "chat:cancelResume": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.cancelResume"
+   ]
+  },
   "chat:channels:list": {
    "kind": "invoke",
    "domain": "chat",
@@ -380,6 +387,13 @@
     "chat.diagnostics"
    ]
   },
+  "chat:draftThreads": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.draftThreads"
+   ]
+  },
   "chat:goOn": {
    "kind": "invoke",
    "domain": "chat",
@@ -413,6 +427,13 @@
    "domain": "chat",
    "methods": [
     "chat.list"
+   ]
+  },
+  "chat:markRead": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.markRead"
    ]
   },
   "chat:media:add": {
@@ -553,6 +574,13 @@
    "domain": "chat",
    "methods": [
     "chat.respond"
+   ]
+  },
+  "chat:resumeAtReset": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.resumeAtReset"
    ]
   },
   "chat:saved": {
@@ -3064,6 +3092,17 @@
    ]
   },
   {
+   "name": "chat:models",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "change",
+     "type": "{ provider: ProviderId }",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "chat:limits",
    "domain": "chat",
    "params": [
@@ -3834,13 +3873,13 @@
      "optional": false
     },
     {
-     "name": "model",
-     "type": "string | null",
+     "name": "choice",
+     "type": "ModelChoice",
      "optional": false
     }
    ],
    "returns": "Promise<ChatResult<{}>>",
-   "call": "t.invoke('chat:setModel', threadId, model)"
+   "call": "t.invoke('chat:setModel', threadId, choice)"
   },
   {
    "path": "chat.setPermission",
@@ -4006,10 +4045,75 @@
      "name": "provider",
      "type": "ProviderId",
      "optional": false
+    },
+    {
+     "name": "options",
+     "type": "{ refresh?: boolean }",
+     "optional": true
     }
    ],
-   "returns": "Promise<ModelInfo[]>",
-   "call": "t.invoke('chat:models', provider)"
+   "returns": "Promise<ModelList>",
+   "call": "t.invoke('chat:models', provider, options)"
+  },
+  {
+   "path": "chat.markRead",
+   "kind": "invoke",
+   "channel": "chat:markRead",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadIds",
+     "type": "string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:markRead', threadIds)"
+  },
+  {
+   "path": "chat.draftThreads",
+   "kind": "invoke",
+   "channel": "chat:draftThreads",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadIds",
+     "type": "string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:draftThreads', threadIds)"
+  },
+  {
+   "path": "chat.resumeAtReset",
+   "kind": "invoke",
+   "channel": "chat:resumeAtReset",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:resumeAtReset', threadId)"
+  },
+  {
+   "path": "chat.cancelResume",
+   "kind": "invoke",
+   "channel": "chat:cancelResume",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:cancelResume', threadId)"
   },
   {
    "path": "chat.limits",

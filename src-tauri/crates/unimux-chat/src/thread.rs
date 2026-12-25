@@ -1,5 +1,6 @@
 //! Thread index and wire types (contract 5.3), serde camelCase mirrors of `src/shared/chat.ts`. Optional fields (`?` in
 //! the contract) are skipped when absent; `T | null` fields serialize as `null`.
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,9 @@ pub struct ChatThread {
     pub title_source: TitleSource,
     pub provider: ProviderId,
     pub model: Option<String>,
+    /// The effort the user chose for it; `None`: the one the model has by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_session_id: Option<String>,
     pub permission: PermissionLevel,
@@ -86,6 +90,92 @@ pub struct ChatThread {
     pub cost_partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<TokenCounts>,
+    /// The last thing said in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message: Option<LastMessage>,
+    /// What it waits for the user with. `None` also when the answer is a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<ThreadAsk>,
+    /// What ended without an answer of the user; gone once they open the chat or write in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<MissedAsk>,
+    /// The user wrote in it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub user_wrote: bool,
+    /// When it goes on by itself after a usage limit, as the user asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_at: Option<i64>,
+}
+
+/// See [`ChatThread::last_message`]: one line of at most 160 characters, secrets masked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastMessage {
+    pub from: Speaker,
+    pub text: String,
+    pub at: i64,
+    /// Of a message without text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LastMessageKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Speaker {
+    User,
+    Agent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LastMessageKind {
+    Picture,
+    File,
+}
+
+/// See [`ChatThread::asks`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadAsk {
+    pub kind: AskKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AskKind {
+    Permission,
+    Question,
+}
+
+/// See [`ChatThread::missed`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissedAsk {
+    pub text: String,
+    pub at: i64,
+}
+
+/// A question of unimux itself, shown as a card in the chat: message keys and their values, never finished text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAsk {
+    pub title_key: String,
+    #[serde(default)]
+    pub params: BTreeMap<String, String>,
+    #[serde(default)]
+    pub lines: Vec<AppAskLine>,
+    /// The button that refuses has the focus.
+    #[serde(default)]
+    pub cancel_first: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAskLine {
+    pub key: String,
+    #[serde(default)]
+    pub params: BTreeMap<String, String>,
 }
 
 /// See [`ChatThread::standstill`].
@@ -196,6 +286,8 @@ pub struct StartThreadRequest {
     pub provider: Option<ProviderId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub project_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -235,7 +327,7 @@ pub struct SpawnInfo {
     pub depth: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
@@ -244,6 +336,77 @@ pub struct ModelInfo {
     pub default: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// The heading it stands under in a long list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub free: bool,
+    /// The efforts it takes, the lowest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+}
+
+/// The models of a provider and where the list comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelList {
+    pub source: ModelSource,
+    /// When the program told a saved list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    pub models: Vec<ModelInfo>,
+    /// Why there is no live one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<ModelProblem>,
+}
+
+impl ModelList {
+    /// The list the program of the provider told now.
+    pub fn live(models: Vec<ModelInfo>) -> ModelList {
+        let source = if models.is_empty() { ModelSource::None } else { ModelSource::Live };
+        ModelList { source, models, ..ModelList::default() }
+    }
+
+    /// The names unimux has for the program.
+    pub fn known(models: Vec<ModelInfo>) -> ModelList {
+        ModelList { source: ModelSource::Known, models, ..ModelList::default() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelSource {
+    Live,
+    Saved,
+    Known,
+    #[default]
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelProblem {
+    NotInstalled,
+    SignedOut,
+    TooOld,
+    Failed,
+}
+
+/// `None`: the model the program takes by itself, the effort the model has by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl ModelChoice {
+    /// `model` with its own effort.
+    pub fn model(model: Option<String>) -> ModelChoice {
+        ModelChoice { model, effort: None }
+    }
 }
 
 /// The command a terminal cell runs to take a thread over.
@@ -328,6 +491,7 @@ mod tests {
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),
             model: None,
+            effort: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::NeedsYou,
@@ -348,6 +512,11 @@ mod tests {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            last_message: None,
+            asks: None,
+            missed: None,
+            user_wrote: false,
+            resume_at: None,
         };
         let v = serde_json::to_value(&t).unwrap();
         assert_eq!(
@@ -361,6 +530,40 @@ mod tests {
             })
         );
         assert_eq!(serde_json::from_value::<ChatThread>(v).unwrap(), t);
+    }
+
+    #[test]
+    fn what_the_list_shows_of_a_thread_is_optional_and_has_the_renderer_shape() {
+        let old = json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "/work", "title": "", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 2,
+            "archived": false, "unread": 0, "needsYou": false
+        });
+        let plain: ChatThread = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&plain).unwrap(), old);
+        let mut new = old;
+        let more = json!({
+            "effort": "high", "lastMessage": { "from": "agent", "text": "", "at": 3, "kind": "picture" },
+            "asks": { "kind": "permission", "text": "npm test" }, "missed": { "text": "npm test", "at": 4 },
+            "userWrote": true, "resumeAt": 5
+        });
+        new.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let thread: ChatThread = serde_json::from_value(new.clone()).unwrap();
+        assert_eq!(thread.last_message.as_ref().and_then(|m| m.kind), Some(LastMessageKind::Picture));
+        assert_eq!(serde_json::to_value(&thread).unwrap(), new);
+    }
+
+    #[test]
+    fn model_lists_and_choices_have_the_renderer_shape() {
+        let list = json!({
+            "source": "saved", "at": 7, "problem": "signedOut",
+            "models": [{ "id": "a", "label": "A", "group": "G", "free": true, "efforts": ["low"], "defaultEffort": "low" }]
+        });
+        assert_eq!(serde_json::to_value(serde_json::from_value::<ModelList>(list.clone()).unwrap()).unwrap(), list);
+        assert_eq!(serde_json::to_value(ModelList::live(Vec::new())).unwrap(), json!({ "source": "none", "models": [] }));
+        let choice: ModelChoice = serde_json::from_value(json!({ "model": "a", "effort": null })).unwrap();
+        assert_eq!(choice, ModelChoice::model(Some("a".into())));
+        assert_eq!(serde_json::to_value(&choice).unwrap(), json!({ "model": "a", "effort": null }));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use unimux_chat::acp::signin;
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    McpGrant, PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
+    McpGrant, ModelChoice, PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
 };
 use unimux_mcp::server::{Config, Connection, McpServer};
 use unimux_mcp::tools::NoTools;
@@ -307,7 +307,7 @@ async fn permission_level_and_model_are_set_on_the_session() {
     assert_eq!(h.sent("session/set_mode")[0]["params"]["modeId"], "auto");
     assert_eq!(h.sent("session/set_model")[0]["params"]["modelId"], "fake-model-mini");
     // Live changes of the model and the permission level need no restart.
-    h.svc.set_model(&t, Some("fake-model".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("fake-model".into()))).await.unwrap();
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
     assert_eq!((h.sent("session/set_model").len(), h.sent("session/load").len()), (2, 0));

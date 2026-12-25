@@ -51,7 +51,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, listSessions: async () => [], getUsage: async () => ({ providers: [] }),
-    chat: { list: chatList, models: async () => [], visible: async () => undefined, read: () => new Promise(() => undefined) }, providers: { list: providers }, catalog: { list: catalog },
+    chat: { list: chatList, models: async () => ({ source: 'none', models: [] }), visible: async () => undefined, read: () => new Promise(() => undefined) }, providers: { list: providers }, catalog: { list: catalog },
     loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));

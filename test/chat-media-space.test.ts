@@ -30,7 +30,7 @@ beforeAll(async () => {
   Object.assign(window, {
     mc: {
       platform: 'win32', on: (channel: string, cb: () => void) => { listeners[channel] = cb; return () => undefined; },
-      chat: { models: async () => [], visible: () => undefined, read: vi.fn(), media: { usage, clear, removed } },
+      chat: { models: async () => ({ source: 'none', models: [] }), visible: () => undefined, read: vi.fn(), media: { usage, clear, removed } },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

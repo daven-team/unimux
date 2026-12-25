@@ -37,8 +37,8 @@ export function useModels(provider: ProviderId, isReady: boolean): readonly Mode
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     let isCurrent = true;
-    window.mc.chat.models(provider).then((list) => {
-      modelLists.set(provider, list);
+    window.mc.chat.models(provider).then(({ models }) => {
+      modelLists.set(provider, models);
       if (isCurrent) redraw();
     }, () => undefined);
     return () => { isCurrent = false; };
@@ -215,7 +215,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
         model={thread.model}
         isReady={isReady}
         // A session that can switch does so before its next turn, one that cannot is started again for it.
-        onChange={(model) => void change(() => window.mc.chat.setModel(thread.id, model), (m) => m.working || isLive(m) && !m.caps?.models)}
+        onChange={(model) => void change(() => window.mc.chat.setModel(thread.id, { model, effort: null }), (m) => m.working || isLive(m) && !m.caps?.models)}
       />
       <PermissionPicker provider={thread.provider} level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
       {actions}

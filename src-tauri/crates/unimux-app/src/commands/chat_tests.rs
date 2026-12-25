@@ -103,6 +103,12 @@ async fn chat_start_list_and_read_round_trip() {
     assert_eq!(router.invoke_json("chat:list", vec![]).await.unwrap()[0]["id"], json!(id));
     let page = router.invoke_json("chat:read", vec![json!(id), Value::Null]).await.unwrap();
     assert_eq!((page["ok"].clone(), page["page"]["events"].clone()), (json!(true), json!([])));
+    let choice = json!({ "model": "opus", "effort": "high" });
+    assert_eq!(router.invoke_json("chat:setModel", vec![json!(id), choice]).await.unwrap(), json!({ "ok": true }));
+    let thread = router.invoke_json("chat:list", vec![]).await.unwrap()[0].take();
+    assert_eq!((&thread["model"], &thread["effort"]), (&json!("opus"), &json!("high")));
+    let list = router.invoke_json("chat:models", vec![json!("claude"), json!({ "refresh": true })]).await.unwrap();
+    assert_eq!((&list["source"], &list["models"][0]["id"]), (&json!("known"), &json!("default")));
 }
 
 #[tokio::test]
@@ -111,7 +117,7 @@ async fn every_chat_channel_answers_while_agent_mode_is_off() {
     let reads = [
         ("list", json!([])),
         ("limits", json!({})),
-        ("models", json!([])),
+        ("models", json!({ "source": "none", "models": [] })),
         ("diagnostics", json!("")),
         ("channels:list", json!([])),
         ("channels:requests", json!([])),
@@ -170,7 +176,7 @@ async fn service_errors_are_results_and_wrong_arguments_are_rejected() {
     let r = router.invoke_json("chat:interrupt", vec![json!("gone")]).await.unwrap();
     assert_eq!((r["ok"].clone(), r["code"].clone()), (json!(false), json!("unknownThread")));
     assert_eq!(router.invoke_json("chat:diagnostics", vec![json!("gone")]).await.unwrap(), json!(""));
-    assert_eq!(router.invoke_json("chat:models", vec![json!("nope")]).await.unwrap(), json!([]));
+    assert_eq!(router.invoke_json("chat:models", vec![json!("nope")]).await.unwrap(), json!({ "source": "none", "models": [] }));
     assert_eq!(router.invoke_json("chat:send", vec![json!("gone")]).await.unwrap_err().code(), "MC_BAD_ARGS");
 }
 

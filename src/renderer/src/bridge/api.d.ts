@@ -464,6 +464,8 @@ export interface McApi {
   chat: ChatApi;
   /** Threads changed or are gone (at most once per 100 ms). */
   on(channel: 'chat:threads', cb: (change: ThreadsChange) => void): () => void;
+  /** The models of a provider changed (`chat.models`). */
+  on(channel: 'chat:models', cb: (change: { provider: ProviderId }) => void): () => void;
   /** A provider reported its limits. */
   on(channel: 'chat:limits', cb: (provider: ProviderId, windows: LimitWindow[]) => void): () => void;
   /** The requests of a conductor channel changed; read them again with `chat.channels.requests`. */

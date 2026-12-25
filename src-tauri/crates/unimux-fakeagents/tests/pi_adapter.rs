@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
     Attachment, AttachmentKind, CapDecision, ChatDeps, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    LiveCounts, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps, SpawnRequest, StartThreadRequest,
-    ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink, notices, policy,
+    LiveCounts, ModelChoice, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps, SpawnRequest,
+    StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink, notices, policy,
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -365,10 +365,10 @@ async fn a_dialog_of_an_extension_is_cancelled() {
 async fn models_are_listed_and_switched_without_a_restart() {
     let h = Harness::pi("stream-text");
     let t = h.thread().await;
-    assert!(h.svc.models(&pid("pi")).await.is_empty(), "no process runs yet");
+    assert!(h.svc.models(&pid("pi")).await.models.is_empty(), "no process runs yet");
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
-    let models = h.svc.models(&pid("pi")).await;
+    let models = h.svc.models(&pid("pi")).await.models;
     let models: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.default)).collect();
     assert_eq!(models, [("fake/pi-large", "Pi Large (fake)", true), ("fake/org/pi-mini", "Pi Mini (fake)", false)]);
 
@@ -379,12 +379,12 @@ async fn models_are_listed_and_switched_without_a_restart() {
         });
         model.unwrap()
     };
-    h.svc.set_model(&t, Some("fake/org/pi-mini".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("fake/org/pi-mini".into()))).await.unwrap();
     h.say(&t, "x").await;
     assert_eq!(used(&h.until_turn_end(&t).await), "fake/org/pi-mini");
     assert_eq!(h.argvs().len(), 1);
     // A model Pi does not know by this name goes to its command line.
-    h.svc.set_model(&t, Some("other".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("other".into()))).await.unwrap();
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
     let argvs = h.argvs();

@@ -57,7 +57,7 @@ const NEW_SETTINGS = {
   appMode: 'agent',
   agentModeIntroDismissed: true,
   railPins: { cli: { usage: true } },
-  providers: { opencode: { enabled: true, defaultModel: 'glm-5', env: [{ name: 'OPENCODE_LOG', value: '1' }] }, gemini: { enabled: true } },
+  providers: { opencode: { enabled: true, defaultModel: 'glm-5', defaultEffort: 'high', env: [{ name: 'OPENCODE_LOG', value: '1' }] }, gemini: { enabled: true } },
   defaultProvider: 'opencode',
   defaultModel: 'glm-5',
   customProviders: [{ id: 'custom-qa', name: 'QA CLI', command: 'qa-cli', args: ['--chat'], env: [], mode: 'cli' }],
@@ -65,6 +65,7 @@ const NEW_SETTINGS = {
   agentMode: {
     maxLiveSessions: 3, idleStopMinutes: 10, approvalTimeoutMinutes: 30, defaultPermission: 'ask', openThreads: [], archiveAfterDays: 14,
     caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 7 },
+    sendKey: 'modEnter', lastChoice: { 'unimux:qa-agent': { provider: 'opencode', model: 'glm-5', effort: 'high', base: { model: null, effort: null } } },
   },
   agentModeNoticeSeen: true,
   usagePlans: { 'acct-0123456789abcdef': { planId: 'max-5x', monthlyUsd: 100, currency: 'USD' } },
@@ -90,6 +91,10 @@ function editedState(base) {
     settings: { ...base.settings, ...NEW_SETTINGS, shortcuts: { ...base.settings.shortcuts, ...NEW_KEYS } },
   };
 }
+
+/** The fields of a thread the chat of this check gives no reason to write. A start with the thread at rest keeps the first ones. */
+const THREAD_KEPT = { effort: 'high', lastMessage: { from: 'user', text: 'hello', at: 1 }, userWrote: true };
+const THREAD_FIELDS = { ...THREAD_KEPT, asks: { kind: 'question', text: 'Which one?' }, missed: { text: 'Bash', at: 1 }, resumeAt: Date.now() + 24 * 60 * 60 * 1000 };
 
 const AGENT = {
   name: 'qa-agent', description: 'Checks the downgrade.', tools: ['Read'], model: null, color: null, instructions: 'Check it.', extra: {},
@@ -257,15 +262,26 @@ class Check {
     this.held = await this.stores();
     await this.quit('A');
 
+    this.addThreadFields();
     this.state = this.saved();
     this.inventory = inventory(this.state);
     this.files = filesOf(this.dataDir);
     // What the rest of the check is about is really there.
+    const unsavedChat = ['sendKey', 'lastChoice'].filter((key) => js(this.state.settings.agentMode[key]) !== js(NEW_SETTINGS.agentMode[key]));
+    this.expect('A', unsavedChat.length === 0, `not saved as given: settings.agentMode.${unsavedChat.join(', settings.agentMode.')}`);
     const unsaved = Object.entries(NEW_SETTINGS).filter(([key, value]) => key !== 'agentMode' && js(this.state.settings[key]) !== js(value) && missingIn(value, this.state.settings[key])).map(([key]) => key);
     this.expect('A', unsaved.length === 0, `not saved as given: settings.${unsaved.join(', settings.')}`);
     for (const [key, combo] of Object.entries(NEW_KEYS)) this.expect('A', this.state.settings.shortcuts?.[key] === combo, `the key of ${key} was not saved`);
     const without = NEW_STORES.filter((store) => ![...this.files.keys()].some((file) => (store.endsWith('/') ? file.startsWith(store) : file === store)));
     this.expect('A', without.length === 0, `no file of ${without.join(', ')}`);
+  }
+
+  /** Writes THREAD_FIELDS into the thread, while no app runs. */
+  addThreadFields() {
+    const file = join(this.dataDir, 'chat', 'threads.json');
+    const index = JSON.parse(readFileSync(file, 'utf8'));
+    Object.assign(index.threads.find((t) => t.id === this.thread), THREAD_FIELDS);
+    writeFileSync(file, JSON.stringify(index));
   }
 
   async phaseB() {
@@ -317,8 +333,10 @@ class Check {
     if (lost.includes('settings: shortcuts')) console.log(`     the keys were ${js(this.state.settings.shortcuts)} and are ${js(now.settings.shortcuts)}`);
     this.expect('C', now.notes.some((n) => n.id === NEW_NOTE), 'the note of 1.2.8 is gone');
 
-    const threads = await page.evaluate('window.mc.chat.list().then((all) => all.map((t) => t.id))');
-    this.expect('C', threads.includes(this.thread), 'the thread is not in the list');
+    const thread = await page.evaluate(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(this.thread)}) ?? null)`);
+    this.expect('C', thread !== null, 'the thread is not in the list');
+    const other = Object.entries(THREAD_KEPT).filter(([key, value]) => js(thread?.[key]) !== js(value)).map(([key]) => key);
+    this.expect('C', other.length === 0, `the thread has another ${other.join(', ')}`);
     for (const [name, held] of Object.entries(await this.stores())) this.expect('C', held === this.held[name], `${name}: ${js(held)}, before the downgrade ${js(this.held[name])}`);
     for (const [file, owner, name] of [['mcp-servers/vault.json', 'qa-server', 'QA_TOKEN'], ['providers/vault.json', 'gemini', 'GEMINI_API_KEY']]) {
       if (!existsSync(join(this.dataDir, file))) continue;

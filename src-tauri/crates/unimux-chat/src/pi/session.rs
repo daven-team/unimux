@@ -429,7 +429,7 @@ impl Process {
                 (Some(name), Some(provider)) => format!("{name} ({provider})"),
                 _ => id.clone(),
             };
-            Some(ModelInfo { label, default: self.default_model.get() == Some(&id), hidden: false, id })
+            Some(ModelInfo { label, default: self.default_model.get() == Some(&id), id, ..ModelInfo::default() })
         });
         models.collect()
     }

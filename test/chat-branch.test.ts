@@ -28,7 +28,7 @@ beforeAll(async () => {
   Object.assign(window, {
     mc: {
       platform: 'win32', on: () => () => undefined,
-      chat: { branch, visible, models: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      chat: { branch, visible, models: async () => ({ source: 'none', models: [] }), read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

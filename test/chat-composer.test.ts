@@ -1081,7 +1081,7 @@ describe('queue', () => {
 describe('a thread of the archive', () => {
   it('offers to remove its worktree, but not while it comes back', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
-    Object.assign(window.mc.chat, { models: async () => [] });
+    Object.assign(window.mc.chat, { models: async () => ({ source: 'none', models: [] }) });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const card = async (more: object) => {
       await mounted.rerender(React.createElement(ChatView, { key: 'chat', thread: { ...thread(threadId), archived: true, ...more }, draft: null }));
@@ -1098,7 +1098,7 @@ describe('a chat that comes to the front', () => {
   it('takes the keyboard, but not from a code editor in an open dialog', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
     const { Dialog } = await import(/* @vite-ignore */ `${src}ui/Dialog`);
-    Object.assign(window.mc.chat, { models: async () => [] });
+    Object.assign(window.mc.chat, { models: async () => ({ source: 'none', models: [] }) });
     const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
     const view = (hasChat: boolean, isOpen: boolean) => React.createElement('div', null,
       React.createElement(Dialog, { key: 'form', open: isOpen, title: 'Form', onClose: () => undefined }, React.createElement('div', { 'data-testid': 'code', contentEditable: true, suppressContentEditableWarning: true, tabIndex: 0 })),
@@ -1112,6 +1112,19 @@ describe('a chat that comes to the front', () => {
     await mounted.rerender(view(true, false));
     expect(document.activeElement).toBe(field());
   });
+});
+
+it('the conversation without the head of the chat works in a small window too', async () => {
+  const { ChatConversation } = await import(/* @vite-ignore */ `${src}agent/ChatConversation`);
+  const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
+  const box = () => document.querySelector('.chat-conversation')!;
+  await mounted.rerender(React.createElement(ChatConversation, { thread: null, draft }));
+  expect(box().classList).not.toContain('chat-conversation--compact');
+  await mounted.rerender(React.createElement(ChatConversation, { thread: null, draft, isCompact: true }));
+  expect(box().classList).toContain('chat-conversation--compact');
+  expect(q('chat-view')).toBeNull();
+  // The composer comes right behind the blank chat: that puts it in the middle.
+  expect(box().querySelector('.chat-view__blank ~ .chat-dock')!.contains(field())).toBe(true);
 });
 
 describe('library target', () => {

@@ -69,7 +69,7 @@ beforeAll(async () => {
       revealPath: reveal,
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { visible: vi.fn(), list: chats, archive, read: readChat, models: async (id: string) => (id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : []) },
+      chat: { visible: vi.fn(), list: chats, archive, read: readChat, models: async (id: string) => ({ source: 'known', models: id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : [] }) },
       providers: { list: async () => [view('claude', 'Claude'), view('codex', 'Codex')], secretNames: async () => [] },
       catalog: {
         list: async () => [...BUILTIN, ...files],

@@ -14,6 +14,8 @@ export interface ProviderPrefs {
   /** Who updates the CLI; absent = the registry's `updatesByDefault`. */
   updatesBy?: 'cli' | 'unimux';
   defaultModel?: string;
+  /** The effort of new chats with the default model. */
+  defaultEffort?: string;
   hiddenModels?: string[];
   /** The executable to run instead of the detected one. */
   binaryPath?: string;
@@ -181,6 +183,10 @@ export function isReservedEnvName(name: string, id: ProviderId): boolean {
 
 const PROVIDER_KEY = /^[a-z][a-z0-9-]{0,47}$/;
 const MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
+/** A model of a chat: with the size of its context in brackets too (`opus[1m]`), which 1.2.8 refuses for cells. */
+const CHAT_MODEL = /^(?=.{1,128}$)[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[[a-z0-9]+\])?$/;
+/** It reaches a command line and may come from the file of a project. */
+const EFFORT = /^[a-z][a-z0-9_-]{0,31}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const MAX_HIDDEN_MODELS = 200;
 const MAX_ENV = 64;
@@ -190,12 +196,16 @@ const MAX_BINARY_PATH = 1024;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isEnvName = (v: string): boolean => ENV_NAME.test(v);
 const isModelName = (v: unknown): v is string => typeof v === 'string' && MODEL_NAME.test(v);
+export const isProviderKey = (v: unknown): v is ProviderId => typeof v === 'string' && PROVIDER_KEY.test(v);
+export const isChatModel = (v: unknown): v is string => typeof v === 'string' && CHAT_MODEL.test(v);
+export const isEffort = (v: unknown): v is string => typeof v === 'string' && EFFORT.test(v);
 
 function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs {
   const out: ProviderPrefs = {};
   if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled;
   if (raw.updatesBy === 'cli' || raw.updatesBy === 'unimux') out.updatesBy = raw.updatesBy;
   if (isModelName(raw.defaultModel)) out.defaultModel = raw.defaultModel;
+  if (isEffort(raw.defaultEffort)) out.defaultEffort = raw.defaultEffort;
   if (Array.isArray(raw.hiddenModels)) {
     const hidden = [...new Set(raw.hiddenModels.filter(isModelName))].slice(0, MAX_HIDDEN_MODELS);
     if (hidden.length) out.hiddenModels = hidden;

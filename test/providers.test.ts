@@ -22,6 +22,11 @@ describe('provider ids and prefs', () => {
       'future-provider': { enabled: false },
     });
   });
+  it('keeps a default effort that is safe on a command line', () => {
+    const kept = (defaultEffort: unknown) => normalizeProviderPrefsMap({ codex: { defaultEffort } }, [])!.codex.defaultEffort;
+    expect(kept('x-high_2')).toBe('x-high_2');
+    for (const bad of ['High', '-c', 'a b', '1st', '', 'e'.repeat(33), 7]) expect(kept(bad), String(bad)).toBeUndefined();
+  });
   it('refuses the account home variable of the provider', () => {
     expect(isReservedEnvName('CLAUDE_CONFIG_DIR', 'claude')).toBe(true);
     expect(isReservedEnvName('path', 'codex')).toBe(true);

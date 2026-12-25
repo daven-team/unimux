@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings } from '../src/shared/chat';
 import { defaultState, normalizeState } from '../src/shared/state';
@@ -33,6 +34,33 @@ describe('agent mode settings', () => {
     const s = normalizeState(JSON.parse(JSON.stringify(defaultState('win32'))));
     expect(s?.settings.agentMode).toBeUndefined();
   });
+  it('keeps the key that sends only when it is Ctrl+Enter', () => {
+    expect(normalizeAgentModeSettings({ sendKey: 'modEnter' }).sendKey).toBe('modEnter');
+    for (const sendKey of ['enter', true, null]) expect('sendKey' in normalizeAgentModeSettings({ sendKey }), String(sendKey)).toBe(false);
+  });
+
+  it('keeps the last choice per agent with what can be trusted in it', () => {
+    const one = (choice: unknown) => normalizeAgentModeSettings({ lastChoice: { 'unimux:a': choice } }).lastChoice?.['unimux:a'];
+    expect(one({ provider: 'claude', model: 'opus[1m]', effort: 'high', base: { model: null, effort: 'low' }, extra: 1 }))
+      .toEqual({ provider: 'claude', model: 'opus[1m]', effort: 'high', base: { model: null, effort: 'low' } });
+    expect(one({ provider: 'claude', model: null, effort: '--x' })).toEqual({ provider: 'claude', model: null, effort: null });
+    for (const bad of [{ model: 'm' }, { provider: 'NO', model: 'm' }, { provider: 'pi', model: 'a b' }, 'x', null]) expect(one(bad), JSON.stringify(bad)).toBeUndefined();
+    for (const none of [{}, [], 'x']) expect('lastChoice' in normalizeAgentModeSettings({ lastChoice: none })).toBe(false);
+  });
+
+  it('keeps the newest 100 choices', () => {
+    const lastChoice = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: null, effort: 'high' }]));
+    const kept = Object.keys(normalizeAgentModeSettings({ lastChoice }).lastChoice!);
+    expect([kept.length, kept[0], kept.at(-1)]).toEqual([100, 'unimux:a1', 'unimux:a100']);
+  });
+
+  it('gives a state of 1.2.8 none of the new fields', () => {
+    const { settings } = normalizeState(JSON.parse(readFileSync('test/fixtures/state-1.2.8-rich.json', 'utf8')))!;
+    expect(settings.agentMode).toBeUndefined();
+    expect(Object.keys(normalizeAgentModeSettings({})).filter((key) => key === 'sendKey' || key === 'lastChoice')).toEqual([]);
+    expect(Object.values(settings.providers ?? {}).filter((prefs) => 'defaultEffort' in prefs)).toEqual([]);
+  });
+
   it('normalizes a saved agentMode inside normalizeState', () => {
     const raw = JSON.parse(JSON.stringify(defaultState('win32')));
     raw.settings.agentMode = { maxLiveSessions: 3, openThreads: ['x', 'x'], caps: { perDay: 7, extra: 1 }, later: 'kept' };

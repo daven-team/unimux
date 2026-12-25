@@ -16,7 +16,7 @@ use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
 };
-use crate::thread::{AgentLaunchSpec, ChatThread, StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{AgentLaunchSpec, ChatThread, ModelChoice, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
 async fn start_creates_a_thread_without_a_process() {
@@ -101,13 +101,33 @@ async fn a_change_of_the_queue_does_not_bring_back_what_went_out_meanwhile() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_keeps_the_effort_the_user_chose_and_drops_what_cannot_be_one() {
+    let h = harness(AdapterCaps::all());
+    let start = |effort: &str| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        effort: Some(effort.into()),
+        ..Default::default()
+    };
+    let id = h.svc.start(start("high")).await.unwrap().id;
+    let chosen = || h.svc.thread(&id).map(|t| (t.model, t.effort)).unwrap();
+    assert_eq!(chosen(), (None, Some("high".into())));
+    assert_eq!(h.svc.start(start("--dangerous")).await.unwrap().effort, None);
+    let choice = |effort: &str| ModelChoice { model: Some("opus".into()), effort: Some(effort.into()) };
+    h.svc.set_model(&id, choice("low")).await.unwrap();
+    assert_eq!(chosen(), (Some("opus".into()), Some("low".into())));
+    h.svc.set_model(&id, choice("a b")).await.unwrap();
+    assert_eq!(chosen(), (Some("opus".into()), None));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_change_of_the_queue_keeps_a_message_that_came_back_from_a_failed_start() {
     let h = harness(AdapterCaps::all());
     let t = queued_thread(&h, &["one", "two", "three"]).await;
     let known = shown_queue(&h, &t);
     // The next message needs a new process, and there is no program for it.
     h.factory.set_model_result(false);
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.deps.set_binary(None);
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
@@ -453,7 +473,7 @@ async fn set_model_restarts_with_resume_when_the_adapter_cannot_switch() {
     let h = harness(AdapterCaps::all());
     h.factory.set_model_result(false);
     let t = h.thread_after_one_turn("sess-1").await;
-    h.svc.set_model(&t.id, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t.id, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls()[2..], ["set_model:opus", "stop", "start:resume=sess-1", "send:queue:next"]);
@@ -479,11 +499,11 @@ async fn set_permission_restarts_with_resume_when_the_adapter_cannot_switch() {
 async fn a_model_picked_again_before_the_next_turn_needs_no_change() {
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
     h.settle().await;
     for model in ["sonnet", "opus"] {
-        h.svc.set_model(&t, Some(model.into())).await.unwrap();
+        h.svc.set_model(&t, ModelChoice::model(Some(model.into()))).await.unwrap();
     }
     h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
     h.settle().await;
@@ -2039,7 +2059,7 @@ async fn a_queued_message_waits_when_the_folder_is_not_trusted_any_more() {
     let t = queued_thread(&h, &["one", "two"]).await;
     // The next message needs a new process.
     h.factory.set_model_result(false);
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     trust.remove(&root).unwrap();
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;

@@ -249,6 +249,7 @@ pub(crate) mod test_support {
             title_source: TitleSource::Auto,
             provider: ProviderId::new("claude").unwrap(),
             model: None,
+            effort: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::Idle,
@@ -269,6 +270,11 @@ pub(crate) mod test_support {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            last_message: None,
+            asks: None,
+            missed: None,
+            user_wrote: false,
+            resume_at: None,
         }
     }
 

@@ -23,7 +23,7 @@ use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_mcp::catalog::McpClientKind;
 use unimux_providers::blocklist::BlockEntry;
-use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
+use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId, is_effort};
 
 use crate::actor::{self, ActorHandle, Before, Cmd, Kept, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
@@ -53,8 +53,8 @@ use crate::store::{
     recover_open_turns,
 };
 use crate::thread::{
-    AgentLaunchSpec, ChatThread, DueWorktree, ModelInfo, PersistedEvent, StartThreadRequest, ThreadFilter, ThreadPage,
-    ThreadSpawn, ThreadStatus, WorktreeRef,
+    AgentLaunchSpec, ChatThread, DueWorktree, ModelChoice, ModelInfo, ModelList, PersistedEvent, StartThreadRequest,
+    ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{
     MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, title_from_message,
@@ -1372,6 +1372,7 @@ impl ChatService {
             title_source,
             provider,
             model,
+            effort: req.effort.clone().filter(|e| is_effort(e)),
             provider_session_id: None,
             permission,
             status: ThreadStatus::Idle,
@@ -1392,6 +1393,11 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            last_message: None,
+            asks: None,
+            missed: None,
+            user_wrote: false,
+            resume_at: None,
         };
         self.shared.index.upsert(thread.clone());
         if req.worktree {
@@ -1543,6 +1549,11 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            last_message: None,
+            asks: None,
+            missed: None,
+            user_wrote: false,
+            resume_at: None,
             ..parent
         };
         shared.index.upsert(thread.clone());
@@ -1601,6 +1612,7 @@ impl ChatService {
         let thread = ChatThread {
             id: id.clone(),
             model: spec.and_then(|s| s.model),
+            effort: None,
             agent_ref,
             project_id: req.project_id,
             cwd: req.cwd.to_string_lossy().into_owned(),
@@ -1630,6 +1642,11 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            last_message: None,
+            asks: None,
+            missed: None,
+            user_wrote: false,
+            resume_at: None,
         };
         shared.index.upsert(thread.clone());
         drop(place);
@@ -1868,9 +1885,14 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Close { for_good: false, reply }).await
     }
 
-    /// The model of the next turn (a session that cannot switch restarts with resume).
-    pub async fn set_model(&self, thread: &ThreadId, model: Option<String>) -> Result<(), ChatError> {
-        self.update_index(thread, |t| t.model = model.clone())?;
+    /// The model of the next turn (a session that cannot switch restarts with resume), and its effort: the thread keeps that,
+    /// no session is told it yet. What cannot be an effort counts as none.
+    pub async fn set_model(&self, thread: &ThreadId, choice: ModelChoice) -> Result<(), ChatError> {
+        let ModelChoice { model, effort } = choice;
+        self.update_index(thread, |t| {
+            t.model = model.clone();
+            t.effort = effort.filter(|e| is_effort(e));
+        })?;
         self.ask(thread, |reply| Cmd::SetModel { model, reply }).await?
     }
 
@@ -2095,12 +2117,14 @@ impl ChatService {
 
     /// The models a thread of `provider` can pick: the list of a live process (Pi, and ACP with its adapter), for Codex also
     /// the last known one or that of a process started for it, and for Claude the aliases its CLI takes.
-    pub async fn models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
+    pub async fn models(&self, provider: &ProviderId) -> ModelList {
         match self.transport(provider) {
-            Some(AgentTransport::ClaudeStreamJson) => policy::claude_models(),
-            Some(AgentTransport::CodexAppServer) => self.shared.codex_models(provider).await,
-            Some(AgentTransport::PiRpc) => crate::pi::session::models(&self.shared.pools, provider.as_str()).await,
-            _ => Vec::new(),
+            Some(AgentTransport::ClaudeStreamJson) => ModelList::known(policy::claude_models()),
+            Some(AgentTransport::CodexAppServer) => ModelList::live(self.shared.codex_models(provider).await),
+            Some(AgentTransport::PiRpc) => {
+                ModelList::live(crate::pi::session::models(&self.shared.pools, provider.as_str()).await)
+            }
+            _ => ModelList::default(),
         }
     }
 

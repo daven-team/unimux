@@ -271,3 +271,12 @@ pub enum HookKind {
     #[serde(rename = "none")]
     Unsupported,
 }
+
+/// Whether a text can be the effort of a model: it reaches a command line and may come from the file of a project.
+/// `/^[a-z][a-z0-9_-]{0,31}$/` (TS `isEffort`)
+pub fn is_effort(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=32).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b[1..].iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
+}

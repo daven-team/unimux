@@ -115,7 +115,7 @@ beforeEach(async () => {
   id = `h${++count}`;
   for (const f of [setModel, setPermission, rename, archive]) f.mockReset().mockResolvedValue({ ok: true });
   for (const f of [openExternal, clipboardWrite, diagnostics]) f.mockReset();
-  models.mockReset().mockResolvedValue([{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big' }, { id: 'small', label: 'Small' }]);
+  models.mockReset().mockResolvedValue({ source: 'known', models: [{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big' }, { id: 'small', label: 'Small' }] });
   secretNames.mockReset().mockResolvedValue([]);
   directory.setCatalogAgents([]);
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: undefined, providers: undefined } }));
@@ -155,13 +155,13 @@ describe('header of a thread', () => {
     await click(q('chat-model'));
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Default', 'Big']);
     await click(q('select-option-big'));
-    expect(setModel).toHaveBeenLastCalledWith(id, 'big');
+    expect(setModel).toHaveBeenLastCalledWith(id, { model: 'big', effort: null });
     expect(q('chat-next-turn').textContent).toBe('Applies from the next turn');
     await feed(...turn(2));
     expect(q('chat-next-turn')).toBeNull();
     await show({ model: 'big' });
     await pick('chat-model', 'select-option-');
-    expect(setModel).toHaveBeenLastCalledWith(id, null);
+    expect(setModel).toHaveBeenLastCalledWith(id, { model: null, effort: null });
   });
 
   it('says nothing about a switch the provider makes at once, and tells about a refused one', async () => {
@@ -175,7 +175,7 @@ describe('header of a thread', () => {
   });
 
   it('has no model list for a provider that reports none', async () => {
-    models.mockResolvedValue([]);
+    models.mockResolvedValue({ source: 'none', models: [] });
     await show({ provider: 'gemini', agentRef: 'builtin:gemini' });
     expect(q('chat-model')).toBeNull();
     await show({ provider: 'gemini', agentRef: 'builtin:gemini', model: 'their-model' });

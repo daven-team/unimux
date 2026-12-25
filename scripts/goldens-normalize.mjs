@@ -233,6 +233,20 @@ function edgeStates() {
   ] } });
   out.push({ ...base(), settings: { mcpServers: [{ id: 'u', name: 'UNIMUX', transport: 'stdio', command: 'x' }] } });
   for (const memberWorktrees of [false, true, 'yes']) out.push({ ...base(), settings: { memberWorktrees } });
+  // 1.3.0: the default effort of a provider, the key that sends, and the last choice per agent (the newest 100).
+  const efforts = ['high', 'x-high_2', 'High', '1st', '-o', 'a b', '', 'e'.repeat(32), 'e'.repeat(33), 7, null];
+  out.push({ ...base(), settings: { providers: Object.fromEntries(efforts.map((defaultEffort, i) => [`p${i}`, { defaultModel: 'm', defaultEffort, hiddenModels: ['x'] }])) } });
+  for (const sendKey of ['modEnter', 'enter', true, null]) out.push({ ...base(), settings: { agentMode: { sendKey, turnSteps: 'open', caps: { perDay: 9 } } } });
+  out.push({ ...base(), settings: { agentMode: { lastChoice: {
+    'builtin:claude': { provider: 'claude', model: 'opus[1m]', effort: 'high', extra: 1 },
+    'unimux:reviewer': { base: { effort: 'low', model: 'gpt-5' }, effort: 'High', model: null, provider: 'codex' },
+    'unimux:own': { provider: 'opencode', model: 'zai/glm-5:free', base: { model: 'bad model', effort: 5 } },
+    'unimux:nobase': { provider: 'pi', effort: 'max', base: 'x' },
+    'unimux:model': { provider: 'pi', model: 'a b' }, 'unimux:brackets': { provider: 'pi', model: 'a[1m]b' }, 'unimux:empty': { provider: 'pi', model: 'a[]' }, 'unimux:number': { provider: 'pi', model: 4 },
+    'unimux:provider': { provider: 'NO', model: 'm' }, 'unimux:none': { model: 'm' }, 'unimux:text': 'x', noAgent: { provider: 'pi', model: 'm' },
+  }, sendKey: 'modEnter', future: 1 } } });
+  out.push({ ...base(), settings: { agentMode: { lastChoice: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: `m${i}`, effort: null }])) } } });
+  for (const lastChoice of [{}, [], 'x', null, { 'unimux:a': {} }]) out.push({ ...base(), settings: { agentMode: { lastChoice } } });
   for (const dashboardScriptsPaused of [true, false, 'yes']) out.push({ ...base(), settings: { dashboardScriptsPaused } });
   for (const routinesEnabled of [true, false, 'yes']) out.push({ ...base(), settings: { routinesEnabled } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.

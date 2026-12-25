@@ -22,7 +22,7 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, FolderTrust, ThreadFilter, ThreadId, ThreadStatus, UserInput, WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ModelList, ThreadFilter, ThreadId, ThreadStatus, UserInput, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -392,8 +392,8 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         Ok(chat.close(&thread).await.map(empty))
     });
     action(r, ctx, "chat:setModel", |chat, call| async move {
-        let (thread, model) = (call.arg_as(0)?, call.arg_as(1)?);
-        Ok(chat.set_model(&thread, model).await.map(empty))
+        let (thread, choice) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.set_model(&thread, choice).await.map(empty))
     });
     action(r, ctx, "chat:setPermission", |chat, call| async move {
         let (thread, level) = (call.arg_as(0)?, call.arg_as(1)?);
@@ -623,7 +623,7 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let provider: String = call.arg_as(0)?;
         Ok(match ProviderId::new(&provider) {
             Some(provider) => chat.models(&provider).await,
-            None => Vec::new(),
+            None => ModelList::default(),
         })
     });
     read(r, ctx, "chat:limits", |chat, _| async move { Ok(chat.limits()) });
