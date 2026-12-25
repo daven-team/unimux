@@ -1,0 +1,110 @@
+/** The names of models and efforts: one place, so the picker, the facts of an answer, the cost lines and the tables say the same. */
+import type { ModelInfo } from '../../../shared/chat';
+import type { MessageKey } from '../../../shared/i18n';
+import type { ProviderId } from '../../../shared/providers';
+import { tr } from '../i18n';
+
+type NamedModel = Pick<ModelInfo, 'id' | 'label' | 'group' | 'free'>;
+
+export interface ModelLook {
+  name: string;
+  /** Whose model it is, where a provider sells those of several houses. */
+  house: string | null;
+  /** It costs nothing, as far as that is certain: a price of 0 only means that nobody knows it. */
+  isFree: boolean;
+}
+
+const HOUSES: Readonly<Record<string, string>> = {
+  anthropic: 'Anthropic', deepseek: 'DeepSeek', google: 'Google', 'google-vertex': 'Google Vertex', groq: 'Groq', 'github-copilot': 'GitHub Copilot', mistral: 'Mistral', openai: 'OpenAI',
+  'openai-codex': 'OpenAI Codex', opencode: 'OpenCode', openrouter: 'OpenRouter', xai: 'xAI', zai: 'Z.ai',
+};
+
+const houseName = (house: string): string => HOUSES[house.toLowerCase()] ?? house;
+const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** `opus`, `opus[1m]`: the names Claude Code itself moves to a newer model. */
+const ALIAS = /^(opus|sonnet|haiku|fable)(\[1m\])?$/;
+const DATED = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-(?:\d{8}|latest))?(\[1m\])?$/;
+/** The order of the names before Claude 4. */
+const OLDER = /^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)(?:-(?:\d{8}|latest))?(\[1m\])?$/;
+
+/** The family and the version of one of Claude's own names. */
+function claudeParts(id: string): { family: string; version: string; isLong: boolean } | null {
+  const alias = ALIAS.exec(id);
+  if (alias) return { family: alias[1], version: '', isLong: !!alias[2] };
+  const dated = DATED.exec(id);
+  if (dated) return { family: dated[1], version: [dated[2], dated[3]].filter(Boolean).join('.'), isLong: !!dated[4] };
+  const older = OLDER.exec(id);
+  return older ? { family: older[3], version: [older[1], older[2]].filter(Boolean).join('.'), isLong: !!older[4] } : null;
+}
+
+/** Whether two of Claude's names are of one family: `opus` runs as `claude-opus-5-6`. */
+export function isSameFamily(a: string, b: string): boolean {
+  const one = claudeParts(a);
+  return one !== null && one.family === claudeParts(b)?.family;
+}
+
+/** `opus` as the session runs it, `claude-opus-5-6`: the alias itself tells no version. Any other id stays as it is. */
+export function withVersion(id: string, reported: string | null): string {
+  const alias = ALIAS.exec(id);
+  if (!alias || reported === null || ALIAS.test(reported) || !isSameFamily(id, reported)) return id;
+  return reported.replace(/\[1m\]$/, '') + (alias[2] ?? '');
+}
+
+/** Only the free models of OpenCode's own house say so in their id. */
+const isFreeId = (id: string): boolean => /^opencode\/.+-free$/.test(id);
+
+export function modelLook(provider: ProviderId, { id, label = id, group, free }: Partial<NamedModel> & { id: string }): ModelLook {
+  const isFree = free ?? isFreeId(id);
+  const claude = provider === 'claude' ? claudeParts(id) : null;
+  if (claude) {
+    // The program may know the version behind an alias, and then its label says it.
+    const isTold = claude.version === '' && /\d/.test(label.replace(/1m/i, '')) && label !== id;
+    const name = isTold ? label.replace(/\s*[([]1m[^)\]]*[)\]]/i, '').replace(/^Claude\s+/, '') : [capital(claude.family), claude.version].filter(Boolean).join(' ');
+    return { name: claude.isLong ? tr('{name}, kontekst 1M', { name }) : name, house: null, isFree };
+  }
+  let name = label.trim() || id;
+  let house = group ?? null;
+  // "OpenCode/DeepSeek V4.1 Flash" of `opencode/deepseek-v4.1-flash`: the house stands before the name.
+  const slash = name.indexOf('/');
+  if (name !== id && slash > 0 && id.toLowerCase().startsWith(`${name.slice(0, slash).toLowerCase().replace(/\s+/g, '-')}/`)) {
+    house ??= name.slice(0, slash);
+    name = name.slice(slash + 1).trim();
+  }
+  // "Big Model (openrouter)" of `openrouter/big-model`: it stands behind it.
+  const behind = /^(.+?)\s+\(([^()]+)\)$/.exec(name);
+  if (behind && id.toLowerCase().startsWith(`${behind[2].toLowerCase()}/`)) {
+    house ??= behind[2];
+    name = behind[1];
+  }
+  if (isFree) name = name.replace(/\s+\(?free\)?$/i, '') || name;
+  return { name, house: house && houseName(house), isFree };
+}
+
+/** The labels the providers gave their models, by provider and id: an answer names only the id of its model. */
+const told = new Map<ProviderId, ReadonlyMap<string, ModelInfo>>();
+
+export const rememberModels = (provider: ProviderId, models: readonly ModelInfo[]): void => {
+  if (models.length > 0) told.set(provider, new Map(models.map((m) => [m.id, m])));
+};
+
+/** The name of a model wherever one stands. Without a label the one its provider gave it in this run, else its id. */
+export function modelName(provider: ProviderId, id: string, label?: string): string {
+  return modelLook(provider, label === undefined ? told.get(provider)?.get(id) ?? { id } : { id, label }).name;
+}
+
+const FAMILY = /^claude-/;
+
+/** The name of a model whose provider nobody noted (the tables of the usage). */
+export const modelNameOf = (id: string): string => {
+  if (FAMILY.test(id)) return modelName('claude', id);
+  for (const [provider, models] of told) if (models.has(id)) return modelName(provider, id);
+  return id;
+};
+
+const EFFORTS: Readonly<Record<string, MessageKey>> = {
+  none: 'Bez namysłu', off: 'Bez namysłu', minimal: 'Minimalny', low: 'Niski', medium: 'Średni', high: 'Wysoki', xhigh: 'Bardzo wysoki', max: 'Maksymalny', ultra: 'Ultra',
+};
+
+/** The name of an effort; one nobody knows here as its provider calls it. */
+export const effortName = (effort: string): string => (Object.hasOwn(EFFORTS, effort) ? tr(EFFORTS[effort]) : effort);

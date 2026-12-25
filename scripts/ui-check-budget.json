@@ -460,6 +460,7 @@
     "components/notes.css",
     "components/ProviderIcons.tsx",
     "library/LibraryEditor.tsx",
+    "models/ModelPicker.tsx",
     "providers/SignInDialog.tsx",
     "routines/WorkflowEditor.tsx",
     "routines/WorkflowsPage.tsx",
@@ -478,6 +479,12 @@
       "counter": "roleOutsideUi",
       "max": 1,
       "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "models/ModelPicker.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the models in groups by house, with the effort row under them: a list no ui primitive draws; the keyboard is the one of the palette"
     },
     {
       "file": "styles.css",

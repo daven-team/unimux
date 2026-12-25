@@ -1,0 +1,41 @@
+/* The choice of a model: its button (in the head of a chat, or as a field of a form) and what opens under it. */
+.model-pill.ui-button { flex: 0 1 auto; min-width: 28px; max-width: 280px; padding: 0 var(--space-3); font-weight: var(--weight-regular); }
+.model-pill > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); min-width: 0; overflow: hidden; }
+.model-pill .provider-icon { flex: none; }
+.model-pill__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-pill__effort { flex: none; color: var(--text-secondary); white-space: nowrap; }
+.model-pill__effort::before { content: '\B7'; margin-right: var(--space-3); }
+
+.model-field.ui-button { justify-content: flex-start; width: 100%; min-height: 40px; padding: 0 var(--space-5); background: var(--surface-field); font-weight: var(--weight-regular); }
+.model-field > .ui-button__label { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; }
+.model-field__label { flex: 1; min-width: 0; text-align: start; }
+.model-field .model-pill__name { max-width: 60%; }
+
+.ui-popover.model-picker { display: flex; width: 340px; max-height: min(440px, calc(100vh - var(--space-4) * 2)); padding: 0; overflow: hidden; }
+.model-picker__rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 44px; padding: var(--space-3) 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); scrollbar-width: none; }
+.model-picker__tabs { display: flex; flex: none; flex-direction: column; gap: var(--space-2); }
+.model-picker__tab.ui-button { width: 32px; height: 32px; padding: 0; }
+.model-picker__tab.ui-button[aria-selected='true'] { background: var(--surface-active); }
+.model-picker__tab:focus-visible, .model-picker__list:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.model-picker__tab.is-off .provider-icon { opacity: .4; }
+
+.model-picker__main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.model-picker__head { display: flex; flex: none; align-items: baseline; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-3); font-size: var(--text-sm); }
+.model-picker__provider { min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.model-picker__limit { flex: none; margin-left: auto; color: var(--text-secondary); }
+.model-picker__search { flex: none; margin: 0 var(--space-4) var(--space-3); }
+.model-picker__note { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-5) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+.model-picker__note > .ui-button { flex: none; }
+.model-picker__loading { display: flex; flex: none; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-5); }
+
+.model-picker__list { position: relative; flex: 0 1 auto; min-height: 0; padding: 0 var(--space-3) var(--space-3); overflow-y: auto; }
+.model-picker__house { padding: var(--space-4) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.model-option { display: flex; align-items: center; gap: var(--space-4); min-height: 32px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1.35; cursor: pointer; }
+.model-option.is-active { background: var(--surface-hover); }
+.model-option__mark { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--text-muted); border-radius: 50%; }
+.model-option[aria-selected='true'] > .model-option__mark { border: 4px solid var(--accent); }
+.model-option__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.model-option__word { flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+
+.model-picker__effort { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border-subtle); font-size: var(--text-md); }
+.model-picker__effort > .ui-select { min-width: 132px; }

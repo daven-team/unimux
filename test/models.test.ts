@@ -1,0 +1,223 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ModelInfo } from '../src/shared/chat';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+let React: any; let store: any; let names: any; let choice: any; let lists: any; let ready: any; let Picker: any;
+let mounted: Mounted | null = null;
+const models = vi.fn();
+const listeners: Record<string, ((change: any) => void)[]> = {};
+const emit = (channel: string, change: object) => act(async () => { for (const cb of listeners[channel] ?? []) cb(change); });
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      on: (channel: string, cb: (change: any) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+      getUsage: async () => ({ providers: [] }), chat: { models }, applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  const load = (path: string) => import(/* @vite-ignore */ src + path);
+  store = await load('store');
+  names = await load('models/modelNames');
+  choice = await load('models/choice');
+  lists = await load('models/useModelList');
+  ready = await load('agent/providerReady');
+  ({ ModelPicker: Picker } = await load('models/ModelPicker'));
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } }));
+});
+afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+describe('names of models', () => {
+  it('says the version of a model of Claude, also of one behind an alias', () => {
+    const name = (id: string, reported: string | null = null, label?: string) => names.modelName('claude', names.withVersion(id, reported), label);
+    expect(name('claude-opus-5-6')).toBe('Opus 5.6');
+    expect(name('claude-sonnet-4-5-20250929')).toBe('Sonnet 4.5');
+    expect(name('claude-3-7-sonnet-latest')).toBe('Sonnet 3.7');
+    expect(name('opus')).toBe('Opus');
+    expect(name('opus', 'claude-opus-5-6')).toBe('Opus 5.6');
+    expect(name('opus[1m]', 'claude-opus-5-6')).toBe('Opus 5.6, 1M context');
+    expect(name('sonnet', 'claude-opus-5-6')).toBe('Sonnet');
+    expect(name('opus', null, 'Opus 5.6')).toBe('Opus 5.6');
+    expect(name('their-own')).toBe('their-own');
+  });
+
+  it('takes the house of a recorded list of OpenCode out of its names, and says what is free', () => {
+    const recorded = readFileSync('test/fixtures/acp/opencode/auth-required.jsonl', 'utf8');
+    const options = [...recorded.matchAll(/\{"value":"([^"]+)","name":"([^"]+)"/g)].map(([, id, label]) => ({ id, label })).filter(({ id }) => id.includes('/'));
+    expect(options.length).toBeGreaterThan(5);
+    const looks = options.map((m) => names.modelLook('opencode', m));
+    for (const look of looks) {
+      expect(look.name).not.toMatch(/\/|\bfree\b/i);
+      expect(look.house).not.toBeNull();
+    }
+    expect(options.map(({ id }) => id.endsWith('-free'))).toEqual(looks.map((look) => look.isFree));
+  });
+
+  it('believes no price and no name of another house that a model is free', () => {
+    expect(names.modelLook('opencode', { id: 'openrouter/some-free', label: 'x' }).isFree).toBe(false);
+    expect(names.modelLook('opencode', { id: 'opencode/big-pickle', label: 'Big Pickle', free: true })).toEqual({ name: 'Big Pickle', house: null, isFree: true });
+    expect(names.modelLook('opencode', { id: 'opencode/a-free', label: 'A Free', free: false }).isFree).toBe(false);
+  });
+
+  it('is the same in a table, where nobody noted the provider', () => {
+    names.rememberModels('codex', [{ id: 'gpt-x', label: 'GPT X' }]);
+    expect(['claude-opus-5-6', 'gpt-x', 'nobody'].map(names.modelNameOf)).toEqual(['Opus 5.6', 'GPT X', 'nobody']);
+  });
+
+  it('shows an effort it does not know as the provider calls it', () => {
+    expect(['xhigh', 'sideways', 'toString'].map(names.effortName)).toEqual(['Very high', 'sideways', 'toString']);
+  });
+});
+
+describe('the choice for a new chat', () => {
+  const agent = { provider: 'claude' };
+  const file = { model: 'opus', effort: 'high' };
+  const last = (o: object = {}) => ({ provider: 'claude', model: 'sonnet', effort: null, at: 1, base: file, ...o });
+
+  it('is the last one while the file says what it said then, else the file', () => {
+    expect(choice.choiceFor(agent, file, last())).toEqual({ model: 'sonnet', effort: null });
+    expect(choice.choiceFor(agent, file, undefined)).toEqual(file);
+    expect(choice.choiceFor(agent, { model: 'haiku', effort: null }, last())).toEqual({ model: 'haiku', effort: null });
+    expect(choice.choiceFor(agent, { ...file, effort: 'low' }, last())).toEqual({ ...file, effort: 'low' });
+    expect(choice.choiceFor(agent, file, last({ provider: 'codex' }))).toEqual(file);
+    // Of a file that was not read yet nobody knows what it says.
+    expect(choice.choiceFor(agent, null, last())).toEqual({ model: null, effort: null });
+    // Without a base the file said nothing.
+    expect(choice.choiceFor(agent, choice.NO_CHOICE, last({ base: undefined })).model).toBe('sonnet');
+  });
+
+  it('is kept with the time and with what the file said', () => {
+    choice.rememberChoice('unimux:a', 'claude', { model: 'haiku', effort: null }, file);
+    expect(store.getS().settings.agentMode.lastChoice['unimux:a']).toEqual({ provider: 'claude', model: 'haiku', effort: null, at: expect.any(Number), base: file });
+    choice.rememberChoice('unimux:unread', 'claude', { model: 'haiku', effort: null }, null);
+    expect(store.getS().settings.agentMode.lastChoice['unimux:unread']).toBeUndefined();
+  });
+
+  it('drops an effort the next model does not have', () => {
+    expect(choice.withModel({ id: 'a', efforts: ['low'] }, 'high')).toEqual({ model: 'a', effort: null });
+    expect(choice.withModel({ id: 'a', efforts: ['low'] }, 'low')).toEqual({ model: 'a', effort: 'low' });
+  });
+});
+
+describe('the picker', () => {
+  let count = 0;
+  let provider = '';
+  const onChange = vi.fn();
+  const EFFORT = { efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' };
+  const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, installMethods: [], runningSessions: 0, ...o });
+  const list = (o: object, ...rows: ModelInfo[]) => models.mockResolvedValue({ source: 'live', models: rows, ...o });
+  const show = async (o: object = {}) => {
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, onChange, ...o }));
+    await click(q('chat-model'));
+    await settle();
+  };
+  const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => [o.textContent, o.getAttribute('aria-selected') === 'true']);
+
+  beforeEach(() => {
+    // Lists are kept for the whole window, so each test has a provider of its own.
+    provider = `custom-${++count}`;
+    onChange.mockReset();
+    models.mockReset();
+    ready.noteProviderViews([view(provider)]);
+  });
+
+  it('shows the model that runs and its effort, and the levels only where the provider lists them', async () => {
+    list({}, { id: 'a', label: 'Alpha', default: true, ...EFFORT }, { id: 'b', label: 'Beta' });
+    await show();
+    expect([q('chat-model').textContent, q('chat-model').getAttribute('aria-label')]).toEqual(['AlphaMedium', 'Model: Alpha, effort: Medium']);
+    expect(options()).toEqual([['Alphadefault', true], ['Beta', false]]);
+    expect(q('model-effort')).not.toBeNull();
+    expect(q('model-search')).toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(q('model-option-b'));
+    expect(onChange).toHaveBeenLastCalledWith({ model: 'b', effort: null }, provider);
+    expect(q('model-picker')).not.toBeNull();
+    await mounted!.rerender(React.createElement(Picker, { form: 'pill', provider, choice: { model: 'b', effort: 'high' }, onChange }));
+    expect([q('chat-model').textContent, q('model-effort')]).toEqual(['Beta', null]);
+  });
+
+  it('keeps a saved model that the list lost', async () => {
+    list({}, { id: 'a', label: 'Alpha', default: true });
+    await show({ choice: { model: 'gone', effort: null } });
+    expect(options()).toEqual([['gonenot in the list', true], ['Alphadefault', false]]);
+    expect(q('chat-model').textContent).toBe('gone');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('is run with the keyboard: a long list by its search', async () => {
+    list({}, ...Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, label: `Model ${i}` })));
+    await show();
+    const search = q('model-search').querySelector('input') ?? q('model-search') as HTMLInputElement;
+    expect(document.activeElement).toBe(search);
+    await press(search, 'ArrowDown');
+    await press(search, 'ArrowDown');
+    expect(document.getElementById(search.getAttribute('aria-activedescendant')!)!.textContent).toBe('Model 2');
+    await typeInto(search, 'model 7');
+    expect(options()).toEqual([['Model 7', false]]);
+    await press(search, 'Enter');
+    expect(onChange).toHaveBeenLastCalledWith({ model: 'm7', effort: null }, provider);
+    expect([q('model-picker'), document.activeElement]).toEqual([null, q('chat-model')]);
+  });
+
+  it('takes the name of a model where the provider lists none, and tries again', async () => {
+    list({ source: 'none', problem: 'failed' });
+    await show();
+    expect(q('chat-model').textContent).toBe('Default model');
+    expect(q('model-note').textContent).toContain('Try again');
+    await typeInto(q('model-search').querySelector('input') ?? q('model-search') as HTMLInputElement, 'my-model');
+    await click(q('model-typed'));
+    expect(onChange).toHaveBeenLastCalledWith({ model: 'my-model', effort: null }, provider);
+    await typeInto(q('model-search').querySelector('input') ?? q('model-search') as HTMLInputElement, '');
+    list({}, { id: 'a', label: 'Alpha' });
+    await click(q('model-retry'));
+    await settle();
+    expect(models).toHaveBeenLastCalledWith(provider, { refresh: true });
+    expect([options(), q('model-note')]).toEqual([[['Alpha', false]], null]);
+  });
+
+  it('offers the sign-in in place of the list, and reads it again after one', async () => {
+    ready.noteProviderViews([view(provider, { signedIn: false })]);
+    list({ source: 'none' });
+    await show();
+    expect(q('model-sign-in').textContent).toBe('Sign in');
+    list({}, { id: 'a', label: 'Alpha' });
+    await act(async () => ready.noteProviderViews([view(provider)]));
+    await emit('auth:state', { status: 'success' });
+    expect([options(), q('model-sign-in')]).toEqual([[['Alpha', false]], null]);
+  });
+
+  it('asks the program for its list only while it is open', async () => {
+    models.mockResolvedValue({ source: 'known', models: [{ id: 'a', label: 'Alpha' }] });
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, onChange }));
+    expect(models.mock.calls).toEqual([[provider, undefined]]);
+    await click(q('chat-model'));
+    expect(models).toHaveBeenLastCalledWith(provider, { refresh: true });
+    const before = models.mock.calls.length;
+    await press(q('model-picker'), 'Escape');
+    await emit('auth:state', { status: 'success' });
+    expect(models).toHaveBeenCalledTimes(before);
+  });
+
+  it('drops an old answer that comes after a newer one', async () => {
+    let old = (_: object) => {};
+    models.mockReturnValueOnce(new Promise((resolve) => { old = resolve; }));
+    const first = lists.readModels(provider);
+    list({}, { id: 'new', label: 'New' });
+    await lists.readModels(provider, true);
+    old({ source: 'known', models: [{ id: 'old', label: 'Old' }] });
+    await first;
+    await show();
+    expect(options()).toEqual([['New', false]]);
+  });
+});
