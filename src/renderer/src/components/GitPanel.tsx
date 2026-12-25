@@ -22,6 +22,8 @@ import { GitSetup } from './GitSetup';
 import { GitCloneDialog } from './GitClone';
 import { GitPublishButton, useGitPublish } from './GitPublish';
 import { refreshGitBadges } from '../git/gitBadges';
+import { gitErrorToast } from '../git/gitErrorToast';
+import { gitDoneText } from '../../../shared/gitSummary';
 import './gitPanel.css';
 
 export function GitPanel() {
@@ -137,17 +139,17 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const programsNote = trustedWithPrograms ? tr('Hooki i filtry repozytorium mogą się przy tym uruchomić.') : null;
   const canWrite = !!status && !status.parent && !untrusted;
 
-  /** Runs one user-initiated operation: one at a time, with its result (or git's own message) as a toast, then a refresh. */
+  /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. */
   const run = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, quiet = false): Promise<boolean> => {
     if (busy) return false;
     setBusy(action);
     let done = false;
     try {
       const result = await call();
-      if (result.ok) { if (!quiet) toast(`${action}: ${result.data.message}`); done = true; }
-      else toast(tr('Git: {error}', { error: errorText(result.error) }), 'error');
+      if (result.ok) { if (!quiet) toast(gitDoneText(tr, action, result.data)); done = true; }
+      else gitErrorToast(result.error);
     } catch (e) {
-      toast(tr('Git: {error}', { error: String(e) }), 'error');
+      gitErrorToast(String(e));
     } finally {
       setBusy(null);
       setNonce((n) => n + 1);
@@ -156,7 +158,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       refreshGitBadges(projectId, 400);
     }
     return done;
-  }, [busy, tr, errorText, repo, loadTrust]);
+  }, [busy, tr, repo, loadTrust]);
 
   // "Publish to GitHub" (GitPublish.tsx): offered while the repository has no remote. The name is suggested from the project
   // folder even while a worktree is shown (its folder is "<project>-wt-<name>"; it shares the project's repository).
@@ -178,8 +180,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     try {
       const result = await window.mc.git.trustGrant(projectId, { requestId: newRequestId(), ...opts });
       if (result.ok) { setTrust(result.data); setFolded(false); setNonce((n) => n + 1); }
-      else toast(tr('Git: {error}', { error: errorText(result.error) }), 'error');
-    } catch (e) { toast(tr('Git: {error}', { error: String(e) }), 'error'); }
+      else gitErrorToast(result.error);
+    } catch (e) { gitErrorToast(String(e)); }
   };
 
   /** The refresh button: reads everything again and shows it (the arrow turns for at least a moment). */
@@ -245,7 +247,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   const openBranches = async (button: HTMLElement) => {
     const result = await window.mc.git.branches(projectId, opts);
-    if (!result.ok) { toast(tr('Git: {error}', { error: errorText(result.error) }), 'error'); return; }
+    if (!result.ok) { gitErrorToast(result.error); return; }
     const local = result.data.filter((b) => !b.remote).slice(0, 60);
     const remote = result.data.filter((b) => b.remote).slice(0, 40);
     openMenuAt(button, [

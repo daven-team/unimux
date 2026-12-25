@@ -237,21 +237,21 @@ fn refuses_malformed_requests() {
 
 #[test]
 fn removes_credentials_and_control_sequences() {
-    use unimux_git::text::{redact_secrets, trim_git_text, trim_git_text_default};
+    use unimux_git::text::{git_error_text, redact_secrets, trim_git_text};
     assert_eq!(
         redact_secrets("fatal: unable to access https://user:s3cr3t@example.com/repo.git/"),
         "fatal: unable to access https://***@example.com/repo.git/"
     );
     assert_eq!(redact_secrets("ssh://git:pw@host:22/x"), "ssh://***@host:22/x");
     assert_eq!(redact_secrets("token ghp_abcdefghijklmnopqrstuvwxyz0123456789 leaked"), "token *** leaked");
-    assert_eq!(trim_git_text_default("\x1b[31mred\x1b[0m\r\n\n\n\nafter\n"), "red\n\nafter");
+    assert_eq!(git_error_text("\x1b[31mred\x1b[0m\r\n\n\n\nafter\n"), "red\n\nafter");
     assert_eq!(
-        trim_git_text_default(
+        git_error_text(
             "hint: Diverging branches can't be fast-forwarded\nhint:\nfatal: Not possible to fast-forward, aborting.\n"
         ),
         "fatal: Not possible to fast-forward, aborting."
     );
-    assert_eq!(trim_git_text_default("hint: only advice"), "hint: only advice");
+    assert_eq!(git_error_text("hint: only advice"), "hint: only advice");
     let long = trim_git_text(&"x".repeat(2000), 100);
     assert!(long.encode_utf16().count() <= 101);
     assert!(long.starts_with('…'));

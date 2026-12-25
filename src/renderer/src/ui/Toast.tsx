@@ -1,7 +1,8 @@
 // Toasts: short notes at the bottom right that leave on their own. `toast()` may be called from anywhere (the store, IPC
 // handlers, actions); one <ToastHost /> per window (main.tsx) shows them. A burst stays readable: at most three are on
 // screen (a fourth drops the oldest) and a toast with the same tone and text as a shown one restarts that one's timer and
-// counts up (×N) instead of adding a row. A sticky toast stays until the user closes it.
+// counts up (×N) instead of adding a row. A sticky toast stays until the user closes it. A long text is cut after a few
+// lines (Toast.css) with the whole of it as the title; a toast under the pointer or with the focus does not leave.
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
@@ -31,6 +32,9 @@ export const TOAST_DURATION_MS = 3000;
 export const TOAST_DANGER_DURATION_MS = 6000;
 /** At most this many toasts are on screen at once. */
 export const MAX_TOASTS = 3;
+/** A text beyond this may be cut on screen, so its toast carries the whole of it as the title. */
+const LONG_TEXT = 200;
+const LONG_LINES = 6;
 
 let rows: readonly ToastRow[] = [];
 let nextId = 1;
@@ -45,15 +49,37 @@ function publish(next: readonly ToastRow[]): void {
   for (const listener of listeners) listener();
 }
 
+/** The toast being read (pointer or focus on it): its time starts again when that ends. */
+let held: { id: number; ms: number } | null = null;
+
 function schedule(id: number, ms: number, sticky = false): void {
   clearTimeout(timers.get(id));
   timers.delete(id);
   if (sticky) return;
+  if (held?.id === id) { held.ms = ms; return; }
   timers.set(id, setTimeout(() => dismissToast(id), ms));
+}
+
+/** Keeps a toast while the user reads it. */
+function holdToast(id: number): void {
+  if (held?.id === id) return;
+  releaseToast();
+  const row = rows.find((r) => r.id === id);
+  if (!row || row.sticky) return;
+  clearTimeout(timers.get(id));
+  timers.delete(id);
+  held = { id, ms: row.tone === 'danger' ? TOAST_DANGER_DURATION_MS : TOAST_DURATION_MS };
+}
+
+function releaseToast(): void {
+  const last = held;
+  held = null;
+  if (last && rows.some((r) => r.id === last.id)) schedule(last.id, last.ms);
 }
 
 /** Removes a toast now (its action ran, or its time is up). */
 export function dismissToast(id: number): void {
+  if (held?.id === id) held = null;
   clearTimeout(timers.get(id));
   timers.delete(id);
   if (rows.some((r) => r.id === id)) publish(rows.filter((r) => r.id !== id));
@@ -99,6 +125,7 @@ export function subscribeToasts(listener: () => void): () => void {
 export function clearToasts(): void {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
+  held = null;
   publish([]);
 }
 
@@ -122,17 +149,18 @@ export function ToastHost({ testId, className }: ToastHostProps) {
   if (!active || shown.length === 0) return null;
   return (
     <div className={cx('ui-toast-host', className)} data-testid={testId}>
-      {shown.map((t) => <ToastView key={t.id} row={t} onAction={() => { const { onClick } = t.action!; if (!t.sticky) dismissToast(t.id); onClick(); }} onClose={() => dismissToast(t.id)} />)}
+      {shown.map((t) => <ToastView key={t.id} row={t} onAction={() => { const { onClick } = t.action!; if (!t.sticky) dismissToast(t.id); onClick(); }} onClose={() => dismissToast(t.id)} onRead={(reading) => (reading ? holdToast(t.id) : releaseToast())} />)}
     </div>
   );
 }
 
 /** One toast as drawn: its message, the ×N count of repeats, the action button and the close button of a sticky one (the host and the gallery use it). */
-export function ToastView({ row, onAction, onClose }: { row: Pick<ToastRow, 'tone' | 'text' | 'action' | 'sticky' | 'count'>; onAction?: () => void; onClose?: () => void }) {
+export function ToastView({ row, onAction, onClose, onRead }: { row: Pick<ToastRow, 'tone' | 'text' | 'action' | 'sticky' | 'count'>; onAction?: () => void; onClose?: () => void; onRead?: (reading: boolean) => void }) {
   const tr = useUiText();
+  const long = !row.sticky && (row.text.length > LONG_TEXT || row.text.split('\n').length > LONG_LINES);
   return (
-    <div className={cx('ui-toast', `ui-toast--${row.tone}`, row.sticky && 'ui-toast--sticky')} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'}>
-      <span className="ui-toast__text">{row.text}</span>
+    <div className={cx('ui-toast', `ui-toast--${row.tone}`, row.sticky && 'ui-toast--sticky')} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'} onPointerEnter={() => onRead?.(true)} onPointerLeave={() => onRead?.(false)} onFocus={() => onRead?.(true)} onBlur={() => onRead?.(false)}>
+      <span className="ui-toast__text" title={long ? row.text : undefined}>{row.text}</span>
       {row.count > 1 ? <span className="ui-toast__count">×{row.count}</span> : null}
       {row.action ? <Button className="ui-toast__action" variant="link" size="sm" onClick={onAction ?? row.action.onClick}>{typeof row.action.label === 'string' ? row.action.label : row.action.label(tr)}</Button> : null}
       {row.sticky ? <IconButton className="ui-toast__close" icon="close" label={tr('Zamknij')} size="sm" testId="toast-close" onClick={onClose} /> : null}

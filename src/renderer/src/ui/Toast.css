@@ -22,13 +22,14 @@
 .ui-toast--warning { --ui-tone: var(--status-warning); }
 .ui-toast--danger { --ui-tone: var(--status-danger); }
 
-.ui-toast__text { min-width: 0; white-space: pre-line; }
+/* A long text ends after a few lines, so a toast never covers the window; the whole of it is in the title. */
+.ui-toast__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; line-clamp: 7; overflow: hidden; min-width: 0; white-space: pre-line; }
 .ui-toast__count { flex: none; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .ui-toast__action { flex: none; margin-left: auto; }
 
 .ui-toast--sticky { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-4); }
 /* A long text scrolls, so the close button never leaves the window. */
-.ui-toast--sticky .ui-toast__text { grid-area: 1 / 1; max-height: 30vh; overflow-y: auto; }
+.ui-toast--sticky .ui-toast__text { grid-area: 1 / 1; display: block; max-height: 30vh; overflow-y: auto; }
 .ui-toast--sticky .ui-toast__close { grid-area: 1 / 2; }
 .ui-toast--sticky .ui-toast__action { grid-area: 2 / 1; justify-self: start; margin-left: 0; }
 .ui-toast--sticky .ui-toast__count { grid-area: 2 / 2; justify-self: end; }

@@ -142,7 +142,22 @@ export interface GitDiffResult {
   binary: boolean;
 }
 
-export interface GitOpResult { message: string }
+/**
+ * What a change did, in numbers and names read from the repository itself (never from git's texts); `gitDoneText`
+ * (gitSummary.ts) says it in the language of the app.
+ *   pulled     commits 0: nothing new; files: how many the pull changed
+ *   fetched    updated: something new came; behind: commits that wait for a pull (null: the branch tracks nothing)
+ *   pushed     commits 0: nothing to send; created: the branch is new there; commits null: not known
+ */
+export type GitOpSummary =
+  | { kind: 'pulled'; commits: number; files: number | null }
+  | { kind: 'fetched'; updated: boolean; behind: number | null }
+  | { kind: 'pushed'; target: string; commits: number | null; created: boolean }
+  | { kind: 'committed'; hash: string; subject: string }
+  | { kind: 'switched'; branch: string };
+
+/** `message`: git's own last words without progress; `summary` is missing when it could not be made (the change still worked). */
+export interface GitOpResult { message: string; summary?: GitOpSummary }
 
 // ---------- requests ----------
 
@@ -429,12 +444,29 @@ export function redactSecrets(value: string): string {
 }
 
 /**
- * What the user sees of git's output: no credentials, no ANSI, no "hint:" advice lines (unless they are all there is), collapsed
+ * A line of progress of git, git-lfs or a server ("Updating files: 90% (2208/2453)", "remote: Counting objects: 5, done.").
+ * The words before the colon are translated by git, so only the shape counts.
+ */
+const PROGRESS = /^(?:remote: *)?(?:[^:%]+: +[0-9]{1,3}% \([0-9]+\/[0-9]+\)(?:,.*)?|[^:%]+: +[0-9]+, [^ ,:]+\.|Total [0-9]+ \(delta [0-9]+\), reused .*)$/;
+
+/** Git's output without its progress: a line drawn over itself with carriage returns keeps what it showed last. */
+export function withoutProgress(value: string): string {
+  return value.split('\n').flatMap((line) => {
+    const parts = line.split('\r');
+    const kept = parts.filter((part) => !PROGRESS.test(part.replace(/^ +| +$/g, '')));
+    const last = kept.filter((part) => part.trim()).at(-1);
+    if (last !== undefined) return [last];
+    return kept.length < parts.length ? [] : [kept.join('')];
+  }).join('\n');
+}
+
+/**
+ * What the user sees of git's output: no credentials, no ANSI, no progress, no "hint:" advice lines (unless they are all there is), collapsed
  * blank lines, the tail when it is long.
  */
 export function trimGitText(value: string, max = 600): string {
   // eslint-disable-next-line no-control-regex
-  const clean = redactSecrets(value).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '');
+  const clean = withoutProgress(redactSecrets(value).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, ''));
   const withoutHints = clean.split('\n').filter((line) => !/^hint:/i.test(line)).join('\n');
   const text = (withoutHints.trim() ? withoutHints : clean).replace(/\n{3,}/g, '\n\n').trim();
   return text.length > max ? `…${text.slice(text.length - max).trimStart()}` : text;

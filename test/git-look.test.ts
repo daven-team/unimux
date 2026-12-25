@@ -19,6 +19,7 @@ const commit = (hash: string, parents: string[], refs: object[] = []) => ({ hash
 const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
 let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
 let worktreesAnswer: ((prefer?: string) => Promise<unknown>) | null = null; let commitAnswer: Promise<unknown> | null = null; let statusReads = 0;
+let pullAnswer: unknown;
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
@@ -33,6 +34,7 @@ beforeAll(async () => {
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
     diff: async () => ok(diff),
     clone: (...args: unknown[]) => { calls.push(['clone', ...args]); return cloneResult; },
+    pull: async () => pullAnswer,
     commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
@@ -327,5 +329,36 @@ describe('publishing on GitHub', () => {
     expect([name.getAttribute('aria-invalid'), dialog.querySelector('[role="alert"]')!.textContent]).toEqual(['true', 'Taken']);
     await press(name, 'Escape');
     expect(tid('dialog-git-publish')).toBeNull();
+  });
+});
+
+describe('what an action of the panel says', () => {
+  it('says in one sentence what a pull did, and shows an error short with the rest behind Details', async () => {
+    const { ToastHost, clearToasts } = await import(/* @vite-ignore */ `${base}ui/Toast`);
+    clearToasts();
+    const toast = () => tid('toast')?.querySelector('.ui-toast__text')?.textContent ?? '';
+    status = { ...status, upstream: 'origin/main', hasRemote: true };
+    pullAnswer = ok({ message: 'Updating files: 100% (2453/2453), done.', summary: { kind: 'pulled', commits: 12, files: 2453 } });
+    const pull = async () => {
+      await until(() => tid('git-more') && !(tid('git-more') as HTMLButtonElement).disabled);
+      await click(tid('git-more')!);
+      const item = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === 'Pull');
+      await until(() => item() && item()!.getAttribute('aria-disabled') !== 'true');
+      await click(item()!);
+    };
+    mounted = await mount(h('div', null, h(GitPanel), h(ContextMenuHost), h(ToastHost)));
+    await pull();
+    await until(() => toast());
+    expect(toast()).toBe('Commits pulled: 12, files changed: 2453');
+    await act(async () => clearToasts());
+    const error = Array.from({ length: 9 }, (_, i) => `error: file ${i}`).join('\n');
+    pullAnswer = { ok: false, code: 'failed', error };
+    await pull();
+    await until(() => toast());
+    expect(toast()).toBe('Git: error: file 0 …\nerror: file 6\nerror: file 7\nerror: file 8');
+    await click(tid('toast')!.querySelector('button')!);
+    await until(() => store.getUi().dialog);
+    expect(store.getUi().dialog.body).toBe(error);
+    await act(async () => { store.setUi({ dialog: null }); clearToasts(); });
   });
 });

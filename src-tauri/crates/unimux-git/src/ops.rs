@@ -23,8 +23,8 @@ use crate::js::JsNum;
 use crate::runner::DIFF_CAP;
 use crate::shared::{
     self, GIT_COMMIT_FILE_LIMIT, GIT_MAX_FILES, GitBranch, GitCheckoutRequest, GitCommitDetails, GitCommitRequest,
-    GitDiffRequest, GitDiffResult, GitDiffSource, GitLogPage, GitLogRequest, GitOpResult, GitPathsRequest, GitProjectRelation,
-    GitPushRequest, GitPushTarget, GitStatus, RelationKind,
+    GitDiffRequest, GitDiffResult, GitDiffSource, GitLogPage, GitLogRequest, GitOpResult, GitOpSummary, GitPathsRequest,
+    GitProjectRelation, GitPushRequest, GitPushTarget, GitStatus, RelationKind,
 };
 use crate::text::{is_js_space, js_trim, redact_secrets, trim_git_text};
 use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, paths, trust};
@@ -41,6 +41,9 @@ pub const NOTHING_STAGED: &str = "Nic nie jest dodane do commita. Dodaj najpierw
 pub const DIRTY: &str = "Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.";
 pub const NO_SUCH_BRANCH: &str = "Nie ma takiej gałęzi.";
 pub const REMOTE_EXISTS: &str = "To repozytorium ma już zdalne repozytorium.";
+
+/// The longest a read for the summary of a change may take: the change is done, so the user never waits for its numbers.
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What publishing needs to know before anything is created on GitHub (`publishInfo`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -98,7 +101,7 @@ pub fn op_message(out: &RunOutput, fallback: &str) -> GitOpResult {
     let text = trim_git_text(&format!("{}\n{}", out.stdout, out.stderr), 400);
     let kept: Vec<&str> = text.split('\n').map(js_trim).filter(|l| !l.is_empty() && !is_hint(l)).collect();
     let tail = kept[kept.len().saturating_sub(2)..].join(" ");
-    GitOpResult { message: if tail.is_empty() { fallback.to_string() } else { tail } }
+    GitOpResult { message: if tail.is_empty() { fallback.to_string() } else { tail }, summary: None }
 }
 
 /// Ends a write however it ends (an answer, an error, a dropped request): the repository is free again, its cached root, scan,
@@ -532,11 +535,90 @@ impl Git {
         self.network_with(cwd, args, timeout, auth.as_deref()).await
     }
 
+    // ---------- summaries (what a change did; None whenever a read fails, the change itself never does for them) ----------
+
+    /// A quick local read for a summary, trimmed; `ok_codes`: exit codes besides 0 that are an answer.
+    async fn summary_read(&self, root: &str, args: &[&str], ok_codes: &[i32]) -> GitResult<String> {
+        // A partial clone must not fetch what it left out just to be counted.
+        let env = vec![("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
+        let timeout = SUMMARY_TIMEOUT.min(self.options().read_timeout);
+        let options = RunOptions { env, ok_codes: ok_codes.to_vec(), ..RunOptions::read(timeout) };
+        self.run(root, args, &options).await.map(|out| js_trim(&out.stdout).to_string())
+    }
+
+    async fn fact(&self, root: &str, args: &[&str]) -> Option<String> {
+        self.summary_read(root, args, &[]).await.ok()
+    }
+
+    /// The commit a name stands for; `Ok(None)`: there is none (git exits with 1), an error: nobody knows.
+    async fn commit_of(&self, root: &str, name: &str) -> GitResult<Option<String>> {
+        let spec = format!("{name}^{{commit}}");
+        let hash = self.summary_read(root, &["rev-parse", "--verify", "--quiet", &spec], &[1]).await?;
+        Ok(Some(hash).filter(|hash| !hash.is_empty()))
+    }
+
+    /// `git rev-list --count <range>`.
+    async fn count(&self, root: &str, range: &[&str]) -> Option<u64> {
+        self.fact(root, &[&["rev-list", "--count"], range, &["--"]].concat()).await?.parse().ok()
+    }
+
+    /// How many files differ between two commits (a file only moved counts once); reads no file contents.
+    async fn files_between(&self, root: &str, from: &str, to: &str) -> Option<u64> {
+        let args = ["diff-tree", "-r", "-z", "-M100%", "--name-only", "--no-ext-diff", from, to];
+        let names = self.fact(root, &args).await?;
+        Some(names.split('\0').filter(|name| !name.is_empty()).count() as u64)
+    }
+
+    /// The remote branches and the tags with their commits, to see whether a fetch brought anything.
+    async fn known_refs(&self, root: &str) -> Option<String> {
+        self.fact(root, &["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes", "refs/tags"]).await
+    }
+
+    async fn pulled(&self, root: &str, before: GitResult<Option<String>>) -> Option<GitOpSummary> {
+        let before = before.ok()?;
+        let after = self.commit_of(root, "HEAD").await.ok()??;
+        let Some(before) = before else {
+            // The first commits of an empty repository.
+            return Some(GitOpSummary::Pulled { commits: self.count(root, &[after.as_str()]).await?, files: None });
+        };
+        if before == after {
+            return Some(GitOpSummary::Pulled { commits: 0, files: Some(0) });
+        }
+        let range = format!("{before}..{after}");
+        let range = [range.as_str()];
+        let (commits, files) = tokio::join!(self.count(root, &range), self.files_between(root, &before, &after));
+        Some(GitOpSummary::Pulled { commits: commits?, files })
+    }
+
+    async fn fetched(&self, root: &str, before: Option<String>) -> Option<GitOpSummary> {
+        let (after, behind) = tokio::join!(self.known_refs(root), self.count(root, &["HEAD..@{upstream}"]));
+        Some(GitOpSummary::Fetched { updated: before? != after?, behind })
+    }
+
+    /// Read before the push: afterwards git knows the branch as sent.
+    async fn to_push(&self, root: &str, branch: &str, remote: &str, target: &str) -> Option<GitOpSummary> {
+        let local = format!("refs/heads/{branch}");
+        let sent = self.commit_of(root, &format!("refs/remotes/{remote}/{target}")).await.ok()?;
+        let commits = match &sent {
+            Some(sent) => self.count(root, &[&format!("{sent}..{local}")]).await,
+            None => self.count(root, &[&local, "--not", &format!("--remotes={remote}")]).await,
+        };
+        Some(GitOpSummary::Pushed { target: format!("{remote}/{target}"), commits, created: sent.is_none() })
+    }
+
+    async fn committed(&self, root: &str) -> Option<GitOpSummary> {
+        let line = self.fact(root, &["log", "-1", "--no-show-signature", "--format=%h%x00%s"]).await?;
+        let (hash, subject) = line.split_once('\0')?;
+        Some(GitOpSummary::Committed { hash: hash.to_string(), subject: redact_secrets(subject) })
+    }
+
     /// `fetch(dir, requestId, scope)`.
     pub async fn fetch(&self, dir: &str, request_id: &str, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
-            Ok(op_message(&self.network(&root, &["fetch"], timeout, true).await?, "OK"))
+            let before = self.known_refs(&root).await;
+            let done = op_message(&self.network(&root, &["fetch"], timeout, true).await?, "OK");
+            Ok(GitOpResult { summary: self.fetched(&root, before).await, ..done })
         })
         .await
     }
@@ -546,7 +628,9 @@ impl Git {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
             let args = ["pull", "--ff-only", "--no-rebase", "--no-edit"];
-            Ok(op_message(&self.network(&root, &args, timeout, true).await?, "OK"))
+            let before = self.commit_of(&root, "HEAD").await;
+            let done = op_message(&self.network(&root, &args, timeout, true).await?, "OK");
+            Ok(GitOpResult { summary: self.pulled(&root, before).await, ..done })
         })
         .await
     }
@@ -578,7 +662,9 @@ impl Git {
             }
             args.push(target.remote.clone());
             args.push(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
-            Ok(op_message(&self.network(&root, &args, timeout, true).await?, "OK"))
+            let summary = self.to_push(&root, &branch, &target.remote, &target.branch).await;
+            let done = op_message(&self.network(&root, &args, timeout, true).await?, "OK");
+            Ok(GitOpResult { summary, ..done })
         })
         .await
     }
@@ -627,7 +713,8 @@ impl Git {
                 return fail(GitErrorCode::Invalid, NOTHING_STAGED);
             }
             let options = RunOptions { input: Some(req.message.replace("\r\n", "\n")), ..self.write_options(timeout) };
-            Ok(op_message(&self.run(&root, &["commit", "-F", "-"], &options).await?, "OK"))
+            let done = op_message(&self.run(&root, &["commit", "-F", "-"], &options).await?, "OK");
+            Ok(GitOpResult { summary: self.committed(&root).await, ..done })
         })
         .await
     }
@@ -648,7 +735,10 @@ impl Git {
             }
             let args: Vec<&str> =
                 if req.remote { vec!["switch", "--track", req.branch.as_str()] } else { vec!["switch", req.branch.as_str()] };
-            Ok(op_message(&self.run(&root, &args, &self.write_options(timeout)).await?, "OK"))
+            let done = op_message(&self.run(&root, &args, &self.write_options(timeout)).await?, "OK");
+            // A remote branch became a local one with a name of its own.
+            let branch = if req.remote { self.head_branch(&root).await } else { Some(req.branch.clone()) };
+            Ok(GitOpResult { summary: branch.map(|branch| GitOpSummary::Switched { branch }), ..done })
         })
         .await
     }
@@ -744,6 +834,9 @@ mod tests {
         );
         assert_eq!(op_message(&out("  only  \n", ""), "OK").message, "only");
         assert_eq!(op_message(&out("hint: a\n", "warning: b"), "fallback").message, "fallback");
+        let progress = "Updating files:  91% (2233/2453)\rUpdating files: 100% (2453/2453), done.\n";
+        assert_eq!(op_message(&out("", progress), "OK").message, "OK");
+        assert_eq!(op_message(&out(" 1 file changed\n", progress), "OK").message, "1 file changed");
     }
 
     #[test]

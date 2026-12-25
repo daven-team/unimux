@@ -3,6 +3,7 @@
 // a new folder the user picks and adds it as a project ("..." menu of the panel). Main checks the address and runs git clone.
 import { useEffect, useRef, useState } from 'react';
 import { cloneFolderName, INVALID_CLONE_URL, isCloneUrl, isSafeFolderName } from '../../../shared/git';
+import { gitErrorText } from '../../../shared/gitSummary';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { addProjectFolder } from '../actions';
@@ -91,7 +92,7 @@ export function GitCloneDialog({ target, onClose }: { target: CloneTarget; onClo
           </Field>
         </>}
         {busy && <div className="git-clone-progress" role="status"><Spinner />{tr('Klonowanie…')}</div>}
-        {error && <Callout tone="danger">{errorText(error)}</Callout>}
+        {error && <Callout tone="danger"><span className="git-error-text">{gitErrorText(errorText(error))}</span></Callout>}
       </div>
     </Dialog>
   );

@@ -154,6 +154,7 @@
 .git-clone-parent { display: flex; align-items: flex-end; gap: var(--space-4); }
 .git-clone-parent > .ui-field { flex: 1; }
 .git-clone-parent > .ui-button { flex: none; }
+.git-error-text { white-space: pre-line; }
 .git-clone-progress { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
 
 @media (prefers-reduced-motion: reduce) {

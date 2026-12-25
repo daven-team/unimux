@@ -103,6 +103,13 @@ describe('output text', () => {
     expect(trimGitText('\x1b[31mred\x1b[0m\r\n\n\n\nafter\n')).toBe('red\n\nafter');
     expect(trimGitText("hint: Diverging branches can't be fast-forwarded\nhint:\nfatal: Not possible to fast-forward, aborting.\n")).toBe('fatal: Not possible to fast-forward, aborting.');
     expect(trimGitText('hint: only advice')).toBe('hint: only advice');
+    // the toast of 1.3.0's test build: progress drawn over itself
+    const progress = 'Updating files:  90% (2208/2453)\rUpdating files:  91% (2233/2453)\rUpdating files: 100% (2453/2453), done.\n';
+    expect(trimGitText(progress)).toBe('');
+    expect(trimGitText(`${progress}error: unable to create file a\n`)).toBe('error: unable to create file a');
+    expect(trimGitText('Aktualizowanie plików:  40% (4/10)\rerror: disk full\nfatal: x')).toBe('error: disk full\nfatal: x');
+    expect(trimGitText('remote: Counting objects: 100% (2/2), done.\x1b[K\nremote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0\nfatal: early EOF')).toBe('fatal: early EOF');
+    expect(trimGitText('coverage: 80% (8/10) is too low\nerrors: 5')).toBe('coverage: 80% (8/10) is too low\nerrors: 5');
     const long = trimGitText('x'.repeat(2000), 100);
     expect(long.length).toBeLessThanOrEqual(101);
     expect(long.startsWith('…')).toBe(true);
