@@ -9,13 +9,16 @@ import { withProviderChoices } from '../../../shared/providers';
 import type { AppState } from '../../../shared/types';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { builtinAgents, isDirectoryRead, listAgents, moodOf, nameOfAgent, unlistedAgent, type AgentSummary } from '../agent/agentDirectory';
+import { REQUESTS } from '../agent/chatRequests';
+import { contentOf } from '../agent/composerContent';
 import { focusComposer } from '../agent/focusComposer';
-import { initThreadIndex, listThreads } from '../agent/threadIndex';
+import { hasUnimuxTools } from '../agent/headerLogic';
+import { getThread, initThreadIndex, listThreads } from '../agent/threadIndex';
 import { catalogAgents } from '../catalog/agentFeed';
 import { featureFlags, featureOn } from '../features';
 import { openSettings } from '../settings/openSettings';
 import { orderedSettingsSections, searchableRows } from '../settings/registry';
-import { setAppMode } from '../shell/appModeActions';
+import { getAppMode, setAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
 import type { PaletteEntry } from './CommandPalette';
 
@@ -43,9 +46,14 @@ export async function readAgents(projectId: string | null): Promise<readonly Age
   return [...builtinAgents(views), ...catalogAgents(own, views, agentModeSettingsOf(settings).defaultPermission)];
 }
 
+/** Agent mode's own state, once Agent mode is what the window shows. */
+let chat: typeof import('../agent/agentUi') | null = null;
+
 /** The threads as they are now. */
 export async function readThreads(): Promise<readonly ChatThread[]> {
   if (!featureOn('agentMode')) return [];
+  // The chat is loaded where it is on the screen: only there one can be asked for something.
+  if (getAppMode() === 'agent') chat = await import('../agent/agentUi');
   await initThreadIndex();
   return listThreads();
 }
@@ -106,6 +114,21 @@ function newThreadEntries(agents: readonly AgentSummary[], projectId: string | n
   }));
 }
 
+/** What the agent of the chat on the screen can make of it. The words go into the composer, never over what the user began there. */
+function requestEntries(tr: Translate): PaletteEntry[] {
+  if (getAppMode() !== 'agent') return [];
+  const id = chat?.useAgentUi.getState().visibleThreadId;
+  const thread = id ? getThread(id) : undefined;
+  if (!thread || thread.archived || !hasUnimuxTools(thread.provider)) return [];
+  return REQUESTS.map(({ id: request, label, icon, text }) => ({
+    id: `request:${request}`,
+    kind: tr('Akcja'),
+    title: tr(label),
+    icon,
+    run: () => inChat((ui) => ui.useAgentUi.setState({ composerSeed: { key: thread.id, text: [contentOf(thread.id).text.trimEnd(), tr(text)].filter(Boolean).join('\n\n') } })),
+  }));
+}
+
 /** The sections of Settings and their rows. The rows of the shortcuts are left out: they have the names of the actions. */
 export function settingsEntries(tr: Translate): PaletteEntry[] {
   const flags = featureFlags();
@@ -138,6 +161,7 @@ export function settingsEntries(tr: Translate): PaletteEntry[] {
 export function moreRows(threads: PaletteEntry[], { agents }: PaletteSources, settings: PaletteEntry[], projectId: string | null, tr: Translate): AddedRows<PaletteEntry>[] {
   return [
     { rows: threads, limit: MAX_THREADS },
+    { rows: requestEntries(tr), limit: REQUESTS.length },
     { rows: newThreadEntries(agents, projectId, tr), limit: MAX_AGENTS },
     { rows: settings, limit: MAX_SETTINGS },
   ];

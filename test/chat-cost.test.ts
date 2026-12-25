@@ -6,7 +6,7 @@ import * as costText from '../src/renderer/src/agent/costText';
 import { threadCostText, todayCost, turnCostText } from '../src/renderer/src/agent/costText';
 import type { SessionCost, UsageReport } from '../src/shared/usageLedger';
 import { formatUsd } from '../src/shared/usageView';
-import { axeViolations, hover, leave, mount, type Mounted } from './helpers/dom';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 const tokens = { inputUncached: 1, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 1, reasoning: null };
 const base = { model: 'm', tokens, reportedCostUsd: null, source: 'result' as const };
@@ -46,7 +46,7 @@ describe('chat costs', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let index: any; let Header: any; let AgentTab: any; let Footer: any; let List: any;
+let React: any; let store: any; let index: any; let AgentTab: any; let RowThread: any; let Footer: any; let List: any;
 let mounted: Mounted | null = null;
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const costs = vi.fn<(q: object) => Promise<Record<string, SessionCost>>>();
@@ -75,9 +75,9 @@ beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   store = await load('store');
   index = await load('agent/threadIndex');
-  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
   AgentTab = (await load('agent/AgentTab')).default;
   ({ TurnFooter: Footer } = await load('agent/cards/TurnFooter'));
+  ({ RowThread } = await load('agent/cards/threadContext'));
   ({ AgentList: List } = await load('agent/AgentList'));
   const { setProviderViews } = await load('agent/agentDirectory');
   setProviderViews(['claude', 'codex'].map((id) => ({ id, displayName: id, enabled: true, agentReady: true })));
@@ -103,6 +103,15 @@ describe('cost of a turn', () => {
     expect(q('chat-turn-cost-t:1').textContent).toBe('$0.12');
     expect(q('chat-turn-cost-t:1').title).toBe('API price estimate');
   });
+  it('has the name of the model, not its id', async () => {
+    mounted = await footer({ ...base, model: 'claude-opus-5-6', costUsd: null });
+    const names = () => [...mounted!.container.querySelectorAll('span')].map((s) => s.textContent);
+    expect(names()).toContain('claude-opus-5-6');
+    await mounted.unmount();
+    await emit('chat:threads', { upserts: [thread('main')], removed: [] });
+    mounted = await mount(React.createElement(RowThread, { value: 'main' }, React.createElement(Footer, { entry: { kind: 'turnEnd', turnId: 't:1', status: { status: 'completed' }, durationMs: 1, usage: { ...base, model: 'claude-opus-5-6', costUsd: null } } })));
+    expect(names()).toContain('Opus 5.6');
+  });
   it('is left out while it is not known', async () => {
     mounted = await footer({ ...base, costUsd: null });
     expect(q('chat-turn-cost-t:1')).toBeNull();
@@ -110,50 +119,7 @@ describe('cost of a turn', () => {
 });
 
 describe('cost of a thread', () => {
-  const show = async (o: object = { costUsd: 1.84 }) => { mounted = await mount(React.createElement(Header, { thread: thread('main', o), draft: null })); };
-  const card = () => q('chat-cost-card');
-  const lines = () => [...card().children].map((el) => [...el.children].map((c) => c.textContent).join(' ') || el.textContent);
-  const click = (el: HTMLElement) => act(async () => { el.click(); });
-
-  it('explains itself on hover with what the ledger knows, and follows its changes', async () => {
-    costs.mockResolvedValue({ main: cost() });
-    vi.useFakeTimers();
-    await show();
-    expect(q('chat-cost').textContent).toBe('$1.84');
-    expect(costs).not.toHaveBeenCalled();
-    await hover(q('chat-cost'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    expect(costs).toHaveBeenCalledWith({ threadIds: ['main'] });
-    expect(lines()).toEqual(['Thread cost $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%']);
-
-    // A price the ledger lacks says nothing about the total.
-    costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null }) });
-    await ledgerChanged('other');
-    expect(costs).toHaveBeenCalledTimes(1);
-    await ledgerChanged('main');
-    expect(lines()).toEqual(['Thread cost $1.84']);
-    await leave(q('chat-cost'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(card()).toBeNull();
-    await ledgerChanged('main');
-    expect(costs).toHaveBeenCalledTimes(2);
-  });
-  it('names both sources of a mixed cost, and opens on a click', async () => {
-    costs.mockResolvedValue({ main: cost({ source: 'mixed', cacheHitRate: null }) });
-    await show();
-    await click(q('chat-cost'));
-    expect(lines()).toEqual(['Thread cost $1.84', 'reported by the provider + API price estimate $1.50']);
-    expect(await axeViolations(document.body)).toEqual([]);
-  });
-  it('marks a total that misses turns without a price', async () => {
-    costs.mockResolvedValue({ main: cost({ cacheHitRate: null }) });
-    await show({ costUsd: 1.84, costPartial: true });
-    expect(q('chat-cost').textContent).toBe('≥ $1.84');
-    expect(q('chat-cost').getAttribute('aria-label')).toBe('Thread cost: ≥ $1.84 (Some turns have no price)');
-    await click(q('chat-cost'));
-    expect(lines()).toEqual(['Thread cost ≥ $1.84', 'API price estimate $1.50', 'Some turns have no price']);
-  });
-  it('is told in full by the details too: a narrow head has no room for it', async () => {
+  it('is told in full by the details, with what the ledger knows, and follows its changes', async () => {
     costs.mockResolvedValue({ main: cost() });
     const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
     const tell = (o: object) => emit('chat:threads', { upserts: [thread('main', o)], removed: [] });
@@ -163,17 +129,14 @@ describe('cost of a thread', () => {
     const told = [...q('chat-details-cost').children].map((el) => [...el.children].map((c) => c.textContent).join(' ') || el.textContent);
     expect(told).toEqual(['≥ $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%', 'Some turns have no price']);
     expect(await axeViolations(document.body)).toEqual([]);
+    // A price the ledger lacks says nothing about the total.
+    costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null, source: 'mixed' }) });
+    await tell({ costUsd: 1.84 });
+    await ledgerChanged('main');
+    expect(q('chat-details-cost').textContent).toBe('$1.84');
     await tell({ costUsd: null });
     expect(q('chat-details-cost')).toBeNull();
     await act(async () => useAgentUi.setState({ visibleThreadId: null }));
-  });
-  it('shows its total alone while the ledger has nothing, and no cost it does not know', async () => {
-    await show();
-    await click(q('chat-cost'));
-    expect(lines()).toEqual(['Thread cost $1.84']);
-    await mounted!.unmount();
-    await show({ costUsd: null, tokens });
-    expect(q('chat-cost')).toBeNull();
   });
 });
 

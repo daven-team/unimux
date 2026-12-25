@@ -86,21 +86,11 @@ export async function checkCosts(page, { home }) {
 
     const { costUsd } = await threadOf(id);
     assert(Math.abs(costUsd - turns.length * TURN_USD) < 1e-9, `${provider}: the thread costs ${costUsd}`);
-    await waitFor(page, `${element(tid('chat-cost'))}?.textContent === ${js(money(costUsd))}`, 15000, `${money(costUsd)} in the head of the chat`);
     // The ledger's line below the total; an estimate can be under a cent.
     const amount = counted.usd < 0.01 ? `<${money(0.01)}` : money(counted.usd);
-    // In a window of this size the head is too narrow for the cost, and the details tell all of it.
     await openRight(page, 'agent');
-    await waitFor(page, `(() => { const lines = ${element(tid('chat-details-cost'))}?.children; return lines?.[0].textContent === ${js(money(costUsd))} && !!lines[1]?.textContent.endsWith(${js(amount)}); })()`, 5000, `${money(costUsd)} and ${amount} in the details`);
+    await waitFor(page, `(() => { const lines = ${element(tid('chat-details-cost'))}?.children; return lines?.[0].textContent === ${js(money(costUsd))} && !!lines[1]?.textContent.endsWith(${js(amount)}); })()`, 15000, `${money(costUsd)} and ${amount} in the details`);
     await closeRight(page);
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-    await waitFor(page, `${element(tid('chat-cost'))}?.getBoundingClientRect().width > 0`, 5000, 'the cost in the head of a wide chat');
-    const at = await page.evaluate(`(() => { const r = ${element(tid('chat-cost'))}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    await waitFor(page, `${element(tid('chat-cost-card'))}?.children[1]?.textContent.endsWith(${js(amount)})`, 5000, `${amount} in the card of the cost`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-    await waitFor(page, `!${element(tid('chat-cost-card'))}`, 5000, 'the card of the cost closed');
-    await page.send('Emulation.clearDeviceMetricsOverride');
 
     // `ledger:changed` comes at most once in 15 s.
     await waitFor(page, `/\\d/.test(${element(tid(`agent-today-builtin-${provider}`))}?.title ?? '')`, 40000, `the cost of ${provider} today`);

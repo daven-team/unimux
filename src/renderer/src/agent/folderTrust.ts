@@ -9,7 +9,7 @@ import { FolderTrustQuestion } from './FolderTrustQuestion';
 const askFolderTrust = (folder: UntrustedFolder): Promise<boolean> => requestConfirm({
   title: tr('Ufasz temu folderowi?'),
   message: createElement(FolderTrustQuestion, { folder }),
-  confirmLabel: tr('Ufam i uruchom'),
+  confirmLabel: tr('Ufam temu folderowi'),
   cautious: true,
 });
 

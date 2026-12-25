@@ -7,9 +7,8 @@ import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { SpawnCapsRows } from '../../routines/SpawnCapsRows';
 import { update, useStore } from '../../store';
-import { Button, NumberField, SegmentedControl } from '../../ui';
+import { NumberField, SegmentedControl } from '../../ui';
 import { agentModeSettingsOf, turnStepsOf, type AgentModeSettings } from '../../../../shared/chat';
-import { updateSettings } from '../../../../shared/state';
 
 export function AgentModeSection() {
   const { tr } = useI18n();
@@ -46,10 +45,6 @@ export function AgentModeSection() {
         />
       </SettingRow>
       <MediaSpaceRow />
-      <SettingRow rowId="claudeNotice" title={tr('Pokaż ponownie informację o Claude')} htmlFor="settings-agent-mode-claudeNotice">
-        <Button id="settings-agent-mode-claudeNotice" disabled={!settings.agentModeNoticeSeen}
-          onClick={() => update((st) => updateSettings(st, { agentModeNoticeSeen: undefined }))}>{tr('Pokaż ponownie')}</Button>
-      </SettingRow>
     </SettingsGroup>
     <SpawnCapsRows value={agentMode.caps} onChange={(caps) => save('caps', caps)} />
   </>;

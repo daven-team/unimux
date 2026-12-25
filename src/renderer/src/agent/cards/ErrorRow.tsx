@@ -1,5 +1,6 @@
 import type { ProviderId } from '../../../../shared/providers';
 import { errorText, tr as say, useI18n } from '../../i18n';
+import { openModelPicker } from '../../models/ModelPicker';
 import { useProviderLimits } from '../../shell/extraLimits';
 import { toast } from '../../store';
 import { Button } from '../../ui/Button';
@@ -45,6 +46,7 @@ export function ErrorRow({ entry: { status, turnId, usage }, threadId }: { entry
       actions={(
         <>
           {step && status.kind === 'auth' && provider && <SignInButton provider={provider} />}
+          {step && (status as { modelRefused?: boolean }).modelRefused === true && <Button size="sm" testId={`chat-other-model-${turnId}`} onClick={() => openModelPicker(threadId)}>{tr('Wybierz inny model')}</Button>}
           {step && <NextStepButton threadId={threadId} turnId={turnId} step={step} />}
           <Button size="sm" variant="ghost" icon="copy" testId={`chat-diagnostics-${turnId}`} onClick={() => void copyDiagnostics(threadId)}>{tr('Kopiuj diagnostykę')}</Button>
         </>

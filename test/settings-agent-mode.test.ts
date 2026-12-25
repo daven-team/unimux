@@ -17,7 +17,7 @@ const { AGENT_MODE_ROWS, AGENT_MODE_RANGES, setAgentModeField } = (await import(
 
 describe('Settings > Tryb Agent', () => {
   it('declares its rows in order', () => {
-    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'claudeNotice', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
+    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
   });
   it('clamps through the agent mode normalizer and never stores full access as default', () => {
     const s = defaultState('win32').settings;
@@ -54,7 +54,7 @@ describe('the section', { timeout: 60_000 }, () => {
     ({ SettingsSectionContext: SectionContext } = await import(/* @vite-ignore */ `${src}components/SettingRow`));
   }, 60_000);
   beforeEach(async () => {
-    store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined, agentModeNoticeSeen: true } }));
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined } }));
     view = await mount(React.createElement(SectionContext.Provider, { value: 'agentMode' }, React.createElement(Section)));
   });
   afterEach(() => view.unmount());
@@ -79,12 +79,6 @@ describe('the section', { timeout: 60_000 }, () => {
     await typeInto(numberOf('capsPerMinute'), '3');
     await blur(numberOf('capsPerMinute'));
     expect(saved().agentMode).toEqual({ ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perMinute: 3 } });
-  });
-  it('brings the Claude notice back', async () => {
-    const button = row('claudeNotice').querySelector('button')!;
-    await click(button);
-    expect(saved().agentModeNoticeSeen).toBeUndefined();
-    expect(button.disabled).toBe(true);
   });
   it('folds the steps of a finished turn until the user wants them open', async () => {
     const { turnStepsOf } = await import('../src/shared/chat');

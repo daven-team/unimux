@@ -204,6 +204,16 @@ describe('the buttons after a turn', () => {
       expect(q(`chat-diagnostics-${t}:1`)).not.toBeNull();
     });
 
+  it('a refused model leads to the choice of another one, while it is the last turn', async () => {
+    const refused = Object.assign(failed(), { modelRefused: true });
+    await show('claude', (e) => [e.begin(1), e.end(1, refused), e.begin(2), e.end(2, refused)]);
+    expect([q(`chat-other-model-${t}:1`), q(`chat-other-model-${t}:2`).textContent]).toEqual([null, 'Choose another model']);
+    const { useModelPickerCall } = await import(/* @vite-ignore */ `${src}models/ModelPicker`);
+    await click(q(`chat-other-model-${t}:2`));
+    expect(useModelPickerCall.getState().key).toBe(t);
+    useModelPickerCall.setState({ key: null });
+  });
+
   it('only the last turn has them', async () => {
     await show('claude', (e) => [e.begin(1), e.end(1, failed('auth')), e.begin(2), e.did(2), e.end(2, failed())]);
     expect([q(`chat-next-${t}:1`), q('chat-sign-in')]).toEqual([null, null]);

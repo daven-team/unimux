@@ -78,7 +78,7 @@ beforeEach(async () => {
     s: {
       ...st.s, libraryOpen: false, activeProjectId: 'p',
       projects: ['p', 'q', 'empty'].map((id) => ({ id, name: id, path: `C:/${id}`, color: '#3b82f6', tabs: [], archive: [] })),
-      settings: { ...st.s.settings, language: 'pl', appMode: 'agent', agentMode: { ...st.s.settings.agentMode, openThreads: [] } },
+      settings: { ...st.s.settings, language: 'pl', agentModeNoticeSeen: true, appMode: 'agent', agentMode: { ...st.s.settings.agentMode, openThreads: [] } },
     },
   }));
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null });

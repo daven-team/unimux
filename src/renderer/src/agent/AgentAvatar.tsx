@@ -8,8 +8,8 @@ import type { AgentSummary } from './agentDirectory';
 import { AgentFace } from './FaceSvg';
 import './agentAvatar.css';
 
-/** `live`: the line of a chat that says what the agent does. */
-export const AVATAR_PX = { xs: 16, sm: 20, live: 28, md: 32, lg: 40, xl: 88 } as const;
+/** `live`: the line of a chat that says what the agent does. `start`: an empty chat. */
+export const AVATAR_PX = { xs: 16, sm: 20, live: 28, md: 32, lg: 40, start: 64, xl: 88 } as const;
 export type AvatarSize = keyof typeof AVATAR_PX;
 
 export type AvatarAgent = Pick<AgentSummary, 'provider' | 'color' | 'face' | 'builtin'>;
@@ -29,7 +29,7 @@ export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 
   return (
     <span className={cx('agent-avatar', `agent-avatar--${size}`)} data-agent-icon={face} data-mood={mood} data-user-color="" aria-hidden="true">
       <AgentFace face={face} color={color} mood={mood} size={px} canMove={size === 'live' || px >= AVATAR_PX.lg} />
-      {builtin && px >= AVATAR_PX.md && <span className="agent-avatar__provider"><ProviderIcon provider={provider} size={size === 'xl' ? 20 : 12} /></span>}
+      {builtin && px >= AVATAR_PX.md && <span className="agent-avatar__provider"><ProviderIcon provider={provider} size={size === 'xl' ? 20 : size === 'start' ? 16 : 12} /></span>}
       {mark && <StatusMark kind={mark} className="agent-avatar__mark" />}
     </span>
   );

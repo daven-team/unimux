@@ -12,6 +12,8 @@ import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
 import { ChatView } from './ChatView';
+import { NoAgentReady, useNoAgent } from './NoAgentReady';
+import { noteProviderViews } from './providerReady';
 import { useChatInFrame } from './rightPanelActions';
 import { initThreadIndex, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
@@ -40,7 +42,11 @@ function useThreadFeed(): void {
 
 function useProviderFeed(): readonly ProviderView[] {
   const { views, loading, failed } = useProviders();
-  useEffect(() => { if (!loading && !(failed && views.length === 0)) setProviderViews(views); }, [views, loading, failed]);
+  useEffect(() => {
+    if (loading || failed && views.length === 0) return;
+    setProviderViews(views);
+    noteProviderViews(views);
+  }, [views, loading, failed]);
   return views;
 }
 
@@ -52,14 +58,17 @@ export function AgentMain() {
   const draft = useAgentUi((ui) => ui.draft);
   useChatInFrame(thread !== null || draft !== null);
   const hasProject = useStore((st) => st.s.activeProjectId !== null);
+  const { isNone, onPick } = useNoAgent();
   const worktree = thread?.worktree?.path;
   useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
     <div className="agent-main" data-testid="agent-main">
-      {thread || draft ? (
+      {hasProject && isNone ? (
+        <NoAgentReady onPick={onPick} />
+      ) : thread || draft ? (
         <ChatView thread={thread} draft={draft} />
       ) : hasProject
-        ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />
+        ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy czat')} />
         : (
           <EmptyState icon="chat" title={tr('Najpierw dodaj projekt')} testId="agent-no-project"
             actions={<Button variant="primary" icon="plus" testId="agent-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />

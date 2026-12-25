@@ -12,7 +12,6 @@ export const AGENT_MODE_ROWS: readonly SettingsRowDef[] = [
   { id: 'archiveAfterDays', titleKey: 'Archiwizuj nieużywane wątki po (dniach, 0 = nigdy)', keywords: ['archiwum'] },
   { id: 'turnSteps', titleKey: 'Kroki zakończonej tury', descriptionKey: 'Gdy agent skończy, jego kroki są jednym wierszem, który otwiera kliknięcie. Odpowiedź oraz obrazy i pliki, które Ci przekazał, zostają na widoku. Zmiany w plikach zobaczysz po otwarciu wiersza.' },
   { id: 'mediaSpace', titleKey: 'Obrazy i pliki czatów', descriptionKey: 'unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.' },
-  { id: 'claudeNotice', titleKey: 'Pokaż ponownie informację o Claude', keywords: ['Claude'] },
   { id: 'capsPerProject', titleKey: 'Najwięcej agentów w projekcie', keywords: ['Agenci uruchamiani przez agentów'] },
   { id: 'capsMaxDepth', titleKey: 'Najgłębsze zagnieżdżenie', keywords: ['Agenci uruchamiani przez agentów'] },
   { id: 'capsPerMinute', titleKey: 'Uruchomień na minutę', keywords: ['Agenci uruchamiani przez agentów'] },

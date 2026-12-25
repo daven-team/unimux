@@ -1,32 +1,22 @@
 /** Sends a request of the user to an agent while they stay where they are. Reached only through `import()`: it brings the chat along. */
-import type { ChatErrorCode } from '../../../shared/chat';
 import type { ProviderId, ProviderView } from '../../../shared/providers';
 import type { Settings } from '../../../shared/types';
 import { getS } from '../store';
 import { BUILTIN, builtinAgents } from './agentDirectory';
 import { startFromDraft } from './agentUi';
 import { ChatRequestError } from './chatErrors';
+import { whyNotReady } from './providerReady';
 import { requestProvider } from './requestProvider';
-
-/**
- * Why no chat can start with a provider, `null` when one can. `agentReady` tells of the version alone, never of the sign-in. As
- * long as the version is not known the service decides: it waits for the search and has the words for what it finds.
- */
-function obstacle({ status, version, agentReady, signedIn }: ProviderView): ChatErrorCode | null {
-  if (status === 'notInstalled') return 'notInstalled';
-  if (version !== undefined && !agentReady) return 'versionTooOld';
-  return signedIn === false ? 'signedOut' : null;
-}
 
 /** The default provider when it is ready or still being looked for, else a ready one, else one of which too little is known. */
 function chooseProvider(views: readonly ProviderView[], settings: Settings): ProviderId {
   const able = views.filter((v) => builtinAgents([v]).length > 0);
   const choose = (from: readonly ProviderView[]) => requestProvider(from.map((v) => v.id), settings);
-  const free = able.filter((v) => obstacle(v) === null);
+  const free = able.filter((v) => whyNotReady(v) === null);
   const provider = choose([...free.filter((v) => v.agentReady), ...free.filter((v) => !v.agentReady && v.status === 'connecting')]) ?? choose(free);
   if (provider !== undefined) return provider;
   const wanted = able.find((v) => v.id === choose(able));
-  throw new ChatRequestError({ code: (wanted && obstacle(wanted)) ?? 'notInstalled' });
+  throw new ChatRequestError({ code: (wanted && whyNotReady(wanted)) ?? 'notInstalled' });
 }
 
 /**

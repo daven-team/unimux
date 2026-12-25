@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatErrorText, failureText, needsProviderSettings } from '../src/renderer/src/agent/chatErrors';
-import { claudeUsesApiKey, lastTurn, modelChoices, permissionChoices, permissionNote, shouldShowClaudeNotice, visibleModels } from '../src/renderer/src/agent/headerLogic';
+import { claudeUsesApiKey, isNoticeDue, lastTurn, modelChoices, permissionChoices, permissionNote } from '../src/renderer/src/agent/headerLogic';
 import { agentTransportOf } from '../src/renderer/src/agent/composerLogic';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import { translate } from '../src/shared/i18n';
@@ -10,15 +10,12 @@ import type { ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 describe('chat header', () => {
-  it('hides hidden models', () => {
-    expect(visibleModels([{ id: 'a', label: 'A' }, { id: 'b', label: 'B', hidden: true }, { id: 'c', label: 'C' }], ['c']).map((m) => m.id)).toEqual(['a']);
-  });
   it('keeps the chosen model on the list, and offers "default" only once', () => {
-    const models = [{ id: 'default', label: 'Default', default: true }, { id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
-    expect(modelChoices(models, ['b'], null).map((m) => m.id)).toEqual(['a']);
-    expect(modelChoices(models, ['b'], 'b').map((m) => m.label)).toEqual(['A', 'B']);
-    expect(modelChoices(models, undefined, 'gone')).toContainEqual({ id: 'gone', label: 'gone' });
-    expect(modelChoices([], undefined, null)).toEqual([]);
+    const models = [{ id: 'default', label: 'Default', default: true }, { id: 'a', label: 'A' }, { id: 'b', label: 'B', hidden: true }];
+    expect(modelChoices(models, null).map((m) => m.id)).toEqual(['a']);
+    expect(modelChoices(models, 'b').map((m) => m.label)).toEqual(['A', 'B']);
+    expect(modelChoices(models, 'gone')).toContainEqual({ id: 'gone', label: 'gone' });
+    expect(modelChoices([], null)).toEqual([]);
   });
   it('offers three permission levels', () => {
     expect(permissionChoices()).toEqual([
@@ -36,13 +33,12 @@ describe('chat header', () => {
     // What the modes of the others allow is up to them.
     for (const other of ['gemini', 'custom-mine']) expect(notes(other)).toEqual([expect.stringContaining('its own rules'), expect.stringContaining('if it has such a mode'), expect.stringContaining('if it has such a mode')]);
   });
-  it('shows the Claude notice once, only for a subscription sign-in', () => {
-    const base = { seen: undefined, provider: 'claude', sessionReady: true, usesApiKey: false };
-    expect(shouldShowClaudeNotice(base)).toBe(true);
-    expect(shouldShowClaudeNotice({ ...base, seen: true })).toBe(false);
-    expect(shouldShowClaudeNotice({ ...base, usesApiKey: true })).toBe(false);
-    expect(shouldShowClaudeNotice({ ...base, provider: 'codex' })).toBe(false);
-    expect(shouldShowClaudeNotice({ ...base, sessionReady: false })).toBe(false);
+  it('says once how Claude is used, only for a subscription sign-in', () => {
+    const base = { seen: undefined, provider: 'claude', usesApiKey: false };
+    expect(isNoticeDue(base)).toBe(true);
+    expect(isNoticeDue({ ...base, seen: true })).toBe(false);
+    expect(isNoticeDue({ ...base, usesApiKey: true })).toBe(false);
+    expect(isNoticeDue({ ...base, provider: 'codex' })).toBe(false);
     expect(claudeUsesApiKey(['ANTHROPIC_API_KEY'], undefined)).toBe(true);
     expect(claudeUsesApiKey(['OTHER'], [{ name: 'ANTHROPIC_AUTH_TOKEN', value: 'x' }])).toBe(true);
     expect(claudeUsesApiKey([], [{ name: 'ANTHROPIC_AUTH_TOKEN', value: '' }])).toBe(false);
@@ -62,16 +58,17 @@ describe('chat header', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let directory: any; let Header: any; let Notice: any; let hosts: any; let toastRows: any;
+let React: any; let store: any; let ui: any; let directory: any; let Header: any; let noteProviderViews: any; let hosts: any; let toastRows: any;
 let mounted: Mounted;
 let count = 0;
 let id = '';
 let seq = 0;
-const models = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const rename = vi.fn(); const diagnostics = vi.fn(); const archive = vi.fn();
+const models = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const rename = vi.fn(); const archive = vi.fn();
 const secretNames = vi.fn(); const openExternal = vi.fn(); const clipboardWrite = vi.fn();
 
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
 const thread = (o: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o });
+const view = (provider: string, o: object = {}) => ({ id: provider, displayName: provider, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, installMethods: [], runningSessions: 0, ...o });
 const ready = (o: object = {}): ThreadEvent => ({ type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:/p', capabilities: { ...caps, ...o } });
 const turn = (n: number): ThreadEvent[] => [
   { type: 'turnStarted', turnId: `t${n}`, origin: 'user' }, { type: 'userMessage', itemId: `t${n}:0`, text: 'hi', attachments: [] },
@@ -85,7 +82,7 @@ const click = (el: Element) => act(async () => { (el as HTMLElement).click(); })
 const pick = async (trigger: string, option: string) => { await click(q(trigger)); await click(q(option)); };
 const show = async (o: object = {}, draft: object | null = null) => {
   const t = draft ? null : thread(o);
-  await mounted.rerender(React.createElement('div', null, React.createElement(Header, { thread: t, draft }), t && React.createElement(Notice, { thread: t }), ...hosts()));
+  await mounted.rerender(React.createElement('div', null, React.createElement(Header, { thread: t, draft }), ...hosts()));
 };
 
 beforeAll(async () => {
@@ -93,8 +90,8 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(window, {
     mc: {
-      platform: 'win32', on: () => () => undefined, openExternal, clipboardWrite,
-      chat: { models, setModel, setPermission, rename, diagnostics, archive, visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      platform: 'win32', getUsage: async () => ({ providers: [] }), on: () => () => undefined, openExternal, clipboardWrite,
+      chat: { models, setModel, setPermission, rename, archive, visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       providers: { secretNames },
       applyStateEdit: () => new Promise(() => undefined),
     },
@@ -105,7 +102,7 @@ beforeAll(async () => {
   ui = await load('agent/agentUi');
   directory = await load('agent/agentDirectory');
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
-  ({ AgentModeNotice: Notice } = await load('agent/AgentModeNotice'));
+  ({ noteProviderViews } = await load('agent/providerReady'));
   const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));
   toastRows = toasts.toastRows;
@@ -114,113 +111,129 @@ beforeAll(async () => {
 beforeEach(async () => {
   id = `h${++count}`;
   for (const f of [setModel, setPermission, rename, archive]) f.mockReset().mockResolvedValue({ ok: true });
-  for (const f of [openExternal, clipboardWrite, diagnostics]) f.mockReset();
+  for (const f of [openExternal, clipboardWrite]) f.mockReset();
   models.mockReset().mockResolvedValue({ source: 'known', models: [{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big' }, { id: 'small', label: 'Small' }] });
   secretNames.mockReset().mockResolvedValue([]);
   directory.setCatalogAgents([]);
-  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: undefined, providers: undefined } }));
+  noteProviderViews([]);
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined, agentModeNoticeSeen: undefined, providers: undefined } }));
   mounted = await mount(React.createElement('div'));
   await chatWire().setVisible(id);
 });
 afterEach(() => mounted.unmount());
 
 describe('header of a thread', () => {
-  it('names the agent and the thread, without a chip that repeats the agent', async () => {
+  it('shows the face and the name of any agent, the title of the chat in grey behind it, and nothing technical', async () => {
     await show({ costUsd: 1.84 });
-    expect(q('chat-header').textContent).toContain('Claude');
+    expect(q('chat-agent').textContent).toBe('Claude Code');
     expect(q('chat-header').querySelector('h2')!.textContent).toBe('Prices');
-    expect(q('chat-header').querySelector('.ui-chip')).toBeNull();
-    expect(q('chat-cost').textContent).toBe('$1.84');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
-    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', face: 'cat', builtin: false, ready: true }]));
-    await show({ agentRef: 'project:p:rev' });
-    expect(q('chat-cost')).toBeNull();
-    expect([...q('chat-header').querySelectorAll('.ui-chip')].map((c) => c.textContent)).toEqual(['Claude Code']);
-  });
-
-  it('shows the face of an own agent and what it does', async () => {
-    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', face: 'owl', job: 'Reads changes', builtin: false, ready: true }]));
-    await show({ agentRef: 'project:p:rev' });
+    const buttons = () => [...q('chat-header').querySelectorAll('button')].map((b) => b.dataset.testid);
+    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', face: 'owl', job: 'Reads changes', builtin: false, ready: true }]));
+    await show({ agentRef: 'project:p:rev', costUsd: 1.84 });
     expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
-    expect(q('chat-agent-job').textContent).toBe('Reads changes');
-    expect(await axeViolations(q('chat-header'))).toEqual([]);
-    await show();
-    expect(q('chat-agent-job')).toBeNull();
+    expect(q('chat-header').textContent).toBe('ReviewerPricesDefault model');
+    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
+    // Without a title there is none, and no word in its place.
+    await show({ title: '' });
+    expect(q('chat-header').querySelector('h2')).toBeNull();
   });
 
-  it('offers the models the provider lists, and says when a change waits for the next turn', async () => {
-    store.update((s: any) => ({ ...s, settings: { ...s.settings, providers: { claude: { hiddenModels: ['small'] } } } }));
-    await show();
-    await feed(ready({ models: false }), ...turn(1), { type: 'turnEnded', turnId: 't1', status: { status: 'completed' }, durationMs: 1 });
-    await click(q('chat-model'));
-    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Default', 'Big']);
-    await click(q('select-option-big'));
-    expect(setModel).toHaveBeenLastCalledWith(id, { model: 'big', effort: null });
-    expect(q('chat-next-turn').textContent).toBe('Applies from the next turn');
-    await feed(...turn(2));
-    expect(q('chat-next-turn')).toBeNull();
-    await show({ model: 'big' });
-    await pick('chat-model', 'select-option-');
-    expect(setModel).toHaveBeenLastCalledWith(id, { model: null, effort: null });
+  it('has two lines in a small window', async () => {
+    await mounted.rerender(React.createElement(Header, { thread: thread(), draft: null, isCompact: true, actions: React.createElement('i', null, 'x') }));
+    expect([...q('chat-header').children].map((line) => line.textContent)).toEqual(['Claude Codex', 'PricesDefault model']);
   });
 
-  it('says nothing about a switch the provider makes at once, and tells about a refused one', async () => {
+  it('leads back to the chat of the agent that started it', async () => {
+    const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+    await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
+    expect(q('chat-parent')).toBeNull();
+    await act(async () => noteThread({ ...thread(), id: 'boss', agentRef: 'builtin:codex', provider: 'codex', title: 'The plan' }));
+    expect([q('chat-parent').textContent, q('chat-parent').getAttribute('aria-label')]).toEqual(['Codex', 'Back to the chat: Codex']);
+    expect(q('chat-header').querySelector('button')).toBe(q('chat-parent'));
+    await click(q('chat-parent'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('boss');
+    ui.useAgentUi.setState({ visibleThreadId: null });
+  });
+
+  it('changes the model of this chat, keeps it for the next one, and says once when it counts', async () => {
+    const saved = () => store.getS().settings.agentMode?.lastChoice?.['builtin:claude'];
+    const next = () => toastRows().find((row: any) => row.text === 'The new model starts with the next message.')?.count ?? 0;
     await show();
     await feed(ready());
-    await pick('chat-model', 'select-option-big');
-    expect(q('chat-next-turn')).toBeNull();
+    await pick('chat-model', 'model-option-big');
+    expect(setModel).toHaveBeenLastCalledWith(id, { model: 'big', effort: null });
+    expect(saved()).toEqual({ provider: 'claude', model: 'big', effort: null, at: expect.any(Number), base: { model: null, effort: null } });
+    expect(next()).toBe(0);
+    await feed(...turn(1));
+    await click(q('model-option-small'));
+    await click(q('model-option-big'));
+    expect(next()).toBe(1);
+    expect(q('chat-header').textContent).not.toContain('next message');
+    await feed({ type: 'turnEnded', turnId: 't1', status: { status: 'completed' }, durationMs: 1 }, ...turn(2));
+    await click(q('model-option-small'));
+    expect(next()).toBe(2);
+    // One that was refused is not kept.
     setModel.mockResolvedValue({ ok: false, code: 'busy' });
-    await pick('chat-model', 'select-option-small');
+    await click(q('model-option-big'));
     expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The agent is busy' });
+    expect(saved().model).toBe('small');
+    await show({ archived: true });
+    expect((q('chat-model') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('has no model list for a provider that reports none', async () => {
-    models.mockResolvedValue({ source: 'none', models: [] });
-    await show({ provider: 'gemini', agentRef: 'builtin:gemini' });
-    expect(q('chat-model')).toBeNull();
-    await show({ provider: 'gemini', agentRef: 'builtin:gemini', model: 'their-model' });
-    expect(q('chat-model').textContent).toBe('their-model');
-  });
-
-  it('tells what the two buttons are, and what each choice means', async () => {
-    await show({ model: 'big' });
-    expect([q('chat-model').getAttribute('aria-label'), q('chat-model').title]).toEqual(['Model: Big', 'Model: Big']);
-    await click(q('chat-model'));
-    expect(q('select-popup').querySelector('.ui-select__heading')!.textContent).toBe('The model the agent uses');
-    expect(q('select-popup').getAttribute('aria-label')).toBe('The model the agent uses');
-    expect(await axeViolations(q('select-popup'))).toEqual([]);
-    await press(q('select-popup'), 'Escape');
+  it('offers only its own provider once there is a chat', async () => {
+    noteProviderViews([view('claude'), view('codex')]);
     await show();
-    expect(q('chat-model').title).toBe('Model: Default');
-    expect(q('chat-permission').getAttribute('aria-label')).toBe('Permissions: Ask');
-    expect(q('chat-permission').title).toBe('Permissions: Ask\nAsks before it changes files and before most commands.');
-    await click(q('chat-permission'));
-    expect(q('context-menu-header').textContent).toBe('What the agent may do without asking');
+    await click(q('chat-model'));
+    expect([q('model-picker').querySelector('[role="listbox"]') !== null, q('model-provider-codex')]).toEqual([true, null]);
+  });
+
+  it('opens the picker from the row of a model that was refused', async () => {
+    const { openModelPicker } = await import(/* @vite-ignore */ `${src}models/ModelPicker`);
+    await show();
+    await act(async () => openModelPicker('another'));
+    expect(q('model-picker')).toBeNull();
+    await act(async () => openModelPicker(id));
+    expect(q('model-picker')).not.toBeNull();
+  });
+
+  it('has the permissions behind "...", and asks before full access', async () => {
+    const levels = async () => { await click(q('chat-header-menu')); await click(q('chat-permission')); };
+    await show();
+    expect(q('chat-full-access')).toBeNull();
+    await levels();
+    expect(q('chat-permission').textContent).toContain('Permissions: Ask');
     const auto = q('chat-permission-auto');
     const named = (attribute: string) => document.getElementById(auto.getAttribute(attribute)!)!.textContent;
     expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto in project', 'Changes project files without asking, asks before most commands.']);
-    expect(await axeViolations(q('context-menu'))).toEqual([]);
-    await press(document.activeElement!, 'Escape');
-  });
-
-  it('asks before full access', async () => {
-    await show();
-    await feed(ready());
-    await pick('chat-permission', 'chat-permission-full');
+    await click(q('chat-permission-full'));
     expect(q('dialog-confirm').textContent).toContain('without asking, also outside the project');
     // A second Enter says no: the warning was not read yet.
     expect(document.activeElement).toBe(q('confirm-cancel'));
     await click(q('confirm-cancel'));
     expect(setPermission).not.toHaveBeenCalled();
-    await pick('chat-permission', 'chat-permission-full');
+    await levels();
+    await click(q('chat-permission-full'));
     await click(q('confirm-ok'));
     expect(setPermission.mock.calls).toEqual([[id, 'full']]);
-    expect(q('chat-next-turn')).not.toBeNull();
+    // It counts for this chat only: nothing of it is kept.
+    expect(JSON.stringify(store.getS().settings.agentMode ?? {})).not.toContain('full');
+    await show({ permission: 'auto' });
+    expect(q('chat-full-access')).toBeNull();
     await show({ permission: 'full' });
-    expect(q('chat-permission').textContent).toBe('Full access');
-    await pick('chat-permission', 'chat-permission-auto');
+    expect([q('chat-full-access').textContent, q('chat-full-access').getAttribute('aria-label')]).toEqual(['Full access', 'Permissions: Full access']);
+    await pick('chat-full-access', 'chat-permission-auto');
     expect(q('dialog-confirm')).toBeNull();
     expect(setPermission).toHaveBeenLastCalledWith(id, 'auto');
+  });
+
+  it('shows full access of a provider that never asks, and offers no other level', async () => {
+    await show({ provider: 'pi', agentRef: 'builtin:pi', permission: 'ask' });
+    await click(q('chat-full-access'));
+    expect(['ask', 'auto', 'full'].map((level) => q(`chat-permission-${level}`).getAttribute('aria-disabled') === 'true' || (q(`chat-permission-${level}`) as HTMLButtonElement).disabled)).toEqual([true, true, false]);
+    await press(document.activeElement!, 'Escape');
   });
 
   it('renames the thread in place', async () => {
@@ -241,45 +254,6 @@ describe('header of a thread', () => {
     expect(rename.mock.calls).toEqual([[id, 'New name'], [id, 'Left']]);
   });
 
-  it('copies the diagnostics', async () => {
-    diagnostics.mockResolvedValue('provider: claude');
-    await show();
-    await pick('chat-header-menu', 'chat-diagnostics');
-    expect(diagnostics).toHaveBeenCalledWith(id);
-    expect(clipboardWrite).toHaveBeenCalledWith('provider: claude');
-  });
-
-  it('puts a request for a skill or an agent into an empty composer', async () => {
-    const { changeContent } = await import('../src/renderer/src/agent/composerContent');
-    const seed = () => ui.useAgentUi.getState().composerSeed;
-    const isOffered = async (testId: string) => {
-      await click(q('chat-header-menu'));
-      const el = q(testId);
-      const answer = el && (el as HTMLButtonElement).getAttribute('aria-disabled') !== 'true' && !(el as HTMLButtonElement).disabled;
-      await press(document.activeElement!, 'Escape');
-      return answer;
-    };
-    await show();
-    expect(await isOffered('chat-save-skill')).toBe(false);
-    await feed(...turn(1));
-    await pick('chat-header-menu', 'chat-save-skill');
-    expect(seed()).toMatchObject({ key: id, text: expect.stringMatching(/skills tool of the unimux server.*No dates, keys, passwords.*in this project/s) });
-    await pick('chat-header-menu', 'chat-make-agent');
-    expect(seed().text).toMatch(/agents tool of the unimux server.*permission “Ask”/s);
-    ui.useAgentUi.setState({ composerSeed: null });
-    changeContent(id, { text: 'begun' });
-    expect(await isOffered('chat-make-agent')).toBe(false);
-    changeContent(id, { text: '', attachments: [{ kind: 'image', path: 'a', mime: null }] });
-    expect(await isOffered('chat-make-agent')).toBe(false);
-    changeContent(id, { attachments: [] });
-    expect(await isOffered('chat-make-agent')).toBe(true);
-    await show({ archived: true });
-    expect(await isOffered('chat-make-agent')).toBe(false);
-    // Its agents get no unimux tools.
-    await show({ provider: 'pi', agentRef: 'builtin:pi' });
-    expect(await isOffered('chat-make-agent')).toBeNull();
-  });
-
   it('archives the thread and brings it back', async () => {
     await show();
     await pick('chat-header-menu', 'chat-archive');
@@ -292,62 +266,119 @@ describe('header of a thread', () => {
 });
 
 describe('header of a draft', () => {
+  const draft = () => ui.useAgentUi.getState().draft;
+  const level = async (value: string) => { await click(q('chat-header-menu')); await click(q(`chat-permission-${value}`)); };
+  const last = (ref: string) => store.getS().settings.agentMode?.lastChoice?.[ref];
+  afterEach(async () => {
+    ui.useAgentUi.setState({ draft: null });
+    await act(async () => directory.setCatalogAgents([]));
+  });
+
   it('keeps the choices in the draft', async () => {
-    const draft = () => ui.useAgentUi.getState().draft;
-    ui.useAgentUi.setState({ draft: { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' } });
+    ui.openDraft('builtin:claude', 'p');
     await show({}, draft());
-    expect(q('chat-header-menu')).toBeNull();
-    await pick('chat-model', 'select-option-big');
+    await pick('chat-model', 'model-option-big');
     await show({}, draft());
-    await pick('chat-permission', 'chat-permission-auto');
+    await level('auto');
     expect(draft()).toMatchObject({ model: 'big', permission: 'auto' });
     expect([setModel.mock.calls, setPermission.mock.calls]).toEqual([[], []]);
-    ui.useAgentUi.setState({ draft: null });
+    // The next new chat starts with the model, never with the permission.
+    ui.openDraft('builtin:claude', 'p');
+    await show({}, draft());
+    expect([q('chat-model').textContent, draft().permission]).toEqual(['Big', null]);
+  });
+
+  it('starts with the last choice only while the file of the agent says what it said then', async () => {
+    const own = (model: string | null) => act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:rev', name: 'Rev', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask', model, effort: null }]));
+    const starts = vi.fn(async (_request: object) => ({ ok: false, code: 'failed' }));
+    Object.assign(window.mc.chat, { start: starts });
+    const started = async (o: object = {}) => {
+      await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] }, undefined, o)).rejects.toThrow();
+      const { model, effort } = starts.mock.calls.at(-1)![0] as any;
+      return [model, effort];
+    };
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentModeNoticeSeen: true } }));
+    await own('small');
+    ui.openDraft('unimux:rev', 'p');
+    await show({}, draft());
+    expect(q('chat-model').textContent).toBe('Small');
+    // The app reads the file itself.
+    expect(await started()).toEqual([undefined, undefined]);
+    await pick('chat-model', 'model-option-big');
+    expect(last('unimux:rev')).toMatchObject({ model: 'big', base: { model: 'small', effort: null } });
+    ui.openDraft('unimux:rev', 'p');
+    await show({}, draft());
+    expect([q('chat-model').textContent, await started()]).toEqual(['Big', ['big', undefined]]);
+    // What starts in the background keeps to the file.
+    expect(await started({ isInBackground: true })).toEqual([undefined, undefined]);
+    await own('other');
+    await show({}, draft());
+    expect([q('chat-model').textContent, await started()]).toEqual(['other', [undefined, undefined]]);
+  });
+
+  it('goes to another provider with what was written, and never to more access without a question', async () => {
+    const { changeContent, contentOf } = await import('../src/renderer/src/agent/composerContent');
+    noteProviderViews([view('claude'), view('codex'), view('pi')]);
+    ui.openDraft('builtin:claude', 'p');
+    changeContent('draft:builtin:claude:p', { text: 'begun' });
+    await show({}, draft());
+    await click(q('chat-model'));
+    await click(q('model-provider-codex'));
+    expect(draft().agentRef).toBe('builtin:claude');
+    await click(q('model-option-big'));
+    expect(draft()).toMatchObject({ agentRef: 'builtin:codex', model: 'big' });
+    expect([contentOf('draft:builtin:claude:p').text, contentOf('draft:builtin:codex:p').text]).toEqual(['', 'begun']);
+    expect([last('builtin:claude'), last('builtin:codex')]).toEqual([undefined, expect.objectContaining({ provider: 'codex', model: 'big' })]);
+    changeContent('draft:builtin:codex:p', { text: '' });
+
+    // Pi asks about nothing.
+    await show({}, draft());
+    await click(q('model-provider-pi'));
+    await click(q('model-option-small'));
+    await click(q('confirm-cancel'));
+    expect(draft().agentRef).toBe('builtin:codex');
+    await click(q('model-option-small'));
+    await click(q('confirm-ok'));
+    expect(draft()).toMatchObject({ agentRef: 'builtin:pi', model: 'small', permission: null });
+    await show({}, draft());
+    expect(q('chat-full-access')).not.toBeNull();
+  });
+
+  it('gives an own agent another provider for this chat only', async () => {
+    noteProviderViews([view('claude'), view('codex'), view('pi')]);
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Rev', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'project', permission: 'ask', model: null, effort: null }]));
+    ui.openDraft('project:p:rev', 'p');
+    await show({}, draft());
+    await click(q('chat-model'));
+    // The file came with the project: it gets no provider that asks about nothing.
+    expect(q('model-provider-pi')).toBeNull();
+    await click(q('model-provider-codex'));
+    await click(q('model-option-big'));
+    expect(draft()).toMatchObject({ agentRef: 'project:p:rev', provider: 'codex', model: 'big' });
+    expect(last('project:p:rev')).toBeUndefined();
+    await show({}, draft());
+    await click(q('model-provider-claude'));
+    await click(q('model-option-big'));
+    expect(draft()).toMatchObject({ provider: undefined, model: 'big' });
   });
 
   it('takes the level of a file that is read after the draft was opened', async () => {
     const start = vi.fn(async (_request: object) => ({ ok: false, code: 'failed' }));
     Object.assign(window.mc.chat, { start });
     store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, defaultPermission: 'auto' } } }));
-    const draft = () => ui.useAgentUi.getState().draft;
     ui.openDraft('unimux:careful', 'p');
     await show({}, draft());
-    expect(q('chat-permission')).toBeNull();
+    expect(q('chat-header-menu')).toBeNull();
     await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:careful', name: 'careful', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask' }]));
-    expect(q('chat-permission').textContent).toContain('Ask');
+    store.update((st: any) => ({ ...st, settings: { ...st.settings, agentModeNoticeSeen: true } }));
+    await click(q('chat-header-menu'));
+    expect(q('chat-permission-ask').getAttribute('aria-checked')).toBe('true');
+    await press(document.activeElement!, 'Escape');
     await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
     expect(start.mock.calls[0][0]).toMatchObject({ agentRef: 'unimux:careful', permission: undefined });
-    await pick('chat-permission', 'chat-permission-auto');
+    await level('auto');
     await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
     expect(start.mock.calls[1][0]).toMatchObject({ permission: 'auto' });
-    await act(async () => directory.setCatalogAgents([]));
-    ui.useAgentUi.setState({ draft: null });
-  });
-});
-
-describe('Claude notice', () => {
-  it('shows once a session is ready, until it is accepted', async () => {
-    await show();
-    expect(q('agent-notice')).toBeNull();
-    await feed(ready());
-    expect(q('agent-notice').textContent).toContain('an API key avoids the question');
-    expect(await axeViolations(q('agent-notice'))).toEqual([]);
-    await click(q('agent-notice-more'));
-    expect(openExternal).toHaveBeenCalledWith('https://www.anthropic.com/legal/consumer-terms');
-    await click(q('agent-notice-ok'));
-    expect(store.getS().settings.agentModeNoticeSeen).toBe(true);
-    expect(q('agent-notice')).toBeNull();
-  });
-
-  it('does not show with an API key, or for another provider', async () => {
-    secretNames.mockResolvedValue(['ANTHROPIC_API_KEY']);
-    await show();
-    await feed(ready());
-    expect(q('agent-notice')).toBeNull();
-    secretNames.mockClear();
-    await show({ provider: 'codex', agentRef: 'builtin:codex' });
-    expect(q('agent-notice')).toBeNull();
-    expect(secretNames).not.toHaveBeenCalled();
   });
 });
 

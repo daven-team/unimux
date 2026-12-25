@@ -12,10 +12,27 @@
 .chat-view:has(.chat-view__blank)::after { content: ''; flex: 1; }
 :is(.chat-view, .chat-conversation) > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
 
+/* The first message while it waits for the user or for the agent. */
+.chat-first { flex: 1 1000 auto; box-sizing: border-box; min-height: 0; padding: var(--space-5) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
+.chat-first__row { box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto; }
+.chat-first__notice { color: var(--text-primary); line-height: 1.5; }
+.chat-request__options.chat-first__options { justify-content: flex-end; }
+
 .chat-welcome { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: var(--space-6) var(--space-7); text-align: center; }
 .chat-welcome__name { max-width: 100%; margin: var(--space-3) 0 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
-.chat-welcome__job, .chat-welcome__note { max-width: 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
-.chat-welcome__note { font-size: var(--text-sm); }
-.chat-welcome__starters { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 100%; margin-top: var(--space-5); }
-.chat-welcome__starters > .ui-button { height: auto; min-height: var(--control-h-lg); padding-top: var(--space-3); padding-bottom: var(--space-3); font-weight: var(--weight-regular); white-space: normal; }
-.chat-welcome__starters > .ui-button > .ui-button__label { overflow-wrap: anywhere; }
+.chat-welcome__job { max-width: 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-welcome__examples { width: 100%; margin-top: var(--space-6); }
+.chat-welcome__sign-in { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); box-sizing: border-box; width: 100%; margin-top: var(--space-6); padding: 0 var(--space-2); font-size: var(--text-md); line-height: 1.45; text-align: start; }
+.chat-welcome__sign-in > .ui-button { flex: none; }
+
+/* No agent can work yet: one question in the middle, and a button for each answer. */
+.no-agent { flex: 1; align-self: center; box-sizing: border-box; max-width: 480px; max-height: 100%; margin: 0 auto; padding: var(--space-7); overflow-y: auto; }
+.no-agent__title { margin: 0 0 var(--space-6); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.3; text-align: center; }
+.no-agent__rows { margin: 0; padding: 0; list-style: none; }
+.no-agent__row { display: flex; align-items: center; gap: var(--space-5); min-height: 56px; }
+.no-agent__row + .no-agent__row { border-top: 1px solid var(--border-subtle); }
+.no-agent__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.no-agent__other { display: grid; width: 24px; place-items: center; color: var(--text-secondary); }
+
+/* What is seldom needed, under the details of a chat. */
+.chat-details__more { display: flex; flex: none; flex-direction: column; align-items: flex-start; padding: 0 var(--space-4) var(--space-5); }

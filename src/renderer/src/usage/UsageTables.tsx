@@ -4,6 +4,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { UsageReport } from '../../../shared/usageLedger';
 import { formatDay, NONE, tableRows, USAGE_DIMS, usageShares, type UsageDim, type UsageMetric } from '../../../shared/usageView';
 import { ProviderIcon } from '../components/ProviderIcons';
+import { modelNameOf } from '../models/modelNames';
 import { Card } from '../ui/Card';
 import { Meter } from '../ui/Meter';
 import { Tabs } from '../ui/Tabs';
@@ -30,7 +31,7 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
     if (d === 'day') return formatDay(key, lang, 'medium');
     if (d === 'provider') return providerName(key);
     if (d === 'role' && ROLE_LABELS[key]) return tr(ROLE_LABELS[key]);
-    return rowLabel?.(d, key) ?? key;
+    return rowLabel?.(d, key) ?? (d === 'model' ? modelNameOf(key) : key);
   };
   const rows = tableRows(report, dim, metric, label, lang);
   const shares = usageShares(report, dim, metric);
