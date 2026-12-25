@@ -468,6 +468,16 @@ async fn mention_creates_tasks_without_a_lead_turn() {
 }
 
 #[tokio::test]
+async fn a_mention_below_a_quote_reaches_the_member_with_the_quote() {
+    let t = Harness::channel(&["unimux:reviewer", "unimux:tester"], 2).await;
+    assert_eq!(t.user_sends("> The diff is done\n\n@Reviewer check it").await, SendDecision::Handled);
+    let task = &t.open_tasks_for("unimux:reviewer")[0];
+    assert_eq!((&task["title"], &task["prompt"]), (&json!("check it"), &json!("> The diff is done\n\ncheck it")));
+    // Whom only the quote names gets nothing.
+    assert_eq!(t.user_sends("> @tester go\n\nwhy?").await, SendDecision::Continue);
+}
+
+#[tokio::test]
 async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
     let t = Harness::channel(&["unimux:a"], 2).await;
     assert_eq!(t.user_sends("plan the work").await, SendDecision::Continue, "the only member is free");
