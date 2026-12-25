@@ -3,7 +3,7 @@
 //!
 //! One mapper lives as long as one process. Turn ids stay empty and text items get `local:<message id>:<block index>` ids:
 //! the thread actor fills them in.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -85,6 +85,13 @@ struct OpenCall {
     task: Option<TaskChange>,
 }
 
+/// A message sent into a turn. The CLI reads it between the results of the tools and its next request.
+struct Steered {
+    input: UserInput,
+    /// A tool of the main session returned since.
+    is_due: bool,
+}
+
 /// Whether `call` was made inside a subagent, at any depth, that `is` accepts.
 fn is_inside(calls: &[OpenCall], call: &OpenCall, is: impl Fn(&OpenCall) -> bool) -> bool {
     let mut parent = call.parent.as_deref();
@@ -118,6 +125,8 @@ pub struct ClaudeMapper {
     api_error: Option<String>,
     /// Set by a `result`: who starts the next turn when the actor did not.
     next_origin: Option<TurnOrigin>,
+    /// The messages the user sent into a turn and the CLI has not read yet, as far as its output tells, the oldest first.
+    unread: VecDeque<Steered>,
     limits: Vec<LimitWindow>,
     /// The thread was told of an activity and not of its end.
     is_active: bool,
@@ -145,6 +154,7 @@ impl ClaudeMapper {
             whole_list: Some(true),
             api_error: None,
             next_origin: None,
+            unread: VecDeque::new(),
             limits: Vec::new(),
             is_active: false,
             finds: Finds::default(),
@@ -176,6 +186,21 @@ impl ClaudeMapper {
     pub fn buffered_bytes(&self) -> usize {
         let calls: usize = self.calls.iter().map(|c| c.tool.capacity() + footprint::item(&c.item)).sum();
         calls + self.tasks.iter().map(|(id, step)| id.capacity() + step.text.capacity()).sum::<usize>()
+    }
+
+    /// The message `input` went into the running turn.
+    pub(super) fn steered(&mut self, input: UserInput) {
+        self.unread.push_back(Steered { input, is_due: false });
+    }
+
+    /// How many messages the CLI has not read yet.
+    pub(super) fn unread(&self) -> usize {
+        self.unread.len()
+    }
+
+    /// Takes the messages that a CLI that is gone did not read.
+    pub(super) fn take_unread(&mut self) -> Vec<UserInput> {
+        self.unread.drain(..).map(|steered| steered.input).collect()
     }
 
     fn count(&mut self, name: &str) {
@@ -242,6 +267,8 @@ impl ClaudeMapper {
             });
         }
         if let Some(origin) = self.next_origin.take() {
+            // The turn is about the oldest one.
+            self.unread.pop_front();
             out.push(ThreadEvent::TurnStarted { turn_id: no_turn(), origin });
         }
         out
@@ -252,6 +279,7 @@ impl ClaudeMapper {
         if let Some(id) = id.filter(|id| *id != self.message) {
             self.message = id.to_string();
             self.blocks.clear();
+            self.unread.retain(|steered| !steered.is_due);
         }
     }
 
@@ -408,6 +436,9 @@ impl ClaudeMapper {
             return None;
         }
         let call = self.calls.remove(at);
+        if call.parent.is_none() {
+            self.unread.iter_mut().for_each(|steered| steered.is_due = true);
+        }
         if let Some(plan) = self.change_tasks(&call, &result) {
             return Some(plan);
         }
@@ -520,6 +551,9 @@ impl ClaudeMapper {
         let turn = shapes::turn_result(result);
         let status = classify(&turn, self.api_error.take().as_deref());
         out.push(ThreadEvent::TurnEnded { turn_id: no_turn(), status, duration_ms: turn.duration_ms });
+        // The CLI says how many it still has.
+        let read = self.unread.len().saturating_sub(usize::try_from(turn.queued).unwrap_or(usize::MAX));
+        self.unread.drain(..read);
         self.next_origin = Some(if turn.queued > 0 { TurnOrigin::Queue } else { TurnOrigin::Agent });
         out
     }

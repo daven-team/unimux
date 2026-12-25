@@ -1072,7 +1072,7 @@ impl ProviderAdapter for AcpAdapter {
         })
     }
 
-    fn take_unsent(&mut self) -> Vec<UserInput> {
+    fn take_unsent(&mut self, _is_gone: bool) -> Vec<UserInput> {
         let Some(session) = &self.session else { return Vec::new() };
         session.route.state.lock().held.drain(..).map(|p| p.input).collect()
     }

@@ -746,6 +746,27 @@ async fn lead_routes_with_tasks_and_gets_the_routing_line() {
     assert_eq!((t.conductor.requests("c").len(), t.ports.notices_on_lead().len()), (1, 1));
 }
 
+#[tokio::test]
+async fn what_the_user_says_into_the_turn_of_the_lead_counts_like_a_message_of_its_own() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 8).await;
+    t.user_sends("plan it").await;
+    for _ in 0..8 {
+        t.lead_creates_task("unimux:a").await.unwrap();
+    }
+    assert!(t.lead_creates_task("unimux:b").await.is_err());
+    t.conductor.message_joined(&t.lead().id, "and test it");
+    t.lead_turn_creates_tasks(&["unimux:b"]).await;
+    assert!(t.conductor.requests("c").iter().all(|r| r.text == "plan it\n\nand test it"));
+    // Into a turn about the answers of the members: the message before it is over.
+    t.conductor.turn_started(&t.lead().id, TurnOrigin::Conductor, "results");
+    for text in ["now the docs", "in English"] {
+        t.conductor.message_joined(&t.lead().id, text);
+    }
+    t.lead_creates_task("unimux:b").await.unwrap();
+    t.turn_ends(LEAD, TurnOrigin::Conductor, TurnStatus::Completed, None).await;
+    assert!(t.conductor.requests("c").iter().any(|r| r.text == "now the docs\n\nin English"));
+}
+
 /// Its archived thread did not come back, so the message is in the composer again.
 #[tokio::test]
 async fn a_message_that_was_refused_does_not_give_its_members_to_the_next_one() {

@@ -263,6 +263,8 @@ struct Lead {
     used: u32,
     /// When its running turn began.
     since: Option<i64>,
+    /// The last turn is about `asked`, not about what its members did.
+    is_users: bool,
 }
 
 struct Giving {
@@ -276,6 +278,8 @@ struct Runs {
     leads: HashMap<ThreadId, Lead>,
     /// The task the running turn of a member is about.
     tasks: HashMap<ThreadId, String>,
+    /// The threads whose running turn the user has said something into.
+    joined: HashSet<ThreadId>,
     /// The tasks of turns that ended, until they are closed.
     ending: HashSet<String>,
     routes: HashMap<ThreadId, VecDeque<Route>>,
@@ -518,7 +522,7 @@ impl Conductor {
             let requests = self.requests.lock();
             let last = requests.iter().rev().find(|r| r.lead_thread_id == id.0);
             let used = last.filter(|r| r.by_lead).map_or(0, |r| r.assignments);
-            Lead { asked: last.map(|r| r.text.clone()).unwrap_or_default(), used, since: None }
+            Lead { asked: last.map(|r| r.text.clone()).unwrap_or_default(), used, since: None, is_users: false }
         });
         f(lead)
     }
@@ -813,16 +817,17 @@ impl Conductor {
         let thread = end.thread.id.clone();
         let me = self.me.upgrade()?;
         let closing = self.ports.closing();
+        // The user went on in the channel, in the thread of the lead or of a member.
+        let mut by_user = matches!(end.origin, TurnOrigin::User | TurnOrigin::Queue);
         let (task, led) = {
             let mut runs = self.runs.lock();
             let task = runs.tasks.remove(&thread).filter(|_| end.origin == TurnOrigin::Conductor && !closing);
             runs.ending.extend(task.clone());
+            by_user |= runs.joined.remove(&thread);
             let lead = runs.leads.get_mut(&thread);
             (task, lead.and_then(|lead| Some((lead.since.take()?, lead.asked.clone(), lead.used))))
         };
-        // The user went on in the channel, in the thread of the lead or of a member.
-        let by_user = matches!(end.origin, TurnOrigin::User | TurnOrigin::Queue) && !closing;
-        let goes_on = by_user && self.requests(&channel.id).iter().any(|r| r.held);
+        let goes_on = by_user && !closing && self.requests(&channel.id).iter().any(|r| r.held);
         if task.is_none() && led.is_none() && !goes_on {
             return None;
         }
@@ -1386,7 +1391,8 @@ impl ThreadObserver for Conductor {
             task = task.filter(|task| self.requests.lock().iter().any(|r| r.tasks.values().any(|id| id == task)));
             self.with_lead(id, |lead| {
                 lead.since = Some(now_ms());
-                if matches!(origin, TurnOrigin::User | TurnOrigin::Queue) {
+                lead.is_users = matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
+                if lead.is_users {
                     lead.used = 0;
                     // The provider began the turn on its own, for a message it held.
                     if !text.is_empty() {
@@ -1407,6 +1413,20 @@ impl ThreadObserver for Conductor {
             // begun. Not every agent says so itself.
             let args = json!({ "taskId": task, "status": "in_progress" });
             tokio::spawn(self.ports.execute("update_task", args, Some(thread_actor(&id.0))));
+        }
+    }
+
+    /// The turn is about both messages now, and the lead may hand out as many tasks as for a new one.
+    fn message_joined(&self, id: &ThreadId, text: &str) {
+        let Some(thread) = self.ports.thread(id).filter(|t| t.channel_id.is_some()) else { return };
+        self.runs.lock().joined.insert(id.clone());
+        if self.led_channel(&thread).is_some() {
+            self.with_lead(id, |lead| {
+                let before = std::mem::replace(&mut lead.is_users, true).then(|| std::mem::take(&mut lead.asked));
+                let said = before.into_iter().chain([text.to_string()]).filter(|t| !t.is_empty());
+                lead.asked = said.collect::<Vec<_>>().join("\n\n");
+                lead.used = 0;
+            });
         }
     }
 
