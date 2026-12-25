@@ -3,6 +3,8 @@
 .git-panel { min-height: 0; overflow: hidden; container-type: inline-size; color: var(--text-primary); font-size: var(--text-sm); }
 .git-note { margin: 0; padding: var(--space-4) var(--space-5); color: var(--text-secondary); line-height: 1.5; }
 .git-callout { flex: none; margin: var(--space-3) var(--space-4); }
+/* What git says of an error may be long: it scrolls and leaves room for the rest of the panel. */
+.git-callout.ui-callout--danger { max-height: 40vh; overflow-y: auto; }
 .git-added { color: var(--status-ok); }
 .git-deleted { color: var(--status-danger); }
 
@@ -94,7 +96,10 @@
 .git-commit-text { flex: 1; min-width: 0; }
 .git-commit-subject { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .git-subject-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.git-chips { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); }
+/* The names give way to the subject, the first one (the branch the user is on) last of all; an icon is what stays of them. */
+.git-chips { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 55%; overflow: hidden; }
+.git-chips > .git-ref { flex: 0 1 auto; min-width: calc(var(--icon-sm) + 2 * var(--space-2)); }
+.git-chips > .git-ref:not(:first-child) { flex-shrink: 9999; }
 /* A branch or a tag: a chip as low as a badge. */
 .ui-chip.git-ref { max-width: 96px; height: var(--badge-h); padding: 0 var(--space-2); border-radius: var(--radius-xs); font-size: var(--text-xs); }
 .git-ref-remote { color: var(--accent-text); }
