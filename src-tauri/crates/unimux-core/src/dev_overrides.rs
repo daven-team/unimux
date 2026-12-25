@@ -46,10 +46,13 @@ pub struct DevOverrides {
     pub provider_blocklist_url: Option<String>,
     /// 1.3.0: `MC_PROVIDER_VERSIONS_FILE`, a JSON file `{ "<providerId>": "<version>" }` replacing registry version lookups.
     pub provider_versions_file: Option<PathBuf>,
+    /// 1.3.0: `MC_CONTROL_ONLY`, a list of programs by their full path: control of the computer sees only their windows. A run
+    /// with `MC_OFFSCREEN` and without it sees none, so a check never touches the windows of the person running it.
+    pub control_only: Option<Vec<PathBuf>>,
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 25] = [
+pub const OVERRIDE_NAMES: [&str; 26] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -75,6 +78,7 @@ pub const OVERRIDE_NAMES: [&str; 25] = [
     "MC_CLOCK_OFFSET_MS",
     "MC_PROVIDER_BLOCKLIST_URL",
     "MC_PROVIDER_VERSIONS_FILE",
+    "MC_CONTROL_ONLY",
 ];
 
 impl DevOverrides {
@@ -119,6 +123,7 @@ impl DevOverrides {
             clock_offset_ms: s("MC_CLOCK_OFFSET_MS").and_then(|v| v.trim().parse().ok()),
             provider_blocklist_url: s("MC_PROVIDER_BLOCKLIST_URL"),
             provider_versions_file: s("MC_PROVIDER_VERSIONS_FILE").map(PathBuf::from),
+            control_only: s("MC_CONTROL_ONLY").map(|v| std::env::split_paths(&v).collect()),
         }
     }
 
@@ -208,6 +213,7 @@ mod tests {
             "MC_CLOCK_OFFSET_MS" => Some("-60000".into()),
             "MC_PROVIDER_BLOCKLIST_URL" => Some("http://127.0.0.1:9/b.json".into()),
             "MC_PROVIDER_VERSIONS_FILE" => Some("C:/v.json".into()),
+            "MC_CONTROL_ONLY" => std::env::join_paths(["/tmp/a", "/work/b"]).ok().and_then(|v| v.into_string().ok()),
             _ => None,
         });
         assert_eq!(o.features.as_deref(), Some("agentMode=on"));
@@ -216,7 +222,8 @@ mod tests {
         assert_eq!(o.clock_offset_ms, Some(-60000));
         assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
         assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
-        assert_eq!(OVERRIDE_NAMES.len(), 25);
+        assert_eq!(o.control_only, Some(vec![PathBuf::from("/tmp/a"), PathBuf::from("/work/b")]));
+        assert_eq!(OVERRIDE_NAMES.len(), 26);
     }
 
     #[test]

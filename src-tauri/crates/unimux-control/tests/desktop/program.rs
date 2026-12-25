@@ -1,0 +1,352 @@
+//! The program that is used: one window with a bit of everything. It writes down what happens to it, one line each.
+
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::sync::{Mutex, OnceLock};
+
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{PCWSTR, PWSTR, w};
+
+pub const CLASS: PCWSTR = w!("UnimuxControlTest");
+/// What the checks ask of the program: `WM_APP` with one of these.
+pub const HANG: usize = 1;
+pub const HIDE_NAME: usize = 2;
+pub const RENAME: usize = 3;
+pub const QUESTION: usize = 4;
+pub const MINIMIZE: usize = 5;
+pub const CLOSE: usize = 6;
+pub const SECOND_WINDOW: usize = 7;
+pub const LOTS: usize = 8;
+
+const SAVE: usize = 101;
+const DELETE: usize = 102;
+const NAME: usize = 103;
+const PASSWORD: usize = 104;
+const NOTES: usize = 105;
+const LIST: usize = 106;
+const PEOPLE: usize = 107;
+const CHOICE: usize = 108;
+const ACTIVE: usize = 109;
+const STATUS: usize = 110;
+const OFF: usize = 111;
+const READ_ONLY: usize = 112;
+const TOOLS: usize = 113;
+const PRINT: usize = 114;
+const TABS: usize = 115;
+const TREE: usize = 116;
+const OPEN: usize = 201;
+const SAVE_AS: usize = 202;
+
+static LOG: OnceLock<Mutex<File>> = OnceLock::new();
+
+fn log(line: &str) {
+    if let Some(file) = LOG.get() {
+        let _ = writeln!(file.lock().unwrap(), "{line}");
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// `--window <log>`; without a log when the control started it.
+pub fn run(args: &[String]) -> i32 {
+    if let Some(path) = args.first() {
+        let file = OpenOptions::new().create(true).append(true).open(path).expect("the log");
+        let _ = LOG.set(Mutex::new(file));
+    }
+    // SAFETY: a plain window with its controls on this thread.
+    unsafe {
+        let all = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_WIN95_CLASSES };
+        let _ = InitCommonControlsEx(&all);
+        let module = GetModuleHandleW(None).unwrap();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: module.into(),
+            lpszClassName: CLASS,
+            hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        let window = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            CLASS,
+            w!("Okno do sprawdzania"),
+            WS_OVERLAPPEDWINDOW,
+            60,
+            60,
+            700,
+            560,
+            None,
+            Some(menu()),
+            Some(module.into()),
+            None,
+        )
+        .unwrap();
+        fill(window, module.into());
+        let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        log("ready");
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    0
+}
+
+unsafe fn menu() -> HMENU {
+    unsafe {
+        let (bar, file) = (CreateMenu().unwrap(), CreatePopupMenu().unwrap());
+        AppendMenuW(file, MF_STRING, OPEN, w!("&Otwórz")).unwrap();
+        AppendMenuW(file, MF_STRING, SAVE_AS, w!("Zapisz &jako...")).unwrap();
+        AppendMenuW(bar, MF_POPUP, file.0 as usize, w!("&Plik")).unwrap();
+        bar
+    }
+}
+
+unsafe fn fill(window: HWND, module: HINSTANCE) {
+    let add = |class: PCWSTR, text: PCWSTR, style: u32, id: usize, (x, y, width, height): (i32, i32, i32, i32)| {
+        let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style);
+        // SAFETY: a child of the window that is being made.
+        unsafe {
+            let id = Some(HMENU(id as *mut _));
+            CreateWindowExW(WINDOW_EX_STYLE(0), class, text, style, x, y, width, height, Some(window), id, Some(module), None)
+                .unwrap()
+        }
+    };
+    let (tab, border) = (WS_TABSTOP.0, WS_BORDER.0);
+    add(w!("STATIC"), w!("Imię:"), 0, 1, (20, 20, 80, 20));
+    let name = add(w!("EDIT"), w!("Ala"), tab | border, NAME, (110, 18, 200, 24));
+    add(w!("STATIC"), w!("Hasło:"), 0, 2, (20, 54, 80, 20));
+    let password = add(w!("EDIT"), w!("tajne-haslo-1"), tab | border | ES_PASSWORD as u32, PASSWORD, (110, 52, 200, 24));
+    add(w!("STATIC"), w!("Notatki:"), 0, 3, (20, 88, 80, 20));
+    let notes = ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | WS_VSCROLL.0;
+    add(w!("EDIT"), w!("Pierwsza linia\r\nDruga linia"), tab | border | notes, NOTES, (110, 86, 200, 60));
+    add(w!("STATIC"), w!("Numer:"), 0, 4, (20, 160, 80, 20));
+    add(w!("EDIT"), w!("FV/7"), tab | border | ES_READONLY as u32, READ_ONLY, (110, 158, 200, 24));
+    let save = add(w!("BUTTON"), w!("Zapisz"), tab, SAVE, (20, 200, 100, 28));
+    add(w!("BUTTON"), w!("Usuń"), tab, DELETE, (130, 200, 100, 28));
+    add(w!("BUTTON"), w!("Dalej"), tab | WS_DISABLED.0, OFF, (240, 200, 100, 28));
+    add(w!("BUTTON"), w!("Aktywne"), tab | BS_AUTOCHECKBOX as u32, ACTIVE, (20, 240, 120, 22));
+    add(w!("STATIC"), w!("Stan: gotowe"), 0, STATUS, (20, 270, 300, 20));
+    let choice = add(w!("COMBOBOX"), w!(""), tab | CBS_DROPDOWNLIST as u32, CHOICE, (20, 300, 200, 200));
+    let list = add(w!("LISTBOX"), w!(""), tab | border | WS_VSCROLL.0 | LBS_NOTIFY as u32, LIST, (340, 18, 160, 180));
+    let people = add(w!("SysListView32"), w!("Osoby"), tab | border | LVS_REPORT | LVS_SINGLESEL, PEOPLE, (340, 210, 320, 160));
+    more(window, module);
+    // SAFETY: messages with strings that live during the call.
+    unsafe {
+        for i in 1..=60 {
+            let text = wide(&format!("Pozycja {i}"));
+            SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(text.as_ptr() as isize)));
+        }
+        for text in ["Zielony", "Czerwony"] {
+            let text = wide(text);
+            SendMessageW(choice, CB_ADDSTRING, None, Some(LPARAM(text.as_ptr() as isize)));
+        }
+        for (at, text) in ["Osoba", "Miasto"].iter().enumerate() {
+            let mut text = wide(text);
+            let column =
+                LVCOLUMNW { mask: LVCF_TEXT | LVCF_WIDTH, cx: 140, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
+            SendMessageW(people, LVM_INSERTCOLUMNW, Some(WPARAM(at)), Some(LPARAM(&raw const column as isize)));
+        }
+        for (at, (who, city)) in [("Jan", "Kraków"), ("Ewa", "Gdynia")].iter().enumerate() {
+            for (column, text) in [who, city].iter().enumerate() {
+                let mut text = wide(text);
+                let item = LVITEMW {
+                    mask: LVIF_TEXT,
+                    iItem: at as i32,
+                    iSubItem: column as i32,
+                    pszText: PWSTR(text.as_mut_ptr()),
+                    ..Default::default()
+                };
+                let message = if column == 0 { LVM_INSERTITEMW } else { LVM_SETITEMTEXTW };
+                SendMessageW(
+                    people,
+                    message,
+                    Some(WPARAM(if column == 0 { 0 } else { at })),
+                    Some(LPARAM(&raw const item as isize)),
+                );
+            }
+        }
+        for control in [name, password, save, list] {
+            let _ = SetWindowSubclass(control, Some(watch), GetDlgCtrlID(control) as usize, 0);
+        }
+    }
+}
+
+/// A toolbar, tabs and a tree.
+fn more(window: HWND, module: HINSTANCE) {
+    // SAFETY: children of the window that is being made; the strings live during the calls.
+    unsafe {
+        let add = |class: PCWSTR, style: u32, id: usize, (x, y, width, height): (i32, i32, i32, i32)| {
+            let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style);
+            let id = Some(HMENU(id as *mut _));
+            CreateWindowExW(WINDOW_EX_STYLE(0), class, w!(""), style, x, y, width, height, Some(window), id, Some(module), None)
+                .unwrap()
+        };
+        let bottom = CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER;
+        let tools = add(w!("ToolbarWindow32"), bottom as u32 | TBSTYLE_LIST, TOOLS, (340, 380, 160, 30));
+        SendMessageW(tools, TB_BUTTONSTRUCTSIZE, Some(WPARAM(size_of::<TBBUTTON>())), None);
+        let button = TBBUTTON {
+            iBitmap: I_IMAGENONE,
+            idCommand: PRINT as i32,
+            fsState: TBSTATE_ENABLED as u8,
+            fsStyle: (BTNS_AUTOSIZE | BTNS_SHOWTEXT) as u8,
+            iString: w!("Drukuj").0 as isize,
+            ..Default::default()
+        };
+        SendMessageW(tools, TB_ADDBUTTONSW, Some(WPARAM(1)), Some(LPARAM(&raw const button as isize)));
+        let tabs = add(w!("SysTabControl32"), WS_TABSTOP.0, TABS, (340, 420, 160, 60));
+        for (at, text) in ["Pierwsza", "Druga"].iter().enumerate() {
+            let mut text = wide(text);
+            let item = TCITEMW { mask: TCIF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
+            SendMessageW(tabs, TCM_INSERTITEMW, Some(WPARAM(at)), Some(LPARAM(&raw const item as isize)));
+        }
+        let tree =
+            add(w!("SysTreeView32"), WS_TABSTOP.0 | WS_BORDER.0 | TVS_HASBUTTONS | TVS_LINESATROOT, TREE, (510, 380, 150, 100));
+        let insert = |parent: HTREEITEM, text: &str| {
+            let mut text = wide(text);
+            let item = TVITEMEXW { mask: TVIF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
+            let new = TVINSERTSTRUCTW { hParent: parent, hInsertAfter: TVI_LAST, Anonymous: TVINSERTSTRUCTW_0 { itemex: item } };
+            HTREEITEM(SendMessageW(tree, TVM_INSERTITEMW, None, Some(LPARAM(&raw const new as isize))).0)
+        };
+        let root = insert(TVI_ROOT, "Projekt");
+        insert(root, "Plik A");
+    }
+}
+
+/// Writes down who asks a control for its accessibility or its text, and who gives it the focus.
+unsafe extern "system" fn watch(window: HWND, message: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+    match message {
+        WM_GETTEXT | WM_GETTEXTLENGTH => log(&format!("text {id}")),
+        WM_SETTEXT => log(&format!("set {id}")),
+        WM_SETFOCUS => log(&format!("focus {id}")),
+        _ => {}
+    }
+    // SAFETY: the next procedure of this control.
+    unsafe { DefSubclassProc(window, message, w, l) }
+}
+
+unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: a window procedure with its own window.
+    unsafe {
+        match message {
+            WM_GETOBJECT => log("asked"),
+            WM_COMMAND => {
+                let (id, code) = (w.0 & 0xffff, (w.0 >> 16) as u32);
+                match (id, code) {
+                    (SAVE | DELETE | OFF | OPEN | SAVE_AS | PRINT, _) => {
+                        log(&format!("pressed {id}"));
+                        let text = wide(&format!("Stan: użyto {id}"));
+                        let _ = SetDlgItemTextW(window, STATUS as i32, PCWSTR(text.as_ptr()));
+                    }
+                    (ACTIVE, _) => log(&format!("ticked {}", IsDlgButtonChecked(window, ACTIVE as i32))),
+                    (LIST, LBN_SELCHANGE) => log("chosen"),
+                    (LIST, LBN_DBLCLK) => log("double"),
+                    _ => {}
+                }
+            }
+            WM_NOTIFY => {
+                let header = &*(l.0 as *const NMHDR);
+                match (header.idFrom, header.code) {
+                    (PEOPLE, LVN_ITEMACTIVATE) => log("opened a person"),
+                    (TABS, TCN_SELCHANGE) => log("other tab"),
+                    (TREE, TVN_SELCHANGEDW) => log("tree chosen"),
+                    (TREE, TVN_ITEMEXPANDEDW) => log("tree opened"),
+                    _ => {}
+                }
+            }
+            WM_APP => return ask(window, w.0),
+            WM_CLOSE => {
+                log("closed");
+                let _ = DestroyWindow(window);
+            }
+            WM_DESTROY if GetWindow(window, GW_OWNER).is_err() => PostQuitMessage(0),
+            _ => return DefWindowProcW(window, message, w, l),
+        }
+        DefWindowProcW(window, message, w, l)
+    }
+}
+
+unsafe fn ask(window: HWND, what: usize) -> LRESULT {
+    unsafe {
+        let control = |id: usize| GetDlgItem(Some(window), id as i32).unwrap();
+        match what {
+            HANG => loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            },
+            // The same field, now one for a password.
+            HIDE_NAME => {
+                SendMessageW(control(NAME), EM_SETPASSWORDCHAR, Some(WPARAM('*' as usize)), None);
+            }
+            RENAME => {
+                let _ = SetWindowTextW(control(SAVE), w!("Wyczyść"));
+            }
+            QUESTION => {
+                let _ = ReplyMessage(LRESULT(1));
+                let answer = MessageBoxW(Some(window), w!("Usunąć 3 pliki?"), w!("Pytanie"), MB_OKCANCEL);
+                log(&format!("answered {}", answer.0));
+            }
+            MINIMIZE => {
+                let _ = ShowWindow(window, SW_SHOWMINNOACTIVE);
+            }
+            CLOSE => {
+                let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            SECOND_WINDOW => {
+                let style = WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE;
+                let module = GetModuleHandleW(None).unwrap();
+                let made = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!("Drugie okno"),
+                    style,
+                    100,
+                    100,
+                    300,
+                    200,
+                    Some(window),
+                    None,
+                    Some(module.into()),
+                    None,
+                );
+                let _ = made;
+            }
+            // Three thousand items in a list that is as high as all of them.
+            LOTS => {
+                for i in 0..3000 {
+                    let text = wide(&format!("Etykieta {i}"));
+                    let module = GetModuleHandleW(None).unwrap();
+                    let style = WS_CHILD | WS_VISIBLE;
+                    let (x, y) = (i % 100 * 6, 400 + i / 100 * 3);
+                    let made = CreateWindowExW(
+                        WINDOW_EX_STYLE(0),
+                        w!("STATIC"),
+                        PCWSTR(text.as_ptr()),
+                        style,
+                        x,
+                        y,
+                        6,
+                        3,
+                        Some(window),
+                        None,
+                        Some(module.into()),
+                        None,
+                    );
+                    if made.is_err() {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+        let _ = COLOR_WINDOW;
+        LRESULT(1)
+    }
+}

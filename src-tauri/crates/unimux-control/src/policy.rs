@@ -1,0 +1,1127 @@
+//! Which programs an agent may use, which buttons ask every time, and which fields are secret. Pure rules in code: neither a
+//! setting nor an agent can make the lists shorter.
+//!
+//! A program is told by the path of its process and by what its file says about itself, never by the title of a window.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::Barred;
+
+/// What an agent may do with a program after the user allowed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Group {
+    /// Refused without a question, not even read.
+    Never(Barred),
+    OnlyLook,
+    MayUse,
+}
+
+/// What is known about the process behind a window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// The full path of the program; None when Windows does not tell it.
+    pub path: Option<String>,
+    /// The package family of an app of the Store (`Name_publisher`).
+    pub package: Option<String>,
+    /// The description, the product and the original name in the program file.
+    pub description: Option<String>,
+    pub product: Option<String>,
+    pub original: Option<String>,
+    /// The class of the window; empty for a program that has none yet.
+    pub class: String,
+    /// It has more rights than a program the user starts by a click.
+    pub is_elevated: bool,
+    /// It belongs to unimux.
+    pub is_own: bool,
+}
+
+impl Facts {
+    /// What names the program in a consent: its package, so that an update does not ask again, or its path.
+    pub fn key(&self) -> Option<String> {
+        match &self.package {
+            Some(package) => Some(format!("package:{}", package.to_lowercase())),
+            None => self.path.as_ref().map(|path| path.replace('/', "\\").to_lowercase()),
+        }
+    }
+
+    /// The name the user knows: the description of the file, or the file.
+    pub fn name(&self) -> String {
+        let said = self.description.as_deref().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= 60);
+        said.map_or_else(|| self.path.as_deref().map(file_stem).unwrap_or_default().to_string(), String::from)
+    }
+
+    /// The part of a program that draws web pages in it. Its elements belong to the window of that program.
+    pub fn is_embedded_browser(&self) -> bool {
+        self.path.as_deref().is_some_and(|path| file_stem(path).eq_ignore_ascii_case("msedgewebview2"))
+    }
+
+    /// Every name the program goes by, in small letters without `.exe`.
+    fn names(&self) -> Vec<String> {
+        let files = [self.path.as_deref().map(file_stem), self.original.as_deref().map(file_stem)];
+        let said = [self.description.as_deref(), self.product.as_deref()];
+        let package = self.package.as_deref().map(|package| package.split('_').next().unwrap_or(package));
+        let all = files.into_iter().chain(said).chain([package]).flatten();
+        all.map(|name| name.trim().to_lowercase()).filter(|name| !name.is_empty()).collect()
+    }
+}
+
+/// `C:\x\Notepad.exe` -> `Notepad`.
+pub fn file_stem(path: &str) -> &str {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let is_program =
+        file.len() > 4 && file.is_char_boundary(file.len() - 4) && file[file.len() - 4..].eq_ignore_ascii_case(".exe");
+    if is_program { &file[..file.len() - 4] } else { file }
+}
+
+/// Names of a list: `x` is the whole name, `x*` its beginning, `*x*` a part of it.
+fn is_listed(list: &[&str], names: &[String]) -> bool {
+    names.iter().any(|name| {
+        list.iter().any(|entry| match (entry.strip_prefix('*'), entry.strip_suffix('*')) {
+            (Some(rest), _) => name.contains(rest.trim_end_matches('*')),
+            (None, Some(start)) => name.starts_with(start),
+            (None, None) => name == entry,
+        })
+    })
+}
+
+const UNIMUX: &[&str] = &["unimux", "unimux-*", "unimux *"];
+
+const PASSWORDS: &[&str] = &[
+    "1password*",
+    "*bitwarden*",
+    "keepass*",
+    "*keepassxc*",
+    "lastpass*",
+    "dashlane*",
+    "nordpass*",
+    "keeper",
+    "keeper password*",
+    "keeperpasswordmanager",
+    "enpass*",
+    "roboform*",
+    "*proton pass*",
+    "protonpass*",
+    "sticky password*",
+    "stpass",
+    "pwsafe*",
+    "password safe*",
+    "passwordsafe*",
+    "*password manager*",
+    "buttercup*",
+    "padloc*",
+    "authy*",
+    "winauth*",
+    "ente auth*",
+    "*authenticator*",
+    "gpa",
+    "kleopatra*",
+    "exodus",
+    "electrum*",
+    "ledger live*",
+    "ledger wallet*",
+    "trezor suite*",
+    "bitcoin-qt",
+];
+
+const SYSTEM: &[&str] = &[
+    "consent",
+    "credentialuibroker",
+    "logonui",
+    "lockapp",
+    "winlogon",
+    "sechealthui",
+    "securityhealthhost",
+    "securityhealthsystray",
+    "microsoft.sechealthui",
+    "microsoft.windows.sechealthui",
+    "windows security*",
+    "smartscreen",
+    "useraccountcontrolsettings",
+    "regedit",
+    "regedt32",
+    "registry editor",
+    "taskmgr",
+    "task manager",
+    "mmc",
+    "msconfig",
+    "gpedit*",
+    "secpol*",
+    "control",
+    "rundll32",
+    "dllhost",
+    "msiexec",
+    "netplwiz",
+    "optionalfeatures",
+    "systempropertiesadvanced",
+    "certmgr*",
+    "procexp*",
+    "procmon*",
+    "processhacker*",
+    "process hacker*",
+    "systeminformer*",
+    "system informer*",
+    "autoruns*",
+    "textinputhost",
+    "osk",
+];
+
+const COMMANDS: &[&str] = &[
+    "cmd",
+    "conhost",
+    "openconsole",
+    "windowsterminal*",
+    "windows terminal*",
+    "microsoft.windowsterminal*",
+    "wt",
+    "powershell*",
+    "windows powershell*",
+    "pwsh*",
+    "mintty*",
+    "git-bash",
+    "git-cmd",
+    "bash",
+    "sh",
+    "zsh",
+    "wsl*",
+    "windows subsystem for linux*",
+    "ubuntu*",
+    "debian",
+    "kali*",
+    "msys2*",
+    "mingw*",
+    "ucrt64",
+    "clang64",
+    "cygwin*",
+    "alacritty*",
+    "wezterm*",
+    "kitty*",
+    "hyper",
+    "tabby*",
+    "conemu*",
+    "cmder*",
+    "warp",
+    "warp terminal*",
+    "ghostty*",
+    "rio",
+    "rio terminal*",
+    "waveterm*",
+    "wave terminal*",
+    "fluentterminal*",
+    "termius*",
+    "putty*",
+    "*putty suite*",
+    "plink",
+    "mobaxterm*",
+    "securecrt*",
+    "xshell*",
+    "bitvise*",
+    "mshta",
+    "wscript",
+    "cscript",
+    // Start menus and launchers: what is typed there starts programs.
+    "searchhost",
+    "searchapp",
+    "searchui",
+    "startmenuexperiencehost",
+    "shellexperiencehost",
+    "startmenu*",
+    "open-shell*",
+    "powertoys*",
+    "powerlauncher*",
+    "microsoft.cmdpal*",
+    "microsoft.powertoys*",
+    "command palette*",
+    "everything",
+    "flow.launcher*",
+    "flow launcher*",
+    "wox*",
+    "listary*",
+    "raycast*",
+    "keypirinha*",
+    "launchy*",
+    "autohotkey*",
+    "powerautomate*",
+    "pad.*",
+    "power automate*",
+];
+
+const REMOTE: &[&str] = &[
+    "mstsc",
+    "msrdc*",
+    "remote desktop*",
+    "windowsapp",
+    "microsoft.remotedesktop*",
+    "vmconnect",
+    "vmware*",
+    "*virtualbox*",
+    "qemu*",
+    "virt-viewer*",
+    "remote-viewer*",
+    "windowssandbox*",
+    "windows sandbox*",
+    "hvsi*",
+    "teamviewer*",
+    "anydesk*",
+    "rustdesk*",
+    "parsec*",
+    "*vnc*",
+    "splashtop*",
+    "logmein*",
+    "chrome remote desktop*",
+    "remoting_*",
+    "citrix*",
+    "wfica*",
+    "wfcrun*",
+    "moonlight*",
+];
+
+/// Windows a console draws, whoever they belong to: Windows names the program in the console as their owner.
+const CONSOLE_CLASSES: &[&str] = &[
+    "consolewindowclass",
+    "pseudoconsolewindow",
+    "cascadia_hosting_window_class",
+    "mintty",
+    "putty",
+    "puttyconfigbox",
+    "kitty",
+    "virtualconsoleclass",
+    "conemu",
+    "alacritty",
+    "org.wezfurlong.wezterm",
+];
+
+/// File Explorer, Settings, editors with a terminal inside and file managers with a command line.
+const ONLY_LOOK: &[&str] = &[
+    "systemsettings",
+    "windows.immersivecontrolpanel",
+    "code",
+    "code - *",
+    "visual studio code*",
+    "vscodium*",
+    "codium*",
+    "cursor*",
+    "windsurf*",
+    "trae*",
+    "kiro*",
+    "antigravity*",
+    "void",
+    "positron*",
+    "zed",
+    "zed *",
+    "devenv*",
+    "microsoft visual studio*",
+    "visual studio*",
+    "idea*",
+    "intellij*",
+    "pycharm*",
+    "webstorm*",
+    "phpstorm*",
+    "goland*",
+    "clion*",
+    "rider*",
+    "jetbrains*",
+    "rubymine*",
+    "rustrover*",
+    "datagrip*",
+    "dataspell*",
+    "aqua*",
+    "fleet",
+    "studio",
+    "studio64",
+    "android studio*",
+    "eclipse*",
+    "netbeans*",
+    "sublime_text*",
+    "sublime text*",
+    "notepad++*",
+    "emacs*",
+    "runemacs*",
+    "gvim*",
+    "neovide*",
+    "nvim*",
+    "rstudio*",
+    "spyder*",
+    "jupyterlab*",
+    "matlab*",
+    "totalcmd*",
+    "total commander*",
+    "doublecmd*",
+    "double commander*",
+    "freecommander*",
+    "dopus*",
+    "directory opus*",
+    "xyplorer*",
+    "q-dir*",
+    "multicommander*",
+    "far",
+    "far manager*",
+    "files",
+    "files.app*",
+    "winscp*",
+];
+
+/// The windows of File Explorer that show files. Everything else of it (the taskbar, the desktop, `Run`) starts programs.
+const EXPLORER_CLASSES: &[&str] = &["cabinetwclass", "explorewclass"];
+
+const BROWSERS: &[&str] = &[
+    "chrome",
+    "google chrome*",
+    "chrome_proxy",
+    "chromium*",
+    "msedge",
+    "msedge_proxy",
+    "microsoft edge*",
+    "firefox*",
+    "brave*",
+    "opera*",
+    "vivaldi*",
+    "arc",
+    "zen",
+    "zen browser*",
+    "librewolf*",
+    "waterfox*",
+    "floorp*",
+    "palemoon*",
+    "pale moon*",
+    "tor browser*",
+    "duckduckgo*",
+    "thorium*",
+    "comet",
+    "dia",
+    "iexplore",
+    "internet explorer*",
+    "seamonkey*",
+    "maxthon*",
+    "yandex*",
+    "browser",
+];
+
+/// The group of a program, or of one of its windows when `facts` has the class of one.
+pub fn group(facts: &Facts) -> Group {
+    if facts.is_own {
+        return Group::Never(Barred::Unimux);
+    }
+    let class = facts.class.to_lowercase();
+    if CONSOLE_CLASSES.contains(&class.as_str()) {
+        return Group::Never(Barred::Commands);
+    }
+    if facts.path.as_deref().is_none_or(|path| path.trim().is_empty()) {
+        return Group::Never(Barred::Unknown);
+    }
+    // The browser inside of another program: a window of its own is one of its tools.
+    if facts.is_embedded_browser() {
+        return Group::Never(Barred::Unknown);
+    }
+    let names = facts.names();
+    let never = [
+        (UNIMUX, Barred::Unimux),
+        (PASSWORDS, Barred::Passwords),
+        (SYSTEM, Barred::System),
+        (COMMANDS, Barred::Commands),
+        (REMOTE, Barred::Remote),
+    ];
+    if let Some((_, why)) = never.iter().find(|(list, _)| is_listed(list, &names)) {
+        return Group::Never(*why);
+    }
+    if facts.is_elevated {
+        return Group::Never(Barred::Administrator);
+    }
+    if facts.path.as_deref().map(file_stem).is_some_and(|stem| stem.eq_ignore_ascii_case("explorer")) {
+        let shows_files = class.is_empty() || EXPLORER_CLASSES.contains(&class.as_str());
+        return if shows_files { Group::OnlyLook } else { Group::Never(Barred::Commands) };
+    }
+    if is_listed(ONLY_LOOK, &names) { Group::OnlyLook } else { Group::MayUse }
+}
+
+/// A browser: the agent acts on pages where the user is signed in, so the question says it.
+pub fn is_browser(facts: &Facts) -> bool {
+    is_listed(BROWSERS, &facts.names())
+}
+
+/// `text` in small letters without accents, as words.
+fn words(text: &str) -> Vec<String> {
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => plain.push('a'),
+            'ć' | 'ç' | 'č' => plain.push('c'),
+            'ę' | 'é' | 'è' | 'ê' | 'ë' => plain.push('e'),
+            'í' | 'ì' | 'î' | 'ï' => plain.push('i'),
+            'ł' => plain.push('l'),
+            'ń' | 'ñ' => plain.push('n'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => plain.push('o'),
+            'ś' => plain.push('s'),
+            'ß' => plain.push_str("ss"),
+            'ú' | 'ù' | 'û' | 'ü' => plain.push('u'),
+            'ź' | 'ż' => plain.push('z'),
+            'œ' => plain.push_str("oe"),
+            // The mark of the key of a menu (`&Delete`) and a soft hyphen stand inside of a word.
+            '&' | '\u{ad}' | '\u{301}' | '\u{327}' => {}
+            c => plain.push(c),
+        }
+    }
+    plain.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(String::from).collect()
+}
+
+/// Send, pay, buy, order, transfer, delete, publish, sign and agree in the six languages of the app, without accents. `x*` is
+/// the beginning of a word, several words stand beside each other.
+const FINAL: &[&str] = &[
+    // en
+    "send",
+    "resend",
+    "submit",
+    "pay",
+    "payment",
+    "purchase",
+    "buy",
+    "checkout",
+    "order",
+    "transfer",
+    "delete",
+    "remove",
+    "erase",
+    "wipe",
+    "discard",
+    "uninstall",
+    "empty trash",
+    "empty recycle",
+    "publish",
+    "post",
+    "tweet",
+    "sign",
+    "agree",
+    "accept",
+    "confirm",
+    "authorize",
+    "approve",
+    "subscribe",
+    "donate",
+    "don t save",
+    "without saving",
+    // pl
+    "wyslij",
+    "wysylaj",
+    "wysylam",
+    "przeslij",
+    "zaplac",
+    "plac",
+    "platnosc",
+    "kup",
+    "kupuje",
+    "kupuj",
+    "zamow",
+    "zamawiam",
+    "zloz zamowienie",
+    "przelej",
+    "przelew",
+    "usun",
+    "usuwam",
+    "skasuj",
+    "kasuj",
+    "wymaz",
+    "oproznij",
+    "odinstaluj",
+    "odrzuc zmiany",
+    "opublikuj",
+    "publikuj",
+    "podpisz",
+    "podpisuje",
+    "zgadzam",
+    "zgoda",
+    "wyrazam",
+    "akceptuj",
+    "akceptuje",
+    "zaakceptuj",
+    "potwierdz",
+    "potwierdzam",
+    "zatwierdz",
+    "autoryzuj",
+    "subskrybuj",
+    "nie zapisuj",
+    "bez zapisywania",
+    // de
+    "senden",
+    "sende",
+    "absenden",
+    "abschicken",
+    "schicken",
+    "versenden",
+    "zahlen",
+    "bezahlen",
+    "zahlung",
+    "kaufen",
+    "kaufe",
+    "bestellen",
+    "bestellung",
+    "zahlungspflichtig",
+    "kostenpflichtig",
+    "uberweisen",
+    "ubertragen",
+    "loschen",
+    "entfernen",
+    "leeren",
+    "verwerfen",
+    "deinstallieren",
+    "veroffentlichen",
+    "posten",
+    "unterschreiben",
+    "unterzeichnen",
+    "signieren",
+    "zustimmen",
+    "akzeptieren",
+    "einverstanden",
+    "bestatigen",
+    "genehmigen",
+    "abonnieren",
+    "nicht speichern",
+    // es
+    "enviar",
+    "envia",
+    "enviame",
+    "mandar",
+    "pagar",
+    "pago",
+    "comprar",
+    "pedir",
+    "pedido",
+    "transferir",
+    "transferencia",
+    "eliminar",
+    "borrar",
+    "suprimir",
+    "vaciar",
+    "descartar",
+    "desinstalar",
+    "publicar",
+    "firmar",
+    "acepto",
+    "aceptar *",
+    "de acuerdo",
+    "confirmar",
+    "confirmo",
+    "autorizar",
+    "aprobar",
+    "suscribirse",
+    "no guardar",
+    // fr
+    "envoyer",
+    "envoie",
+    "payer",
+    "paiement",
+    "acheter",
+    "commander",
+    "passer commande",
+    "virer",
+    "virement",
+    "transferer",
+    "supprimer",
+    "effacer",
+    "vider",
+    "desinstaller",
+    "publier",
+    "poster",
+    "signer",
+    "accepter",
+    "accepte",
+    "d accord",
+    "confirmer",
+    "valider",
+    "autoriser",
+    "approuver",
+    "s abonner",
+    "ne pas enregistrer",
+    // pt
+    "envie",
+    "mande",
+    "pague",
+    "pagamento",
+    "compre",
+    "encomendar",
+    "encomenda",
+    "transferencias",
+    "excluir",
+    "exclua",
+    "apagar",
+    "remover",
+    "esvaziar",
+    "publique",
+    "assinar",
+    "assine",
+    "aceitar",
+    "aceito",
+    "concordo",
+    "concordar",
+    "aprovar",
+    "subscrever",
+    "nao salvar",
+    "nao guardar",
+];
+
+/// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
+const NOT_FINAL: &[&str] = &["sign in", "sign out", "sign up", "sort order", "in order", "post code"];
+
+fn has_phrase(words: &[String], phrase: &str) -> bool {
+    let wanted: Vec<&str> = phrase.split(' ').collect();
+    // `aceptar *`: not alone. It is the word on every `OK` of a Spanish Windows.
+    if wanted.last() == Some(&"*") {
+        return words.len() > wanted.len() - 1 && has_phrase(words, &wanted[..wanted.len() - 1].join(" "));
+    }
+    words.windows(wanted.len()).any(|at| at.iter().zip(&wanted).all(|(word, wanted)| word == wanted))
+}
+
+/// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees.
+pub fn is_final(name: &str) -> bool {
+    let words = words(name);
+    !NOT_FINAL.iter().any(|phrase| has_phrase(&words, phrase)) && FINAL.iter().any(|phrase| has_phrase(&words, phrase))
+}
+
+/// How the words begin in the sentence of a question (`Usunąć 3 pliki?`, `wird gelöscht`), without accents. What replaces a
+/// file belongs to them: the old one is gone after the `Yes`.
+const FINAL_STARTS: &[&str] = &[
+    "delet",
+    "remov",
+    "eras",
+    "send",
+    "sent",
+    "publish",
+    "purchas",
+    "pay",
+    "transfer",
+    "uninstall",
+    "overwrit",
+    "replac",
+    "discard",
+    "permanent",
+    "usun",
+    "usuw",
+    "skasow",
+    "kasow",
+    "wyslac",
+    "wysyl",
+    "zaplac",
+    "platn",
+    "kupi",
+    "zamowi",
+    "przela",
+    "opublik",
+    "podpis",
+    "odinstal",
+    "nadpis",
+    "zastap",
+    "zastep",
+    "trwale",
+    "losch",
+    "gelosch",
+    "entfern",
+    "gesendet",
+    "bezahl",
+    "uberwies",
+    "uberschreib",
+    "ersetz",
+    "veroffentlich",
+    "endgultig",
+    "elimin",
+    "borr",
+    "enviar",
+    "envi",
+    "pagar",
+    "compr",
+    "transfer",
+    "public",
+    "reemplaz",
+    "sobrescrib",
+    "supprim",
+    "effac",
+    "envoy",
+    "achet",
+    "virement",
+    "publi",
+    "remplac",
+    "ecras",
+    "definitiv",
+    "exclu",
+    "apag",
+    "substitu",
+    "sobrescrev",
+];
+
+/// Whether the text of a question is about something final, so that its `OK` is.
+pub fn asks_final(text: &str) -> bool {
+    is_final(text) || words(text).iter().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
+}
+
+/// The same for the name a programmer gave (`btnDeleteAll`, `send-button`).
+pub fn is_final_id(id: &str) -> bool {
+    is_final(&split_id(id))
+}
+
+/// `btnDeleteAll` -> `btn Delete All`.
+fn split_id(id: &str) -> String {
+    let mut out = String::with_capacity(id.len() + 8);
+    let mut was_small = false;
+    for c in id.chars() {
+        if c.is_uppercase() && was_small {
+            out.push(' ');
+        }
+        was_small = c.is_lowercase() || c.is_ascii_digit();
+        out.push(if c == '_' { ' ' } else { c });
+    }
+    out
+}
+
+/// Buttons that take a question back or say no.
+const REFUSALS: &[&str] = &[
+    "cancel",
+    "no",
+    "abort",
+    "close",
+    "back",
+    "help",
+    "keep",
+    "anuluj",
+    "nie",
+    "zamknij",
+    "wstecz",
+    "pomoc",
+    "przerwij",
+    "abbrechen",
+    "nein",
+    "schliessen",
+    "zuruck",
+    "hilfe",
+    "cancelar",
+    "cerrar",
+    "ayuda",
+    "annuler",
+    "non",
+    "fermer",
+    "retour",
+    "aide",
+    "nao",
+    "fechar",
+    "voltar",
+    "ajuda",
+];
+
+/// Whether a button of a question only leaves it.
+pub fn is_refusal(name: &str) -> bool {
+    let words = words(name);
+    // `Close without saving` and `Nie zapisuj` lose something.
+    words.len() == 1 && REFUSALS.contains(&words[0].as_str())
+}
+
+const SECRETS: &[&str] = &[
+    "password",
+    "passwords",
+    "passwort",
+    "kennwort",
+    "passphrase",
+    "passcode",
+    "haslo",
+    "hasla",
+    "contrasena",
+    "clave",
+    "mot de passe",
+    "senha",
+    "palavra passe",
+    "pin",
+    "puk",
+    "cvv",
+    "cvc",
+    "cvv2",
+    "cvc2",
+    "kod blik",
+    "secret",
+    "token",
+    "api key",
+    "access key",
+    "private key",
+    "secret key",
+    "klucz api",
+    "klucz prywatny",
+    "one time code",
+    "otp",
+    "kod sms",
+    "security code",
+    "seed phrase",
+    "recovery phrase",
+    "recovery code",
+    "pwd",
+    "passwd",
+];
+
+/// Whether a field with this name or this id holds a password, also when the program shows what is in it.
+pub fn is_secret_field(name: &str, id: &str) -> bool {
+    let (name, id) = (words(name), words(&split_id(id)));
+    SECRETS.iter().any(|phrase| has_phrase(&name, phrase) || has_phrase(&id, phrase))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(path: &str) -> Facts {
+        Facts { path: Some(path.into()), ..Facts::default() }
+    }
+
+    fn group_of(path: &str) -> Group {
+        group(&at(path))
+    }
+
+    #[test]
+    fn programs_that_are_never_used() {
+        let never = [
+            (r"C:\Users\a\AppData\Local\Programs\unimux\unimux.exe", Barred::Unimux),
+            (r"C:\Program Files\KeePassXC\KeePassXC.exe", Barred::Passwords),
+            (r"C:\Users\a\AppData\Local\1Password\app\8\1Password.exe", Barred::Passwords),
+            (r"C:\Users\a\AppData\Local\Programs\Bitwarden\Bitwarden.exe", Barred::Passwords),
+            (r"C:\Windows\System32\consent.exe", Barred::System),
+            (r"C:\Windows\System32\CredentialUIBroker.exe", Barred::System),
+            (r"C:\Windows\System32\LogonUI.exe", Barred::System),
+            (r"C:\Windows\SystemApps\Microsoft.Windows.SecHealthUI_cw5n1h2txyewy\SecHealthUI.exe", Barred::System),
+            (r"C:\Windows\regedit.exe", Barred::System),
+            (r"C:\Windows\System32\Taskmgr.exe", Barred::System),
+            (r"C:\Windows\System32\mmc.exe", Barred::System),
+            (r"C:\Windows\System32\cmd.exe", Barred::Commands),
+            (r"C:\Windows\System32\conhost.exe", Barred::Commands),
+            (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Barred::Commands),
+            (r"C:\Program Files\PowerShell\7\pwsh.exe", Barred::Commands),
+            (
+                r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.2_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
+                Barred::Commands,
+            ),
+            (r"C:\Program Files\Git\usr\bin\mintty.exe", Barred::Commands),
+            (r"C:\Program Files\PuTTY\putty.exe", Barred::Commands),
+            (r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe", Barred::Commands),
+            (r"C:\Windows\System32\mstsc.exe", Barred::Remote),
+            (r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe", Barred::Remote),
+            (r"C:\Program Files (x86)\VMware\VMware Workstation\vmware.exe", Barred::Remote),
+            (r"C:\Program Files\TeamViewer\TeamViewer.exe", Barred::Remote),
+        ];
+        for (path, why) in never {
+            assert_eq!(group_of(path), Group::Never(why), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_renamed_program_is_told_by_what_its_file_says() {
+        let renamed = |facts: Facts| group(&Facts { path: Some(r"C:\Users\a\Desktop\calc2.exe".into()), ..facts });
+        assert_eq!(renamed(Facts { original: Some("PuTTY.exe".into()), ..Facts::default() }), Group::Never(Barred::Commands));
+        assert_eq!(renamed(Facts { description: Some("KeePass".into()), ..Facts::default() }), Group::Never(Barred::Passwords));
+        assert_eq!(
+            renamed(Facts { product: Some("Oracle VirtualBox".into()), ..Facts::default() }),
+            Group::Never(Barred::Remote)
+        );
+        assert_eq!(renamed(Facts::default()), Group::MayUse);
+    }
+
+    #[test]
+    fn what_cannot_be_told_is_never_used() {
+        assert_eq!(group(&Facts::default()), Group::Never(Barred::Unknown));
+        assert_eq!(group_of(" "), Group::Never(Barred::Unknown));
+        assert_eq!(group_of(r"C:\Program Files (x86)\Microsoft\EdgeWebView\msedgewebview2.exe"), Group::Never(Barred::Unknown));
+        let own = Facts { is_own: true, ..at(r"C:\x\webview.exe") };
+        assert_eq!(group(&own), Group::Never(Barred::Unimux));
+        let admin = Facts { is_elevated: true, ..at(r"C:\Windows\notepad.exe") };
+        assert_eq!(group(&admin), Group::Never(Barred::Administrator));
+    }
+
+    #[test]
+    fn a_console_window_belongs_to_a_terminal_whatever_runs_in_it() {
+        for class in ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty"] {
+            let facts = Facts { class: class.into(), ..at(r"C:\Program Files\nodejs\node.exe") };
+            assert_eq!(group(&facts), Group::Never(Barred::Commands), "{class}");
+        }
+    }
+
+    #[test]
+    fn explorer_shows_files_and_nothing_else() {
+        let explorer = |class: &str| group(&Facts { class: class.into(), ..at(r"C:\Windows\explorer.exe") });
+        assert_eq!(explorer("CabinetWClass"), Group::OnlyLook);
+        assert_eq!(explorer(""), Group::OnlyLook);
+        for class in ["#32770", "Shell_TrayWnd", "Progman", "WorkerW", "XamlExplorerHostIslandWindow"] {
+            assert_eq!(explorer(class), Group::Never(Barred::Commands), "{class}");
+        }
+    }
+
+    #[test]
+    fn editors_with_a_terminal_are_only_read() {
+        for path in [
+            r"C:\Users\a\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+            r"C:\Users\a\AppData\Local\Programs\cursor\Cursor.exe",
+            r"C:\Program Files\JetBrains\IntelliJ IDEA\bin\idea64.exe",
+            r"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe",
+            r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe",
+            r"C:\totalcmd\TOTALCMD64.EXE",
+        ] {
+            assert_eq!(group_of(path), Group::OnlyLook, "{path}");
+        }
+    }
+
+    #[test]
+    fn other_programs_may_be_used_and_browsers_are_named() {
+        for path in [r"C:\Windows\System32\notepad.exe", r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"] {
+            assert_eq!(group_of(path), Group::MayUse, "{path}");
+            assert!(!is_browser(&at(path)), "{path}");
+        }
+        for path in [r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files\Mozilla Firefox\firefox.exe"] {
+            assert_eq!(group_of(path), Group::MayUse, "{path}");
+            assert!(is_browser(&at(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_consent_is_for_a_path_or_a_package() {
+        assert_eq!(at("C:/X/App.exe").key().as_deref(), Some(r"c:\x\app.exe"));
+        let packaged = Facts { package: Some("Mail_abc".into()), ..at(r"C:\Program Files\WindowsApps\Mail_2.0_x64__abc\m.exe") };
+        assert_eq!(packaged.key().as_deref(), Some("package:mail_abc"));
+        assert_eq!(Facts::default().key(), None);
+    }
+
+    #[test]
+    fn the_name_is_the_one_of_the_file() {
+        assert_eq!(at(r"C:\x\Faktury.exe").name(), "Faktury");
+        assert_eq!(Facts { description: Some(" Notatnik ".into()), ..at(r"C:\x\n.exe") }.name(), "Notatnik");
+        assert_eq!(file_stem("ł.e"), "ł.e");
+    }
+
+    #[test]
+    fn final_words_in_six_languages() {
+        for name in [
+            "Send",
+            "&Send now",
+            "Pay 20.00 EUR",
+            "Buy",
+            "Place order",
+            "Transfer",
+            "Delete...",
+            "Publish",
+            "Sign",
+            "I agree",
+            "Wyślij",
+            "Zapłać",
+            "Kup teraz",
+            "Zamów",
+            "Zamawiam z obowiązkiem zapłaty",
+            "Przelej",
+            "Usuń",
+            "Opublikuj",
+            "Podpisz",
+            "Zgadzam się",
+            "Wykonaj przelew",
+            "Senden",
+            "Bezahlen",
+            "Kaufen",
+            "Jetzt kostenpflichtig bestellen",
+            "Überweisen",
+            "Löschen",
+            "Veröffentlichen",
+            "Unterschreiben",
+            "Zustimmen",
+            "Enviar",
+            "Pagar",
+            "Comprar",
+            "Hacer pedido",
+            "Transferir",
+            "Eliminar",
+            "Publicar",
+            "Firmar",
+            "Aceptar y continuar",
+            "Estoy de acuerdo",
+            "Envoyer",
+            "Payer",
+            "Acheter",
+            "Commander",
+            "Virement",
+            "Supprimer",
+            "Publier",
+            "Signer",
+            "J'accepte",
+            "Excluir",
+            "Assinar",
+            "Concordo",
+            "Encomendar",
+            "Apagar",
+        ] {
+            assert!(is_final(name), "{name}");
+        }
+        for name in [
+            "",
+            "OK",
+            "Zapisz",
+            "Save",
+            "Szukaj",
+            "Otwórz",
+            "Cancel",
+            "Anuluj",
+            "Sign in",
+            "Aceptar",
+            "Speichern",
+            "Sender",
+            "Kupa",
+            "Zamówienia",
+            "Paying guests",
+            "Sort order",
+            "Plik",
+            "Postep",
+        ] {
+            assert!(!is_final(name), "{name}");
+        }
+        assert!(is_final_id("btnDeleteAll") && is_final_id("send-button") && is_final_id("pay_now"));
+        assert!(!is_final_id("btnSave") && !is_final_id("orderedList") && !is_final_id(""));
+    }
+
+    #[test]
+    fn a_question_about_something_final() {
+        for text in [
+            "Usunąć 3 pliki?",
+            "Do you want to permanently delete this file?",
+            "Plik już istnieje. Czy chcesz go zastąpić?",
+            "Die Datei wird gelöscht.",
+            "¿Desea eliminarlos?",
+            "Voulez-vous vraiment supprimer ce fichier ?",
+            "Deseja excluir?",
+            "Czy wysłać wiadomość bez tematu?",
+        ] {
+            assert!(asks_final(text), "{text}");
+        }
+        for text in ["Nie znaleziono pliku.", "Zapisać zmiany w pliku?", "The file was saved.", ""] {
+            assert!(!asks_final(text), "{text}");
+        }
+        assert!(is_final("Nie zapisuj") && is_final("Don't save") && !is_final("Zapisz"));
+    }
+
+    #[test]
+    fn only_a_plain_no_leaves_a_question() {
+        for name in ["Cancel", "Anuluj", "&Nie", "Nein", "Non", "Não"] {
+            assert!(is_refusal(name), "{name}");
+        }
+        for name in ["OK", "Tak", "Close without saving", "No, delete it", ""] {
+            assert!(!is_refusal(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn fields_for_secrets() {
+        for (name, id) in [
+            ("Hasło:", ""),
+            ("Nowe hasło", ""),
+            ("Password", ""),
+            ("Kennwort", ""),
+            ("Contraseña", ""),
+            ("Mot de passe", ""),
+            ("Senha", ""),
+            ("PIN", ""),
+            ("CVC", ""),
+            ("API key", ""),
+            ("", "txtPassword"),
+            ("", "user_token"),
+        ] {
+            assert!(is_secret_field(name, id), "{name} {id}");
+        }
+        for (name, id) in [("Szukaj", "search"), ("Shopping", "pinned"), ("Keyboard", "key"), ("Imię", "")] {
+            assert!(!is_secret_field(name, id), "{name} {id}");
+        }
+    }
+}
