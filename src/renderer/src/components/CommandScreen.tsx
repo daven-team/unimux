@@ -13,26 +13,25 @@ import './authDialog.css';
 
 const READ_MS = 400;
 
-/** What `read` finds on the terminal, looked at while `active`; null before the first look. */
-export function useScreen<T>(ptyId: string | null | undefined, active: boolean, read: (screen: ScreenText) => T): T | null {
+/** What a reader finds on the terminal, looked at while `active`; null before the first look. Every terminal gets its own reader. */
+export function useScreen<T>(ptyId: string | null | undefined, active: boolean, newReader: () => (screen: ScreenText) => T): T | null {
   const [seen, setSeen] = useState<T | null>(null);
-  const reader = useRef(read);
-  reader.current = read;
   useEffect(() => {
     setSeen(null);
     if (!ptyId || !active) return;
+    const read = newReader();
     let last = '';
     const look = () => {
       const screen = terminals.readScreen(ptyId);
       if (!screen) return;
-      const next = reader.current(screen);
+      const next = read(screen);
       const text = JSON.stringify(next);
       if (text !== last) { last = text; setSeen(next); }
     };
     look();
     const timer = setInterval(look, READ_MS);
     return () => clearInterval(timer);
-  }, [ptyId, active]);
+  }, [ptyId, active, newReader]);
   return seen;
 }
 
@@ -75,6 +74,7 @@ const ASK_TEXTS: Record<Ask, MessageKey> = {
   question: 'Program czeka na Twoją odpowiedź. Wpisz ją w terminalu poniżej.',
   key: 'Program czeka na naciśnięcie klawisza. Zrób to w terminalu poniżej.',
   choice: 'Program czeka na wybór w terminalu poniżej. Strzałki zmieniają wybór, Enter go zatwierdza.',
+  maybe: 'Program może czekać na Twoją odpowiedź. Zobacz w terminalu poniżej.',
 };
 
 /** Says that the command waits for the user, who alone answers it. */
@@ -83,10 +83,19 @@ export function AskNote({ ask }: { ask: Ask }) {
   return <div role="status" data-testid="command-ask" data-ask={ask}><Callout tone="warning">{tr(ASK_TEXTS[ask])}</Callout></div>;
 }
 
-/** Whether the details are open: closed at first, opened by the user or by every new `need` (a question the command asks). */
-export function useDetails(need: string | null): [boolean, (open: boolean) => void] {
+/**
+ * Whether the details are open: closed at first, opened by the user or by every new `need` of the terminal (a question the
+ * command asks). One that comes back does not open what the user closed.
+ */
+export function useDetails(ptyId: string | null | undefined, need: string | null): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (need) setOpen(true); }, [need]);
+  const opened = useRef(new Set<string>());
+  useEffect(() => {
+    const id = `${ptyId} ${need}`;
+    if (!need || opened.current.has(id)) return;
+    opened.current.add(id);
+    setOpen(true);
+  }, [ptyId, need]);
   return [open, setOpen];
 }
 

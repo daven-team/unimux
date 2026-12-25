@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LoginState, LoginTarget } from '../../../shared/accounts';
+import { CODEX_PROFILE_LOGIN } from '../../../shared/codexAccounts';
 import { AUX_TERMINAL } from '../../../shared/commandScreen';
 import { CLI_NAMES } from '../../../shared/cliStatus';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
@@ -13,8 +14,9 @@ import { SignInScreen } from './SignInScreen';
 
 const CLOSE_AFTER_SUCCESS_MS = 1200;
 
-/** The beginning of the login commands (login/mod.rs): what comes after it on the terminal is the command's own output. */
-const LOGIN_COMMANDS = { claude: 'claude auth login', codex: 'codex login' } as const;
+/** The login commands as the details show them (login/mod.rs runs them). */
+const loginCommand = (provider: 'claude' | 'codex', target: LoginTarget): string =>
+  provider === 'claude' ? 'claude auth login --claudeai' : target.type === 'main' ? 'codex login' : CODEX_PROFILE_LOGIN;
 
 /** Sign-in window: the provider's login command runs in a terminal out of sight (SignInScreen.tsx) and main tells how it ends. */
 export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; target: LoginTarget }) {
@@ -137,6 +139,7 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
     : tr('Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.');
   else if (status === 'failed' || status === 'duplicate' || status === 'mismatch') {
     line = current?.error === 'timeout' ? tr('Upłynął czas na logowanie.')
+      : current?.error === 'exited' ? tr('Program zakończył logowanie bez powodzenia. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.')
       : current?.error === 'identity' && current.expected ? tr('Nie udało się potwierdzić, na jakie konto zalogowano kartę {expected}. Poprzednie logowanie karty zostało przywrócone.', { expected: current.expected })
         : current?.error === 'identity' ? tr('Nie udało się odczytać konta po zalogowaniu.')
         : tr('Logowanie nie powiodło się.');
@@ -146,6 +149,9 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
     <Dialog
       open
       onClose={closeModal}
+      // A stray press or Esc must not end a sign-in that runs; "Anuluj" and the X do.
+      dismissable={!waiting}
+      onCloseButton={closeModal}
       title={title}
       initialFocus="dialog"
       testId="dialog-auth"
@@ -160,7 +166,7 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
     >
       {/* Refused up front: nothing runs, so the reason is all there is. */}
       <SignInScreen
-        provider={provider} ptyId={ptyId} typed={LOGIN_COMMANDS[provider]} isWaiting={waiting} takesCode={provider === 'claude'}
+        provider={provider} ptyId={ptyId} command={loginCommand(provider, target)} isWaiting={waiting} takesCode={provider === 'claude'}
         result={<Callout tone={status === 'success' ? 'ok' : 'danger'}>{line}</Callout>} isFailure={status !== 'success'}
         status={{ 'data-testid': 'dialog-auth-status', 'data-state': waiting ? 'wait' : status === 'success' ? 'ok' : 'bad' }} terminalTestId="auth-terminal"
       />

@@ -6,7 +6,7 @@ import { INSTALL_MARKER } from './cliInstall';
 
 /**
  * How the terminal of an install or a sign-in is made, before anybody looks at it: with the size its pty has (`AUX_COLS` and
- * `AUX_ROWS` in commands/agents/install.rs, `COLS` and `ROWS` in commands/accounts/login.rs).
+ * `AUX_ROWS` in commands/agents/install.rs).
  */
 export const AUX_TERMINAL = { fontSize: 13, agent: false, cols: 100, rows: 28 };
 
@@ -20,16 +20,15 @@ export interface ScreenText {
   /** The newest rows of the terminal, the history included. */
   rows: readonly ScreenRow[];
   cols: number;
-  /** The row of the cursor in `rows`. */
+  /** The row of the cursor in `rows`, and its column. */
   cursorRow: number;
-  /** How many older rows were left out. */
-  skipped: number;
+  cursorCol: number;
   /** For how long nothing was printed. */
   quietMs: number;
 }
 
-/** What a command waits for: a password, an answer, a key, or a choice from a list (arrows and Enter). */
-export type Ask = 'password' | 'question' | 'key' | 'choice';
+/** What a command waits for: a password, an answer, a key, or a choice from a list (arrows and Enter); `maybe`: only its silence says so. */
+export type Ask = 'password' | 'question' | 'key' | 'choice' | 'maybe';
 
 interface Line { text: string; from: number; to: number }
 
@@ -45,66 +44,117 @@ function linesOf(screen: ScreenText, after = -1): Line[] {
 }
 
 /**
- * The row where the last (or the first) match of `pattern` ends, -1 without one. White space does not count
+ * The row where the last match of `pattern` ends, -1 without one. White space does not count
  * (`pattern` has none): a line editor breaks a typed line where it likes and the end of a full row is trimmed.
  */
-function rowOf(screen: ScreenText, pattern: RegExp, which: 'first' | 'last' = 'last'): number {
+function rowOf(screen: ScreenText, pattern: RegExp): number {
   let flat = '';
   const ends = screen.rows.map((row) => { flat += row.text.replace(/\s+/g, ''); return flat.length; });
   let end = -1;
-  for (const match of flat.matchAll(pattern)) {
-    end = match.index + match[0].length;
-    if (which === 'first') break;
-  }
+  for (const match of flat.matchAll(pattern)) end = match.index + match[0].length;
   return end < 0 ? -1 : ends.findIndex((length) => length >= end);
 }
 
 // ── what a command waits for ─────────────────────────────────────────────────
 
-const PASSWORD = /(?:password|passphrase|passcode|hasło|passwort|kennwort|contraseña|mot de passe|palavra-passe|senha)\b[^\n]{0,80}[:：]\s*$/i;
-const WORD = 'y|yes|n|no|a|all|q|t|tak|nie|j|ja|nein|s|si|sí|sim|não|o|oui|non';
-/** `[Y/n]`, `(yes/no)?`, `(y)`; and the rows of keys of winget and PowerShell: `[Y] Yes  [N] No:`. */
+const PASSWORD = /(?:password|passphrase|passcode|hasło|passwort|kennwort|wachtwoord|contraseña|mot de passe|palavra-passe|senha)\b[^\n]{0,80}[:：]\s*$|^\[sudo\][^\n]*[:：]\s*$/i;
+const YES = 'y|yes|t|tak|j|ja|s|si|sí|sim|o|oui';
+const NO = 'n|no|nie|nein|não|non';
+const WORD = `${YES}|${NO}|a|all|q`;
+/** `[Y/n]`, `(yes/no)?`, `(Y/n, default Y):`, `(y/n) [n]:`, `y/N`, `(y)`; and the rows of keys of winget and PowerShell: `[Y] Yes  [N] No:`. */
 const YES_NO = [
-  new RegExp(String.raw`[[(]\s*(?:${WORD})(?:\s*[/|]\s*(?:${WORD}))+\s*[\])]\s*[:?>]*\s*$`, 'i'),
+  new RegExp(String.raw`[[(]\s*(?:${WORD})(?:\s*[/|]\s*(?:${WORD}|\[\w+\]))+\s*(?:[,;][^[\]()]{0,40})?[\])]\s*(?:[[(][^[\]()]{0,24}[\])])?\s*[:?>]*\s*$`, 'i'),
+  new RegExp(String.raw`(?:^|[\s?])(?:${YES})\s*/\s*(?:${NO})\s*[:?>]*\s*$`, 'i'),
   /\?\s*\((?:y|yes)\)\s*$/i,
   /\[[A-Z]\]\s*\S[^[\]]*\[[A-Z]\]\s*\S.*[:?]\s*$/,
 ];
 const KEY = /(?:press|hit)\s+(?:any key|enter|return|the enter key)\b|(?:naciśnij|wciśnij)\s+(?:dowolny klawisz|enter)|eine beliebige taste|eingabetaste|(?:presione|pulse|presiona|pulsa)\s+(?:una tecla|cualquier tecla|enter|intro)|appuyez sur (?:une touche|entrée)|(?:prima|pressione)\s+(?:qualquer tecla|uma tecla|enter)/i;
 /** A question or a field that only the silence after it makes likely. */
 const OPEN_END = [/[?？]\s*(?:[[(][^\])]{0,60}[\])])?\s*[:>›❯]?\s*$/, /^(?:[?›❯]\s*)?(?:enter|type|choose|select|pick|podaj|wpisz|wybierz)\b[^\n]*[:>›❯]\s*$/i];
+/** The same with the cursor right behind it: `Your choice [1]:` (not `Fetching [3/5]:`), and any other text that ends like a prompt. */
+const DEFAULT_END = /\S\s*[[(](?!\d+\s*(?:\/|%|of\b))[^[\]()]{1,120}[\])]\s*[:>›❯]\s*$/;
+const PROMPT_END = /[^\s:>›❯]\s*[:：>›❯]\s*$/;
+/** Ends of a line that a program at work leaves standing: a share, a size, a time, a bar, a spinner, the end of a sentence. */
+const WORK_END = /(?:[=#-]>|\d\/\d+[\])]\s*:|[.…%)\]\\|/=#*+-]|[\u2500-\u25ff\u2800-\u28ff]|\d(?:\s?(?:[KMGT]?i?B(?:\/s)?|m?s|min))?)\s*$/i;
 /** The marks lists of command line programs put before their rows; the first group marks the row the arrows are on. */
 const CHOICE_ON = /^[\s│┃|]*[●◉❯›▸▶]\s*\S/;
+const CHOICE_ROW = /^[\s│┃|]*(?:[●○◉◯❯›▸▶]\s*\S|\d{1,2}[.)]\s+\S)/;
 const CHOICE_HINT = /arrow keys|↑.{0,3}↓|use arrows|\bto (?:select|navigate)\b/i;
 
 /** How long the screen has to rest before a known question at the cursor counts: a progress line may look like one for a moment. */
 export const ASK_REST_MS = 400;
-/** The same for a known question the cursor has left, and for one that only looks like a question. */
+/** The same for a known question with the cursor below it, for one that only looks like a question, and for any text at the cursor. */
 export const ASK_SURE_MS = 3000;
 export const ASK_SILENCE_MS = 8000;
+export const ASK_IDLE_MS = 20_000;
 
-/** Rows of a list to choose from with the arrow keys near the end of the output. */
-function showsChoice(lines: readonly Line[]): boolean {
+/** The title over a list to choose from with the arrow keys near the end of the output; null without such a list. */
+function choiceTitle(lines: readonly Line[]): string | null {
   const tail = lines.slice(-24);
-  const on = tail.findIndex((line) => CHOICE_ON.test(line.text) && !/^[\s│┃|]*[›❯]\s*$/.test(line.text));
-  if (on < 0) return false;
-  if (tail.some((line) => CHOICE_HINT.test(line.text))) return true;
-  const off = tail.some((line) => /^[\s│┃|]*[○◯]\s+\S/.test(line.text));
+  const on = tail.find((line) => CHOICE_ON.test(line.text) && !/^[\s│┃|]*[›❯]\s*$/.test(line.text));
+  if (!on) return null;
+  // "● Yes / ○ No" in one row, or a row of its own for each.
+  const off = /[○◯]\s+\S/.test(on.text) || tail.some((line) => /^[\s│┃|]*[○◯]\s+\S/.test(line.text));
   // "❯ 1. Yes" and under or over it "  2. No".
   const numbered = tail.filter((line) => /^[\s│┃|]*(?:[●○◉◯❯›▸▶]\s*)?\d{1,2}[.)]\s+\S/.test(line.text)).length;
-  return off || numbered >= 2;
+  if (!off && numbered < 2 && !tail.some((line) => CHOICE_HINT.test(line.text))) return null;
+  return tail[tail.findIndex((line) => CHOICE_ROW.test(line.text)) - 1]?.text.trim() ?? '';
 }
 
-/** What the command waits for right now; `id` tells one question from the next one. */
-function askOf(screen: ScreenText, lines: readonly Line[]): { kind: Ask; id: string } | null {
+/** The title of an open field drawn as "◆  Title", rows of "│" and a bare "└": answered ones turn into "◇". */
+function fieldTitle(lines: readonly Line[]): string | null {
+  if (!/^\s*└\s*$/.test(lines[lines.length - 1].text)) return null;
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const text = lines[i].text.trim();
+    if (text.startsWith('◆')) return text;
+    if (!/^[│┃|]/.test(text)) return null;
+  }
+  return null;
+}
+
+/** The questions of one command: the open one stays while its text stays, and one the cursor has left was answered. */
+interface Asks { open: string | null; atCursor: Set<string> }
+const newAsks = (): Asks => ({ open: null, atCursor: new Set() });
+
+/** What the command waits for right now; `id` tells one question from the next one. `isCalm`: a silent command is nothing special. */
+function askOf(screen: ScreenText, lines: readonly Line[], asks: Asks, isCalm = false): { kind: Ask; id: string } | null {
+  const found = findAsk(screen, lines, asks, isCalm);
+  asks.open = found?.id ?? null;
+  return found;
+}
+
+function findAsk(screen: ScreenText, lines: readonly Line[], asks: Asks, isCalm: boolean): { kind: Ask; id: string } | null {
   const last = lines[lines.length - 1];
   if (!last) return null;
   const text = last.text.trim();
+  // The row would change with the width of the terminal, the text and its count do not.
+  const key = `${text}#${lines.filter((line) => line.text.trim() === text).length}`;
   const atCursor = screen.cursorRow >= last.from && screen.cursorRow <= last.to;
-  const known: Ask | null = PASSWORD.test(text) ? 'password' : YES_NO.some((re) => re.test(text)) ? 'question' : KEY.test(text) ? 'key' : null;
-  let kind: Ask | null = known && screen.quietMs >= (atCursor ? ASK_REST_MS : ASK_SURE_MS) ? known : null;
-  if (!kind && screen.quietMs >= ASK_REST_MS && showsChoice(lines)) kind = 'choice';
-  if (!kind && screen.quietMs >= ASK_SILENCE_MS && OPEN_END.some((re) => re.test(text))) kind = 'question';
-  return kind && { kind, id: kind === 'choice' ? kind : `${kind}:${screen.skipped + last.from}` };
+  if (atCursor) asks.atCursor.add(key);
+  // Password fields do not echo: the line looks the same after the answer, only the cursor went on.
+  const isAnswered = !atCursor && asks.atCursor.has(key);
+  const quietMs = asks.open?.endsWith(`:${key}`) ? Infinity : screen.quietMs;
+  const is = (kind: Ask, of = key) => ({ kind, id: `${kind}:${of}` });
+
+  if (!isAnswered && quietMs >= (atCursor ? ASK_REST_MS : ASK_SURE_MS)) {
+    if (PASSWORD.test(text)) return is('password');
+    if (YES_NO.some((re) => re.test(text))) return is('question');
+    if (KEY.test(text)) return is('key');
+  }
+  if (screen.quietMs >= ASK_REST_MS || asks.open?.startsWith('choice:')) {
+    const title = choiceTitle(lines);
+    if (title !== null) return is('choice', title);
+  }
+  const field = fieldTitle(lines);
+  if (field !== null && (screen.quietMs >= ASK_SURE_MS || asks.open === `question:${field}`)) return is('question', field);
+  if (quietMs < ASK_SILENCE_MS || isAnswered) return null;
+  if (OPEN_END.some((re) => re.test(text))) return is('question');
+  // The cursor stands right behind the text: the program did not end its line.
+  const isAtEnd = atCursor && screen.cursorCol > 0 && screen.rows[screen.cursorRow].text.slice(screen.cursorCol).trim() === '';
+  if (!isAtEnd) return null;
+  if (DEFAULT_END.test(text)) return is('question');
+  if (WORK_END.test(text)) return null;
+  return PROMPT_END.test(text) || (!isCalm && quietMs >= ASK_IDLE_MS) ? is('maybe') : null;
 }
 
 // ── installs ─────────────────────────────────────────────────────────────────
@@ -121,14 +171,19 @@ export interface InstallScreen {
   ask: { kind: Ask; id: string } | null;
 }
 
-/** The step and the open question of an install; the typed command and what the shell printed before it do not count. */
-export function readInstall(screen: ScreenText): InstallScreen {
+/** Reads the terminal of one install, look by look: the step and the open question. The typed command and what the shell printed before it do not count. */
+export function installReader(): (screen: ScreenText) => InstallScreen {
+  const asks = newAsks();
+  return (screen) => readInstall(screen, asks);
+}
+
+function readInstall(screen: ScreenText, asks: Asks): InstallScreen {
   const typed = rowOf(screen, TYPED_END);
   if (rowOf(screen, MARKER) > typed) return { step: 'check', ask: null };
   const lines = linesOf(screen, typed);
   let step: InstallScreen['step'] = null;
   if (typed >= 0) for (const { text } of lines) step = INSTALLS.test(text) ? 'install' : DOWNLOADS.test(text) ? 'download' : step;
-  return { step, ask: askOf(screen, lines) };
+  return { step, ask: askOf(screen, lines, asks) };
 }
 
 // ── sign-ins ─────────────────────────────────────────────────────────────────
@@ -163,7 +218,7 @@ function withWholeLinks(screen: ScreenText, lines: readonly Line[]): string[] {
   return out;
 }
 
-function findLink(lines: readonly string[], began: boolean): string | null {
+function findLink(lines: readonly string[]): string | null {
   let best: string | null = null;
   let bestScore = 0;
   lines.forEach((line, index) => {
@@ -171,7 +226,7 @@ function findLink(lines: readonly string[], began: boolean): string | null {
       const address = signInAddress(raw);
       if (!address || NO_SIGN_IN.test(address)) continue;
       const talk = SIGN_IN_TALK.test(lines.slice(Math.max(0, index - 2), index + 1).join(' ').replace(LINK, ' '));
-      const score = (SIGN_IN_PART.test(address) ? 2 : 0) + (talk && began ? 1 : 0);
+      const score = (SIGN_IN_PART.test(address) ? 2 : 0) + (talk ? 1 : 0);
       if (score > 0 && score >= bestScore) { best = address; bestScore = score; }
     }
   });
@@ -203,13 +258,11 @@ const CODE_TO_TYPE = /\b(?:enter|type|input|use)\b[^\n]{0,40}\bcode\b/i;
 const CODE_PROMPT = /\b(?:paste|enter|type|input|provide)\b[^\n]{0,60}\bcode\b[^\n]{0,60}?[:>›❯]/i;
 
 export interface SignInScreen {
-  /** The command runs: its typed line was seen (at once for a terminal that runs nothing but the command). */
-  began: boolean;
   /** The page to sign in on. */
   link: string | null;
   /** The code to type there. */
   code: string | null;
-  /** The command waits for the code the browser shows. */
+  /** The command has asked for the code the browser shows, now or before. */
   wantsCode: boolean;
   /** The command speaks of a code to type on the page, but none was recognised. */
   codeUnread: boolean;
@@ -218,21 +271,31 @@ export interface SignInScreen {
   ask: { kind: Ask; id: string } | null;
 }
 
-/** What a sign-in command shows. `typed`: the command as it was typed into the user's shell, null for a terminal of its own. */
-export function readSignIn(screen: ScreenText, typed: string | null): SignInScreen {
-  // The first one: Codex itself names `codex login` again under its address.
-  const row = typed === null ? -1 : rowOf(screen, new RegExp(typed.replace(/\s+/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), 'first');
-  const began = typed === null || row >= 0;
-  const lines = linesOf(screen, row);
-  const texts = withWholeLinks(screen, lines);
-  const link = findLink(texts, began);
-  const last = lines[lines.length - 1];
-  const waits = !!last && screen.quietMs >= ASK_REST_MS && screen.cursorRow >= last.from && screen.cursorRow <= last.to;
-  const prompts = texts.filter((text) => CODE_PROMPT.test(text));
-  const wantsCode = began && waits && CODE_PROMPT.test(last.text) && /[:>›❯]\s*$/.test(last.text);
-  const code = began ? findCode(texts, link) : null;
-  const codeUnread = began && !code && !wantsCode && texts.some((text) => CODE_TO_TYPE.test(text));
-  return { began, link, code, wantsCode, codeUnread, codePrompts: prompts.length, ask: wantsCode ? null : askOf(screen, lines) };
+/** Reads the terminal of one sign-in, look by look; it runs nothing but the command. */
+export function signInReader(): (screen: ScreenText) => SignInScreen {
+  const asks = newAsks();
+  let hasAsked = false;
+  let whole: string | null = null;
+  return (screen) => {
+    const lines = linesOf(screen);
+    const texts = withWholeLinks(screen, lines);
+    // An address the program broke at the old edge comes out cut once the terminal got another width.
+    const found = findLink(texts);
+    const link = found && whole?.startsWith(found) ? whole : found;
+    whole = link ?? whole;
+    const last = lines[lines.length - 1];
+    const atPrompt = !!last && CODE_PROMPT.test(last.text) && /[:>›❯]\s*$/.test(last.text) && screen.cursorRow >= last.from && screen.cursorRow <= last.to;
+    const wantsNow = atPrompt && screen.quietMs >= ASK_REST_MS;
+    hasAsked ||= wantsNow;
+    // Once it asked, a code on the screen is the one that was typed here.
+    const code = hasAsked ? null : findCode(texts, link);
+    return {
+      link, code, wantsCode: hasAsked,
+      codeUnread: !code && !hasAsked && !atPrompt && texts.some((text) => CODE_TO_TYPE.test(text)),
+      codePrompts: texts.filter((text) => CODE_PROMPT.test(text)).length,
+      ask: atPrompt ? null : askOf(screen, lines, asks, !!link || !!code || hasAsked),
+    };
+  };
 }
 
 /** A code from the clipboard as one word: copying from a page brings spaces and line breaks along. */

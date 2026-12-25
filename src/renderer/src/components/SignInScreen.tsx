@@ -1,8 +1,8 @@
 // The body of both sign-in windows (AuthModal.tsx for Claude and Codex accounts, SignInDialog.tsx for the other providers): the
 // page to open, the code to type there or to paste here, and the terminal only when the sign-in cannot go on without it.
 // The link and the codes are read from the command's output; they are shown here and nowhere else.
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { cleanCode, readSignIn } from '../../../shared/commandScreen';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { cleanCode, signInReader } from '../../../shared/commandScreen';
 import type { ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
@@ -11,21 +11,18 @@ import { terminals } from '../terminals/TerminalManager';
 import { Button, Callout, Field, Input } from '../ui';
 import { AskNote, ScreenHead, TerminalDetails, useAfter, useDetails, useScreen, WorkingBar } from './CommandScreen';
 
-/** Without a page, a code or a question for this long the user gets the terminal: from the start of the command, or of a shell that never ran it. */
+/** Without a page, a code or a question for this long the user gets the terminal. */
 const NOTHING_MS = 12_000;
-const NO_START_MS = 30_000;
 
 export interface SignInScreenProps {
   provider: ProviderId;
   /** The terminal of the sign-in; null while it starts, and for one that has none (ACP). */
   ptyId: string | null;
-  /** The command as it is typed into the user's shell; null: the terminal runs nothing but the command. */
-  typed: string | null;
   command?: string;
   isWaiting: boolean;
   /** The provider opened the browser itself (ACP). */
   browserOpened?: boolean;
-  /** The user has to type or choose something in the terminal: `hint` names the command to type there. */
+  /** The user has to type or choose something in the terminal: `hint` names the command to type there, in a program that goes on after the sign-in. */
   inTerminal?: boolean;
   hint?: string | null;
   /** The browser may show a code for this window, whether the command asks for it in words we know or not. */
@@ -37,19 +34,17 @@ export interface SignInScreenProps {
   terminalTestId: string;
 }
 
-export function SignInScreen({ provider, ptyId, typed, command, isWaiting, browserOpened = false, inTerminal = false, hint = null, takesCode = false, result, isFailure = false, status, terminalTestId }: SignInScreenProps) {
+export function SignInScreen({ provider, ptyId, command, isWaiting, browserOpened = false, inTerminal = false, hint = null, takesCode = false, result, isFailure = false, status, terminalTestId }: SignInScreenProps) {
   const { tr } = useI18n();
-  const seen = useScreen(ptyId, isWaiting, (screen) => readSignIn(screen, typed));
-  const began = seen?.began === true;
-  const waited = useAfter(NOTHING_MS, isWaiting && began, ptyId);
-  const neverBegan = useAfter(NO_START_MS, isWaiting && !!ptyId && !began, ptyId);
+  const seen = useScreen(ptyId, isWaiting, signInReader);
+  const waited = useAfter(NOTHING_MS, isWaiting && !!ptyId, ptyId);
   const found = !!seen && (!!seen.link || !!seen.code || seen.wantsCode) && !seen.codeUnread;
-  const isLost = isWaiting && !found && (waited || neverBegan);
+  const isLost = isWaiting && !found && waited;
   /** Why the terminal is needed, one string per reason: each new one opens it and takes the keyboard there. */
-  const need = !isWaiting || !ptyId ? null : seen?.ask ? seen.ask.id : found ? null : inTerminal ? 'terminal' : isLost ? 'lost' : null;
-  const [open, setOpen] = useDetails(need);
+  const need = !isWaiting || !ptyId ? null : seen?.ask ? seen.ask.id : hint ? 'terminal' : found ? null : inTerminal ? 'terminal' : isLost ? 'lost' : null;
+  const [open, setOpen] = useDetails(ptyId, need);
   const codeField = useRef<HTMLInputElement>(null);
-  const hasField = isWaiting && !!ptyId && (seen?.wantsCode === true || (takesCode && (began || neverBegan)));
+  const hasField = isWaiting && !!ptyId && !!seen && (seen.wantsCode || (takesCode && !!seen.link));
 
   // Back from the browser: the code is pasted here, or the terminal goes on. A question above the window keeps the keyboard.
   useEffect(() => {
@@ -60,19 +55,22 @@ export function SignInScreen({ provider, ptyId, typed, command, isWaiting, brows
   }, [isWaiting, ptyId, need]);
 
   let line = tr('Uruchamiam logowanie…');
-  if (seen?.code) line = tr('Wpisz ten kod w przeglądarce');
+  if (hint) line = tr('Dokończ logowanie w terminalu');
+  else if (seen?.code) line = tr('Wpisz ten kod w przeglądarce');
   else if (found || browserOpened) line = tr('Dokończ logowanie w przeglądarce');
   else if (need) line = tr('Dokończ logowanie w terminalu');
-  const isInBrowser = found || browserOpened;
+  const closesItself = !hint && (found || browserOpened);
 
   return (
     <>
       <ScreenHead provider={provider} moment={isWaiting ? 'waiting' : 'over'} isAlert={isFailure} status={status}>
-        {isWaiting ? <strong>{line}</strong> : result}
+        {isWaiting ? <><strong>{line}</strong>{seen?.code && <span className="sr-only">{` ${seen.code}`}</span>}</> : result}
       </ScreenHead>
       {isWaiting && (
         <>
           {!need && <WorkingBar label={line} />}
+          {hint && <p className="auth-note">{tr('Wpisz {command} w terminalu, dokończ logowanie i zamknij program.', { command: hint })}</p>}
+          {hint && seen?.code && <p className="command-small">{tr('Wpisz ten kod w przeglądarce')}</p>}
           {seen?.code && <DeviceCode code={seen.code} />}
           {seen?.link && (
             <div className="signin-open">
@@ -81,10 +79,9 @@ export function SignInScreen({ provider, ptyId, typed, command, isWaiting, brows
             </div>
           )}
           {hasField && <CodeField key={ptyId} ptyId={ptyId!} input={codeField} prompts={seen?.codePrompts ?? 0} />}
-          {isInBrowser && <p className="auth-note">{tr('Okno zamknie się samo, gdy logowanie się powiedzie.')}</p>}
-          {inTerminal && hint && !seen?.ask && <p className="auth-note">{tr('Wpisz {command} w terminalu, dokończ logowanie i zamknij program.', { command: hint })}</p>}
+          {closesItself && <p className="auth-note">{tr('Okno zamknie się samo, gdy logowanie się powiedzie.')}</p>}
           {need === 'terminal' && !hint && <p className="auth-note">{tr('Wybierz sposób logowania w terminalu poniżej. Strzałki zmieniają wybór, Enter go zatwierdza.')}</p>}
-          {seen?.ask && <AskNote ask={seen.ask.kind} />}
+          {seen?.ask && !hint && <AskNote ask={seen.ask.kind} />}
           {need === 'lost' && <Callout tone="info" testId="signin-lost">{tr('Nie widać tu strony logowania. Zobacz w terminalu poniżej, co zrobić dalej.')}</Callout>}
         </>
       )}
@@ -97,10 +94,11 @@ export function SignInScreen({ provider, ptyId, typed, command, isWaiting, brows
 function DeviceCode({ code }: { code: string }) {
   const { tr } = useI18n();
   const [copied, setCopied] = useState(false);
+  const id = useId();
   return (
     <div className="signin-code-row">
-      <code className="signin-code" data-testid="signin-device-code">{code}</code>
-      <Button icon="copy" testId="signin-copy-code" onClick={() => { window.mc.clipboardWrite(code); setCopied(true); }}>{copied ? tr('Skopiowano') : tr('Kopiuj')}</Button>
+      <code id={id} className="signin-code" data-testid="signin-device-code">{code}</code>
+      <Button icon="copy" aria-describedby={id} testId="signin-copy-code" onClick={() => { window.mc.clipboardWrite(code); setCopied(true); }}>{copied ? tr('Skopiowano') : tr('Kopiuj')}</Button>
     </div>
   );
 }

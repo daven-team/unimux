@@ -1717,7 +1717,7 @@ class TerminalManager {
       const line = buffer.getLine(y);
       rows.push({ text: line?.translateToString(!buffer.getLine(y + 1)?.isWrapped) ?? '', wrapped: line?.isWrapped === true });
     }
-    return { rows, cols: e.term.cols, cursorRow: buffer.baseY + buffer.cursorY - skipped, skipped, quietMs: performance.now() - (e.outputAt ?? e.createdAt) };
+    return { rows, cols: e.term.cols, cursorRow: buffer.baseY + buffer.cursorY - skipped, cursorCol: buffer.cursorX, quietMs: performance.now() - (e.outputAt ?? e.createdAt) };
   }
 
   /** Something is on the screen (any non-blank cell in view). */

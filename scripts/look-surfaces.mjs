@@ -1596,13 +1596,13 @@ export const SURFACES = [
   })),
   {
     // Plan 02 DS-6.8: the sign-in window of Claude Code while the sign-in runs (the silent stand-in of lookEnv): the
-    // waiting state and the field for the code; its terminal opens by itself after a while, because no page to sign in on shows up.
+    // waiting state; its terminal opens by itself after a while, because no page to sign in on shows up.
     id: 'dialog-auth',
     root: tid('dialog-auth'),
     allow: [`${tid('auth-terminal')} .xterm`],
     async open(page) {
       await openDialog(page, `{ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } }`, 'dialog-auth');
-      await waitFor(page, `!!document.querySelector(${js(tid('signin-code'))})`, 20000, 'the running sign-in');
+      await waitFor(page, `!!document.querySelector(${js(tid('command-details'))})`, 20000, 'the running sign-in');
       await settle(page);
     },
     async check(page) {

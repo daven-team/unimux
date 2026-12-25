@@ -138,7 +138,8 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
   let line = '';
   if (phase === 'done') line = tr('Zalogowano do {name}', { name });
   else if (phase === 'timeout') line = tr('Logowanie przerwane po 10 minutach');
-  else if (phase === 'failed') line = start && !start.ok ? tr(START_ERRORS[start.error] ?? 'Logowanie nie powiodło się', { name }) : tr('Logowanie nie powiodło się');
+  else if (phase === 'failed') line = start && !start.ok ? tr(START_ERRORS[start.error] ?? 'Logowanie nie powiodło się', { name })
+    : ptyId && !current?.message ? tr('Program zakończył logowanie bez powodzenia. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.') : tr('Logowanie nie powiodło się');
   // What the program said may quote an address with a code in it.
   const detail = phase === 'failed' && current?.message && current.message !== 'cancelled' ? `: ${maskSecrets(withoutLinkSecrets(current.message))}` : '';
 
@@ -158,7 +159,7 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
       </>}
     >
       <SignInScreen
-        provider={id} ptyId={ptyId} typed={null} command={method.command ?? undefined} isWaiting={waiting} browserOpened={phase === 'browserOpened'}
+        provider={id} ptyId={ptyId} command={method.command ?? undefined} isWaiting={waiting} browserOpened={phase === 'browserOpened'}
         inTerminal={needsTerminal(method)} hint={method.hint}
         result={<Callout tone={phase === 'done' ? 'ok' : 'danger'}>{line}{detail}</Callout>} isFailure={phase !== 'done'}
         status={{ 'data-testid': 'provider-signin-status', 'data-phase': phase }} terminalTestId="provider-signin-terminal"

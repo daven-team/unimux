@@ -148,6 +148,22 @@ describe('the window of an install', () => {
     expect(paste).not.toHaveBeenCalled();
   });
 
+  it('does not ask for a password again that was typed, and says less when only the silence asks', async () => {
+    await update();
+    await prints('install:u', `${PROMPT}Password: `);
+    await click('command-details');
+    await prints('install:u', '\n', 30_000);
+    expect([tid('command-ask'), tid('auth-terminal'), !!tid('command-bar'), focus.mock.calls.length]).toEqual([null, null, true, 1]);
+    await prints('install:u', "Username for 'https://github.com': ", 9000);
+    expect([tid('command-ask')!.dataset.ask, !!tid('auth-terminal'), !!tid('command-bar')]).toEqual(['maybe', true, true]);
+  });
+
+  it('does not call a version new that was there before', async () => {
+    await update();
+    await emit('install:state', { sessionId: 'u', status: 'succeeded', version: '0.161.0' });
+    expect(text('install-status')).toBe('Aktualizator nie znalazł nowszej wersji. Nadal masz Codex 0.161.0.');
+  });
+
   it('tries a failed update again and keeps the first result when that is refused', async () => {
     await update();
     await emit('install:state', { sessionId: 'u', status: 'failed', reason: 'exit' });
@@ -166,7 +182,7 @@ describe('the window of an install', () => {
 describe('the window of a Claude or Codex sign-in', () => {
   const URL = 'https://claude.com/cai/oauth/authorize?code=true&state=abc';
   const claude = () => open({ modal: { kind: 'auth', provider: 'claude', target: { type: 'main' } } });
-  const OUTPUT = `PS C:\\> claude auth login --claudeai\nOpening browser to sign in…\nIf the browser didn't open, visit: ${URL}\nPaste code here if prompted > `;
+  const OUTPUT = `Opening browser to sign in…\nIf the browser didn't open, visit: ${URL}\nPaste code here if prompted > `;
 
   it('sends to the browser, opens the page again and passes the code on', async () => {
     await claude();
@@ -191,6 +207,29 @@ describe('the window of a Claude or Codex sign-in', () => {
     expect(await axeViolations(tid('dialog-auth')!)).toEqual([]);
   });
 
+  it('says at once that the command ended, and takes no code any more', async () => {
+    await claude();
+    await prints('auth:l', OUTPUT);
+    await typeInto(tid('signin-code') as HTMLInputElement, 'wrong');
+    await click('signin-code-send');
+    await prints('auth:l', 'wrong\nInvalid code\n');
+    await emit('auth:state', { sessionId: 'l', status: 'failed', error: 'exited' });
+    expect(text('dialog-auth-status')).toBe('Program zakończył logowanie bez powodzenia. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.');
+    expect([tid('signin-code'), tid('command-bar'), !!tid('dialog-auth-retry')]).toEqual([null, null, true]);
+    await click('command-details');
+    expect(text('dialog-auth')).toContain('claude auth login --claudeai');
+    expect(terminals.readScreen('auth:l').rows.map((row: { text: string }) => row.text)).toContain('Invalid code');
+  });
+
+  it('goes on when Esc is pressed in the field for the code', async () => {
+    await claude();
+    await prints('auth:l', OUTPUT);
+    await press(tid('signin-code')!, 'Escape');
+    expect([store.getUi().modal !== null, calls.cancelLogin.mock.calls]).toEqual([true, []]);
+    await click('dialog-auth-cancel');
+    expect([store.getUi().modal, calls.cancelLogin.mock.calls]).toEqual([null, [['l']]]);
+  });
+
   it('asks before it opens a page of a host the user does not trust yet', async () => {
     store.useStore.setState({ s: updateSettings(store.getS(), { trustedLinkHosts: [] }) });
     await claude();
@@ -203,26 +242,17 @@ describe('the window of a Claude or Codex sign-in', () => {
 
   it('opens the terminal when no page shows up, and tries again after a failure', async () => {
     await claude();
-    await prints('auth:l', 'PS C:\\> claude auth login --claudeai\nsomething new\n');
+    await prints('auth:l', 'something new\n');
     await run(10_000);
     expect(tid('auth-terminal')).toBeNull();
     await run(3000);
-    expect([!!tid('auth-terminal'), !!tid('signin-lost'), focus.mock.calls]).toEqual([true, true, [['auth:l']]]);
+    expect([!!tid('auth-terminal'), !!tid('signin-lost'), tid('signin-code'), focus.mock.calls]).toEqual([true, true, null, [['auth:l']]]);
     expect(text('dialog-auth-status')).toBe('Dokończ logowanie w terminalu');
     await emit('auth:state', { sessionId: 'l', status: 'failed' });
     calls.startLogin.mockResolvedValue({ ok: true, sessionId: 'l2', ptyId: 'auth:l2' });
     await click('dialog-auth-retry');
     await run(0);
     expect([calls.cancelLogin.mock.calls, calls.startLogin.mock.calls.length, tid('dialog-auth-status')!.dataset.state]).toEqual([[['l']], 2, 'wait']);
-  });
-
-  it('also when the shell never ran the command', async () => {
-    await claude();
-    await prints('auth:l', 'profile is waiting for something');
-    await run(27_000);
-    expect(tid('auth-terminal')).toBeNull();
-    await run(4000);
-    expect(tid('auth-terminal')).not.toBeNull();
   });
 });
 
@@ -232,12 +262,41 @@ describe('the window of another sign-in', () => {
   it('shows the code to type on the page, large and with a copy button', async () => {
     await signIn('grok', 1);
     await prints('auth:s', 'To authenticate, visit https://github.com/login/device and enter code 1A2B-3C4D.\nWaiting for authorization...');
-    expect([text('provider-signin-status'), text('signin-device-code')]).toEqual(['Wpisz ten kod w przeglądarce', '1A2B-3C4D']);
+    expect([text('provider-signin-status'), text('signin-device-code')]).toEqual(['Wpisz ten kod w przeglądarce 1A2B-3C4D', '1A2B-3C4D']);
+    expect(document.getElementById(tid('signin-copy-code')!.getAttribute('aria-describedby')!)).toBe(tid('signin-device-code'));
     expect([tid('provider-signin-terminal'), tid('signin-code')]).toEqual([null, null]);
     await click('signin-copy-code');
     expect(calls.clipboardWrite).toHaveBeenCalledWith('1A2B-3C4D');
     await click('signin-open-page');
     expect(calls.openExternal.mock.calls).toEqual([['https://github.com/login/device']]);
+  });
+
+  it('keeps the field for the code while the program answers, redraws and asks again', async () => {
+    await signIn('devin', 1);
+    await prints('auth:s', 'Open https://x.y/login?state=1 in your browser\nEnter the authorization code: ', 15_000);
+    const input = tid('signin-code') as HTMLInputElement;
+    await typeInto(input, 'half');
+    await prints('auth:s', '\x1b[0m', 100);
+    await run(400);
+    expect([tid('signin-code'), input.value]).toEqual([input, 'half']);
+    await typeInto(input, 'ABC123');
+    await click('signin-code-send');
+    expect(paste.mock.calls).toEqual([['auth:s', 'ABC123', true, { focus: false }]]);
+    await prints('auth:s', 'ABC123\nChecking');
+    expect(text('provider-signin-status')).toBe('Dokończ logowanie w przeglądarce');
+    expect(text('dialog-provider-signin')).toContain('Kod wysłany.');
+    expect([tid('signin-lost'), tid('provider-signin-terminal'), tid('signin-device-code')]).toEqual([null, null, null]);
+    await prints('auth:s', '\nInvalid code\nEnter the authorization code: ');
+    expect([tid('signin-code'), input.getAttribute('aria-invalid')]).toEqual([input, 'true']);
+  });
+
+  it('never says that the window closes itself for a program that has to be closed', async () => {
+    await signIn('kimi');
+    await prints('auth:s', 'Open https://auth.kimi.com/device and enter code 1A2B-3C4D\n');
+    expect(text('provider-signin-status')).toContain('Dokończ logowanie w terminalu');
+    expect(text('dialog-provider-signin')).toContain('Wpisz /login w terminalu, dokończ logowanie i zamknij program.');
+    expect(text('dialog-provider-signin')).not.toContain('Okno zamknie się samo');
+    expect([!!tid('provider-signin-terminal'), text('signin-device-code'), !!tid('signin-open-page')]).toEqual([true, '1A2B-3C4D', true]);
   });
 
   it('opens the terminal at once for a program that asks there', async () => {

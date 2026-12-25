@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { nodeMajor, NPM_NODE_MIN, type InstallOptions, type InstallReason, type InstallState } from '../../../shared/cliInstall';
-import { AUX_TERMINAL, readInstall, type InstallScreen } from '../../../shared/commandScreen';
+import { AUX_TERMINAL, installReader, type InstallScreen } from '../../../shared/commandScreen';
 import type { MessageKey } from '../../../shared/i18n';
 import { isCliId, type InstallMethod } from '../../../shared/cliStatus';
 import { providerProgram, providerSignInMethods, type ProviderId } from '../../../shared/providers';
@@ -124,10 +124,12 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const signIn = () => { closeInstall(); openProviderSignIn(cli); };
 
   const running = status === 'running';
-  const seen = useScreen(session?.ptyId, running, readInstall);
+  const seen = useScreen(session?.ptyId, running, installReader);
   const ask = running ? seen?.ask ?? null : null;
   const need = ask?.id ?? null;
-  const [detailsOpen, setDetailsOpen] = useDetails(need);
+  /** It asks something; `maybe` only rests, so the install may as well go on. */
+  const waits = !!ask && ask.kind !== 'maybe';
+  const [detailsOpen, setDetailsOpen] = useDetails(session?.ptyId, need);
   const takesLong = useAfter(LONG_MS, running, session?.sessionId);
 
   const dropSession = () => {
@@ -224,6 +226,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const title = updating ? tr('Aktualizacja: {name}', { name }) : tr('Zainstaluj {name}', { name });
   const doneText = (version: string | undefined) => {
     if (!version) return tr('Zainstalowano {name}.', { name });
+    if (updating?.from === version) return tr('Aktualizator nie znalazł nowszej wersji. Nadal masz {name} {version}.', { name, version });
     return updating ? tr('Zaktualizowano {name} do {version}', { name, version }) : tr('Zainstalowano {name} {version}', { name, version });
   };
   /** Two ways of one name (two scripts of a vendor): only their commands tell them apart. */
@@ -332,8 +335,8 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
             {live?.status === 'succeeded' && then && <span className="auth-wait"><Spinner />{tr('Za chwilę uruchomi się logowanie…')}</span>}
             {live?.status === 'failed' && <Callout tone="danger" title={updating ? tr('Aktualizacja nie powiodła się') : tr('Instalacja nie powiodła się')}>{reasonText(live.reason, live.dir)}</Callout>}
           </ScreenHead>
-          {running && !ask && <WorkingBar label={work} />}
-          {running && !ask && seen?.step && <p className="command-small" data-testid="install-step" data-step={seen.step}>{tr(STEP_TEXTS[seen.step])}</p>}
+          {running && !waits && <WorkingBar label={work} />}
+          {running && !waits && seen?.step && <p className="command-small" data-testid="install-step" data-step={seen.step}>{tr(STEP_TEXTS[seen.step])}</p>}
           {ask && <AskNote ask={ask.kind} />}
           {running && !ask && takesLong && <p className="auth-note" data-testid="install-long">{tr('To nadal trwa. Duży program albo wolne łącze może potrzebować kilku minut.')}</p>}
           {running && <p className="command-small">{tr('Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.')}</p>}
