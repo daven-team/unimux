@@ -558,6 +558,22 @@ describe('agent editor', () => {
     expect(q('agent-editor')).toBeNull();
   });
 
+  it('turns its Save button only while it saves, not behind the question about removing', async () => {
+    await open({ agentRef: 'unimux:reviewer' });
+    const saveButton = () => { const button = q('agent-editor-save') as HTMLButtonElement; return [button.disabled, button.getAttribute('aria-busy')]; };
+    await click(q('agent-editor-menu'));
+    await click(q('agent-menu-remove'));
+    await settle();
+    expect(q('dialog-confirm')).not.toBeNull();
+    expect(saveButton()).toEqual([true, null]);
+    await click(q('confirm-cancel'));
+    await settle();
+    expect(saveButton()).toEqual([false, null]);
+    save.mockReturnValue(new Promise(() => undefined));
+    await click(q('agent-editor-save'));
+    expect(saveButton()).toEqual([true, 'true']);
+  });
+
   it('shows a built-in agent read-only and copies it', async () => {
     await open({ agentRef: 'builtin:codex' });
     expect([q('agent-editor-save'), q('agent-editor-menu'), q('agent-editor-remove')]).toEqual([null, null, null]);

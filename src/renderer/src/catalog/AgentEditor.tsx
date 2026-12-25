@@ -271,7 +271,8 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
     return { ...form, scope: 'unimux', name: copyName(form.name, taken), displayName };
   });
   const [form, setForm] = useState(initial);
-  const [isBusy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
+  const isBusy = busy !== null;
   const [isTried, setTried] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
@@ -314,10 +315,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       ({ [DESCRIPTION_PROBLEM]: descriptionField, [STARTERS_PROBLEM]: startersField }[wrong[0] as string] ?? nameField).current?.focus();
       return null;
     }
-    setBusy(true);
+    setBusy('save');
     const agentRef = isNew ? refForForm(form, projectId) : source!.agentRef;
     const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(form, source?.def ?? null, defaults), isNew ? null : source!.hash));
-    setBusy(false);
+    setBusy(null);
     setFailure(result.ok ? null : result);
     return result.ok ? result.entry : null;
   }
@@ -342,9 +343,9 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   }
 
   async function remove(): Promise<void> {
-    setBusy(true);
+    setBusy('remove');
     if (await removeAgent(source!.agentRef, confirm)) onClose();
-    else setBusy(false);
+    else setBusy(null);
   }
 
   async function choosePermission(level: PermissionLevel): Promise<void> {
@@ -404,7 +405,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
             />
           )}
           <Button disabled={isBusy} onClick={() => void close()} testId="agent-editor-cancel">{tr('Anuluj')}</Button>
-          <Button variant="primary" loading={isBusy} onClick={() => void saveAndClose()} testId="agent-editor-save">{tr('Zapisz')}</Button>
+          <Button variant="primary" loading={busy === 'save'} disabled={isBusy} onClick={() => void saveAndClose()} testId="agent-editor-save">{tr('Zapisz')}</Button>
         </>
       )}
     >
