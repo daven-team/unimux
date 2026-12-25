@@ -8,6 +8,7 @@ const src = '../src/renderer/src/agent/';
 const KEY = 'unimux.composerDrafts';
 const remove = vi.fn(async () => ({ ok: true, removed: true }));
 const keepDrafts = vi.fn(async () => ({ ok: true }));
+const draftThreads = vi.fn(async (_ids: string[]) => ({ ok: true }));
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const picture = { kind: 'image', path: 'a.png', mime: 'image/png', media: { id: 'm1' }, small: { id: 'm2' }, draft: 'd1' };
 const saved = () => JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -29,7 +30,7 @@ beforeAll(() => {
     mc: {
       platform: 'win32',
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => {}; },
-      chat: { media: { remove, keepDrafts }, list: async () => [] },
+      chat: { media: { remove, keepDrafts }, draftThreads, list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -39,6 +40,7 @@ beforeEach(async () => {
   localStorage.clear();
   remove.mockClear();
   keepDrafts.mockClear();
+  draftThreads.mockClear();
   await start();
 });
 
@@ -81,6 +83,21 @@ describe('drafts of the composers', () => {
     expect(Object.keys(saved())).toEqual(['t1']);
     expect(content.parseDrafts('{"a":{"text":"x","quotes":[1,"q",""]},"b":{"text":"y","quotes":"q"}}'))
       .toEqual({ a: { text: 'x', attachments: [], quotes: ['q'], at: 0 }, b: { text: 'y', attachments: [], at: 0 } });
+  });
+
+  it('keep their threads out of the archive: the service hears which have one, first of all that none has', () => {
+    const calls = () => draftThreads.mock.calls.map(([ids]) => ids);
+    expect(calls()).toEqual([[]]);
+    content.changeContent('t2', { text: 'half' });
+    content.addQuote('t1', 'said');
+    content.changeContent('draft:builtin:claude:p', { text: 'new' });
+    drafts.flushComposerDrafts();
+    content.changeContent('t2', { text: 'half more' });
+    drafts.flushComposerDrafts();
+    expect(calls()).toEqual([[], ['t1', 't2']]);
+    content.changeContent('t2', { text: '' });
+    drafts.flushComposerDrafts();
+    expect(calls().at(-1)).toEqual(['t1']);
   });
 
   it('are named to the service when the threads are read, so it does not clear their pictures up', async () => {
