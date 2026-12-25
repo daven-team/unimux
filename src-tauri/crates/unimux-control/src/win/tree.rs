@@ -1,6 +1,6 @@
 //! A window through UI Automation: read with few calls, used without the mouse, the keyboard or the focus.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use windows::core::{BSTR, Interface, Result as ComResult};
 
 use super::{Hwnd, Rect, program};
 use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED};
+use crate::policy::is_vault_address;
 use crate::text::{Kind, Node};
 
 /// How long Windows looks for a program behind a window, and how long one answer of it may take (milliseconds).
@@ -142,6 +143,41 @@ pub struct Seen {
     /// The program was asked for every value in it and answered.
     pub has_values: bool,
     pub is_dialog: bool,
+    /// The addresses of the pages in it, by the number of the document. The first one is the page itself, if there is one.
+    pub addresses: Vec<(u32, String)>,
+}
+
+impl Seen {
+    /// Whether the page in the window of a browser is a store of passwords, by its address.
+    pub fn shows_vault(&self) -> bool {
+        self.addresses.first().is_some_and(|(_, address)| is_vault_address(address))
+    }
+
+    /// Takes the pages of such a store out that are drawn inside of another page, or beside it.
+    pub fn hide_inner_vaults(&mut self) {
+        fn take(node: &mut Node, is: &dyn Fn(u32) -> bool, out: &mut Vec<Node>) {
+            let (inner, rest) = std::mem::take(&mut node.children).into_iter().partition(|child| is(child.number));
+            node.children = rest;
+            out.extend(inner);
+            node.children.iter_mut().for_each(|child| take(child, is, out));
+        }
+        fn forget(node: &Node, elements: &mut HashMap<u32, Element>) {
+            elements.remove(&node.number);
+            node.children.iter().for_each(|child| forget(child, elements));
+        }
+        let vaults: Vec<u32> =
+            self.addresses.iter().skip(1).filter(|(_, address)| is_vault_address(address)).map(|(number, _)| *number).collect();
+        let mut taken = Vec::new();
+        take(&mut self.root, &|number| vaults.contains(&number), &mut taken);
+        for node in taken {
+            self.has_foreign = true;
+            match self.elements.get(&node.number).map(|element| element.rect).filter(|rect| !rect.is_empty()) {
+                Some(rect) => self.hidden.push(rect),
+                None => self.is_whole = false,
+            }
+            forget(&node, &mut self.elements);
+        }
+    }
 }
 
 pub struct Reader {
@@ -157,6 +193,30 @@ pub struct Reader {
     pub next: u32,
     /// Windows that did not give everything at once, and until when they are not asked for it again.
     slow: HashMap<Hwnd, Instant>,
+    secrets: Secrets,
+}
+
+/// Fields that were seen as password fields once. A button with an eye turns one into an ordinary field, or puts another one
+/// with the same name in its place: what stands in it is a password all the same, as long as this process lives.
+#[derive(Default)]
+struct Secrets {
+    fields: HashSet<Vec<i32>>,
+    /// By the window and the name of the field.
+    names: HashSet<(Hwnd, String)>,
+}
+
+impl Secrets {
+    fn remember(&mut self, window: Hwnd, key: &[i32], name: &str) {
+        self.fields.insert(key.to_vec());
+        if !name.trim().is_empty() {
+            self.names.insert((window, name.trim().to_string()));
+        }
+    }
+
+    fn has(&self, window: Hwnd, key: &[i32], element: &Element) -> bool {
+        self.fields.contains(key)
+            || (element.kind == Kind::Field || element.is_box) && self.names.contains(&(window, element.name.trim().to_string()))
+    }
 }
 
 /// Why a window could not be read or used.
@@ -190,6 +250,8 @@ type Places = HashMap<(u32, Kind, String), i32>;
 struct Building<'a> {
     numbers: &'a mut HashMap<Vec<i32>, u32>,
     next: &'a mut u32,
+    secrets: &'a mut Secrets,
+    window: Hwnd,
     /// The process of the window.
     pid: u32,
     places: Places,
@@ -263,6 +325,7 @@ impl Reader {
                 numbers: HashMap::new(),
                 next: last,
                 slow: HashMap::new(),
+                secrets: Secrets::default(),
             })
         }
     }
@@ -302,6 +365,8 @@ impl Reader {
             let mut building = Building {
                 numbers: &mut self.numbers,
                 next: &mut self.next,
+                secrets: &mut self.secrets,
+                window,
                 pid,
                 places: HashMap::new(),
                 parts: HashMap::new(),
@@ -315,6 +380,7 @@ impl Reader {
                     is_whole: true,
                     has_values: true,
                     is_dialog: is_dialog(&root),
+                    addresses: Vec::new(),
                 },
             };
             let mut node = building.node(&root, 0).unwrap_or_default();
@@ -361,6 +427,12 @@ impl Reader {
                 seen.has_values = false;
             }
         }
+        fn addresses(node: &Node, values: &HashMap<u32, String>, out: &mut Vec<(u32, String)>) {
+            let value = values.get(&node.number).filter(|_| node.kind == Kind::Document && !node.is_box);
+            out.extend(value.map(|value| (node.number, value.clone())));
+            node.children.iter().for_each(|child| addresses(child, values, out));
+        }
+        addresses(&seen.root, &values, &mut seen.addresses);
         let mut documents = MAX_DOCUMENTS;
         let elements = &seen.elements;
         give_values(&mut seen.root, &mut values, &mut |number| {
@@ -374,7 +446,11 @@ impl Reader {
     pub fn refresh(&self, element: &Element) -> Result<Element, ControlError> {
         // SAFETY: a plain call on an object of this thread.
         let com = unsafe { element.com.BuildUpdatedCache(&self.one) }.map_err(|e| why(&e))?;
-        Ok(Element { maker: element.maker, ..facts(com, element.number, element.parent) })
+        let key = runtime_id(&com);
+        let now = facts(com, element.number, element.parent);
+        // What was a password field a moment ago is one.
+        let is_secret = now.is_secret || element.is_secret || self.secrets.fields.contains(&key);
+        Ok(Element { maker: element.maker, is_secret, ..now })
     }
 }
 
@@ -438,6 +514,12 @@ impl Building<'_> {
             *self.next
         });
         element.number = number;
+        // Only what Windows itself calls a password field: a name is looked at anew each time.
+        if flag(&element.com, UIA_IsPasswordPropertyId) {
+            self.secrets.remember(self.window, &key, &element.name);
+        }
+        let was_password = self.secrets.has(self.window, &key, &element);
+        element.is_secret |= was_password;
         if element.pid != self.pid {
             let is_part = *self.parts.entry(element.pid).or_insert_with(|| (self.is_part)(element.pid));
             if !is_part {
@@ -457,10 +539,12 @@ impl Building<'_> {
             kind: element.kind,
             name: element.name.clone(),
             id: element.id.clone(),
+            help: element.help.clone(),
+            is_classic: matches!(element.maker, Maker::Classic | Maker::Forms),
             value: element.has.range.then(|| range_value(com)).flatten(),
             visible: None,
             is_box: element.is_box,
-            is_password: flag(com, UIA_IsPasswordPropertyId),
+            is_password: was_password,
             is_enabled: element.is_enabled,
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
@@ -570,7 +654,8 @@ impl Building<'_> {
 impl Element {
     /// Whether it is still the one the agent read about. A field may have another text by now, a button no other name.
     pub fn is_same(&self, now: &Self) -> bool {
-        self.kind == now.kind && self.pid == now.pid && (self.name == now.name || self.kind.takes_text())
+        let is_named = self.name == now.name && self.help == now.help || self.kind.takes_text();
+        self.kind == now.kind && self.pid == now.pid && self.id == now.id && is_named
     }
 
     pub fn press(&self, press: Press) -> Result<(), ControlError> {
@@ -894,6 +979,33 @@ mod tests {
         // A canvas, or a plain text: nothing works from behind.
         assert_eq!(of(Kind::Other, Patterns::default(), false), None);
         assert_eq!(of(Kind::Field, Patterns { value: true, text: true, ..Patterns::default() }, false), None);
+    }
+
+    #[test]
+    fn a_store_of_passwords_inside_of_a_page_is_taken_out() {
+        let node = |number, kind, children| Node { number, kind, children, ..Node::default() };
+        let inner = node(3, Kind::Document, vec![node(4, Kind::Text, vec![])]);
+        let root = node(1, Kind::Window, vec![node(2, Kind::Document, vec![inner, node(5, Kind::Text, vec![])])]);
+        let of = |addresses: [&str; 2]| Seen {
+            root: root.clone(),
+            elements: HashMap::new(),
+            hidden: Vec::new(),
+            has_foreign: false,
+            is_whole: true,
+            has_values: true,
+            is_dialog: false,
+            addresses: vec![(2, addresses[0].into()), (3, addresses[1].into())],
+        };
+        let mut page = of(["https://example.org/", "chrome-extension://abc/menu.html"]);
+        assert!(!page.shows_vault());
+        page.hide_inner_vaults();
+        let left: Vec<u32> = page.root.children[0].children.iter().map(|child| child.number).collect();
+        // Nobody knows its place here, so there is no picture either.
+        assert!(left == [5] && page.has_foreign && !page.is_whole);
+        let mut page = of(["https://example.org/", "https://example.org/ad"]);
+        page.hide_inner_vaults();
+        assert!(page.root == root && !page.has_foreign);
+        assert!(of(["chrome://password-manager/passwords", ""]).shows_vault());
     }
 
     #[test]

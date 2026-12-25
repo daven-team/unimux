@@ -44,6 +44,10 @@ pub struct Known {
     pub name: String,
     pub group: Group,
     pub is_browser: bool,
+    /// Its file, when the name does not say it.
+    pub file: Option<String>,
+    /// It only runs the programs of others ([`Facts::is_host`]).
+    pub is_host: bool,
 }
 
 pub struct Programs {
@@ -146,6 +150,7 @@ impl Programs {
             facts.package = process.package();
             // Rights nobody may ask about are more rights than ours.
             facts.is_elevated = rights(process.0).is_none_or(|rights| rights.is_full || rights.level > self.own_rights);
+            facts.process = Some((pid, started_at(pid).unwrap_or(0)));
         }
         facts
     }
@@ -178,12 +183,15 @@ impl Programs {
             (facts.product, facts.original) = (names.product, names.original);
         }
         let name = facts.name();
+        let file = facts.file().filter(|file| !name.eq_ignore_ascii_case(policy::file_stem(file)));
         Known {
             pid,
             key: facts.key().unwrap_or_default(),
             name: if name.is_empty() { "?".into() } else { name },
             group: policy::group(&facts),
             is_browser: policy::is_browser(&facts),
+            file,
+            is_host: facts.is_host(),
         }
     }
 }
@@ -433,6 +441,50 @@ pub fn parts_of(window: Hwnd) -> usize {
 
 fn core_window(frame: Hwnd) -> Option<Hwnd> {
     children_of(frame).into_iter().find(|child| class_of(*child) == APP_CORE)
+}
+
+/// Another process that draws inside of a window.
+pub struct Guest {
+    pub pid: u32,
+    /// Where it is on the screen, as far as it lies in the window.
+    pub place: Rect,
+    /// It takes messages. One that does not is left out by UI Automation, without a word.
+    pub responds: bool,
+}
+
+/// The visible windows of other processes or other threads inside of a window. Windows itself is asked, and no program.
+pub fn guests_of(window: Hwnd) -> Vec<Guest> {
+    let thread = |window: Hwnd| {
+        let mut pid = 0;
+        // SAFETY: a plain query.
+        (unsafe { GetWindowThreadProcessId(window.raw(), Some(&mut pid)) }, pid)
+    };
+    let whole = rect_of(window).unwrap_or_default();
+    let mut threads: HashMap<u32, bool> = HashMap::from([(thread(window).0, true)]);
+    let mut guests = Vec::new();
+    for child in children_of(window) {
+        let (thread, pid) = thread(child);
+        let place = rect_of(child).unwrap_or_default().within(whole);
+        // SAFETY: a plain query.
+        if threads.get(&thread) == Some(&true) && pid == pid_of(window)
+            || place.is_empty()
+            || !unsafe { IsWindowVisible(child.raw()) }.as_bool()
+        {
+            continue;
+        }
+        let responds = *threads.entry(thread).or_insert_with(|| responds(child));
+        guests.push(Guest { pid, place, responds });
+    }
+    guests
+}
+
+/// Whether the app that started this helper is the same program, and the process the first line names. Anybody could start the
+/// file with the flag and talk to it, without any of the questions the app asks.
+pub fn is_started_by_app(app: u32) -> bool {
+    let own = std::process::id();
+    let path = |pid| Process::open(pid).and_then(|process| process.path()).map(|path| path.to_lowercase());
+    let is_older = started_at(app).zip(started_at(own)).is_some_and(|(app, own)| app <= own);
+    parents().get(&own) == Some(&app) && is_older && path(app).is_some() && path(app) == path(own)
 }
 
 fn children_of(window: Hwnd) -> Vec<Hwnd> {

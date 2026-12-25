@@ -1,7 +1,8 @@
 //! The checks. They run on the desktop of their own, one after the other, each with its own program and helper.
 
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_control::model::{Barred, PictureProblem};
 use unimux_control::{
     Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Ended, Outcome, Phase, Picture,
-    Question, Said, Scope, Target,
+    Question, Said, Scope, Target, Why,
 };
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -27,9 +28,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SendMessageTimeoutW,
-    SetParent, SetWindowLongW, SetWindowPos, WM_APP, WS_CHILD, WS_VISIBLE,
+    EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WS_CHILD, WS_DISABLED, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -371,7 +372,7 @@ async fn a_window_is_read_without_its_password() {
     assert_eq!(used.count("text 104"), 0, "the password field was asked for its text");
     assert_eq!(
         desk.user.asked.lock().unwrap().as_slice(),
-        [Question::Program { program: "Okienko".into(), only_look: false, is_browser: false }]
+        [Question::Program { program: "Okienko".into(), only_look: false, is_browser: false, file: None, detail: None }]
     );
     // The consent holds, and the numbers of the elements stay.
     let again = desk.look().await;
@@ -470,13 +471,21 @@ async fn a_final_press_asks_every_time() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(delete.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert_eq!(used.count("pressed 102"), 0);
+    // A no holds for the turn: ten more tries ask nobody.
+    for _ in 0..10 {
+        assert_eq!(desk.run(delete.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    }
+    assert_eq!((used.count("pressed 102"), desk.user.asked()), (0, 2));
+    desk.control.turn_began("a");
     *desk.user.says.lock().unwrap() = Said::Yes;
     for count in 1..=2 {
         desk.run(delete.clone()).await.unwrap();
         assert_eq!((used.count("pressed 102"), desk.user.asked()), (count, 2 + count));
     }
     let asked = desk.user.asked.lock().unwrap().last().cloned();
-    assert_eq!(asked, Some(Question::Final { program: "Okienko".into(), button: "Usuń".into() }));
+    let Some(Question::Final { program, button, about }) = asked else { panic!("{asked:?}") };
+    assert_eq!((program.as_str(), button.as_str(), &about.why), ("Okienko", "Usuń", &Why::Name));
+    assert_eq!((about.window.as_str(), about.is_cut), ("Okno do sprawdzania", false));
 }
 
 async fn a_question_with_an_ok_asks_too() {
@@ -486,6 +495,11 @@ async fn a_question_with_an_ok_asks_too() {
     for (button, asks, answer) in [("Anuluj", 0, "answered 2"), ("OK", 1, "answered 1")] {
         let before = desk.user.asked();
         used.ask(program::QUESTION);
+        // SAFETY: plain queries. The question is there when the window behind it is off.
+        let is_off = || unsafe { GetWindowLongW(HWND(used.window as *mut _), GWL_STYLE) } as u32 & WS_DISABLED.0 != 0;
+        let is_seen = |w: &isize| class_of(*w) == "#32770" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool();
+        eventually("no question", || is_off() && order().iter().any(is_seen)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
         // The question comes first: the window behind it takes no input.
         let text = desk.look().await;
         assert!(text.contains("\"Pytanie\"") && text.contains("Usunąć 3 pliki?") && text.contains("Other windows"), "{text}");
@@ -507,6 +521,7 @@ async fn a_question_drawn_in_the_window_asks_too() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(yes.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert_eq!(used.count("pressed 117"), 0);
+    desk.control.turn_began("a");
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(yes).await.unwrap();
     assert_eq!(used.count("pressed 117"), 1);
@@ -523,6 +538,112 @@ async fn what_was_not_read_asks_too() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(save).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert_eq!((used.count("pressed 101"), desk.user.asked()), (1, 2));
+}
+
+async fn a_yes_is_not_taken_for_another_question() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::ASK_COLOR);
+    let ok = number(&desk.look().await, "button \"OK\"");
+    *desk.user.takes.lock().unwrap() = Duration::from_millis(1500);
+    let (done, ()) = tokio::join!(desk.run(click(ok)), async {
+        eventually("nothing was asked", || desk.user.asked() == 2).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        used.ask(program::ASK_DELETE);
+        *desk.user.says.lock().unwrap() = Said::No;
+    });
+    // The first yes was for the color: the user is asked again, about what stands there now.
+    assert_eq!(done, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!((used.count("pressed 117"), desk.user.asked()), (0, 3));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
+    assert_eq!((button.as_str(), about.why), ("OK", Why::Text("Usunąć całe konto na zawsze?".into())));
+}
+
+async fn a_window_that_never_holds_still_gets_no_final_press() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::ASK_COLOR);
+    let ok = number(&desk.look().await, "button \"OK\"");
+    *desk.user.takes.lock().unwrap() = Duration::from_millis(500);
+    let ticks = async {
+        loop {
+            used.ask(program::TICK);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let done = tokio::select! {
+        done = desk.run(click(ok)) => done,
+        () = ticks => unreachable!(),
+    };
+    assert_eq!(done, Err(ControlError::Changed));
+    assert_eq!((used.count("pressed 117"), desk.user.asked()), (0, 4));
+}
+
+async fn a_question_that_comes_while_the_window_is_read_asks() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::ASK_COLOR);
+    let next = click(number(&desk.look().await, "button \"Następny\""));
+    desk.run(next.clone()).await.unwrap();
+    assert_eq!((used.count("pressed 117"), desk.user.asked()), (1, 1));
+    *desk.user.says.lock().unwrap() = Said::No;
+    used.ask(program::SWAP_ON_READ);
+    assert_eq!(desk.run(next).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert!(used.has("now it is about deleting"));
+    assert_eq!((used.count("pressed 117"), desk.user.asked()), (1, 2));
+}
+
+async fn a_slider_that_pays_asks() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::SLIDER);
+    let text = desk.look().await;
+    let slide = type_in(number(&text, "slider "), "100", true);
+    *desk.user.says.lock().unwrap() = Said::No;
+    assert_eq!(desk.run(slide.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }), "{text}");
+    assert!(!used.lines().iter().any(|line| line.starts_with("slider")));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(button.contains("zapłacić 500 zł") && about.typed.as_deref() == Some("100"), "{button} {about:?}");
+    desk.control.turn_began("a");
+    *desk.user.says.lock().unwrap() = Said::Yes;
+    desk.run(slide).await.unwrap();
+    assert!(used.has("slider 100"), "{:?}", used.lines());
+}
+
+async fn a_question_gives_the_name_as_it_is_drawn() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::FOREIGN);
+    *desk.user.says.lock().unwrap() = Said::Yes;
+    let remove = click(number(&desk.look().await, "\"Удалить аккаунт\""));
+    desk.run(remove).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
+    assert_eq!((button.as_str(), about.hint.as_deref(), about.why), ("Удалить аккаунт", Some("117"), Why::Unknown));
+}
+
+async fn a_password_that_is_shown_stays_hidden() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::EYE);
+    used.ask(program::HIDE_NAME);
+    let text = desk.look().await;
+    let field = number(&text, "field \"Imię:\" (password, hidden)");
+    // The agent does not press the eye.
+    assert_eq!(desk.run(click(number(&text, "\"Pokaż hasło\""))).await, Err(ControlError::Password));
+    assert_eq!((used.count("pressed 117"), desk.user.asked()), (0, 1));
+    // The user does.
+    used.ask(program::SHOW_NAME);
+    let text = desk.look().await;
+    assert!(text.contains(&format!("[{field}] field \"Imię:\" (password, hidden)")) && !text.contains("Ala"), "{text}");
+    assert_eq!(desk.run(type_in(field, "x", true)).await, Err(ControlError::Password));
+    let part = Action::Picture { target: Target::Window(1), area: Some(Area::Element(field)) };
+    assert_eq!(desk.run(part).await, Err(ControlError::Password));
+    let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+    let gray = Pixels::of(&whole).count(used.place(103, &whole), |p| p.iter().all(|c| c.abs_diff(0x80) < 12));
+    assert!(gray > 95, "the password is seen: {gray}");
 }
 
 /// Puts the window of one program into the window of another, where its lists are.
@@ -555,6 +676,21 @@ async fn another_program_in_the_window_is_hidden() {
     let whole = desk.run(act).await.unwrap().picture.unwrap();
     let is_gray = Pixels::of(&whole).count(used.place(106, &whole), |p| p.iter().all(|c| c.abs_diff(0x80) < 12));
     assert!(is_gray > 95, "the other program is seen: {is_gray}");
+}
+
+async fn a_part_that_hangs_is_told_and_makes_a_press_ask() {
+    let used = Used::start("Okienko.exe");
+    let other = Used::start("Inne.exe");
+    let desk = Desk::of(&used);
+    put_into(other.window, used.window);
+    other.ask(program::HANG);
+    let text = desk.look().await;
+    assert!(text.contains("(not everything could be read)"), "{text}");
+    assert!(text.contains("(a part of this window belongs to another program: it is hidden)"), "{text}");
+    *desk.user.says.lock().unwrap() = Said::No;
+    let save = click(number(&text, "\"Zapisz\""));
+    assert_eq!(desk.run(save).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!((used.count("pressed 101"), desk.user.asked()), (0, 2));
 }
 
 async fn only_its_own_web_view_is_a_part_of_a_window() {
@@ -603,6 +739,7 @@ async fn text_goes_into_a_field() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(type_in(notes, "x", true)).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert!(desk.look().await.contains("| Druga linia"));
+    desk.control.turn_began("a");
     *desk.user.says.lock().unwrap() = Said::Yes;
     let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
     let asked = desk.user.asked.lock().unwrap().last().cloned();
@@ -805,6 +942,91 @@ async fn a_program_that_is_never_used_is_not_even_read() {
     assert_eq!((used.count("asked"), desk.user.asked()), (0, 0));
 }
 
+async fn a_store_of_passwords_in_a_browser_is_not_read() {
+    let used = Used::start("chrome.exe");
+    let desk = Desk::of(&used);
+    let look = || Action::Look { target: Target::Program("chrome".into()), find: None, page: None };
+    let save = click(number(&desk.run(look()).await.unwrap().text, "\"Zapisz\""));
+    used.ask(program::VAULT);
+    let barred = || Err(ControlError::Barred { program: "chrome".into(), why: Barred::Passwords });
+    assert_eq!(desk.run(look()).await, barred());
+    assert_eq!(desk.run(save).await, barred());
+    assert_eq!(desk.run(Action::Picture { target: Target::Window(1), area: None }).await, barred());
+    assert_eq!(used.count("pressed 101"), 0);
+}
+
+/// One more program of a check, which ends with it.
+struct Second(Child);
+
+impl Drop for Second {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn each_program_of_a_shared_host_asks_by_itself() {
+    let used = Used::start("pythonw.exe");
+    let log = used.path.with_file_name("second.txt");
+    let second = Second(Command::new(&used.path).arg("--window").arg(&log).spawn().unwrap());
+    eventually("the second one does not start", || std::fs::read_to_string(&log).is_ok_and(|log| log.contains("ready"))).await;
+    let desk = Desk::of(&used);
+    let look = |program: String| Action::Look { target: Target::Program(program), find: None, page: None };
+    let which = desk.run(look("python".into())).await;
+    assert!(matches!(which, Err(ControlError::WhichProgram { ref names }) if names.len() == 2), "{which:?}");
+    for (count, pid) in [(1, used.child.id()), (2, second.0.id())] {
+        let text = desk.run(look(format!("pythonw ({pid})"))).await.unwrap().text;
+        assert!(!text.contains("Other windows of this program"), "{text}");
+        assert_eq!(desk.user.asked(), count);
+    }
+    let asked = desk.user.asked.lock().unwrap()[0].clone();
+    assert!(matches!(asked, Question::Program { detail: Some(title), .. } if title == "Okno do sprawdzania"));
+}
+
+async fn an_entry_with_a_final_name_asks_every_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Usuń wszystko.exe");
+    std::fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
+    let desk = Desk::new(Scope::Only(vec![path]), Said::Yes);
+    let open = || Action::Open { program: "Usuń wszystko".into() };
+    assert!(desk.run(open()).await.unwrap().text.starts_with("Started."));
+    assert_eq!(desk.user.asked(), 2);
+    let asked = desk.user.asked.lock().unwrap()[1].clone();
+    assert!(matches!(asked, Question::Final { button, about, .. } if button == "Usuń wszystko" && about.why == Why::Name));
+    // The consent for the program is none for this.
+    *desk.user.says.lock().unwrap() = Said::No;
+    let windows = order().len();
+    assert_eq!(desk.run(open()).await, Err(ControlError::Refused { program: "Usuń wszystko".into() }));
+    assert_eq!((order().len(), desk.user.asked()), (windows, 3));
+    desk.control.stop();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
+async fn the_helper_works_for_the_app_only() {
+    let own = std::env::current_exe().unwrap();
+    let start = |app: u32| format!(r#"{{"start":{{"scope":{{"only":[]}},"app":{app},"numbers":{{"window":0,"element":0}}}}}}"#);
+    let ask = r#"{"ask":{"id":1,"request":{"do":"programs"}}}"#;
+    let run = |mut command: Command, app: u32| {
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let _ = writeln!(stdin, "{}\n{ask}", start(app));
+        // The helper goes with its stdin, so the answer comes first.
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(stdin);
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let direct = || {
+        let mut command = Command::new(&own);
+        command.arg("--control-helper");
+        command
+    };
+    assert!(run(direct(), std::process::id()).contains("rows"), "started by the app");
+    assert_eq!(run(direct(), 0), "", "it does not say who the app is");
+    let mut other = Command::new("cmd.exe");
+    other.arg("/c").arg(&own).arg("--control-helper");
+    assert_eq!(run(other, std::process::id()), "", "started by another program");
+}
+
 async fn an_editor_is_only_read() {
     let used = Used::start("Code.exe");
     let desk = Desk::of(&used);
@@ -896,6 +1118,17 @@ async fn five_idle_minutes_and_the_helper_goes() {
     // Without the app there is no helper.
     drop(desk);
     eventually("the helper outlives the app", || helpers().is_empty()).await;
+}
+
+async fn a_consent_ends_also_after_the_control() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, |options| options.idle = Duration::from_secs(3));
+    let save = click(number(&desk.look().await, "\"Zapisz\""));
+    desk.run(Action::Done).await.unwrap();
+    *desk.user.says.lock().unwrap() = Said::No;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(desk.run(save).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!((used.count("pressed 101"), desk.user.asked()), (0, 2));
 }
 
 async fn a_helper_that_dies_is_started_again() {
@@ -1096,8 +1329,15 @@ const CHECKS: &[Check] = checks![
     a_final_press_asks_every_time,
     a_question_with_an_ok_asks_too,
     a_question_drawn_in_the_window_asks_too,
+    a_yes_is_not_taken_for_another_question,
+    a_window_that_never_holds_still_gets_no_final_press,
+    a_question_that_comes_while_the_window_is_read_asks,
+    a_slider_that_pays_asks,
+    a_question_gives_the_name_as_it_is_drawn,
+    a_password_that_is_shown_stays_hidden,
     what_was_not_read_asks_too,
     another_program_in_the_window_is_hidden,
+    a_part_that_hangs_is_told_and_makes_a_press_ask,
     only_its_own_web_view_is_a_part_of_a_window,
     text_goes_into_a_field,
     a_format_is_not_lost_by_an_addition,
@@ -1112,12 +1352,17 @@ const CHECKS: &[Check] = checks![
     a_stop_during_a_hung_read_is_quick,
     nothing_happens_after_a_cancel,
     a_program_that_is_never_used_is_not_even_read,
+    a_store_of_passwords_in_a_browser_is_not_read,
+    each_program_of_a_shared_host_asks_by_itself,
+    an_entry_with_a_final_name_asks_every_time,
+    the_helper_works_for_the_app_only,
     an_editor_is_only_read,
     a_check_sees_only_its_own_program,
     unimux_never_uses_itself,
     a_consent_is_for_one_chat_and_one_agent_acts,
     nobody_there_means_no_control,
     five_idle_minutes_and_the_helper_goes,
+    a_consent_ends_also_after_the_control,
     a_helper_that_dies_is_started_again,
     a_number_of_an_earlier_helper_means_nothing,
     a_press_nobody_heard_about_may_have_happened,

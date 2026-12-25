@@ -3,7 +3,7 @@
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
-use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath};
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
 use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
@@ -13,13 +13,16 @@ use windows::core::{Interface, PWSTR, w};
 use super::program::{Known, Programs};
 use crate::helper::Scope;
 use crate::model::ControlError;
-use crate::policy::file_stem;
+use crate::model::Why;
+use crate::policy::{self, file_stem};
 
 /// An installed program.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Installed {
     pub name: String,
     pub program: Known,
+    /// What the entry tells the program when it starts (`--reset`): the program is the allowed one, what it does may be anything.
+    pub orders: Option<String>,
     start: How,
 }
 
@@ -46,26 +49,33 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
     if let Scope::Only(paths) = programs.scope().clone() {
         let of = |path: &std::path::PathBuf| {
             let path = path.to_string_lossy().into_owned();
-            Installed { name: file_stem(&path).into(), program: programs.of_file(&path), start: How::File(path) }
+            Installed { name: file_stem(&path).into(), program: programs.of_file(&path), orders: None, start: How::File(path) }
         };
         return paths.iter().map(of).collect();
     }
     menu()
         .into_iter()
-        .filter_map(|(name, id, target)| {
+        .filter_map(|Entry { name, id, target, orders }| {
             let program = match target {
                 Some(path) if path.to_lowercase().ends_with(".exe") => programs.of_file(&path),
                 Some(_) => return None,
                 // An app of the Store: `Family!App`.
                 None => programs.of_package(id.split_once('!')?.0, &name),
             };
-            Some(Installed { name, program, start: How::Menu(id) })
+            Some(Installed { name, program, orders, start: How::Menu(id) })
         })
         .collect()
 }
 
-/// Name, id and target file of every entry.
-fn menu() -> Vec<(String, String, Option<String>)> {
+struct Entry {
+    name: String,
+    id: String,
+    target: Option<String>,
+    orders: Option<String>,
+}
+
+/// Every entry of the Start menu.
+fn menu() -> Vec<Entry> {
     let mut out = Vec::new();
     // SAFETY: COM runs on this thread; strings are freed by `taken`.
     unsafe {
@@ -83,13 +93,22 @@ fn menu() -> Vec<(String, String, Option<String>)> {
             let Ok(item) = item.cast::<IShellItem2>() else { continue };
             let read = |key| item.GetString(key).ok().and_then(|text| taken(text)).filter(|text| !text.is_empty());
             let Some(id) = read(&PKEY_AppUserModel_ID) else { continue };
-            out.push((name, id, read(&PKEY_Link_TargetParsingPath)));
+            out.push(Entry { name, id, target: read(&PKEY_Link_TargetParsingPath), orders: read(&PKEY_Link_Arguments) });
         }
     }
     out
 }
 
 impl Installed {
+    /// Why its start asks every time, also with a consent for the program: the consent is for the program as the user knows it,
+    /// and not for `Uninstall X` or `X, reset everything`.
+    pub fn asks_first(&self) -> Option<Why> {
+        if policy::is_final(&self.name) || policy::is_ending(&self.name) {
+            return Some(Why::Name);
+        }
+        self.orders.as_ref().filter(|orders| !orders.trim().is_empty()).map(|orders| Why::Orders(orders.clone()))
+    }
+
     pub fn start(&self) -> Result<(), ControlError> {
         let failed = |_| ControlError::Failed;
         match &self.start {
@@ -101,5 +120,34 @@ impl Installed {
             }
             How::File(path) => Command::new(path).spawn().map(drop).map_err(failed),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::Group;
+
+    #[test]
+    fn an_entry_that_gives_orders_asks_every_time() {
+        let program = Known {
+            pid: 0,
+            key: r"c:\x\vlc.exe".into(),
+            name: "VLC media player".into(),
+            group: Group::MayUse,
+            is_browser: false,
+            file: None,
+            is_host: false,
+        };
+        let of = |name: &str, orders: Option<&str>| {
+            let orders = orders.map(String::from);
+            Installed { name: name.into(), program: program.clone(), orders, start: How::Menu("x".into()) }.asks_first()
+        };
+        assert_eq!(of("VLC media player", None), None);
+        assert_eq!(of("VLC media player", Some(" ")), None);
+        let orders = "--reset-config --reset-plugins-cache vlc://quit";
+        assert_eq!(of("VLC media player - cache files", Some(orders)), Some(Why::Orders(orders.into())));
+        assert_eq!(of("Odinstaluj VLC", None), Some(Why::Name));
+        assert_eq!(of("Uninstall VLC", Some("/S")), Some(Why::Name));
     }
 }

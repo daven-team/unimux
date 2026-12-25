@@ -1,7 +1,7 @@
 //! Buttons known to do nothing final, in the six languages of the app. The list is short on purpose: a button that does not
 //! stand here asks, whatever language it speaks. A final word beside a known one wins, and is looked for before this.
 
-use crate::policy::{is_telling, words};
+use crate::policy::{is_about_secret, is_money, is_telling, words};
 
 /// To show, to look for and to put in another order: harmless whatever stands behind it (`Search products`).
 const LOOKS: &[&str] = &[
@@ -14,8 +14,6 @@ const LOOKS: &[&str] = &[
     "sort",
     "filter",
     "zoom",
-    "refresh",
-    "reload",
     "copy",
     "preview",
     "read",
@@ -27,7 +25,6 @@ const LOOKS: &[&str] = &[
     "znajdz",
     "sortuj",
     "filtruj",
-    "odswiez",
     "kopiuj",
     "skopiuj",
     "podglad",
@@ -83,6 +80,9 @@ const LOOKS_LAST: &[&str] =
 const ALONE: &[&str] = &[
     "restore",
     "restore down",
+    "refresh",
+    "reload",
+    "odswiez",
     "przywroc",
     "przywroc w dol",
     "wiederherstellen",
@@ -268,7 +268,6 @@ const KNOWN: &[&str] = &[
     "poprzednia",
     "poprzednie",
     "cofnij",
-    "ponow",
     "wklej",
     "pogrubienie",
     "kursywa",
@@ -754,36 +753,84 @@ const FILLERS: &[&str] = &[
     "tudo",
 ];
 
-/// Words that begin a second command.
+/// Words that begin a second command, also in languages no other list here speaks.
 const JOINS: &[&str] = &[
-    "and", "then", "or", "i", "oraz", "potem", "lub", "und", "dann", "oder", "y", "luego", "o", "et", "puis", "ou", "e", "depois",
+    "and", "then", "or", "i", "oraz", "potem", "lub", "und", "dann", "oder", "y", "luego", "o", "et", "puis", "ou", "e",
+    "depois", "of", "och", "og", "eller", "ja", "tai", "a", "nebo", "si", "sau", "ve", "veya", "es", "vagy", "ir", "un", "poi",
+    "dan", "atau",
+];
+/// `en` is "and" in Dutch. Behind these words it is "in".
+const BEFORE_EN: &[&str] = &[
+    "mostrar",
+    "ocultar",
+    "ver",
+    "buscar",
+    "encontrar",
+    "ordenar",
+    "filtrar",
+    "copiar",
+    "leer",
+    "afficher",
+    "masquer",
+    "voir",
+    "chercher",
+    "rechercher",
+    "trouver",
+    "trier",
+    "filtrer",
+    "copier",
+    "lire",
 ];
 
-/// Whether a button with this name is known to do nothing final.
-pub fn is_harmless(name: &str) -> bool {
-    // An amount is money.
-    if !is_telling(name) || name.contains(['$', '%', '\u{20ac}', '\u{a3}', '\u{a5}']) {
+/// Signs a name of one command does not have between its words.
+fn is_between_commands(name: &str) -> bool {
+    let is_sign = |c: char| !c.is_alphanumeric() && !c.is_whitespace() && !matches!(c, '.' | '-' | '_' | '\'' | '"' | '\u{2019}');
+    // The mark of the key of a menu stands before a letter, and `...` at the end.
+    let name = name.trim().trim_end_matches(['.', '\u{2026}', ':']);
+    let mut before = ' ';
+    let has_sign = name.chars().any(|c| {
+        let is_key = c == '&' && !before.is_alphanumeric();
+        before = c;
+        is_sign(c) && !is_key
+    });
+    has_sign || name.contains(['\n', '\r']) || [". ", " - ", " -", "- ", " & "].iter().any(|gap| name.contains(gap))
+}
+
+/// Whether a button with this name is known to do nothing final: every word of it is.
+pub fn is_known(name: &str) -> bool {
+    // An amount is money, and a password is nobody's business.
+    if !is_telling(name) || name.contains('%') || is_money(name) || is_about_secret(name) {
         return false;
     }
     let words = words(name);
     let is = |list: &[&str], word: &String| list.contains(&word.as_str());
     let is_number = |word: &String| word.chars().all(|c| c.is_ascii_digit());
     let is_told = |word: &String| is(KNOWN, word) || is(LOOKS, word) || is(LOOKS_LAST, word) || is_number(word);
-    if words.iter().all(|word| is_told(word) || is(FILLERS, word)) && words.iter().any(is_told)
+    words.iter().all(|word| is_told(word) || is(FILLERS, word)) && words.iter().any(is_told)
         || ALONE.contains(&words.join(" ").as_str())
-    {
-        return true;
+}
+
+/// Whether a button only shows, finds or sorts something, as far as its first or last word tells. The other words are not
+/// known, so this counts only where nothing final stands near it.
+pub fn only_looks(name: &str) -> bool {
+    if !is_telling(name) || name.contains('%') || is_money(name) || is_about_secret(name) || is_between_commands(name) {
+        return false;
     }
-    let is_one = !name.contains([',', ';', '+', '&', '/', '|', '<', '>', '\n', '\r'])
-        && ![". ", " - ", " \u{2013} ", " \u{2014} "].iter().any(|gap| name.contains(gap))
-        && !words.iter().any(|word| is(JOINS, word));
-    is_one && (words.first().is_some_and(|word| is(LOOKS, word)) || words.last().is_some_and(|word| is(LOOKS_LAST, word)))
+    let words = words(name);
+    let (Some(first), Some(last)) = (words.first(), words.last()) else { return false };
+    let is_joined =
+        words.iter().skip(1).any(|word| JOINS.contains(&word.as_str()) || word == "en" && !BEFORE_EN.contains(&first.as_str()));
+    !is_joined && (LOOKS.contains(&first.as_str()) || LOOKS_LAST.contains(&last.as_str()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::policy::{asks_final, is_final};
+
+    fn is_harmless(name: &str) -> bool {
+        is_known(name) || only_looks(name)
+    }
 
     #[test]
     fn known_buttons() {
@@ -808,6 +855,9 @@ mod tests {
             "Ajouter une ligne",
             "Ver tudo",
             "Nova janela",
+            "Buscar en la p\u{e1}gina",
+            "&View invoice",
+            "Reload",
         ] {
             assert!(is_harmless(name), "{name}");
         }
@@ -834,6 +884,22 @@ mod tests {
             "Search, verwijderen",
             "View - slet",
             "Copy. Invia",
+            // It sends or pays once more, or puts money on a card.
+            "Pon\u{f3}w",
+            "Reload 50 USD",
+            "Reload my balance",
+            // Money without one of the well known signs.
+            "\u{20b9}499",
+            "\u{20ba}199",
+            "4.99",
+            "Show 49,99 z\u{142}",
+            // "And" in a language nobody here speaks, and other gaps.
+            "Zoom en verwijder",
+            "Zoom og slet",
+            "Copy : verwijder",
+            "View \u{2192} slet",
+            "Show password",
+            "Kopiuj has\u{142}o",
             // Italian, Dutch, Swedish, Danish, Czech: no list here knows them.
             "Invia",
             "Verwijderen",

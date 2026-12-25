@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Actor, ControlError};
 
-/// Without a step for this long the control ends.
+/// Without a step for this long the control ends, and so do the consents of a chat, also when it has no control any more.
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
+/// So many refused acts in one turn, and every other final one in it is refused without a question.
+pub const MAX_REFUSED: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,10 +90,14 @@ pub struct Ticket {
 
 #[derive(Default)]
 pub struct Session {
-    /// Chat and key of the program.
-    consents: HashSet<(String, String)>,
+    /// Chat and key of the program, and whether the user was asked about more than looking.
+    consents: HashMap<(String, String), bool>,
+    /// When each chat with a consent did something last.
+    used: HashMap<String, Instant>,
     /// What was refused in this turn: not asked again before the next one.
     refused: HashSet<(String, String)>,
+    /// The same for single acts: chat, key of the program, name of the element.
+    refused_acts: HashSet<(String, String, String)>,
     /// Chats the user stopped in this turn.
     stopped: HashSet<String>,
     holder: Option<Holder>,
@@ -119,7 +125,12 @@ impl Session {
     }
 
     pub fn is_allowed(&self, actor: &str, key: &str) -> bool {
-        self.consents.contains(&(actor.to_string(), key.to_string()))
+        self.consents.contains_key(&(actor.to_string(), key.to_string()))
+    }
+
+    /// Whether the consent is enough: the one that was only about looking is none `to_use` the program.
+    pub fn is_enough(&self, actor: &str, key: &str, to_use: bool) -> bool {
+        self.consents.get(&(actor.to_string(), key.to_string())).is_some_and(|may_use| *may_use || !to_use)
     }
 
     pub fn is_refused(&self, actor: &str, key: &str) -> bool {
@@ -127,16 +138,34 @@ impl Session {
     }
 
     /// The user allowed the program for this chat; false when something ended the control since the question began.
-    pub fn allow(&mut self, actor: &str, key: &str, ticket: Ticket) -> bool {
+    /// `to_use` is what the question said: more than to look.
+    pub fn allow(&mut self, actor: &str, key: &str, to_use: bool, ticket: Ticket, now: Instant) -> bool {
         let is_valid = self.why_void(actor, ticket).is_none();
         if is_valid {
-            self.consents.insert((actor.to_string(), key.to_string()));
+            *self.consents.entry((actor.to_string(), key.to_string())).or_default() |= to_use;
+            self.used.insert(actor.to_string(), now);
         }
         is_valid
     }
 
     pub fn refuse(&mut self, actor: &str, key: &str) {
         self.refused.insert((actor.to_string(), key.to_string()));
+    }
+
+    /// The user said no to one act: the same one is refused for the rest of the turn, and after some of them every final one.
+    pub fn refuse_act(&mut self, actor: &str, key: &str, element: &str) {
+        self.refused_acts.insert((actor.to_string(), key.to_string(), element.to_string()));
+    }
+
+    pub fn is_act_refused(&self, actor: &str, key: &str, element: &str) -> bool {
+        self.refused_acts.contains(&(actor.to_string(), key.to_string(), element.to_string()))
+            || self.refused_acts.iter().filter(|(who, _, _)| who == actor).count() >= MAX_REFUSED
+    }
+
+    fn touch(&mut self, actor: &str, now: Instant) {
+        if let Some(used) = self.used.get_mut(actor) {
+            *used = now;
+        }
     }
 
     /// Whether another agent is at it.
@@ -153,6 +182,7 @@ impl Session {
     /// `actor` uses `program` from now on.
     pub fn enter(&mut self, actor: &Actor, program: &str, now: Instant, at: i64) -> Result<ControlState, ControlError> {
         self.check_free(&actor.id, now)?;
+        self.touch(&actor.id, now);
         let holder = self.holder.get_or_insert_with(|| Holder {
             actor: actor.clone(),
             program: String::new(),
@@ -168,6 +198,7 @@ impl Session {
 
     /// One action is done.
     pub fn step(&mut self, actor: &str, now: Instant) -> Option<ControlState> {
+        self.touch(actor, now);
         let holder = self.holder.as_mut().filter(|holder| holder.actor.id == actor)?;
         holder.steps += 1;
         holder.last = now;
@@ -187,6 +218,7 @@ impl Session {
                 self.questions.remove(actor);
             }
         }
+        self.touch(actor, now);
         if let Some(holder) = self.holder.as_mut().filter(|holder| holder.actor.id == actor) {
             holder.last = now;
         }
@@ -257,13 +289,26 @@ impl Session {
     pub fn new_turn(&mut self, actor: &str) {
         self.stopped.remove(actor);
         self.refused.retain(|(who, _)| who != actor);
+        self.refused_acts.retain(|(who, _, _)| who != actor);
     }
 
     /// Everything ends for everybody (a locked computer, the switch in the settings).
     pub fn end_all(&mut self, why: Ended) -> Option<ControlState> {
         self.all_voided = Some((self.all_voided.map_or(1, |(count, _)| count + 1), why));
         self.consents.clear();
+        self.used.clear();
         self.holder.take().map(|holder| holder.state(Phase::Ended, Some(why)))
+    }
+
+    /// Takes the consents of every chat that did nothing for `idle`, whether it has the control or not: after `done` nobody
+    /// has it, and a yes of the morning is none for the evening. The time a question takes is not idle.
+    pub fn drop_idle(&mut self, now: Instant, idle: Duration) {
+        let questions = &self.questions;
+        let is_used =
+            |actor: &String, last: &Instant| questions.contains_key(actor) || now.saturating_duration_since(*last) < idle;
+        self.used.retain(|actor, last| is_used(actor, last));
+        let used = &self.used;
+        self.consents.retain(|(actor, _), _| used.contains_key(actor));
     }
 
     /// Ends a control without a step for `idle`; the consents of its chat go with it.
@@ -281,7 +326,8 @@ impl Session {
 
     fn forget(&mut self, actor: &str, why: Ended) -> Option<ControlState> {
         self.void(actor, why);
-        self.consents.retain(|(who, _)| who != actor);
+        self.consents.retain(|(who, _), _| who != actor);
+        self.used.remove(actor);
         self.holder.take_if(|holder| holder.actor.id == actor).map(|holder| holder.state(Phase::Ended, Some(why)))
     }
 }
@@ -296,7 +342,7 @@ mod tests {
 
     fn allowed(session: &mut Session, actor: &str, key: &str) {
         let ticket = session.ticket(actor);
-        assert!(session.allow(actor, key, ticket));
+        assert!(session.allow(actor, key, true, ticket, Instant::now()));
     }
 
     #[test]
@@ -334,7 +380,7 @@ mod tests {
         assert_eq!(s.stop("a").unwrap().ended, Some(Ended::Stopped));
         assert!(!s.is_allowed("a", "x") && s.is_stopped("a") && s.is_allowed("b", "x"));
         // A question that was open during the stop allows nothing any more.
-        assert!(!s.allow("a", "x", ticket) && !s.is_allowed("a", "x"));
+        assert!(!s.allow("a", "x", true, ticket, now) && !s.is_allowed("a", "x"));
         s.new_turn("a");
         assert!(!s.is_stopped("a") && !s.is_allowed("a", "x"));
     }
@@ -346,6 +392,51 @@ mod tests {
         assert!(s.is_refused("a", "x") && !s.is_refused("a", "y") && !s.is_refused("b", "x"));
         s.new_turn("a");
         assert!(!s.is_refused("a", "x"));
+    }
+
+    #[test]
+    fn a_refused_act_is_not_asked_again_in_the_turn() {
+        let mut s = Session::default();
+        s.refuse_act("a", "x", "Usuń");
+        assert!(s.is_act_refused("a", "x", "Usuń") && !s.is_act_refused("a", "x", "Wyślij"));
+        assert!(!s.is_act_refused("a", "y", "Usuń") && !s.is_act_refused("b", "x", "Usuń") && !s.is_refused("a", "x"));
+        for name in ["Zapłać", "Wyślij"] {
+            s.refuse_act("a", "x", name);
+        }
+        assert!(s.is_act_refused("a", "y", "Kup") && !s.is_act_refused("b", "y", "Kup"));
+        s.new_turn("a");
+        assert!(!s.is_act_refused("a", "x", "Usuń"));
+    }
+
+    #[test]
+    fn a_consent_to_look_is_none_to_use() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        let ticket = s.ticket("a");
+        assert!(s.allow("a", "x", false, ticket, now));
+        assert!(s.is_enough("a", "x", false) && !s.is_enough("a", "x", true));
+        assert!(s.allow("a", "x", true, ticket, now) && s.is_enough("a", "x", true));
+        // A later question that is only about looking takes nothing away.
+        assert!(s.allow("a", "x", false, ticket, now) && s.is_enough("a", "x", true));
+    }
+
+    #[test]
+    fn an_idle_chat_loses_its_consents_also_without_the_control() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        for who in ["a", "b", "c"] {
+            let ticket = s.ticket(who);
+            assert!(s.allow(who, "x", true, ticket, now));
+        }
+        s.enter(&actor("a"), "X", now, 0).unwrap();
+        s.finish("a");
+        s.asked("b");
+        let half = now + IDLE / 2;
+        s.enter(&actor("c"), "X", half, 0).unwrap();
+        s.drop_idle(now + IDLE, IDLE);
+        assert!(!s.is_allowed("a", "x"), "nobody has the control, and five minutes went by");
+        assert!(s.is_allowed("b", "x") && s.is_allowed("c", "x"), "one waits for an answer, one was at it");
+        s.answered("b", now + IDLE);
+        s.drop_idle(now + IDLE + IDLE / 2, IDLE);
+        assert!(s.is_allowed("b", "x") && !s.is_allowed("c", "x"));
     }
 
     #[test]
@@ -384,7 +475,7 @@ mod tests {
         allowed(&mut s, "a", "x");
         let (a, b) = (s.ticket("a"), s.ticket("b"));
         assert_eq!(s.end_turn("a"), None);
-        assert!(!s.allow("a", "y", a) && s.why_void("b", b).is_none());
+        assert!(!s.allow("a", "y", true, a, now) && s.why_void("b", b).is_none());
         assert!(s.is_allowed("a", "x") && s.has_consents());
         s.enter(&actor("a"), "X", now, 0).unwrap();
         assert_eq!(s.end_turn("a").unwrap().ended, Some(Ended::Done));

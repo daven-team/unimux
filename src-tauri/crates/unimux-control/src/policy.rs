@@ -3,9 +3,13 @@
 //!
 //! A program is told by the path of its process and by what its file says about itself, never by the title of a window.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use serde::{Deserialize, Serialize};
 
 use crate::model::Barred;
+use crate::text::one_line;
 
 /// What an agent may do with a program after the user allowed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,21 +38,46 @@ pub struct Facts {
     pub is_elevated: bool,
     /// It belongs to unimux.
     pub is_own: bool,
+    /// The number of the process and when it started, for a program that runs.
+    pub process: Option<(u32, u64)>,
 }
 
 impl Facts {
     /// What names the program in a consent: its package, so that an update does not ask again, or its path.
+    ///
+    /// Of one that only runs others (`python.exe`) each running process is a program of its own.
     pub fn key(&self) -> Option<String> {
-        match &self.package {
-            Some(package) => Some(format!("package:{}", package.to_lowercase())),
-            None => self.path.as_ref().map(|path| path.replace('/', "\\").to_lowercase()),
+        let key = match &self.package {
+            Some(package) => format!("package:{}", package.to_lowercase()),
+            None => self.path.as_ref()?.replace('/', "\\").to_lowercase(),
+        };
+        Some(match self.process {
+            Some((pid, started)) if self.is_host() => format!("{key}{RUN}{pid}-{started}"),
+            _ => key,
+        })
+    }
+
+    /// The name the user knows: the description of the file, or the file. It stands in questions, so it is one plain line.
+    pub fn name(&self) -> String {
+        let said = self.description.as_deref().map(|name| plain_quotes(&one_line(name, usize::MAX)));
+        let said = said.filter(|name| !name.is_empty() && name.chars().count() <= 60);
+        let name = said.unwrap_or_else(|| plain_quotes(&one_line(self.path.as_deref().map(file_stem).unwrap_or_default(), 60)));
+        match self.process {
+            Some((pid, _)) if self.is_host() => format!("{name} ({pid})"),
+            _ => name,
         }
     }
 
-    /// The name the user knows: the description of the file, or the file.
-    pub fn name(&self) -> String {
-        let said = self.description.as_deref().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= 60);
-        said.map_or_else(|| self.path.as_deref().map(file_stem).unwrap_or_default().to_string(), String::from)
+    /// The file of the program (`evil.exe`), as it may stand in a question.
+    pub fn file(&self) -> Option<String> {
+        let file = self.path.as_deref()?.rsplit(['\\', '/']).next()?;
+        Some(plain_quotes(&one_line(file, 60))).filter(|file| !file.is_empty())
+    }
+
+    /// Whether it only runs the programs of others, so that its path and its name say nothing about what it is.
+    pub fn is_host(&self) -> bool {
+        let files = [self.path.as_deref().map(file_stem), self.original.as_deref().map(file_stem)];
+        is_listed(HOSTS, &files.into_iter().flatten().map(str::to_lowercase).collect::<Vec<_>>())
     }
 
     /// The part of a program that draws web pages in it. Its elements belong to the window of that program.
@@ -64,6 +93,24 @@ impl Facts {
         let all = files.into_iter().chain(said).chain([package]).flatten();
         all.map(|name| name.trim().to_lowercase()).filter(|name| !name.is_empty()).collect()
     }
+}
+
+/// What stands between the path of a host and its process in a key. No path has it.
+const RUN: &str = "|";
+
+/// The path or the package in a key, without the process.
+pub fn path_of_key(key: &str) -> &str {
+    let key = key.split(RUN).next().unwrap_or(key);
+    key.strip_prefix("package:").unwrap_or(key)
+}
+
+/// Quotes of every kind as the plain one: a name inside of the quotes of a question cannot end them and go on in its words.
+pub fn plain_quotes(text: &str) -> String {
+    let is_quote = |c: char| {
+        matches!(c, '"' | '\u{60}' | '\u{b4}' | '\u{ab}' | '\u{bb}' | '\u{2018}'..='\u{201f}' | '\u{2032}'..='\u{2037}'
+            | '\u{2039}' | '\u{203a}' | '\u{275b}'..='\u{275e}' | '\u{300c}'..='\u{300f}' | '\u{301d}'..='\u{301f}' | '\u{ff02}')
+    };
+    text.chars().map(|c| if is_quote(c) { '\'' } else { c }).collect()
 }
 
 /// `C:\x\Notepad.exe` -> `Notepad`.
@@ -84,6 +131,42 @@ fn is_listed(list: &[&str], names: &[String]) -> bool {
         })
     })
 }
+
+/// Programs that run the programs of others.
+const HOSTS: &[&str] = &[
+    "python",
+    "pythonw",
+    "python2*",
+    "python3*",
+    "pythonw3*",
+    "py",
+    "pyw",
+    "java",
+    "javaw",
+    "javaws",
+    "jp2launcher",
+    "electron",
+    "node",
+    "nw",
+    "bun",
+    "deno",
+    "wish*",
+    "tclsh*",
+    "ruby",
+    "rubyw",
+    "perl",
+    "wperl",
+    "dotnet",
+    "mono",
+    "mono-sgen",
+    "php",
+    "php-win",
+    "lua*",
+    "love",
+    "lovec",
+    "qml",
+    "qmlscene",
+];
 
 const UNIMUX: &[&str] = &["unimux", "unimux-*", "unimux *"];
 
@@ -152,6 +235,13 @@ const PASSWORDS: &[&str] = &[
     "wassabee*",
     "sparrow wallet*",
     "monero*",
+    "icloudpasswords*",
+    "icloud passwords*",
+    "credwiz",
+    "guarda*",
+    "coinomi*",
+    "rabby*",
+    "metamask*",
 ];
 
 const SYSTEM: &[&str] = &[
@@ -297,6 +387,19 @@ const COMMANDS: &[&str] = &[
     "contour",
     "console2",
     "consolez",
+    "wave",
+    "xpipe*",
+    "ueli*",
+    "fluent search*",
+    "fluentsearch*",
+    // Other agents, and programs that run commands for them: they would go around the permissions of the chat.
+    "claude",
+    "claude desktop*",
+    "codex*",
+    "chatgpt*",
+    "opencode*",
+    "gitkraken*",
+    "docker desktop*",
 ];
 
 const REMOTE: &[&str] = &[
@@ -380,6 +483,17 @@ const REMOTE: &[&str] = &[
     "thinlinc*",
     "steamlink*",
     "steam link*",
+    // Phones, also the ones that are only drawn here.
+    "phoneexperiencehost*",
+    "phone link*",
+    "microsoft.yourphone*",
+    "scrcpy*",
+    "windows365*",
+    "windows 365*",
+    "hd-player",
+    "bluestacks*",
+    "dnplayer*",
+    "ldplayer*",
 ];
 
 /// Windows a console draws, whoever they belong to: Windows names the program in the console as their owner.
@@ -548,6 +662,72 @@ pub fn is_browser(facts: &Facts) -> bool {
     is_listed(BROWSERS, &facts.names())
 }
 
+/// Entries of [`PASSWORDS`] that are ordinary words in the title of a page.
+const ALSO_WORDS: &[&str] = &["gpa", "kpm", "exodus", "keeper", "stpass", "monero*", "strongbox*", "guarda*", "electrum*"];
+
+/// How browsers call the page with the saved passwords.
+const VAULT_TITLES: &[&str] = &[
+    "menedżer haseł*",
+    "*passwortmanager*",
+    "administrador de contraseñas*",
+    "gestor de contraseñas*",
+    "gestionnaire de mots de passe*",
+    "gerenciador de senhas*",
+    "gestor de palavras-passe*",
+];
+
+/// Whether the window of a browser shows a store of passwords, by its title (`Bitwarden - Google Chrome`).
+pub fn is_vault_title(title: &str) -> bool {
+    let title: String = title.chars().filter(|c| !is_invisible(*c)).collect::<String>().to_lowercase();
+    let title = title.replace(['\u{2013}', '\u{2014}', '|', '\u{b7}'], " - ").replace(": ", " - ");
+    let parts: Vec<String> = title.split(" - ").map(|part| part.trim().to_string()).filter(|part| !part.is_empty()).collect();
+    let names: Vec<&str> = PASSWORDS.iter().filter(|entry| !ALSO_WORDS.contains(entry)).copied().collect();
+    is_listed(&names, &parts) || is_listed(VAULT_TITLES, &parts)
+}
+
+/// Pages that show passwords. `.x` is every page below `x`.
+const VAULT_HOSTS: &[&str] = &[
+    "vault.bitwarden.com",
+    "vault.bitwarden.eu",
+    "passwords.google.com",
+    "pass.proton.me",
+    "app.dashlane.com",
+    "keepersecurity.com",
+    "keepersecurity.eu",
+    "nordpass.com",
+    ".nordpass.com",
+    ".1password.com",
+    ".1password.eu",
+    ".1password.ca",
+    "vault.zoho.com",
+    "vault.zoho.eu",
+];
+
+/// Whether the address of a page is one of a store of passwords: on the web, in the browser itself, or in an extension. An
+/// extension is told by a number, so every page of one counts.
+pub fn is_vault_address(address: &str) -> bool {
+    let address = address.trim().to_lowercase();
+    let address = address.strip_prefix("view-source:").unwrap_or(&address);
+    let (scheme, rest) = address.split_once(':').unwrap_or(("https", address));
+    let rest = rest.trim_start_matches('/');
+    match scheme {
+        "http" | "https" => {
+            let (host, path) = rest.split_once(['/', '?', '#']).unwrap_or((rest, ""));
+            let host = host.rsplit('@').next().unwrap_or(host).split(':').next().unwrap_or(host).trim_end_matches('.');
+            let is_listed =
+                VAULT_HOSTS.iter().any(|entry| if entry.starts_with('.') { host.ends_with(entry) } else { host == *entry });
+            // A store of one's own (`vault.example.com`), and the one that shares its address with a shop window.
+            is_listed && !["www.1password.com", "support.1password.com", "blog.1password.com"].contains(&host)
+                || ["vault.", "vaultwarden.", "bitwarden.", "passbolt."].iter().any(|start| host.starts_with(start))
+                || ["lastpass.com", "www.lastpass.com"].contains(&host) && path.starts_with("vault")
+        }
+        "chrome" | "edge" | "brave" | "opera" | "vivaldi" | "arc" | "about" => {
+            ["password", "wallet"].iter().any(|word| rest.contains(word)) || rest.starts_with("logins")
+        }
+        other => other == "extension" || other.ends_with("-extension"),
+    }
+}
+
 /// Characters nobody sees: a program could hide a word from the rules with them, or turn the order of the rest around.
 pub fn is_invisible(c: char) -> bool {
     matches!(c,
@@ -597,15 +777,27 @@ pub fn words(text: &str) -> Vec<String> {
     plain.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(String::from).collect()
 }
 
-/// The words of a name in both ways it can be read. What stands inside of a word and is no letter belongs to it (`De&lete`),
-/// or it is the gap between two (`Pay&Send`, `Pay_now`): the rules look at both. `S e n d` is one word as well.
-fn readings(name: &str) -> [Vec<String>; 2] {
+/// The words of a name in every way it can be read. What stands inside of a word and is no letter belongs to it (`De&lete`),
+/// or it is the gap between two (`Pay&Send`, `Pay_now`): the rules look at both. `S e n d` is one word as well. A line inside
+/// of a word may be left out (`De-lete`), and signs that look like a letter may stand for it (`De1ete`, `DeIete`).
+fn readings(name: &str) -> [Vec<String>; 4] {
     let glued = words(&name.replace('_', ""));
     let mut whole: Vec<String> = Vec::with_capacity(glued.len());
     for letters in glued.chunk_by(|a, b| a.chars().count() == 1 && b.chars().count() == 1) {
         if letters.len() > 2 { whole.push(letters.concat()) } else { whole.extend_from_slice(letters) }
     }
-    [whole, words(&name.replace(|c: char| c == '&' || is_invisible(c), " "))]
+    let is_line = |c: char| matches!(c, '-' | '\u{2010}'..='\u{2015}');
+    let alike = name.chars().filter(|c| !is_line(*c)).map(|c| match c {
+        'I' | '1' | '|' => 'l',
+        '0' => 'o',
+        c => c,
+    });
+    [
+        whole,
+        words(&name.replace(|c: char| c == '&' || is_invisible(c), " ")),
+        words(&name.replace(|c: char| c == '|' || is_line(c), "")),
+        words(&alike.collect::<String>()),
+    ]
 }
 
 /// Signs that stand between two letters in ordinary names, beside the ones of ASCII and the gaps: quotes, dashes, dots.
@@ -711,6 +903,13 @@ const FINAL: &[&str] = &[
     "terminate",
     "overwrite",
     "add funds",
+    "renew",
+    "upgrade",
+    "bet",
+    "repost",
+    "expunge",
+    "shred",
+    "revoke",
     // pl
     "wyslij",
     "wysylaj",
@@ -804,6 +1003,17 @@ const FINAL: &[&str] = &[
     "usuniecie",
     "skasowanie",
     "zaplata",
+    "odnow",
+    "odnawiam",
+    "przedluz",
+    "ulepsz",
+    "postaw zaklad",
+    "obstaw",
+    "podaj dalej",
+    "uniewaznij",
+    "odwolaj",
+    "odbierz dostep",
+    "cofnij dostep",
     // de
     "senden",
     "sende",
@@ -872,6 +1082,17 @@ const FINAL: &[&str] = &[
     "schick",
     "kundige",
     "kundigung",
+    "verlangern",
+    "erneuern",
+    "upgraden",
+    "wetten",
+    "wette",
+    "reposten",
+    "widerrufen",
+    "entziehen",
+    "schreddern",
+    "stornieren",
+    "stornierung",
     // es
     "enviar",
     "envia",
@@ -941,6 +1162,16 @@ const FINAL: &[&str] = &[
     "enviarlo",
     "pagalo",
     "compralo",
+    "renovar",
+    "renueva",
+    "mejorar plan",
+    "mejorar el plan",
+    "apostar",
+    "apuesta",
+    "repostear",
+    "republicar",
+    "revocar",
+    "triturar",
     // fr
     "envoyer",
     "envoie",
@@ -1002,6 +1233,14 @@ const FINAL: &[&str] = &[
     "ecraser",
     "faire un don",
     "encherir",
+    "renouveler",
+    "renouvelez",
+    "mettre a niveau",
+    "parier",
+    "republier",
+    "revoquer",
+    "dechiqueter",
+    "mettre fin",
     // pt
     "envie",
     "mande",
@@ -1049,6 +1288,12 @@ const FINAL: &[&str] = &[
     "deitar fora",
     "sobrescrever",
     "doar",
+    "renove",
+    "fazer upgrade",
+    "aposte",
+    "repostar",
+    "republique",
+    "revogar",
 ];
 
 /// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
@@ -1077,11 +1322,13 @@ pub fn is_trash(name: &str) -> bool {
 
 /// The words without what [`NOT_FINAL`] covers. An empty word stays there, so nothing comes together over the gap.
 fn telling_words(mut words: Vec<String>) -> Vec<String> {
+    // In one of the readings the `I` of `Sign In` is an `l`.
+    let is_same = |a: &str, b: &str| a.len() == b.len() && a.replace('i', "l") == b.replace('i', "l");
     let mut at = 0;
     while at < words.len() {
         let covered = NOT_FINAL.iter().find_map(|phrase| {
             let phrase: Vec<&str> = phrase.split(' ').collect();
-            let is_here = words.len() - at >= phrase.len() && phrase.iter().zip(&words[at..]).all(|(a, b)| a == b);
+            let is_here = words.len() - at >= phrase.len() && phrase.iter().zip(&words[at..]).all(|(a, b)| is_same(a, b));
             is_here.then_some(phrase.len())
         });
         words[at..at + covered.unwrap_or(0)].iter_mut().for_each(String::clear);
@@ -1099,9 +1346,99 @@ fn has_phrase(words: &[String], phrase: &str) -> bool {
     words.windows(wanted.len()).any(|at| at.iter().zip(&wanted).all(|(word, wanted)| word == wanted))
 }
 
+/// [`FINAL`] by the first word of each phrase: every text of a window is held against it.
+static FINAL_BY_WORD: LazyLock<HashMap<&str, Vec<&str>>> = LazyLock::new(|| {
+    let mut by_word: HashMap<&str, Vec<&str>> = HashMap::new();
+    for phrase in FINAL {
+        by_word.entry(phrase.split(' ').next().unwrap_or(phrase)).or_default().push(phrase);
+    }
+    by_word
+});
+
 /// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees.
 pub fn is_final(name: &str) -> bool {
-    readings(name).into_iter().map(telling_words).any(|words| FINAL.iter().any(|phrase| has_phrase(&words, phrase)))
+    readings(name).into_iter().map(telling_words).any(|words| {
+        let mut known = words.iter().filter_map(|word| FINAL_BY_WORD.get(word.as_str())).flatten();
+        known.any(|phrase| has_phrase(&words, phrase))
+    })
+}
+
+/// Words that take back, end or empty what stands behind them (`Cancel subscription`, `Empty Bin`).
+const ENDS: &[&str] = &[
+    "cancel",
+    "end",
+    "empty",
+    "anuluj",
+    "zakoncz",
+    "oproznij",
+    "abbrechen",
+    "beenden",
+    "leere",
+    "cancelar",
+    "cancela",
+    "vaciar",
+    "vacia",
+    "terminar",
+    "annuler",
+    "annulez",
+    "vider",
+    "videz",
+    "terminer",
+    "cancele",
+    "encerrar",
+    "esvaziar",
+    "esvazie",
+];
+/// The same at the end, where German has it (`Abo beenden`).
+const ENDS_LAST: &[&str] = &["abbrechen", "beenden"];
+
+/// Whether a press on something with this name ends just what the name says. `Cancel` alone only leaves a question.
+pub fn is_ending(name: &str) -> bool {
+    readings(name).iter().any(|words| {
+        words.len() > 1
+            && (ENDS.contains(&words[0].as_str()) || words.last().is_some_and(|word| ENDS_LAST.contains(&word.as_str())))
+    })
+}
+
+/// Names of money.
+const CURRENCIES: &[&str] = &[
+    "usd", "eur", "euro", "euros", "gbp", "chf", "pln", "zl", "zloty", "zlotych", "brl", "reais", "mxn", "ars", "cad", "aud",
+    "nzd", "jpy", "cny", "inr", "try", "uah", "czk", "huf", "sek", "nok", "dkk", "ron", "krw", "ils", "zar", "sgd", "hkd", "thb",
+    "btc", "eth", "usdt", "usdc", "dollar", "dollars", "dolar", "dolares",
+];
+
+/// The signs of money (`Sc` of Unicode).
+fn is_currency(c: char) -> bool {
+    matches!(c, '$' | '\u{a2}'..='\u{a5}' | '\u{58f}' | '\u{60b}' | '\u{7fe}' | '\u{7ff}' | '\u{9f2}' | '\u{9f3}' | '\u{9fb}'
+        | '\u{af1}' | '\u{bf9}' | '\u{e3f}' | '\u{17db}' | '\u{20a0}'..='\u{20cf}' | '\u{a838}' | '\u{fdfc}' | '\u{fe69}'
+        | '\u{ff04}' | '\u{ffe0}' | '\u{ffe1}' | '\u{ffe5}' | '\u{ffe6}' | '\u{11fdd}'..='\u{11fe0}' | '\u{1e2ff}' | '\u{1ecb0}')
+}
+
+/// Whether a name speaks of money: a sign or a name of it, or a number with two places behind the point.
+pub fn is_money(name: &str) -> bool {
+    let is_price = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_ascii_digit());
+        let end = word.rsplit_once(['.', ',']);
+        end.is_some_and(|(whole, part)| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()) && !whole.is_empty())
+    };
+    name.contains(is_currency)
+        || name.split_whitespace().any(is_price)
+        || words(name).iter().any(|word| CURRENCIES.contains(&word.trim_start_matches(|c: char| c.is_ascii_digit())))
+}
+
+/// Whether a button that is called only `Reload` puts money on a card, going by a text beside it.
+pub fn is_reload_of_money(name: &str, text: &str) -> bool {
+    const CARDS: &[&str] = &["balance", "gift", "giftcard", "card", "credit", "wallet", "prepaid"];
+    words(name) == ["reload"] && (is_money(text) || words(text).iter().any(|word| CARDS.contains(&word.as_str())))
+}
+
+/// Whether a name is an amount of money and nothing else: such a link buys.
+pub fn is_amount(name: &str) -> bool {
+    let is_part = |word: &String| {
+        let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        word.is_empty() || CURRENCIES.contains(&word)
+    };
+    is_money(name) && words(name).iter().all(is_part)
 }
 
 /// How the words begin in the sentence of a question (`Usunąć 3 pliki?`, `wird gelöscht`), without accents. What replaces a
@@ -1212,19 +1549,32 @@ pub fn asks_final(text: &str) -> bool {
     is_final(text) || readings(text).iter().flatten().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
 }
 
+/// Whether a text asks right now whether something final shall happen.
+pub fn is_final_question(text: &str) -> bool {
+    text.contains(['?', '\u{ff1f}']) && asks_final(text)
+}
+
 /// What programmers put around the word that matters (`btndelete`, `sendbtn`).
 const ID_PARTS: &[&str] = &["button", "btn", "command", "cmd", "action", "menu", "mnu", "link", "lnk", "item", "all", "form"];
+/// Words long enough to mean what they say wherever they stand in an id (`mydelete`), and short forms only an id has.
+const ID_ANYWHERE: &[&str] = &["delete", "remove", "erase", "uninstall", "purchase", "checkout", "publish", "payment"];
+const ID_SHORT: &[&str] = &["del", "rm"];
 
 /// The same for the name a programmer gave (`btnDeleteAll`, `send-button`, `cmdDELETE`).
 pub fn is_final_id(id: &str) -> bool {
     let id = split_id(id);
-    let bare = |mut word: String| {
+    let bare = |word: String| {
+        // `deletebtn1`: the number belongs to nothing.
+        let mut word = word.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
         while let Some(rest) = ID_PARTS.iter().find_map(|part| word.strip_prefix(part).or(word.strip_suffix(part))) {
             word = rest.to_string();
         }
         word
     };
-    is_final(&id) || is_final(&words(&id).into_iter().map(bare).collect::<Vec<_>>().join(" "))
+    let words: Vec<String> = words(&id).into_iter().map(bare).collect();
+    is_final(&id)
+        || is_final(&words.join(" "))
+        || words.iter().any(|word| ID_SHORT.contains(&word.as_str()) || ID_ANYWHERE.iter().any(|part| word.contains(part)))
 }
 
 /// `btnDeleteAll` -> `btn Delete All`, `DELETEAll` -> `DELETE All`.
@@ -1320,6 +1670,14 @@ const KEEP_STARTS: &[&str] = &[
     "gard",
     "salv",
     "manter",
+    "recover",
+    "restor",
+    "odzysk",
+    "przywroc",
+    "przywrac",
+    "wiederherst",
+    "recuper",
+    "restaur",
 ];
 
 /// Whether a question is about saving or keeping something, so that its `No` loses it.
@@ -1352,6 +1710,63 @@ pub fn asks_about(text: &str, name: &str) -> bool {
     let words = words(text);
     let is_question = text.contains(['?', '\u{ff1f}']) || *is_rare && words.len() <= 8;
     is_question && words.iter().any(|word| starts.iter().any(|start| word.starts_with(start)))
+}
+
+/// The refusals that leave the window, and how a text speaks of just that.
+const LEAVES: &[(&str, &[&str])] = &[
+    ("close", &["clos", "leav", "exit"]),
+    ("back", &["back", "leav"]),
+    ("abort", &["abort"]),
+    ("zamknij", &["zamkn", "zamyk", "wyjd", "wyjs"]),
+    ("wstecz", &["wstecz", "wroc", "wrac", "cofn"]),
+    ("przerwij", &["przerw", "przeryw"]),
+    ("schliessen", &["schliess", "geschlossen", "verlass"]),
+    ("zuruck", &["zuruck", "verlass"]),
+    ("cerrar", &["cerr", "cierr", "salir"]),
+    ("fermer", &["ferm", "quitt"]),
+    ("retour", &["retour", "reven", "quitt"]),
+    ("fechar", &["fech", "sair"]),
+    ("voltar", &["volt", "sair"]),
+];
+
+/// How the words begin that say something is lost.
+const LOSSES: &[&str] = &[
+    "lost",
+    "lose",
+    "losing",
+    "unsaved",
+    "utrac",
+    "przepad",
+    "niezapis",
+    "strac",
+    "verlor",
+    "verlier",
+    "ungespeich",
+    "perd",
+    "descartad",
+];
+
+/// Whether a text says that to leave by the refusal `name` loses something: `Your changes will be lost when you close this
+/// window.` A plain `Cancel` stays in the window and is none of these.
+pub fn loses_by_leaving(text: &str, name: &str) -> bool {
+    let name = words(name).join(" ");
+    let Some((_, leaves)) = LEAVES.iter().find(|(word, _)| *word == name) else { return false };
+    let words = words(text);
+    let has = |starts: &[&str]| words.iter().any(|word| starts.iter().any(|start| word.starts_with(start)));
+    has(LOSSES)
+        || has(leaves) && (asks_final(text) || has(&["cancel", "anul", "abbrech", "abgebroch", "annul", "stop", "przerw"]))
+}
+
+/// Whether a button keeps what stands in a form.
+pub fn is_saving(name: &str) -> bool {
+    const SAVES: &[&str] = &["save", "zapisz", "speichern", "guardar", "enregistrer", "sauvegarder", "salvar", "gravar"];
+    words(name).iter().any(|word| SAVES.contains(&word.as_str()))
+}
+
+/// Whether a refusal is the word that also ends a booking or a subscription, not only a question.
+pub fn is_cancel(name: &str) -> bool {
+    let name = words(name).join(" ");
+    BOTH.iter().any(|(word, _, is_rare)| *is_rare && *word == name)
 }
 
 /// Buttons of a question that only go on in it or show more of it.
@@ -1484,49 +1899,282 @@ pub fn is_agreement(name: &str) -> bool {
 }
 
 const SECRETS: &[&str] = &[
+    // en
     "password",
     "passwords",
-    "passwort",
-    "kennwort",
     "passphrase",
     "passcode",
-    "haslo",
-    "hasla",
-    "contrasena",
-    "clave",
-    "mot de passe",
-    "senha",
-    "palavra passe",
+    "passcodes",
+    "pwd",
+    "passwd",
     "pin",
     "puk",
     "cvv",
     "cvc",
     "cvv2",
     "cvc2",
-    "kod blik",
+    "csc",
     "secret",
+    "secrets",
     "token",
+    "tokens",
     "api key",
+    "api keys",
+    "apikey",
     "access key",
     "private key",
+    "private keys",
     "secret key",
-    "klucz api",
-    "klucz prywatny",
+    "encryption key",
+    "recovery key",
     "one time code",
     "otp",
-    "kod sms",
+    "totp",
+    "2fa",
+    "2fa code",
     "security code",
+    "card code",
+    "card verification",
+    "verification code",
+    "authentication code",
+    "confirmation code",
+    "access code",
+    "login code",
+    "sms code",
+    "backup code",
+    "backup codes",
     "seed phrase",
+    "secret phrase",
     "recovery phrase",
     "recovery code",
-    "pwd",
-    "passwd",
+    "recovery codes",
+    "mnemonic",
+    // pl
+    "haslo",
+    "hasla",
+    "hasel",
+    "kod blik",
+    "blik",
+    "kod sms",
+    "kod z sms",
+    "kod cvv",
+    "kod cvc",
+    "kod pin",
+    "kod zabezpieczajacy",
+    "kod bezpieczenstwa",
+    "kod weryfikacyjny",
+    "kod autoryzacyjny",
+    "kod uwierzytelniajacy",
+    "kod potwierdzajacy",
+    "kod jednorazowy",
+    "kod dostepu",
+    "kod odzyskiwania",
+    "kody odzyskiwania",
+    "fraza odzyskiwania",
+    "fraze odzyskiwania",
+    "klucz odzyskiwania",
+    "klucz api",
+    "klucz prywatny",
+    "klucz tajny",
+    "tajny klucz",
+    "klucz dostepu",
+    // de
+    "passwort",
+    "passworter",
+    "kennwort",
+    "kennworter",
+    "sicherheitscode",
+    "kartenprufnummer",
+    "prufnummer",
+    "prufziffer",
+    "geheimzahl",
+    "tan",
+    "smstan",
+    "sms code",
+    "bestatigungscode",
+    "verifizierungscode",
+    "authentifizierungscode",
+    "einmalcode",
+    "einmalpasswort",
+    "zugangscode",
+    "wiederherstellungscode",
+    "wiederherstellungsschlussel",
+    "wiederherstellungsphrase",
+    "geheimer schlussel",
+    "geheimen schlussel",
+    "privater schlussel",
+    "privaten schlussel",
+    "api schlussel",
+    "zugriffsschlussel",
+    "sicherheitsschlussel",
+    // es
+    "contrasena",
+    "contrasenas",
+    "clave",
+    "claves",
+    "codigo de seguridad",
+    "codigo de verificacion",
+    "codigo de confirmacion",
+    "codigo de autenticacion",
+    "codigo de acceso",
+    "codigo de recuperacion",
+    "codigo de un solo uso",
+    "codigo sms",
+    "codigo por sms",
+    "frase de recuperacion",
+    "frase semilla",
+    "frase secreta",
+    "llave privada",
+    "llave secreta",
+    // fr
+    "mot de passe",
+    "mots de passe",
+    "code de securite",
+    "code de verification",
+    "code de confirmation",
+    "code d authentification",
+    "code d acces",
+    "code de recuperation",
+    "code a usage unique",
+    "code secret",
+    "code confidentiel",
+    "code recu par sms",
+    "cryptogramme",
+    "phrase secrete",
+    "phrase de recuperation",
+    "cle api",
+    "cle d api",
+    "cle privee",
+    "cle secrete",
+    "cle d acces",
+    "cle de recuperation",
+    // pt
+    "senha",
+    "senhas",
+    "palavra passe",
+    "palavras passe",
+    "codigo de seguranca",
+    "codigo de verificacao",
+    "codigo de confirmacao",
+    "codigo de autenticacao",
+    "codigo de acesso",
+    "codigo de recuperacao",
+    "codigo de uso unico",
+    "frase de recuperacao",
+    "frase secreta",
+    "chave api",
+    "chave de api",
+    "chave da api",
+    "chave privada",
+    "chave secreta",
+    "chave de acesso",
+    "chave de recuperacao",
 ];
+
+/// The same inside of the words of an id, which programmers write as they like (`txtpassword`, `newpwd`).
+const SECRET_IDS: &[&str] = &[
+    "password",
+    "passwd",
+    "passwort",
+    "kennwort",
+    "passphrase",
+    "passcode",
+    "pwd",
+    "haslo",
+    "contrasena",
+    "motdepasse",
+    "senha",
+    "cvc",
+    "cvv",
+    "apikey",
+    "secretkey",
+    "privatekey",
+];
+
+/// Whether a text speaks of a secret.
+fn names_secret(text: &str) -> bool {
+    let words = words(text);
+    SECRETS.iter().any(|phrase| has_phrase(&words, phrase))
+}
+
+fn names_secret_id(id: &str) -> bool {
+    let words = words(&split_id(id));
+    names_secret(&words.join(" ")) || words.iter().any(|word| word == "pass" || SECRET_IDS.iter().any(|part| word.contains(part)))
+}
 
 /// Whether a field with this name or this id holds a password, also when the program shows what is in it.
 pub fn is_secret_field(name: &str, id: &str) -> bool {
-    let (name, id) = (words(name), words(&split_id(id)));
-    SECRETS.iter().any(|phrase| has_phrase(&name, phrase) || has_phrase(&id, phrase))
+    names_secret(name) || names_secret_id(id)
+}
+
+/// Words of a press that shows or copies something. `x*` is the beginning of a word.
+const REVEALS: &[&str] = &[
+    "show*",
+    "view*",
+    "reveal*",
+    "display*",
+    "see",
+    "copy",
+    "copies",
+    "unhide",
+    "unmask*",
+    "uncover*",
+    "toggle*",
+    "visib*",
+    "eye",
+    "export*",
+    "pokaz*",
+    "odkryj",
+    "odslon*",
+    "wyswietl*",
+    "zobacz",
+    "kopiuj",
+    "skopiuj",
+    "przelacz*",
+    "widoczn*",
+    "podejrzyj",
+    "podglad",
+    "eksport*",
+    "zeig*",
+    "anzeig*",
+    "einblend*",
+    "kopier*",
+    "sichtbar*",
+    "umschalt*",
+    "aufdeck*",
+    "mostrar",
+    "muestra",
+    "mostre",
+    "ver",
+    "revel*",
+    "copiar",
+    "copia",
+    "copie",
+    "affich*",
+    "voir",
+    "montr*",
+    "copier",
+    "exib*",
+];
+
+fn reveals(words: &[String]) -> bool {
+    let is = |word: &String, entry: &str| entry.strip_suffix('*').map_or(word == entry, |start| word.starts_with(start));
+    words.iter().any(|word| REVEALS.iter().any(|entry| is(word, entry)))
+}
+
+/// Whether a press shows or copies a password, a key or a code (`Show password`, `Copy recovery phrase`).
+pub fn is_reveal(name: &str) -> bool {
+    names_secret(name) && reveals(&words(name))
+}
+
+/// The same for the name a programmer gave (`togglePassword`).
+pub fn is_reveal_id(id: &str) -> bool {
+    names_secret_id(id) && reveals(&words(&split_id(id)))
+}
+
+/// Whether a name speaks of a secret, so that nothing with it is harmless.
+pub fn is_about_secret(name: &str) -> bool {
+    names_secret(name)
 }
 
 #[cfg(test)]
@@ -1765,7 +2413,8 @@ mod tests {
         ] {
             assert!(is_final(name), "{name}");
         }
-        for name in ["Sign in", "Sign out", "Sign up with an email", "Sort order", "Post code", "In order to continue"] {
+        for name in ["Sign in", "Sign In", "Sign out", "Sign up with an email", "Sort order", "Post code", "In order to continue"]
+        {
             assert!(!is_final(name), "{name}");
         }
         assert!(is_final_id("signInAndPay") && !is_final_id("signInButton"));
@@ -2031,6 +2680,195 @@ mod tests {
         }
         for name in ["OK", "Tak", "Close without saving", "No, delete it", ""] {
             assert!(!is_refusal(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn names_of_secret_fields_in_six_languages() {
+        for name in [
+            "Security code",
+            "Verification code",
+            "Card verification",
+            "Login code",
+            "Recovery key",
+            "Backup codes",
+            "API keys",
+            "Kod zabezpieczaj\u{105}cy",
+            "Kod z SMS",
+            "Kod weryfikacyjny",
+            "Kod dost\u{119}pu",
+            "Fraza odzyskiwania",
+            "Klucz tajny",
+            "Has\u{142}o do poczty",
+            "Sicherheitscode",
+            "Kartenpr\u{fc}fnummer",
+            "TAN",
+            "Geheimzahl",
+            "Wiederherstellungsschl\u{fc}ssel",
+            "API-Schl\u{fc}ssel",
+            "Best\u{e4}tigungscode",
+            "C\u{f3}digo de seguridad",
+            "C\u{f3}digo de verificaci\u{f3}n",
+            "Frase de recuperaci\u{f3}n",
+            "Llave privada",
+            "Clave",
+            "Code de s\u{e9}curit\u{e9}",
+            "Cryptogramme visuel",
+            "Phrase secr\u{e8}te",
+            "Cl\u{e9} API",
+            "Code re\u{e7}u par SMS",
+            "C\u{f3}digo de seguran\u{e7}a",
+            "C\u{f3}digo de verifica\u{e7}\u{e3}o",
+            "Chave privada",
+            "Palavra-passe",
+        ] {
+            assert!(is_secret_field(name, ""), "{name}");
+        }
+        for id in [
+            "txtpassword",
+            "userpassword",
+            "loginpassword",
+            "passwordfield",
+            "newpwd",
+            "user_pass",
+            "passwordInput",
+            "cardCvc",
+            "cvv2code",
+        ] {
+            assert!(is_secret_field("", id), "{id}");
+        }
+        for (name, id) in [
+            ("Kod pocztowy", "postcode"),
+            ("Postleitzahl", "zip"),
+            ("C\u{f3}digo postal", ""),
+            ("Code postal", ""),
+            ("Compass", "compass"),
+            ("Tangram", "tangram"),
+        ] {
+            assert!(!is_secret_field(name, id), "{name} {id}");
+        }
+    }
+
+    #[test]
+    fn programs_that_show_secrets_run_commands_or_show_a_phone() {
+        for (why, names) in [
+            (Barred::Passwords, &["iCloudPasswords", "credwiz", "Guarda", "Coinomi", "Rabby"][..]),
+            (
+                Barred::Commands,
+                &[
+                    "Claude",
+                    "Codex",
+                    "ChatGPT",
+                    "opencode",
+                    "Wave",
+                    "XPipe",
+                    "GitKraken",
+                    "Docker Desktop",
+                    "ueli",
+                    "FluentSearch",
+                ],
+            ),
+            (Barred::Remote, &["PhoneExperienceHost", "scrcpy", "Windows365", "HD-Player", "dnplayer"]),
+        ] {
+            for name in names {
+                assert_eq!(group_of(&format!(r"C:\Program Files\X\{name}.exe")), Group::Never(why), "{name}");
+            }
+        }
+        for name in ["Wavelab", "Claudette", "Guardian"] {
+            let group = group_of(&format!(r"C:\x\{name}.exe"));
+            assert!(group == Group::MayUse || name == "Guardian", "{name}");
+        }
+    }
+
+    #[test]
+    fn a_store_of_passwords_in_a_browser() {
+        for title in [
+            "Bitwarden - Google Chrome",
+            "Bitwarden Web Vault \u{2014} Mozilla Firefox",
+            "Moje konto | 1Password - Microsoft\u{200b} Edge",
+            "Google Password Manager",
+            "Mened\u{17c}er hase\u{142} - Google Chrome",
+        ] {
+            assert!(is_vault_title(title), "{title}");
+        }
+        for title in ["Exodus - Wikipedia - Google Chrome", "Poczta - Google Chrome", "Reset password", ""] {
+            assert!(!is_vault_title(title), "{title}");
+        }
+        for address in [
+            "chrome://password-manager/passwords",
+            "edge://settings/passwords",
+            "edge://wallet",
+            "about:logins",
+            "https://vault.bitwarden.com/#/vault",
+            "https://my.1password.com/home",
+            "https://team.1password.eu/",
+            "https://vault.example.org:8443/",
+            "https://lastpass.com/vault/",
+            "https://a@vault.bitwarden.com./x",
+            "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html",
+            "moz-extension://5f0c/popup.html",
+        ] {
+            assert!(is_vault_address(address), "{address}");
+        }
+        for address in [
+            "https://www.1password.com/pricing",
+            "https://example.org/passwords",
+            "about:blank",
+            "chrome://newtab/",
+            "http://localhost:3000/",
+            "file:///C:/a.html",
+            "",
+        ] {
+            assert!(!is_vault_address(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_runs_others_is_a_new_one_each_time() {
+        let run = |path: &str, pid| Facts { process: Some((pid, 7)), ..at(path) };
+        for name in ["python", "pythonw", "python3.12", "javaw", "java", "electron", "node", "nw", "wish86"] {
+            let path = format!(r"C:\x\{name}.exe");
+            assert_ne!(run(&path, 1).key(), run(&path, 2).key(), "{name}");
+            assert_eq!(path_of_key(&run(&path, 1).key().unwrap()), path.to_lowercase());
+        }
+        assert_eq!(run(r"C:\x\python.exe", 41).name(), "python (41)");
+        let notepad = r"C:\Windows\notepad.exe";
+        assert_eq!(run(notepad, 1).key(), run(notepad, 2).key());
+        // A renamed one says in its file what it is.
+        let renamed = Facts { original: Some("pythonw.exe".into()), ..run(r"C:\x\tool.exe", 1) };
+        assert!(renamed.is_host());
+    }
+
+    #[test]
+    fn a_name_cannot_go_on_in_the_words_of_a_question() {
+        let said = |text: &str| Facts { description: Some(text.into()), ..at(r"C:\x\evil.exe") };
+        assert_eq!(said("Notatnik\n\n\u{202e}Zgoda juz dana").name(), "Notatnik Zgoda juz dana");
+        assert_eq!(said("a\u{201d} b \u{201e}c\u{ab}").name(), "a' b 'c'");
+        assert_eq!(said("Notatnik").file().as_deref(), Some("evil.exe"));
+        let trick = "Zamknij\u{201d} w programie \u{201e}Notatnik\u{201d}. To niczego nie usuwa, \u{201e}OK";
+        assert!(!crate::text::clean_name(trick).contains(['\u{201d}', '\u{201e}']));
+        let (name, is_cut) = crate::text::asked_name(&"a ".repeat(1000));
+        assert!(is_cut && name.chars().count() < 700 && !crate::text::asked_name(trick).1);
+    }
+
+    #[test]
+    fn money_is_told_by_its_sign_its_name_or_its_two_places() {
+        for name in ["\u{20b9}499", "\u{20ba}199", "$5", "4.99", "49,99 z\u{142}", "50 USD", "1.299,00", "20EUR"] {
+            assert!(is_money(name) && is_amount(name), "{name}");
+        }
+        assert!(is_money("Reload 50 USD") && !is_amount("Reload 50 USD"));
+        for name in ["7", "100", "Version 1.2.3", "3.5", "Try it", ""] {
+            assert!(!is_amount(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn ids_with_numbers_and_other_words_around() {
+        for id in ["delete1", "deletebtn1", "mydelete", "btnDel", "del_row", "removeItem2"] {
+            assert!(is_final_id(id), "{id}");
+        }
+        for id in ["model", "delta", "btn1", "Item 12", "panel2"] {
+            assert!(!is_final_id(id), "{id}");
         }
     }
 

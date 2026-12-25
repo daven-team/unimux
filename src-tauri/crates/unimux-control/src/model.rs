@@ -8,6 +8,8 @@ pub const MAX_ELEMENTS: usize = 1500;
 pub const MAX_TEXT: usize = 6000;
 /// Characters of the name of an element.
 pub const MAX_NAME: usize = 120;
+/// Characters of a name or a text in a question for the user.
+pub const MAX_ASKED: usize = 600;
 /// Characters of the value of a field in the text of a window.
 pub const MAX_VALUE: usize = 300;
 /// Characters of a document in the text of a window.
@@ -150,6 +152,49 @@ impl Action {
             _ => Ok(()),
         }
     }
+}
+
+/// Why the user is asked about an element.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", content = "text", rename_all = "camelCase")]
+pub enum Why {
+    /// Its name says it.
+    Name,
+    /// A text beside it or in it: the question it answers.
+    Text(String),
+    /// The hint the program gives for it.
+    Hint(String),
+    /// The name a programmer gave.
+    Id(String),
+    /// Nobody can tell what it does.
+    Unknown,
+    /// Not everything in the window could be read.
+    Unread,
+    /// What is typed says it, or there is no way back from it.
+    Typed,
+    /// The entry of the Start menu gives the program orders (`--reset`).
+    Orders(String),
+}
+
+/// What a question about one element is about, as it stands in the window right now. All of it but `is_cut` and the kind of
+/// `why` are words of the other program: the app shows them as such.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    /// The title of the window.
+    pub window: String,
+    /// The hint of the element, or the name a programmer gave it, when it is not `button` already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// The line of a list it stands in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
+    pub why: Why,
+    /// The whole text an agent wants to write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
+    /// Something here is longer than what is shown, so the question may not offer a yes.
+    pub is_cut: bool,
 }
 
 /// A picture of a window or a part of it (JPEG).

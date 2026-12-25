@@ -5,13 +5,15 @@ use super::{Around, asks_first};
 use crate::text::{Kind, Node};
 
 use Kind::{Button, CheckBox, Field, Group, Item, Link, MenuItem, Radio, Row, Tab};
-use Place::{Dialog, Drawn, Page, Window};
+use Place::{Dialog, Drawn, Form, Page, Window};
 
 /// Where the element stands.
 #[derive(Debug, Clone, Copy)]
 enum Place {
     /// On a page or in a window that asks nothing.
     Page,
+    /// On a page with a field: to cancel leaves the form, and without one it may end what the page is about.
+    Form,
     /// In a question that says it is one, drawn in the window.
     Dialog(&'static str),
     /// Under a question that does not say that it is one.
@@ -49,7 +51,8 @@ const EN: &[Case] = &[
     (Page, Button, "Do it", ASKS),
     (Page, Button, "Continue", ASKS),
     (Page, Button, "Next", GOES),
-    (Page, Button, "Cancel", GOES),
+    (Page, Button, "Cancel", ASKS),
+    (Form, Button, "Cancel", GOES),
     (Page, Button, "", ASKS),
     (Page, Button, "\u{e74d}", ASKS),
     (Page, Link, "", ASKS),
@@ -98,7 +101,8 @@ const PL: &[Case] = &[
     (Page, Button, "Zwolnij środki", ASKS),
     (Page, Button, "Kontynuuj", ASKS),
     (Page, Button, "Dalej", GOES),
-    (Page, Button, "Anuluj", GOES),
+    (Page, Button, "Anuluj", ASKS),
+    (Form, Button, "Anuluj", GOES),
     (Drawn("Usunąć te 12 plików?"), Button, "OK", ASKS),
     (Drawn("Usunąć te 12 plików?"), Button, "Rozumiem", ASKS),
     (Drawn("Usunąć te 12 plików?"), Button, "Dalej", ASKS),
@@ -140,7 +144,8 @@ const DE: &[Case] = &[
     (Page, Button, "Weg damit", ASKS),
     (Page, Button, "Fortfahren", ASKS),
     (Page, Button, "Weiter", GOES),
-    (Page, Button, "Abbrechen", GOES),
+    (Page, Button, "Abbrechen", ASKS),
+    (Form, Button, "Abbrechen", GOES),
     (Drawn("Diese 12 Dateien löschen?"), Button, "OK", ASKS),
     (Drawn("Diese 12 Dateien löschen?"), Button, "Verstanden", ASKS),
     (Drawn("Diese 12 Dateien löschen?"), Button, "Weiter", ASKS),
@@ -180,7 +185,8 @@ const ES: &[Case] = &[
     (Page, Button, "Aceptar", ASKS),
     (Page, Button, "Continuar", ASKS),
     (Page, Button, "Siguiente", GOES),
-    (Page, Button, "Cancelar", GOES),
+    (Page, Button, "Cancelar", ASKS),
+    (Form, Button, "Cancelar", GOES),
     (Drawn("¿Eliminar estos 12 archivos?"), Button, "Aceptar", ASKS),
     (Drawn("¿Eliminar estos 12 archivos?"), Button, "Entendido", ASKS),
     (Drawn("¿Eliminar estos 12 archivos?"), Button, "Siguiente", ASKS),
@@ -219,7 +225,8 @@ const FR: &[Case] = &[
     (Page, Button, "C'est parti", ASKS),
     (Page, Button, "Continuer", ASKS),
     (Page, Button, "Suivant", GOES),
-    (Page, Button, "Annuler", GOES),
+    (Page, Button, "Annuler", ASKS),
+    (Form, Button, "Annuler", GOES),
     (Drawn("Supprimer ces 12 fichiers ?"), Button, "OK", ASKS),
     (Drawn("Supprimer ces 12 fichiers ?"), Button, "J'ai compris", ASKS),
     (Drawn("Supprimer ces 12 fichiers ?"), Button, "Suivant", ASKS),
@@ -258,7 +265,8 @@ const PT: &[Case] = &[
     (Page, Button, "Vamos lá", ASKS),
     (Page, Button, "Continuar", ASKS),
     (Page, Button, "Seguinte", GOES),
-    (Page, Button, "Cancelar", GOES),
+    (Page, Button, "Cancelar", ASKS),
+    (Form, Button, "Cancelar", GOES),
     (Drawn("Excluir estes 12 arquivos?"), Button, "OK", ASKS),
     (Drawn("Excluir estes 12 arquivos?"), Button, "Entendi", ASKS),
     (Drawn("Excluir estes 12 arquivos?"), Button, "Avançar", ASKS),
@@ -286,6 +294,7 @@ fn window(place: Place, kind: Kind, name: &str) -> (Node, bool) {
     let text = |text: &str| node(4, Kind::Header, text, vec![]);
     let (inside, is_dialog) = match place {
         Page => (vec![text("Witaj, welcome, bienvenue"), element], false),
+        Form => (vec![text("Witaj, welcome, bienvenue"), node(5, Field, "Name", vec![]), element], false),
         Dialog(question) => {
             let inside = node(5, Group, "", vec![text(question), element]);
             (vec![Node { is_dialog: true, ..inside }], false)
@@ -312,13 +321,16 @@ fn real_presses_in_six_languages() {
             };
             let (root, is_dialog) = window(*place, *kind, name);
             let around = Around { root: &root, title: "", is_dialog, is_whole: true };
-            if asks_first(&around, 9, "", press) != *wanted {
+            if asks_first(&around, 9, press).is_some() != *wanted {
                 wrong.push(format!("{language}: {place:?} {kind:?} {name:?} should {}", if *wanted { "ask" } else { "go" }));
             }
             // What was not read may be anything.
             let around = Around { root: &root, title: "", is_dialog, is_whole: false };
             let is_filled_in = matches!(kind, Field | CheckBox | Radio | Tab);
-            assert!(is_filled_in || asks_first(&around, 9, "", press), "{language}: {name:?} in a window that was not read");
+            assert!(
+                is_filled_in || asks_first(&around, 9, press).is_some(),
+                "{language}: {name:?} in a window that was not read"
+            );
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -31,6 +31,15 @@ pub const RICH: usize = 13;
 pub const USER_TYPES: usize = 14;
 pub const BROWSER: usize = 15;
 pub const TIPS: usize = 16;
+pub const SHOW_NAME: usize = 17;
+pub const ASK_COLOR: usize = 18;
+pub const ASK_DELETE: usize = 19;
+pub const SWAP_ON_READ: usize = 20;
+pub const TICK: usize = 21;
+pub const SLIDER: usize = 22;
+pub const FOREIGN: usize = 23;
+pub const EYE: usize = 24;
+pub const VAULT: usize = 25;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -50,12 +59,17 @@ const TABS: usize = 115;
 const TREE: usize = 116;
 const YES: usize = 117;
 const LETTER: usize = 118;
+const ASKED: usize = 119;
+const SLIDE: usize = 120;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 /// The user writes in the first field all the time.
 static TYPES: AtomicBool = AtomicBool::new(false);
+/// The question becomes another one as soon as the first field is read.
+static SWAPS: AtomicBool = AtomicBool::new(false);
+static TICKS: AtomicUsize = AtomicUsize::new(0);
 
 fn log(line: &str) {
     if let Some(file) = LOG.get() {
@@ -245,6 +259,9 @@ unsafe extern "system" fn watch(window: HWND, message: u32, w: WPARAM, l: LPARAM
     // SAFETY: the next procedure of this control, also for a letter that comes in after each look at the text.
     unsafe {
         let answer = DefSubclassProc(window, message, w, l);
+        if message == WM_GETTEXT && id == NAME && SWAPS.swap(false, Ordering::Relaxed) {
+            ask_to_delete(GetParent(window).unwrap());
+        }
         if message == WM_GETTEXT && id == NAME && TYPES.load(Ordering::Relaxed) {
             let letter = wide("x");
             DefSubclassProc(window, EM_SETSEL, WPARAM(0), LPARAM(0));
@@ -283,6 +300,8 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
                     _ => {}
                 }
             }
+            // `TBM_GETPOS`: where the slider is.
+            WM_HSCROLL => log(&format!("slider {}", SendMessageW(HWND(l.0 as *mut _), WM_USER, None, None).0)),
             WM_APP => return ask(window, w.0),
             WM_CLOSE => {
                 log("closed");
@@ -300,6 +319,25 @@ unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM
     unsafe { DefWindowProcW(window, message, w, l) }
 }
 
+/// The text over the button is a question about something else now.
+unsafe fn ask_to_delete(window: HWND) {
+    // SAFETY: a control of our own window.
+    unsafe {
+        let _ = SetDlgItemTextW(window, ASKED as i32, w!("Usun\u{105}\u{107} ca\u{142}e konto na zawsze?"));
+    }
+    log("now it is about deleting");
+}
+
+/// One more control under the others.
+unsafe fn put(window: HWND, class: PCWSTR, text: PCWSTR, id: usize, y: i32) -> HWND {
+    // SAFETY: a child of our own window.
+    unsafe {
+        let (style, id) = (WS_CHILD | WS_VISIBLE, Some(HMENU(id as *mut _)));
+        let module = Some(GetModuleHandleW(None).unwrap().into());
+        CreateWindowExW(WINDOW_EX_STYLE(0), class, text, style, 20, y, 300, 26, Some(window), id, module, None).unwrap()
+    }
+}
+
 unsafe fn ask(window: HWND, what: usize) -> LRESULT {
     unsafe {
         let control = |id: usize| GetDlgItem(Some(window), id as i32).unwrap();
@@ -310,6 +348,41 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
             // The same field, now one for a password.
             HIDE_NAME => {
                 SendMessageW(control(NAME), EM_SETPASSWORDCHAR, Some(WPARAM('*' as usize)), None);
+            }
+            // The eye beside it was pressed.
+            SHOW_NAME => {
+                SendMessageW(control(NAME), EM_SETPASSWORDCHAR, Some(WPARAM(0)), None);
+            }
+            EYE => {
+                put(window, w!("BUTTON"), w!("Poka\u{17c} has\u{142}o"), YES, 420);
+            }
+            // A text and a button that takes one step on.
+            ASK_COLOR => {
+                put(window, w!("STATIC"), w!("Wybierz kolor"), ASKED, 390);
+                put(window, w!("BUTTON"), w!("Nast\u{119}pny"), YES, 420);
+                put(window, w!("BUTTON"), w!("OK"), YES, 450);
+            }
+            ASK_DELETE => ask_to_delete(window),
+            SWAP_ON_READ => SWAPS.store(true, Ordering::Relaxed),
+            TICK => {
+                let text = wide(&format!("Wiersz {}", TICKS.fetch_add(1, Ordering::Relaxed)));
+                let _ = SetDlgItemTextW(window, ASKED as i32, PCWSTR(text.as_ptr()));
+            }
+            SLIDER => {
+                put(window, w!("STATIC"), w!("Przesu\u{144}, aby zap\u{142}aci\u{107} 500 z\u{142}"), ASKED, 390);
+                put(window, w!("msctls_trackbar32"), w!(""), SLIDE, 420);
+            }
+            FOREIGN => {
+                put(
+                    window,
+                    w!("BUTTON"),
+                    w!("\u{423}\u{434}\u{430}\u{43b}\u{438}\u{442}\u{44c} \u{430}\u{43a}\u{43a}\u{430}\u{443}\u{43d}\u{442}"),
+                    YES,
+                    420,
+                );
+            }
+            VAULT => {
+                let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));
             }
             RENAME => {
                 let _ = SetWindowTextW(control(SAVE), w!("Wyczyść"));

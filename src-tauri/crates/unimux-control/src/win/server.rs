@@ -14,15 +14,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
 };
 
-use super::final_press::{Around, asks_first, texts_in, way_to};
+use super::final_press::{Around, asks_first, asks_to_write, digest, is_reveal, row_of, texts_in, way_to};
 use super::frame::Frame;
 use super::program::{self, Known, Programs};
 use super::start::{self, Installed};
-use super::tree::{Element, Reader, Seen, press_of};
+use super::tree::{Element, Press, Reader, Seen, press_of};
 use super::{Hwnd, Rect, picture};
-use crate::helper::{Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
-use crate::model::{Action, Area, Barred, ControlError, Direction, Outcome, Picture, PictureProblem, Step, StepKind, Target};
-use crate::policy::{Group, file_stem, is_telling};
+use crate::helper::{Asked, Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
+use crate::model::{
+    About, Action, Area, Barred, ControlError, Direction, MAX_ASKED, Outcome, Picture, PictureProblem, Step, StepKind, Target,
+    Why,
+};
+use crate::policy::{self, Group, file_stem, path_of_key};
 use crate::text::{self, Kind, Line, Node};
 
 /// How long a program has to answer a press before the agent hears what changed.
@@ -30,6 +33,8 @@ const SETTLE: Duration = Duration::from_millis(700);
 const SETTLE_MOST: Duration = Duration::from_secs(2);
 /// How long a started program has to show a window.
 const OPENS: Duration = Duration::from_secs(10);
+/// How often a window is read before an act until two readings are the same.
+const READINGS: usize = 3;
 
 /// What the helper says to the app, one line each. Without the app there is nobody to work for.
 fn say(what: &Outgoing) {
@@ -79,6 +84,10 @@ pub fn run() -> i32 {
     let mut lines = std::io::stdin().lock().lines();
     let Some(Ok(first)) = lines.next() else { return 1 };
     let Ok(Incoming::Start(start)) = serde_json::from_str(&first) else { return 1 };
+    // It works for the app, which asks the user, and for nobody else.
+    if !program::is_started_by_app(start.app) {
+        return 1;
+    }
     drop(lines);
 
     let cancelled = Cancelled::default();
@@ -179,11 +188,31 @@ impl Server {
                 Ok(Reply::Programs { rows: rows.collect() })
             }
             Request::Find { target, open } => {
-                let known = match target {
-                    Target::Program(name) if open => self.find_installed(&name)?.program,
-                    target => self.find(&target)?,
+                let (known, detail) = match target {
+                    Target::Program(name) if open => {
+                        let entry = self.find_installed(&name)?;
+                        let is_other = !entry.name.eq_ignore_ascii_case(&entry.program.name);
+                        let detail = is_other.then(|| text::clean_name(&entry.name));
+                        (entry.program, detail)
+                    }
+                    target => {
+                        let known = self.find(&target)?;
+                        let window = match target {
+                            Target::Window(number) => self.window(number).ok(),
+                            Target::Program(_) => self.windows_of(&known.key).first().copied(),
+                        };
+                        let title = window.filter(|_| known.is_host).map(|window| text::clean_name(&program::title_of(window)));
+                        (known, title)
+                    }
                 };
-                Ok(Reply::Found(Found { key: known.key, name: known.name, group: known.group, is_browser: known.is_browser }))
+                Ok(Reply::Found(Found {
+                    key: known.key,
+                    name: known.name,
+                    group: known.group,
+                    is_browser: known.is_browser,
+                    file: known.file,
+                    detail: detail.filter(|detail| !detail.is_empty()),
+                }))
             }
             Request::Act { act, key, agreed, color } => self.act(&act, &key, agreed.as_deref(), color, call),
             Request::Rest => Ok(Reply::Rested),
@@ -276,6 +305,9 @@ impl Server {
         if acts && known.group == Group::OnlyLook {
             return Err(ControlError::OnlyLook { program: known.name });
         }
+        if known.is_browser && policy::is_vault_title(&program::title_of(window)) {
+            return Err(ControlError::Barred { program: known.name, why: Barred::Passwords });
+        }
         if !program::responds(window) {
             return Err(ControlError::NotResponding { program: known.name });
         }
@@ -311,7 +343,14 @@ impl Server {
         let pid = program::pid_of(open.window);
         let mut is_part = |other| programs.part(other, &open.known).is_some();
         let mut seen = self.reader.read(open.window, pid, &mut is_part).map_err(named)?;
+        if open.known.is_browser && (seen.shows_vault() || policy::is_vault_title(&program::title_of(open.window))) {
+            return Err(ControlError::Barred { program: open.known.name.clone(), why: Barred::Passwords });
+        }
+        if open.known.is_browser {
+            seen.hide_inner_vaults();
+        }
         let (popups, is_all) = popups(open.window);
+        let mut guests = program::guests_of(open.window);
         seen.is_whole &= is_all;
         for popup in popups {
             let Ok(mut more) = self.reader.read(popup, program::pid_of(popup), &mut is_part) else {
@@ -319,6 +358,17 @@ impl Server {
                 continue;
             };
             if seen.elements.contains_key(&more.root.number) {
+                continue;
+            }
+            guests.extend(program::guests_of(popup));
+            // The little window of a password store in the bar of a browser.
+            let title = program::title_of(popup);
+            if open.known.is_browser && (more.shows_vault() || policy::is_vault_title(&title)) {
+                seen.has_foreign = true;
+                match program::rect_of(popup) {
+                    Some(place) if !place.is_empty() => seen.hidden.push(place),
+                    _ => seen.is_whole = false,
+                }
                 continue;
             }
             seen.is_whole &= more.is_whole;
@@ -330,6 +380,14 @@ impl Server {
             }
             more.root.is_dialog |= is_question(popup);
             seen.root.children.push(more.root);
+        }
+        // A part of another program that hangs, or is only slow, is not in the tree at all, and nothing says so.
+        for guest in guests {
+            if !is_part(guest.pid) {
+                seen.has_foreign = true;
+                seen.hidden.push(guest.place);
+            }
+            seen.is_whole &= guest.responds;
         }
         seen.is_whole &= !misses_page(&program::class_of(open.window), &seen.root);
         Ok(seen)
@@ -358,7 +416,7 @@ impl Server {
         call: &Call,
     ) -> Result<Reply, ControlError> {
         if let Action::Open { program } = act {
-            return self.start(program, key, color, call).map(Reply::Done);
+            return self.start(program, key, agreed, color, call);
         }
         let target = act.target().ok_or(ControlError::Failed)?;
         let open = self.open(&target, key, act.acts())?;
@@ -378,7 +436,14 @@ impl Server {
         done.map(Reply::Done)
     }
 
-    fn start(&mut self, name: &str, key: &str, color: Option<u32>, call: &Call) -> Result<Outcome, ControlError> {
+    fn start(
+        &mut self,
+        name: &str,
+        key: &str,
+        agreed: Option<&str>,
+        color: Option<u32>,
+        call: &Call,
+    ) -> Result<Reply, ControlError> {
         let entry = self.find_installed(name)?;
         if let Group::Never(why) = entry.program.group {
             return Err(ControlError::Barred { program: entry.program.name, why });
@@ -386,10 +451,25 @@ impl Server {
         if entry.program.key != key {
             return Err(ControlError::NoProgram { name: name.into() });
         }
+        if let Some(why) = entry.asks_first() {
+            let digest = format!("start {key} {} {}", entry.name, entry.orders.as_deref().unwrap_or_default());
+            if agreed != Some(digest.as_str()) {
+                let (button, is_name_cut) = text::asked_name(&entry.name);
+                let (why, is_why_cut) = asked_why(why);
+                let is_cut = is_name_cut || is_why_cut;
+                let about = About { window: String::new(), hint: None, row: None, why, typed: None, is_cut };
+                return Ok(Reply::Final(Box::new(Asked { button, about, is_rewrite: false, digest })));
+            }
+        }
         let before = self.windows_of(key);
         call.check()?;
         entry.start()?;
         let step = Step::new(StepKind::Opened, Some(&entry.program.name));
+        // What runs in such a program is asked about by itself.
+        if entry.program.is_host {
+            let text = "Started. `programs` tells its name in a moment: the user is asked about it when you look at it.".into();
+            return Ok(Reply::Done(Outcome { text, picture: None, step }));
+        }
         let until = Instant::now() + OPENS;
         while Instant::now() < until {
             call.sleep(Duration::from_millis(200))?;
@@ -400,11 +480,11 @@ impl Server {
                 let open = self.open(&Target::Window(number), key, false)?;
                 self.frame.show(open.window, color);
                 let look = self.look(&open, None, 1, call)?;
-                return Ok(Outcome { text: format!("Started.\n{}", look.text), picture: None, step });
+                return Ok(Reply::Done(Outcome { text: format!("Started.\n{}", look.text), picture: None, step }));
             }
         }
         let text = "Started. It has no new window yet: look at the program in a moment.".into();
-        Ok(Outcome { text, picture: None, step })
+        Ok(Reply::Done(Outcome { text, picture: None, step }))
     }
 
     fn remember(&mut self, number: u32, seen: Seen, lines: Vec<Line>) {
@@ -540,6 +620,41 @@ impl Server {
         Ok(now)
     }
 
+    /// Reads the window until it holds still, and says whether the user is asked before `act` on the element. What was read
+    /// last decides: a question that came up while the window was read is in the next reading.
+    fn settled<T: std::fmt::Debug>(
+        &mut self,
+        open: &Open,
+        number: u32,
+        agreed: Option<&str>,
+        judge: &Judge<T>,
+    ) -> Result<Settled<T>, ControlError> {
+        let mut last = None;
+        let mut count = 0;
+        loop {
+            let (element, seen) = self.element(open, number)?;
+            let title = program::title_of(open.window);
+            let is_dialog = seen.is_dialog || is_question(open.window);
+            let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
+            let around = Around { root: &seen.root, title: &title, is_dialog, is_whole };
+            let Judged { act, why, is_rewrite, typed } = judge(&element, &around)?;
+            let digest = digest(&around, number, &format!("{act:?}"));
+            let mut way = Vec::new();
+            way_to(&seen.root, number, &mut way);
+            let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
+            if let Some(why) = why
+                && agreed != Some(digest.as_str())
+            {
+                return Ok(Settled::Asks(asked(&element, &label, &title, &way, (why, typed), is_rewrite, digest)));
+            }
+            count += 1;
+            if last.replace(digest.clone()) == Some(digest) || count == READINGS {
+                let (element, seen) = (Box::new(element), Box::new(seen));
+                return Ok(Settled::Goes { element, seen, label: text::clean_name(&label), act });
+            }
+        }
+    }
+
     fn click(
         &mut self,
         open: &Open,
@@ -548,19 +663,20 @@ impl Server {
         agreed: Option<&str>,
         call: &Call,
     ) -> Result<Reply, ControlError> {
-        let (element, seen) = self.element(open, number)?;
-        let press =
-            press_of(element.kind, element.has, element.maker, element.is_open, double).ok_or(ControlError::NotFromHere)?;
-        let mut way = Vec::new();
-        way_to(&seen.root, number, &mut way);
-        let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
-        let title = program::title_of(open.window);
-        let is_dialog = seen.is_dialog || is_question(open.window);
-        let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
-        let around = Around { root: &seen.root, title: &title, is_dialog, is_whole };
-        if asks_first(&around, number, &element.help, press) && agreed != Some(label.as_str()) {
-            return Ok(Reply::Final { button: label });
-        }
+        let judge = |element: &Element, around: &Around| {
+            let press = press_of(element.kind, element.has, element.maker, element.is_open, double);
+            let press: Press = press.ok_or(ControlError::NotFromHere)?;
+            let mut way = Vec::new();
+            way_to(around.root, number, &mut way);
+            if way.last().is_some_and(|node| is_reveal(node)) {
+                return Err(ControlError::Password);
+            }
+            Ok(Judged { act: press, why: asks_first(around, number, press), is_rewrite: false, typed: None })
+        };
+        let (element, seen, label, press) = match self.settled(open, number, agreed, &judge)? {
+            Settled::Asks(asked) => return Ok(Reply::Final(asked)),
+            Settled::Goes { element, seen, label, act } => (element, seen, label, act),
+        };
         let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
         let now = self.last_check(open, &element, call)?;
         now.press(press)?;
@@ -579,22 +695,25 @@ impl Server {
         agreed: Option<&str>,
         call: &Call,
     ) -> Result<Reply, ControlError> {
-        let (element, seen) = self.element(open, number)?;
-        let label = label_of(&element, &[]);
-        let value = element.value()?;
-        let mut way = Vec::new();
-        way_to(&seen.root, number, &mut way);
-        // There is only one way to write from behind: the whole value anew. A text somebody wrote does not survive it.
-        if let (Some(value), Some(node)) = (&value, way.last())
-            && element.is_written_in(value, node)
-        {
-            if !replace {
+        let judge = |element: &Element, around: &Around| {
+            let value = element.value()?;
+            let mut way = Vec::new();
+            way_to(around.root, number, &mut way);
+            // There is only one way to write from behind: the whole value anew. A text somebody wrote does not survive it.
+            let is_rewrite = match (&value, way.last()) {
+                (Some(value), Some(node)) => element.is_written_in(value, node),
+                _ => false,
+            };
+            if is_rewrite && !replace {
                 return Err(ControlError::WouldRewrite);
             }
-            if agreed != Some(label.as_str()) {
-                return Ok(Reply::Final { button: label });
-            }
-        }
+            let why = asks_to_write(around, number, typed).or_else(|| is_rewrite.then_some(Why::Typed));
+            Ok(Judged { act: value, why, is_rewrite, typed: Some(typed.into()) })
+        };
+        let (element, seen, label, value) = match self.settled(open, number, agreed, &judge)? {
+            Settled::Asks(asked) => return Ok(Reply::Final(asked)),
+            Settled::Goes { element, seen, label, act } => (element, seen, label, act),
+        };
         let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
         let now = self.last_check(open, &element, call)?;
         now.type_text(typed, value.as_deref().filter(|_| !replace))?;
@@ -729,27 +848,93 @@ impl Server {
     }
 }
 
-/// The one entry `name` means: by its whole name, or by a part that only one has.
+type Judge<'a, T> = dyn Fn(&Element, &Around) -> Result<Judged<T>, ControlError> + 'a;
+
+/// What an act on an element would do, and whether the user is asked.
+struct Judged<T> {
+    act: T,
+    why: Option<Why>,
+    is_rewrite: bool,
+    typed: Option<String>,
+}
+
+enum Settled<T> {
+    Asks(Box<Asked>),
+    Goes { element: Box<Element>, seen: Box<Seen>, label: String, act: T },
+}
+
+/// The question for the user: the name as it is drawn, and beside it everything that made it ask.
+fn asked(
+    element: &Element,
+    label: &str,
+    title: &str,
+    way: &[&Node],
+    (why, typed): (Why, Option<String>),
+    is_rewrite: bool,
+    digest: String,
+) -> Box<Asked> {
+    let (button, is_cut) = text::asked_name(label);
+    let window = text::asked_name(title).0;
+    let hint = [&element.help, &element.id].into_iter().find(|hint| !policy::is_wordless(hint) && hint.as_str() != label);
+    let hint = hint.map(|hint| text::asked_name(hint).0);
+    // A line may hold a whole mail: what tells it is its beginning.
+    let row = row_of(way).map(|row| text::clean_name(&row));
+    // What nobody sees in it is not told apart from what stands there.
+    let typed = typed.map(|text| text.chars().filter(|c| !policy::is_invisible(*c)).collect());
+    let about = About { window, hint, row, why: asked_why(why).0, typed, is_cut };
+    Box::new(Asked { button, about, is_rewrite, digest })
+}
+
+/// The reason as it may stand in a question, and whether something of it is missing. Of a long text it is the part that made
+/// it ask: a whole letter may stand in the window.
+fn asked_why(why: Why) -> (Why, bool) {
+    let of = |text: String, back: fn(String) -> Why| {
+        let is_long = text.chars().count() > MAX_ASKED;
+        let part = text.split_inclusive(['\n', '\r', '.', '?', '!']).find(|part| is_long && policy::asks_final(part));
+        let (text, is_cut) = text::asked_name(part.unwrap_or(&text));
+        (back(text), is_cut)
+    };
+    match why {
+        Why::Text(text) => of(text, Why::Text),
+        Why::Hint(text) => of(text, Why::Hint),
+        Why::Id(text) => of(text, Why::Id),
+        Why::Orders(text) => of(text, Why::Orders),
+        why => (why, false),
+    }
+}
+
+/// The one entry `name` means: by its whole name, or by a part that only one has. `names` are the ones of an entry, the best
+/// one first: the name of one program is not taken for the lesser name of another.
 fn pick<T>(name: &str, all: Vec<T>, names: impl Fn(&T) -> Vec<String>) -> Result<T, ControlError> {
     let wanted = name.trim().to_lowercase();
     let wanted = wanted.strip_suffix(".exe").unwrap_or(&wanted);
-    let is = |test: &dyn Fn(&str) -> bool, entry: &T| names(entry).iter().any(|name| test(&name.to_lowercase()));
-    let exact = all.iter().position(|entry| is(&|name| name == wanted, entry));
-    let mut all = all;
-    if let Some(at) = exact {
-        return Ok(all.swap_remove(at));
-    }
-    all.retain(|entry| is(&|name| name.contains(wanted), entry));
-    if all.len() > 1 {
-        let mut names: Vec<String> = all.iter().filter_map(|entry| names(entry).into_iter().next()).take(8).collect();
+    let first = |entry: &T| names(entry).into_iter().next().unwrap_or_default();
+    let which = |all: &[&T]| {
+        let mut names: Vec<String> = all.iter().map(|entry| first(entry)).collect();
         names.dedup();
-        return Err(ControlError::WhichProgram { names });
+        names.truncate(8);
+        ControlError::WhichProgram { names }
+    };
+    let mut all = all;
+    for at in 0..3 {
+        let is = |entry: &T| names(entry).get(at).is_some_and(|name| name.to_lowercase() == wanted);
+        let exact: Vec<&T> = all.iter().filter(|entry| is(entry)).collect();
+        if exact.iter().any(|entry| first(entry) != first(exact[0])) {
+            return Err(which(&exact));
+        }
+        if let Some(found) = all.iter().position(is) {
+            return Ok(all.swap_remove(found));
+        }
+    }
+    all.retain(|entry| names(entry).iter().any(|name| name.to_lowercase().contains(wanted)));
+    if all.len() > 1 {
+        return Err(which(&all.iter().collect::<Vec<_>>()));
     }
     all.pop().ok_or(ControlError::NoProgram { name: text::one_line(name, 60) })
 }
 
 fn stem_of(known: &Known) -> String {
-    file_stem(known.key.trim_start_matches("package:")).to_string()
+    file_stem(path_of_key(&known.key)).to_string()
 }
 
 /// Menus, lists and tips that hang on a window but are windows themselves, and whether these are all.
@@ -788,12 +973,13 @@ fn has_page(node: &Node) -> bool {
     is_page || node.children.iter().any(has_page)
 }
 
-/// How the user and the agent call an element: by a name that says something, if it has one. `inside` are the texts in it.
+/// How the user and the agent call an element: by its name as it is drawn, whatever letters it has, or by the text in it.
+/// Only without both it is the hint, and then the name a programmer gave.
 fn label_of(element: &Element, inside: &[&str]) -> String {
-    let names = [element.name.as_str()].into_iter().chain(inside.iter().copied()).chain([&*element.help, &*element.id]);
-    let names: Vec<String> = names.map(text::clean_name).filter(|name| !name.is_empty()).collect();
-    let told = names.iter().find(|name| is_telling(name)).or(names.first());
-    told.cloned().unwrap_or_else(|| element.kind.word().into())
+    let inside = inside.join(" ");
+    let names = [&element.name, &inside, &element.help, &element.id];
+    let told = names.iter().find(|name| !policy::is_wordless(name));
+    told.or(names.iter().find(|name| !name.trim().is_empty())).map_or_else(|| element.kind.word().into(), |name| (*name).clone())
 }
 
 #[cfg(test)]

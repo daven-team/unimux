@@ -17,7 +17,7 @@ use unimux_core::dev_overrides::DevOverrides;
 use unimux_exec::LineReader;
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
 
-use crate::model::{Action, ControlError, Outcome, Target};
+use crate::model::{About, Action, ControlError, Outcome, Target};
 use crate::policy::Group;
 
 /// `unimux.exe --control-helper`.
@@ -74,6 +74,11 @@ pub struct Found {
     pub name: String,
     pub group: Group,
     pub is_browser: bool,
+    /// Its file, when the name does not say it.
+    pub file: Option<String>,
+    /// What tells it from others of the same name: the entry of the Start menu, or the title of its window for a program that
+    /// only runs others.
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,12 +94,25 @@ pub enum Request {
         act: Action,
         /// The program the user allowed: the helper compares it with the real one right before it acts.
         key: String,
-        /// The button the user agreed to press ([`Reply::Final`]).
+        /// What the user agreed to ([`Asked::digest`]).
         agreed: Option<String>,
         color: Option<u32>,
     },
     /// The control is over: the frame goes.
     Rest,
+}
+
+/// What the user is asked before an act.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Asked {
+    /// The name of the element as it is drawn.
+    pub button: String,
+    pub about: About,
+    /// A text somebody wrote would be written anew.
+    pub is_rewrite: bool,
+    /// The element and everything around it. The act goes only while it is the same.
+    pub digest: String,
 }
 
 /// A running program, for the list of the agent.
@@ -114,10 +132,8 @@ pub enum Reply {
     },
     Found(Found),
     /// Nothing happened yet: this press sends, pays or deletes something, or a text would replace one somebody wrote, so the
-    /// user is asked first. `button` is the element.
-    Final {
-        button: String,
-    },
+    /// user is asked first.
+    Final(Box<Asked>),
     Done(Outcome),
     Rested,
 }
@@ -302,7 +318,16 @@ mod tests {
         let line =
             serde_json::to_string(&Outgoing::Answer { id: 1, answer: Err(error.clone()), numbers: Numbers::default() }).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Err(e), .. } if e == error));
-        let done = Reply::Final { button: "Wyślij".into() };
+        let about = About {
+            window: "Poczta".into(),
+            hint: Some("Ctrl+Enter".into()),
+            row: None,
+            why: crate::model::Why::Text("Wysłać bez tematu?".into()),
+            typed: None,
+            is_cut: false,
+        };
+        let asked = Asked { button: "Wyślij".into(), about, is_rewrite: false, digest: "0a".into() };
+        let done = Reply::Final(Box::new(asked));
         let line =
             serde_json::to_string(&Outgoing::Answer { id: 1, answer: Ok(done.clone()), numbers: Numbers::default() }).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Ok(r), .. } if r == done));

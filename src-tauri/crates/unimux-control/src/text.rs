@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use unimux_chat::redact::mask;
 
-use crate::model::{MAX_CHANGES, MAX_DOCUMENT, MAX_NAME, MAX_SEARCHED, MAX_TEXT, MAX_VALUE};
+use crate::model::{MAX_ASKED, MAX_CHANGES, MAX_DOCUMENT, MAX_NAME, MAX_SEARCHED, MAX_TEXT, MAX_VALUE};
 use crate::policy::{self, is_invisible};
 
 /// Said before everything that comes from another program.
@@ -107,6 +107,11 @@ pub struct Node {
     pub name: String,
     /// The name a programmer gave.
     pub id: String,
+    /// The hint the program shows for it.
+    pub help: String,
+    /// One of the classic controls of Windows, or of Windows Forms: to choose a line of its lists only chooses it. In a browser
+    /// the same is a click.
+    pub is_classic: bool,
     /// Never set for a password field.
     pub value: Option<String>,
     /// What can be seen of a document that is long, or that does not give the whole of it.
@@ -132,6 +137,8 @@ impl Default for Node {
             kind: Kind::Other,
             name: String::new(),
             id: String::new(),
+            help: String::new(),
+            is_classic: false,
             value: None,
             visible: None,
             is_box: false,
@@ -217,7 +224,14 @@ fn clean(text: &str, max: usize) -> String {
 
 /// The name of an element or the title of a window, as it may leave the helper.
 pub fn clean_name(name: &str) -> String {
-    clean(name, MAX_NAME).replace('"', "'")
+    policy::plain_quotes(&clean(name, MAX_NAME))
+}
+
+/// The same for a question, with much more of it, and whether something is missing all the same.
+pub fn asked_name(name: &str) -> (String, bool) {
+    let whole = one_line(&mask(&visible(name, MAX_SEARCHED)), usize::MAX);
+    let is_cut = whole.chars().count() > MAX_ASKED;
+    (policy::plain_quotes(&one_line(&whole, MAX_ASKED)), is_cut)
 }
 
 /// The lines of a window. The root itself has none: its title stands above.

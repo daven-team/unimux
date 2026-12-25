@@ -13,8 +13,8 @@ use parking_lot::Mutex;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::helper::{Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
-use crate::model::{Action, Actor, ControlError, Outcome, Step, StepKind};
+use crate::helper::{Asked as Wanted, Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
+use crate::model::{About, Action, Actor, ControlError, Outcome, Step, StepKind};
 use crate::policy::Group;
 use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket};
 
@@ -22,11 +22,20 @@ use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Question {
     /// The first use of a program in this chat.
-    Program { program: String, only_look: bool, is_browser: bool },
-    /// A press that sends, pays, buys, transfers, deletes, publishes, signs or agrees. Asked every time.
-    Final { program: String, button: String },
+    Program {
+        program: String,
+        only_look: bool,
+        is_browser: bool,
+        /// The file of the program, when its name does not say it: a file may call itself anything.
+        file: Option<String>,
+        /// The entry of the Start menu, or the title of the window of a program that only runs others (`python.exe`).
+        detail: Option<String>,
+    },
+    /// A press, or a text, that sends, pays, buys, transfers, deletes, publishes, signs or agrees. Asked every time. `button`
+    /// is the name as it is drawn; with [`About::is_cut`] the app offers no yes.
+    Final { program: String, button: String, about: About },
     /// A new text in place of one somebody wrote: its format and the way back would be lost. Asked every time.
-    Rewrite { program: String, field: String },
+    Rewrite { program: String, field: String, about: About },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +54,8 @@ pub trait Ask: Send + Sync {
 type OnState = Arc<dyn Fn(ControlState) + Send + Sync>;
 type IsLocked = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// How often one act is asked about when the window changes while the user thinks about it.
+const MAX_ASKED_AGAIN: usize = 3;
 /// How often a control, a consent and the helper are looked after while there are any.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -298,19 +309,35 @@ impl Inner {
         let act =
             |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
         let mut reply = self.call(act(None), limit, is_sent).await;
-        if let Ok(Reply::Final { button }) = reply {
+        let mut count = 0;
+        while let Ok(Reply::Final(wanted)) = reply {
+            let Wanted { button, about, is_rewrite, digest } = *wanted;
             let program = found.name.clone();
-            let question = match action {
-                Action::Type { .. } => Question::Rewrite { program, field: button.clone() },
-                _ => Question::Final { program, button: button.clone() },
+            if self.session.lock().is_act_refused(&actor.id, &found.key, &button) {
+                return Err(ControlError::Refused { program });
+            }
+            // The window is another one after each yes: nobody can agree to that.
+            if count == MAX_ASKED_AGAIN {
+                return Err(ControlError::Changed);
+            }
+            count += 1;
+            let is_cut = about.is_cut;
+            let question = match is_rewrite {
+                true => Question::Rewrite { program, field: button.clone(), about },
+                false => Question::Final { program, button: button.clone(), about },
             };
             let asked = self.asks(actor, &found.name, ticket);
             let said = ask.ask(actor, question).await;
             drop(asked);
             self.enter(actor, &found, ticket)?;
             reply = match said {
-                Said::Yes => self.call(act(Some(button)), limit, is_sent).await,
-                Said::No => return Err(ControlError::Refused { program: found.name.clone() }),
+                // Nobody agrees to what is not shown whole.
+                Said::Yes if !is_cut => self.call(act(Some(digest)), limit, is_sent).await,
+                Said::Yes => return Err(ControlError::NoAnswer),
+                Said::No => {
+                    self.session.lock().refuse_act(&actor.id, &found.key, &button);
+                    return Err(ControlError::Refused { program: found.name.clone() });
+                }
                 Said::Nothing => return Err(ControlError::NoAnswer),
             };
         }
@@ -347,9 +374,12 @@ impl Inner {
         ticket: Ticket,
     ) -> Result<Option<Asked<'a>>, ControlError> {
         let refused = || ControlError::Refused { program: found.name.clone() };
+        let to_use = found.group == Group::MayUse;
         {
-            let session = self.session.lock();
-            if session.is_allowed(&actor.id, &found.key) {
+            let mut session = self.session.lock();
+            // Before the clock looks: a computer that slept is just awake again.
+            session.drop_idle(Instant::now(), self.options.idle);
+            if session.is_enough(&actor.id, &found.key, to_use) {
                 return Ok(None);
             }
             if session.is_refused(&actor.id, &found.key) {
@@ -358,13 +388,15 @@ impl Inner {
         }
         let question = Question::Program {
             program: found.name.clone(),
-            only_look: found.group == Group::OnlyLook,
+            only_look: !to_use,
             is_browser: found.is_browser,
+            file: found.file.clone(),
+            detail: found.detail.clone(),
         };
         let asked = self.asks(actor, &found.name, ticket);
         match ask.ask(actor, question).await {
             Said::Yes => {
-                let is_allowed = self.session.lock().allow(&actor.id, &found.key, ticket);
+                let is_allowed = self.session.lock().allow(&actor.id, &found.key, to_use, ticket, Instant::now());
                 if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
             }
             Said::No => {
@@ -461,7 +493,12 @@ impl Inner {
         if is_held && (self.options.is_locked)() {
             self.end_all(Ended::Locked);
         }
-        let state = self.session.lock().end_idle(now, self.options.idle);
+        let state = {
+            let mut session = self.session.lock();
+            let state = session.end_idle(now, self.options.idle);
+            session.drop_idle(now, self.options.idle);
+            state
+        };
         if state.is_some() {
             self.void();
             self.rest(state);
