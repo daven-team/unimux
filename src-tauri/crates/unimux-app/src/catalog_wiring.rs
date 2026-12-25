@@ -142,7 +142,7 @@ fn own_env(var: &str) -> Vec<(String, String)> {
     std::env::var(var).into_iter().filter(|_| !cfg!(test)).map(|value| (var.to_string(), value)).collect()
 }
 
-fn claude_dir(ctx: &AppContext) -> PathBuf {
+pub(crate) fn claude_dir(ctx: &AppContext) -> PathBuf {
     user_claude_dir(&own_env("CLAUDE_CONFIG_DIR"), &home_dir(ctx))
 }
 

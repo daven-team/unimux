@@ -30,6 +30,7 @@ use unimux_git::Worktree;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::automation::agent_tools_on;
 use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
+use unimux_mcp::unasked::OwnRead;
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
@@ -40,6 +41,7 @@ use crate::chat_usage::{self, ChatUsageSink};
 use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
+use crate::mcp_app::vouch;
 use crate::providers::signin::AcpSignIn;
 use crate::providers::{ProviderService, own_descriptors, set_env};
 
@@ -265,6 +267,14 @@ impl ApprovalBridge for ChatApprovalBridge {
             Some(chat) => chat.approval_from_tool(&ThreadId(thread_id.to_string()), input),
             None => async { not_running() }.boxed(),
         }
+    }
+
+    fn vouches(&self, thread_id: &str, read: OwnRead) -> BoxFuture<'static, bool> {
+        let thread = self.chat().and_then(|chat| chat.thread(&ThreadId(thread_id.to_string())));
+        let (Some(ctx), Some(thread)) = (self.ctx.upgrade(), thread) else { return async { false }.boxed() };
+        // It reads the agent files.
+        let vouched = tokio::task::spawn_blocking(move || vouch::vouches(&ctx, &thread, &read));
+        async move { vouched.await.unwrap_or(false) }.boxed()
     }
 }
 
