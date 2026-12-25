@@ -1108,17 +1108,3 @@ export class StatusTracker {
     }
   }
 }
-
-export interface StatusCounts {
-  working: number;
-  waiting: number;
-  exited: number;
-  /** 1.0.7: how many of the exited ended with a non-zero code (absent = none); see statusCountsOf. */
-  failed?: number;
-}
-
-export function aggregate(list: Iterable<CellStatus>): StatusCounts {
-  const c: StatusCounts = { working: 0, waiting: 0, exited: 0 };
-  for (const s of list) if (s !== 'idle') c[s]++;
-  return c;
-}

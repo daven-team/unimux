@@ -45,7 +45,7 @@ export function statusText(status: CellStatus, reason: StatusReason | undefined,
 
 /**
  * 1.0.7: a non-zero exit code (of the last command, of the agent CLI, of the cell's process) is an error wherever it shows:
- * the pill, the dot and the badges of the tab and the project use the error colour; code 0 stays neutral.
+ * the pill, the dot and the mark of the tab and the project use the error colour; code 0 stays neutral.
  */
 export function failedExit(detail: StatusDetail | undefined): boolean {
   return (detail?.kind === 'exit-code' || detail?.kind === 'cli-exited') && !!detail.code;

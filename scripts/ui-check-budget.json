@@ -754,10 +754,6 @@
       "reason": "the side of an SFTP pane (FilePane.tsx: sftp-pane-${side})"
     },
     {
-      "class": "status-badge--*",
-      "reason": "the status a badge counts (StatusBadges.tsx)"
-    },
-    {
       "class": "is-queued",
       "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
     },

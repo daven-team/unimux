@@ -3,8 +3,9 @@
 // would: in the grid "Agenci" one cell asks for a Bash permission, one asks a question (AskUserQuestion), one finishes its turn;
 // in the grid "Recenzja" one turn fails on a rate limit and a muted cell finishes. The checks: the list (order, texts, the
 // badge without the muted cell), "w osobnym oknie" after "Recenzja" moves to its own window, a new permission in that window
-// reaching the main window's list, a click on a finished turn (it is read and leaves the list), the next / previous
-// shortcut (also into the detached window), the palette and "Ukryj wyciszone". Screenshots go to argv[2] (default: a temp dir).
+// reaching the main window's list, the one mark of each tab and project with its numbers, a click on a finished turn (it is read,
+// leaves the list and counts no more), the next / previous shortcut (also into the detached window), the palette and "Ukryj
+// wyciszone". Screenshots go to argv[2] (default: a temp dir).
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -145,6 +146,13 @@ try {
   await main.until(`!!window.__mc && document.querySelectorAll(${js(CELL)}).length === 4`, 'the Agenci grid');
   await main.until(`(() => { const w = ${store}.ui.waits; return ['${ids.perm}', '${ids.ask}', '${ids.done}', '${ids.fail}', '${ids.quiet}'].every((id) => w[id]); })()`, 'all five cells wait', 40000);
 
+  // One mark per tab and project, the most important state; how many cells are in each is in its tooltip.
+  const markIn = (testId) => main.evaluate(`[...document.querySelectorAll(${js(`${tid(testId)} ${tidStart('badge-')}`)})].map((b) => b.dataset.testid + ' ' + b.querySelector('[title]').title).join(' | ')`);
+  const expectMark = async (testId, wanted, label) => { const got = await markIn(testId); check(got === wanted, label, got); };
+  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię: 2, Gotowe: 1', 'a tab with a permission, a question and a finished turn shows that it needs you');
+  await expectMark(`workspace-tab-${tabB}`, 'badge-limit Osiągnięto limit użycia: 1, Gotowe: 1', 'a tab with a limit and a finished turn shows the limit');
+  await expectMark('project-item-p-atlas', 'badge-needsYou Potrzebują Cię: 2, Osiągnięto limit użycia: 1, Gotowe: 2', 'the project adds up its grids');
+
   // The panel from the rail; the badge counts four (the muted cell is not counted).
   await main.evaluate(`document.querySelector('#waiting-view').click()`);
   await main.until(`document.querySelectorAll(${js(ROW)}).length === 5`, 'five rows');
@@ -175,6 +183,7 @@ try {
   await main.evaluate(`document.querySelector(${js(rowOf(ids.done))}).click()`);
   await main.until(`${store}.ui.focusedCellId === '${ids.done}' && !document.querySelector(${js(rowOf(ids.done))})`, 'the read turn leaves the list');
   check(await main.evaluate(`!!document.querySelector(${js(`${tid(`cell-${ids.done}`)}[data-flash="wait"]`)})`), 'the card flashes');
+  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię: 2', 'a turn that was read counts no more');
   await main.shot('02-after-click');
 
   // Next / previous from the keyboard: the read cell left the list but keeps its place, so "next" goes on from there.

@@ -21,15 +21,9 @@
 .smark.idle .smark__faint { opacity: 1; stroke-linecap: butt; stroke-dasharray: 2.4 2.42; }
 .smark.working > svg { will-change: transform; animation: mc-spin var(--dur-spin) steps(60) infinite; }
 
-/* ── the counts of a tab or a project (StatusBadges.tsx): a mark and a plain tabular count, no pill ─────────────────── */
-.status-badges { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); }
+/* ── the mark of a tab or a project (StatusBadges.tsx) ───────────────────────────────────────────────────────────────── */
+.status-badges { display: inline-flex; flex: none; align-items: center; }
 .grid-tab .status-badges { margin-left: var(--space-3); }
-.status-badge {
-  display: inline-flex; align-items: center; gap: var(--space-2); height: var(--icon-lg);
-  color: var(--text-secondary); font-size: var(--text-xs); font-variant-numeric: tabular-nums; line-height: var(--icon-lg);
-}
-.status-badge-count { min-width: var(--space-3); }
-.status-badge--exited .status-badge-count { color: var(--text-muted); }
 
 html[data-window-shown='false'] .smark.working > svg { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {

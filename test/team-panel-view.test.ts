@@ -202,6 +202,22 @@ describe('AutomationPanel', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
+  it('marks an agent by what its cell waits for: a question, an unread turn, nothing once it was read', async () => {
+    const box = await show();
+    await click(get('team-tab-agents')!);
+    const run = () => { const el = get('team-run-api')!; return [el.querySelector<HTMLElement>('.smark')?.dataset.state ?? null, el.textContent]; };
+    expect(run()).toEqual([null, 'Gotowy']);
+    const waits = (mark: object) => act(async () => { store.setUi({ waits: { api: { since: 1, ...mark } } }); });
+    await waits({ kind: 'done' });
+    expect(run()).toEqual(['done', 'Gotowe']);
+    await waits({ kind: 'done', seenAt: 2 });
+    expect(run()).toEqual([null, 'Gotowy']);
+    await waits({ kind: 'permission', tool: 'Bash', seenAt: 2 });
+    expect(run()).toEqual(['ask', 'Czeka na zgodę']);
+    expect(await axeViolations(box)).toEqual([]);
+    act(() => store.setUi({ waits: {} }));
+  });
+
   it('ends a long agent name with an ellipsis and keeps it whole in the tooltip', async () => {
     const style = document.createElement('style');
     style.textContent = readFileSync('src/renderer/src/components/teamPanel.css', 'utf8');

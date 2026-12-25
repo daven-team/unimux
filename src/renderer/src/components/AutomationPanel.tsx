@@ -17,7 +17,8 @@ import {
 import type { AppState, Cell, Tab } from '../../../shared/types';
 import type { ChatThread } from '../../../shared/chat';
 import { isCliId } from '../../../shared/cliStatus';
-import { waitAge } from '../../../shared/waiting';
+import { markOf, wordOf } from '../../../shared/stateMarks';
+import { stateOfWait, waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { changeAgentRole } from '../agentRoles';
@@ -53,8 +54,8 @@ interface Agent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
 interface Marked { cli: ProviderId }
 
 const runtimeLabels = { starting: 'Uruchamianie', working: 'pracuje', ready: 'Gotowy', needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'zakończony' } as const;
-/** 1.1.3: the agent's state drawn with the app's status marks (the same as on its tab and cell). */
-const runtimeMarks: Record<AgentRuntimeStatus, StatusKind> = { starting: 'working', working: 'working', ready: 'done', needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
+/** 1.1.3: the agent's state drawn with the app's status marks; one at rest has none. What its cell waits for says more (stateOfWait). */
+const runtimeMarks: Record<AgentRuntimeStatus, StatusKind | null> = { starting: 'working', working: 'working', ready: null, needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
 const groupLabels = { progress: 'W trakcie', open: 'Otwarte', done: 'Zakończone' } as const;
 const tabLabels = { tasks: 'Zadania', messages: 'Wiadomości', agents: 'Agenci', activity: 'Aktywność' } as const;
 /** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs; 1.3.0 agents started by agents, unimux-mcp service/spawn_log.rs); others show no label. */
@@ -660,6 +661,7 @@ function MessageComposer({ ctx, to }: { ctx: Ctx; to: string | null }) {
 
 function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx; info: ReturnType<typeof useStore.getState>['ui']['mcpInfo']; runtime: Record<string, AgentRuntimeStatus> | null; tasks: AgentTask[]; projectId: string; exits: ReadonlyMap<string, { code?: number }> }) {
   const { tr, busy, filterId } = ctx;
+  const waits = useStore((s) => s.ui.waits);
   const shown = filterId ? ctx.agents.filter((a) => a.cell.id === filterId) : ctx.agents;
   if (!ctx.agents.length) return <PanelEmpty className="team-empty"><p>{tr('Brak agentów')}</p><p>{tr('Koordynator może tworzyć zespoły i przydzielać zadania innym agentom.')}</p></PanelEmpty>;
   return <div data-testid="team-box" className="team-scroll">
@@ -675,8 +677,11 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
         const code = exits.get(cell.id)?.code ?? (stuck?.kind === 'ended' ? stuck.code : undefined);
         const ended = stuck?.kind === 'ended' || (status === 'exited' && !!code);
         const never = stuck?.kind === 'never-started';
-        const runKind: StatusKind = ended ? 'error' : never ? 'idle' : runtimeMarks[status];
-        const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : tr(runtimeLabels[status]);
+        // Only an agent that stopped waits; a turn of Codex that ended is `needs_attention` until its cell says it was only that.
+        const wait = (status === 'ready' || status === 'needs_attention') && waits[cell.id];
+        const state = wait ? stateOfWait(wait) : null;
+        const runKind = ended ? 'error' : never ? 'idle' : state ? markOf(state, 'cell') : runtimeMarks[status];
+        const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : tr(state ? wordOf(state)?.key ?? runtimeLabels.ready : runtimeLabels[status]);
         const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : undefined;
         const mcp = connected ? 'ok' : configured ? 'warning' : 'danger';
         const mcpTitle = tr(connected ? 'MCP działa' : configured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu');
@@ -689,7 +694,7 @@ function AgentsView({ ctx, info, runtime, tasks, projectId, exits }: { ctx: Ctx;
           // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
           meta={<>
             <CellCost cell={cell} compact />
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <><StatusMark kind={runKind} />{runText}</> : '…'}</span>
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} />}{runText}</> : '…'}</span>
             <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
           </>}
           actions={<>

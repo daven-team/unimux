@@ -1,4 +1,4 @@
-// 0.9.3 renderer performance: structural sharing of the state, equality helpers of memoized components, badge counts,
+// 0.9.3 renderer performance: structural sharing of the state, equality helpers of memoized components,
 // the windowed git history and the delayed (throttled) saving of editor drafts.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,6 @@ import { layoutForCount } from '../src/shared/layout';
 import { patchChanges, propsEqualWithStyle, shallowEqual } from '../src/shared/renderEquality';
 import { addProject, addTab, defaultState, updateCell, updateSettings } from '../src/shared/state';
 import { stateChange } from '../src/shared/statePatch';
-import { NO_COUNTS, projectCountsKey, statusCountsKey, statusCountsOf } from '../src/shared/statusCounts';
 import { shareStructure } from '../src/shared/structuralShare';
 import type { AppState } from '../src/shared/types';
 import { rowSlots, rowWindow } from '../src/shared/virtualRows';
@@ -77,36 +76,6 @@ describe('equality helpers', () => {
     expect(shallowEqual({ a: 1 }, { a: 1 })).toBe(true);
     expect(shallowEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
     expect(shallowEqual(undefined, { a: 1 })).toBe(false);
-  });
-});
-
-describe('status badge counts', () => {
-  it('produces the same key for a flip that keeps the counts', () => {
-    const s = twoProjects();
-    const [a, b] = s.projects[0].tabs[0].cells;
-    const one = statusCountsKey(s.projects, { [a.id]: 'working', [b.id]: 'idle' });
-    expect(statusCountsKey(s.projects, { [a.id]: 'idle', [b.id]: 'working' })).toBe(one);
-    expect(statusCountsKey(s.projects, { [a.id]: 'waiting', [b.id]: 'idle' })).not.toBe(one);
-  });
-
-  it('counts per tab and per project like the badges did', () => {
-    const s = twoProjects();
-    const [a, b, c] = s.projects[0].tabs[0].cells;
-    const counts = statusCountsOf(s.projects, { [a.id]: 'working', [b.id]: 'waiting', [c.id]: 'exited' });
-    expect(counts[s.projects[0].tabs[0].id]).toEqual({ working: 1, waiting: 1, exited: 1 });
-    expect(counts[projectCountsKey(s.projects[0].id)]).toEqual({ working: 1, waiting: 1, exited: 1 });
-    expect(counts[s.projects[1].tabs[0].id] ?? NO_COUNTS).toEqual({ working: 0, waiting: 0, exited: 0 });
-  });
-
-  it('1.0.7: an exit with a non-zero code counts as failed (the red badge), a clean one does not', () => {
-    const s = twoProjects();
-    const [a, b] = s.projects[0].tabs[0].cells;
-    const counts = statusCountsOf(s.projects, { [a.id]: 'exited', [b.id]: 'exited' }, { [a.id]: { kind: 'exit-code', code: 3 } });
-    expect(counts[s.projects[0].tabs[0].id]).toEqual({ working: 0, waiting: 0, exited: 2, failed: 1 });
-    expect(counts[projectCountsKey(s.projects[0].id)]).toEqual({ working: 0, waiting: 0, exited: 2, failed: 1 });
-    // A failed command at the prompt (idle) is not an exited cell.
-    expect(statusCountsOf(s.projects, { [a.id]: 'idle', [b.id]: 'exited' }, { [a.id]: { kind: 'exit-code', code: 1 } })[s.projects[0].tabs[0].id])
-      .toEqual({ working: 0, waiting: 0, exited: 1 });
   });
 });
 

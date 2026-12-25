@@ -4,8 +4,7 @@ import { useMemo, useState } from 'react';
 import { PROJECT_COLORS, renameTab, updateProject } from '../../../shared/state';
 import { dropOnProject, folderOf, moveTreeItem, newFolderWith, projectTree, removeFolder, setFoldersCollapsed, updateFolder, type TreeItem, type TreeTarget } from '../../../shared/projectFolders';
 import { PANEL_LIMITS } from '../../../shared/panels';
-import type { StatusCounts } from '../../../shared/status';
-import { projectCountsKey } from '../../../shared/statusCounts';
+import { projectCountsKey, sumCounts, type GroupCounts } from '../../../shared/statusCounts';
 import { useStatusCounts } from '../statusCounts';
 import { describeLayout } from '../../../shared/layout';
 import type { Project, ProjectFolder } from '../../../shared/types';
@@ -68,10 +67,6 @@ export function ProjectsPanelActions() {
 }
 const FOLDER_MIME = 'application/x-mc-project-folder';
 
-const sumCounts = (list: StatusCounts[]): StatusCounts => list.reduce<StatusCounts>((a, c) => ({
-  working: a.working + c.working, waiting: a.waiting + c.waiting, exited: a.exited + c.exited, failed: (a.failed ?? 0) + (c.failed ?? 0),
-}), { working: 0, waiting: 0, exited: 0, failed: 0 });
-
 /** A folder's tile: the icons of its first four projects in a 2x2 grid (Discord-like). */
 function FolderTile({ projects }: { projects: Project[] }) {
   return (
@@ -90,7 +85,7 @@ function SubRow({ icon, danger, label, onClick }: { icon?: IconName; danger?: bo
 }
 
 /** Open grids of a project: all for the active one, the last few for the others. */
-function TabList({ project, active, countsOf }: { project: Project; active: boolean; countsOf: (key: string) => StatusCounts }) {
+function TabList({ project, active, countsOf }: { project: Project; active: boolean; countsOf: (key: string) => GroupCounts }) {
   const { tr } = useI18n();
   const tabs = active ? project.tabs : project.tabs.slice(-INACTIVE_TABS);
   const hidden = project.tabs.length - tabs.length;
