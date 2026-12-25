@@ -8,7 +8,7 @@ import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import { withProviderChoices } from '../../../shared/providers';
 import type { AppState } from '../../../shared/types';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { builtinAgents, isDirectoryRead, listAgents, nameOfAgent, type AgentSummary } from '../agent/agentDirectory';
+import { builtinAgents, goneAgent, isDirectoryRead, listAgents, nameOfAgent, type AgentSummary } from '../agent/agentDirectory';
 import { focusComposer } from '../agent/focusComposer';
 import { initThreadIndex, listThreads } from '../agent/threadIndex';
 import { catalogAgents } from '../catalog/agentFeed';
@@ -83,7 +83,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
       id: `thread:${thread.id}`,
       kind: tr(needsYou ? 'Czeka na Ciebie' : 'Wątek'),
       title: thread.title || tr('Nowy wątek'),
-      icon: needsYou ? 'bell' : <AgentAvatar agent={{ color: '', ...agent, provider: thread.provider }} size="xs" />,
+      icon: needsYou ? 'bell' : <AgentAvatar agent={agent ?? goneAgent(thread.agentRef, thread.provider, s.settings)} size="xs" />,
       desc: `${name} · ${project.name}`,
       run: () => inChat((ui) => ui.openThread(thread.id)),
     };

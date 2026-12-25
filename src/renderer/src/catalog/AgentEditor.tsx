@@ -1,12 +1,11 @@
 /** The editor of an agent definition: a new agent, a copy, or a file as it is. Reached only through `import()` (agentEditorHost.ts). */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { parseAgentRef, type AgentEntry, type CatalogProblem, type CatalogResult } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
-import type { MessageKey } from '../../../shared/i18n';
 import { parseSkillRef, type SkillEntry } from '../../../shared/skills';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { FACE_ICONS, faceColor, faceIcon, jobOf, MAX_DISPLAY_NAME, MAX_TITLE, type FaceIcon } from '../agent/agentFace';
+import { faceColor, faceOf, jobOf, MAX_DISPLAY_NAME, MAX_TITLE } from '../agent/agentFace';
 import { confirmFullAccess, useModels } from '../agent/ChatHeader';
 import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
@@ -15,7 +14,6 @@ import { tr as say, useI18n } from '../i18n';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { matchesShortcut } from '../shortcuts';
 import { toast, useStore } from '../store';
-import { FACE_COLORS } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Chip } from '../ui/Chip';
@@ -29,7 +27,6 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
 import { Switch } from '../ui/Switch';
 import { Textarea } from '../ui/Textarea';
-import { cx } from '../ui/cx';
 import { agentMenu, copyAgent, KEPT_IN, request } from './agentActions';
 import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
 import { removeAgent } from './agentRemoval';
@@ -37,6 +34,7 @@ import {
   agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, freeTitle, hexColor, isReadable, NAME_PROBLEM,
   permissionOptions, refForForm, shownName, skillNotes, STARTERS_PROBLEM, TAKEN_PROBLEM, withModel, withProvider, type AgentDefaults, type AgentForm,
 } from './agentForm';
+import { FacePicker } from './FacePicker';
 import { ERRORS, problemText } from './problemText';
 import './AgentEditor.css';
 
@@ -114,59 +112,19 @@ function ModelField({ provider, model, onChange, testId }: { provider: ProviderI
   );
 }
 
-const ICON_LABELS: Record<FaceIcon, MessageKey> = {
-  agent: 'Robot', sparkle: 'Iskra', search: 'Lupa', eye: 'Oko', shield: 'Tarcza', checklist: 'Lista zadań', edit: 'Ołówek', note: 'Notatka', snippet: 'Kod',
-  terminal: 'Terminal', branch: 'Gałąź', database: 'Baza danych', chart: 'Wykres', dashboard: 'Pulpit', palette: 'Paleta', tag: 'Etykieta',
-};
-
-/** The picture and the colour of the agent, as they will show; what is not chosen fits its name. */
+/** The face of the agent, as it will show; what is not chosen fits its name. */
 function FaceField({ form, claudeColor, onChange }: { form: AgentForm; claudeColor: string | null; onChange: (part: Partial<AgentForm>) => void }) {
   const { tr } = useI18n();
-  const own = hexColor(form.color);
-  const colors = own && !FACE_COLORS.includes(own) ? [own, ...FACE_COLORS] : FACE_COLORS;
-  const icon = faceIcon(form.icon, form.name, form.description);
+  const face = faceOf(form.icon, form.name, form.description);
+  const color = faceColor(hexColor(form.color), claudeColor, form.name);
   return (
-    <>
+    <div className="catalog-editor__face">
+      <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="xl" />
       <div className="catalog-editor__stack">
-        <div className="catalog-editor__row">
-          <span className="catalog-editor__face">
-            <AgentAvatar agent={{ provider: form.provider, icon, color: faceColor(own, claudeColor, form.name) }} size="lg" />
-            <span className="ui-field__label">{tr('Ikona')}</span>
-          </span>
-          <Button variant="ghost" size="sm" disabled={!form.icon && !form.color} onClick={() => onChange({ icon: '', color: '' })} testId="agent-editor-face-auto">{tr('Dobierz automatycznie')}</Button>
-        </div>
-        <span className="catalog-editor__icons" role="group" aria-label={tr('Ikona')}>
-          {FACE_ICONS.map((name) => (
-            <IconButton key={name} icon={name} size="sm" label={tr(ICON_LABELS[name])} pressed={name === form.icon} onClick={() => onChange({ icon: name })} testId={`agent-editor-icon-${name}`} />
-          ))}
-        </span>
+        <FacePicker face={face} color={color} onFace={(icon) => onChange({ icon })} onColor={(own) => onChange({ color: own })} />
+        <Button variant="ghost" size="sm" disabled={!form.icon && !form.color} onClick={() => onChange({ icon: '', color: '' })} testId="agent-editor-face-auto">{tr('Dobierz automatycznie')}</Button>
       </div>
-      <div className="catalog-editor__row">
-        <span className="ui-field__label">{tr('Kolor')}</span>
-        <span className="catalog-editor__swatches" role="group" aria-label={tr('Kolor')}>
-          {colors.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={cx('catalog-swatch', c === own && 'is-on')}
-              style={{ '--catalog-swatch': c } as CSSProperties}
-              aria-label={`${tr('Kolor')} ${c}`}
-              aria-pressed={c === own}
-              onClick={() => onChange({ color: c })}
-            />
-          ))}
-          <button
-            type="button"
-            className={cx('catalog-swatch', 'catalog-swatch--auto', !own && 'is-on')}
-            style={{ '--catalog-swatch': faceColor(null, claudeColor, form.name) } as CSSProperties}
-            aria-label={tr('Kolor dobrany automatycznie')}
-            title={tr('Kolor dobrany automatycznie')}
-            aria-pressed={!own}
-            onClick={() => onChange({ color: '' })}
-          />
-        </span>
-      </div>
-    </>
+    </div>
   );
 }
 

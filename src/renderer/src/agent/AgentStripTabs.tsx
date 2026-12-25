@@ -7,7 +7,7 @@ import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { AgentAvatar } from './AgentAvatar';
-import { agentStatus } from './agentDirectory';
+import { agentStatus, moodOf } from './agentDirectory';
 import { closeTab, openThread, useAgent, useAgentUi, useIsChatInFront } from './agentUi';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
@@ -53,7 +53,7 @@ function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean
       }}
       onAuxClick={(e) => { if (e.button === 1) closeTab(thread.id); }}
     >
-      <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} size="xs" /></span>
+      <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="xs" /></span>
       <span className="workspace-tab-label">{title}</span>
       <StatusMark status={agentStatus([thread])} />
       <UnreadBadge count={thread.unread} />

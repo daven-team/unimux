@@ -26,7 +26,7 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentFileName, agentRefSlug, agentStatus, goneAgents, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
+  agentFileName, agentRefSlug, agentStatus, goneAgents, moodOf, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
   type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
@@ -196,7 +196,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
             <span className="agent-list__chevron" aria-hidden="true" onClick={canFold ? (e) => { e.stopPropagation(); onFold(!isOpen); } : undefined}>
               {canFold && <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
             </span>
-            <AgentAvatar agent={agent} />
+            <AgentAvatar agent={agent} mood={moodOf(openThreads(row), agent)} />
           </>
         )}
         title={today === null

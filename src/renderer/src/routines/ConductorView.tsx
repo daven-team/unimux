@@ -7,7 +7,7 @@ import { taskReason, type ConductorChannel, type ConductorRequestView } from '..
 import type { MessageKey } from '../../../shared/i18n';
 import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { agentStatus, nameOfAgent, useAgentDirectory, useIsListComplete, type AgentStatus } from '../agent/agentDirectory';
+import { agentStatus, moodOf, nameOfAgent, useAgentDirectory, useIsListComplete, type AgentStatus } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
 import { StatusMark } from '../agent/threadMarks';
 import { useI18n } from '../i18n';
@@ -96,6 +96,8 @@ const STATUS: Record<AgentStatus, { label: MessageKey; tone: Tone }> = {
   needsYou: { label: 'Potrzebuje Ciebie', tone: 'accent' },
   working: { label: 'Pracuje', tone: 'warning' },
   error: { label: 'Błąd', tone: 'danger' },
+  cutOff: { label: 'Przerwane', tone: 'accent' },
+  limit: { label: 'Osiągnięto limit użycia', tone: 'neutral' },
   idle: { label: 'Gotowy', tone: 'neutral' },
 };
 
@@ -106,7 +108,7 @@ function MemberBadge({ member, name, thread }: { member: string; name: string; t
   const about = `${name}: ${tr(label)}`;
   return (
     <span className="conductor-member">
-      {agent && <AgentAvatar agent={agent} size="xs" />}
+      {agent && <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} size="xs" />}
       <Badge dot tone={tone} role="img" aria-label={about} title={about}>{name}</Badge>
     </span>
   );
@@ -225,7 +227,7 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
     <li className="conductor-work">
       <div className="conductor-work__head">
         <span className="conductor-member">
-          {agent && <AgentAvatar agent={agent} />}
+          {agent && <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />}
           {thread
             ? <Button ref={nameButton} variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
             : <span className="conductor-work__name">{name}</span>}

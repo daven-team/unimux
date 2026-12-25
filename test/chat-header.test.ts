@@ -132,16 +132,16 @@ describe('header of a thread', () => {
     expect(q('chat-header').querySelector('.ui-chip')).toBeNull();
     expect(q('chat-cost').textContent).toBe('$1.84');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
-    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', builtin: false, ready: true }]));
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', face: 'cat', builtin: false, ready: true }]));
     await show({ agentRef: 'project:p:rev' });
     expect(q('chat-cost')).toBeNull();
     expect([...q('chat-header').querySelectorAll('.ui-chip')].map((c) => c.textContent)).toEqual(['Claude Code']);
   });
 
   it('shows the face of an own agent and what it does', async () => {
-    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', icon: 'eye', job: 'Reads changes', builtin: false, ready: true }]));
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#a9a4f0', face: 'owl', job: 'Reads changes', builtin: false, ready: true }]));
     await show({ agentRef: 'project:p:rev' });
-    expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('eye');
+    expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
     expect(q('chat-agent-job').textContent).toBe('Reads changes');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
     await show();
@@ -313,7 +313,7 @@ describe('header of a draft', () => {
     ui.openDraft('unimux:careful', 'p');
     await show({}, draft());
     expect(q('chat-permission')).toBeNull();
-    await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:careful', name: 'careful', provider: 'claude', color: '', builtin: false, ready: true, scope: 'unimux', permission: 'ask' }]));
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:careful', name: 'careful', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask' }]));
     expect(q('chat-permission').textContent).toContain('Ask');
     await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
     expect(start.mock.calls[0][0]).toMatchObject({ agentRef: 'unimux:careful', permission: undefined });

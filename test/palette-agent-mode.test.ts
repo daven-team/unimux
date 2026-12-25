@@ -173,7 +173,7 @@ describe('the palette in 1.3.0', () => {
     await open();
     await search('napraw logowanie');
     expect(row('Napraw logowanie').textContent).toContain('Recenzent (tester, unimux) · Alfa');
-    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('database');
+    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('hedgehog');
     await search('nowy wątek');
     expect(titles().filter((t) => t!.startsWith('Nowy wątek: ')).sort()).toEqual(['Nowy wątek: Claude', 'Nowy wątek: Recenzent (rev-fast, Projekt)', 'Nowy wątek: Recenzent (tester, unimux)']);
   });

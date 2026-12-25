@@ -213,12 +213,12 @@ describe('ThreadsBoard', () => {
     threads = [];
   });
 
-  it('shows who needs the user from both modes, with the real provider mark, the reason and the place', async () => {
+  it('shows who needs the user from both modes, with the face or the provider mark, the reason and the place', async () => {
     await upsert(thread('ask', { needsYou: true, status: 'needsYou', provider: 'codex', agentRef: 'builtin:codex', costUsd: 1.84, costPartial: true, updatedAt: Date.now() }), thread('lost', { projectId: 'gone', needsYou: true }));
     expect(entriesIn('needsYou')).toEqual(['thread-ask', 'cell-c1']);
     expect(entriesIn('working')).toEqual(['cell-c2']);
     const [asking, planner] = [q('board-entry-thread-ask'), q('board-entry-cell-c1')];
-    expect([asking, planner].map((el) => el.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['codex', 'claude']);
+    expect([asking.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'), planner.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon')]).toEqual(['robot', 'claude']);
     expect(asking.textContent).toContain('Codex · Shop');
     expect(asking.textContent).toContain('≥ $1.84');
     expect(planner.textContent).toContain('CLI cell · Backend · Shop');
@@ -324,7 +324,7 @@ describe('ThreadsBoard', () => {
     await upsert(thread('bad', { unseenFailure: 'provider' }));
     expect(entriesIn('needsYou')).toContain('thread-bad');
     expect(q('board-entry-thread-bad').textContent).toContain('Provider error');
-    expect(q('board-entry-thread-bad').querySelector('.agent-mark--error')).not.toBeNull();
+    expect(q('board-entry-thread-bad').querySelector('[data-state="error"]')).not.toBeNull();
   });
 
   it('says why a chat stands there with an error the user saw, or with a question of its running session', async () => {
@@ -382,6 +382,6 @@ describe('ThreadsBoard', () => {
     expect(entriesIn('waiting')).toEqual(['thread-late']);
     await upsert(thread('late', { unread: 1, standstill: 'queue' }));
     expect(entriesIn('needsYou')).toContain('thread-late');
-    expect(q('board-entry-thread-late').querySelector('.agent-mark--needsYou')).not.toBeNull();
+    expect(q('board-entry-thread-late').querySelector('[data-state="ask"]')).not.toBeNull();
   });
 });

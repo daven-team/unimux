@@ -4,32 +4,32 @@ import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
 import { Badge } from '../ui/Badge';
 import { cx } from '../ui/cx';
-import { Spinner } from '../ui/Spinner';
+import { StatusMark as StateMark } from '../components/StatusMark';
+import type { MarkKind } from '../../../shared/stateMarks';
 import type { AgentStatus } from './agentDirectory';
 import './agentMode.css';
 
 const LABELS: Record<Exclude<AgentStatus, 'idle'> | 'notReady' | 'broken', MessageKey> = {
-  needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', error: 'Błąd', notReady: 'Dostawca niegotowy',
+  needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', error: 'Błąd', cutOff: 'Przerwane', limit: 'Osiągnięto limit użycia', notReady: 'Dostawca niegotowy',
   broken: 'Nie można użyć pliku agenta',
 };
 
-/** A dot for what waits for the user, a spinner for work; nothing for an idle thread. */
+const MARKS: Record<Exclude<AgentStatus, 'idle'>, MarkKind> = { needsYou: 'ask', working: 'working', error: 'error', cutOff: 'ask', limit: 'limit' };
+
+/** The mark of the state; nothing for an idle thread. A ring is an agent that cannot run at all. */
 export function StatusMark({ status }: { status: AgentStatus | 'notReady' | 'broken' }) {
   const { tr } = useI18n();
   if (status === 'idle') return null;
   const label = tr(LABELS[status]);
-  return (
-    <span role="img" aria-label={label} title={label} className={cx('agent-mark', `agent-mark--${status}`)}>
-      {status === 'working' && <Spinner size={12} />}
-    </span>
-  );
+  if (status !== 'notReady' && status !== 'broken') return <StateMark kind={MARKS[status]} label={label} />;
+  return <span role="img" aria-label={label} title={label} className={cx('agent-mark', `agent-mark--${status}`)} />;
 }
 
 export function UnreadBadge({ count }: { count: number }) {
   const { tr } = useI18n();
   if (count <= 0) return null;
   const label = tr('Nieprzeczytane: {count}', { count });
-  return <Badge tone="accent" role="img" aria-label={label} title={label}>{count > 99 ? '99+' : count}</Badge>;
+  return <Badge role="img" aria-label={label} title={label}>{count > 99 ? '99+' : count}</Badge>;
 }
 
 /** The title of a thread; a new one has none until its first turn. */

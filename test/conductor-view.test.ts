@@ -52,7 +52,7 @@ const thread = (id: string, agentRef: string, more: object = {}) => ({
   createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, channelId: 'c', ...more,
 });
 const LEAD = thread('lead', 'unimux:lead');
-const agent = (name: string) => ({ agentRef: `unimux:${name.toLowerCase()}`, name, provider: 'claude', color: '#d97757', builtin: false, ready: true, scope: 'unimux' });
+const agent = (name: string) => ({ agentRef: `unimux:${name.toLowerCase()}`, name, provider: 'claude', color: '#dda68c', face: 'cat', builtin: false, ready: true, scope: 'unimux' });
 
 let mounted: Mounted | null = null;
 const show = async (type: unknown, props: object) => { mounted = await mount(h(type, props)); };

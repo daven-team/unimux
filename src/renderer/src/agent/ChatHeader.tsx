@@ -11,6 +11,7 @@ import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
+import { moodOf } from './agentDirectory';
 import { archiveThread, branchThread, renameThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
@@ -139,7 +140,7 @@ function NextTurnNote({ threadId, changedIn }: { threadId: string; changedIn: st
 }
 
 /** What both heads share: the agent, the title, the controls and the switch of the panel beside the chat. */
-function Head({ agentRef, provider, hasJob = false, title, children }: { agentRef: string; provider?: ProviderId; hasJob?: boolean; title: ReactNode; children: ReactNode }) {
+function Head({ agentRef, provider, thread, hasJob = false, title, children }: { agentRef: string; provider?: ProviderId; thread?: ChatThread; hasJob?: boolean; title: ReactNode; children: ReactNode }) {
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const job = useAgentJob(agent);
@@ -147,7 +148,7 @@ function Head({ agentRef, provider, hasJob = false, title, children }: { agentRe
   const isPanelOpen = useAgentUi((ui) => ui.rightPanel !== null);
   return (
     <header className="chat-head" data-testid="chat-header">
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
       <span className="chat-head__agent" title={job ? `${agent.name}\n${job}` : agent.name} style={{ '--agent-color': agent.color } as CSSProperties}>{agent.name}</span>
       {hasJob && !agent.builtin && job && <span className="chat-head__job" data-testid="chat-agent-job">{job}</span>}
       {/* A built-in agent has the name of its provider. */}
@@ -192,6 +193,7 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
     <Head
       agentRef={thread.agentRef}
       provider={thread.provider}
+      thread={thread}
       hasJob
       title={isRenaming
         ? (

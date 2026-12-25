@@ -20,7 +20,7 @@ import { PanelList } from '../ui/Panel';
 import type { MenuItem } from '../ui/types';
 import { revealWaiting, useWaitClock } from '../waiting';
 import { AgentAvatar } from './AgentAvatar';
-import { agentStatus, type AgentStatus } from './agentDirectory';
+import { agentStatus, moodOf, type AgentStatus } from './agentDirectory';
 import { openThread, useAgent } from './agentUi';
 import { useBoardFeed, type ShownCell } from './boardFeed';
 import { boardSections, heldState, type BoardSection, type HeldState, type WaitingRun } from './boardSections';
@@ -127,25 +127,26 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
   const shown = agentStatus([thread]);
   const { standstill } = thread;
   const known = thread.unseenFailure ?? (thread.status === 'error' ? thread.failure : undefined) ?? held?.failed;
+  const isAtRest = shown !== 'needsYou' && shown !== 'working';
   // An error of an earlier build has no kind.
-  const failed = shown === 'error' ? known ?? 'provider' : shown === 'idle' ? known : undefined;
+  const failed = shown === 'error' ? known ?? 'provider' : isAtRest ? known : undefined;
   const isLimited = held?.limited || standstill === 'limit';
   let wait: MessageKey | undefined;
-  if (shown === 'idle' && standstill === 'cut-off') wait = CUT_OFF;
-  else if (shown === 'idle' && standstill === 'queue') wait = held?.wait ?? 'Kolejka czeka na Ciebie';
-  const status = failed ? 'error' : wait ? 'needsYou' : shown;
+  if (isAtRest && standstill === 'cut-off') wait = CUT_OFF;
+  else if (isAtRest && standstill === 'queue') wait = held?.wait ?? 'Kolejka czeka na Ciebie';
+  const status = failed ? failed === 'limit' ? 'limit' : 'error' : wait ? shown === 'cutOff' ? 'cutOff' : 'needsYou' : isAtRest && isLimited ? 'limit' : shown;
   let reason: ReactNode = null;
   if (question) reason = <Reason tone="attention">{question}</Reason>;
-  else if (failed) reason = <Reason tone="error">{tr(failText(failed))}</Reason>;
+  else if (failed) reason = <Reason tone={failed === 'limit' ? undefined : 'error'}>{tr(failText(failed))}</Reason>;
   else if (thread.openQuestions) reason = <Reason tone="attention">{tr('Pytanie czeka na odpowiedź')}</Reason>;
   else if (thread.status === 'needsYou') reason = <Reason tone="attention">{tr('Agent czeka na Twoją odpowiedź')}</Reason>;
   else if (wait) reason = <Reason tone="attention">{tr(wait)}</Reason>;
-  else if (status === 'idle' && isLimited) reason = <Reason tone="error">{tr('Osiągnięto limit użycia')}</Reason>;
+  else if (status === 'limit') reason = <Reason>{tr('Osiągnięto limit użycia')}</Reason>;
   else if (status === 'idle' && held && held.queued > 0) reason = <Reason>{tr('W kolejce ({count})', { count: held.queued })}</Reason>;
   return (
     <Row
       testId={`board-entry-thread-${thread.id}`}
-      media={<AgentAvatar agent={agent} />}
+      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} />}
       title={title}
       reason={reason}
       place={`${agent.name} · ${project}`}
@@ -160,7 +161,7 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
 function cellStatus(section: BoardSection, wait: WaitMark | undefined): AgentStatus {
   if (section === 'working') return 'working';
   if (section !== 'needsYou' || !wait) return 'idle';
-  return waitTone(wait.kind) === 'attention' ? 'needsYou' : 'error';
+  return waitTone(wait.kind) === 'attention' ? 'needsYou' : wait.kind === 'limit' ? 'limit' : 'error';
 }
 
 function CellRow({ cell, section, now }: { cell: ShownCell; section: BoardSection; now: number }) {
