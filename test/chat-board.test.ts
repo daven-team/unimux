@@ -294,6 +294,18 @@ describe('ThreadsBoard', () => {
     expect(store.getUi()).toMatchObject({ focusedCellId: 'c1', railView: null });
   });
 
+  it('puts a thread away from its menu', async () => {
+    const { ContextMenuHost } = await import(/* @vite-ignore */ `${src}ui/ContextMenu`);
+    const host = await mount(React.createElement(ContextMenuHost));
+    const archive = vi.fn(async () => ({ ok: true }));
+    (window as any).mc.chat.archive = archive;
+    await upsert(thread('ask', { needsYou: true, agentRef: 'unimux:gone' }));
+    await act(async () => { q('board-entry-thread-ask').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await click(q('thread-menu-archive'));
+    expect(archive.mock.calls).toEqual([['ask', true]]);
+    await host.unmount();
+  });
+
   it('moves a loaded thread to Waiting when its turn ends on a limit', async () => {
     await act(async () => { await wire.chatWire().setVisible('lim'); });
     const batch = (seq: number, events: object[]) => act(async () => {

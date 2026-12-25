@@ -119,6 +119,23 @@ describe('the channels of a project', () => {
     expect(chat.start).toHaveBeenCalledTimes(1);
   });
 
+  it('says which agents of a channel are gone, and lets the user pick another lead', async () => {
+    directory.setProviderViews([]);
+    directory.setCatalogAgents([agent('Reviewer')]);
+    await show(view.ConductorChannelsSection, { projectId: 'p' });
+    expect(q('channel-item-c').textContent).toContain('Niedostępni agenci: lead, tester');
+    expect(await axeViolations(q('conductor-channels'))).toEqual([]);
+    await click(q('channel-item-c'));
+    expect(chat.start).not.toHaveBeenCalled();
+    expect(toastRows().at(-1).text).toBe('Prowadzący tego kanału jest niedostępny. Wybierz innego.');
+    expect(q('channel-lead').textContent).toBe('lead (niedostępny)');
+    await click(q('channel-cancel'));
+    // Its chat can still be read.
+    await upsert(LEAD);
+    await click(q('channel-item-c'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('lead');
+  });
+
   it('saves a new channel without its lead among the members', async () => {
     chat.channels.list.mockResolvedValue([]);
     await show(view.ConductorChannelsSection, { projectId: 'p' });

@@ -7,11 +7,11 @@ import { taskReason, type ConductorChannel, type ConductorRequestView } from '..
 import type { MessageKey } from '../../../shared/i18n';
 import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { agentStatus, type AgentStatus } from '../agent/agentDirectory';
+import { agentStatus, nameOfAgent, useAgentDirectory, useIsListComplete, type AgentStatus } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
 import { StatusMark } from '../agent/threadMarks';
 import { useI18n } from '../i18n';
-import { useStore } from '../store';
+import { toast, useStore } from '../store';
 import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
 import { ChannelDialog } from './ChannelDialog';
 import {
@@ -26,6 +26,19 @@ function ChannelRow({ channel, onEdit }: { channel: ConductorChannel; onEdit: ()
   const confirm = useConfirm();
   const threads = useChannelThreads(channel);
   const isShown = useAgentUi((ui) => threads.some((t) => t.id === ui.visibleThreadId));
+  const agents = useAgentDirectory();
+  const isComplete = useIsListComplete();
+  const { leadAgentRef } = channel;
+  const lost = isComplete ? [...new Set([leadAgentRef, ...channel.memberAgentRefs])].filter((ref) => !agents.some((a) => a.agentRef === ref && !a.broken)) : [];
+  const lostNames = lost.length > 0 ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : undefined;
+
+  function open(): void {
+    // Nobody can start its chat: the user picks another lead.
+    if (lost.includes(leadAgentRef) && !threads.some((t) => t.agentRef === leadAgentRef)) {
+      toast(tr('Prowadzący tego kanału jest niedostępny. Wybierz innego.'));
+      onEdit();
+    } else void openChannel(channel);
+  }
 
   async function remove(): Promise<void> {
     const isSure = await confirm({
@@ -41,9 +54,10 @@ function ChannelRow({ channel, onEdit }: { channel: ConductorChannel; onEdit: ()
     <Item
       testId={`channel-item-${channel.id}`}
       title={<span title={channel.name}>{channel.name}</span>}
+      description={lostNames && <span title={lostNames}>{lostNames}</span>}
       meta={<StatusMark status={agentStatus(threads)} />}
       selected={isShown}
-      onClick={() => void openChannel(channel)}
+      onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [

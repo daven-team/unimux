@@ -11,11 +11,13 @@ import { setAppMode } from '../shell/appModeActions';
 import { toast, useStore } from '../store';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
 import { PanelList } from '../ui/Panel';
+import type { MenuItem } from '../ui/types';
 import { revealWaiting, useWaitClock } from '../waiting';
 import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, type AgentStatus } from './agentDirectory';
@@ -27,6 +29,7 @@ import { threadCostText } from './costText';
 import { CUT_OFF } from './nextStep';
 import { initThreadIndex } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
+import { archiveItem } from './threadMenu';
 import { chatWire } from './wire';
 import './threadsBoard.css';
 
@@ -80,9 +83,10 @@ interface RowProps {
   cost?: string | null;
   meta: ReactNode;
   onOpen: () => void;
+  menu?: readonly MenuItem[];
 }
 
-function Row({ testId, media, title, reason, place, cost, meta, onOpen }: RowProps) {
+function Row({ testId, media, title, reason, place, cost, meta, onOpen, menu }: RowProps) {
   return (
     <Item
       className="board-entry"
@@ -102,6 +106,10 @@ function Row({ testId, media, title, reason, place, cost, meta, onOpen }: RowPro
         </span>
       )}
       onClick={onOpen}
+      onContextMenu={menu && ((e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, menu);
+      })}
     />
   );
 }
@@ -144,6 +152,7 @@ function ThreadRow({ thread, held, question, now }: { thread: ChatThread; held: 
       cost={threadCostText(thread, language)}
       meta={<><StatusMark status={status} /><UnreadBadge count={thread.unread} /><Age at={thread.updatedAt} now={now} /></>}
       onOpen={() => { setAppMode('agent'); openThread(thread.id); }}
+      menu={[archiveItem(thread)]}
     />
   );
 }

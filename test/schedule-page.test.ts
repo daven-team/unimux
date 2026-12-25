@@ -169,7 +169,7 @@ describe('Schedule page', () => {
       expect(row('a')).toContain('Reviewer (rev-fast, unimux) \u00b7 Shop');
       expect(row('b')).toContain('QA friend \u00b7 Shop');
       expect(row('c')).toContain('Codex \u00b7 Shop');
-      expect(row('d')).toContain('gone \u00b7 Shop');
+      expect(row('d')).toContain('gone (unavailable) \u00b7 Shop');
       fast = 'Quick one';
       await act(async () => { for (const cb of listeners.get('catalog:changed') ?? []) cb(); });
       expect(row('a')).toContain('Quick one \u00b7 Shop');

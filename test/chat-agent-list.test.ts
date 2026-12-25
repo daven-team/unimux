@@ -328,7 +328,8 @@ describe('agent list', () => {
     expect(row.textContent).toBe('reviewerThis agent is gone');
     expect(labels(row)).toEqual([['Working', 'Working']]);
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['agent-menu-leave']);
+    await press(document.querySelector('[role="menu"]')!, 'Escape');
     await click(row);
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });
     expect(q('thread-item-Prices')).not.toBeNull();
@@ -372,6 +373,21 @@ describe('thread tabs', () => {
     await click(q('thread-tab-close-a'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
     expect(q('agent-main').textContent).toContain('Pick an agent or start a new thread');
+  });
+
+  it('have a menu that closes them or puts the thread away', async () => {
+    const archive = vi.fn(async () => ({ ok: true }));
+    (window as any).mc.chat.archive = archive;
+    await have(t('a', { agentRef: 'unimux:gone' }), t('b', { createdAt: 2 }));
+    await act(async () => { ui.openThread('b'); });
+    await act(async () => { ui.openThread('a'); });
+    const menu = (id: string) => act(async () => { q(`thread-tab-${id}`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await menu('b');
+    await click(q('thread-menu-close'));
+    expect([openTabs(), archive.mock.calls.length]).toEqual([['a'], 0]);
+    await menu('a');
+    await click(q('thread-menu-archive'));
+    expect([openTabs(), archive.mock.calls]).toEqual([[], [['a', true]]]);
   });
 
   it('keep the active one in view when the strip gets narrower, and leave one the user scrolled away', async () => {

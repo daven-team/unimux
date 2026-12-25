@@ -1,7 +1,7 @@
-/** What the list and the editor both do with an agent file: copies for Claude Code, and removing it. */
-import { shownName } from '../../../shared/agentNames';
+/** What the list and the editor both do with an agent file: its menu, copies for Claude Code, and the move to the bin. */
 import { parseAgentRef, type AgentEntry, type AgentScope, type CatalogErrorCode, type CatalogResult } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
+import { displayCombo, parseDefault } from '../../../shared/shortcuts';
 import { tr } from '../i18n';
 import { toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
@@ -31,7 +31,7 @@ export async function request<T>(call: () => Promise<CatalogResult<T>>): Promise
   }
 }
 
-const say = (code: CatalogErrorCode): void => toast(tr(ERRORS[code]), 'error');
+export const say = (code: CatalogErrorCode): void => toast(tr(ERRORS[code]), 'error');
 
 /** Copies an agent to where Claude Code reads it too, once the user agreed; `null` when there is no copy. */
 export async function copyAgent(agentRef: string, scope: CopyScope, projectId: string, confirm: Confirm): Promise<AgentEntry | null> {
@@ -64,37 +64,11 @@ export async function moveToBin(path: string, confirm: Confirm, remove: (isForGo
   return isWanted ? request(() => remove(true)) : null;
 }
 
-/** Whether there are chats with the agent; archived ones do not count. */
-async function hasChats(agentRef: string): Promise<boolean> {
-  try {
-    return (await window.mc.chat.list({ agentRef })).length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/** Moves the file of an agent to the bin, once the user agreed; whether it is gone. */
-export async function removeAgent(agentRef: string, confirm: Confirm): Promise<boolean> {
-  const read = await request(() => window.mc.catalog.read(agentRef));
-  if (!read.ok) {
-    say(read.code);
-    return false;
-  }
-  const { path, hash } = read.entry;
-  const name = shownName(read.entry);
-  const message = await hasChats(agentRef)
-    ? 'Plik {path} trafi do kosza. Czaty z tym agentem zostaną na liście, ale bez tego pliku nie będzie można ich kontynuować.'
-    : 'Plik {path} trafi do kosza.';
-  const isWanted = await confirm({
-    title: tr('Usunąć agenta {name}?', { name }),
-    message: tr(message, { path: path ?? name }),
-    confirmLabel: tr('Usuń'),
-    tone: 'danger',
-  });
-  if (!isWanted) return false;
-  const result = await moveToBin(path ?? name, confirm, (isForGood) => window.mc.catalog.remove(agentRef, hash, isForGood));
-  if (result && !result.ok) say(result.code);
-  return result?.ok ?? false;
+/** The key that does it on the row of an agent. */
+function deleteKey(): string | undefined {
+  const { platform } = window.mc;
+  const combo = parseDefault('Delete', platform);
+  return combo ? displayCombo(combo, platform) : undefined;
 }
 
 export interface AgentMenuActions {
@@ -121,7 +95,16 @@ export function agentMenu({ scope, broken }: { scope: AgentScope; broken: boolea
       ...copyItem('project'),
       ...copyItem('user'),
       { separator: true } satisfies MenuItem,
-      { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'agent-menu-remove', onSelect: act.remove } satisfies MenuItem,
+      { id: 'remove', label: tr('Usuń'), icon: 'trash', shortcut: act.open && deleteKey(), danger: true, testId: 'agent-menu-remove', onSelect: act.remove } satisfies MenuItem,
     ] : []),
+  ];
+}
+
+/** The menu of an agent that is in no list any more; `hasChats`: some of its chats are not archived. */
+export function goneMenu({ builtin, hasChats }: { builtin: boolean; hasChats: boolean }, act: { openSettings: () => void; remove: () => void }): MenuItem[] {
+  return [
+    // A built-in one is not lost: its provider is turned off.
+    ...(builtin ? [{ id: 'settings', label: tr('Otwórz ustawienia dostawcy'), icon: 'settings', testId: 'agent-menu-settings', onSelect: act.openSettings } satisfies MenuItem] : []),
+    { id: 'leave', label: tr('Usuń z listy'), icon: 'archive', shortcut: deleteKey(), disabled: !hasChats, testId: 'agent-menu-leave', onSelect: act.remove },
   ];
 }
