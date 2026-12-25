@@ -97,7 +97,7 @@ describe('the buttons of the detail page', () => {
     await detail('grok', { signedIn: true });
     expect(tid('provider-signin-grok')!.textContent).toBe('Zaloguj ponownie');
     await click(tid('provider-signin-grok'));
-    expect([0, 1, 2].map((i) => tid(`provider-signin-method-${i}`)!.textContent)).toEqual(['Logowanie w terminalugrok login', 'Logowanie w terminalugrok login --device-auth', 'Klucz API']);
+    expect([0, 1, 2].map((i) => tid(`provider-signin-method-${i}`)!.textContent)).toEqual(['Logowanie w przeglądarce', 'Logowanie kodem w przeglądarce', 'Klucz API']);
     await click(tid('provider-signin-method-1'));
     expect(signIn).toHaveBeenLastCalledWith('grok', 1);
   });
@@ -146,10 +146,11 @@ describe('the buttons of the detail page', () => {
 });
 
 describe('the sign-in window', () => {
-  it('shows the terminal, the hint and the result, then closes', async () => {
+  it('of a program that signs in inside itself shows its terminal, the hint and the result, then closes', async () => {
     vi.useFakeTimers();
     await dialog('qwen', 0);
-    expect(terminals.ensure).toHaveBeenLastCalledWith('auth:qwen:s', { fontSize: 13, agent: false });
+    expect(terminals.ensure).toHaveBeenLastCalledWith('auth:qwen:s', { fontSize: 13, agent: false, cols: 100, rows: 28 });
+    expect(tid('provider-signin-terminal')).not.toBeNull();
     expect(tid('dialog-provider-signin')!.textContent).toContain('Wpisz /auth w terminalu');
     expect(tid('dialog-provider-signin-close')).toBeNull();
     await phase({ sessionId: 'other', phase: 'failed' });

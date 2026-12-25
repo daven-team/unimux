@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::snapshot::ProfileSnapshot;
 use super::{
-    DuplicateOf, Fut, KnownIdentity, LoginChange, LoginError, LoginStartResult, LoginState, LoginStatus, LoginTarget,
+    DuplicateOf, Fut, KnownIdentity, LAST_LOOKS, LoginChange, LoginError, LoginStartResult, LoginState, LoginStatus, LoginTarget,
     LoginTimings, Provider, PtySpec, dir_text, login_command, new_session_ids, same_dir,
 };
 use crate::identity::{
@@ -100,6 +100,8 @@ struct SessionState {
     settled: bool,
     ended: bool,
     polling: bool,
+    /// The login command ended: how many looks are left.
+    looks_left: Option<u8>,
     poll: Option<AbortHandle>,
     settle: Option<AbortHandle>,
     timeout: Option<AbortHandle>,
@@ -459,6 +461,14 @@ impl LoginManager {
         self.deps.emit(LoginState::failed(&session.id, LoginError::Spawn));
     }
 
+    /// The login terminal ended by itself. The next looks still take a login the command wrote; without one the session has
+    /// failed. False when the terminal is not the one of the current session.
+    pub fn exited(&self, pty_id: &str) -> bool {
+        let Some(session) = self.inner.lock().current.clone().filter(|s| s.pty_id == pty_id) else { return false };
+        session.st.lock().looks_left = Some(LAST_LOOKS);
+        true
+    }
+
     /// Cancels the active session when it targets this managed account (the account is being removed: nothing is put back).
     pub fn cancel_for(&self, account_id: &str) {
         let session = {
@@ -483,13 +493,15 @@ impl LoginManager {
     }
 
     async fn tick(&self, session: &Arc<Session>) {
-        {
+        let last_look = {
             let mut st = session.st.lock();
             if st.ended || st.settled || st.polling || st.settle.is_some() {
                 return;
             }
             st.polling = true;
-        }
+            st.looks_left = st.looks_left.map(|left| left.saturating_sub(1));
+            st.looks_left == Some(0)
+        };
         self.deps.reset_credential_cache();
         let fingerprint = self.deps.fingerprint(session.provider, session.config_dir.clone()).await.unwrap_or(None);
         let mut st = session.st.lock();
@@ -506,17 +518,25 @@ impl LoginManager {
                 me.finalize(&s).await;
             });
             st.settle = Some(task.abort_handle());
+        } else if last_look {
+            drop(st);
+            self.give_up(session, LoginError::Exited);
         }
     }
 
     fn on_timeout(&self, session: &Arc<Session>) {
+        // This task itself: never aborted by the end below.
+        session.st.lock().timeout = None;
+        self.give_up(session, LoginError::Timeout);
+    }
+
+    /// Ends a session without a login (no `await` in here: it may run in a task that the end aborts).
+    fn give_up(&self, session: &Arc<Session>, error: LoginError) {
         let written = {
             let mut st = session.st.lock();
             if st.ended || st.settled {
                 return;
             }
-            // This task itself: never aborted by the end below.
-            st.timeout = None;
             let written = st.settled || st.settle.is_some();
             st.settled = true;
             written
@@ -525,7 +545,7 @@ impl LoginManager {
         self.kill(session);
         self.undo(session, written);
         self.discard(session);
-        self.deps.emit(LoginState::failed(&session.id, LoginError::Timeout));
+        self.deps.emit(LoginState::failed(&session.id, error));
     }
 
     async fn finalize(&self, session: &Arc<Session>) {

@@ -11,8 +11,8 @@
 //! hook server's signals), `sessions:list` and `codex:bind`. P3 (cell removal) and M4 (list_agents) reach the tracker through
 //! [`context_tracker`].
 //!
-//! H6 (install, login terminals, delivery): [`install`] (`install:*`, the `install:` terminal, the `auth:` login terminals A4
-//! spawns through `install::spawn_login_terminal`) and [`prompt`] (`agents:prompt`, `agents:prompt:done`, the native Codex
+//! H6 (install, sign-in terminals, delivery): [`install`] (`install:*`, the `install:` terminal, the `auth:` terminals of
+//! `install::spawn_sign_in_terminal`) and [`prompt`] (`agents:prompt`, `agents:prompt:done`, the native Codex
 //! delivery M4 calls through `prompt::deliver_native`).
 
 pub mod install;

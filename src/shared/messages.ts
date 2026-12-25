@@ -81,6 +81,7 @@ import { orchestrationMessages } from './orchestrationMessages';
 import { usageLedgerMessages } from './usageLedgerMessages';
 import { libraryMessages } from './libraryMessages';
 import { dashboardMessages } from './dashboardMessages';
+import { commandScreenMessages } from './commandScreenMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
@@ -172,6 +173,7 @@ export const messages = {
   ...usageLedgerMessages,
   ...libraryMessages,
   ...dashboardMessages,
+  ...commandScreenMessages,
   ...settingsSearchMessages,
   ...savedDataMessages,
   ...galleryMessages,

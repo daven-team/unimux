@@ -96,7 +96,7 @@ describe('shared blink', () => {
         const animation = /animation\s*:([^;]*\binfinite\b[^;]*)/.exec(rule[2]);
         if (!animation) continue;
         infinite.push(rule[1].trim());
-        if (rule[1].includes('.ui-skeleton')) shimmers.push(animation[1].trim());
+        if (rule[1].includes('.ui-skeleton') || rule[1].includes('.command-bar')) shimmers.push(animation[1].trim());
         else if (!rule[1].includes('.brand')) spinners.push([rule[1].trim(), animation[1].replace('var(--dur-spin)', '1s').trim()]);
       }
     }
@@ -111,9 +111,10 @@ describe('shared blink', () => {
     // second like every spinner (the display rate composited the window up to 150 times a second). Nothing else.
     // The wordmark's flowing colours went with the wordmark (the title bar shows the logo alone).
     // 1.3.0: the shimmer of a Skeleton exists only while one is shown and moves by transform alone, in steps that keep it at
-    // 60 frames a second at most (static under reduced motion, paused while the window is hidden).
-    expect(infinite.sort()).toEqual(['.ui-refresh-icon.is-spinning svg, .ui-busy-ring', '.ssh-mark.active::after', '.smark.working > svg', '.ui-skeleton__bar::after'].sort());
-    expect(shimmers).toEqual(['ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite']);
+    // 60 frames a second at most (static under reduced motion, paused while the window is hidden). The bar of a running install
+    // or sign-in moves the same way, and only while one runs.
+    expect(infinite.sort()).toEqual(['.ui-refresh-icon.is-spinning svg, .ui-busy-ring', '.ssh-mark.active::after', '.smark.working > svg', '.ui-skeleton__bar::after', '.command-bar::after'].sort());
+    expect(shimmers).toEqual(Array(2).fill('ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite'));
     const tokens = readFileSync(join(root, 'src/renderer/src/theme/tokens.css'), 'utf8');
     expect([/--dur-spin:\s*([^;]+);/.exec(tokens)?.[1], /--dur-shimmer:\s*([^;]+);/.exec(tokens)?.[1]]).toEqual(['1s', '1.6s']);
   });

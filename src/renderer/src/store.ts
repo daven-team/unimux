@@ -119,9 +119,10 @@ export interface Ui {
   cliStatus: CliStatusMap;
   /**
    * The install window of a missing CLI; it sits above every modal. `locked` = an install runs (it cannot be dismissed by
-   * accident). `update`: it shows this running update of an installed CLI instead of the choice of methods.
+   * accident). `update`: it shows this running update of an installed CLI instead of the choice of methods
+   * (`from`, `to`: its versions, when they are known).
    */
-  install: { cli: ProviderId; locked: boolean; then?: InstallThen; update?: { sessionId: string; ptyId: string; command: string } } | null;
+  install: { cli: ProviderId; locked: boolean; then?: InstallThen; update?: { sessionId: string; ptyId: string; command: string; from?: string; to?: string } } | null;
   /** Cells whose start was skipped because their CLI is not installed (they show the install card and start by themselves once it is found). */
   heldCells: Record<string, true>;
   /** Progress of the background loader while it still has cells to start (null otherwise). */

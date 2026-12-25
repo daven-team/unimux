@@ -22,7 +22,7 @@ use unimux_providers::status::parse_probe;
 use unimux_providers::{ProviderDescriptor, ProviderId, SignInMethod};
 
 use super::{ProviderService, installable, is_claude_or_codex, set_env};
-use crate::commands::agents::install::{kill_login_terminal, spawn_provider_terminal};
+use crate::commands::agents::install::{kill_login_terminal, spawn_sign_in_terminal};
 use crate::commands::pty::AUTH_PTY_PREFIX;
 use crate::context::AppContext;
 
@@ -152,11 +152,11 @@ fn route(d: &ProviderDescriptor, method_index: usize, acp_hook_registered: bool)
     }
 }
 
-/// The program of a sign-in terminal: the binary the detector found when the command names the provider's own program. One
-/// that only the user's PowerShell profile knows keeps its name.
-fn terminal_program(d: &ProviderDescriptor, status: &CliStatus, name: &str, os: Os) -> String {
+/// The program of a sign-in terminal: the file the detector found when the command names the provider's own program (`binary`).
+/// One that only the user's PowerShell profile knows keeps its name.
+pub(crate) fn terminal_program(binary: &str, status: &CliStatus, name: &str, os: Os) -> String {
     let by_profile = os.is_windows() && status.source == Some(CliSource::Shell);
-    let found = status.path.as_ref().filter(|_| status.state == CliState::Found && name == d.binary && !by_profile);
+    let found = status.path.as_ref().filter(|_| status.state == CliState::Found && name == binary && !by_profile);
     found.cloned().unwrap_or_else(|| name.to_string())
 }
 
@@ -279,7 +279,7 @@ impl ProviderService {
                     set_env(&mut env, name, value);
                 }
                 if let Some(program) = argv.first_mut() {
-                    *program = terminal_program(&d, &status, program, Os::current());
+                    *program = terminal_program(&d.binary, &status, program, Os::current());
                 }
                 let pty = format!("{AUTH_PTY_PREFIX}{id}:{session}");
                 let (exited, on_exit) = oneshot::channel();
@@ -289,7 +289,7 @@ impl ProviderService {
                     state.on_tick(0, self.check_sign_in(&provider).await, None);
                 }
                 self.begin(state, Some(&pty), Some(exited));
-                if !spawn_provider_terminal(ctx, &pty, &argv, env) {
+                if !spawn_sign_in_terminal(&ctx.state, &pty, &argv, env) {
                     self.end(&session, "failed", None);
                     return Err("spawn");
                 }
@@ -614,11 +614,11 @@ mod tests {
         let run = cli_request(&found, &argv, Vec::new(), 5, Os::Mac).unwrap();
         assert_eq!((run.file.as_str(), run.args), ("C:\\R&D (x86)\\cursor-agent.cmd", vec!["logout".to_string()]));
 
-        assert_eq!(terminal_program(d, &found, "cursor-agent", Os::Windows), "C:\\R&D (x86)\\cursor-agent.cmd");
-        assert_eq!(terminal_program(d, &found, "other", Os::Windows), "other");
+        assert_eq!(terminal_program(&d.binary, &found, "cursor-agent", Os::Windows), "C:\\R&D (x86)\\cursor-agent.cmd");
+        assert_eq!(terminal_program(&d.binary, &found, "other", Os::Windows), "other");
         let by_profile = CliStatus { source: Some(CliSource::Shell), ..found };
-        assert_eq!(terminal_program(d, &by_profile, "cursor-agent", Os::Windows), "cursor-agent");
-        assert_eq!(terminal_program(d, &by_profile, "cursor-agent", Os::Mac), "C:\\R&D (x86)\\cursor-agent.cmd");
+        assert_eq!(terminal_program(&d.binary, &by_profile, "cursor-agent", Os::Windows), "cursor-agent");
+        assert_eq!(terminal_program(&d.binary, &by_profile, "cursor-agent", Os::Mac), "C:\\R&D (x86)\\cursor-agent.cmd");
     }
 
     #[test]

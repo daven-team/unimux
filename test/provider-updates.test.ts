@@ -68,6 +68,13 @@ beforeEach(() => {
 });
 
 describe('the update of one provider', () => {
+  it('tells the window the installed version also when no newer one is known', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI'));
+    await click('provider-update-gemini');
+    expect([store.getUi().install.update.from, store.getUi().install.update.to]).toEqual(['1.0.0', undefined]);
+    await unmount();
+  });
+
   const openDetail = async (view: ProviderView) => {
     list.mockResolvedValue([view]);
     const mounted = await mount(h(page.default));
@@ -79,7 +86,7 @@ describe('the update of one provider', () => {
     const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', runningSessions: 2 }));
     await click('provider-update-gemini');
     expect(updateOne).toHaveBeenCalledWith('gemini');
-    expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x' } });
+    expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x', from: '1.0.0', to: '1.1.0' } });
     expect(tid('provider-detail-gemini')!.textContent).toContain('Działające sesje użyją nowej wersji po ponownym uruchomieniu.');
     await click('provider-check');
     expect(latest).toHaveBeenCalledWith('gemini', true);
@@ -176,13 +183,12 @@ describe('the install window of an update', () => {
     store.setUi({ install: { cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x' } } });
     const { unmount } = await mount(h(InstallModal, { cli: 'gemini' }));
     expect(tid('dialog-install-title')!.textContent).toBe('Aktualizacja: Gemini');
-    expect(tid('dialog-install')!.textContent).toContain('npm.cmd install -g x');
     expect(tid('dialog-install')!.textContent).toContain('Aktualizuję Gemini…');
     expect(installOptions).not.toHaveBeenCalled();
     expect(store.getUi().install.update.sessionId).toBe('s1');
     await emit('install:state', { sessionId: 's1', status: 'failed', reason: 'network' });
     expect(tid('dialog-install')!.textContent).toContain('Aktualizacja nie powiodła się');
-    expect([tid('dialog-install-retry'), tid('dialog-install-choose-another')]).toEqual([null, null]);
+    expect(tid('dialog-install-choose-another')).toBeNull();
     await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
     expect(tid('dialog-install')!.textContent).toContain('Zaktualizowano Gemini do 1.1.0');
     await unmount();

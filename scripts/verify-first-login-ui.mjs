@@ -75,23 +75,17 @@ async function launch(root, binDirs) {
   });
 }
 
-/** Pastes the code the browser "showed" into the login terminal and waits for the result line. */
+/** Puts the code the browser "showed" into the field of the sign-in window; the login terminal stays out of sight. */
 async function pasteCode(app, viaKeys = false) {
-  await app.until(`!!document.querySelector(${js(tid('dialog-auth-paste'))})`, 'paste button');
-  await app.until(`document.querySelector(${js(tid('dialog-auth-paste-note'))})?.textContent.includes('Jeśli przeglądarka pokazała kod, wklej go tutaj (Ctrl+V) i naciśnij Enter')`, 'paste hint');
-  // The fake CLI needs the shell to type the command and print its prompt.
-  await sleep(3500);
-  if (viaKeys) {
-    // Ctrl+V and Enter as typed keys: the login terminal must hold the keyboard focus on its own.
-    await app.evaluate(`window.mc.clipboardWrite('fake-code#fake-state'), true`);
-    for (const type of ['keyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 });
-    await sleep(500);
-    await app.press('Enter');
-    return;
-  }
-  // The button trims what the browser copy put around the code and presses Enter itself.
-  await app.evaluate(`window.mc.clipboardWrite('  fake-code#fake-state\\n'), true`);
-  await app.click(tid('dialog-auth-paste'));
+  await app.until(`!!document.querySelector(${js(tid('signin-code'))})`, 'the field for the code', 30_000);
+  await app.until(`document.querySelector(${js(tid('dialog-auth-status'))})?.textContent.includes('Dokończ logowanie w przeglądarce')`, 'the fake CLI asks for the code', 30_000);
+  if (await app.evaluate(`!!document.querySelector(${js(`${tid('dialog-auth')} ${tid('auth-terminal')}`)})`)) throw new Error('the sign-in shows its terminal');
+  // The field takes what the browser copy put around the code; as typed keys it must hold the keyboard focus on its own.
+  if (!viaKeys) await app.click(tid('signin-code'));
+  await app.cdp('Input.insertText', { text: viaKeys ? 'fake-code#fake-state' : '  fake-code#fake-state ' });
+  await sleep(300);
+  if (viaKeys) await app.press('Enter');
+  else await app.click(tid('signin-code-send'));
 }
 
 /** No account, no ring: the first login starts from the provider's page in Settings. */

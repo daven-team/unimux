@@ -2,8 +2,9 @@
 //!
 //! - [`LoginManager`]: `claude auth login --claudeai` for the main login, a new saved account or a saved card signed in
 //!   again, and the main `codex login`; [`CodexLoginManager`]: `codex login` in a saved Codex card's own CODEX_HOME.
-//! - Both start the command in an `auth:<uuid>` terminal of the pty service (cwd = home, 100 x 28, the settings' shell); the
-//!   pty host keeps `auth:` terminals out of the cells, its crash fails the Claude login (`failActive('spawn')`).
+//! - Both start the command in an `auth:<uuid>` terminal of the pty service (cwd = home, 100 x 28, a shell that ends with the
+//!   command, so a command that failed is noticed); the pty host keeps `auth:` terminals out of the cells, its crash fails the
+//!   Claude login (`failActive('spawn')`).
 //! - The probes go to [`ClaudeAccounts::set_login_probes`] (update:busy, the reconcile's guard, the renewal's `holdsProfile`).
 //! - A5 calls [`Logins::retry_parked_restores`] before every poll, reads [`Logins::parked_ids`] for the panel and sets
 //!   [`set_usage_refresh`] (the account a finished login changed is read at once).
@@ -37,13 +38,14 @@ use unimux_accounts::store::AccountsStore;
 use unimux_accounts::swapfs::RealSwapFs;
 use unimux_agents::cli::{CliDetector, CliId, CliState, ExecRequest, GetOptions, Os};
 use unimux_ipc::{Events, RouterBuilder};
-use unimux_pty::manager::SpawnRequest;
-use unimux_pty::shell::ShellKind;
+use unimux_pty::service::HostEvent;
 use unimux_state::StateController;
 use zeroize::Zeroizing;
 
+use crate::commands::agents::install::spawn_sign_in_terminal;
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
+use crate::providers::signin::terminal_program;
 
 /// The usage refresh of one subject (`usage.refresh(true, true, subject)`), set by A5.
 type UsageRefresh = Arc<dyn Fn(String) + Send + Sync>;
@@ -56,9 +58,6 @@ static USAGE_REFRESH: Mutex<Option<UsageRefresh>> = Mutex::new(None);
 const CLI_WAIT: u64 = unimux_agents::cli::CLI_WAIT_MS;
 /// `execText`'s timeout.
 const EXEC_TIMEOUT_MS: u64 = 15_000;
-/// The login terminal's size (1.1.4).
-const COLS: u16 = 100;
-const ROWS: u16 = 28;
 
 /// A5: what a finished login changed is read at once (`usage.refresh(true, true, subject)`).
 pub fn set_usage_refresh(refresh: impl Fn(String) + Send + Sync + 'static) {
@@ -231,21 +230,17 @@ impl Shared {
         }
     }
 
-    fn shell(&self) -> ShellKind {
-        let state = self.state.get();
-        let named = state.get("settings").and_then(|s| s.get("shell")).and_then(Value::as_str).and_then(ShellKind::parse);
-        named.unwrap_or(if cfg!(windows) { ShellKind::Pwsh } else { ShellKind::Zsh })
-    }
-
-    /// `ptyHost.spawn({ id, cwd: homedir(), cols: 100, rows: 28, env, shell: settings.shell, command })`. False when the
-    /// pty service dropped it (stopped after too many crashes).
-    fn spawn(&self, spec: PtySpec, base: Vec<(String, String)>) -> bool {
-        let mut req = SpawnRequest::new(spec.id, self.home.clone(), self.shell());
-        req.cols = COLS;
-        req.rows = ROWS;
-        req.env = with_vars(base, spec.env);
-        req.command = Some(spec.command);
-        crate::commands::pty::service().spawn(req, false)
+    /// Starts the login command (fixed words) in its terminal. The CLI runs from where it was detected: an install made after
+    /// the app started is not on the app's own PATH yet. False when the pty service dropped it (stopped after too many crashes).
+    async fn spawn(&self, spec: PtySpec) -> bool {
+        let mut argv: Vec<String> = spec.command.split_whitespace().map(str::to_string).collect();
+        let Some(program) = argv.first_mut() else { return false };
+        let cli = if program == "codex" { CliId::Codex } else { CliId::Claude };
+        let status = self.detector.get(cli, GetOptions { wait_ms: CLI_WAIT, force: false }).await;
+        let name = program.clone();
+        *program = terminal_program(&name, &status, &name, Os::current());
+        let env = self.detector.apply_env(clean_process_env(), Some(cli)).await;
+        spawn_sign_in_terminal(&self.state, &spec.id, &argv, with_vars(env, spec.env))
     }
 
     fn emit(&self, state: &LoginState) {
@@ -322,15 +317,9 @@ impl LoginDeps for ClaudeDeps {
         &self.0.accounts.store
     }
 
-    // The CLI runs from where it was detected (an install made after the app started is not on the app's own PATH yet).
     fn spawn_pty(&self, spec: PtySpec) -> Fut<Result<(), ()>> {
         let s = self.0.clone();
-        async move {
-            let cli = if spec.command.starts_with("codex") { CliId::Codex } else { CliId::Claude };
-            let env = s.detector.apply_env(clean_process_env(), Some(cli)).await;
-            if s.spawn(spec, env) { Ok(()) } else { Err(()) }
-        }
-        .boxed()
+        async move { if s.spawn(spec).await { Ok(()) } else { Err(()) } }.boxed()
     }
 
     fn cli_missing(&self, provider: Provider) -> Fut<bool> {
@@ -538,8 +527,9 @@ impl CodexLoginDeps for CodexDeps {
         &self.store
     }
 
-    fn spawn_pty(&self, spec: PtySpec) -> bool {
-        self.shared.spawn(spec, clean_process_env())
+    fn spawn_pty(&self, spec: PtySpec) -> Fut<bool> {
+        let s = self.shared.clone();
+        async move { s.spawn(spec).await }.boxed()
     }
 
     fn kill_pty(&self, id: &str) {
@@ -642,6 +632,12 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let id = call.arg(0).clone();
             logins(&c).cancel(&id);
         }
+    });
+
+    // A login terminal that ended by itself (or never started). The ones of the other providers belong to their service.
+    crate::commands::pty::host().on_prefix(crate::commands::pty::AUTH_PTY_PREFIX, |event| {
+        let (HostEvent::Exit { id, .. } | HostEvent::SpawnError { id, .. }) = event else { return false };
+        LOGINS.get().is_some_and(|l| l.claude.exited(id) || l.codex.exited(id))
     });
 
     // The pty service crashed: the login terminal is gone (`login.failActive('spawn')`; the Codex login runs until its timeout,

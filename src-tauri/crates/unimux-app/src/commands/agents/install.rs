@@ -1,6 +1,6 @@
 //! H6: the guided CLI install (`install:options`, `install:start`, `install:cancel`, `install:current`, the `install:state`
-//! event) and the auxiliary terminals that are not cells: the install window's `install:` terminal and the login windows'
-//! `auth:` terminals (A4 spawns them through [`spawn_login_terminal`]).
+//! event) and the auxiliary terminals that are not cells: the install window's `install:` terminal and the sign-in windows'
+//! `auth:` terminals ([`spawn_sign_in_terminal`]).
 //!
 //! The renderer names a CLI and a method; nothing else (no command text, no paths, no environment) is ever forwarded. The typed
 //! command comes from the allow-list of `unimux_agents::install::shared`.
@@ -12,7 +12,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::Value;
-use unimux_agents::cli::status::{CliId, CliStatus, CliStatusMap, Env, InstallMethod, Os, clean_env};
+use unimux_agents::cli::status::{CliStatus, CliStatusMap, Env, InstallMethod, Os};
 use unimux_agents::cli::system::{kill_process_tree, process_env, run_program};
 use unimux_agents::cli::{CliDetector, ExecRequest, ExecResult, GetOptions};
 use unimux_agents::install::manager::start_result_json;
@@ -25,6 +25,7 @@ use unimux_providers::{ProviderDescriptor, ProviderId};
 use unimux_pty::manager::SpawnRequest;
 use unimux_pty::service::HostEvent;
 use unimux_pty::shell::{Launch, Platform, ShellKind, resolve_shell};
+use unimux_state::StateController;
 
 use crate::commands::pty::{AUTH_PTY_PREFIX, INSTALL_PTY_PREFIX, host, service};
 use crate::context::AppContext;
@@ -34,8 +35,8 @@ const AUX_COLS: u16 = 100;
 const AUX_ROWS: u16 = 28;
 
 /// settings.shell of the live state (`state.settings.shell`).
-fn settings_shell(ctx: &AppContext) -> Option<String> {
-    ctx.state.get().get("settings").and_then(|s| s.get("shell")).and_then(Value::as_str).map(str::to_string)
+fn settings_shell(state: &StateController) -> Option<String> {
+    state.get().get("settings").and_then(|s| s.get("shell")).and_then(Value::as_str).map(str::to_string)
 }
 
 /// The shell kind a terminal runs: settings.shell, else the platform default of src/shared/state.ts.
@@ -53,27 +54,7 @@ fn aux_request(id: &str, command: String, env: Env, shell: Option<&str>) -> Spaw
     req
 }
 
-/// The login window's terminal (index.ts `login.spawnPty`): the CLI runs from where it was detected (an install made after the
-/// app started is not on the app's own PATH yet); `extra` (the login's own variables) goes on top. Only `auth:` ids.
-#[allow(dead_code, reason = "the login managers (A4) spawn their terminals here")]
-pub async fn spawn_login_terminal(ctx: &Arc<AppContext>, id: &str, command: &str, extra: &[(String, String)]) -> bool {
-    if !id.starts_with(AUTH_PTY_PREFIX) {
-        return false;
-    }
-    let cli = if command.starts_with("codex") { CliId::Codex } else { CliId::Claude };
-    let detector = super::cli_detector(ctx);
-    let mut env = detector.apply_env(clean_env(&process_env()), Some(cli)).await;
-    for (k, v) in extra {
-        match env.iter_mut().find(|(n, _)| n == k) {
-            Some(slot) => slot.1 = v.clone(),
-            None => env.push((k.clone(), v.clone())),
-        }
-    }
-    let shell = settings_shell(ctx);
-    service().spawn(aux_request(id, command.to_string(), env, shell.as_deref()), false)
-}
-
-/// The program of a provider sign-in terminal: `argv` in a shell that ends with it, so the terminal's exit code is the
+/// The program of a sign-in terminal: `argv` in a shell that ends with it, so the terminal's exit code is the
 /// command's. The user's PowerShell profile is read only for a bare name (it may be an alias of the profile); a POSIX login
 /// shell always brings the PATH a CLI needs.
 fn command_launch(argv: &[String], kind: ShellKind, env: &Env) -> Launch {
@@ -96,13 +77,14 @@ fn command_launch(argv: &[String], kind: ShellKind, env: &Env) -> Launch {
     launch
 }
 
-/// The terminal of a provider's sign-in: `argv` with `env` (complete) in the home folder. Only `auth:` ids. The terminal ends
-/// with the command; its exit goes to the `auth:` handlers of the pty host.
-pub fn spawn_provider_terminal(ctx: &Arc<AppContext>, id: &str, argv: &[String], env: Env) -> bool {
+/// The terminal of a sign-in (a provider's, or a Claude or Codex account's): `argv` with `env` (complete) in the home folder.
+/// Only `auth:` ids. The terminal ends with the command, so its end is noticed and nothing pasted into it reaches a shell; its
+/// exit goes to the `auth:` handlers of the pty host.
+pub fn spawn_sign_in_terminal(state: &StateController, id: &str, argv: &[String], env: Env) -> bool {
     if !id.starts_with(AUTH_PTY_PREFIX) || argv.is_empty() || service().is_fatal() {
         return false;
     }
-    let shell = settings_shell(ctx);
+    let shell = settings_shell(state);
     let launch = command_launch(argv, shell_kind(shell.as_deref()), &env);
     let mut req = aux_request(id, String::new(), env, shell.as_deref());
     req.command = None;
@@ -132,7 +114,7 @@ impl InstallDeps for AppInstallDeps {
         unimux_core::home::home_dir().to_string_lossy().into_owned()
     }
     fn shell(&self) -> Option<String> {
-        self.ctx.upgrade().and_then(|c| settings_shell(&c))
+        self.ctx.upgrade().and_then(|c| settings_shell(&c.state))
     }
     fn env(&self) -> Env {
         process_env()
@@ -178,7 +160,7 @@ impl InstallDeps for AppInstallDeps {
         if service().is_fatal() {
             return Err("terminals are not running".into());
         }
-        let shell = settings_shell(&ctx);
+        let shell = settings_shell(&ctx.state);
         if service().spawn(aux_request(&spec.id, spec.command, spec.env, shell.as_deref()), true) {
             Ok(())
         } else {

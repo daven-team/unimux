@@ -35,6 +35,7 @@ import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewp
 import { snapCharWidth } from '../../../shared/cellWidth';
 import { asksOnScreen, codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
+import type { ScreenRow, ScreenText } from '../../../shared/commandScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
 // The background of a cell card (--surface-card): a local terminal draws on the card itself (1.0.7).
@@ -171,6 +172,9 @@ export interface EnsureOptions {
   /** A provider TUI that reports no turn end itself: its status is guessed from output and title (see tuiStatus.ts). */
   approximate?: boolean;
   onFontSize?: (size: number) => void;
+  /** The size its pty has already, for a terminal that may never be shown: without a box to fit to it would stay at 80 x 24. */
+  cols?: number;
+  rows?: number;
 }
 
 class TerminalManager {
@@ -652,6 +656,7 @@ class TerminalManager {
       // ConPTY reflows its own buffer on a resize, the line with the cursor too, and does not redraw it: xterm has to reflow
       // that line as well, or the next output lands where ConPTY thinks the reflowed prompt ends (text over the old prompt).
       ...(window.mc.platform === 'win32' && opts.remote !== true ? { windowsPty: { backend: 'conpty' as const, buildNumber: this.buildNumber || 26100 }, reflowCursorLine: true } : {}),
+      ...(opts.cols && opts.rows ? { cols: opts.cols, rows: opts.rows } : {}),
       rightClickSelectsWord: false,
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 1,
@@ -1696,6 +1701,23 @@ class TerminalManager {
       else lines.push(text);
     }
     return lines;
+  }
+
+  /**
+   * 1.3.0: the newest rows of a terminal as text, shown or not, for the windows that run a command out of sight
+   * (shared/commandScreen.ts); null when it is gone.
+   */
+  readScreen(cellId: string, max = 400): ScreenText | null {
+    const e = this.entries.get(cellId);
+    if (!e) return null;
+    const buffer = e.term.buffer.active;
+    const skipped = Math.max(0, buffer.length - max);
+    const rows: ScreenRow[] = [];
+    for (let y = skipped; y < buffer.length; y++) {
+      const line = buffer.getLine(y);
+      rows.push({ text: line?.translateToString(!buffer.getLine(y + 1)?.isWrapped) ?? '', wrapped: line?.isWrapped === true });
+    }
+    return { rows, cols: e.term.cols, cursorRow: buffer.baseY + buffer.cursorY - skipped, cursorCol: buffer.cursorX, quietMs: performance.now() - (e.outputAt ?? e.createdAt) };
   }
 
   /** Something is on the screen (any non-blank cell in view). */

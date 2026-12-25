@@ -1,14 +1,17 @@
-// The sign-in window of a provider beyond Claude and Codex: its command in a terminal, a sign-in in the browser without a
-// terminal (ACP), or an API key for the vault. The app decides when a sign-in is done; closing the window ends one that runs.
-import { useEffect, useRef, useState } from 'react';
+// The sign-in window of a provider beyond Claude and Codex: its command (SignInScreen.tsx shows the terminal only when it has
+// to), a sign-in in the browser without a terminal (ACP), or an API key for the vault. The app decides when a sign-in is done; closing the window ends one that runs.
+import { useEffect, useState } from 'react';
+import { AUX_TERMINAL, needsTerminal, withoutLinkSecrets } from '../../../shared/commandScreen';
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_ENV_VALUE, providerDisplayName, providerSignInMethods, type ProviderId, type ProviderSignInState, type ProviderSignInStart } from '../../../shared/providers';
 import type { ProviderSignInMethod } from '../../../shared/providers.gen';
+import { maskSecrets } from '../../../shared/secretMask';
+import { SignInScreen } from '../components/SignInScreen';
 import { useI18n } from '../i18n';
 import { closeModal, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
-import { Button, Callout, Dialog, Field, Input, Spinner, toast } from '../ui';
-import { signInMethodLabel } from './signIn';
+import { Button, Callout, Dialog, Field, Input, toast } from '../ui';
+import { signInChoices } from './signIn';
 
 const CLOSE_AFTER_SUCCESS_MS = 1200;
 
@@ -28,9 +31,9 @@ export function SignInDialog({ provider, method }: { provider: ProviderId; metho
   return (
     <Dialog open onClose={closeModal} title={tr('Zaloguj się do {name}', { name })} testId="dialog-provider-signin" footer={<Button onClick={closeModal}>{tr('Anuluj')}</Button>}>
       <div className="providers-signin-methods">
-        {methods.map((m, index) => (
+        {signInChoices(methods).map(({ index, label, command }) => (
           <Button key={index} testId={`provider-signin-choose-${index}`} onClick={() => setChosen(index)}>
-            {tr(signInMethodLabel(m))}{m.command ? <> <code>{m.command}</code></> : null}
+            {tr(label)}{command ? <> <code>{command}</code></> : null}
           </Button>
         ))}
       </div>
@@ -93,7 +96,6 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
   const [state, setState] = useState<ProviderSignInState | null>(null);
   /** "Spróbuj ponownie" starts the next one. */
   const [attempt, setAttempt] = useState(0);
-  const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,7 +112,7 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
       if (answer.ok) {
         session = answer.sessionId;
         pty = answer.ptyId;
-        if (pty) terminals.ensure(pty, { fontSize: 13, agent: false });
+        if (pty) terminals.ensure(pty, AUX_TERMINAL);
       }
       setStart(answer);
     });
@@ -122,18 +124,7 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
     };
   }, [id, index, attempt]);
 
-  const ptyId = start?.ok ? start.ptyId : undefined;
-  useEffect(() => {
-    const el = container.current;
-    if (!ptyId || !el) return;
-    terminals.attach(ptyId, el);
-    terminals.focus(ptyId);
-    // Back from the browser: a code may have to be pasted into this terminal.
-    const refocus = () => terminals.focus(ptyId);
-    window.addEventListener('focus', refocus);
-    return () => { window.removeEventListener('focus', refocus); terminals.detach(ptyId, el); };
-  }, [ptyId]);
-
+  const ptyId = start?.ok ? start.ptyId ?? null : null;
   const current = start?.ok && state?.sessionId === start.sessionId ? state : null;
   const phase = start && !start.ok ? 'failed' : current?.phase ?? 'running';
   const waiting = phase === 'running' || phase === 'browserOpened';
@@ -144,12 +135,13 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
     return () => clearTimeout(timer);
   }, [phase]);
 
-  let line: string;
+  let line = '';
   if (phase === 'done') line = tr('Zalogowano do {name}', { name });
   else if (phase === 'timeout') line = tr('Logowanie przerwane po 10 minutach');
-  else if (phase === 'failed') line = start && !start.ok ? tr(START_ERRORS[start.error] ?? 'Logowanie nie powiodło się', { name }) : tr('Logowanie nie powiodło się');
-  else if (phase === 'browserOpened') line = tr('Dokończ logowanie w przeglądarce. Okno zamknie się samo, gdy logowanie się powiedzie.');
-  else line = tr('Czekam na logowanie…');
+  else if (phase === 'failed') line = start && !start.ok ? tr(START_ERRORS[start.error] ?? 'Logowanie nie powiodło się', { name })
+    : ptyId && !current?.message ? tr('Program zakończył logowanie bez powodzenia. Spróbuj ponownie albo sprawdź w szczegółach, co napisał.') : tr('Logowanie nie powiodło się');
+  // What the program said may quote an address with a code in it.
+  const detail = phase === 'failed' && current?.message && current.message !== 'cancelled' ? `: ${maskSecrets(withoutLinkSecrets(current.message))}` : '';
 
   return (
     <Dialog
@@ -158,20 +150,20 @@ function SignInSession({ id, name, method, index }: FormProps & { index: number 
       // A stray press or Esc must not end a sign-in that runs; "Anuluj" does.
       dismissable={!waiting}
       title={tr('Zaloguj się do {name}', { name })}
-      size="lg"
+      initialFocus="dialog"
+      className="auth-dialog"
       testId="dialog-provider-signin"
       footer={<>
         {phase === 'failed' || phase === 'timeout' ? <Button variant="primary" testId="provider-signin-retry" onClick={() => setAttempt((n) => n + 1)}>{tr('Spróbuj ponownie')}</Button> : null}
         <Button testId="provider-signin-cancel" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</Button>
       </>}
     >
-      {waiting && method.hint && <p className="providers-note">{tr('Wpisz {command} w terminalu, dokończ logowanie i zamknij program.', { command: method.hint })}</p>}
-      {/* Esc belongs to the program in the terminal. */}
-      {ptyId && <div data-testid="provider-signin-terminal" data-ui-own-escape="" className="providers-signin-terminal" ref={container} />}
-      <div role="status" data-testid="provider-signin-status" data-phase={phase}>
-        {waiting ? <span className="providers-signin-wait"><Spinner />{line}</span>
-          : <Callout tone={phase === 'done' ? 'ok' : 'danger'}>{line}{phase === 'failed' && current?.message && current.message !== 'cancelled' ? `: ${current.message}` : ''}</Callout>}
-      </div>
+      <SignInScreen
+        provider={id} ptyId={ptyId} command={method.command ?? undefined} isWaiting={waiting} browserOpened={phase === 'browserOpened'}
+        inTerminal={needsTerminal(method)} hint={method.hint}
+        result={<Callout tone={phase === 'done' ? 'ok' : 'danger'}>{line}{detail}</Callout>} isFailure={phase !== 'done'}
+        status={{ 'data-testid': 'provider-signin-status', 'data-phase': phase }} terminalTestId="provider-signin-terminal"
+      />
     </Dialog>
   );
 }

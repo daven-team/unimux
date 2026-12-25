@@ -12,7 +12,9 @@ use serde_json::Value;
 use tokio::task::AbortHandle;
 use zeroize::Zeroizing;
 
-use super::{Fut, LoginError, LoginStartResult, LoginState, LoginStatus, LoginTimings, PtySpec, dir_text, new_session_ids};
+use super::{
+    Fut, LAST_LOOKS, LoginError, LoginStartResult, LoginState, LoginStatus, LoginTimings, PtySpec, dir_text, new_session_ids,
+};
 use crate::codex::{CODEX_PROFILE_LOGIN, CodexAccount, CodexIdentity, compare_codex_identity, is_codex_account_id};
 use crate::codex_store::{CodexAccountsStore, CodexPatch, CodexStoreError};
 use crate::identity::IdentityMatch;
@@ -21,7 +23,7 @@ use crate::identity::IdentityMatch;
 pub trait CodexLoginDeps: Send + Sync + 'static {
     fn store(&self) -> &CodexAccountsStore;
     /// Starts the login terminal; false when it could not be started.
-    fn spawn_pty(&self, spec: PtySpec) -> bool;
+    fn spawn_pty(&self, spec: PtySpec) -> Fut<bool>;
     fn kill_pty(&self, id: &str);
     /// Fingerprint (never the token) of the profile's auth.json login, `None` when there is none.
     fn fingerprint(&self, dir: PathBuf) -> Fut<Result<Option<String>, ()>>;
@@ -53,6 +55,8 @@ struct State {
     initial: Option<String>,
     ended: bool,
     polling: bool,
+    /// The login command ended: how many looks are left.
+    looks_left: Option<u8>,
     timers: Vec<(u64, AbortHandle)>,
     poll: Option<AbortHandle>,
 }
@@ -178,7 +182,7 @@ impl CodexLoginManager {
             ("OPENAI_API_KEY".to_string(), String::new()),
             ("CODEX_API_KEY".to_string(), String::new()),
         ];
-        if !self.deps.spawn_pty(PtySpec { id: pty_id.clone(), env, command: CODEX_PROFILE_LOGIN.to_string() }) {
+        if !self.deps.spawn_pty(PtySpec { id: pty_id.clone(), env, command: CODEX_PROFILE_LOGIN.to_string() }).await {
             self.end(&session);
             self.discard(&session);
             return LoginStartResult::refused("spawn");
@@ -224,6 +228,13 @@ impl CodexLoginManager {
         self.rt.spawn(async move { me.undo(&session).await });
     }
 
+    /// The login terminal ended by itself (see [`LoginManager::exited`](super::claude::LoginManager::exited)).
+    pub fn exited(&self, pty_id: &str) -> bool {
+        let Some(session) = self.current.lock().clone().filter(|s| s.pty_id == pty_id) else { return false };
+        session.st.lock().looks_left = Some(LAST_LOOKS);
+        true
+    }
+
     /// The record is being removed: its login session ends without putting anything back.
     pub fn cancel_for(&self, id: &str) {
         let session = self.current.lock().clone().filter(|s| s.target == Target::Account(id.to_string()));
@@ -239,10 +250,10 @@ impl CodexLoginManager {
         }
     }
 
-    /// One poll; true once the polls stop: the login wrote its file, or the session ended (a poll task its end did not
-    /// abort must not wake forever).
+    /// One poll; true once the polls stop: the login wrote its file, its command ended without one, or the
+    /// session ended (a poll task its end did not abort must not wake forever).
     async fn tick(&self, session: &Arc<Session>) -> bool {
-        {
+        let last_look = {
             let mut st = session.st.lock();
             if st.ended {
                 return true;
@@ -251,19 +262,30 @@ impl CodexLoginManager {
                 return false;
             }
             st.polling = true;
-        }
+            st.looks_left = st.looks_left.map(|left| left.saturating_sub(1));
+            st.looks_left == Some(0)
+        };
         let fingerprint = self.deps.fingerprint(session.dir.clone()).await.unwrap_or(None);
-        {
+        let has_login = {
             let mut st = session.st.lock();
             st.polling = false;
             if st.ended {
                 return true;
             }
-            if fingerprint.is_none() || fingerprint == st.initial {
+            let has_login = fingerprint.is_some() && fingerprint != st.initial;
+            if !has_login && !last_look {
                 return false;
             }
             // This task stops by itself.
             st.poll = None;
+            has_login
+        };
+        if !has_login {
+            let s = session.clone();
+            self.later(session, std::time::Duration::ZERO, move |me| {
+                async move { me.fail(&s, LoginError::Exited).await }.boxed()
+            });
+            return true;
         }
         // Codex writes the file once; a short pause lets the write settle before it is read.
         let s = session.clone();
