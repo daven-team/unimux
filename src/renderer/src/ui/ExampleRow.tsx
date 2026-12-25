@@ -1,0 +1,66 @@
+import type { KeyboardEvent, MouseEvent } from 'react';
+import { Icon } from './Icon';
+import type { CommonProps } from './types';
+import { cx } from './cx';
+import './ExampleRow.css';
+
+/**
+ * Whether an example is only the beginning of a message: it ends with a colon, or has a `{{placeholder}}` to fill in. It goes
+ * into the field then and is never sent as it is.
+ */
+export function isUnfinishedExample(text: string): boolean {
+  return /[:：]\s*$/.test(text) || text.includes('{{');
+}
+
+export type ExampleRowProps = CommonProps & {
+  /** The sentence, which is exactly what is sent. */
+  text: string;
+  /** A click, Enter or Space. */
+  onSend: (text: string) => void;
+  /** Shift with a click or Enter, the right button or the menu key, and every way on an unfinished example. */
+  onFill: (text: string) => void;
+  disabled?: boolean;
+};
+
+/** One example to click: the sentence and a small arrow that says a click sends it (a pencil on one that goes to the field). */
+export function ExampleRow({ text, onSend, onFill, disabled = false, testId, className }: ExampleRowProps) {
+  const fills = isUnfinishedExample(text);
+  const onClick = (e: MouseEvent) => {
+    // The second click of a double click would send it twice.
+    if (e.detail > 1) return;
+    (fills || e.shiftKey ? onFill : onSend)(text);
+  };
+  return (
+    <button
+      type="button"
+      className={cx('ui-example-row', className)}
+      disabled={disabled}
+      data-testid={testId}
+      data-example={fills ? 'fill' : 'send'}
+      onClick={onClick}
+      // A key that is held down clicks again and again.
+      onKeyDown={(e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}
+      onContextMenu={(e) => { e.preventDefault(); if (!disabled) onFill(text); }}
+    >
+      <span className="ui-example-row__text">{text}</span>
+      <Icon name={fills ? 'edit' : 'send'} size={14} className="ui-example-row__icon" />
+    </button>
+  );
+}
+
+export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'disabled'> & {
+  examples: readonly string[];
+  ariaLabel: string;
+  /** The test id of a row by its place. */
+  rowTestId?: (index: number) => string;
+};
+
+/** The examples of an empty chat, page or field, one under the other. */
+export function ExampleList({ examples, ariaLabel, rowTestId, testId, className, ...row }: ExampleListProps) {
+  if (!examples.length) return null;
+  return (
+    <ul aria-label={ariaLabel} className={cx('ui-example-list', className)} data-testid={testId}>
+      {examples.map((text, i) => <li key={i}><ExampleRow {...row} text={text} testId={rowTestId?.(i)} /></li>)}
+    </ul>
+  );
+}

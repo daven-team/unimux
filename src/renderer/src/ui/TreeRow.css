@@ -1,0 +1,23 @@
+/* TreeRow: --row-h high, --row-h-2 with a second line. The remark gives up its room before the name does. No motion. */
+.ui-tree-row {
+  display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-width: 0; height: var(--row-h); padding: 0 var(--space-4);
+  border-radius: var(--radius-xs); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;
+  cursor: default; user-select: none;
+}
+.ui-tree-row--two { gap: var(--space-4); height: var(--row-h-2); border-radius: var(--radius-sm); }
+.ui-tree-row__chevron { display: grid; flex: none; place-items: center; align-self: stretch; width: var(--icon-lg); margin-right: calc(-1 * var(--space-1)); color: var(--text-muted); }
+.ui-tree-row__chevron > .is-open { transform: rotate(90deg); }
+.ui-tree-row__icon { display: grid; flex: none; place-items: center; color: var(--text-secondary); }
+.ui-tree-row__text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.ui-tree-row__line { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
+.ui-tree-row__name { flex: 0 1 auto; }
+.ui-tree-row__remark { flex: 0 20 auto; color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-tree-row__second { color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-tree-row__state { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ui-tree-row__actions { display: none; flex: none; align-items: center; gap: var(--space-1); }
+.ui-tree-row.is-dimmed .ui-tree-row__name, .ui-tree-row.is-dimmed .ui-tree-row__icon { color: var(--text-muted); }
+
+.ui-tree-row:hover, .ui-tree-row.is-hover { background: var(--surface-hover); }
+.ui-tree-row.is-selected, .ui-tree-row.is-selected:hover, .ui-tree-row.is-selected.is-hover { background: var(--accent-soft); }
+.ui-tree-row:hover > .ui-tree-row__actions, .ui-tree-row.is-hover > .ui-tree-row__actions, .ui-tree-row:focus-within > .ui-tree-row__actions, .ui-tree-row.is-focus > .ui-tree-row__actions { display: inline-flex; }
+.ui-tree-row:focus-visible, .ui-tree-row.is-focus { outline: 1px solid var(--accent); outline-offset: -1px; }

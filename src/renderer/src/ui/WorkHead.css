@@ -1,0 +1,24 @@
+/* WorkHead: the --head-h row over the work. The parts of the path before the last give up their room first, then the state,
+   then the name of the thing; in a narrow work the action is its icon. The .is-hover and .is-focus twins are the gallery's. */
+.ui-work-head {
+  container-type: inline-size; flex: none; box-sizing: border-box; min-width: 0; border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+.ui-work-head__row { display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; height: calc(var(--head-h) - 1px); padding: 0 var(--space-4) 0 var(--space-6); }
+.ui-work-head__mark { display: grid; flex: none; place-items: center; width: var(--icon-lg); color: var(--text-secondary); }
+.ui-work-head__dot { width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; }
+
+.ui-work-head__path { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-size: var(--text-md); font-weight: var(--weight-regular); line-height: 1.4; }
+.ui-work-head__step { flex: 0 1000 auto; box-sizing: border-box; min-width: 2.4em; color: var(--text-secondary); }
+.ui-work-head__step:last-child { flex-shrink: 1; min-width: 0; color: var(--text-primary); font-weight: var(--weight-medium); }
+.ui-work-head__step.is-link {
+  margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-xs); background: transparent;
+  font: inherit; text-align: start; cursor: pointer;
+}
+.ui-work-head__step.is-link:hover, .ui-work-head__step.is-link.is-hover { background: var(--surface-hover); color: var(--text-primary); }
+.ui-work-head__step.is-link:focus-visible, .ui-work-head__step.is-link.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-work-head__sep { color: var(--text-muted); }
+.ui-work-head__state { flex: 0 .3 auto; color: var(--text-secondary); font-size: var(--text-sm); }
+
+.ui-work-head__controls { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-3); min-width: 0; }
+.ui-work-head__row > .ui-button { flex: none; }

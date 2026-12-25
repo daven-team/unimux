@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { act, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, blur, mount, press, typeInto } from './helpers/dom';
 
 // A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
 const base = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${base}index`); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'DetailForm', 'ExampleRow'].map((file) => import(/* @vite-ignore */ `${base}${file}`)))); h = (await import('react')).createElement; });
 
 describe('form controls', () => {
   it('Field ties label, hint and error to its control', async () => {
@@ -52,6 +53,85 @@ describe('form controls', () => {
     expect(radios.map((r) => r.getAttribute('tabindex'))).toEqual(['-1', '0']);
     await press(radios[1], 'ArrowLeft');
     expect(onChange).toHaveBeenLastCalledWith('agent');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe('DetailForm', () => {
+  /** A form whose field under "Więcej" is wrong after a save. */
+  const form = (onSave: () => void, props: object = {}) => {
+    function Demo() {
+      const [timeout, setTimeoutValue] = useState('x');
+      const [isTried, setTried] = useState(false);
+      const error = isTried && !/^\d+$/.test(timeout) ? 'Podaj liczbę' : null;
+      return h(ui.DetailForm, { 'aria-label': 'Połączenie', submitLabel: 'Połącz', secondary: h(ui.Button, null, 'Testuj'), onSubmit: () => { setTried(true); onSave(); }, ...props },
+        h(ui.FormGroup, { title: 'Logowanie' }, h(ui.Field, { label: 'Użytkownik' }, h(ui.Input, { value: 'ada', onChange: () => undefined }))),
+        h(ui.FormMore, { invalid: !!error }, h(ui.Field, { label: 'Limit czasu', error }, h(ui.Input, { value: timeout, onChange: setTimeoutValue }))));
+    }
+    return h(Demo);
+  };
+  const submit = async (container: HTMLElement) => { await act(async () => { container.querySelector<HTMLElement>('button[type="submit"]')!.click(); }); };
+
+  it('opens "Więcej" for an error inside and puts the focus there, once', async () => {
+    const onSave = vi.fn();
+    const { container } = await mount(form(onSave));
+    const more = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Więcej')!;
+    expect([more.getAttribute('aria-expanded'), container.querySelectorAll('input').length, container.querySelectorAll('.ui-button--primary').length]).toEqual(['false', 1, 1]);
+    expect(await axeViolations(container)).toEqual([]);
+    await submit(container);
+    const wrong = container.querySelectorAll('input')[1];
+    expect([onSave.mock.calls.length, more.getAttribute('aria-expanded'), document.activeElement === wrong]).toEqual([1, 'true', true]);
+    // It cannot be folded over what is wrong, and typing elsewhere keeps the focus.
+    await act(async () => { more.click(); });
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    const user = container.querySelector('input')!;
+    user.focus();
+    await typeInto(wrong, 'y');
+    expect(document.activeElement).toBe(user);
+    await typeInto(wrong, '30');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => { more.click(); });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('opens "Więcej" when a value inside differs, also one that is read later; the user may fold it', async () => {
+    const more = (changed: boolean) => h(ui.FormMore, { changed }, h('i'));
+    const { container, rerender } = await mount(more(false));
+    expect(container.querySelector('i')).toBeNull();
+    await rerender(more(true));
+    expect(container.querySelector('i')).not.toBeNull();
+    await act(async () => { container.querySelector('button')!.click(); });
+    expect(container.querySelector('i')).toBeNull();
+  });
+  it('takes no second press while it works', async () => {
+    const onSave = vi.fn();
+    const { container } = await mount(form(onSave, { busy: true }));
+    await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExampleRow', () => {
+  it('knows the beginning of a message from a whole one', () => {
+    expect(['Napisz test do:', 'Napisz test do: \n', 'Streść {{plik}}'].map(ui.isUnfinishedExample)).toEqual([true, true, true]);
+    expect(['Sprawdź moje zmiany', 'Zapisz notatkę: co zostało do zrobienia', 'Użyj { }'].map(ui.isUnfinishedExample)).toEqual([false, false, false]);
+  });
+  it('a click sends once, Shift and the right button fill the field, a beginning is never sent', async () => {
+    const onSend = vi.fn(); const onFill = vi.fn();
+    const { container } = await mount(h(ui.ExampleList, { ariaLabel: 'Przykłady', examples: ['Sprawdź moje zmiany', 'Napisz test do:'], onSend, onFill }));
+    const [whole, start] = [...container.querySelectorAll('button')];
+    const click = (el: Element, init: MouseEventInit = {}, type = 'click') => { const e = new MouseEvent(type, { bubbles: true, cancelable: true, ...init }); el.dispatchEvent(e); return e; };
+    click(whole, { detail: 1 });
+    click(whole, { detail: 2 });
+    expect([onSend.mock.calls, onFill.mock.calls]).toEqual([[['Sprawdź moje zmiany']], []]);
+    click(whole, { shiftKey: true });
+    expect(click(whole, {}, 'contextmenu').defaultPrevented).toBe(true);
+    click(start);
+    expect([onSend.mock.calls.length, onFill.mock.calls.flat()]).toEqual([1, ['Sprawdź moje zmiany', 'Sprawdź moje zmiany', 'Napisz test do:']]);
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    whole.dispatchEvent(held);
+    expect(held.defaultPrevented).toBe(true);
+    expect([whole, start].map((b) => b.querySelector('svg')!.getAttribute('data-icon'))).toEqual(['send', 'edit']);
     expect(await axeViolations(container)).toEqual([]);
   });
 });

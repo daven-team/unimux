@@ -1,0 +1,67 @@
+import { Fragment, isValidElement, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
+import { ActionButton } from './ActionButton';
+import { Clip } from './Clip';
+import { Icon } from './Icon';
+import type { IconName } from './icons/registry';
+import { MoreButton } from './MoreButton';
+import type { Action, CommonProps, MenuItem } from './types';
+import { cx } from './cx';
+import './WorkHead.css';
+
+type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style' | 'children' | 'title'>;
+
+/** What stands in front of the path: an icon, a dot in a colour of the user, or a small drawing (a face, the kind of a database). */
+export type HeadMark = IconName | { dot: string } | ReactElement;
+
+/** One part of "where I am"; with `onClick` it leads back there. */
+export type HeadStep = string | { label: string; onClick?: () => void; testId?: string };
+
+export type WorkHeadProps = CommonProps & NativeDivProps & {
+  mark?: HeadMark;
+  /** Where I am, the thing itself last. The parts before it give up their room first. */
+  path: readonly HeadStep[];
+  /** One state, if there is one ("Tylko odczyt"). */
+  state?: ReactNode;
+  /** A field or a switch that belongs to the thing (a filter, preview or source), before the action. */
+  children?: ReactNode;
+  /** The one main action. `primary` fills it: at most one filled button in a view. */
+  action?: Action & { primary?: boolean };
+  /** Everything needed once a day; no items, no "...". */
+  more?: readonly MenuItem[];
+  moreTestId?: string;
+  ref?: Ref<HTMLDivElement>;
+};
+
+function Mark({ mark }: { mark: HeadMark }) {
+  if (typeof mark === 'string') return <Icon name={mark} size={16} />;
+  if (isValidElement(mark)) return mark;
+  return <span className="ui-work-head__dot" data-user-color="" style={{ background: (mark as { dot: string }).dot }} />;
+}
+
+/** The first row of the work (--head-h): what it is and where, one state, one action, and "..." for the rest. */
+export function WorkHead({ mark, path, state, children, action, more, moreTestId, testId, className, ref, ...rest }: WorkHeadProps) {
+  return (
+    <div {...rest} ref={ref} className={cx('ui-work-head', className)} data-testid={testId}>
+      <div className="ui-work-head__row">
+        {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
+        <h2 className="ui-work-head__path">
+          {path.map((step, i) => {
+            const { label, onClick, testId: stepId } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined } : step;
+            return (
+              <Fragment key={i}>
+                {i > 0 ? <Icon name="chevron-right" size={12} className="ui-work-head__sep" /> : null}
+                {onClick
+                  ? <button type="button" className="ui-work-head__step is-link" data-testid={stepId} onClick={onClick}><Clip>{label}</Clip></button>
+                  : <span className="ui-work-head__step" data-testid={stepId}><Clip>{label}</Clip></span>}
+              </Fragment>
+            );
+          })}
+        </h2>
+        {state != null && state !== false && state !== '' ? <Clip className="ui-work-head__state">{state}</Clip> : null}
+        <div className="ui-work-head__controls">{children}</div>
+        {action ? <ActionButton action={action} variant={action.primary ? 'primary' : 'ghost'} size="sm" collapses /> : null}
+        <MoreButton items={more} size="sm" testId={moreTestId} />
+      </div>
+    </div>
+  );
+}

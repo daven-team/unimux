@@ -1,0 +1,107 @@
+// PageFrame: the frame of every page of the rail. A title, at most one main button, "..." for the rest, and one look for each
+// state a page can be in. It scrolls with its host (RailViewHost), head included. Not exported from ui/index: pages load on
+// demand, and so does this.
+import type { HTMLAttributes, ReactNode, Ref } from 'react';
+import { ActionButton } from './ActionButton';
+import { Icon } from './Icon';
+import { MoreButton } from './MoreButton';
+import { Problem } from './Problem';
+import { Skeleton } from './Skeleton';
+import { Tabs, type TabDef } from './Tabs';
+import { useUiText } from './text';
+import type { Action, CommonProps, MenuItem } from './types';
+import { cx } from './cx';
+import './PageFrame.css';
+
+/** The screen of a page that has nothing to show yet: a drawing, one or two short lines and the one button that changes it. */
+type EmptyScreen = {
+  title: string;
+  /** One sentence. */
+  text?: string;
+  /** A PageArt; it goes when the window is low and `content` needs the room. */
+  art?: ReactNode;
+  /** A large quiet drawing across the whole page, behind the words. */
+  behind?: ReactNode;
+  /** A field, examples: another way to fill the page than the button. */
+  content?: ReactNode;
+};
+
+export type PageState =
+  /** Not read yet. `shape`: skeletons in the shape of what comes, else three rows. */
+  | { kind: 'loading'; shape?: ReactNode }
+  /** Reading failed; `text` where another sentence says more than "Nie udało się wczytać tego widoku.". */
+  | { kind: 'error'; onRetry: () => void; text?: string; raw?: string | null; onCopyDiagnostics?: () => void }
+  | EmptyScreen & { kind: 'empty'; action?: Action }
+  /** The page needs a project, or a signed-in provider: its button is the way there, never a grey one. */
+  | EmptyScreen & { kind: 'noProject' | 'signedOut'; action: Action };
+
+type NativeSectionProps = Omit<HTMLAttributes<HTMLElement>, 'className' | 'style' | 'children' | 'title'>;
+
+export type PageFrameProps = CommonProps & NativeSectionProps & {
+  title: string;
+  /** Only with two or more. */
+  tabs?: { value: string; tabs: readonly TabDef[]; onChange: (id: string) => void; ariaLabel: string; testId?: string };
+  /** Filters and periods, between the title and the main button. */
+  controls?: ReactNode;
+  /** The one main button. An empty page has its button in the middle, one that failed has "Spróbuj ponownie": neither draws it. */
+  primary?: Action;
+  /** The settings of the page and what is needed once a day. */
+  more?: readonly MenuItem[];
+  moreTestId?: string;
+  /** Data of a newer version, a folder that cannot be written: one quiet line, and no button that would fail. */
+  readOnly?: string | null;
+  /** `list` 760 px, `wide` 1080 px, `full` as wide as the work. */
+  width?: 'list' | 'wide' | 'full';
+  /** Without a state the page shows its children. */
+  state?: PageState | null;
+  children?: ReactNode;
+  ref?: Ref<HTMLElement>;
+};
+
+function Loading({ shape }: { shape?: ReactNode }) {
+  if (shape != null) return shape;
+  return (
+    <div className="ui-page__loading">
+      <Skeleton height={48} radius="lg" />
+      <div aria-hidden="true"><Skeleton height={48} radius="lg" /></div>
+      <div aria-hidden="true"><Skeleton height={48} radius="lg" /></div>
+    </div>
+  );
+}
+
+export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, width = 'wide', state, children, testId, className, ref, ...rest }: PageFrameProps) {
+  const tr = useUiText();
+  const empty = state && state.kind !== 'loading' && state.kind !== 'error' ? state : null;
+  const action = readOnly ? undefined : empty?.action;
+  const content = readOnly ? null : empty?.content;
+  return (
+    <section {...rest} ref={ref} className={cx('ui-page', className)} data-width={width} data-page-state={state?.kind ?? 'ready'} data-testid={testId}>
+      {empty?.behind != null ? <div className="ui-page__behind" aria-hidden="true">{empty.behind}</div> : null}
+      <header className="ui-page__head">
+        <h1 className="ui-page__title">{title}</h1>
+        <div className="ui-page__end">
+          {controls != null && !empty ? <div className="ui-page__controls">{controls}</div> : null}
+          {primary && !empty && !readOnly && state?.kind !== 'error' ? <ActionButton action={primary} variant="primary" collapses /> : null}
+          <MoreButton items={more} testId={moreTestId} />
+        </div>
+        {tabs && tabs.tabs.length > 1 ? <Tabs {...tabs} className="ui-page__tabs" /> : null}
+        {readOnly ? <p className="ui-page__note"><Icon name="info" size={14} />{readOnly}</p> : null}
+      </header>
+      {empty ? (
+        <div className={cx('ui-page__empty', content != null && 'has-content')}>
+          {empty.art}
+          <h2 className="ui-page__empty-title">{empty.title}</h2>
+          {empty.text ? <p className="ui-page__empty-text">{empty.text}</p> : null}
+          {action ? <ActionButton action={action} variant="primary" size="lg" className="ui-page__empty-action" /> : null}
+          {content != null ? <div className="ui-page__empty-content">{content}</div> : null}
+        </div>
+      ) : (
+        <div className="ui-page__body">
+          {state?.kind === 'loading' ? <Loading shape={state.shape} />
+            : state?.kind === 'error' ? <Problem raw={state.raw} onCopyDiagnostics={state.onCopyDiagnostics} action={{ label: tr('Spróbuj ponownie'), onClick: state.onRetry }}>{state.text ?? tr('Nie udało się wczytać tego widoku.')}</Problem>
+              : children}
+        </div>
+      )}
+    </section>
+  );
+}

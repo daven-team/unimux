@@ -1,13 +1,53 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const uiBase = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = await import(/* @vite-ignore */ `${uiBase}index`); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'TreeRow', 'Facts'].map((file) => import(/* @vite-ignore */ `${uiBase}${file}`)))); h = (await import('react')).createElement; });
 
 describe('lists', () => {
+  it('TreeRow says its level, whether it is open and chosen; the chevron and the actions keep their clicks', async () => {
+    const [choose, toggle, act] = [vi.fn(), vi.fn(), vi.fn()];
+    const { container } = await mount(h('div', { role: 'tree', 'aria-label': 'Bazy danych' },
+      h(ui.TreeRow, { name: 'atlas', depth: 0, open: true, onToggle: toggle, onClick: choose, tabIndex: 0, actions: h(ui.IconButton, { icon: 'edit', label: 'Edytuj', onClick: act }) }),
+      h(ui.TreeRow, { name: 'products', remark: 'tabela', depth: 1, selected: true, onClick: choose, style: { top: 26 } })));
+    const [atlas, products] = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const aria = (el: Element) => ['aria-level', 'aria-expanded', 'aria-selected'].map((name) => el.getAttribute(name));
+    expect([aria(atlas), aria(products)]).toEqual([['1', 'true', 'false'], ['2', null, 'true']]);
+    expect([products.style.top, parseInt(products.style.paddingLeft) > parseInt(atlas.style.paddingLeft)]).toEqual(['26px', true]);
+    atlas.querySelector<HTMLElement>('.ui-tree-row__chevron')!.click();
+    atlas.querySelector('button')!.click();
+    expect([toggle.mock.calls.length, act.mock.calls.length, choose.mock.calls.length]).toEqual([1, 1, 0]);
+    // A row with nothing inside has no chevron to press: its place is part of the row.
+    products.querySelector<HTMLElement>('.ui-tree-row__chevron')!.click();
+    expect(choose).toHaveBeenCalledTimes(1);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('TreeRow in a flat list has no place for a chevron and takes the role of its list', async () => {
+    const { container } = await mount(h('div', { role: 'listbox', 'aria-label': 'Hosty' }, h(ui.TreeRow, { role: 'option', name: 'web-1', second: 'alice@10.0.0.4' })));
+    const row = container.querySelector('[role="option"]')!;
+    expect([row.querySelector('.ui-tree-row__chevron'), row.getAttribute('aria-level'), row.textContent]).toEqual([null, null, 'web-1alice@10.0.0.4']);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('rows, heads and feet are as high as the numbers virtual lists compute with', async () => {
+    const css = (name: string) => readFileSync(`src/renderer/src/ui/${name}.css`, 'utf8');
+    expect(css('TreeRow')).toContain('height: var(--row-h);');
+    expect(css('TreeRow')).toMatch(/--two \{[^}]*height: var\(--row-h-2\)/);
+    expect(css('WorkHead')).toContain('var(--head-h)');
+    expect(css('FootBar')).toContain('min-height: var(--foot-h)');
+    const { ROW_H, ROW_H_2, HEAD_H, FOOT_H } = await import(/* @vite-ignore */ `${uiBase}../theme/tokens`);
+    expect([ROW_H, ROW_H_2, HEAD_H, FOOT_H]).toEqual([26, 48, 36, 28]);
+  });
+  it('Facts pairs names with values and leaves out what is not known', async () => {
+    const { container, rerender } = await mount(h(ui.Facts, { items: [{ label: 'Koszt', value: '0,42 $' }, { label: 'Gałąź', value: null }, { label: 'Zadania', value: 0 }] }));
+    expect([...container.querySelectorAll('dt, dd')].map((el) => el.textContent)).toEqual(['Koszt', '0,42 $', 'Zadania', '0']);
+    expect(await axeViolations(container)).toEqual([]);
+    await rerender(h(ui.Facts, { items: [{ label: 'Gałąź', value: '' }] }));
+    expect(container.querySelector('dl')).toBeNull();
+  });
   it('Item: the whole row clicks, actions do not', async () => {
     const onClick = vi.fn(); const act = vi.fn();
     const { container } = await mount(h(ui.PanelList, { ariaLabel: 'Projekty', role: 'listbox' },

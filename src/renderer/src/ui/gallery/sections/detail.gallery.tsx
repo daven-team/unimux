@@ -1,0 +1,103 @@
+// Gallery: detail. DetailForm in the right panel and in the work, "Więcej" closed and opened by an error, the examples (one is
+// only the start of a message) and Problem, with long German texts at 320 px.
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Button } from '../../Button';
+import { DetailForm, FormGroup, FormMore, FormRow } from '../../DetailForm';
+import { ExampleList, ExampleRow } from '../../ExampleRow';
+import { Field } from '../../Field';
+import { Icon } from '../../Icon';
+import { Input } from '../../Input';
+import { Problem } from '../../Problem';
+import { Select } from '../../Select';
+import type { GallerySection } from '../types';
+
+const NARROW = 320;
+const side: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 'var(--space-6)' };
+const box: CSSProperties = { display: 'flex', boxSizing: 'border-box', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' };
+const column: CSSProperties = { display: 'grid', gap: 'var(--space-5)' };
+const noop = () => {};
+
+/** A connection as a real form: an empty host, or a port that is no number, is wrong only after the button was used. */
+function Connection({ name, german = false, wrongMore = false, problem }: { name: string; german?: boolean; wrongMore?: boolean; problem?: ReactNode }) {
+  const [host, setHost] = useState('127.0.0.1');
+  const [port, setPort] = useState('5432');
+  const [user, setUser] = useState('');
+  const [password, setPassword] = useState('');
+  const [timeout, setTimeoutValue] = useState(wrongMore ? 'zwei Minuten' : '');
+  const [isTried, setTried] = useState(wrongMore);
+  const text = (en: string, de: string) => (german ? de : en);
+  const wrongTimeout = isTried && timeout !== '' && !/^\d+$/.test(timeout);
+  return (
+    <DetailForm
+      aria-label={name}
+      submitLabel={text('Connect', 'Verbindung herstellen')}
+      onSubmit={() => setTried(true)}
+      secondary={<Button variant="ghost" onClick={noop}>{text('Test', 'Testen')}</Button>}
+      problem={problem}
+    >
+      <FormRow narrowLast>
+        <Field label="Host" error={isTried && !host ? text('Enter an address', 'Geben Sie eine Adresse ein') : null}><Input value={host} onChange={setHost} /></Field>
+        <Field label="Port"><Input value={port} onChange={setPort} /></Field>
+      </FormRow>
+      <FormGroup title={text('Sign-in', 'Anmeldedaten')}>
+        <FormRow>
+          <Field label={text('User', 'Benutzername')}><Input value={user} onChange={setUser} /></Field>
+          <Field label={text('Password', 'Kennwort')}><Input type="password" value={password} onChange={setPassword} /></Field>
+        </FormRow>
+      </FormGroup>
+      <FormMore invalid={wrongTimeout}>
+        <Field label={text('Encryption', 'Verschlüsselung')}><Select value="prefer" onChange={noop}><option value="prefer">{text('When the server can', 'Wenn der Server sie unterstützt')}</option></Select></Field>
+        <Field label={text('Query timeout', 'Zeitlimit für Abfragen in Sekunden')} error={wrongTimeout ? text('Enter a number', 'Geben Sie eine Zahl ein') : null}><Input value={timeout} onChange={setTimeoutValue} /></Field>
+      </FormMore>
+    </DetailForm>
+  );
+}
+
+function Examples() {
+  const [said, setSaid] = useState('');
+  return (
+    <div style={{ ...column, width: 520 }}>
+      <ExampleList ariaLabel="Examples" examples={['Show me around this project', 'Check my changes and point out the bugs', 'Write a test for:']} onSend={(text) => setSaid(`Sent: ${text}`)} onFill={(text) => setSaid(`In the field: ${text}`)} />
+      <output className="ui-gallery-value">{said || 'Nothing yet'}</output>
+    </div>
+  );
+}
+
+const RAW = 'Error: connect ECONNREFUSED 127.0.0.1:5432\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n    code: ECONNREFUSED';
+
+export const section: GallerySection = {
+  id: 'detail',
+  title: 'Detail: form, examples, problem',
+  render: () => (
+    <>
+      <h3 className="ui-gallery-group-title">DetailForm in the work</h3>
+      <div style={{ ...box, width: 900, height: 420 }}><Connection name="Connection in the work" /></div>
+      <h3 className="ui-gallery-group-title">DetailForm in the right panel</h3>
+      <div style={side}>
+        <div style={{ ...box, width: NARROW, height: 480, background: 'var(--surface-sidebar)' }}><Connection name="Connection in the panel" /></div>
+        <div style={{ ...box, width: NARROW, height: 480, background: 'var(--surface-sidebar)' }}><Connection name="Verbindung" german wrongMore problem={<Problem raw={RAW}>Der Server hat die Verbindung abgelehnt.</Problem>} /></div>
+      </div>
+      <h3 className="ui-gallery-group-title">ExampleRow</h3>
+      <div style={side}>
+        <Examples />
+        <div style={{ ...column, gap: 'var(--space-2)', width: NARROW }}>
+          <ExampleRow className="is-hover" text="Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage" onSend={noop} onFill={noop} />
+          <ExampleRow className="is-focus" text="Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären" onSend={noop} onFill={noop} />
+          <ExampleRow text="Fasse die Datei {{Datei}} zusammen" onSend={noop} onFill={noop} />
+          <ExampleRow disabled text="Prüfe meine Änderungen" onSend={noop} onFill={noop} />
+        </div>
+      </div>
+      <h3 className="ui-gallery-group-title">Problem</h3>
+      <div style={side}>
+        <div style={{ ...column, width: 640 }}>
+          <Problem announce={false} action={{ label: 'Try again', onClick: noop }} raw={RAW} onCopyDiagnostics={noop}>Claude Code did not answer.</Problem>
+          <Problem announce={false} action={{ label: 'Sign in', onClick: noop }}>Sign in to Claude Code to write on.</Problem>
+          <Problem announce={false} mark={<Icon name="clock" size={16} />} action={{ label: 'Resume at 14:30', onClick: noop }}>The Claude limit is used up. It renews at 14:30.</Problem>
+        </div>
+        <div style={{ width: NARROW }}>
+          <Problem announce={false} action={{ label: 'Erneut versuchen', onClick: noop }} raw={RAW} onCopyDiagnostics={noop}>Die Unterhaltung konnte nicht vollständig geladen werden.</Problem>
+        </div>
+      </div>
+    </>
+  ),
+};
