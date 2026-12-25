@@ -477,6 +477,43 @@ async fn times_out_kills_the_terminal_and_discards_the_pending_profile() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_login_command_that_ends_without_a_login_fails_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new(dir.path());
+    let m = manager(&fake);
+    for request in
+        [json!({"provider": "claude", "target": {"type": "new"}}), json!({"provider": "codex", "target": {"type": "main"}})]
+    {
+        fake.states.lock().clear();
+        let (_, pty) = started(&m.start(&request).await);
+        assert!(!m.exited("auth:another"));
+        advance(20_000).await;
+        assert_eq!(fake.statuses(), vec![LoginStatus::Waiting]);
+        assert!(m.exited(&pty));
+        advance(1500 * 2 + 10).await;
+        assert_eq!(fake.statuses(), vec![LoginStatus::Waiting, LoginStatus::Failed]);
+        assert_eq!(fake.states.lock()[1].to_value()["error"], "exited");
+        assert!(!m.is_active());
+        assert!(!m.exited(&pty));
+    }
+    assert!(fake.store.list().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_command_that_ends_with_its_login_written_succeeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new(dir.path());
+    let m = manager(&fake);
+    let (_, pty) = started(&m.start(&json!({"provider": "claude", "target": {"type": "new"}})).await);
+    m.exited(&pty);
+    // The file shows only at the second look.
+    advance(1500 + 10).await;
+    *fake.fp.lock() = Some(SECRET.into());
+    advance(1500 * 3).await;
+    assert_eq!(fake.statuses(), vec![LoginStatus::Waiting, LoginStatus::Success]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn fail_active_ends_the_session_once() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Fake::new(dir.path());
@@ -562,13 +599,13 @@ impl CodexLoginDeps for CodexFake {
     fn store(&self) -> &CodexAccountsStore {
         &self.store
     }
-    fn spawn_pty(&self, spec: PtySpec) -> bool {
+    fn spawn_pty(&self, spec: PtySpec) -> Fut<bool> {
         self.spawned.lock().push(spec);
         let cancel = self.cancel_on_spawn.lock().take();
         if let Some(m) = cancel.and_then(|m| m.upgrade()) {
             m.dispose();
         }
-        true
+        async { true }.boxed()
     }
     fn kill_pty(&self, _id: &str) {}
     fn fingerprint(&self, _dir: PathBuf) -> Fut<Result<Option<String>, ()>> {
@@ -630,6 +667,25 @@ async fn codex_a_cancel_while_the_terminal_starts_stops_the_polls() {
     advance(1500 + 1000 + 10).await;
     assert!(fake.store.list().is_empty());
     assert!(fake.states.lock().iter().all(|s| s.status != LoginStatus::Success));
+}
+
+#[tokio::test(start_paused = true)]
+async fn codex_a_command_that_ends_without_a_login_fails_and_puts_the_card_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = codex_fake(dir.path());
+    let m = CodexLoginManager::new(fake.clone(), LoginTimings::CODEX, tokio::runtime::Handle::current());
+    let (id, _) = fake.store.prepare().unwrap();
+    fake.store.commit(&CodexAccount { id: id.clone(), added_at: 1.0, ..CodexAccount::default() }).unwrap();
+    let (_, pty) = started(&m.start(&json!({"type": "account", "id": id})).await);
+    assert!(!m.exited("auth:another"));
+    assert!(m.exited(&pty));
+    advance(1500 * 2 + 10).await;
+    let states: Vec<_> = fake.states.lock().iter().map(|s| (s.status, s.error)).collect();
+    assert_eq!(states, vec![(LoginStatus::Waiting, None), (LoginStatus::Failed, Some(LoginError::Exited))]);
+    assert_eq!(*fake.restored.lock(), vec![Some("old-auth".to_string())]);
+    assert!(!m.is_active());
+    advance(10 * 1500).await;
+    assert_eq!(Arc::strong_count(&m), 1);
 }
 
 #[tokio::test(start_paused = true)]

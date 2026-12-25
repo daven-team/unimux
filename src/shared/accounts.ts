@@ -126,8 +126,8 @@ export interface LoginState {
   email?: string;
   /** `mismatch` / error `restore` / `identity` of a card: the account the card belongs to (the login signed in `email` instead). */
   expected?: string;
-  /** `restore`: the login was another account and the card's previous login could not be put back (`expected` names the card). */
-  error?: 'timeout' | 'spawn' | 'identity' | 'restore';
+  /** `exited`: the login command ended without a login. `restore`: the login was another account and the card's previous login could not be put back (`expected` names the card). */
+  error?: 'timeout' | 'spawn' | 'identity' | 'restore' | 'exited';
   /** `duplicate`: the login is the account signed in to Claude Code (`main`) or a saved card (`saved`); `email` names that one. */
   duplicateOf?: 'main' | 'saved';
   /** `success` of a new account: its record, and `offerMain` when Claude Code has no main login it could replace. */

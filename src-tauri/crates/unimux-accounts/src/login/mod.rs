@@ -9,7 +9,7 @@
 //!   `CODEX_HOME` = the card's profile).
 //!
 //! Both start the command in an `auth:<uuid>` terminal, look at the credentials every 1.5 s (a fingerprint, never the token),
-//! settle, read the identity and decide; a login gives up after 10 minutes. Nothing here ever logs or sends a token; the
+//! settle, read the identity and decide; a login whose command ended without one has failed, and it gives up after 10 minutes. Nothing here ever logs or sends a token; the
 //! snapshots stay in memory and are wiped when dropped.
 
 pub mod claude;
@@ -89,6 +89,8 @@ pub enum LoginError {
     Spawn,
     Identity,
     Restore,
+    /// The login command ended without a login.
+    Exited,
 }
 
 /// `LoginState['duplicateOf']`.
@@ -209,7 +211,10 @@ impl LoginChange {
     }
 }
 
-/// The terminal a login runs in (`spawnPty(spec)`); `env` holds only the extra variables.
+/// The looks at the credentials after the login command ended: what it wrote last may need a moment to show.
+pub(crate) const LAST_LOOKS: u8 = 2;
+
+/// The terminal a login runs in (`spawnPty(spec)`), which ends with the command; `env` holds only the extra variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PtySpec {
     pub id: String,
