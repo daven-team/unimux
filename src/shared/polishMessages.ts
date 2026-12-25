@@ -16,5 +16,4 @@ export const polishMessages = {
     'Équipe IA : tâches et messages des agents',
     'Equipa de IA: tarefas e mensagens dos agentes',
   ],
-  'Panel boczny': ['Side panel', 'Seitenleiste', 'Panel lateral', 'Panneau latéral', 'Painel lateral'],
 } as const;

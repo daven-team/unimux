@@ -10,7 +10,7 @@ import { useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
-import { openRight } from '../shell/rightPanelStore';
+import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
 import { archiveThread, branchThread, renameThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
@@ -142,12 +142,16 @@ function NextTurnNote({ threadId, changedIn }: { threadId: string; changedIn: st
 
 /** What both heads share: the agent (a click tells more in the right panel), the title and the controls. */
 function Head({ agentRef, provider, thread, hasJob = false, title, children }: { agentRef: string; provider?: ProviderId; thread?: ChatThread; hasJob?: boolean; title: ReactNode; children: ReactNode }) {
+  const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const job = useAgentJob(agent);
   const settings = useStore((st) => st.s.settings);
+  const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
+  const label = tr('{name}: ustawienia i szczegóły', { name: agent.name });
   return (
     <header className="chat-head" data-testid="chat-header">
-      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" title={job ? `${agent.name}\n${job}` : agent.name} onClick={(e) => openRight('agent', e.detail === 0)}>
+      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={label} aria-pressed={isOpen}
+        title={job ? `${label}\n${job}` : label} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
         <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
         <span className="chat-head__agent" style={{ '--agent-color': agent.color } as CSSProperties}>{agent.name}</span>
       </Button>

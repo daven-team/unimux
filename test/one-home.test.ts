@@ -13,11 +13,17 @@ describe('the home of Files and Git', () => {
     ['CLI with tasks of the team', { mode: 'cli', chat: false, team: true }, 'left', ['library', 'team']],
     ['Agent mode with tasks of the grid', { mode: 'agent', chat: true, team: true }, 'right', ['agent', 'files', 'git', 'library']],
     ['an SQL editor in CLI', { mode: 'cli', chat: false, sql: true }, 'left', ['history', 'library']],
-    ['an SQL editor over a chat', { mode: 'agent', chat: true, sql: true }, 'right', ['history', 'agent', 'files', 'git', 'library']],
+    ['an SQL editor over a chat', { mode: 'agent', chat: true, sql: true }, 'right', ['history', 'library']],
     ['a window with no Library', { mode: 'cli', chat: false, library: false }, 'left', []],
   ] as const)('%s', (_name, change, home, tabs) => {
     const now = { ...work, ...change };
     expect([homeOf('files', now), homeOf('git', now), tabsFor(now)]).toEqual([home, home, tabs]);
+  });
+  it('beside an SQL editor over a chat has only the tab of the chat that is open', () => {
+    const now: RightWork = { ...work, mode: 'agent', chat: true, sql: true };
+    expect(tabsFor(now, 'files')).toEqual(['history', 'files', 'library']);
+    expect(tabsFor({ ...now, sql: false }, 'files')).toEqual(['agent', 'files', 'git', 'library']);
+    expect(tabsFor({ ...now, mode: 'cli' }, 'files')).toEqual(['history', 'library']);
   });
   it('is on the left for every other tool', () => {
     for (const tool of ['projects', 'db', 'ssh', 'agents']) expect(homeOf(tool, { mode: 'agent', chat: true })).toBe('left');

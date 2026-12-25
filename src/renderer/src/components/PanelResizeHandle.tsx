@@ -25,7 +25,7 @@ export function PanelResizeHandle({ panel, width, maxWidth, onResize, onFinish }
   const releaseFits = () => { fitHold.current?.(); fitHold.current = null; };
   useEffect(() => releaseFits, []);
   const clamp = (value: number) => Math.round(Math.max(limits.min, Math.min(max, value)));
-  const label = panel === 'sidebar' ? tr("Szerokość panelu projektów") : tr("Szerokość panelu po prawej");
+  const label = panel === 'sidebar' ? tr('Szerokość panelu po lewej') : tr('Szerokość panelu po prawej');
 
   useEffect(() => {
     if (!dragging) return;

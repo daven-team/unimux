@@ -60,7 +60,7 @@ export const TitleBar = memo(function TitleBar() {
   // As it is on screen: on a page the panel stepped aside, whatever its stored fold.
   const sidebarFolded = useSidePanelFolded();
   const isRightShown = useFrame((frame) => frame.right > 0);
-  const hasRight = useFrame((frame) => frame.right > 0 || frame.page !== null || frame.view.isOpen || frame.view.tabs.length > 0);
+  const hasRight = useFrame((frame) => frame.right > 0 || frame.page !== null || frame.view.detail !== null || frame.view.tabs.length > 0);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);

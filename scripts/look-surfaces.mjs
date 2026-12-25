@@ -1501,7 +1501,7 @@ export const SURFACES = [
       }
       await waitFor(page, `!!${key}`, 10000, 'the key user:1');
       await page.evaluate(`(${key}.click(), true)`);
-      await waitFor(page, `!!document.querySelector(${js(tid('redis-value-key'))})`, 10000, 'the value of user:1');
+      await waitFor(page, `!!document.querySelector(${js(tid('right-panel-title'))})`, 10000, 'the value of user:1');
       await settle(page);
     },
   },

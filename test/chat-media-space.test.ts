@@ -5,7 +5,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn() }));
+vi.mock('../src/renderer/src/files', async (original) => ({ ...await original<object>(), openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn() }));
 vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn() }));
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.

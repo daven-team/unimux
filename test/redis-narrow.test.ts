@@ -46,14 +46,34 @@ beforeEach(async () => {
 afterEach(async () => { await m.unmount(); });
 
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const real = HTMLElement.prototype.focus;
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
 
 it('shows each key the arrows pass while the value has its place beside the list', async () => {
   get('redis-keys-list')!.focus();
   await press(get('redis-keys-list')!, 'ArrowDown');
-  expect(get('redis-value-key')!.textContent).toBe('alpha');
-  expect(get('redis-value-key')!.title).toBe('alpha');
+  expect(get('right-panel-title')!.textContent).toBe('alpha');
+  expect(get('right-panel-title')!.title).toBe('alpha');
   expect(document.activeElement).toBe(get('redis-keys-list'));
+  // The name stands once, in the head of the panel.
+  expect(get('right-panel')!.textContent!.split('alpha')).toHaveLength(2);
+});
+
+it('goes into the value with Enter although the first buttons of it are not displayed in a narrow panel', async () => {
+  // What a browser does with an element that a container query hides; jsdom knows no such queries.
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+    if (!this.closest('.redis-value-actions')) real.call(this, options);
+  });
+  const list = get('redis-keys-list')!;
+  list.focus();
+  await press(list, 'ArrowDown');
+  await press(list, 'Enter');
+  await settle();
+  expect(document.activeElement!.closest('.right-panel__content')).not.toBeNull();
+  focus.mockRestore();
+  await press(document.activeElement!, 'Escape');
+  await settle();
+  expect([get('right-panel-title'), document.activeElement]).toEqual([null, list]);
 });
 
 it('opens the value over the list with Enter, and Esc or the close button goes back to the list', async () => {
@@ -62,19 +82,19 @@ it('opens the value over the list with Enter, and Esc or the close button goes b
   list.focus();
   await press(list, 'ArrowDown');
   await press(list, 'ArrowDown');
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   await press(list, 'Enter');
-  expect(get('redis-value-key')!.textContent).toBe('beta');
+  expect(get('right-panel-title')!.textContent).toBe('beta');
   await settle();
   expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   await press(document.activeElement!, 'Escape');
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
   await press(list, 'Enter');
   await act(async () => get('right-panel-close')!.click());
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
 });
 
@@ -90,12 +110,12 @@ it('gives the keyboard back to the list when the key under the value is gone, no
   info = { ...keys[0], key: 'gamma' };
   await act(async () => keyGone(`t${tab}`, 'alpha', 'gamma'));
   await settle();
-  expect(get('redis-value-key')!.textContent).toBe('gamma');
+  expect(get('right-panel-title')!.textContent).toBe('gamma');
   await settle();
   expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   info = null;
   await act(async () => refreshKey(`t${tab}`, 'gamma'));
   await settle();
-  expect(get('redis-value-key')).toBeNull();
+  expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);
 });

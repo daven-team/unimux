@@ -29,12 +29,17 @@ export interface RightWork {
   library: boolean;
 }
 
-/** The tabs of the work in front, in their order; the first is what the panel opens with. */
-export function tabsFor({ mode, chat, sql, team, library }: RightWork): RightTab[] {
+const CHAT_TABS: readonly RightTab[] = ['agent', 'files', 'git'];
+
+/**
+ * The tabs of the work in front, in their order; the first is what the panel opens with. An SQL editor over a chat has its own
+ * tabs, and of those of the chat only the one that is open (`chosen`): all of them do not fit in one row.
+ */
+export function tabsFor({ mode, chat, sql, team, library }: RightWork, chosen: RightTab | null = null): RightTab[] {
   const isChat = mode === 'agent' && chat;
   return [
     ...(sql ? ['history' as const] : []),
-    ...(isChat ? ['agent' as const, 'files' as const, 'git' as const] : []),
+    ...(isChat ? CHAT_TABS.filter((tab) => !sql || tab === chosen) : []),
     ...(library ? ['library' as const] : []),
     ...(mode === 'cli' && team ? ['team' as const] : []),
   ];
@@ -55,6 +60,8 @@ export interface RightState {
   library: boolean;
   /** At most one per work, by its key. */
   details: Readonly<Record<string, RightDetail>>;
+  /** The user put the panel away with all it holds; its button brings it back as it was. */
+  isHidden?: boolean;
 }
 
 export function openTab(state: RightState, tab: RightTab): RightState {
@@ -80,7 +87,7 @@ export interface RightView {
   tabs: RightTab[];
   tab: RightTab | null;
   detail: RightDetail | null;
-  /** Not while a page is in front: then the panel steps aside with what it holds. */
+  /** Not while a page is in front, nor once it was put away: then the panel steps aside with what it holds. */
   isOpen: boolean;
 }
 
@@ -90,8 +97,8 @@ export interface RightView {
  */
 export function rightView(state: RightState, work: RightWork, workKey: string, page: string | null, pageRight: string | null): RightView {
   if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isOpen: true };
-  const tabs = tabsFor(work);
+  const tabs = tabsFor(work, state.tab);
   const tab = state.tab !== null && tabs.includes(state.tab) ? state.tab : state.library && tabs.includes('library') ? 'library' : null;
   const detail = state.details[workKey] ?? state.details[ANY_WORK] ?? null;
-  return { tabs, tab, detail, isOpen: page === null && (tab !== null || detail !== null) };
+  return { tabs, tab, detail, isOpen: page === null && !state.isHidden && (tab !== null || detail !== null) };
 }

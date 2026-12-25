@@ -582,16 +582,20 @@ describe('chat view', () => {
   it('shows what is known about a thread, money in the format of the language', async () => {
     await have(t('a', { model: 'opus', permission: 'full', costUsd: 1.84, tokens: { inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null } }), t('b', { createdAt: 2 }));
     await act(async () => { ui.openThread('a'); });
+    const head = () => [q('chat-agent').getAttribute('aria-label'), q('chat-agent').getAttribute('aria-pressed')];
+    expect(head()).toEqual(['Claude: settings and details', 'false']);
     await click(q('chat-agent'));
+    expect(head()[1]).toBe('true');
     const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
     await vi.waitFor(() => expect(terms()).not.toEqual([]));
     expect(terms()).toEqual([
-      ['Agent', 'Claude (built-in)'], ['Model', 'opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
+      ['Model', 'opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
     ]);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
-    expect(terms().map(([name]) => name)).toEqual(['Agent', 'Permissions']);
-    await click(q('right-panel-close'));
+    expect(terms().map(([name]) => name)).toEqual(['Permissions']);
+    // The same click closes it again, as with the tiles.
+    await click(q('chat-agent'));
     expect(q('chat-right-panel')).toBeNull();
   });
 });

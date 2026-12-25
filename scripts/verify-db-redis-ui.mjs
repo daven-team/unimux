@@ -76,7 +76,7 @@ try {
     await search(name);
     await until(`!!${keyRow(name)}`, `key row ${name}`);
     await evaluate(`${keyRow(name)}.click(), true`);
-    await until(`(document.querySelector('[data-testid="redis-value-key"]')?.textContent ?? '').endsWith(${j(name)})`, `value panel of ${name}`);
+    await until(`(document.querySelector('[data-testid="right-panel-title"]')?.textContent ?? '').endsWith(${j(name)})`, `value panel of ${name}`);
   };
   const confirmDialog = async (button) => {
     await until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'confirm dialog');
@@ -110,7 +110,7 @@ try {
   await setValue('[data-testid="redis-new-name"]', 'json:1');
   await setValue('[data-testid="redis-new-value"]', '{"a":1,"big":12345678901234567890,"list":[1,2]}');
   await click('[data-testid="redis-create"]');
-  await until(`(document.querySelector('[data-testid="redis-value-key"]')?.textContent ?? '').endsWith('json:1')`, 'new key shown');
+  await until(`(document.querySelector('[data-testid="right-panel-title"]')?.textContent ?? '').endsWith('json:1')`, 'new key shown');
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '').includes('"big": 12345678901234567890')`, 'json pretty view');
   check(await evaluate(`!!document.querySelector('[data-testid="redis-ok-text"]')`), 'a new string key is created and shown in the JSON pretty view (big integer kept, valid)');
   await shot('string-json');
@@ -328,7 +328,7 @@ try {
   await click('[data-testid="redis-seg"] button', 'Lista');
   await until(`!!${keyRow('user:1')}`, 'user:1 row');
   await evaluate(`(() => { const l = document.querySelector('[data-testid="redis-keys-list"]'); l.focus(); l.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return true; })()`);
-  await until(`(document.querySelector('[data-testid="redis-value-key"]')?.textContent ?? '').endsWith('user:1')`, 'keyboard open');
+  await until(`(document.querySelector('[data-testid="right-panel-title"]')?.textContent ?? '').endsWith('user:1')`, 'keyboard open');
   check(await evaluate(`!!document.querySelector('[data-testid="redis-keys-list"][aria-activedescendant]')`), 'the key list is a keyboard listbox: the arrow key opens the key');
 
   // ── console ──

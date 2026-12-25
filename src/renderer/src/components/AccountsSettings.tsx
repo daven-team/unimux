@@ -68,7 +68,7 @@ function AllAccountsSettings() {
   };
 
   return <>
-    <SettingsGroup title={tr('Panel boczny')}>
+    <SettingsGroup title={tr('Panel po lewej')}>
       <SettingRow rowId="ai-usage" title={tr('Pokazuj pierścienie limitów')} htmlFor="settings-ai-usage" hint={tr('Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.')}>
         <Switch id="settings-ai-usage" label={tr('Pokazuj pierścienie limitów')} checked={showAiUsage} onChange={(on) => update((st) => updateSettings(st, { showAiUsage: on }))} />
       </SettingRow>

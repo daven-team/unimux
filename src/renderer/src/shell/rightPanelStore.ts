@@ -34,6 +34,10 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   isChatOpen: boolean;
   /** The panel opened last: the one that stays where there is room for one only. */
   last: PanelSide;
+  /** The same beside a page, where both were called back for that page only. */
+  pageLast: PanelSide;
+  /** The panel was put away with its tab and its details; `library`: the Library was open too. */
+  hidden: { library: boolean } | null;
   /** The tab a chat showed last. */
   chatTab: RightTab | null;
   /** The work whose detail takes its place ("Większy"). */
@@ -53,7 +57,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, last: 'left', chatTab: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();
@@ -73,6 +77,9 @@ export interface FrameNow extends Frame {
 let current: FrameNow | null = null;
 let currentKey = '';
 let seen: readonly unknown[] = [];
+
+/** The rail; a window of its own has none. */
+const RAIL = detachedId === null ? RAIL_WIDTH : 0;
 
 /** What the frame depends on. Read when it is asked for: some of these modules import this one. */
 const stores = () => [useStore, useRightPanel, useSshStore, useFileStore, useSplitStore, useForms];
@@ -101,18 +108,18 @@ export function frameNow(): FrameNow {
     library: hasLibrary,
   };
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
-  const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen }, work, workKey, page, ui.pageRight);
+  const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
   const frame = fitFrame({
     available: st.available,
     left: detachedId === null && isLeftOpen ? st.live.sidebar ?? s.sidebarWidth : null,
     right: view.isOpen ? st.live.snippets ?? s.snippetsWidth : null,
-    last: st.last,
-    rail: detachedId === null ? RAIL_WIDTH : 0,
-    // A page often has a list of its own, and SFTP has two sides.
-    isDivided: surface === 'split' || page !== null || (surface === 'ssh' && useSshStore.getState().section === 'sftp'),
+    last: page === null ? st.last : st.pageLast,
+    rail: RAIL,
+    // A page often has a list of its own, SFTP has two sides, and the team panel under the work a list and a detail.
+    isDivided: surface === 'split' || page !== null || ui.automationOpen || (surface === 'ssh' && useSshStore.getState().section === 'sftp'),
   });
-  if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - (detachedId === null ? RAIL_WIDTH : 0) - frame.left });
+  if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
   const next: FrameNow = { ...frame, surface, page, work, workKey, view };
   const key = JSON.stringify(next);
   if (current === null || key !== currentKey) [current, currentKey] = [next, key];
@@ -136,15 +143,20 @@ export const fileKey = (id: string): string => `file:${id}`;
 export const isTabShown = ({ right, view }: FrameNow, tab: RightTab): boolean => right > 0 && view.tab === tab && view.detail === null;
 
 /** Whether the right panel has a place beside the work (else it lies over it). */
-export const hasRoomBeside = (): boolean => useRightPanel.getState().available - RAIL_WIDTH >= WORK_MIN + SHOWN_MIN.snippets;
+export const hasRoomBeside = (): boolean => useRightPanel.getState().available - RAIL >= WORK_MIN + SHOWN_MIN.snippets;
 
 // ── opening ─────────────────────────────────────────────────────────────────
 
-/** The panel comes to the front where there is room for one only; what had the focus gets it back once it closes. */
-export function raiseRight(isByKey = false): void {
+/** The panel is on the screen again: what had the focus gets it back once it closes. */
+function bringUp(isByKey: boolean, change: Partial<RightPanelStore>): void {
   const active = document.activeElement as HTMLElement | null;
   if (active && active !== document.body && !active.closest('.right-panel')) opener = active;
-  useRightPanel.setState((st) => ({ last: 'right', focusSeq: isByKey ? st.focusSeq + 1 : st.focusSeq }));
+  useRightPanel.setState((st) => ({ ...change, focusSeq: isByKey ? st.focusSeq + 1 : st.focusSeq }));
+}
+
+/** The panel comes to the front where there is room for one only. One that was put away shows what was opened now, not its old tab. */
+export function raiseRight(isByKey = false): void {
+  bringUp(isByKey, { last: 'right', ...(useRightPanel.getState().hidden && { hidden: null, tab: null }) });
 }
 
 /** Runs `then` at once, or after a question that was answered with yes. */
@@ -155,26 +167,52 @@ function after(answer: boolean | Promise<boolean>, then: () => void): void {
 
 /** Shows a tab; a detail over the tabs goes first, asked about when something typed would be lost. */
 export function openRight(tab: RightTab, isByKey = false): void {
+  const { page } = frameNow();
+  // Beside a page there is the Library alone, for as long as that page is, and nothing of the work changes.
+  if (page !== null && tab === 'library') { setUi({ pageRight: page }); bringUp(isByKey, { pageLast: 'right' }); return; }
+  if (page !== null) { setWorkTab(tab); return; }
   after(closeDetail(), () => {
-    const { page, work } = frameNow();
-    // Beside a page the Library is open for as long as that page is, and nothing else changes.
-    if (page !== null) { setUi({ pageRight: page }); raiseRight(isByKey); return; }
-    const next = openTab({ ...useRightPanel.getState(), library: getS().libraryOpen }, tab);
-    useRightPanel.setState({ tab: next.tab });
-    if (next.library !== getS().libraryOpen) update((s) => setLibraryOpen(s, next.library));
-    if (work.mode === 'agent' && work.chat) useRightPanel.setState({ chatTab: tab });
+    setWorkTab(tab);
     raiseRight(isByKey);
   });
 }
 
-/** Closes the panel with all it holds here; the other panel comes back when it had to wait. */
+/** The tab of the work, without a word about which panel is in front: what a page covers is there when the work is back. */
+export function setWorkTab(tab: RightTab): void {
+  const { work } = frameNow();
+  const next = openTab({ ...useRightPanel.getState(), library: getS().libraryOpen }, tab);
+  useRightPanel.setState({ tab: next.tab, hidden: null, ...(work.mode === 'agent' && work.chat && { chatTab: tab }) });
+  if (next.library !== getS().libraryOpen) update((s) => setLibraryOpen(s, next.library));
+}
+
+/** The X of the panel: closes what its head names, a detail or else the tabs. The other panel comes back when it had to wait. */
 export function closeRight(): void {
-  if (frameNow().page !== null) { keepFocus(() => setUi({ pageRight: null })); return; }
-  after(closeDetail(), () => keepFocus(() => {
+  const { page, view } = frameNow();
+  if (page !== null) { keepFocus(() => setUi({ pageRight: null })); return; }
+  if (view.detail) { void closeDetail(); return; }
+  keepFocus(() => {
     const next = closeTabs({ ...useRightPanel.getState(), library: getS().libraryOpen });
-    useRightPanel.setState({ tab: next.tab });
+    useRightPanel.setState({ tab: next.tab, hidden: null });
     if (getS().libraryOpen) update((s) => setLibraryOpen(s, false));
-  }));
+  });
+}
+
+/** Puts the panel away with all it holds, without a question; `toggleRightPanel` brings it back as it was. */
+export function hideRight(): void {
+  if (frameNow().page !== null) { closeRight(); return; }
+  const library = getS().libraryOpen;
+  keepFocus(() => {
+    useRightPanel.setState({ hidden: { library } });
+    if (library) update((s) => setLibraryOpen(s, false));
+  });
+}
+
+/** Undoes `hideRight`. */
+function unhide(): void {
+  const { hidden } = useRightPanel.getState();
+  if (!hidden) return;
+  useRightPanel.setState({ hidden: null });
+  if (hidden.library) update((s) => setLibraryOpen(s, true));
 }
 
 /** The button and the key of one tab: opens it, and closes the panel when the tab is in front already. */
@@ -182,13 +220,15 @@ export function toggleRightTab(tab: RightTab, isByKey = false): void {
   if (isTabShown(frameNow(), tab)) closeRight(); else openRight(tab, isByKey);
 }
 
-/** The button and the key of the panel itself: back to the tab a chat showed last, else to the first tab of the work. */
+/** The button and the key of the panel itself: puts it away, and back as it was; else the tab a chat showed last, or the first one of the work. */
 export function toggleRightPanel(isByKey = false): void {
-  const { right, page, view, work } = frameNow();
-  if (right > 0) { closeRight(); return; }
+  if (frameNow().right > 0) { hideRight(); return; }
+  if (frameNow().page !== null) { openRight('library', isByKey); return; }
+  unhide();
+  const { view, work } = frameNow();
   if (view.isOpen) { raiseRight(isByKey); return; }
   const { chatTab } = useRightPanel.getState();
-  const tab = page !== null ? 'library' : work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
+  const tab = work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
   if (tab) openRight(tab, isByKey);
 }
 
@@ -227,6 +267,8 @@ export function closeDetail(owner = frameNow().view.detail?.owner): boolean | Pr
     keepFocus(() => { dropDetail(detail.owner); own?.onClose?.(); });
   };
   if (!hasUnsaved(detail.owner)) { close(); return true; }
+  // The question is about something that can be seen.
+  unhide();
   return askToDrop().then((yes) => {
     // Another one took its place while the question was open.
     if (yes && useRightPanel.getState().details[detail.owner] === detail) close();
@@ -264,6 +306,13 @@ export const setPlaced = (key: string): void => useRightPanel.setState(({ placed
 export function isTypingInRight(): boolean {
   const active = document.activeElement;
   return !!active?.closest('.right-panel') && active.closest('input, textarea, [contenteditable="true"]') !== null;
+}
+
+/** Whether something that opens on its own has to wait: the user is writing in the panel, or has a detail in it. */
+export function isRightTaken(): boolean {
+  const { page, view } = frameNow();
+  // Beside a page only the Library is opened, and Settings give way to the work.
+  return isTypingInRight() || (view.detail !== null && (page === null || page === 'settings'));
 }
 
 /** Does what takes something out of the panel. A focus that goes with it returns to what opened the panel, else to its button. */

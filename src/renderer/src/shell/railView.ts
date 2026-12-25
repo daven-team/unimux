@@ -72,7 +72,7 @@ export function toggleSidePanel(): void {
   const { left, page } = frameNow();
   if (page !== null) {
     setUi({ pagePanel: left > 0 ? null : page, pagePanelKept: true });
-    if (left === 0) useRightPanel.setState({ last: 'left' });
+    if (left === 0) useRightPanel.setState({ pageLast: 'left' });
   } else if (left > 0) update((s) => ({ ...s, sidebarCollapsed: true }));
   else showSidePanel();
 }

@@ -6,7 +6,7 @@ import { CODE_LANGUAGES, resolveCodeLanguage } from '../../../shared/codeLanguag
 import { editNote, removeNote, upsertNote } from '../../../shared/state';
 import { addNote, openNoteInPanel } from '../notesUi';
 import { tr } from '../i18n';
-import { isTypingInRight } from '../shell/rightPanelStore';
+import { isRightTaken } from '../shell/rightPanelStore';
 import { getS, setUi, update } from '../store';
 import { toast as showToast } from '../ui/Toast';
 import type { GroupHandlers, McpAppContext } from './types';
@@ -143,9 +143,12 @@ export const notesActions: GroupHandlers = {
       }
       openNoteInPanel(note.id);
     };
-    // The user may be writing in the panel the note opens in: then it waits behind a button.
-    if (isTypingInRight()) showToast({ tone: 'neutral', text: note.name, action: { label: tr('Pokaż'), onClick: show } });
-    else show();
+    // The user has something in the panel the note opens in: then it waits behind a button.
+    if (isRightTaken()) {
+      showToast({ tone: 'neutral', text: tr('Agent chce pokazać notatkę: {name}', { name: note.name }), action: { label: tr('Pokaż'), onClick: show } });
+      return { opened: false, noteId: note.id, reason: 'The user is working in the right panel. unimux shows them a message with a button that opens the note; it is not open yet.' };
+    }
+    show();
     return { opened: true, noteId: note.id };
   },
 };

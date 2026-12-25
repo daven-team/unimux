@@ -230,7 +230,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     if (!nav.includes('Dostawcy*')) throw new Error(`settings navigation: ${nav.join(', ')}`);
     ok(`the card link opens Settings > Dostawcy at the switcher (${nav.join(' | ')})`);
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
-    if (titles.join('|') !== 'Panel boczny|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
+    if (titles.join('|') !== 'Panel po lewej|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
     ok(`section groups: ${titles.join(' | ')}`);
     const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
     const expectSliders = ['settings-switch-fiveHour-percent=95 [1-100/1]', 'settings-switch-sevenDay-percent=98 [1-100/1]', 'settings-limit-fiveHour-percent=80 [1-100/1]', 'settings-limit-sevenDay-percent=90 [1-100/1]'];

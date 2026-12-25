@@ -51,7 +51,7 @@ beforeEach(async () => {
   store.setUi({ dialog: null, settingsActive: false, railView: null });
   store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, activeProjectId: 'p', projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...st.s.settings, language: 'en', appMode: 'cli' } } }));
   files.useFileStore.setState({ documents: [doc('a'), doc('b')], activeFileId: 'a' });
-  right.useRightPanel.setState({ tab: null, details: {}, available: 1400, last: 'right' });
+  right.useRightPanel.setState({ tab: null, details: {}, hidden: null, available: 1400, last: 'right' });
   mounted = await mount(h('div', null, h(WorkspaceTabs), h(FormHost, { active: true }), h(RightPanel)));
 });
 afterEach(async () => { await run(() => files.useFileStore.setState({ documents: [], activeFileId: null })); await mounted?.unmount(); mounted = null; });
@@ -79,6 +79,37 @@ describe('a value with a typed text', () => {
     await run(() => right.openRight('library'));
     await answer('yes');
     expect([detail(), right.frameNow().view.tab]).toEqual([null, 'library']);
+  });
+
+  it('is put away and back by the button of the panel, with its text and without a question', async () => {
+    await typeInto(text()!, 'typed');
+    await run(() => right.toggleRightPanel());
+    expect([question(), right.frameNow().right, get('right-panel')]).toEqual([null, 0, null]);
+    expect(guards.at(-1)).toBe(true);
+    await run(() => right.toggleRightPanel());
+    expect([question(), detail(), text()!.value]).toEqual([null, 'note', 'typed']);
+    // The question about a text that is put away shows it first.
+    await run(() => right.toggleRightPanel());
+    await run(() => right.openRight('library'));
+    expect([question().title, right.frameNow().right > 0]).toEqual(['Discard unsaved changes?', true]);
+    await answer(null);
+  });
+
+  it('closes alone with the X, and the Library under it stays open', async () => {
+    await run(() => right.openRight('library'));
+    await open('a');
+    expect([detail(), store.getS().libraryOpen]).toEqual(['note', true]);
+    await run(() => get('right-panel-close')!.click());
+    expect([detail(), right.frameNow().view.tab, store.getS().libraryOpen]).toEqual([null, 'library', true]);
+    // Put away, it is not open at the next start, but the button brings it back; a value opened instead comes alone.
+    await run(() => right.toggleRightPanel());
+    expect([right.frameNow().right, store.getS().libraryOpen]).toEqual([0, false]);
+    await run(() => right.toggleRightPanel());
+    expect([right.frameNow().view.tab, store.getS().libraryOpen]).toEqual(['library', true]);
+    await run(() => right.toggleRightPanel());
+    await open('a');
+    await run(() => get('right-panel-close')!.click());
+    expect([right.frameNow().right, store.getS().libraryOpen]).toEqual([0, false]);
   });
 
   it('waits with its text while another tab is in front', async () => {
@@ -126,22 +157,23 @@ describe('a value with a typed text', () => {
     expect(guards.at(-1) ?? false).toBe(false);
     await typeInto(text()!, 'typed');
     expect(guards.at(-1)).toBe(true);
-    expect((await updates.currentUpdateWork()).saving).toBe(1);
+    expect(await updates.currentUpdateWork()).toMatchObject({ saving: 0, typed: ['Unsaved value: note in a'] });
     await run(() => document.querySelector<HTMLElement>('[data-action="viewer-apply"]')!.click());
     expect([applied.mock.calls, question(), detail(), guards.at(-1)]).toEqual([[['typed']], null, null, false]);
   });
 
   it('goes with the result it came from when a new run replaces that', async () => {
-    const [first, second] = [{}, {}];
-    await run(() => { void values.openValue('a', { title: 'cell', kind: 'text', typeName: 'text', value: 'x' }, { source: first }); });
-    await run(() => values.dropStaleValue('a', [first]));
+    await run(() => { void values.openValue('a', { title: 'cell', kind: 'text', typeName: 'text', value: 'x' }, { source: 'q1:0' }); });
+    await run(() => values.dropStaleValue('a', ['q1:0', 'q1:1']));
     expect(detail()).toBe('cell');
-    await run(() => values.dropStaleValue('a', [second]));
+    await run(() => values.dropStaleValue('a', ['q2:0']));
     expect([detail(), values.useOpenValues.getState()]).toEqual([null, {}]);
   });
 
   it('has a panel that a screen reader can read, and takes the place of the work when asked', async () => {
     expect(await axeViolations(get('right-panel')!)).toEqual([]);
+    // What it does next is its name: a pressed state would say the opposite.
+    expect(get('right-panel-grow')!.hasAttribute('aria-pressed')).toBe(false);
     await run(() => get('right-panel-grow')!.click());
     expect([right.frameNow().over, right.frameNow().right > 900, get('right-panel-grow')!.textContent]).toEqual([true, true, 'Smaller']);
     await run(() => get('right-panel-grow')!.click());

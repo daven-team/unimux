@@ -717,8 +717,10 @@ export async function openRight(app, tab) {
 
 /** Closes the right panel with all it holds. */
 export async function closeRight(app) {
-  await press(app, tid('right-panel-close'));
-  await seen(app, `!${isThere('.right-panel-place:not(.is-aside)')}`, 'the right panel closed');
+  const shown = isThere('.right-panel-place:not(.is-aside)');
+  // The X closes a detail first, and the tab under it with the next press.
+  for (let i = 0; i < 2 && (await app.evaluate(shown)); i++) { await press(app, tid('right-panel-close')); await sleep(200); }
+  await seen(app, `!${shown}`, 'the right panel closed');
 }
 
 /** Shows the SSH view on one of its lists: hosts, keys or knownHosts. */

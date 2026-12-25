@@ -21,6 +21,15 @@ const FIELDS = 'input:not([type="checkbox"], :disabled), textarea, [contentedita
 /** How long the first field of a tab that is still loading is waited for. */
 const FOCUS_FRAMES = 40;
 
+/** Gives the focus to the first of them that takes it: one that is not displayed (a container query) does not. */
+function focusFirst(fields: Iterable<HTMLElement>): boolean {
+  for (const field of fields) {
+    field.focus({ preventScroll: true });
+    if (document.activeElement === field) return true;
+  }
+  return false;
+}
+
 /** Takes in the element that a view draws into. */
 function Slot({ name, onEscape }: { name: string; onEscape: (e: Event | KeyboardEvent) => void }) {
   const element = useRightPanel((st) => st.slots[name]);
@@ -31,14 +40,16 @@ function Slot({ name, onEscape }: { name: string; onEscape: (e: Event | Keyboard
     if (!element) return;
     box.current!.replaceChildren(element);
     setPlaced(name);
-    // React hands the keys pressed in there to the view, not to this panel.
-    const onKey = (e: globalThis.KeyboardEvent): void => { if (e.key === 'Escape') latest.current(e); };
-    element.addEventListener('keydown', onKey);
-    return () => {
-      element.removeEventListener('keydown', onKey);
-      element.remove();
-    };
+    return () => element.remove();
   }, [element, name]);
+  useLayoutEffect(() => {
+    // React hands the keys pressed in there to the view, not to this panel. On the box around the element this comes
+    // after what a field did with its key, whichever of the two was there first.
+    const around = box.current!;
+    const onKey = (e: globalThis.KeyboardEvent): void => { if (e.key === 'Escape') latest.current(e); };
+    around.addEventListener('keydown', onKey);
+    return () => around.removeEventListener('keydown', onKey);
+  }, []);
   return <div ref={box} className="right-panel__body" />;
 }
 
@@ -79,9 +90,8 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
     wantedFocus.current = focusSeq;
     let frame = 0;
     const look = (left: number): void => {
-      const field = panel.current?.querySelector<HTMLElement>(`.right-panel__content:not([hidden]) :is(${FIELDS})`);
-      if (field) field.focus({ preventScroll: true });
-      else if (left > 0) frame = requestAnimationFrame(() => look(left - 1));
+      if (focusFirst(panel.current?.querySelectorAll<HTMLElement>(`.right-panel__content:not([hidden]) :is(${FIELDS})`) ?? [])) return;
+      if (left > 0) frame = requestAnimationFrame(() => look(left - 1));
       else panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .right-panel__close')?.focus();
     };
     look(FOCUS_FRAMES);
@@ -118,7 +128,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
             ? <h2 className="right-panel__title" data-testid="right-panel-title" title={name}>{name}</h2>
             : <Tabs className="right-panel__tabs" ariaLabel={tr('Panel po prawej')} value={tab ?? ''} tabs={tabs.map((id) => ({ id, label: tr(RIGHT_TABS[id].title), testId: `right-tab-${id}` }))} onChange={(id) => openRight(id as RightTab)} />}
           {detail && RIGHT_DETAILS[detail.kind].canGrow && (
-            <Button variant="ghost" size="sm" testId="right-panel-grow" aria-pressed={isGrown} onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })}>{isGrown ? tr('Mniejszy') : tr('Większy')}</Button>
+            <Button variant="ghost" size="sm" testId="right-panel-grow" onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })}>{isGrown ? tr('Mniejszy') : tr('Większy')}</Button>
           )}
           <IconButton className="right-panel__close" icon="close" size="sm" testId="right-panel-close" label={tr('Zamknij')} onClick={closeRight} />
         </header>

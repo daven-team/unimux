@@ -11,9 +11,9 @@ import { sshModeActive } from '../../../shared/sshView';
 import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
-import { homeOf } from '../../../shared/rightPanel';
+import { homeOf, type HomeTool } from '../../../shared/rightPanel';
 import { isOnTheRight, toggleTool } from '../shell/homes';
-import { hasRoomBeside, isTabShown, openRight, useFrame } from '../shell/rightPanelStore';
+import { isTabShown, setWorkTab, useFrame } from '../shell/rightPanelStore';
 import { BoardBadge } from '../agent/BoardBadge';
 import { ApprovalsBadge } from '../routines/ApprovalsBadge';
 import { RailMore } from '../shell/RailMore';
@@ -116,11 +116,27 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
   const tileDef = ({ page, entry }: RailTile): RailTileDef => ({ id: entry.id, opensView: page.kind === 'view', isPage: page.group === 'pages' });
-  // When a chat opens while the left panel shows a tool that lives on the right, the agents come back and the tool goes there.
+  // When a chat opens while the left panel shows a tool that lives on the right, the agents come back and the tool is a tab there.
+  // It is only chosen, not raised: where one panel fits the agents stay, and under a page it waits for the work. CLI gets its
+  // own panel back, and then the right one is as the user left it in Agent mode.
+  const movedTool = useRef<HomeTool | null>(null);
+  const returnedTool = useRef<HomeTool | null>(null);
   useLayoutEffect(() => {
+    if (mode === 'cli') {
+      const back = movedTool.current;
+      movedTool.current = null;
+      if (back !== null && wanted === railHome('agent')) {
+        returnedTool.current = back;
+        setUi({ sidebarView: back });
+      } else if (view !== returnedTool.current) returnedTool.current = null;
+      return;
+    }
     if (homeOf(view, { mode, chat: isChat }) !== 'right') return;
+    const tool = view as HomeTool;
     setUi({ sidebarView: home });
-    if (!isStoredFolded && hasRoomBeside()) openRight(view as 'files' | 'git');
+    if (returnedTool.current !== tool && !isStoredFolded && !isAsideForRight) setWorkTab(tool);
+    returnedTool.current = null;
+    movedTool.current = tool;
   }, [view, mode, isChat]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was called back beside Settings goes with them.
   useEffect(() => {
@@ -215,7 +231,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const hasTile = (id: string) => tiles.some((t) => t.entry.id === id);
 
   return (
-    <aside data-testid="sidebar" data-state={folded ? 'collapsed' : undefined} className={`sidebar ${folded ? 'collapsed' : ''}`} aria-label={tr("Panel projektów")}>
+    <aside data-testid="sidebar" data-state={folded ? 'collapsed' : undefined} className={`sidebar ${folded ? 'collapsed' : ''}`} aria-label={tr('Panel po lewej')}>
       <div ref={railBox} className="rail">
         <div ref={rail} data-testid="rail-tiles" className="rail-tiles" role="toolbar" aria-orientation="vertical" aria-label={tr('Panele i strony')} onKeyDown={onKeyDown}>
           <div data-testid="rail-tools" className="rail-group" role="tablist" aria-orientation="vertical" aria-label={tr('Panele')}>

@@ -19,7 +19,6 @@ function AgentDetails({ agentRef, permission, provider, model, more = [] }: { ag
   const settings = useStore((st) => st.s.settings);
   const agent = useAgent(agentRef, provider);
   const rows: Row[] = [
-    [tr('Agent'), agent.builtin ? tr('{name} (wbudowany)', { name: agent.name }) : agent.name],
     [tr('Czym się zajmuje'), agent.job],
     [tr('Dostawca'), agent.builtin ? null : providerDisplayName(agent.provider, settings)],
     [tr('Model'), model],

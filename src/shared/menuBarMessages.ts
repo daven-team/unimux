@@ -14,7 +14,6 @@ export const menuBarMessages = {
   'Wykonaj ponownie': ['Redo', 'Wiederholen', 'Rehacer', 'Rétablir', 'Refazer'],
   'Zaznacz wszystko': ['Select all', 'Alles auswählen', 'Seleccionar todo', 'Tout sélectionner', 'Selecionar tudo'],
   'Paleta poleceń': ['Command palette', 'Befehlspalette', 'Paleta de comandos', 'Palette de commandes', 'Paleta de comandos'],
-  'Pokaż / ukryj panel boczny': ['Show / hide the side panel', 'Seitenleiste ein- / ausblenden', 'Mostrar / ocultar el panel lateral', 'Afficher / masquer le panneau latéral', 'Mostrar / ocultar o painel lateral'],
   'Pokaż / ukryj zespół AI': ['Show / hide the AI team', 'KI-Team ein- / ausblenden', 'Mostrar / ocultar el equipo de IA', 'Afficher / masquer l’équipe IA', 'Mostrar / ocultar a equipa de IA'],
   'Powiększ': ['Zoom in', 'Vergrößern', 'Acercar', 'Zoom avant', 'Ampliar'],
   'Pomniejsz': ['Zoom out', 'Verkleinern', 'Alejar', 'Zoom arrière', 'Reduzir'],

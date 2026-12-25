@@ -53,6 +53,10 @@ describe('the right panel', () => {
     expect(view(state, chat, 'agent', 'settings', 'usage').isOpen).toBe(false);
     expect(view(state)).toMatchObject({ tab: 'files', detail: { id: '1' } });
   });
+  it('is put away with its tab and its detail, which stay', () => {
+    const state = showDetail(openTab(closed, 'files'), value('agent'));
+    expect(view({ ...state, isHidden: true })).toMatchObject({ isOpen: false, tab: 'files', detail: { id: '1' } });
+  });
   it('closes with every tab', () => {
     expect(view(closeTabs({ ...openTab(closed, 'files'), library: true })).isOpen).toBe(false);
   });

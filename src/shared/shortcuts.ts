@@ -220,7 +220,7 @@ export const SHORTCUTS = [
   // 1.0.7: quick capture; the selection of the terminal in focus (or of an editor) becomes a note.
   { id: 'notes.capture', label: 'Nowa notatka z zaznaczonego tekstu', group: 'panels', scope: 'global', default: 'Mod+Shift+L', rebindable: true },
   { id: 'folder.new', label: 'Nowy folder projektów', group: 'panels', scope: 'global', default: 'Mod+Shift+K', rebindable: true },
-  { id: 'sidebar.toggle', label: 'Pokaż lub ukryj panel boczny', group: 'panels', scope: 'global', default: 'Mod+Shift+E', rebindable: true },
+  { id: 'sidebar.toggle', label: 'Pokaż lub ukryj lewy panel', group: 'panels', scope: 'global', default: 'Mod+Shift+E', rebindable: true },
   { id: 'rightPanel.toggle', label: 'Pokaż lub ukryj prawy panel', group: 'panels', scope: 'global', default: 'Mod+Alt+B', rebindable: true },
   { id: 'git.commit', label: 'Git: zatwierdź zmiany (commit)', group: 'panels', scope: 'git-panel', default: 'Mod+Enter', rebindable: true, aliases: ['Ctrl+Enter'] },
   // An untitled editor tab (File menu of the title bar). Ctrl+N with the keyboard in a terminal stays with the program there.
