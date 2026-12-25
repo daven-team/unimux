@@ -43,7 +43,10 @@
   --dialog-w-sm: 400px; --dialog-w-md: 520px; --dialog-w-lg: 720px; --dialog-w-xl: 900px;
   --menu-min-width: 220px; --menu-max-width: 420px; --swatch-size: 8px; --hovercard-max-width: 340px;
   --toast-max-width: 420px; --empty-state-max-width: 360px;
-  --badge-h: 18px; --badge-dot: 6px; --panel-head-h: 36px; --tab-indicator: 2px;
+  --badge-h: 18px; --badge-dot: 6px; --panel-head-h: var(--head-h); --tab-indicator: 2px;
+  /* One height for every row, head and foot. Code that lays rows out reads the same numbers (theme/sizes.gen.ts). */
+  --row-h: 26px; --row-h-2: 48px; --head-h: 36px; --foot-h: 28px;
+  --form-w: 420px; --page-w-list: 760px; --page-w-wide: 1080px; --page-art-h: 160px; --page-art-h-sm: 96px; --page-art-fade: 240ms;
   --meter-h-sm: 4px; --meter-h-md: 6px; --meter-tick: 1px;
   --dur-fast: 100ms; --dur-base: 160ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
   --dur-spin: 1s; --dur-shimmer: 1.6s;
