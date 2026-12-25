@@ -1,5 +1,5 @@
 /** An empty chat: whose it is and up to three examples to send. Then the first message with what the user is asked before it goes out. */
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
@@ -16,7 +16,8 @@ import { useAgent, useAgentUi } from './agentUi';
 import { fileName } from './chatText';
 import { UserText } from './cards/UserText';
 import { TWICE_MS } from './cards/RequestCard';
-import { contentOf, useComposerContent, type ComposerMessage } from './composerContent';
+import { contentOf, isEmptyContent, useComposerContent, type ComposerMessage } from './composerContent';
+import { composerField } from './composerField';
 import { useFirstSendCards, type FirstSendCard } from './firstSend';
 import { FolderTrustQuestion } from './FolderTrustQuestion';
 import { hasUnimuxTools } from './headerLogic';
@@ -73,8 +74,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
   const fill = (text: string): void => useAgentUi.setState({ composerSeed: { key, text: withStarter(contentOf(key).text, text, examples) } });
   const send = (text: string): void => {
     const target = getLibraryChatTarget();
-    // What is written already is not sent along unseen: the example goes below it.
-    if (target?.threadId === key && contentOf(key).text.trim() === '') target.insert(text, { send: true });
+    if (target?.threadId === key && isEmptyContent(key)) target.insert(text, { send: true });
     else fill(text);
   };
   return (
@@ -87,6 +87,8 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
         examples={examples}
         ariaLabel={tr('Przykłady')}
         hints={{ send: tr('Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.'), fill: tr('Wpisuje do wiadomości.') }}
+        // What is written already is not sent along unseen: the example goes below it.
+        fillsOnly={!isEmptyContent(key)}
         disabled={starting || due || agent.broken === true}
         rowTestId={(i) => `chat-starter-${i}`}
         onSend={send}
@@ -113,31 +115,44 @@ function WaitingMessage({ id, message: { text, attachments } }: { id: string; me
 
 function BeforeFirstAnswer({ name, card: { folder, hasNotice, answer } }: { name: string; card: FirstSendCard }) {
   const { tr } = useI18n();
+  const bodyId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const since = useRef(performance.now());
   useEffect(() => ref.current?.focus(), []);
   // The second click of a double click on an example, or a second Enter, was not meant for this card.
   const isJustUp = (): boolean => performance.now() - since.current < TWICE_MS;
   const onClickCapture = (e: MouseEvent): void => { if (isJustUp()) e.stopPropagation(); };
+  const finish = (isYes: boolean): void => {
+    const { activeElement } = document;
+    const isHere = activeElement === document.body || ref.current?.contains(activeElement) === true;
+    answer(isYes);
+    // Back to writing, once the card is gone and a message that was refused stands in the field again.
+    if (isHere) requestAnimationFrame(() => {
+      const field = composerField();
+      if (!field || document.activeElement !== document.body) return;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+  };
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.repeat && !isJustUp()) answer(false);
+    if (!e.repeat && !isJustUp()) finish(false);
   };
   const title = tr('Zanim {name} zacznie', { name });
   return (
     <div className="chat-pending__stack">
       <div className="chat-pending__card">
-        <div ref={ref} className="chat-request" role="group" aria-label={title} tabIndex={-1} data-testid="first-send-card" onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
-          <div className="chat-request__title" role="alert">{title}</div>
-          <div className="chat-request__body">
+        <div ref={ref} className="chat-request" role="group" aria-label={title} aria-describedby={bodyId} tabIndex={-1} data-testid="first-send-card" onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
+          <div className="chat-request__title">{title}</div>
+          <div id={bodyId} className="chat-request__body">
             {folder && <FolderTrustQuestion folder={folder} />}
             {hasNotice && <div className="chat-first__notice" data-testid="first-send-notice">{tr('unimux używa Twojego konta Claude. Warunki Anthropic nie mówią o tym jasno.')}</div>}
           </div>
           <div className="chat-request__options chat-first__options">
-            {folder && <Button testId="first-send-later" onClick={() => answer(false)}>{tr('Nie teraz')}</Button>}
-            <Button variant="primary" testId="first-send-ok" onClick={() => answer(true)}>{tr(folder ? 'Ufam temu folderowi' : 'Rozumiem')}</Button>
+            {folder && <Button testId="first-send-later" onClick={() => finish(false)}>{tr('Nie teraz')}</Button>}
+            <Button variant="primary" testId="first-send-ok" onClick={() => finish(true)}>{tr(folder ? 'Ufam temu folderowi' : 'Rozumiem')}</Button>
           </div>
         </div>
       </div>

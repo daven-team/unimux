@@ -479,7 +479,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   }
 
   useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
-    if (now) void send({ text, attachments: [] });
+    const { starting, due } = contentOf(threadId);
+    if (now && !starting && !due) void send({ text, attachments: [] });
     else insertText(threadId, field, text);
   });
 

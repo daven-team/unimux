@@ -99,7 +99,7 @@ export interface ProvidersApi {
 // ── ids and names ────────────────────────────────────────────────────────────
 
 const descriptorOf = (id: ProviderId): ProviderUiDescriptor | undefined => PROVIDER_REGISTRY.find((d) => d.id === id);
-const isCustomOrEndpointKey = (id: string): boolean => id.startsWith('custom-') || id.startsWith('endpoint-');
+export const isCustomOrEndpointKey = (id: string): boolean => id.startsWith('custom-') || id.startsWith('endpoint-');
 
 /** A built-in id, or a custom provider or endpoint id that is in `customs`. `shell` is no provider. */
 export function isProviderId(value: unknown, customs?: readonly { id: string }[]): value is ProviderId {

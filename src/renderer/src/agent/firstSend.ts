@@ -9,7 +9,7 @@ import type { ChatFailure } from './chatErrors';
 import { changeContent } from './composerContent';
 import { useTrustQuestion } from './folderTrust';
 import { claudeUsesApiKey, isNoticeDue } from './headerLogic';
-import { providerView } from './providerReady';
+import { providerView, withSignIns } from './providerReady';
 
 export type FirstStep = 'signIn' | 'folder' | 'notice';
 
@@ -35,6 +35,7 @@ export interface FirstSendCard {
   folder: UntrustedFolder | null;
   hasNotice: boolean;
   answer: (isYes: boolean) => void;
+  answered: Promise<boolean>;
 }
 
 /** The cards that wait for an answer, by the key of the composer whose message waits with them. */
@@ -45,19 +46,26 @@ const NOT_NOW = { ok: false, code: 'refused', message: 'not now' } as const;
 export const isNotNow = ({ code, message }: ChatFailure): boolean => code === NOT_NOW.code && message === NOT_NOW.message;
 
 function ask(key: string, folder: UntrustedFolder | null, hasNotice: boolean): Promise<boolean> {
-  return new Promise((resolve) => {
-    const answer = (isYes: boolean): void => {
-      useFirstSendCards.setState({ [key]: undefined });
-      resolve(isYes);
-    };
-    useFirstSendCards.setState({ [key]: { folder, hasNotice, answer } });
-  });
+  const open = useFirstSendCards.getState()[key];
+  // Another message of this composer waits: one answer holds for both, and a card that asks for something else comes after it.
+  if (open) {
+    const isSame = (folder === null || folder.path === open.folder?.path) && (open.hasNotice || !hasNotice);
+    return open.answered.then((isYes) => isYes && (isSame || ask(key, folder, hasNotice)));
+  }
+  let resolve: (isYes: boolean) => void;
+  const answered = new Promise<boolean>((done) => { resolve = done; });
+  const answer = (isYes: boolean): void => {
+    useFirstSendCards.setState({ [key]: undefined });
+    resolve(isYes);
+  };
+  useFirstSendCards.setState({ [key]: { folder, hasNotice, answer, answered } });
+  return answered;
 }
 
 /** Asked anew: the list of the window may be older than a sign-in in a terminal. */
 async function isSignedOut(provider: ProviderId): Promise<boolean> {
   try {
-    return (await window.mc.providers.list()).find((view) => view.id === provider)?.signedIn === false;
+    return withSignIns(await window.mc.providers.list()).find((view) => view.id === provider)?.signedIn === false;
   } catch {
     return false;
   }
@@ -116,20 +124,19 @@ export interface FirstSend {
  * a user who went back to writing from a refusal.
  */
 export async function withFirstSteps<T>({ key, provider, place }: FirstSend, call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>> {
-  let isAsking = false;
-  // Until the user answers, the message is only in this window.
+  let isHeld = false;
+  // From the first look on the message is only in this window, and a second one would overtake it.
   const hold = (isOpen: boolean): void => {
-    if (isOpen === isAsking) return;
-    isAsking = isOpen;
+    if (isOpen === isHeld) return;
+    isHeld = isOpen;
     // A draft is locked already: its message begins a thread.
     if ('threadId' in place) changeContent(key, { starting: isOpen });
     useTrustQuestion.setState({ isOpen });
   };
   try {
-    if (providerView(provider)?.signedIn === false && await isSignedOut(provider)) {
-      hold(true);
-      if (!await signInFirst(provider)) return NOT_NOW;
-    }
+    const seemsSignedOut = providerView(provider)?.signedIn === false;
+    hold(seemsSignedOut || isNoticeOpen(provider, false));
+    if (seemsSignedOut && await isSignedOut(provider) && !await signInFirst(provider)) return NOT_NOW;
     let hasNotice = isNoticeOpen(provider, false) && await usesAccount(provider);
     let folder = hasNotice ? await folderToTrust(place) : null;
     let trusted: string | null = null;

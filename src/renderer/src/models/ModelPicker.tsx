@@ -23,7 +23,7 @@ import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
 import { useUsage } from '../usage';
 import { useWaitClock } from '../waiting';
-import { effortOf, rowOf, runningModel, withModel } from './choice';
+import { effortOf, rowOf, runningModel, useOwnDefault, withModel } from './choice';
 import { effortName, modelLook, modelName, withVersion, type ModelLook } from './modelNames';
 import { modelsOf, readModels, useModelList } from './useModelList';
 import './ModelPicker.css';
@@ -61,7 +61,8 @@ export function useModelWords(provider: ProviderId, choice: ModelChoice, reporte
   const { tr } = useI18n();
   const models = modelsOf(useModelList(provider, { isReady }));
   const preset = useStore((st) => st.s.settings.providers?.[provider]?.defaultModel);
-  const running = runningModel(models, { chosen: choice.model, preset, reported });
+  const own = useOwnDefault(provider);
+  const running = runningModel(models, { chosen: choice.model, preset, reported, own });
   const effort = effortOf(rowOf(models, choice.model, running), choice.effort);
   const id = running === null ? null : withVersion(running, reported ?? null);
   const label = models.find((m) => m.id === id)?.label;
@@ -84,7 +85,7 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
     setOpen(false);
     if (isBack) trigger.current?.focus();
   };
-  const label = effort ? tr('Model: {name}, wysiłek: {effort}', { name, effort }) : tr('Model: {name}', { name });
+  const label = running === null ? name : effort ? tr('Model: {name}, wysiłek: {effort}', { name, effort }) : tr('Model: {name}', { name });
   const value = (
     <>
       <ProviderIcon provider={provider} size={14} />
@@ -101,7 +102,8 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
         iconRight="chevron-down"
         disabled={disabled}
         aria-label={label}
-        title={label}
+        // The name for people cuts what a report of a bug needs.
+        title={running === null || running === name ? label : `${label}\n${running}`}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         testId={testId}
@@ -117,6 +119,13 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
   );
 }
 
+interface Tab {
+  id: ProviderId;
+  name: string;
+  /** No chat can start with it now. */
+  isOff: boolean;
+}
+
 type BodyProps = Pick<ModelPickerProps, 'provider' | 'choice' | 'offers' | 'onChange'> & { running: string | null; onDone: () => void };
 
 function PickerBody({ provider, choice, running, offers, onChange, onDone }: BodyProps) {
@@ -126,14 +135,19 @@ function PickerBody({ provider, choice, running, offers, onChange, onDone }: Bod
   /** The provider whose models are shown; a click in the rail alone changes nothing. */
   const [shown, setShown] = useState(provider);
   const panelId = useId();
-  const rail = offers ? chatProviders(views ?? []).filter((v) => v.id === provider || v.status !== 'notInstalled' && offers(v.id)) : [];
+  const others = offers ? chatProviders(views ?? []).filter((v) => v.id === provider || v.status !== 'notInstalled' && offers(v.id)) : [];
+  const own = views?.find((v) => v.id === provider);
+  // Its own provider is always there, also one that was turned off since: the way back leads over it.
+  const rail: Tab[] = (others.some((v) => v.id === provider) ? [] : [{ id: provider, name: providerDisplayName(provider, settings), isOff: !own || whyNotReady(own) !== null }])
+    .concat(others.map((view) => ({ id: view.id, name: view.displayName, isOff: whyNotReady(view) !== null })));
   const hasRail = rail.length > 1;
+  const at = Math.max(0, rail.findIndex((tab) => tab.id === shown));
 
   function walk(e: KeyboardEvent): void {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    const next = rail[(rail.findIndex((v) => v.id === shown) + step + rail.length) % rail.length].id;
+    const next = rail[(at + step + rail.length) % rail.length].id;
     setShown(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-provider="${next}"]`)?.focus();
   }
@@ -143,22 +157,22 @@ function PickerBody({ provider, choice, running, offers, onChange, onDone }: Bod
       {hasRail && (
         <div className="model-picker__rail">
           <div className="model-picker__tabs" role="tablist" aria-orientation="vertical" aria-label={tr('Dostawca')} onKeyDown={walk}>
-            {rail.map((view) => (
+            {rail.map(({ id, name, isOff }, i) => (
               <Button
-                key={view.id}
+                key={id}
                 variant="ghost"
                 role="tab"
-                className={cx('model-picker__tab', whyNotReady(view) !== null && 'is-off')}
-                aria-selected={view.id === shown}
+                className={cx('model-picker__tab', isOff && 'is-off')}
+                aria-selected={id === shown}
                 aria-controls={panelId}
-                aria-label={view.displayName}
-                title={view.displayName}
-                tabIndex={view.id === shown ? 0 : -1}
-                data-provider={view.id}
-                testId={`model-provider-${view.id}`}
-                onClick={() => setShown(view.id)}
+                aria-label={name}
+                title={name}
+                tabIndex={i === at ? 0 : -1}
+                data-provider={id}
+                testId={`model-provider-${id}`}
+                onClick={() => setShown(id)}
               >
-                <ProviderIcon provider={view.id} size={18} />
+                <ProviderIcon provider={id} size={18} />
               </Button>
             ))}
           </div>
@@ -404,7 +418,9 @@ function PickerNote({ provider, state: { list, isReading }, hasModels }: { provi
   const note = (text: string, button: ReactNode) => <div className="model-picker__note" role="status" data-testid="model-note"><span>{text}</span>{button}</div>;
 
   if (obstacle === 'signedOut' || list?.problem === 'signedOut') {
-    return note(tr('Zaloguj się, aby wybrać model.'), (
+    // Some lists are known without a sign-in.
+    const text = hasModels ? tr('Zaloguj się do {provider}, żeby zacząć.', { provider: providerDisplayName(provider, settings) }) : tr('Zaloguj się, aby wybrać model.');
+    return note(text, (
       <Button size="sm" testId="model-sign-in" onClick={(e) => (methods.length > 0 ? startProviderSignIn(e.currentTarget, provider, methods) : openSettings('providers', { provider }))}>{tr('Zaloguj się')}</Button>
     ));
   }

@@ -150,6 +150,7 @@ export interface StartThreadRequest {
   agentRef?: string;
   provider?: ProviderId;
   model?: string;
+  /** Belongs to `model`: a model that comes without one runs with its own default, never with the level of the agent's file. */
   effort?: string;
   projectId: string;
   cwd?: string;

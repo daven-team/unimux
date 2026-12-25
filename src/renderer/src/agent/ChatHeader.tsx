@@ -1,9 +1,9 @@
 /** The head of a chat: whose it is, what it is called, the model it runs, and behind one button what else can be done with it. */
-import { useRef, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { type ChatResult, type ChatThread, type ModelChoice, type PermissionLevel } from '../../../shared/chat';
-import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import { isCustomOrEndpointKey, providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { tr as say, useI18n } from '../i18n';
-import { fileChoice, NO_CHOICE, rememberChoice } from '../models/choice';
+import { fileChoice, NO_CHOICE, rememberChoice, rememberOwnDefault } from '../models/choice';
 import { ModelPicker } from '../models/ModelPicker';
 import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
 import { toast, useStore } from '../store';
@@ -18,7 +18,7 @@ import { BUILTIN, findAgent, moodOf } from './agentDirectory';
 import { archiveThread, openThread, providerOfRef, renameThread, useAgent, useAgentUi, useDraftChoice, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
-import { changeContent, contentOf, draftKey, returnToContent, useComposerContent } from './composerContent';
+import { changeContent, contentOf, draftKey, isAdding, returnToContent, useComposerContent, whenAdded } from './composerContent';
 import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
 import { canHandOver, openInTerminal } from './handover';
@@ -42,6 +42,8 @@ export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolea
 interface Permission {
   level: PermissionLevel;
   items: MenuItem[];
+  /** Its row in the menu "..." of a chat. */
+  entry: MenuItem;
 }
 
 /** The level of a chat and the three to choose from. A yes to full access counts for this chat only. */
@@ -57,7 +59,7 @@ function usePermission(provider: ProviderId, wanted: PermissionLevel, onChange: 
     if (next !== 'full' || await confirmFullAccess(confirm)) onChange(next);
   }
 
-  const items = permissionChoices().map(({ value, label }): MenuItem => ({
+  const choices = permissionChoices().map(({ value, label }): MenuItem => ({
     id: value,
     label: tr(label),
     description: tr(permissionNote(transport, value), { provider: providerDisplayName(provider, settings) }),
@@ -66,7 +68,8 @@ function usePermission(provider: ProviderId, wanted: PermissionLevel, onChange: 
     testId: `chat-permission-${value}`,
     onSelect: () => void choose(value),
   }));
-  return { level, items: [{ header: tr('Co agent może zrobić bez pytania') }, ...items] };
+  const items: MenuItem[] = [{ header: tr('Co agent może zrobić bez pytania') }, ...choices];
+  return { level, items, entry: { id: 'permission', label: tr('Uprawnienia: {level}', { level: tr(PERMISSION_LABELS[level]) }), icon: 'shield', submenu: items, testId: 'chat-permission' } };
 }
 
 /** The one level that has to be seen all the time. */
@@ -146,9 +149,15 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
   const { tr } = useI18n();
   const isReady = useThreadValue(thread.id, (m) => m.caps !== null);
   const reported = useThreadValue(thread.id, (m) => m.model);
+  const isOwnModel = useStore((st) => st.s.settings.providers?.[thread.provider]?.defaultModel) === undefined && thread.model === null;
+  useEffect(() => {
+    if (isOwnModel && reported) rememberOwnDefault(thread.provider, reported, thread.updatedAt);
+  }, [thread.provider, isOwnModel, reported]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isRenaming, setRenaming] = useState(false);
   /** The turn in which the user heard that a new model waits for the next message. */
   const told = useRef<string | null | undefined>(undefined);
+  /** The same of new permissions. */
+  const toldLevel = useRef<string | null | undefined>(undefined);
 
   async function run(call: () => Promise<ChatResult<object>>): Promise<boolean> {
     const failure = await chatFailure(call);
@@ -168,10 +177,20 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
     toast(say('Nowy model zacznie od następnej wiadomości.'));
   }
 
-  const permission = usePermission(thread.provider, thread.permission, (level) => void run(() => window.mc.chat.setPermission(thread.id, level)));
+  async function changePermission(level: PermissionLevel): Promise<void> {
+    const model = chatWire().store(thread.id).get();
+    if (!await run(() => window.mc.chat.setPermission(thread.id, level))) return;
+    const turn = lastTurn(model);
+    // The agent goes on with what it had: without a word a user who took full access back would think it is over.
+    if (!model.working || toldLevel.current === turn) return;
+    toldLevel.current = turn;
+    toast(say('Nowe uprawnienia zaczną działać od następnej wiadomości. Aby zadziałały od razu, zatrzymaj agenta.'));
+  }
+
+  const permission = usePermission(thread.provider, thread.permission, (level) => void changePermission(level));
   const items = (): MenuItem[] => [
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
-    { id: 'permission', label: tr('Uprawnienia: {level}', { level: tr(PERMISSION_LABELS[permission.level]) }), icon: 'shield', submenu: permission.items, testId: 'chat-permission' },
+    permission.entry,
     ...(canHandOver(thread.provider)
       ? [{ id: 'terminal', label: tr('Otwórz w terminalu'), icon: 'terminal' as const, disabled: !thread.providerSessionId, testId: 'chat-open-terminal', onSelect: () => void openInTerminal(thread) }]
       : []),
@@ -227,9 +246,9 @@ const changeDraft = (draft: DraftThread, part: Partial<DraftThread>): void =>
 function moveDraft(draft: DraftThread, provider: ProviderId, choice: ModelChoice): void {
   const agent = findAgent(draft.agentRef);
   if (!draft.agentRef.startsWith(BUILTIN)) return changeDraft(draft, { ...choice, provider: provider === agent?.provider ? undefined : provider });
-  const next: DraftThread = { ...draft, ...choice, agentRef: BUILTIN + provider };
   const now = useAgentUi.getState().draft;
   if (!now || draftKey(now) !== draftKey(draft)) return;
+  const next: DraftThread = { ...now, ...choice, agentRef: BUILTIN + provider };
   // What was written goes along.
   returnToContent(draftKey(next), contentOf(draftKey(draft)));
   changeContent(draftKey(draft), { text: '', attachments: [], quotes: undefined });
@@ -242,10 +261,11 @@ function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; action
   const level = useDraftPermission(draft);
   const { model, effort } = useDraftChoice(draft);
   // The thread that is being made has its model and level already.
-  const { starting = false } = useComposerContent(draftKey(draft));
+  const { starting = false, due = false } = useComposerContent(draftKey(draft));
   const permission = usePermission(provider, level ?? 'ask', (next) => changeDraft(draft, { permission: next }));
   // The file of a project may come from someone else's commit: it never gets a provider that asks nobody.
-  const offers = (id: ProviderId): boolean => agent.scope !== 'project' || !asksNobody(agentTransportOf(id));
+  // A provider of the user has no agent of its own: only agents they made run on it.
+  const offers = (id: ProviderId): boolean => (agent.builtin ? !isCustomOrEndpointKey(id) : agent.scope !== 'project' || !asksNobody(agentTransportOf(id)));
 
   async function changeModel(choice: ModelChoice, next: ProviderId): Promise<void> {
     if (next === provider) {
@@ -254,6 +274,8 @@ function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; action
       const before = levelOn(agentTransportOf(provider), level ?? 'ask');
       const isRaised = levelOn(agentTransportOf(next), level ?? 'ask') === 'full' && before !== 'full';
       if (isRaised && !await confirmFullAccess(requestConfirm)) return;
+      // A picture that is still being read would stay behind.
+      if (isAdding(contentOf(draftKey(draft)))) await whenAdded(draftKey(draft));
       moveDraft(draft, next, choice);
     }
     // An own agent has another provider for this chat only.
@@ -267,8 +289,8 @@ function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; action
       isCompact={isCompact}
       title={null}
       chip={level && <FullAccessChip permission={permission} disabled={starting} />}
-      model={<ModelPicker form="pill" provider={provider} choice={{ model, effort }} offers={offers} disabled={starting} onChange={(choice, next) => void changeModel(choice, next)} />}
-      menu={<>{actions}{level && !starting && <MoreButton items={() => permission.items} />}</>}
+      model={<ModelPicker form="pill" provider={provider} choice={{ model, effort }} offers={offers} disabled={starting || due} onChange={(choice, next) => void changeModel(choice, next)} />}
+      menu={<>{actions}{level && !starting && <MoreButton items={() => [permission.entry]} />}</>}
     />
   );
 }

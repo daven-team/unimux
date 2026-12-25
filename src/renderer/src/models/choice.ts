@@ -1,4 +1,5 @@
 /** Which model a chat gets, and how the choice of the user is kept for the next ones. */
+import { create } from 'zustand';
 import { agentModeSettingsOf, type LastModelChoice, type ModelChoice, type ModelInfo } from '../../../shared/chat';
 import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
@@ -38,11 +39,47 @@ export function rememberChoice(agentRef: string, provider: ProviderId, { model, 
   });
 }
 
-/** The model that really runs: the chosen one, the one its session reported, the default the user gave the provider, the one it marks. */
-export function runningModel(
-  models: readonly ModelInfo[], { chosen, preset, reported }: { chosen: string | null; preset?: string; reported?: string | null },
-): string | null {
-  return chosen ?? reported ?? preset ?? realModels(models).find((m) => m.default)?.id ?? null;
+const OWN_DEFAULTS_KEY = 'unimux.ownModels';
+
+interface OwnDefault {
+  id: string;
+  /** When the chat that ran it was last used. */
+  at: number;
+}
+
+/** By provider the model its program last took by itself. Only a session tells it, so it is kept for the chats that have none yet. */
+function readOwnDefaults(): Readonly<Record<ProviderId, OwnDefault>> {
+  try {
+    const all: Record<string, Partial<OwnDefault> | null> = JSON.parse(localStorage.getItem(OWN_DEFAULTS_KEY) ?? '{}') ?? {};
+    return Object.fromEntries(Object.entries(all).flatMap(([provider, own]) => (typeof own?.id === 'string' && typeof own.at === 'number' ? [[provider, { id: own.id, at: own.at }]] : [])));
+  } catch {
+    return {};
+  }
+}
+
+const useOwnDefaults = create(readOwnDefaults);
+export const useOwnDefault = (provider: ProviderId): string | undefined => useOwnDefaults((all) => all[provider]?.id);
+
+/** Notes what a session runs for which nobody chose a model; an older chat that is looked at again changes nothing. */
+export function rememberOwnDefault(provider: ProviderId, id: string, at: number): void {
+  if ((useOwnDefaults.getState()[provider]?.at ?? -Infinity) >= at) return;
+  useOwnDefaults.setState({ [provider]: { id, at } });
+  try { localStorage.setItem(OWN_DEFAULTS_KEY, JSON.stringify(useOwnDefaults.getState())); } catch { /* full: it holds for this run */ }
+}
+
+export interface RunningModel {
+  chosen: string | null;
+  /** The default the user gave the provider. */
+  preset?: string;
+  /** What the session said. */
+  reported?: string | null;
+  /** What the program took by itself the last time (`useOwnDefault`). */
+  own?: string;
+}
+
+/** The model that really runs: the chosen one, the one its session reported, the default of the user, the one the provider marks, the one it took last. */
+export function runningModel(models: readonly ModelInfo[], { chosen, preset, reported, own }: RunningModel): string | null {
+  return chosen ?? reported ?? preset ?? realModels(models).find((m) => m.default)?.id ?? own ?? null;
 }
 
 /**

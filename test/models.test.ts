@@ -70,6 +70,16 @@ describe('names of models', () => {
     expect(names.modelLook('opencode', { id: 'opencode/a-free', label: 'A Free', free: false }).isFree).toBe(false);
   });
 
+  it('tells a free model from a paid one, and two houses with one name, where a name stands alone', () => {
+    names.rememberModels('opencode', [{ id: 'opencode/flash-free', label: 'OpenCode/Flash Free' }, { id: 'opencode/flash', label: 'OpenCode/Flash' }]);
+    names.rememberModels('pi', [{ id: 'openrouter/x', label: 'X (openrouter)' }, { id: 'groq/x', label: 'X (groq)' }, { id: 'groq/y', label: 'Y (groq)' }]);
+    const name = (provider: string, id: string) => names.modelName(provider, id);
+    expect([name('opencode', 'opencode/flash-free'), name('opencode', 'opencode/flash')]).toEqual(['Flash \u00B7 Free', 'Flash']);
+    expect([name('pi', 'openrouter/x'), name('pi', 'groq/x'), name('pi', 'groq/y')]).toEqual(['X \u00B7 OpenRouter', 'X \u00B7 Groq', 'Y']);
+    // A row of the picker has the mark and the heading beside it.
+    expect(names.modelLook('opencode', { id: 'opencode/flash-free', label: 'OpenCode/Flash Free' }).name).toBe('Flash');
+  });
+
   it('is the same in a table, where nobody noted the provider', () => {
     names.rememberModels('codex', [{ id: 'gpt-x', label: 'GPT X' }]);
     expect(['claude-opus-5-6', 'gpt-x', 'nobody'].map(names.modelNameOf)).toEqual(['Opus 5.6', 'GPT X', 'nobody']);
@@ -159,7 +169,7 @@ describe('the picker', () => {
     list({}, ...Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, label: `Model ${i}` })));
     await show();
     const search = q('model-search').querySelector('input') ?? q('model-search') as HTMLInputElement;
-    expect(document.activeElement).toBe(search);
+    expect([document.activeElement, search.getAttribute('role')]).toEqual([search, 'combobox']);
     await press(search, 'ArrowDown');
     await press(search, 'ArrowDown');
     expect(document.getElementById(search.getAttribute('aria-activedescendant')!)!.textContent).toBe('Model 2');
@@ -184,6 +194,27 @@ describe('the picker', () => {
     await settle();
     expect(models).toHaveBeenLastCalledWith(provider, { refresh: true });
     expect([options(), q('model-note')]).toEqual([[['Alpha', false]], null]);
+  });
+
+  it('says what the sign-in is for where the models are known without one', async () => {
+    ready.noteProviderViews([view(provider, { signedIn: false })]);
+    list({}, { id: 'a', label: 'Alpha' });
+    await show();
+    expect([options().length, q('model-note').querySelector('span')!.textContent]).toEqual([1, `Sign in to ${provider} to start.`]);
+  });
+
+  it('keeps the provider of the chat in the rail, also one that was turned off', async () => {
+    const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => [(tab as HTMLElement).dataset.provider, tab.getAttribute('aria-selected'), (tab as HTMLElement).tabIndex]);
+    ready.noteProviderViews([view('claude'), view(provider)]);
+    list({}, { id: 'a', label: 'Alpha' });
+    await show({ offers: () => true });
+    expect(tabs()).toEqual([['claude', 'false', -1], [provider, 'true', 0]]);
+    await act(async () => ready.noteProviderViews([view('claude'), view(provider, { enabled: false })]));
+    expect(tabs()).toEqual([[provider, 'true', 0], ['claude', 'false', -1]]);
+    await click(q('model-provider-claude'));
+    await settle();
+    await click(q(`model-provider-${provider}`));
+    expect(tabs()[0]).toEqual([provider, 'true', 0]);
   });
 
   it('offers the sign-in in place of the list, and reads it again after one', async () => {

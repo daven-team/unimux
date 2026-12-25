@@ -29,7 +29,7 @@ describe('chat header', () => {
     // Codex never asks about its own folder, and above "Ask" about nothing.
     expect(notes('codex')).toEqual([expect.stringMatching(/^Works in the project folder without asking, asks before/), expect.stringMatching(/^Never asks/), anything]);
     // Pi has no such question at any level.
-    expect(notes('pi')).toEqual([...Array(2).fill('X does not ask for approval: this thread runs with full access.'), anything]);
+    expect(notes('pi')).toEqual([...Array(2).fill('X does not ask for approval: this chat runs with full access.'), anything]);
     // What the modes of the others allow is up to them.
     for (const other of ['gemini', 'custom-mine']) expect(notes(other)).toEqual([expect.stringContaining('its own rules'), expect.stringContaining('if it has such a mode'), expect.stringContaining('if it has such a mode')]);
   });
@@ -42,6 +42,8 @@ describe('chat header', () => {
     expect(claudeUsesApiKey(['ANTHROPIC_API_KEY'], undefined)).toBe(true);
     expect(claudeUsesApiKey(['OTHER'], [{ name: 'ANTHROPIC_AUTH_TOKEN', value: 'x' }])).toBe(true);
     expect(claudeUsesApiKey([], [{ name: 'ANTHROPIC_AUTH_TOKEN', value: '' }])).toBe(false);
+    // A cloud account pays, unless it is turned off.
+    expect(['1', '0'].map((value) => claudeUsesApiKey([], [{ name: 'CLAUDE_CODE_USE_BEDROCK', value }]))).toEqual([true, false]);
   });
   it('has a text for every error of the service', () => {
     expect(translate('en', chatErrorText('capReached'))).toBe('Live session limit reached');
@@ -229,6 +231,45 @@ describe('header of a thread', () => {
     expect(setPermission).toHaveBeenLastCalledWith(id, 'auto');
   });
 
+  it('says that the agent keeps its old permissions until the next message', async () => {
+    const told = () => toastRows().find((row: any) => row.text === 'The new permissions start with the next message. To have them now, stop the agent.')?.count ?? 0;
+    await show({ permission: 'full' });
+    await feed(ready());
+    await pick('chat-full-access', 'chat-permission-auto');
+    expect(told()).toBe(0);
+    await feed(...turn(1));
+    await pick('chat-full-access', 'chat-permission-ask');
+    await pick('chat-full-access', 'chat-permission-auto');
+    expect([setPermission.mock.calls.length, told()]).toEqual([3, 1]);
+  });
+
+  it('keeps the model a session took by itself for the chats that have not begun', async () => {
+    models.mockResolvedValue({ source: 'known', models: [['default', 'Default'], ['fable', 'Fable'], ['opus', 'Opus']].map(([row, label]) => ({ id: row, label, default: row === 'default' })) });
+    const { readModels } = await import(/* @vite-ignore */ `${src}models/useModelList`);
+    await act(async () => readModels('claude', true));
+    const session = (model: string): ThreadEvent => ({ type: 'sessionReady', providerSessionId: 's', model, cwd: 'C:/p', capabilities: caps });
+    const inDraft = async () => {
+      await mounted.rerender(React.createElement(Header, { key: 'draft', thread: null, draft: { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: null } }));
+      return [q('chat-model').textContent, q('chat-model').getAttribute('aria-label'), q('chat-model').title];
+    };
+    const inThread = async (model: string, o: object = {}) => {
+      id = `h${++count}`;
+      await chatWire().setVisible(id);
+      await show(o);
+      await feed(session(model));
+    };
+    // One the user chose says nothing about the program.
+    await inThread('claude-fable-5', { model: 'fable' });
+    expect(await inDraft()).toEqual(['Default model', 'Default model', 'Default model']);
+    await inThread('claude-opus-5-6', { updatedAt: 5 });
+    // A look at an older chat changes nothing.
+    await inThread('claude-opus-5', { updatedAt: 3 });
+    expect(await inDraft()).toEqual(['Opus 5.6', 'Model: Opus 5.6', 'Model: Opus 5.6\nclaude-opus-5-6']);
+    await click(q('chat-model'));
+    expect([...document.querySelectorAll('[role="option"][aria-selected="true"]')].map((o) => o.textContent)).toEqual(['Opus']);
+    expect(JSON.parse(localStorage.getItem('unimux.ownModels')!)).toEqual({ claude: { id: 'claude-opus-5-6', at: 5 } });
+  });
+
   it('shows full access of a provider that never asks, and offers no other level', async () => {
     await show({ provider: 'pi', agentRef: 'builtin:pi', permission: 'ask' });
     await click(q('chat-full-access'));
@@ -267,7 +308,8 @@ describe('header of a thread', () => {
 
 describe('header of a draft', () => {
   const draft = () => ui.useAgentUi.getState().draft;
-  const level = async (value: string) => { await click(q('chat-header-menu')); await click(q(`chat-permission-${value}`)); };
+  const openLevels = () => pick('chat-header-menu', 'chat-permission');
+  const level = async (value: string) => { await openLevels(); await click(q(`chat-permission-${value}`)); };
   const last = (ref: string) => store.getS().settings.agentMode?.lastChoice?.[ref];
   afterEach(async () => {
     ui.useAgentUi.setState({ draft: null });
@@ -309,6 +351,10 @@ describe('header of a draft', () => {
     ui.openDraft('unimux:rev', 'p');
     await show({}, draft());
     expect([q('chat-model').textContent, await started()]).toEqual(['Big', ['big', undefined]]);
+    // A level of the file is of its own model: the request names a model and no level, which is the default of that model.
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:rev', name: 'Rev', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask', model: 'small', effort: 'high' }]));
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, lastChoice: { 'unimux:rev': { provider: 'claude', model: 'big', effort: null, at: 1, base: { model: 'small', effort: 'high' } } } } } }));
+    expect(await started()).toEqual(['big', undefined]);
     // What starts in the background keeps to the file.
     expect(await started({ isInBackground: true })).toEqual([undefined, undefined]);
     await own('other');
@@ -344,6 +390,43 @@ describe('header of a draft', () => {
     expect(q('chat-full-access')).not.toBeNull();
   });
 
+  it('takes a picture along that is still being read', async () => {
+    const { changeContent, contentOf, whileReading } = await import('../src/renderer/src/agent/composerContent');
+    noteProviderViews([view('claude'), view('codex')]);
+    ui.openDraft('builtin:claude', 'p');
+    const key = 'draft:builtin:claude:p';
+    changeContent(key, { text: 'look at' });
+    let isRead = () => {};
+    const reading = whileReading(key, async () => {
+      await new Promise<void>((resolve) => { isRead = resolve; });
+      changeContent(key, { attachments: [{ kind: 'image', path: 'C:/a.png' }] as any });
+    });
+    await show({}, draft());
+    await click(q('chat-model'));
+    await click(q('model-provider-codex'));
+    await click(q('model-option-big'));
+    expect(draft().agentRef).toBe('builtin:claude');
+    await act(async () => { isRead(); await reading; });
+    expect(draft().agentRef).toBe('builtin:codex');
+    expect([contentOf('draft:builtin:codex:p').text, contentOf('draft:builtin:codex:p').attachments.length, contentOf(key).attachments.length]).toEqual(['look at', 1, 0]);
+    changeContent('draft:builtin:codex:p', { text: '', attachments: [] });
+  });
+
+  it('offers the providers of the user to agents they made, not to a built-in one', async () => {
+    noteProviderViews([view('claude'), view('codex'), view('custom-mine')]);
+    const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => (tab as HTMLElement).dataset.provider);
+    ui.openDraft('builtin:claude', 'p');
+    await show({}, draft());
+    await click(q('chat-model'));
+    expect(tabs()).toEqual(['claude', 'codex']);
+    await press(q('model-picker'), 'Escape');
+    await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:rev', name: 'Rev', provider: 'custom-mine', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask', model: null, effort: null }]));
+    ui.openDraft('unimux:rev', 'p');
+    await show({}, draft());
+    await click(q('chat-model'));
+    expect(tabs()).toEqual(['claude', 'codex', 'custom-mine']);
+  });
+
   it('gives an own agent another provider for this chat only', async () => {
     noteProviderViews([view('claude'), view('codex'), view('pi')]);
     await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Rev', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'project', permission: 'ask', model: null, effort: null }]));
@@ -371,8 +454,11 @@ describe('header of a draft', () => {
     expect(q('chat-header-menu')).toBeNull();
     await act(async () => directory.setCatalogAgents([{ agentRef: 'unimux:careful', name: 'careful', provider: 'claude', color: '#a9a4f0', face: 'cat', builtin: false, ready: true, scope: 'unimux', permission: 'ask' }]));
     store.update((st: any) => ({ ...st, settings: { ...st.settings, agentModeNoticeSeen: true } }));
-    await click(q('chat-header-menu'));
+    // "..." leads the same way as in a chat that has begun.
+    await openLevels();
+    expect(q('chat-permission').textContent).toContain('Permissions: Ask');
     expect(q('chat-permission-ask').getAttribute('aria-checked')).toBe('true');
+    await press(document.activeElement!, 'Escape');
     await press(document.activeElement!, 'Escape');
     await expect(ui.startFromDraft(draft(), { text: 'hi', attachments: [] })).rejects.toThrow();
     expect(start.mock.calls[0][0]).toMatchObject({ agentRef: 'unimux:careful', permission: undefined });

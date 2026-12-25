@@ -111,6 +111,19 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
 /** Whether something is still being added to the message. */
 export const isAdding = ({ adding = 0, reading = 0 }: ComposerContent): boolean => adding + reading > 0;
 
+/** Resolves once nothing is being added to the message any more. */
+export function whenAdded(key: string): Promise<void> {
+  return new Promise((resolve) => {
+    const check = (): boolean => !isAdding(contentOf(key));
+    if (check()) return resolve();
+    const stop = useContents.subscribe(() => {
+      if (!check()) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 /** Does `work`, which adds something to the message. The message waits for it from the first moment on. */
 export async function whileReading<T>(key: string, work: () => Promise<T>): Promise<T> {
   const count = (by: 1 | -1): void => changeContent(key, { reading: Math.max(0, (contentOf(key).reading ?? 0) + by) });

@@ -37,7 +37,7 @@ export function permissionNote(transport: AgentTransport | null, level: Permissi
       if (level === 'auto') return 'Nigdy nie pyta. Twoich plików poza folderem projektu nie może zmienić.';
       break;
     case 'pi-rpc':
-      if (level !== 'full') return '{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.';
+      if (level !== 'full') return '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.';
       break;
     default:
       if (level === 'ask') return '{provider} pyta o zgodę według własnych zasad.';
@@ -73,11 +73,11 @@ export function hasMessages({ order, entries }: ThreadModel): boolean {
   });
 }
 
-const API_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+const API_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
-/** Whether Claude runs on an API key instead of a subscription; `secretNames` are the names in the vault. */
+/** Whether Claude runs on an API key or a cloud account instead of a subscription; `secretNames` are the names in the vault. */
 export function claudeUsesApiKey(secretNames: readonly string[], env: readonly { name: string; value: string }[] | undefined): boolean {
-  return API_KEYS.some((key) => secretNames.includes(key) || env?.some(({ name, value }) => name === key && value.trim() !== ''));
+  return API_KEYS.some((key) => secretNames.includes(key) || env?.some(({ name, value }) => name === key && !['', '0', 'false'].includes(value.trim())));
 }
 
 /** One sentence for the user's own account, once, before the first message to Claude goes out. A key has terms of its own. */
