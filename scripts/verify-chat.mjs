@@ -249,13 +249,14 @@ async function slowStream(run) {
   const message = steered.entries.find((e) => e.kind === 'user' && e.text === 'shorter, please');
   assert(steered.working && message.turnId === turnId, `the message went to ${message.turnId}, not to the running ${turnId}`);
 
-  // No message of the queue starts after the stop; Claude itself still takes up the one that steered.
+  // No message starts after the stop: the one that Claude has not read is back in the queue and waits for the user.
   await ui.click(tid(`chat-queue-remove-${first.id}`));
   await ui.gone(tid('chat-queue'), 'queue');
   await ui.click(tid('chat-stop'));
   const stopped = await ui.model(thread, 'the end of the stopped turn', (m, id) => m.entries.some((e) => e.kind === 'turnEnd' && e.turnId === id), turnId);
   const { status } = stopped.entries.find((e) => e.kind === 'turnEnd' && e.turnId === turnId);
   assert(status.status === 'interrupted', `the stopped turn ended as ${js(status)}`);
+  await ui.model(thread, 'the message that Claude gave back', (m) => !m.working && m.queue.length === 1 && m.queue[0].text === 'shorter, please');
 }
 
 /** The first row in view, and how far below the top of the list it starts. */

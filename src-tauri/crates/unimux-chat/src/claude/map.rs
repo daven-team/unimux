@@ -87,6 +87,8 @@ struct OpenCall {
 
 /// A message sent into a turn. The CLI reads it between the results of the tools and its next request.
 struct Steered {
+    /// The CLI names it by this.
+    id: String,
     input: UserInput,
     /// A tool of the main session returned since.
     is_due: bool,
@@ -127,6 +129,12 @@ pub struct ClaudeMapper {
     next_origin: Option<TurnOrigin>,
     /// The messages the user sent into a turn and the CLI has not read yet, as far as its output tells, the oldest first.
     unread: VecDeque<Steered>,
+    /// Those of them the CLI gave back with a stop: it will not read them any more.
+    given_back: Vec<UserInput>,
+    /// The CLI was asked to stop and to give back what it has not read; it has not answered yet.
+    is_stopping: bool,
+    /// After that stop the CLI goes on with a message it was to give back.
+    goes_on: bool,
     limits: Vec<LimitWindow>,
     /// The thread was told of an activity and not of its end.
     is_active: bool,
@@ -155,6 +163,9 @@ impl ClaudeMapper {
             api_error: None,
             next_origin: None,
             unread: VecDeque::new(),
+            given_back: Vec::new(),
+            is_stopping: false,
+            goes_on: false,
             limits: Vec::new(),
             is_active: false,
             finds: Finds::default(),
@@ -188,19 +199,42 @@ impl ClaudeMapper {
         calls + self.tasks.iter().map(|(id, step)| id.capacity() + step.text.capacity()).sum::<usize>()
     }
 
-    /// The message `input` went into the running turn.
-    pub(super) fn steered(&mut self, input: UserInput) {
-        self.unread.push_back(Steered { input, is_due: false });
+    /// The message `input` went into the running turn as `id`.
+    pub(super) fn steered(&mut self, id: String, input: UserInput) {
+        self.unread.push_back(Steered { id, input, is_due: false });
     }
 
     /// How many messages the CLI has not read yet.
     pub(super) fn unread(&self) -> usize {
-        self.unread.len()
+        self.given_back.len() + self.unread.len()
     }
 
-    /// Takes the messages that a CLI that is gone did not read.
-    pub(super) fn take_unread(&mut self) -> Vec<UserInput> {
-        self.unread.drain(..).map(|steered| steered.input).collect()
+    /// Takes the messages that the CLI will not read any more: those it gave back, and all of them once it `is_gone`.
+    pub(super) fn take_unread(&mut self, is_gone: bool) -> Vec<UserInput> {
+        let mut taken = std::mem::take(&mut self.given_back);
+        if is_gone {
+            taken.extend(self.unread.drain(..).map(|steered| steered.input));
+        }
+        taken
+    }
+
+    /// The CLI is asked to stop. Whether it has to give messages back.
+    pub(super) fn stopping(&mut self) -> bool {
+        self.is_stopping = !self.unread.is_empty();
+        self.is_stopping
+    }
+
+    /// Whether the CLI goes on with a message after the stop, as one does that knows no way to give it back.
+    pub(super) fn goes_on(&self) -> bool {
+        self.goes_on
+    }
+
+    /// The answer to a stop. What the CLI does not name it has read.
+    fn on_stopped(&mut self, cancelled: &[&str]) {
+        if std::mem::take(&mut self.is_stopping) {
+            let unread = self.unread.drain(..).filter(|steered| cancelled.contains(&steered.id.as_str()));
+            self.given_back.extend(unread.map(|steered| steered.input));
+        }
     }
 
     fn count(&mut self, name: &str) {
@@ -242,6 +276,12 @@ impl ClaudeMapper {
             }
             Frame::RateLimit(info) => self.on_limit(info),
             Frame::Result(result) => self.on_result(result),
+            Frame::Stopped(cancelled) => {
+                if let Some(cancelled) = cancelled {
+                    self.on_stopped(&cancelled);
+                }
+                Vec::new()
+            }
             Frame::Quiet => Vec::new(),
             Frame::Unknown(name) => {
                 self.count(&name);
@@ -279,7 +319,8 @@ impl ClaudeMapper {
         if let Some(id) = id.filter(|id| *id != self.message) {
             self.message = id.to_string();
             self.blocks.clear();
-            self.unread.retain(|steered| !steered.is_due);
+            // The answer to a stop knows better.
+            self.unread.retain(|steered| self.is_stopping || !steered.is_due);
         }
     }
 
@@ -554,6 +595,10 @@ impl ClaudeMapper {
         // The CLI says how many it still has.
         let read = self.unread.len().saturating_sub(usize::try_from(turn.queued).unwrap_or(usize::MAX));
         self.unread.drain(..read);
+        if std::mem::take(&mut self.is_stopping) && !self.unread.is_empty() {
+            self.given_back.extend(self.unread.drain(..).map(|steered| steered.input));
+            self.goes_on = true;
+        }
         self.next_origin = Some(if turn.queued > 0 { TurnOrigin::Queue } else { TurnOrigin::Agent });
         out
     }
@@ -831,8 +876,9 @@ fn usage_event(model: &str, mut turn: ModelTotals) -> Option<ThreadEvent> {
     })
 }
 
-/// The input line of a user message: paths become ` @<path>` mentions, images base64 blocks.
-pub fn encode_user(input: &UserInput) -> Result<String, ChatError> {
+/// The input line of a user message: paths become ` @<path>` mentions, images base64 blocks. `id` is for one that goes into a
+/// turn: the CLI names it by that when it gives it back.
+pub fn encode_user(input: &UserInput, id: Option<&str>) -> Result<String, ChatError> {
     let mut text = input.text.clone();
     let mut images = Vec::new();
     for a in &input.attachments {
@@ -853,7 +899,11 @@ pub fn encode_user(input: &UserInput) -> Result<String, ChatError> {
         content.push(json!({ "type": "text", "text": text }));
     }
     content.extend(images);
-    Ok(json!({ "type": "user", "message": { "role": "user", "content": content } }).to_string())
+    let mut line = json!({ "type": "user", "message": { "role": "user", "content": content } });
+    if let Some(id) = id {
+        line["uuid"] = json!(id);
+    }
+    Ok(line.to_string())
 }
 
 fn image_block(attachment: &Attachment) -> Result<Value, ChatError> {

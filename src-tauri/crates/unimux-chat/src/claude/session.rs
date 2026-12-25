@@ -348,8 +348,15 @@ impl ClaudeAdapter {
             return Ok(None);
         }
         let id = Uuid::new_v4().to_string();
-        let request = json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } });
+        let mut request = json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } });
+        // The CLI goes on with what it has not read, unless it is told not to. Only then: this also takes a message whose turn
+        // has not begun, which would never end.
+        let mut mapper = self.live()?.0.shared.mapper.lock();
+        if mapper.stopping() {
+            request["request"]["cancel_queued"] = json!(true);
+        }
         self.write(request.to_string())?;
+        drop(mapper);
         Ok(Some((turns, before)))
     }
 
@@ -405,39 +412,42 @@ impl ProviderAdapter for ClaudeAdapter {
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         async move {
             // Reads the attached images.
-            let encoded = tokio::task::spawn_blocking(move || encode_user(&input).map(|line| (line, input)));
+            let id = (mode == SendMode::Steer).then(|| Uuid::new_v4().to_string());
+            let named = id.clone();
+            let encoded = tokio::task::spawn_blocking(move || encode_user(&input, named.as_deref()).map(|line| (line, input)));
             let (line, input) = encoded.await.map_err(|e| failed(e.to_string()))??;
             let shared = &self.live()?.0.shared;
-            if mode == SendMode::Queue {
+            let Some(id) = id else {
                 shared.turns.send_modify(|t| t.running = true);
                 return self.write(line);
-            }
+            };
             // Under the lock: what the CLI says after the message is read after it is noted.
             let mut mapper = shared.mapper.lock();
             self.write(line)?;
-            mapper.steered(input);
+            mapper.steered(id, input);
             Ok(())
         }
         .boxed()
     }
 
-    /// After a turn the CLI goes on with these itself.
+    /// After a turn that was not stopped the CLI goes on with these itself.
     fn take_unsent(&mut self, is_gone: bool) -> Vec<UserInput> {
-        let process = self.process.as_ref().filter(|_| is_gone);
-        process.map(|p| p.shared.mapper.lock().take_unread()).unwrap_or_default()
+        self.process.as_ref().map(|p| p.shared.mapper.lock().take_unread(is_gone)).unwrap_or_default()
     }
 
     fn unsent(&self) -> usize {
         self.process.as_ref().map_or(0, |p| p.shared.mapper.lock().unread())
     }
 
-    /// Asks the CLI to end the turn and waits until it did. An error (a version that does not know the request, a turn that
-    /// hangs) makes the caller stop the session; the next message resumes it.
+    /// Asks the CLI to end the turn and waits until it did. An error (a version that does not know the request or goes on with
+    /// the messages it has not read, a turn that hangs) makes the caller stop the session; the next message resumes it.
     fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
         let asked = self.ask_to_stop();
+        let shared = self.process.as_ref().map(|p| p.shared.clone());
         async move {
             let Some((mut turns, before)) = asked? else { return Ok(()) };
             match timeout(INTERRUPT_WAIT, turns.wait_for(|t| !t.running || t.ended != before.ended)).await {
+                Ok(_) if shared.is_some_and(|s| s.mapper.lock().goes_on()) => Err(failed("Claude goes on after the stop")),
                 Ok(_) => Ok(()),
                 Err(_) => Err(failed("Claude did not stop the turn")),
             }

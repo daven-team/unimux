@@ -236,7 +236,7 @@ pub trait ProviderAdapter: Send {
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>>;
     /// The messages of [`SendMode::Steer`] the agent never read, oldest first; the actor takes them when a turn or the
     /// session ends (`is_gone`) and queues them for the next turn. One that the provider still reads by itself after the turn
-    /// is only given once the session is gone.
+    /// is only given once the session is gone; none may be left to it after an [`ProviderAdapter::interrupt`].
     fn take_unsent(&mut self, _is_gone: bool) -> Vec<UserInput> {
         Vec::new()
     }
