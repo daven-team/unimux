@@ -14,6 +14,7 @@
 //! 1.3.0: the `approval` tool of Agent mode's Claude threads ([`approval::WithApproval`]) over a bridge the app supplies, and
 //! the tools of the threads that automation started ([`automation_tools`]).
 
+pub mod agent_tools;
 pub mod approval;
 pub mod apptools;
 pub mod automation;

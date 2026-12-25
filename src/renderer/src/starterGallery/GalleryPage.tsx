@@ -1,15 +1,16 @@
 /** The gallery (rail page `gallery`, a lazy chunk): ready agents, skills, prompts and workflows to read, add and change. */
 import { useState } from 'react';
+import { agentToolsOf } from '../../../shared/agentTools';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { Workflow } from '../../../shared/workflows';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
 import { AgentAvatar } from '../agent/AgentAvatar';
+import { requestProvider } from '../agent/requestProvider';
 import { SkillEditor } from '../catalog/SkillEditor';
 import { useI18n } from '../i18n';
 import { saveWorkflow, type SaveAnswer } from '../routines/workflowActions';
 import { WorkflowEditor } from '../routines/WorkflowEditor';
-import { openSettings } from '../settings/openSettings';
 import { openRailView } from '../shell/railView';
 import { useStore } from '../store';
 import { Badge, Button, Card, EmptyState, Field, Input, SearchField, Skeleton, Tabs } from '../ui';
@@ -20,7 +21,7 @@ import { askForAgent } from './galleryActions';
 import { GalleryPreview } from './GalleryPreview';
 import { showGalleryTab, useGalleryTab } from './openGallery';
 import { GALLERY_TABS, type GalleryTab, type StarterItem } from './types';
-import { addedSkill, agentProviders, hasUnimuxTools, useOwnItems, type OwnItems } from './useOwnItems';
+import { addedSkill, agentProviders, useOwnItems, type OwnItems } from './useOwnItems';
 import './starterGallery.css';
 
 const TABS: Readonly<Record<GalleryTab, { label: MessageKey; icon: IconName; items: readonly StarterItem[] }>> = {
@@ -36,10 +37,8 @@ function AskForAgent({ own, projectId }: { own: OwnItems; projectId: string | nu
   const settings = useStore((st) => st.s.settings);
   const [wish, setWish] = useState('');
   const all = agentProviders(own.agents);
-  const providers = all.filter(hasUnimuxTools);
-  const usual = settings.defaultProvider ?? 'claude';
-  const provider = providers.includes(usual) ? usual : providers[0];
-  const canAsk = projectId !== null && provider !== undefined && settings.agentTools;
+  const provider = requestProvider(all, settings);
+  const canAsk = projectId !== null && provider !== undefined && agentToolsOf(settings).on;
   return (
     <Card title={<h2 className="starter-gallery__name">{tr('Nie ma tu tego, czego potrzebujesz?')}</h2>} testId="gallery-ask">
       <form
@@ -54,12 +53,7 @@ function AskForAgent({ own, projectId }: { own: OwnItems; projectId: string | nu
         </Field>
         <Button type="submit" disabled={!canAsk || !wish.trim()} testId="gallery-ask-agent">{tr('Poproś agenta, żeby go stworzył')}</Button>
       </form>
-      {!settings.agentTools && (
-        <p className="starter-gallery__note">
-          {tr('Agent nie może teraz stworzyć agenta, bo narzędzia unimux dla agentów są wyłączone.')} <Button variant="link" size="sm" testId="gallery-tools" onClick={() => openSettings('agents')}>{tr('Ustawienia')}</Button>
-        </p>
-      )}
-      {settings.agentTools && provider === undefined && all.length > 0 && (
+      {provider === undefined && all.length > 0 && (
         <p className="starter-gallery__note" data-testid="gallery-no-tools">
           {tr('{providers} nie ma narzędzi unimux, więc nie zapisze nowego agenta. Włącz też innego dostawcę, na przykład Claude Code.', { providers: all.map((id) => providerDisplayName(id, settings)).join(', ') })}
         </p>

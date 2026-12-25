@@ -431,9 +431,11 @@ describe('the gallery page', () => {
     expect(q('gallery-no-tools').textContent).toContain('Pi has no unimux tools');
   });
 
-  it('says why an agent cannot create one while the unimux tools are off', async () => {
+  it('lets an agent create one also when an earlier version turned the unimux tools off', async () => {
     await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, agentTools: false } })); });
-    expect((q('gallery-wish') as HTMLInputElement).disabled).toBe(true);
-    expect(q('gallery-tools')).not.toBeNull();
+    expect((q('gallery-wish') as HTMLInputElement).disabled).toBe(false);
+    await type('gallery-wish', 'reads logs');
+    await click('gallery-ask-agent');
+    expect(agentUi.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
   });
 });

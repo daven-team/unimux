@@ -105,8 +105,11 @@ async function threadThatStayed(threadId: string): Promise<ChatThread | undefine
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
  *  Without a level the user picked, the app takes the one of the agent's file. A start that takes its time is shown in the thread
  *  already, with its message and the stop button; the draft comes back when it is refused, unless the thread took another message.
- *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one. */
-export async function startFromDraft(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}): Promise<string> {
+ *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one.
+ *  `isInBackground`: the thread gets its tab and never comes to the front, also when the user is in the same draft. */
+export async function startFromDraft(
+  draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}, { isInBackground = false }: { isInBackground?: boolean } = {},
+): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
   const threadId = crypto.randomUUID();
   const request = { threadId, agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
@@ -118,7 +121,7 @@ export async function startFromDraft(draft: DraftThread, input: UserInput, onOpe
     isOpen = true;
     const now = useAgentUi.getState();
     changeTabs((tabs) => openThreadTab(tabs, id, now.visibleThreadId));
-    if (now.draft && draftKey(now.draft) === draftKey(draft)) {
+    if (!isInBackground && now.draft && draftKey(now.draft) === draftKey(draft)) {
       left = now.draft;
       show(id);
     }

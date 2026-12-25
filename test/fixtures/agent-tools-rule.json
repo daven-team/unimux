@@ -1,0 +1,6 @@
+[
+  { "settings": { "agentTools": true, "agentToolsConfirm": true }, "rule": { "on": true, "asks": true } },
+  { "settings": { "agentTools": true, "agentToolsConfirm": false }, "rule": { "on": true, "asks": false } },
+  { "settings": { "agentTools": false, "agentToolsConfirm": true }, "rule": { "on": true, "asks": true } },
+  { "settings": { "agentTools": false, "agentToolsConfirm": false }, "rule": { "on": true, "asks": true } }
+]
