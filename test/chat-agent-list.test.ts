@@ -423,6 +423,22 @@ describe('thread tabs', () => {
     }
   });
 
+  it('come back with the chat the user left, though others changed later', async () => {
+    await have(t('a', { updatedAt: 1 }), t('b', { updatedAt: 2 }), t('c', { updatedAt: 3 }), t('d', { projectId: 'q', updatedAt: 4 }));
+    for (const id of ['b', 'c', 'd', 'a']) await act(async () => { ui.openThread(id); });
+    const restart = async () => {
+      const saved = store.getS().activeProjectId;
+      await act(async () => { ui.useAgentUi.setState({ visibleThreadId: null }); ui.followProject(saved); });
+      return ui.useAgentUi.getState().visibleThreadId;
+    };
+    expect(await restart()).toBe('a');
+    await act(async () => { ui.closeTab('a'); });
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('c');
+    // Saved before the app remembered it: the tab that changed last.
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { openThreads: ['b', 'a', 'c'], shownThreads: 'x' } } }));
+    expect(await restart()).toBe('c');
+  });
+
   it('follow the project: a thread of another one switches to it, and back to the last tab', async () => {
     await have(t('a'), t('b', { projectId: 'q' }));
     await act(async () => { ui.openThread('a'); });

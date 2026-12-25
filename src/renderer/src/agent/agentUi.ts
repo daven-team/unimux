@@ -1,7 +1,7 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import { agentModeSettingsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
+import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
 import { mainSurface } from '../../../shared/mainSurface';
 import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
@@ -55,10 +55,17 @@ function changeTabs(change: (open: readonly string[]) => string[]): void {
   });
 }
 
-/** Puts a thread in the chat; `AgentMain` tells the service once it is really on the screen. */
+/** Puts a thread in the chat and remembers it as the one the user left last; `AgentMain` tells the service once it is really on the screen. */
 function show(id: string): void {
   const selectedAgentRef = getThread(id)?.agentRef ?? useAgentUi.getState().selectedAgentRef;
   useAgentUi.setState({ visibleThreadId: id, draft: null, selectedAgentRef });
+  update((st) => {
+    const agentMode = agentModeSettingsOf(st.settings);
+    const before = shownThreadsOf(agentMode);
+    if (before[0] === id) return st;
+    const shownThreads = [id, ...before.filter((other) => other !== id && agentMode.openThreads.includes(other))];
+    return updateSettings(st, { agentMode: { ...agentMode, shownThreads } });
+  });
 }
 
 /** Brings a thread with its project to the front, in a tab. */
@@ -165,14 +172,17 @@ export async function branchThread(threadId: string, fromItemId?: string): Promi
   openThread(thread.id);
 }
 
-/** Keeps the chat in the active project: anything from another one gives way to the tab of this project that changed last. */
+/** Keeps the chat in the active project: anything from another one gives way to the tab of this project the user left last, without one to the tab that changed last. */
 export function followProject(projectId: string | null): void {
   const { visibleThreadId, draft } = useAgentUi.getState();
   if (projectId !== null && (draft?.projectId ?? (visibleThreadId && getThread(visibleThreadId)?.projectId)) === projectId) return;
-  const [last] = agentModeSettingsOf(getS().settings).openThreads
+  const agentMode = agentModeSettingsOf(getS().settings);
+  const tabs = agentMode.openThreads
     .flatMap((id) => getThread(id) ?? [])
     .filter((t) => t.projectId === projectId)
     .sort((a, b) => b.updatedAt - a.updatedAt);
+  const left = shownThreadsOf(agentMode).find((id) => tabs.some((t) => t.id === id));
+  const last = tabs.find((t) => t.id === left) ?? tabs[0];
   if (last) {
     show(last.id);
     useAgentUi.setState({ isChatWanted: true });
