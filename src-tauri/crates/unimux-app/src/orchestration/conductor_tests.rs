@@ -478,7 +478,7 @@ async fn a_mention_below_a_quote_reaches_the_member_with_the_quote() {
     // A quote names the task without its signs when nothing is written below it.
     assert_eq!(t.user_sends(">\n> > The diff is done\n\n@Tester").await, SendDecision::Handled);
     let task = &t.open_tasks_for("unimux:tester")[0];
-    assert_eq!((&task["title"], &task["prompt"]), (&json!("The diff is done"), &json!(">\n> > The diff is done\n\n")));
+    assert_eq!((&task["title"], &task["prompt"]), (&json!("The diff is done"), &json!(">\n> > The diff is done")));
 }
 
 /// It waited in the queue: the lead was starting, stopping or in a turn that takes no message.
