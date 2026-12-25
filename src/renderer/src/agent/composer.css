@@ -27,3 +27,24 @@
 /* What to do with a message that waits because of its picture. */
 .chat-queue__held { list-style: none; padding: 0 var(--space-3) var(--space-2); }
 .chat-queue__edit { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; margin: var(--space-1) 0; }
+
+/* While a request waits in a low window, its answers need the height: the queue shows one message and scrolls, unless the user
+   has something to do in it, what the agent reads later is said on one line, and the field under a queue grows only as far as
+   the window has room beside the card. */
+@media (max-height: 600px) {
+  .chat-pending:not(:empty) ~ .chat-dock { gap: var(--space-2); padding-bottom: var(--space-3); }
+  .chat-pending:not(:empty) ~ .chat-dock > .chat-composer__hint { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-pending:not(:empty) ~ .chat-dock > .chat-queue:not(:has(.chat-queue__edit, .chat-queue__held)) { max-height: 63px; }
+  .chat-pending:not(:empty) ~ .chat-dock > .chat-queue ~ .chat-composer .chat-composer__field.ui-textarea { max-height: max(calc(1.5em + 2 * var(--space-2)), calc(100vh - 440px)); }
+}
+/* In a narrow chat the answers take several lines. The hint stands in for the title of the queue, which screen readers still
+   hear as its name, and the field gets less room. */
+@media (max-height: 600px) {
+  @container chat-view (max-width: 440px) {
+    .chat-pending:not(:empty) ~ .chat-dock > .chat-queue:has(+ .chat-composer__hint) { min-height: 42px; }
+    .chat-pending:not(:empty) ~ .chat-dock > .chat-queue:has(+ .chat-composer__hint):not(:has(.chat-queue__edit, .chat-queue__held)) { max-height: 42px; }
+    .chat-queue:has(+ .chat-composer__hint) > .chat-queue__head { display: none; }
+    .chat-pending:not(:empty) ~ .chat-dock .chat-composer__field.ui-textarea { max-height: max(calc(1.5em + 2 * var(--space-2)), calc(100vh - 425px)); }
+    .chat-pending:not(:empty) ~ .chat-dock > .chat-queue ~ .chat-composer .chat-composer__field.ui-textarea { max-height: max(calc(1.5em + 2 * var(--space-2)), calc(100vh - 472px)); }
+  }
+}

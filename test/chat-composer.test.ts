@@ -339,6 +339,8 @@ describe('composer of a thread', () => {
     expect(said()).toBe('');
     await write('use the other one');
     expect(said()).toBe('The agent reads the message once you answer the request above.');
+    // A low window cuts it to one line, so the whole of it is in the title too.
+    expect(q('chat-held').title).toBe(said());
     await press(field(), 'Enter');
     expect(said()).toBe('');
     await push({ type: 'userMessage', itemId: `${threadId}:1:1`, text: 'use the other one', attachments: [] });
@@ -997,9 +999,13 @@ describe('queue', () => {
     threadId = mine;
     await mounted.rerender(element({ threadId }));
     vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [{ seq: 0, at: 1, event: { type: 'queueChanged', items: [message('a')] } }], cursor: null, hasOlder: false, wireSeq: seq } } as never);
+    const setCaret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
     await act(async () => { await chatWire().setVisible(mine); });
     const edit = q('chat-queue-item-a').querySelector('textarea')!;
     expect([edit.value, field().value]).toEqual(['better', '']);
+    // The field came up after the edit was known, and its text is continued at the end too.
+    expect([setCaret.mock.contexts, setCaret.mock.calls]).toEqual([[edit], [[6, 6]]]);
+    setCaret.mockRestore();
     await press(edit, 'Enter');
     expect(setQueue.mock.calls).toEqual([[mine, [{ ...message('a'), text: 'better' }]]]);
     expect(holdQueued).toHaveBeenLastCalledWith(mine, null);
@@ -1159,6 +1165,11 @@ describe('the toasts over a chat', () => {
       expect(lift()).toBe('260px');
       await move({ 'chat-dock': [640, 876], 'chat-pending': [500, 640] });
       expect(lift()).toBe('400px');
+      // A request that leaves no room above it in a low window: they end above it all the same (ui/Toast.css has their upper end).
+      vi.stubGlobal('innerHeight', 500);
+      await move({ 'chat-dock': [316, 476], 'chat-pending': [106, 316] });
+      expect(lift()).toBe('394px');
+      vi.stubGlobal('innerHeight', 900);
       // Before the first message the composer is in the middle.
       await move({ 'chat-dock': [400, 500] });
       expect(lift()).toBe('0px');

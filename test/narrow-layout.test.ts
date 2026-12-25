@@ -34,8 +34,35 @@ it('a request in a low window has smaller gaps, so that its buttons stay in the 
   expect(css.indexOf(low)).toBeGreaterThan(Math.max(css.indexOf('\n.chat-pending {'), css.indexOf('\n.chat-request {')));
 });
 
-it('the toasts stand above the composer of a chat, but never leave a low window', () => {
-  expect(sheet('ui/Toast.css')).toContain('bottom: calc(max(var(--statusbar, 0px), min(var(--toast-lift, 0px), 50vh)) + var(--space-4))');
+/** What `query` holds at its `n`th place in the sheet. */
+const media = (css: string, query: string, n = 0) => css.split(`\n@media (${query}) {\n`)[n + 1].split('\n}')[0];
+
+it('while a request waits in a low window, the queue, the hint and the field leave the height to its answers', () => {
+  const css = sheet('agent/composer.css');
+  const low = media(css, 'max-height: 600px');
+  expect(low).toMatch(/> \.chat-composer__hint \{[^}]*text-overflow: ellipsis; white-space: nowrap; \}/);
+  // One message, unless the user edits one or has to decide about its pictures.
+  expect(low).toContain('> .chat-queue:not(:has(.chat-queue__edit, .chat-queue__held)) { max-height: 63px; }');
+  expect(low).toMatch(/~ \.chat-composer \.chat-composer__field\.ui-textarea \{ max-height: [^}]*100vh/);
+  const narrow = media(css, 'max-height: 600px', 1);
+  expect(narrow).toContain('@container chat-view (max-width: 440px)');
+  // The hint takes the place of the title instead of the height of the card.
+  expect(narrow).toContain('.chat-queue:has(+ .chat-composer__hint) > .chat-queue__head { display: none; }');
+  // Only while a request waits, and as strong as the rules they change, so after them.
+  expect([...low.matchAll(/max-height/g)].length).toBe([...low.matchAll(/\.chat-pending:not\(:empty\) ~[^}]*max-height/g)].length);
+  expect(css.indexOf(low)).toBeGreaterThan(css.indexOf('\n.chat-queue__edit {'));
+});
+
+it('the toasts stand above the composer of a chat, and where there is no room they begin under the title bar', () => {
+  const css = sheet('ui/Toast.css');
+  const host = rule(css, '.ui-toast-host');
+  expect(host).toContain('top: calc(var(--titlebar, 0px) + var(--space-4))');
+  // No cap: it would end in the middle of a request, over its answers.
+  expect(host).toContain('bottom: calc(max(var(--statusbar, 0px), var(--toast-lift, 0px)) + var(--space-4))');
+  // An auto margin gives way when the toasts need more than the host has; `flex-end` would push them out of the window.
+  expect(host).not.toContain('justify-content');
+  expect(css).toContain('.ui-toast-host > :first-child { margin-top: auto; }');
+  expect(css).toContain('.ui-toast-host > * { flex: none; }');
 });
 
 it('the finished entries of the board fit a section that is narrower than their column', () => {
