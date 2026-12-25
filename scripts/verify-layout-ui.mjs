@@ -285,12 +285,12 @@ try {
   }
   await setLayout(before);
 
-  // V8: the auth dialog (injected with the markup of AuthModal) in a 500px-high window.
+  // V8: the auth dialog (injected with the markup of AuthModal and its open details) in a 500px-high window.
   await size(900, 500);
   const auth = await app.evaluate(`(() => {
     const host = document.createElement('div');
     host.className = 'ui-dialog-scrim';
-    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><p class="auth-note">Finish signing in in the browser. The window closes by itself once you are signed in.</p><div class="auth-terminal" data-testid="auth-terminal"></div><div class="auth-status"><span class="auth-wait">Waiting for sign-in...</span></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
+    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><div class="command-head"><div class="command-head-text"><strong>Finish signing in in your browser</strong></div></div><div class="command-bar"></div><p class="auth-note">This window closes by itself when the sign-in succeeds.</p><div class="command-details is-open"><button class="ui-button ui-button--link ui-button--sm command-details-toggle">Hide details</button><div class="command-details-body"><div class="auth-terminal" data-testid="auth-terminal"></div><p class="command-small">Shift+Tab leaves the terminal.</p></div></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
     document.body.appendChild(host);
     const m = host.querySelector(${js(tid('dialog-auth'))}), t = host.querySelector(${js(tid('auth-terminal'))}).getBoundingClientRect(), f = host.querySelector(${js(tid('dialog-auth-foot'))}).getBoundingClientRect(), mb = m.getBoundingClientRect(), body = host.querySelector(${js(tid('dialog-auth-body'))});
     return { modal: [Math.round(mb.top), Math.round(mb.bottom)], terminal: Math.round(t.height), terminalBottom: Math.round(t.bottom), foot: [Math.round(f.top), Math.round(f.bottom)], overflow: Math.max(m.scrollHeight - m.clientHeight, body.scrollHeight - body.clientHeight) };
@@ -303,7 +303,7 @@ try {
   await size(900, 1000);
   const authTall = await app.evaluate(`(() => {
     const host = document.createElement('div'); host.className = 'ui-dialog-scrim';
-    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><div class="auth-terminal" data-testid="auth-terminal"></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
+    host.innerHTML = '<div class="ui-dialog ui-dialog--lg auth-dialog" data-testid="dialog-auth"><div class="ui-dialog__header"><h2 class="ui-dialog__title" data-testid="dialog-auth-title">Sign in</h2></div><div class="ui-dialog__body" data-testid="dialog-auth-body"><div class="command-details is-open"><div class="command-details-body"><div class="auth-terminal" data-testid="auth-terminal"></div></div></div></div><div class="ui-dialog__footer" data-testid="dialog-auth-foot"><button class="ui-button">Cancel</button></div></div>';
     document.body.appendChild(host);
     const h = Math.round(host.querySelector(${js(tid('auth-terminal'))}).getBoundingClientRect().height); host.remove(); return h; })()`);
   console.log('auth terminal at 1000px', authTall);
