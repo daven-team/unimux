@@ -338,7 +338,6 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 let path = own.with_file_name("msedgewebview2.exe");
                 std::fs::copy(&own, &path).unwrap();
                 let log = path.with_file_name("web.txt");
-                #[expect(clippy::zombie_processes, reason = "the check ends it")]
                 let web = std::process::Command::new(&path).arg("--window").arg(log).spawn().unwrap();
                 drop(web);
             }
