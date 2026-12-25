@@ -19,6 +19,25 @@ it('a low chat takes height from the requests, then from the queue, and never fr
   expect(shrink(rule(composer, '.chat-queue'))).toBeGreaterThanOrEqual(1000 * shrink(box));
 });
 
+it('one waiting message has no empty strip under it: only a reason takes the room of a second line', () => {
+  const css = sheet('agent/composer.css');
+  expect(rule(css, '.chat-queue')).toContain('min-height: 61px');
+  expect(css.match(/^.*min-height: 92px.*$/gm)).toEqual(['.chat-queue:has(.chat-queue__wait:not(:empty)) { min-height: 92px; }']);
+});
+
+it('a request in a low window has smaller gaps, so that its buttons stay in the card', () => {
+  const css = sheet('agent/cards/requests.css');
+  const low = css.slice(css.indexOf('@media (max-height: 600px) {\n')).split('\n}')[0];
+  expect(low).toMatch(/\.chat-pending \{ padding-block: var\(--space-2\); \}/);
+  expect(low).toMatch(/\.chat-request \{ gap: var\(--space-2\); padding: var\(--space-3\) var\(--space-4\); \}/);
+  // As strong as the rules it changes, so it comes after them.
+  expect(css.indexOf(low)).toBeGreaterThan(Math.max(css.indexOf('\n.chat-pending {'), css.indexOf('\n.chat-request {')));
+});
+
+it('the toasts stand above the composer of a chat, but never leave a low window', () => {
+  expect(sheet('ui/Toast.css')).toContain('bottom: calc(max(var(--statusbar, 0px), min(var(--toast-lift, 0px), 50vh)) + var(--space-4))');
+});
+
 it('the finished entries of the board fit a section that is narrower than their column', () => {
   expect(sheet('agent/threadsBoard.css')).toContain('minmax(min(260px, 100%), 1fr)');
 });

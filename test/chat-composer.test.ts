@@ -1131,6 +1131,54 @@ describe('a chat that comes to the front', () => {
   });
 });
 
+describe('the toasts over a chat', () => {
+  it('stand above its composer and above a request, as long as the user sees them', async () => {
+    const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
+    const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+    Object.assign(window.mc.chat, { models: async () => [] });
+    let resized = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(heard: () => void) { if (heard.name === 'measure') resized = heard; } observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('innerHeight', 900);
+    /** Where the parts stand, from top to bottom. */
+    let places: Record<string, [number, number]> = { 'chat-dock': [700, 876] };
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [top, bottom] = places[this.className] ?? [0, 0];
+      return new DOMRect(0, top, 0, bottom - top);
+    });
+    const lift = () => document.documentElement.style.getPropertyValue('--toast-lift');
+    const move = (next: typeof places) => act(async () => { places = next; resized(); });
+    const mode = (appMode: string) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })));
+    try {
+      await push({ type: 'userMessage', itemId: `${threadId}:1:0`, text: 'go', attachments: [] });
+      const chat = React.createElement(ChatView, { key: 'chat', thread: thread(threadId), draft: null });
+      await mounted.rerender(chat);
+      expect(lift()).toBe('200px');
+      // The field grows, then a request comes.
+      await move({ 'chat-dock': [640, 876] });
+      expect(lift()).toBe('260px');
+      await move({ 'chat-dock': [640, 876], 'chat-pending': [500, 640] });
+      expect(lift()).toBe('400px');
+      // Before the first message the composer is in the middle.
+      await move({ 'chat-dock': [400, 500] });
+      expect(lift()).toBe('0px');
+      await move({ 'chat-dock': [700, 876] });
+      await mode('cli');
+      expect(lift()).toBe('');
+      await mode('agent');
+      expect(lift()).toBe('200px');
+      await act(async () => useAgentUi.setState({ isChatCovered: true }));
+      expect(lift()).toBe('');
+      await act(async () => useAgentUi.setState({ isChatCovered: false }));
+      expect(lift()).toBe('200px');
+      await mounted.rerender(React.createElement('div'));
+      expect(lift()).toBe('');
+    } finally {
+      box.mockRestore();
+    }
+  });
+});
+
 describe('library target', () => {
   it('is the composer on screen in Agent mode', async () => {
     const target = () => chatTarget.getLibraryChatTarget();
