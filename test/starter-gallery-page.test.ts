@@ -170,7 +170,7 @@ describe('the gallery page', () => {
     expect([ref, hash]).toEqual(['unimux:release-assistant', null]);
     expect(def.unimux).toMatchObject({ provider: 'codex', permission: 'ask', model: null, skills: ['release-checklist', 'commit-message'] });
     // Its face comes along, in the language of the app.
-    expect(def.unimux).toMatchObject({ icon: 'tag', displayName: 'Release assistant', title: 'Prepares a release step by step' });
+    expect(def.unimux).toMatchObject({ icon: 'frog', displayName: 'Release assistant', title: 'Prepares a release step by step' });
     expect(def.unimux!.starters[0]).toBe('Check whether the project is ready for a release.');
     expect(q('gallery-added').textContent).toContain('C:\\data\\agents\\release-assistant.md');
     expect(document.activeElement).toBe(q('gallery-start'));
@@ -431,9 +431,11 @@ describe('the gallery page', () => {
     expect(q('gallery-no-tools').textContent).toContain('Pi has no unimux tools');
   });
 
-  it('says why an agent cannot create one while the unimux tools are off', async () => {
+  it('lets an agent create one also when an earlier version turned the unimux tools off', async () => {
     await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, agentTools: false } })); });
-    expect((q('gallery-wish') as HTMLInputElement).disabled).toBe(true);
-    expect(q('gallery-tools')).not.toBeNull();
+    expect((q('gallery-wish') as HTMLInputElement).disabled).toBe(false);
+    await type('gallery-wish', 'reads logs');
+    await click('gallery-ask-agent');
+    expect(agentUi.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
   });
 });

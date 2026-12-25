@@ -16,7 +16,7 @@ use crate::testing::{
     FakeDeps, Harness, ScriptStep, agent_message_local, command_completed_local, command_request, harness, harness_deps, input,
     pid, text_delta_local, user_server,
 };
-use crate::thread::{AgentLaunchSpec, ChatThread, StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{AgentLaunchSpec, ChatThread, ModelChoice, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 #[tokio::test(start_paused = true)]
 async fn start_creates_a_thread_without_a_process() {
@@ -101,13 +101,33 @@ async fn a_change_of_the_queue_does_not_bring_back_what_went_out_meanwhile() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_keeps_the_effort_the_user_chose_and_drops_what_cannot_be_one() {
+    let h = harness(AdapterCaps::all());
+    let start = |effort: &str| StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        effort: Some(effort.into()),
+        ..Default::default()
+    };
+    let id = h.svc.start(start("high")).await.unwrap().id;
+    let chosen = || h.svc.thread(&id).map(|t| (t.model, t.effort)).unwrap();
+    assert_eq!(chosen(), (None, Some("high".into())));
+    assert_eq!(h.svc.start(start("--dangerous")).await.unwrap().effort, None);
+    let choice = |effort: &str| ModelChoice { model: Some("opus".into()), effort: Some(effort.into()) };
+    h.svc.set_model(&id, choice("low")).await.unwrap();
+    assert_eq!(chosen(), (Some("opus".into()), Some("low".into())));
+    h.svc.set_model(&id, choice("a b")).await.unwrap();
+    assert_eq!(chosen(), (Some("opus".into()), None));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_change_of_the_queue_keeps_a_message_that_came_back_from_a_failed_start() {
     let h = harness(AdapterCaps::all());
     let t = queued_thread(&h, &["one", "two", "three"]).await;
     let known = shown_queue(&h, &t);
     // The next message needs a new process, and there is no program for it.
     h.factory.set_model_result(false);
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.deps.set_binary(None);
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
@@ -202,7 +222,14 @@ async fn send_now_in_a_thread_at_rest_starts_with_the_message_or_leaves_it_in_th
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
     h.svc.set_visible("main", Some(t.clone()));
-    let message = |id: &str| QueuedMessage { id: id.into(), text: id.into(), attachments: vec![], created_at: 0, unseen: vec![] };
+    let message = |id: &str| QueuedMessage {
+        id: id.into(),
+        text: id.into(),
+        attachments: vec![],
+        created_at: 0,
+        unseen: vec![],
+        parked: false,
+    };
     h.deps.set_binary(None);
     h.svc.set_queue(&t, vec![message("a"), message("b")]).await.unwrap();
     h.settle().await;
@@ -446,7 +473,7 @@ async fn set_model_restarts_with_resume_when_the_adapter_cannot_switch() {
     let h = harness(AdapterCaps::all());
     h.factory.set_model_result(false);
     let t = h.thread_after_one_turn("sess-1").await;
-    h.svc.set_model(&t.id, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t.id, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.svc.send(&t.id, input("next"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls()[2..], ["set_model:opus", "stop", "start:resume=sess-1", "send:queue:next"]);
@@ -472,11 +499,11 @@ async fn set_permission_restarts_with_resume_when_the_adapter_cannot_switch() {
 async fn a_model_picked_again_before_the_next_turn_needs_no_change() {
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
     h.settle().await;
     for model in ["sonnet", "opus"] {
-        h.svc.set_model(&t, Some(model.into())).await.unwrap();
+        h.svc.set_model(&t, ModelChoice::model(Some(model.into()))).await.unwrap();
     }
     h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
     h.settle().await;
@@ -1187,6 +1214,45 @@ async fn the_approval_tool_waits_for_the_user_and_remembers_a_tool_for_the_sessi
     let _call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
     h.settle().await;
     assert_eq!(cards(&h, &t), 3);
+}
+
+/// Claude asks for several calls at once, and the answer for the session was given while the others waited already.
+#[tokio::test(start_paused = true)]
+async fn allowing_a_tool_for_the_session_answers_its_waiting_requests_and_no_others() {
+    use crate::event::{ApprovedBy, OptionKind};
+
+    let h = harness(AdapterCaps::all());
+    let (t, other) = (working_thread(&h).await, working_thread(&h).await);
+    let ask = |thread, input| tokio::spawn(h.svc.approval_from_tool(thread, input));
+    let mcp = |tool: &str, n: u32| serde_json::json!({ "tool_name": format!("mcp__db__{tool}"), "input": { "n": n } });
+    let first = ask(&t, mcp("query", 1));
+    h.settle().await;
+    let answered = h.pending_request(&t);
+    let same = [ask(&t, mcp("query", 2)), ask(&t, mcp("query", 3))];
+    let different = [ask(&t, mcp("write", 4)), ask(&t, bash("ls")), ask(&other, mcp("query", 5))];
+    h.settle().await;
+    assert_eq!(cards(&h, &t), 5);
+
+    h.svc.respond(&answered, pick("allowSession")).await.unwrap();
+    h.settle().await;
+    let allowed = |n: u32| serde_json::json!({ "behavior": "allow", "updatedInput": { "n": n } });
+    assert_eq!(first.await.unwrap(), allowed(1));
+    for (call, n) in same.into_iter().zip([2, 3]) {
+        assert!(call.is_finished(), "request {n} still waits");
+        assert_eq!(call.await.unwrap(), allowed(n));
+    }
+    assert!(different.iter().all(|call| !call.is_finished()));
+    // The log has a decision for each of them.
+    let done = |e: &ThreadEvent| matches!(e, ThreadEvent::ApprovalDone { decision, .. } if (decision.kind, decision.by) == (OptionKind::AllowSession, ApprovedBy::User));
+    assert_eq!(h.events(&t).iter().filter(|e| done(e)).count(), 3);
+    assert_eq!((h.thread(&t).status, h.thread(&other).status), (ThreadStatus::NeedsYou, ThreadStatus::NeedsYou));
+
+    // Allowing once answers one.
+    let more = [ask(&t, bash("pwd")), ask(&t, bash("id"))];
+    h.settle().await;
+    h.svc.respond(&h.pending_request(&other), pick("allowOnce")).await.unwrap();
+    h.settle().await;
+    assert!(more.iter().all(|call| !call.is_finished()));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1993,7 +2059,7 @@ async fn a_queued_message_waits_when_the_folder_is_not_trusted_any_more() {
     let t = queued_thread(&h, &["one", "two"]).await;
     // The next message needs a new process.
     h.factory.set_model_result(false);
-    h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
     trust.remove(&root).unwrap();
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
@@ -2389,7 +2455,8 @@ async fn an_edit_of_the_queue_starts_nothing_in_an_archived_thread() {
     let h = harness(AdapterCaps::all());
     let t = h.started_thread().await.id;
     h.svc.archive(&t, true).await.unwrap();
-    let later = QueuedMessage { id: "m".into(), text: "later".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+    let later =
+        QueuedMessage { id: "m".into(), text: "later".into(), attachments: vec![], created_at: 1, unseen: vec![], parked: false };
     h.svc.set_queue(&t, vec![later]).await.unwrap();
     h.settle().await;
     assert!(h.calls().is_empty(), "{:?}", h.calls());
@@ -2416,6 +2483,7 @@ async fn the_picture_of_a_message_that_leaves_the_queue_goes_with_it() {
         text: id.into(),
         created_at: 0,
         unseen: vec![],
+        parked: false,
         attachments: vec![Attachment {
             kind: AttachmentKind::Image,
             path: media.name.clone(),
@@ -2747,8 +2815,14 @@ async fn a_message_for_others_waits_until_the_old_worktree_is_gone() {
         let told = notice_keys(&h, &id);
 
         if waits_in_queue {
-            let work =
-                QueuedMessage { id: "m".into(), text: "@a work".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            let work = QueuedMessage {
+                id: "m".into(),
+                text: "@a work".into(),
+                attachments: vec![],
+                created_at: 1,
+                unseen: vec![],
+                parked: false,
+            };
             h.svc.set_queue(&id, vec![work]).await.unwrap();
             send_now(&h, &id, "m".into()).await.unwrap();
         } else {

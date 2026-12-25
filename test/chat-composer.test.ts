@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  agentTransportOf, composerKey, dropText, moveQueued, pasteText, recalledText, removeQueued, seesPictures, sendModes, splitDrop, startsWithMention,
+  agentTransportOf, composerKey, dropText, moveQueued, pasteText, recalledText, removeQueued, seesPictures, splitDrop, startsWithMention,
 } from '../src/renderer/src/agent/composerLogic';
 import { ChatRequestError } from '../src/renderer/src/agent/chatErrors';
 import { chatWire } from '../src/renderer/src/agent/wire';
@@ -31,11 +31,12 @@ describe('composer', () => {
     expect(recalledText(['a', 'b'], 'a')).toBeNull();
     expect(recalledText(['a', 'b\nc'], 'b\nc')).toBeNull();
   });
-  it('offers steer only while working and only when the provider can', () => {
-    expect(sendModes(caps, false)).toEqual([]);
-    expect(sendModes(caps, true)).toEqual(['queue', 'steer']);
-    expect(sendModes({ ...caps, steer: false }, true)).toEqual(['queue']);
-    expect(sendModes(null, true)).toEqual(['queue']);
+  it('sends later with Ctrl, only when there is something to send', () => {
+    const later = { ...k('Enter'), isMod: true };
+    expect(composerKey(later, { text: 'x', history: [] })).toBe('sendLater');
+    expect(composerKey(later, { text: ' ', history: [], isAdding: true })).toBe('sendLater');
+    expect(composerKey(later, { text: ' ', history: [] })).toBe('none');
+    expect(composerKey({ ...later, shiftKey: true }, { text: 'x', history: [] })).toBe('newline');
   });
   it('turns dropped files into Claude mentions and pictures', () => {
     const files = [
@@ -79,7 +80,7 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
+let React: any; let ContextMenuHost: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
@@ -117,6 +118,7 @@ beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   ({ Composer } = await load('agent/Composer'));
   ({ ConfirmHost } = await load('ui/ConfirmDialog'));
+  ({ ContextMenuHost } = await load('ui/ContextMenu'));
   ({ MediaViewerHost } = await load('agent/MediaViewer'));
   ({ archiveThread } = await load('agent/agentUi'));
   store = await load('store');
@@ -199,7 +201,7 @@ describe('composer of a thread', () => {
     await press(field(), 'Enter', { keyCode: 229 } as KeyboardEventInit);
     expect(send).not.toHaveBeenCalled();
     await press(field(), 'Enter');
-    expect(send.mock.calls).toEqual([[threadId, input('first'), 'queue']]);
+    expect(send.mock.calls).toEqual([[threadId, input('first'), 'steer']]);
     expect(field().value).toBe('');
     await write('second');
     await click(q('chat-send'));
@@ -281,25 +283,72 @@ describe('composer of a thread', () => {
     expect(field().selectionStart).toBe(4);
   });
 
-  it('queues or steers while the agent works, and stops it', async () => {
-    expect(q('chat-mode-toggle')).toBeNull();
-    expect(q('chat-stop')).toBeNull();
+  it('sends into the conversation while the agent works, or later when the user says so, and stops it', async () => {
+    expect([q('chat-send-menu'), q('chat-stop'), q('chat-send').title]).toEqual([null, null, 'Send message']);
     await work();
-    expect(q('chat-mode-toggle').textContent).toBe('QueueSteer');
+    expect(q('chat-send').title).toBe('Send message. Ctrl+Enter sends it when the agent is done.');
+    expect(q('chat-send').getAttribute('aria-label')).toBe('Send message');
     expect(await axeViolations(mounted.container)).toEqual([]);
+    const menu = await mount(React.createElement(ContextMenuHost));
+    await click(q('chat-send-menu'));
+    expect(q('chat-send-later').getAttribute('aria-disabled')).toBe('true'); // nothing is written yet
+    await press(q('chat-send-later'), 'Escape');
     await write('a');
     await press(field(), 'Enter');
-    await click(q('chat-mode-toggle').querySelectorAll('button')[1]);
     await write('b');
-    await press(field(), 'Enter');
-    expect(send.mock.calls.map((c) => c[2])).toEqual(['queue', 'steer']);
+    await press(field(), 'Enter', { ctrlKey: true });
+    await write('c');
+    await click(q('chat-send-menu'));
+    expect(q('chat-send-later').textContent).toBe('Send when the agent is doneCtrl+Enter');
+    expect(await axeViolations(q('context-menu'))).toEqual([]);
+    await click(q('chat-send-later'));
+    await menu.unmount();
+    expect([field().value, document.activeElement === field()]).toEqual(['', true]);
+    expect(send.mock.calls).toEqual([[threadId, input('a'), 'steer'], [threadId, input('b'), 'queue'], [threadId, input('c'), 'queue']]);
     await click(q('chat-stop'));
     expect(interrupt).toHaveBeenCalledWith(threadId);
     await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
     expect(q('chat-stop')).toBeNull();
-    await write('c');
+    await write('d');
     await press(field(), 'Enter');
-    expect(send).toHaveBeenLastCalledWith(threadId, input('c'), 'queue');
+    expect(send).toHaveBeenLastCalledWith(threadId, input('d'), 'steer');
+  });
+
+  it('sends later with Cmd on macOS, where Ctrl+Enter sends at once', async () => {
+    Object.assign(window.mc, { platform: 'darwin' });
+    try {
+      await work();
+      expect(q('chat-send').title).toContain('Cmd');
+      for (const init of [{ metaKey: true }, { ctrlKey: true }]) {
+        await write('a');
+        await press(field(), 'Enter', init);
+      }
+      expect(send.mock.calls.map((c) => c[2])).toEqual(['queue', 'steer']);
+    } finally {
+      Object.assign(window.mc, { platform: 'win32' });
+    }
+  });
+
+  it('says that the agent reads a message only after a permission, not after a question that words answer', async () => {
+    const said = () => q('chat-held').textContent;
+    const ask = (more: object) => push({ type: 'approval', request: { requestId: 'r', kind: 'command', summary: 'ls', details: null, options: [], ...more } } as ThreadEvent);
+    const done = () => push({ type: 'approvalDone', requestId: 'r', decision: { optionId: 'allow', kind: 'allowOnce', by: 'user' } });
+    await work();
+    await push({ type: 'userMessage', itemId: `${threadId}:1:0`, text: 'go', attachments: [] });
+    await ask({});
+    expect(said()).toBe('');
+    await write('use the other one');
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    await press(field(), 'Enter');
+    expect(said()).toBe('');
+    await push({ type: 'userMessage', itemId: `${threadId}:1:1`, text: 'use the other one', attachments: [] });
+    expect(said()).toBe('The agent reads the message once you answer the request above.');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await done();
+    expect(said()).toBe('');
+    await ask({ requestId: 'r2', questions: [{ id: 'x', header: 'H', question: 'Which?', options: [], multiSelect: false }] });
+    await write('the first');
+    expect(said()).toBe('');
   });
 
   it('still says that the turn stops after a look at another chat, and offers no way into that turn', async () => {
@@ -309,7 +358,7 @@ describe('composer of a thread', () => {
     await status(mine, 'working');
     await work();
     await click(q('chat-stop'));
-    expect([q('chat-stop').textContent, q('chat-mode-toggle')]).toEqual(['Stopping', null]);
+    expect([q('chat-stop').textContent, q('chat-send-menu')]).toEqual(['Stopping', null]);
     await show(`c${++threads}`);
     const other = threadId;
     await look(other);
@@ -321,7 +370,7 @@ describe('composer of a thread', () => {
     threadId = mine;
     await push({ type: 'turnEnded', turnId: `${mine}:1`, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
     await look(mine);
-    expect([q('chat-stop').textContent, q('chat-mode-toggle') !== null]).toEqual(['', true]);
+    expect([q('chat-stop').textContent, q('chat-send-menu') !== null]).toEqual(['', true]);
   });
 
   /** The newest page is read on return: of a long turn, without the end of any. */
@@ -399,7 +448,7 @@ describe('composer of a thread', () => {
   it('can be stopped from the send on, before the agent works', async () => {
     await push({ type: 'starting', message: message('a') });
     expect(q('chat-stop')).not.toBeNull();
-    expect(q('chat-mode-toggle')).toBeNull();
+    expect(q('chat-send-menu')).toBeNull();
     expect(queueRows()).toEqual([]);
     await click(q('chat-stop'));
     expect(interrupt).toHaveBeenCalledWith(threadId);
@@ -412,11 +461,28 @@ describe('composer of a thread', () => {
     }
   });
 
-  it('hides steering from providers that cannot', async () => {
-    await work(false);
-    await queued('a');
-    expect(q('chat-mode-toggle').textContent).toBe('Queue');
-    expect(q('chat-queue-send-a')).toBeNull();
+  it('says when a message goes out that the agent cannot take while it works', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const title = () => q('chat-queue').getAttribute('aria-label');
+      await work(false);
+      expect([q('chat-send-menu'), q('chat-send').title]).toEqual([null, 'Send message']);
+      await queued('a');
+      expect([title(), q('chat-queue-send-a')]).toEqual(['Goes out when the agent is done', null]);
+      await queued('a', 'b');
+      expect(title()).toBe('Go out one by one when the agent is done (2)');
+      // The next turn begins in a moment: nobody has to do anything.
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'completed' }, durationMs: 1 });
+      expect(title()).toBe('Go out one by one when the agent is done (2)');
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(title()).toBe('Waiting to be sent (2)');
+      await push({ type: 'starting', message: message('a') }, { type: 'queueChanged', items: [message('b')] });
+      expect(title()).toBe('Goes out when the agent is ready');
+      await queued('b', 'c');
+      expect(title()).toBe('Go out when the agent is ready (2)');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('attaches dropped images and names other files in the text', async () => {
@@ -429,7 +495,7 @@ describe('composer of a thread', () => {
     expect(field().selectionStart).toBe(field().value.length);
     expect(toastRows().at(-1).text).toBe('Skipped items that could not be added: 1');
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input('look at @C:/p/fake.png @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input('look at @C:/p/fake.png @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'steer');
   });
 
   it('sends an image alone and lets it be removed', async () => {
@@ -443,7 +509,7 @@ describe('composer of a thread', () => {
     expect(media.remove.mock.calls).toEqual([[owner, 'm' + pictures]]);
     await drop([file('ok.png')]);
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input('', [picture('C:\\p\\ok.png')]), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input('', [picture('C:\\p\\ok.png')]), 'steer');
   });
 });
 
@@ -465,7 +531,7 @@ describe('a pasted picture', () => {
     expect(document.querySelector('[data-testid="chat-viewer"] img')).not.toBeNull();
     await click(q('chat-viewer-close'));
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input('see', [picture(name, owner)]), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input('see', [picture(name, owner)]), 'steer');
     expect(field().value).toBe('');
     expect(q('chat-attach-0')).toBeNull();
     // Its draft goes when the service has the message, not before.
@@ -513,7 +579,7 @@ describe('a pasted picture', () => {
     await press(field(), 'Enter');
     expect(send).not.toHaveBeenCalled();
     await act(async () => answer(kept('a.png')));
-    expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'queue']]);
+    expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'steer']]);
     late();
     await write('again');
     await paste([shot()]);
@@ -536,7 +602,7 @@ describe('a pasted picture', () => {
     expect(send).not.toHaveBeenCalled();
     expect(field().readOnly).toBe(true);
     await act(async () => answer(kept('a.png')));
-    expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'queue']]);
+    expect(send.mock.calls).toEqual([[threadId, input('see', [picture('a.png')]), 'steer']]);
     expect([field().value, field().readOnly, q('chat-attach-0')]).toEqual(['', false, null]);
   });
 
@@ -551,7 +617,7 @@ describe('a pasted picture', () => {
     await mounted.rerender(element({ threadId }));
     await write('here');
     await act(async () => answers.shift()!(kept('a.png')));
-    expect(send.mock.calls).toEqual([[first, input('see', [picture('a.png')]), 'queue']]);
+    expect(send.mock.calls).toEqual([[first, input('see', [picture('a.png')]), 'steer']]);
     expect(field().value).toBe('here');
     // Back again before the picture is there: it is still on its way, and goes once.
     await mounted.rerender(element({ threadId: first }));
@@ -563,7 +629,7 @@ describe('a pasted picture', () => {
     await mounted.rerender(element({ threadId: first }));
     expect([field().value, field().readOnly]).toEqual(['more', true]);
     await act(async () => answers.shift()!(kept('b.png')));
-    expect(send.mock.calls.slice(1)).toEqual([[first, input('more', [picture('b.png')]), 'queue']]);
+    expect(send.mock.calls.slice(1)).toEqual([[first, input('more', [picture('b.png')]), 'steer']]);
     expect([field().value, field().readOnly]).toEqual(['', false]);
     // One that failed holds the message back there too.
     await write('last');
@@ -600,7 +666,7 @@ describe('a pasted picture', () => {
     await press(field(), 'Enter');
     expect(send).not.toHaveBeenCalled();
     await act(async () => answer(['C:\\p\\ok.png', 'C:\\p\\a.ts']));
-    await vi.waitFor(() => expect(send.mock.calls).toEqual([[threadId, input('see @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'queue']]));
+    await vi.waitFor(() => expect(send.mock.calls).toEqual([[threadId, input('see @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'steer']]));
     await write('again');
     paths.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     await drop([file('ok.png')]);
@@ -626,7 +692,7 @@ describe('a pasted picture', () => {
     await write('@codex look');
     expect(q('chat-unseen')).toBeNull();
     await press(field(), 'Enter');
-    expect(send.mock.calls).toEqual([[threadId, input('@codex look', [expect.objectContaining({ kind: 'image' })]), 'queue']]);
+    expect(send.mock.calls).toEqual([[threadId, input('@codex look', [expect.objectContaining({ kind: 'image' })]), 'steer']]);
   });
 
   it('comes back with a message that was refused', async () => {
@@ -655,7 +721,7 @@ describe('a pasted picture', () => {
     expect(media.saveToProject).toHaveBeenCalledWith(owner, `m${pictures}`, { thread: threadId });
     expect(field().value).toBe(`see @m${pictures}.png `);
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input(`see @m${pictures}.png`), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input(`see @m${pictures}.png`), 'steer');
 
     await paste([shot()]);
     await click(q('chat-unseen-remove'));
@@ -717,7 +783,7 @@ describe('prompts behind "/"', () => {
     await slash('compact');
     expect(shown()).toEqual([]);
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input('/compact'), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input('/compact'), 'steer');
   });
 
   it('offers the skills the agent reads and names the picked one in the text', async () => {
@@ -744,7 +810,7 @@ describe('prompts behind "/"', () => {
     await slash('compact');
     expect(q('chat-skill-user:strategic-compact')).not.toBeNull();
     await press(field(), 'Enter');
-    expect(send).toHaveBeenLastCalledWith(threadId, input('/compact'), 'queue');
+    expect(send).toHaveBeenLastCalledWith(threadId, input('/compact'), 'steer');
     // What begins with the text goes first, and Enter picks it.
     await slash('check');
     expect([...document.querySelectorAll('[data-testid^="chat-skill-"]')].map((el) => el.textContent)).toEqual(['check-api', 'a-check']);
@@ -822,7 +888,7 @@ describe('queue', () => {
   it('moves, removes and edits messages', async () => {
     expect(q('chat-queue')).toBeNull();
     await queued('a', 'b', 'c');
-    expect(q('chat-queue').textContent).toContain('Queued (3)');
+    expect(q('chat-queue').textContent).toContain('Waiting to be sent (3)');
     expect(q('chat-queue-send-a')).not.toBeNull(); // nothing runs: it starts the next turn
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-queue-up-c'));
@@ -958,6 +1024,33 @@ describe('queue', () => {
     }
   });
 
+  it('does not promise a message that a stop left behind for the end of the next turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const passed = () => act(async () => { vi.advanceTimersByTime(1000); });
+      const items = (...parked: boolean[]) => push({ type: 'queueChanged', items: parked.map((is, i) => ({ ...message('abc'[i]), ...(is && { parked: true }) })) });
+      const shown = () => [q('chat-queue').getAttribute('aria-label'), q('chat-queue-wait').textContent, q('chat-queue-resume') !== null];
+      await work();
+      await items(false, false);
+      await push({ type: 'turnEnded', turnId: `${threadId}:1`, status: { status: 'interrupted' }, durationMs: 1 });
+      await items(true, true);
+      await passed();
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'Stopped, the queue waits for you', true]);
+      // The user writes something new, and the agent works again.
+      await push({ type: 'turnStarted', turnId: `${threadId}:2`, origin: 'user' });
+      await passed();
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'The queue waits for you', true]);
+      await items(false, true);
+      expect(shown()).toEqual(['Waiting to be sent (2)', 'The queue waits for you', true]);
+      await click(q('chat-queue-resume'));
+      expect(sendQueued.mock.calls).toEqual([[threadId, 'b']]);
+      await items(false);
+      expect(shown()).toEqual(['Goes out when the agent is done', '', false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says that it waits for an edit once no turn runs', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -988,7 +1081,7 @@ describe('queue', () => {
 describe('a thread of the archive', () => {
   it('offers to remove its worktree, but not while it comes back', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
-    Object.assign(window.mc.chat, { models: async () => [] });
+    Object.assign(window.mc.chat, { models: async () => ({ source: 'none', models: [] }) });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const card = async (more: object) => {
       await mounted.rerender(React.createElement(ChatView, { key: 'chat', thread: { ...thread(threadId), archived: true, ...more }, draft: null }));
@@ -1005,7 +1098,7 @@ describe('a chat that comes to the front', () => {
   it('takes the keyboard, but not from a code editor in an open dialog', async () => {
     const { ChatView } = await import(/* @vite-ignore */ `${src}agent/ChatView`);
     const { Dialog } = await import(/* @vite-ignore */ `${src}ui/Dialog`);
-    Object.assign(window.mc.chat, { models: async () => [] });
+    Object.assign(window.mc.chat, { models: async () => ({ source: 'none', models: [] }) });
     const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
     const view = (hasChat: boolean, isOpen: boolean) => React.createElement('div', null,
       React.createElement(Dialog, { key: 'form', open: isOpen, title: 'Form', onClose: () => undefined }, React.createElement('div', { 'data-testid': 'code', contentEditable: true, suppressContentEditableWarning: true, tabIndex: 0 })),
@@ -1021,6 +1114,19 @@ describe('a chat that comes to the front', () => {
   });
 });
 
+it('the conversation without the head of the chat works in a small window too', async () => {
+  const { ChatConversation } = await import(/* @vite-ignore */ `${src}agent/ChatConversation`);
+  const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
+  const box = () => document.querySelector('.chat-conversation')!;
+  await mounted.rerender(React.createElement(ChatConversation, { thread: null, draft }));
+  expect(box().classList).not.toContain('chat-conversation--compact');
+  await mounted.rerender(React.createElement(ChatConversation, { thread: null, draft, isCompact: true }));
+  expect(box().classList).toContain('chat-conversation--compact');
+  expect(q('chat-view')).toBeNull();
+  // The composer comes right behind the blank chat: that puts it in the middle.
+  expect(box().querySelector('.chat-view__blank ~ .chat-dock')!.contains(field())).toBe(true);
+});
+
 describe('library target', () => {
   it('is the composer on screen in Agent mode', async () => {
     const target = () => chatTarget.getLibraryChatTarget();
@@ -1030,7 +1136,7 @@ describe('library target', () => {
     await act(async () => target().insert('note', { send: false }));
     expect(field().value).toBe('see note now');
     await act(async () => target().insert('go', { send: true }));
-    expect(send).toHaveBeenCalledWith(threadId, input('go'), 'queue');
+    expect(send).toHaveBeenCalledWith(threadId, input('go'), 'steer');
     expect(field().value).toBe('see note now');
     const mode = (appMode: string) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })));
     await mode('cli');

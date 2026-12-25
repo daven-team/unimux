@@ -259,8 +259,12 @@ pub(crate) fn version_gate(
 /// The models of a Claude session (aliases the CLI takes, labels as the vendor names them).
 pub fn claude_models() -> Vec<ModelInfo> {
     let aliases = [("default", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
-    let model =
-        |(id, label): (&str, &str)| ModelInfo { id: id.into(), label: label.into(), default: id == "default", hidden: false };
+    let model = |(id, label): (&str, &str)| ModelInfo {
+        id: id.into(),
+        label: label.into(),
+        default: id == "default",
+        ..ModelInfo::default()
+    };
     aliases.map(model).into()
 }
 

@@ -1,0 +1,46 @@
+/** What is said in a thread, or in the draft of one, what waits for the user and the composer: the chat without its head. */
+import { useCallback } from 'react';
+import type { ChatThread } from '../../../shared/chat';
+import { startFromDraft, type DraftThread } from './agentUi';
+import { ChatRowView } from './cards/ChatRowView';
+import { ChatWelcome } from './ChatWelcome';
+import { Composer } from './Composer';
+import { draftKey } from './composerContent';
+import { MessageList } from './MessageList';
+import { PendingApprovals } from './PendingApprovals';
+import { ReadFailureNote } from './ReadFailureNote';
+import { isStarting } from './threadIndex';
+import { isBlank, type ChatRow } from './threadModel';
+import { useThreadValue } from './threadStore';
+
+function ThreadMessages({ thread }: { thread: ChatThread }) {
+  const threadId = thread.id;
+  const renderRow = useCallback((row: ChatRow) => <ChatRowView threadId={threadId} row={row} />, [threadId]);
+  const isEmpty = useThreadValue(threadId, isBlank);
+  if (isEmpty && !thread.archived && !isStarting(thread)) {
+    return (
+      <>
+        <ReadFailureNote threadId={threadId} />
+        <div className="chat-view__blank"><ChatWelcome key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} /></div>
+      </>
+    );
+  }
+  return (
+    <>
+      <ReadFailureNote threadId={threadId} />
+      <MessageList threadId={threadId} renderRow={renderRow} />
+      <PendingApprovals threadId={threadId} />
+    </>
+  );
+}
+
+/** One of `thread` and `draft` is set. `isCompact`: in a small window. */
+export function ChatConversation({ thread, draft, isCompact = false }: { thread: ChatThread | null; draft: DraftThread | null; isCompact?: boolean }) {
+  const threadId = thread?.id ?? null;
+  return (
+    <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
+      {thread ? <ThreadMessages thread={thread} /> : <div className="chat-view__blank">{draft && <ChatWelcome key={draftKey(draft)} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
+      <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
+    </div>
+  );
+}

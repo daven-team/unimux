@@ -192,7 +192,7 @@ describe('provider detail page', () => {
   });
 
   it('lists the reported models and hides the unchecked ones', async () => {
-    mc.chat = { models: () => Promise.resolve([{ id: 'm1', label: 'Model 1' }, { id: 'm2', label: 'Model 2' }]) };
+    mc.chat = { models: () => Promise.resolve({ source: 'live', models: [{ id: 'm1', label: 'Model 1' }, { id: 'm2', label: 'Model 2' }] }) };
     const { container, unmount } = await openDetail('gemini');
     const boxes = [...container.querySelectorAll<HTMLElement>('[role="group"] [role="checkbox"]')];
     await act(async () => boxes[1].click());

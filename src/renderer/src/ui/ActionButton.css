@@ -1,0 +1,5 @@
+/* ActionButton: in a narrow head (a container query of WorkHead and PageFrame) an action with an icon is only that icon. */
+@container (max-width: 460px) {
+  .ui-action-collapses { padding: 0 var(--space-3); }
+  .ui-action-collapses > .ui-button__label { display: none; }
+}

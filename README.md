@@ -88,7 +88,7 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 
 Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mode keep working while you are away.
 
-- **Chat**: answers, commands and file changes appear as cards with their diffs. When an agent asks for permission, you allow or deny it in the chat. Write the next message while the agent works: it waits in a queue, or you steer the current turn with it. A thread can be branched from an earlier answer.
+- **Chat**: answers, commands and file changes appear as cards with their diffs. When an agent asks for permission, you allow or deny it in the chat. Write to the agent while it works: the message goes into the conversation at once, or with `Ctrl+Enter` (`Cmd+Enter` on macOS) when the agent is done. A thread can be branched from an earlier answer.
 - **From the grid to the chat and back**: a Claude Code or Codex conversation moves between the modes with **Open as chat** and **Open in terminal**.
 - **Trusted folders**: the first message in a new folder asks whether you trust it, because the files of a project can make an agent start programs. Folders you already trust in Claude Code or Codex count too.
 - **Threads**: one board with chat threads and terminal agents together: who needs you, who works, who waits, what is unread and what is done.

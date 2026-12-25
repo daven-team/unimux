@@ -10,18 +10,6 @@ use serde_json::Value;
 use crate::adapter::PermissionLevel;
 use crate::event::LimitWindow;
 
-/// How a message sent during a turn reaches the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SteerSupport {
-    /// The agent takes it into the running prompt. No agent has it yet: no such exchange was recorded, so the client treats
-    /// it like `Deferred`.
-    Native,
-    /// The client holds it and sends it as the next prompt of the same turn.
-    Deferred,
-    /// The service queues it for the next turn.
-    None,
-}
-
 /// Where the usage of a turn comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageSource {
@@ -44,7 +32,6 @@ pub struct AcpFlavor {
     pub signed_out_when_no_models: bool,
     /// The agent also answers `authRequired` while it is offline: the waits before each further try.
     pub auth_recheck: &'static [Duration],
-    pub steer: SteerSupport,
     pub usage: UsageSource,
     /// Words of the agent's refusal to work in a folder the user has not trusted, in lower case.
     pub trust_error: Option<&'static str>,
@@ -69,7 +56,6 @@ const DEFAULT: AcpFlavor = AcpFlavor {
     lost_session_codes: &[-32002],
     signed_out_when_no_models: false,
     auth_recheck: &[],
-    steer: SteerSupport::None,
     usage: UsageSource::AcpUsage,
     trust_error: None,
     trust_env: None,
@@ -85,7 +71,7 @@ const OFFLINE_RECHECK: &[Duration] = &[Duration::from_secs(5), Duration::from_se
 /// The flavor of a provider id. The user's own agents and the agents without a row get the defaults.
 pub fn flavor_for(provider: &str) -> AcpFlavor {
     match provider {
-        "opencode" => AcpFlavor { usage: UsageSource::ReportedCost, steer: SteerSupport::Deferred, ..DEFAULT },
+        "opencode" => AcpFlavor { usage: UsageSource::ReportedCost, ..DEFAULT },
         // An endpoint runs OpenCode.
         id if id.starts_with("endpoint-") => flavor_for("opencode"),
         // The words of the question in its terminal ("Workspace Trust Required"); its ACP answer was never recorded.
@@ -174,9 +160,7 @@ mod tests {
         assert_eq!(flavor_for("gemini").auth_recheck, &waits);
         assert_eq!(flavor_for("antigravity"), AcpFlavor { trust_env: None, own_mcp_servers: false, ..flavor_for("gemini") });
         assert!(matches!(flavor_for("opencode").usage, UsageSource::ReportedCost));
-        assert!(matches!(flavor_for("opencode").steer, SteerSupport::Deferred));
         assert!(matches!(flavor_for("endpoint-deepseek").usage, UsageSource::ReportedCost));
-        assert!(matches!(flavor_for("custom-foo").steer, SteerSupport::None));
         assert_eq!(flavor_for("copilot"), DEFAULT);
         // The threads of every other agent do not share a process.
         for shared in ["gemini", "qwen", "kimi", "mistral", "goose", "cline"] {

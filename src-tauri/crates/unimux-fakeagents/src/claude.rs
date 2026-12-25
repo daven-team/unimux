@@ -245,11 +245,17 @@ impl Session {
 /// CAPTURED: the answer to a control request. An interrupt lists the queued messages that will still run, also when no turn
 /// runs; `initialize` answers with much more than the fake does; the CLI knows more requests than these two and answers one it
 /// does not know with this error.
-pub fn control_response(message: &Value, still_queued: &[Value]) -> Value {
+///
+/// DOCUMENTED (the capability `interrupt_cancel_queued_v1` of newer versions): with `cancel_queued` an interrupt takes the
+/// queued messages out and lists them as `cancelled`. An older CLI ignores the field.
+pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Option<&[Value]>) -> Value {
     let id = &message["request_id"];
     let success = |answer: Value| json!({ "subtype": "success", "request_id": id, "response": answer });
     let response = match message["request"]["subtype"].as_str().unwrap_or("") {
-        "interrupt" => success(json!({ "still_queued": still_queued })),
+        "interrupt" => success(match cancelled {
+            Some(cancelled) => json!({ "still_queued": [], "cancelled": cancelled }),
+            None => json!({ "still_queued": still_queued }),
+        }),
         "initialize" => success(json!({
             "commands": [], "agents": [], "output_style": "default", "available_output_styles": ["default"], "models": [],
             "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "pid": std::process::id(), "claude_code_version": VERSION,

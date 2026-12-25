@@ -2,6 +2,8 @@
 // Copied from tokens.css; test/tokens.test.ts keeps both equal.
 import type { BuiltinProviderId } from '../../../shared/providers.gen';
 
+export { FOOT_H, HEAD_H, ROW_H, ROW_H_2 } from './sizes.gen';
+
 export const CARD_BG = '#1d1f23';
 export const WINDOW_BG = '#131416';
 

@@ -26,7 +26,7 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import {
-  agentFileName, agentRefSlug, agentStatus, goneAgents, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
+  agentFileName, agentRefSlug, agentStatus, goneAgents, moodOf, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
   type AgentSummary, type AgentThreads,
 } from './agentDirectory';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
@@ -36,7 +36,7 @@ import { RenameField } from './RenameField';
 import { listThreads, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import { archiveItem } from './threadMenu';
-import './agentMode.css';
+import './agentList.css';
 
 type Folds = Readonly<Record<string, boolean>>;
 
@@ -70,7 +70,7 @@ function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; leve
           </span>
         )
         : <span title={title}>{title}</span>}
-      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} /><UnreadBadge count={thread.unread} /></>}
+      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} threads={[thread]} /><UnreadBadge count={thread.unread} /></>}
       selected={isSelected}
       onClick={() => openThread(thread.id)}
       onContextMenu={(e) => {
@@ -196,7 +196,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
             <span className="agent-list__chevron" aria-hidden="true" onClick={canFold ? (e) => { e.stopPropagation(); onFold(!isOpen); } : undefined}>
               {canFold && <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
             </span>
-            <AgentAvatar agent={agent} />
+            <AgentAvatar agent={agent} mood={moodOf(openThreads(row), agent)} />
           </>
         )}
         title={today === null
@@ -205,7 +205,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
         description={mark === null
           ? job || undefined
           : <span className="agent-list__about"><MarkBadge mark={mark} agent={agent} />{job && <span className="agent-list__job">{job}</span>}</span>}
-        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone ? 'idle' : 'notReady'} />}
+        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone || agent.unknown ? 'idle' : 'notReady'} threads={openThreads(row)} />}
         selected={isDraft || isVisibleHidden}
         onClick={() => {
           onFold(true);

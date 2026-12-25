@@ -28,7 +28,6 @@ export const shellMessages = {
   'Przepływy pracy': ['Workflows', 'Workflows', 'Flujos de trabajo', 'Workflows', 'Fluxos de trabalho'],
   'Umiejętności': ['Skills', 'Skills', 'Habilidades', 'Compétences', 'Habilidades'],
   'Serwery MCP': ['MCP servers', 'MCP-Server', 'Servidores MCP', 'Serveurs MCP', 'Servidores MCP'],
-  'Więcej': ['More', 'Mehr', 'Más', 'Plus', 'Mais'],
   'Przypnij: {page}': ['Pin: {page}', 'Anheften: {page}', 'Fijar: {page}', 'Épingler : {page}', 'Afixar: {page}'],
   'Odepnij: {page}': ['Unpin: {page}', 'Lösen: {page}', 'Desfijar: {page}', 'Désépingler : {page}', 'Desafixar: {page}'],
   // SH-3.4: the limit rings in the rail and their hover card (the rest of its texts are in usageMessages).

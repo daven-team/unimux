@@ -13,7 +13,7 @@ use crate::notices;
 use crate::orchestration::Withdrawal;
 use crate::service::RestartWhy;
 use crate::testing::{FakeDeps, Harness, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
-use crate::thread::{StartThreadRequest, ThreadFilter, ThreadStatus};
+use crate::thread::{ModelChoice, ModelList, ModelSource, StartThreadRequest, ThreadFilter, ThreadStatus};
 
 fn notice_keys(events: &[ThreadEvent]) -> Vec<(String, BTreeMap<String, String>)> {
     events
@@ -293,7 +293,7 @@ async fn a_thread_answers_during_the_search_for_its_program() {
             let asked = Instant::now();
             h.svc.read(&t, None).await.unwrap();
             h.svc.rename(&t, "Name".into()).await.unwrap();
-            h.svc.set_model(&t, Some("opus".into())).await.unwrap();
+            h.svc.set_model(&t, ModelChoice::model(Some("opus".into()))).await.unwrap();
             assert_eq!(asked.elapsed(), Duration::ZERO);
             assert!(h.calls().is_empty());
             h.deps.set_searching(false);
@@ -461,7 +461,14 @@ async fn a_message_of_an_automation_is_on_disk_only_once_it_is_answered() {
         let h = harness(AdapterCaps::all());
         let t = h.started_thread().await.id;
         if waits {
-            let old = QueuedMessage { id: "old".into(), text: "old".into(), attachments: vec![], created_at: 1, unseen: vec![] };
+            let old = QueuedMessage {
+                id: "old".into(),
+                text: "old".into(),
+                attachments: vec![],
+                created_at: 1,
+                unseen: vec![],
+                parked: false,
+            };
             // Its start is refused, so it waits.
             h.deps.set_binary(None);
             h.svc.set_queue(&t, vec![old]).await.unwrap();
@@ -495,6 +502,7 @@ async fn a_message_refused_after_the_search_stays_with_its_sender_only() {
         attachments: vec![],
         created_at: 1,
         unseen: vec![],
+        parked: false,
     });
     for old in [&waiting[..0], &waiting[..]] {
         h.svc.set_queue(&t, old.to_vec()).await.unwrap();
@@ -966,7 +974,9 @@ async fn diagnostics_are_redacted_and_keep_the_last_notices() {
 #[tokio::test(start_paused = true)]
 async fn models_and_limits() {
     let h = harness(AdapterCaps::all());
-    let models = h.svc.models(&pid("claude")).await;
+    let ModelList { source, models, .. } = h.svc.models(&pid("claude")).await;
+    assert_eq!(source, ModelSource::Known);
+    assert_eq!(h.svc.models(&pid("gemini")).await, ModelList::default());
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["default", "fable", "opus", "sonnet", "haiku"]);
     assert!(models[0].default);

@@ -4,7 +4,7 @@
 //! it (an extension command of the user may run for minutes before Pi answers). The process ends when its stdin closes; it
 //! gets [`EXIT_GRACE`] for that, then what is left of its tree is killed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -68,6 +68,17 @@ enum Waiting {
     Steer(Value),
     /// The message Pi keeps for a turn that will not come: taken back to start one.
     Late(Value),
+    /// What Pi had not read when the user stopped it.
+    Unread,
+}
+
+/// A steered message that Pi has not read yet.
+struct Steered {
+    input: UserInput,
+    /// Its text as Pi has it.
+    text: String,
+    /// Pi will not read it any more.
+    is_back: bool,
 }
 
 /// The prompt whose run has not ended.
@@ -81,6 +92,8 @@ struct State {
     mapper: PiMapper,
     prompt: Option<Prompt>,
     waiting: HashMap<String, Waiting>,
+    /// The oldest first.
+    unread: VecDeque<Steered>,
     next_id: u64,
     /// Our end is closed: the process is about to end and says nothing more.
     closing: bool,
@@ -91,6 +104,20 @@ struct State {
 impl State {
     fn busy(&self) -> bool {
         self.prompt.is_some() || self.mapper.running()
+    }
+
+    /// Pi read the message `text` of the user.
+    fn read(&mut self, text: &str) {
+        if let Some(at) = self.unread.iter().position(|steered| !steered.is_back && steered.text == text) {
+            self.unread.remove(at);
+        }
+    }
+
+    /// Pi gave the message `text` back.
+    fn give_back(&mut self, text: &str) {
+        if let Some(steered) = self.unread.iter_mut().find(|steered| !steered.is_back && steered.text == text) {
+            steered.is_back = true;
+        }
     }
 }
 
@@ -133,6 +160,7 @@ impl Process {
             mapper: PiMapper::new(spec.cwd.clone()),
             prompt: None,
             waiting: HashMap::new(),
+            unread: VecDeque::new(),
             next_id: 1,
             closing: false,
             closed: false,
@@ -205,6 +233,14 @@ impl Process {
             Some(kind) => {
                 if kind == "agent_settled" {
                     state.prompt = None;
+                    // The run took all the others, except one whose answer is still to come.
+                    if !state.waiting.values().any(|waiting| matches!(waiting, Waiting::Steer(_))) {
+                        state.unread.retain(|steered| steered.is_back);
+                    }
+                }
+                if kind == "message_start" && message["message"]["role"] == "user" {
+                    let blocks = message["message"]["content"].as_array().into_iter().flatten();
+                    state.read(&blocks.filter_map(|block| block["text"].as_str()).collect::<String>());
                 }
                 for event in state.mapper.on_event(&message) {
                     let found = state.mapper.take_found(&event);
@@ -251,9 +287,20 @@ impl Process {
             (Waiting::Late(prompt), Ok(data)) => {
                 if data["steering"].as_array().is_some_and(|s| !s.is_empty()) {
                     self.prompt(state, prompt);
+                } else {
+                    state.read(prompt["message"].as_str().unwrap_or_default());
                 }
             }
-            (Waiting::Prompt | Waiting::Steer(_) | Waiting::Late(_), Err(message)) => {
+            (Waiting::Unread, answer) => {
+                let texts = answer.ok().and_then(|data| data["steering"].as_array()).into_iter().flatten();
+                texts.filter_map(Value::as_str).for_each(|text| state.give_back(text));
+            }
+            // A command that cannot go into a turn, say: it starts the next one.
+            (Waiting::Steer(prompt), Err(_)) => match state.busy() {
+                true => state.give_back(prompt["message"].as_str().unwrap_or_default()),
+                false => self.prompt(state, prompt),
+            },
+            (Waiting::Prompt | Waiting::Late(_), Err(message)) => {
                 self.emit(ThreadEvent::Notice { level: NoticeLevel::Error, key: message, params: Default::default() });
             }
         }
@@ -305,6 +352,7 @@ impl Process {
         }
         let prompt = with_images(PiCommand::Prompt(text.clone()));
         if mode == SendMode::Steer && state.busy() {
+            state.unread.push_back(Steered { input: input.clone(), text: text.clone(), is_back: false });
             self.request(&mut state, with_images(PiCommand::Steer(text)), Waiting::Steer(prompt));
         } else {
             self.prompt(&mut state, prompt);
@@ -356,8 +404,7 @@ impl Process {
                 return Ok(());
             }
             // The messages in the queue would start the next run.
-            let (reply, _) = oneshot::channel();
-            self.request(&mut state, command_value(PiCommand::ClearQueue), Waiting::Call(reply));
+            self.request(&mut state, command_value(PiCommand::ClearQueue), Waiting::Unread);
         }
         // Answered after the end of the run.
         self.call(PiCommand::Abort, ABORT_WAIT).await?;
@@ -382,7 +429,7 @@ impl Process {
                 (Some(name), Some(provider)) => format!("{name} ({provider})"),
                 _ => id.clone(),
             };
-            Some(ModelInfo { label, default: self.default_model.get() == Some(&id), hidden: false, id })
+            Some(ModelInfo { label, default: self.default_model.get() == Some(&id), id, ..ModelInfo::default() })
         });
         models.collect()
     }
@@ -558,6 +605,18 @@ impl ProviderAdapter for PiAdapter {
         Box::pin(std::future::ready(self.process().and_then(|process| process.deliver(&input, mode))))
     }
 
+    fn take_unsent(&mut self, is_gone: bool) -> Vec<UserInput> {
+        let Some(Live(process)) = &self.live else { return Vec::new() };
+        let mut state = process.state.lock();
+        let (back, unread) = state.unread.drain(..).partition(|steered| is_gone || steered.is_back);
+        state.unread = unread;
+        VecDeque::into_iter(back).map(|steered| steered.input).collect()
+    }
+
+    fn unsent(&self) -> usize {
+        self.live.as_ref().map_or(0, |Live(process)| process.state.lock().unread.len())
+    }
+
     fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
         let process = self.live.as_ref().map(|live| live.0.clone());
         Box::pin(async move { process.ok_or_else(|| ended(""))?.interrupt().await })
@@ -612,6 +671,7 @@ mod tests {
                 mapper: PiMapper::new("/p".into()),
                 prompt: None,
                 waiting: HashMap::new(),
+                unread: VecDeque::new(),
                 next_id: 1,
                 closing: false,
                 closed: false,

@@ -1,4 +1,4 @@
-/** The messages that wait for the end of the turn, above the composer. The service owns the queue; this shows and edits it. */
+/** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
@@ -13,9 +13,10 @@ import { changeContent, returnToContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
+import { ComposerQuotes, QueuedText } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
-import { keepQueueEdit, setQueueEdit, useQueueEdit, type QueueEdit } from './queueEdit';
+import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -42,20 +43,40 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
   return isOnItsWay || now === null ? null : shown;
 }
 
+/** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. It promises nothing
+ *  as soon as one of them needs the user. */
+function useQueueTitle(threadId: string, count: number): string {
+  const { tr } = useI18n();
+  const isStart = isStarting(useThread(threadId));
+  const now = useThreadValue(threadId, (m) => (m.queue.some(({ parked, unseen }) => parked || unseen?.length) ? 'user' : m.starting || isStart && !m.working ? 'start' : m.working ? 'turn' : 'user'));
+  const [shown, show] = useState(now);
+  useEffect(() => {
+    if (now !== 'user') return show(now);
+    const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [now]);
+  if (shown === 'user') return tr('Czeka na wysłanie ({count})', { count });
+  if (shown === 'start') return count === 1 ? tr('Wyśle się, gdy agent będzie gotowy') : tr('Wyślą się, gdy agent będzie gotowy ({count})', { count });
+  return count === 1 ? tr('Wyśle się, gdy agent skończy') : tr('Wyślą się po kolei, gdy agent skończy ({count})', { count });
+}
+
 export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
+  const isWorking = useThreadValue(threadId, (m) => m.working);
   const canSend = useThreadValue(threadId, (m) => !m.working || m.caps?.steer === true);
   /** A change made here, shown until the service reports the queue it left. */
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
   const editing = useQueueEdit(threadId);
   const setEditing = (edit: QueueEdit | null) => setQueueEdit(threadId, edit);
+  const editField = useRef<HTMLTextAreaElement>(null);
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
+  const title = useQueueTitle(threadId, items.length);
   /** What is edited, and what stood behind it, waits even when nothing else keeps the queue. */
-  const reason = editing && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
-  const next = items.find(({ unseen }) => !unseen?.length);
+  const reason = editing && !isWorking && wait === 'Kolejka czeka na Ciebie' ? 'Kolejka czeka, aż skończysz edycję' : wait;
+  const next = items.find(({ unseen, parked }) => !unseen?.length && (parked || !isWorking));
   /** The changes go to the service one after another: a message is let go only with its new text. */
   const calls = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef({ queue, items });
@@ -67,7 +88,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   useEffect(() => {
     if (!editing || !isEditedGone) return;
     // The message went out as it was: the new text is not lost.
-    if (editing.text !== editing.item.text) returnToContent(threadId, { text: editing.text, attachments: [] });
+    if (editedText(editing) !== editing.item.text) returnToContent(threadId, { text: editedText(editing), attachments: [] });
     setQueueEdit(threadId, null);
   }, [threadId, editing, isEditedGone]);
 
@@ -107,7 +128,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     const { text: named } = dropText(paths.map((abs) => ({ kind: 'file', abs })), {
       transport: agentTransportOf(thread?.provider ?? ''), cwd: thread?.cwd ?? '', platform: window.mc.platform, shell: getS().settings.shell,
     });
-    const text = [item.text.trimEnd(), named.trimEnd()].filter(Boolean).join(' ');
+    const was = editOf(item);
+    const text = editedText({ ...was, words: [was.words.trimEnd(), named.trimEnd()].filter(Boolean).join(' ') });
     const attachments = item.attachments.filter(({ media }) => !gone.some((a) => a.media?.id === media?.id));
     // Nothing is left of a message that was only a picture.
     if (!text && attachments.length === 0) void change(removeQueued(all, id));
@@ -116,14 +138,14 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   function saveEdit(): void {
     if (!editing) return;
-    const { item, text } = editing;
-    if (!text.trim() && item.attachments.length === 0) return;
+    const { item, words } = editing;
+    if (!words.trim() && item.attachments.length === 0) return;
+    const text = editedText(editing);
     setEditing(null);
     if (text !== item.text) void change(editQueued(items, item.id, text));
   }
 
   if (items.length === 0) return null;
-  const title = tr('W kolejce ({count})', { count: items.length });
   return (
     <section className="chat-queue" aria-label={title} data-testid="chat-queue">
       <div className="chat-queue__head">
@@ -148,40 +170,50 @@ export function QueuePanel({ threadId }: { threadId: string }) {
           if (editing?.item.id === id) {
             return (
               <li key={id} className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-                <Textarea
-                  className="chat-queue__field"
-                  aria-label={tr('Edytuj')}
-                  autoFocus
-                  autoGrow
-                  rows={1}
-                  value={editing.text}
-                  data-ui-own-escape=""
-                  onChange={(next) => setEditing({ item, text: next })}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Escape') setEditing(null);
-                    else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
-                    else return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                />
+                <div className="chat-queue__edit">
+                  <ComposerQuotes
+                    id={`chat-queue-quotes-${id}`}
+                    quotes={quotesOfEdit(editing)}
+                    onRemove={(index) => {
+                      setEditing(withoutQuote(editing, index));
+                      editField.current?.focus();
+                    }}
+                  />
+                  <Textarea
+                    ref={editField}
+                    className="chat-queue__field"
+                    aria-label={tr('Edytuj')}
+                    autoFocus
+                    autoGrow
+                    rows={1}
+                    value={editing.words}
+                    data-ui-own-escape=""
+                    onChange={(words) => setEditing({ ...editing, words })}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Escape') setEditing(null);
+                      else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
+                      else return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  />
+                </div>
                 <IconButton icon="check" size="sm" label={tr('Zapisz')} onClick={saveEdit} />
                 <IconButton icon="close" size="sm" label={tr('Anuluj')} onClick={() => setEditing(null)} />
               </li>
             );
           }
           const unseen = attachments.filter(({ media }) => media && item.unseen?.includes(media.id));
-          const shown = [text, ...attachments.map(({ path, media }) => media?.name ?? fileName(path))].filter(Boolean).join(' · ');
           return (
             <Fragment key={id}>
               <li className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
-                <span className="chat-queue__text" title={shown}>{shown}</span>
+                <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
                 {canSend && unseen.length === 0 && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
                 <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
                 <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
-                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing({ item, text })} />
-                <IconButton icon="trash" size="sm" label={tr('Usuń z kolejki')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
+                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing(editOf(item))} />
+                <IconButton icon="trash" size="sm" label={tr('Usuń wiadomość')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
               </li>
               {unseen.length > 0 && (
                 <li className="chat-queue__held">

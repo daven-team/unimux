@@ -7,7 +7,7 @@ import type { Answers, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleS
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
-import type { ProviderId } from './providers';
+import { isChatModel, isEffort, isProviderKey, type ProviderId } from './providers';
 
 export type PermissionLevel = 'ask' | 'auto' | 'full';
 export type SendMode = 'queue' | 'steer';
@@ -68,6 +68,8 @@ export interface ChatThread {
   titleSource: TitleSource;
   provider: ProviderId;
   model: string | null;
+  /** The effort the user chose for it; absent: the one the model has by itself. */
+  effort?: string;
   providerSessionId?: string;
   permission: PermissionLevel;
   status: ThreadStatus;
@@ -98,6 +100,16 @@ export interface ChatThread {
   /** Some turns had no price, so `costUsd` is less than the thread cost. */
   costPartial?: boolean;
   tokens?: TokenCounts;
+  /** The last thing said in it, as one line of at most 160 characters, secrets masked; `kind`: a message without text. */
+  lastMessage?: { from: 'user' | 'agent'; text: string; at: number; kind?: 'picture' | 'file' };
+  /** What it waits for the user with, in short. Absent also when the answer is a secret. */
+  asks?: { kind: 'permission' | 'question'; text: string };
+  /** What ended without an answer of the user; gone once they open the chat or write in it. */
+  missed?: { text: string; at: number };
+  /** The user wrote in it. */
+  userWrote?: true;
+  /** When it goes on by itself after a usage limit, as the user asked. */
+  resumeAt?: number;
 }
 
 /** The message that lets an agent go on where it stopped (`CONTINUE_TEXT` in `unimux_chat::policy`). */
@@ -138,6 +150,7 @@ export interface StartThreadRequest {
   agentRef?: string;
   provider?: ProviderId;
   model?: string;
+  effort?: string;
   projectId: string;
   cwd?: string;
   permission?: PermissionLevel;
@@ -172,6 +185,30 @@ export interface ModelInfo {
   label: string;
   default?: boolean;
   hidden?: boolean;
+  /** The heading it stands under in a long list. */
+  group?: string;
+  free?: boolean;
+  /** The efforts it takes, the lowest first; absent when it takes none. */
+  efforts?: string[];
+  defaultEffort?: string;
+}
+
+/**
+ * The models of a provider. `live`: its program told them now; `saved`: the last list it told; `known`: the names unimux has
+ * for its program; `none`: no list. `problem`: why there is no live one.
+ */
+export interface ModelList {
+  source: 'live' | 'saved' | 'known' | 'none';
+  /** When the program told a saved list. */
+  at?: number;
+  models: ModelInfo[];
+  problem?: 'notInstalled' | 'signedOut' | 'tooOld' | 'failed';
+}
+
+/** `null`: the model the program takes by itself, the effort the model has by itself. */
+export interface ModelChoice {
+  model: string | null;
+  effort: string | null;
 }
 
 /** What "open in terminal" hands to a cell: resume `sessionId` of `provider` in `cwd`. */
@@ -219,7 +256,8 @@ export interface ChatApi {
   answerQuestion(threadId: string, itemId: string, answers: Answers | null): Promise<ChatResult<{}>>;
   /** Stops the session of a thread; the next message resumes it. */
   close(threadId: string): Promise<ChatResult<{}>>;
-  setModel(threadId: string, model: string | null): Promise<ChatResult<{}>>;
+  /** The model and the effort from the next turn on. */
+  setModel(threadId: string, choice: ModelChoice): Promise<ChatResult<{}>>;
   setPermission(threadId: string, level: PermissionLevel): Promise<ChatResult<{}>>;
   list(filter?: ThreadFilter): Promise<ChatThread[]>;
   /**
@@ -236,7 +274,15 @@ export interface ChatApi {
   openInTerminal(threadId: string): Promise<ChatResult<{ handoff: TerminalHandoff }>>;
   /** Goes on with the conversation of a stopped cell in a thread; the next start of the cell is a new conversation. */
   adoptCell(cellId: string): Promise<ChatResult<{ thread: ChatThread }>>;
-  models(provider: ProviderId): Promise<ModelInfo[]>;
+  /** `refresh` asks the program of the provider again. `chat:models` tells when a list changed. */
+  models(provider: ProviderId, options?: { refresh?: boolean }): Promise<ModelList>;
+  /** The user saw the answers of these threads without opening them. */
+  markRead(threadIds: string[]): Promise<ChatResult<{}>>;
+  /** Every thread with a text the user has not sent. */
+  draftThreads(threadIds: string[]): Promise<ChatResult<{}>>;
+  /** Goes on by itself once the usage limit that ended the last turn is over (`ChatThread.resumeAt`). */
+  resumeAtReset(threadId: string): Promise<ChatResult<{}>>;
+  cancelResume(threadId: string): Promise<ChatResult<{}>>;
   /** The newest limit windows each provider reported. */
   limits(): Promise<Record<ProviderId, LimitWindow[]>>;
   /** The text of a bug report about a thread, secrets masked; empty for an unknown thread. */
@@ -293,6 +339,18 @@ export interface AgentModeSettings {
   caps: AgentModeCaps;
   /** The steps of a finished turn: one row (also without the field) or all of them. An older version leaves it as it is. */
   turnSteps?: TurnSteps;
+  /** Ctrl+Enter (Cmd+Enter) sends and Enter starts a new line; absent: Enter sends. */
+  sendKey?: 'modEnter';
+  /** What the user chose last for an agent, by its `agentRef`; the next chats begun by hand with it start so. */
+  lastChoice?: Record<string, LastModelChoice>;
+}
+
+/** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
+export interface LastModelChoice extends ModelChoice {
+  provider: ProviderId;
+  /** When the user chose, in ms: past the limit the oldest choices go. The order of the keys does not tell, a changed one keeps its place. */
+  at: number;
+  base?: ModelChoice;
 }
 
 export type TurnSteps = 'folded' | 'open';
@@ -308,6 +366,7 @@ export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
 };
 
 const MAX_OPEN_THREADS = 20;
+const MAX_LAST_CHOICES = 100;
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -315,13 +374,33 @@ export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typ
 export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback;
 
+/** The choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest 100 by `at`, undefined without any. */
+function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | undefined {
+  if (!isRecord(v)) return undefined;
+  const out: [string, LastModelChoice][] = [];
+  for (const [agentRef, raw] of Object.entries(v)) {
+    if (!agentRef.includes(':') || !isRecord(raw) || !isProviderKey(raw.provider)) continue;
+    const model = raw.model ?? null;
+    if (model !== null && !isChatModel(model)) continue;
+    const at = clampInt(raw.at, 0, Number.MAX_SAFE_INTEGER, 0);
+    const choice: LastModelChoice = { provider: raw.provider, model, effort: isEffort(raw.effort) ? raw.effort : null, at };
+    if (isRecord(raw.base)) {
+      choice.base = { model: isChatModel(raw.base.model) ? raw.base.model : null, effort: isEffort(raw.base.effort) ? raw.base.effort : null };
+    }
+    out.push([agentRef, choice]);
+  }
+  const newest = new Set([...out].sort(([, a], [, b]) => a.at - b.at).slice(-MAX_LAST_CHOICES));
+  return out.length ? Object.fromEntries(out.filter((entry) => newest.has(entry))) : undefined;
+}
+
 /**
  * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
  * clamped, `defaultPermission` is `auto` only when exactly `auto` (never `full`), `openThreads` unique strings in order (at
- * most 20). Unknown keys survive, also inside `caps`.
+ * most 20), `sendKey` only `modEnter`. Unknown keys survive, also inside `caps`.
  */
 export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
-  const raw = isRecord(v) ? v : {};
+  const { sendKey, lastChoice: rawChoice, ...raw } = isRecord(v) ? v : {};
+  const lastChoice = normalizeLastChoice(rawChoice);
   const rawCaps = isRecord(raw.caps) ? raw.caps : {};
   const d = AGENT_MODE_DEFAULTS;
   const openThreads: string[] = [];
@@ -344,6 +423,8 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
       perMinute: clampInt(rawCaps.perMinute, 1, 60, d.caps.perMinute),
       perDay: clampInt(rawCaps.perDay, 1, 1000, d.caps.perDay),
     },
+    ...(sendKey === 'modEnter' ? { sendKey } : {}),
+    ...(lastChoice ? { lastChoice } : {}),
   };
 }
 

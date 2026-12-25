@@ -3,7 +3,6 @@
 export const cliMessages = {
   '{name} nie jest zainstalowany': ['{name} is not installed', '{name} ist nicht installiert', '{name} no está instalado', '{name} n’est pas installé', '{name} não está instalado'],
   'Nie znaleziono polecenia „{command}”. Zainstaluj {name} albo użyj innego profilu.': ['The “{command}” command was not found. Install {name} or use another profile.', 'Der Befehl „{command}“ wurde nicht gefunden. Installiere {name} oder verwende ein anderes Profil.', 'No se encontró el comando «{command}». Instala {name} o usa otro perfil.', 'La commande « {command} » est introuvable. Installez {name} ou utilisez un autre profil.', 'O comando «{command}» não foi encontrado. Instale {name} ou use outro perfil.'],
-  'Zainstaluj': ['Install', 'Installieren', 'Instalar', 'Installer', 'Instalar'],
   'Pokaż instrukcję': ['Show instructions', 'Anleitung anzeigen', 'Mostrar instrucciones', 'Afficher les instructions', 'Mostrar instruções'],
   'Sprawdź ponownie': ['Check again', 'Erneut prüfen', 'Comprobar de nuevo', 'Vérifier à nouveau', 'Verificar novamente'],
   'Sprawdzam…': ['Checking…', 'Prüfe…', 'Comprobando…', 'Vérification…', 'A verificar…'],

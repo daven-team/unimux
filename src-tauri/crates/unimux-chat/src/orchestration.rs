@@ -89,6 +89,8 @@ pub struct TurnEnd {
 pub trait ThreadObserver: Send + Sync {
     /// A turn begins with the message `text`, which is empty when the provider began the turn on its own.
     fn turn_started(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) {}
+    /// The user said `text` into the running turn.
+    fn message_joined(&self, _thread: &ThreadId, _text: &str) {}
     /// The log of the thread holds everything of the turn.
     fn turn_ended(&self, end: &TurnEnd);
     /// The status or `needs_you` of the thread changed.
@@ -150,6 +152,7 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         starts: Mutex<Vec<(TurnOrigin, String)>>,
+        joins: Mutex<Vec<String>>,
         ends: Mutex<Vec<TurnEnd>>,
         statuses: Mutex<Vec<ThreadStatus>>,
     }
@@ -157,6 +160,10 @@ mod tests {
     impl ThreadObserver for Recorder {
         fn turn_started(&self, _thread: &ThreadId, origin: TurnOrigin, text: &str) {
             self.starts.lock().push((origin, text.to_string()));
+        }
+
+        fn message_joined(&self, _thread: &ThreadId, text: &str) {
+            self.joins.lock().push(text.to_string());
         }
 
         fn turn_ended(&self, end: &TurnEnd) {
@@ -259,6 +266,54 @@ mod tests {
         assert_eq!(user_texts(&events), ["@a one", "lead", "@a two"]);
         assert_eq!(origins(&events), [TurnOrigin::User]);
         assert_eq!(h.calls(), ["start", "send:queue:lead"]);
+    }
+
+    /// Takes the messages that begin with `@`, also from the queue.
+    #[derive(Default)]
+    struct Members(Arc<Mutex<Vec<String>>>);
+
+    impl SendInterceptor for Members {
+        fn intercept(&self, _thread: &ChatThread, input: &UserInput) -> BoxFuture<'static, SendDecision> {
+            let decision = if input.text.starts_with('@') { SendDecision::Handled } else { SendDecision::Continue };
+            async move { decision }.boxed()
+        }
+
+        fn hand_out(&self, _thread: &ChatThread, input: &UserInput) -> Option<HandOut> {
+            let (handed, text) = (self.0.clone(), input.text.clone());
+            let work = move || async move { handed.lock().push(text) }.boxed();
+            input.text.starts_with('@').then(|| Box::new(work) as HandOut)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_for_the_members_never_goes_into_the_turn_of_the_lead() {
+        let h = harness(AdapterCaps::all());
+        h.factory.delay_start(Duration::from_secs(60));
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = channel_thread(&h).await;
+        let members = Members::default();
+        let handed = members.0.clone();
+        h.svc.set_interceptor(Arc::new(members));
+        let recorder = Arc::new(Recorder::default());
+        h.svc.observe(recorder.clone());
+        for text in ["lead", "@a one", "for a", "also this"] {
+            h.svc.send(&t.id, input(text), SendMode::Steer).await.unwrap();
+        }
+        h.settle_for(Duration::from_secs(1)).await;
+        // The user says in the queue whom the message is for.
+        let queue = |e| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
+        let mut items = h.events(&t.id).into_iter().rev().find_map(queue).unwrap();
+        assert_eq!(items.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["for a", "also this"]);
+        items[0].text = "@a two".into();
+        h.svc.set_queue(&t.id, items).await.unwrap();
+        h.settle_for(Duration::from_secs(61)).await;
+        h.svc.send(&t.id, input("@a three"), SendMode::Steer).await.unwrap();
+        h.svc.send(&t.id, input("and that"), SendMode::Steer).await.unwrap();
+        h.settle().await;
+        assert_eq!(h.calls(), ["start", "send:queue:lead", "send:steer:also this", "send:steer:and that"]);
+        assert_eq!(*handed.lock(), ["@a two"]);
+        assert_eq!(user_texts(&log_of(&h, &t.id).await), ["@a one", "lead", "@a two", "also this", "@a three", "and that"]);
+        assert_eq!(*recorder.joins.lock(), ["also this", "and that"]);
     }
 
     #[tokio::test(start_paused = true)]

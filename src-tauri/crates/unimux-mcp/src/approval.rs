@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, interval_at};
 
 use crate::apptools::THREAD_ACTOR_PREFIX;
-use crate::automation_tools::needs_no_permission;
 use crate::catalog::McpClientKind;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
+use crate::unasked::{OwnRead, needs_no_permission, own_read};
 
 pub const APPROVAL_TOOL: &str = "approval";
 
@@ -35,6 +35,11 @@ pub trait ApprovalBridge: Send + Sync {
     /// Asks the user. `input` are the tool's arguments, the answer is the CLI's decision (`{"behavior": ...}`). Dropping the
     /// future takes the question back.
     fn request(&self, thread_id: &str, input: Value) -> BoxFuture<'static, Value>;
+    /// Whether `read` may go without a question: it surely goes to our own server, and with [`crate::unasked::Reach::OwnProject`]
+    /// it gives nothing of another project. The user is asked unless the app says yes.
+    fn vouches(&self, _thread_id: &str, _read: OwnRead) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// The definition `tools/list` sends.
@@ -108,11 +113,24 @@ impl ToolHost for WithApproval {
         };
         let args = args.unwrap_or(Value::Null);
         if needs_no_permission(&args) {
-            return Box::pin(async move { Ok(json!({ "behavior": "allow", "updatedInput": args["input"] })) });
+            return Box::pin(async move { Ok(allowed(&args)) });
         }
-        let answer = self.bridge.request(thread, args);
-        Box::pin(wait(answer, ctx))
+        let Some(read) = own_read(&args) else {
+            return Box::pin(wait(self.bridge.request(thread, args), ctx));
+        };
+        let (bridge, thread) = (self.bridge.clone(), thread.to_string());
+        Box::pin(async move {
+            if bridge.vouches(&thread, read).await {
+                return Ok(allowed(&args));
+            }
+            wait(bridge.request(&thread, args), ctx).await
+        })
     }
+}
+
+/// The decision for a call that needs no question, with the input it came with.
+fn allowed(args: &Value) -> Value {
+    json!({ "behavior": "allow", "updatedInput": args["input"] })
 }
 
 /// Waits for the user as long as the call lives. Progress tells the client that a call without an answer is not stuck.
@@ -223,6 +241,40 @@ mod tests {
         let args = json!({ "tool_name": "mcp__other__chat", "input": show });
         let call = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false));
         assert!(tokio::time::timeout(Duration::from_millis(20), call).await.is_err());
+    }
+
+    /// The list is only one half: the app has to be sure of the server and the project too.
+    #[tokio::test]
+    async fn a_read_of_our_own_asks_nobody_when_the_app_vouches_for_it() {
+        struct Vouching(bool);
+        impl ApprovalBridge for Vouching {
+            fn listed_for(&self, _t: &str) -> bool {
+                true
+            }
+            fn request(&self, _t: &str, _input: Value) -> BoxFuture<'static, Value> {
+                Box::pin(async { json!("asked") })
+            }
+            fn vouches(&self, thread: &str, read: OwnRead) -> BoxFuture<'static, bool> {
+                assert_eq!((thread, read.tool.as_str(), read.args), ("t1", "agents", json!({ "action": "list" })));
+                let yes = self.0;
+                Box::pin(async move { yes })
+            }
+        }
+        let input = json!({ "action": "call", "name": "agents", "arguments": { "action": "list" } });
+        let start =
+            json!({ "action": "call", "name": "agents", "arguments": { "action": "start", "agentRef": "a", "prompt": "x" } });
+        let allowed = json!({ "behavior": "allow", "updatedInput": input });
+        for (vouches, tool, input, answer) in [
+            (true, "mcp__unimux__unimux_more", &input, &allowed),
+            (false, "mcp__unimux__unimux_more", &input, &json!("asked")),
+            (true, "mcp__other__unimux_more", &input, &json!("asked")),
+            (true, "mcp__unimux__unimux_more", &start, &json!("asked")),
+        ] {
+            let h = WithApproval::new(Arc::new(NoTools), Arc::new(Vouching(vouches)));
+            let args = json!({ "tool_name": tool, "input": input, "tool_use_id": "toolu_1" });
+            let ctx = crate::host::plain_ctx(&thread_key("t1"), false);
+            assert_eq!(h.call("approval".into(), Some(args), ctx).await.as_ref(), Ok(answer), "{tool} {input}");
+        }
     }
 
     /// Never answers; counts the questions taken back.

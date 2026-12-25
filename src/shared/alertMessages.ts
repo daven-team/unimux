@@ -3,7 +3,6 @@ export const alertMessages = {
   'Powiadomienia i dźwięki': ['Notifications and sounds', 'Benachrichtigungen und Töne', 'Notificaciones y sonidos', 'Notifications et sons', 'Notificações e sons'],
   'Skończył pracę': ['Finished', 'Fertig', 'Terminó', 'Terminé', 'Terminou'],
   'Potrzebuje Ciebie': ['Needs you', 'Braucht dich', 'Te necesita', 'A besoin de vous', 'Precisa de si'],
-  'Błąd': ['Error', 'Fehler', 'Error', 'Erreur', 'Erro'],
   'Test: {event}': ['Test: {event}', 'Testen: {event}', 'Probar: {event}', 'Tester : {event}', 'Testar: {event}'],
   'Powiadomienie systemowe: {event}': ['System notification: {event}', 'Systembenachrichtigung: {event}', 'Notificación del sistema: {event}', 'Notification système : {event}', 'Notificação do sistema: {event}'],
   'Wybierz plik dla zdarzenia: {event}': ['Choose file for event: {event}', 'Datei wählen für Ereignis: {event}', 'Elegir archivo para el evento: {event}', 'Choisir un fichier pour l’événement : {event}', 'Escolher ficheiro para o evento: {event}'],
@@ -49,7 +48,6 @@ export const alertMessages = {
   'Alarm': ['Alert', 'Alarm', 'Alerta', 'Alerte', 'Alerta'],
   'Niski sygnał ostrzegawczy': ['Low warning', 'Tiefer Warnton', 'Aviso grave', 'Avertissement grave', 'Aviso grave'],
   // 1.0.9: buttons of a permission notification, the taskbar button and the Dock icon.
-  'Zezwól': ['Allow', 'Erlauben', 'Permitir', 'Autoriser', 'Permitir'],
   'Odrzuć': ['Deny', 'Ablehnen', 'Rechazar', 'Refuser', 'Recusar'],
   'Przyciski w powiadomieniach o zgodę': ['Buttons in permission notifications', 'Schaltflächen in Berechtigungsbenachrichtigungen', 'Botones en las notificaciones de permiso', 'Boutons dans les notifications d’autorisation', 'Botões nas notificações de permissão'],
   'Gdy agent prosi o zgodę na użycie narzędzia, powiadomienie ma przyciski Zezwól, Odrzuć i Pokaż. Zezwól i Odrzuć odpowiadają tylko wtedy, gdy to samo okno zgody jest wciąż otwarte i nic w komórce się nie zmieniło; inaczej tylko pokazują komórkę. Dotyczy Claude Code i Codex.': [

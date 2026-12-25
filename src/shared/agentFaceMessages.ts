@@ -15,17 +15,6 @@ export const agentFaceMessages = {
   'Po jednym w wierszu, najwyżej 3. Pusty czat z tym agentem pokaże je do kliknięcia.': ['One in a line, at most 3. An empty chat with this agent offers them for a click.', 'Eine pro Zeile, höchstens 3. Ein leerer Chat mit diesem Agenten bietet sie zum Anklicken an.', 'Una por línea, como máximo 3. Un chat vacío con este agente las ofrece para hacer clic.', 'Une par ligne, 3 au maximum. Un chat vide avec cet agent les propose en un clic.', 'Uma por linha, no máximo 3. Um chat vazio com este agente mostra-as para clicar.'],
   'Najwyżej 3 zadania, każde do 160 znaków': ['At most 3 tasks, each up to 160 characters', 'Höchstens 3 Aufgaben mit je bis zu 160 Zeichen', 'Como máximo 3 tareas, de hasta 160 caracteres cada una', '3 tâches au maximum, de 160 caractères chacune au plus', 'No máximo 3 tarefas, cada uma até 160 caracteres'],
   'Dobierz automatycznie': ['Choose automatically', 'Automatisch wählen', 'Elegir automáticamente', 'Choisir automatiquement', 'Escolher automaticamente'],
-  'Robot': ['Robot', 'Roboter', 'Robot', 'Robot', 'Robô'],
-  'Iskra': ['Spark', 'Funke', 'Chispa', 'Étincelle', 'Faísca'],
-  'Lupa': ['Magnifying glass', 'Lupe', 'Lupa', 'Loupe', 'Lupa'],
-  'Oko': ['Eye', 'Auge', 'Ojo', 'Œil', 'Olho'],
-  'Tarcza': ['Shield', 'Schild', 'Escudo', 'Bouclier', 'Escudo'],
-  'Ołówek': ['Pencil', 'Stift', 'Lápiz', 'Crayon', 'Lápis'],
-  'Kod': ['Code', 'Code', 'Código', 'Code', 'Código'],
-  'Wykres': ['Chart', 'Diagramm', 'Gráfico', 'Graphique', 'Gráfico'],
-  'Paleta': ['Palette', 'Palette', 'Paleta', 'Palette', 'Paleta'],
-
-  'Kolor dobrany automatycznie': ['Color chosen automatically', 'Automatisch gewählte Farbe', 'Color elegido automáticamente', 'Couleur choisie automatiquement', 'Cor escolhida automaticamente'],
 
   // The agents of the gallery: the job, then the first tasks of each.
   'Znajduje prawdziwe problemy w zmianach': ['Finds real problems in changes', 'Findet echte Probleme in Änderungen', 'Encuentra problemas reales en los cambios', 'Trouve les vrais problèmes dans les changements', 'Encontra problemas reais nas alterações'],

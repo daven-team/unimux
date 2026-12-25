@@ -57,7 +57,6 @@ export const sshModeMessages = {
     'La clé privée va s’afficher à l’écran. Toute personne qui la voit ou la copie peut se connecter avec elle aux serveurs qui lui font confiance.',
     'A chave privada vai aparecer no ecrã. Quem a vir ou copiar pode iniciar sessão com ela nos servidores que confiam nela.',
   ],
-  'Pokaż': ['Show', 'Anzeigen', 'Mostrar', 'Afficher', 'Mostrar'],
   'Ukryj klucz': ['Hide key', 'Schlüssel ausblenden', 'Ocultar clave', 'Masquer la clé', 'Ocultar chave'],
   'Skopiowano klucz prywatny': ['Private key copied', 'Privater Schlüssel kopiert', 'Clave privada copiada', 'Clé privée copiée', 'Chave privada copiada'],
   'Nie udało się skopiować klucza prywatnego': ['Could not copy the private key', 'Der private Schlüssel konnte nicht kopiert werden', 'No se pudo copiar la clave privada', 'Impossible de copier la clé privée', 'Não foi possível copiar a chave privada'],

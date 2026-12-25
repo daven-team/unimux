@@ -1,7 +1,7 @@
 //! One Codex thread on the shared app-server: the adapter the actor drives, and the session that turns what the server says
 //! about the thread into its events.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use unimux_providers::flavor::{CODEX_GATEWAY, codex_gateway_config};
 use unimux_providers::{ProviderDescriptor, ProviderId};
+use uuid::Uuid;
 
 use super::host::CodexHost;
 use super::map::{CodexMapper, decision_result, policy_for, turn_input};
@@ -98,6 +99,9 @@ struct State {
     started: Option<String>,
     ended: Option<String>,
     pending: HashMap<RequestId, Pending>,
+    /// The messages of `turn/steer` that Codex has not read yet, by the id it shows them with, the oldest first. A stop makes
+    /// it forget them.
+    unread: VecDeque<(String, UserInput)>,
 }
 
 /// The thread's end of the connection.
@@ -111,7 +115,7 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) fn new(thread: ThreadId, sink: Arc<dyn EventSink>, mapper: CodexMapper) -> Session {
-        let state = State { mapper, busy: false, started: None, ended: None, pending: HashMap::new() };
+        let state = State { mapper, busy: false, started: None, ended: None, pending: HashMap::new(), unread: VecDeque::new() };
         Session { thread, sink, state: Mutex::new(state), turn_over: Notify::new() }
     }
 
@@ -127,6 +131,14 @@ impl Session {
             "turn/completed" => {
                 state.ended = turn();
                 state.busy = false;
+                if params["turn"]["status"] == "completed" {
+                    state.unread.clear();
+                }
+            }
+            "item/started" | "item/completed" => {
+                if let Some(id) = params["item"]["clientId"].as_str() {
+                    state.unread.retain(|(unread, _)| unread != id);
+                }
             }
             // Answered, or no longer of interest to the server.
             "serverRequest/resolved" => state.pending.retain(|_, p| p.id != params["requestId"]),
@@ -306,13 +318,20 @@ impl CodexAdapter {
 
     async fn deliver(&mut self, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
         // Looks at the attached images.
-        let input = tokio::task::spawn_blocking(move || turn_input(&input)).await;
-        let input = input.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))??;
+        let encoded = tokio::task::spawn_blocking(move || turn_input(&input).map(|encoded| (encoded, input))).await;
+        let (input, message) = encoded.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))??;
         let live = self.live()?;
         let turn = live.session.active_turn().filter(|_| mode == SendMode::Steer);
         if let Some(turn) = turn {
-            let params = json!({ "threadId": live.id, "input": input, "expectedTurnId": turn });
-            match live.host.call("turn/steer", params).await {
+            let id = Uuid::new_v4().to_string();
+            let params = json!({ "threadId": live.id, "input": input, "expectedTurnId": turn, "clientUserMessageId": id });
+            // Before the call: Codex may read it before its answer is read here.
+            live.session.state.lock().unread.push_back((id.clone(), message));
+            let answer = live.host.call("turn/steer", params).await;
+            if answer.is_err() {
+                live.session.state.lock().unread.retain(|(unread, _)| *unread != id);
+            }
+            match answer {
                 Ok(_) => return Ok(()),
                 Err(e) if matches!(e.code, RpcError::TIMEOUT | RpcError::CLOSED) => return Err(chat_error(e)),
                 // The turn has just ended: the message starts the next one.
@@ -562,6 +581,15 @@ impl ProviderAdapter for CodexAdapter {
         Box::pin(self.deliver(input, mode))
     }
 
+    fn take_unsent(&mut self, _is_gone: bool) -> Vec<UserInput> {
+        let unread = self.live.as_ref().map(|live| std::mem::take(&mut live.session.state.lock().unread));
+        unread.into_iter().flatten().map(|(_, input)| input).collect()
+    }
+
+    fn unsent(&self) -> usize {
+        self.live.as_ref().map_or(0, |live| live.session.state.lock().unread.len())
+    }
+
     fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>> {
         self.interrupt_turn()
     }
@@ -689,6 +717,24 @@ mod tests {
         // The answer to `turn/start`, read last.
         session.state.lock().started = Some("1".into());
         assert_eq!(session.active_turn(), None);
+    }
+
+    #[test]
+    fn a_message_codex_shows_in_a_turn_that_ended_well_or_by_its_id_was_read() {
+        let texts =
+            |session: &Session| -> Vec<String> { session.state.lock().unread.iter().map(|(_, m)| m.text.clone()).collect() };
+        for (status, left) in [("interrupted", vec!["two"]), ("failed", vec!["two"]), ("completed", vec![])] {
+            let session = Session::new(ThreadId("t".into()), Seen::new(), CodexMapper::new());
+            session.notification("turn/started", &json!({ "turn": { "id": "1" } }));
+            session.state.lock().unread = ["one", "two"].map(|id| (id.to_string(), crate::testing::input(id))).into();
+            for client in [Value::Null, json!("one")] {
+                let item = json!({ "type": "userMessage", "id": "i", "clientId": client, "content": [] });
+                session.notification("item/started", &json!({ "threadId": "t", "turnId": "1", "item": item }));
+            }
+            assert_eq!(texts(&session), ["two"]);
+            session.notification("turn/completed", &json!({ "turn": { "id": "1", "status": status } }));
+            assert_eq!(texts(&session), left, "{status}");
+        }
     }
 
     #[test]

@@ -1,9 +1,10 @@
 /** Where the user writes to an agent: the message with its pictures, the queue above it and the stop button while the agent works. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
 import { MAX_DROP_ITEMS } from '../../../shared/pathDrop';
+import { displayCombo, parseDefault } from '../../../shared/shortcuts';
 import { isFileDrag, readFileDrop, type FileDrop } from '../fileDrop';
 import { showTerminalTabs } from '../files';
 import { errorText, tr as say, useI18n } from '../i18n';
@@ -12,27 +13,30 @@ import { useAppMode } from '../shell/appModeActions';
 import { fillSnippetForChat, type ChatPlace } from '../snippetSend';
 import { getS, toast, useStore } from '../store';
 import { Button } from '../ui/Button';
+import { openMenuAt } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
-import { SegmentedControl } from '../ui/SegmentedControl';
 import { Textarea } from '../ui/Textarea';
 import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
 import { ChatFailureNote } from './ChatFailureNote';
-import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
+import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, removeQuote, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { readDrop } from './composerDrop';
 import { setComposerField } from './composerField';
-import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, sendModes, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
+import { agentTransportOf, composerKey, dropText, isPasted, pasteText, recalledText, seesPictures, splitDrop, startsWithMention, type DroppedFile } from './composerLogic';
 import { addPasted, addPictureFile, dropPictures, pictureError } from './pictureCopy';
 import { PictureList, UnseenPictures } from './ComposerPictures';
+import { ComposerQuotes } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
+import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { isStarting, useThread } from './threadIndex';
+import { heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
 import './composer.css';
@@ -76,7 +80,7 @@ function allSent(threadId: string): readonly string[] {
     const entry = entries.get(key);
     return entry?.kind === 'user' && !entry.isAutomatic && entry.text.trim() ? [entry.text] : [];
   });
-  return [...new Set([...before, ...now].reverse())].reverse();
+  return [...new Set([...before, ...now].map(sameQuotes).reverse())].reverse();
 }
 
 interface MessageBoxProps {
@@ -91,15 +95,18 @@ interface MessageBoxProps {
   caps?: AdapterCaps | null;
   /** Its members get what begins with their names. */
   isInChannel?: boolean;
-  onSend: (input: UserInput) => void;
+  /** The agent works and takes messages meanwhile: the user may also let one wait until it is done. */
+  canWait?: boolean;
+  /** `queue`: the message waits until the agent is done, when it works. */
+  onSend: (input: UserInput, mode: SendMode) => void;
   /** Controls next to the send button. */
   children?: ReactNode;
 }
 
-function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, onSend, children }: MessageBoxProps) {
+function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, canWait = false, onSend, children }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, starting = false, due = false, adding = 0, later } = content;
+  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -108,6 +115,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const unseen = unseenOf(content);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const quotesId = useId();
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [slash, setSlash] = useState(false);
   const isSlash = slash && text.startsWith('/');
@@ -138,14 +146,17 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     if (later && !isLocked && seed === null) appendToComposer(id, takeLater(id));
   }, [id, seed, isLocked, later]);
 
-  function send(): void {
+  const isEmpty = unseen.length > 0 || !text.trim() && attachments.length === 0 && !waits;
+  const laterKey = displayCombo(parseDefault('Mod+Enter', window.mc.platform)!, window.mc.platform);
+
+  function send(mode: SendMode = 'steer'): void {
     // What was pasted a moment ago is there before the next render.
     const now = contentOf(id);
     if (now.starting || now.due || unseenOf(now).length > 0) return;
-    if (isAdding(now)) return sendWhenAdded(id, () => latestSend.current());
+    if (isAdding(now)) return sendWhenAdded(id, () => latestSend.current(mode));
     if (!now.text.trim() && now.attachments.length === 0) return;
     setSlash(false);
-    onSend({ text: now.text.trim(), attachments: [...now.attachments] });
+    onSend({ text: withQuotes(now.quotes, now.text.trim()), attachments: [...now.attachments] }, mode);
     field.current?.focus();
   }
 
@@ -184,15 +195,24 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         return;
       }
     }
+    // One held to clear the text does not take the quote too.
+    if (e.key === 'Backspace' && !e.repeat && text === '' && quotes.length > 0) return removeQuote(id, quotes.length - 1);
     const history = threadId === null ? sentTexts(id) : allSent(threadId);
-    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing }, { text, history, attachments, isAdding: isAdding(contentOf(id)) })) {
+    const isMod = window.mc.platform === 'darwin' ? e.metaKey : e.ctrlKey;
+    switch (composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing, isMod }, { text, quotes, history, attachments, isAdding: isAdding(contentOf(id)) })) {
       case 'send':
         send();
         break;
-      case 'recall':
-        e.preventDefault();
-        writeText(id, field, 0, text.length, recalledText(history, text)!);
+      case 'sendLater':
+        send('queue');
         break;
+      case 'recall': {
+        e.preventDefault();
+        const back = splitQuotes(recalledText(history, text, quotes)!);
+        changeContent(id, { quotes: back.quotes });
+        writeText(id, field, 0, text.length, back.text);
+        break;
+      }
       case 'slash':
         setSlash(true);
         break;
@@ -278,6 +298,16 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
   return (
     <div ref={box} className={cx('chat-composer', isDropTarget && 'is-drop-target')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      <ComposerQuotes
+        id={quotesId}
+        quotes={quotes}
+        isLocked={isLocked}
+        onRemove={(index) => {
+          removeQuote(id, index);
+          field.current?.focus();
+        }}
+        testId="chat-composer-quotes"
+      />
       <Textarea
         ref={fieldRef}
         className="chat-composer__field"
@@ -288,6 +318,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         readOnly={isLocked}
         placeholder={tr('Napisz wiadomość')}
         aria-label={tr('Napisz wiadomość')}
+        aria-describedby={quotes.length > 0 ? quotesId : undefined}
         testId="chat-composer"
         onChange={(next) => {
           changeContent(id, { text: next });
@@ -333,12 +364,23 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
           variant="primary"
           icon="send"
           aria-label={tr('Wyślij wiadomość')}
-          title={tr('Wyślij wiadomość')}
+          title={canWait ? tr('Wyślij wiadomość. {key} wyśle ją, gdy agent skończy.', { key: laterKey }) : tr('Wyślij wiadomość')}
           loading={isLocked}
-          disabled={unseen.length > 0 || !text.trim() && attachments.length === 0 && !waits}
+          disabled={isEmpty}
           testId="chat-send"
-          onClick={send}
+          onClick={() => send()}
         />
+        {canWait && (
+          <IconButton
+            icon="chevron-down"
+            label={tr('Kiedy wysłać')}
+            aria-haspopup="menu"
+            testId="chat-send-menu"
+            onClick={(e) => openMenuAt(e.currentTarget, [
+              { id: 'later', label: tr('Wyślij, gdy agent skończy'), shortcut: laterKey, disabled: isEmpty || isLocked, testId: 'chat-send-later', onSelect: () => latestSend.current('queue') },
+            ])}
+          />
+        )}
       </div>
       {choices.length > 0 && box.current && (
         <SlashPrompts
@@ -385,6 +427,19 @@ function useLibraryTarget(id: string, title: string, field: Field, take: (text: 
   }, [isShown, id, title, field]);
 }
 
+/** Says that the agent cannot read a message yet: once there is one. */
+function HeldHint({ threadId }: { threadId: string }) {
+  const { tr } = useI18n();
+  const held = useThreadValue(threadId, heldMessage);
+  const isWriting = useComposerContent(threadId).text.trim() !== '';
+  const isShown = held === 'sent' || held === 'open' && isWriting;
+  return (
+    <div className={isShown ? 'chat-composer__hint' : 'sr-only'} role="status" data-testid="chat-held">
+      {isShown && tr('Agent przeczyta wiadomość, gdy odpowiesz na prośbę powyżej.')}
+    </div>
+  );
+}
+
 function ThreadComposer({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -400,11 +455,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     if (isOver) forgetStop(threadId);
   }, [threadId, isOver]);
   useEffect(() => () => forgetStopAtRest(threadId), [threadId]);
-  const [chosen, setChosen] = useState<SendMode>('queue');
-  const modes = sendModes(caps, working);
-  const mode = modes.includes(chosen) ? chosen : 'queue';
 
-  async function send(input: UserInput): Promise<void> {
+  async function send(input: UserInput, mode: SendMode = 'steer'): Promise<void> {
     rememberSent(threadId, input.text);
     changeContent(threadId, { failure: undefined, sending: input });
     flushComposerDrafts();
@@ -434,6 +486,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
+      <HeldHint threadId={threadId} />
       <MessageBox
         id={threadId}
         field={field}
@@ -442,23 +495,12 @@ function ThreadComposer({ threadId }: { threadId: string }) {
         provider={thread?.provider ?? null}
         caps={caps}
         isInChannel={thread?.channelId !== undefined}
-        onSend={(input) => {
-          changeContent(threadId, { text: '', attachments: [] });
-          void send(input);
+        canWait={canStop && !isStopping && caps?.steer === true}
+        onSend={(input, mode) => {
+          changeContent(threadId, { text: '', attachments: [], quotes: undefined });
+          void send(input, mode);
         }}
       >
-        {/* A message goes behind a turn that stops, whatever is chosen. */}
-        {working && !isStopping && (
-          <SegmentedControl
-            size="sm"
-            ariaLabel={tr('Wiadomość podczas pracy agenta')}
-            value={mode}
-            options={modes.map((value) => ({ value, label: tr(value === 'queue' ? 'Kolejka' : 'Pokieruj') }))}
-            onChange={setChosen}
-            wrap
-            testId="chat-mode-toggle"
-          />
-        )}
         <span className="sr-only" role="status">{isStopping && tr('Zatrzymuje się')}</span>
         {canStop && (
           <Button variant="danger" icon="stop" aria-label={isStopping ? undefined : tr('Zatrzymaj')} title={isStopping ? undefined : tr('Zatrzymaj')} loading={isStopping} testId="chat-stop" onClick={() => void stop()}>
@@ -493,8 +535,9 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       isTaken = true;
       rememberSent(threadId, input.text);
       // The message of an earlier start that was refused meanwhile stands above this one.
-      const { text, attachments } = contentOf(id);
+      const { text, attachments, quotes = [] } = contentOf(id);
       changeContent(id, {
+        quotes: quotes.slice(0, quotes.length - (sent.quotes?.length ?? 0)),
         text: text.slice(0, text.length - sent.text.length).trimEnd(),
         attachments: attachments.filter((a) => !sent.attachments.includes(a)),
         starting: false,

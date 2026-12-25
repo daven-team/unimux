@@ -5,7 +5,9 @@
 // lines (Toast.css) with the whole of it as the title; a toast under the pointer or with the focus does not leave.
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
+import { Icon } from './Icon';
 import { IconButton } from './IconButton';
+import type { IconName } from './icons/registry';
 import { useUiText } from './text';
 import type { CommonProps, Tone } from './types';
 import { cx } from './cx';
@@ -35,6 +37,9 @@ export const MAX_TOASTS = 3;
 /** A text beyond this may be cut on screen, so its toast carries the whole of it as the title. */
 const LONG_TEXT = 200;
 const LONG_LINES = 6;
+
+/** The icon of a tone; a neutral toast is only its text. */
+const TONE_ICON: Partial<Record<Tone, IconName>> = { accent: 'info', ok: 'ok', warning: 'warning', danger: 'danger' };
 
 let rows: readonly ToastRow[] = [];
 let nextId = 1;
@@ -157,9 +162,11 @@ export function ToastHost({ testId, className }: ToastHostProps) {
 /** One toast as drawn: its message, the ×N count of repeats, the action button and the close button of a sticky one (the host and the gallery use it). */
 export function ToastView({ row, onAction, onClose, onRead }: { row: Pick<ToastRow, 'tone' | 'text' | 'action' | 'sticky' | 'count'>; onAction?: () => void; onClose?: () => void; onRead?: (reading: boolean) => void }) {
   const tr = useUiText();
+  const icon = TONE_ICON[row.tone];
   const long = !row.sticky && (row.text.length > LONG_TEXT || row.text.split('\n').length > LONG_LINES);
   return (
     <div className={cx('ui-toast', `ui-toast--${row.tone}`, row.sticky && 'ui-toast--sticky')} data-testid="toast" role={row.tone === 'danger' ? 'alert' : 'status'} onPointerEnter={() => onRead?.(true)} onPointerLeave={() => onRead?.(false)} onFocus={() => onRead?.(true)} onBlur={() => onRead?.(false)}>
+      {icon ? <span className="ui-toast__icon"><Icon name={icon} size={16} /></span> : null}
       <span className="ui-toast__text" title={long ? row.text : undefined}>{row.text}</span>
       {row.count > 1 ? <span className="ui-toast__count">×{row.count}</span> : null}
       {row.action ? <Button className="ui-toast__action" variant="link" size="sm" onClick={onAction ?? row.action.onClick}>{typeof row.action.label === 'string' ? row.action.label : row.action.label(tr)}</Button> : null}

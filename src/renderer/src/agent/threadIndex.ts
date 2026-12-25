@@ -1,11 +1,11 @@
 /** Every thread of the app (`ChatThread`: title, status, unread count), kept up to date by `chat:threads`. */
 import { useSyncExternalStore } from 'react';
 import type { ChatThread, ThreadFilter } from '../../../shared/chat';
-import { keepLastDrafts } from './composerContent';
 
 let threads: ReadonlyMap<string, ChatThread> = new Map();
 const listeners = new Set<() => void>();
 let ready: Promise<void> | null = null;
+let onRead: (() => void) | null = null;
 
 /** The lists handed out, per filter, so one that did not change stays the same array. */
 const lists = new Map<string, { of: typeof threads; list: readonly ChatThread[] }>();
@@ -16,6 +16,11 @@ function change(upserts: readonly ChatThread[], removed: readonly string[]): voi
   for (const id of removed) next.delete(id);
   threads = next;
   for (const listener of [...listeners]) listener();
+}
+
+/** Calls `then` once, when the index was read for the first time. A window that never lists chats never calls it. */
+export function whenIndexRead(then: () => void): void {
+  onRead = then;
 }
 
 /** Reads the index once and listens to its changes; a failed read is tried again by the next call. */
@@ -40,8 +45,8 @@ async function load(): Promise<void> {
     const known = told;
     change(all.filter(({ id }) => !known.has(id)), []);
     told = null;
-    // The first word of this window to the service. When it fails, nothing is cleared up in this run.
-    void keepLastDrafts().catch(() => {});
+    onRead?.();
+    onRead = null;
   } catch (error) {
     off();
     throw error;

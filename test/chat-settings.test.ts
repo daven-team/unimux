@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings } from '../src/shared/chat';
 import { defaultState, normalizeState } from '../src/shared/state';
+import { mergeStateEdit } from '../src/shared/stateEdits';
+import { pruneEdit } from '../src/shared/statePatch';
+import type { AppState } from '../src/shared/types';
 
 describe('agent mode settings', () => {
   it('fills the defaults', () => {
@@ -33,6 +37,47 @@ describe('agent mode settings', () => {
     const s = normalizeState(JSON.parse(JSON.stringify(defaultState('win32'))));
     expect(s?.settings.agentMode).toBeUndefined();
   });
+  it('keeps the key that sends only when it is Ctrl+Enter', () => {
+    expect(normalizeAgentModeSettings({ sendKey: 'modEnter' }).sendKey).toBe('modEnter');
+    for (const sendKey of ['enter', true, null]) expect('sendKey' in normalizeAgentModeSettings({ sendKey }), String(sendKey)).toBe(false);
+  });
+
+  it('keeps the last choice per agent with what can be trusted in it', () => {
+    const one = (choice: unknown) => normalizeAgentModeSettings({ lastChoice: { 'unimux:a': choice } }).lastChoice?.['unimux:a'];
+    expect(one({ provider: 'claude', model: 'opus[1m]', effort: 'high', at: 7.9, base: { model: null, effort: 'low' }, extra: 1 }))
+      .toEqual({ provider: 'claude', model: 'opus[1m]', effort: 'high', at: 7, base: { model: null, effort: 'low' } });
+    expect(one({ provider: 'claude', model: null, effort: '--x' })).toEqual({ provider: 'claude', model: null, effort: null, at: 0 });
+    for (const bad of [{ model: 'm' }, { provider: 'NO', model: 'm' }, { provider: 'pi', model: 'a b' }, 'x', null]) expect(one(bad), JSON.stringify(bad)).toBeUndefined();
+    for (const none of [{}, [], 'x']) expect('lastChoice' in normalizeAgentModeSettings({ lastChoice: none })).toBe(false);
+  });
+
+  it('keeps the newest 100 choices', () => {
+    const lastChoice = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: null, effort: 'high' }]));
+    const kept = Object.keys(normalizeAgentModeSettings({ lastChoice }).lastChoice!);
+    expect([kept.length, kept[0], kept.at(-1)]).toEqual([100, 'unimux:a1', 'unimux:a100']);
+  });
+
+  it('takes a choice made again for the newest, also after the edit of the state', () => {
+    const choose = (state: AppState, agentRef: string, at: number): AppState => {
+      const mode = agentModeSettingsOf(state.settings);
+      const lastChoice = { ...mode.lastChoice, [agentRef]: { provider: 'claude', model: 'opus', effort: 'high', at } };
+      const edit = pruneEdit({ id: 'e', base: state, next: { ...state, settings: { ...state.settings, agentMode: { ...mode, lastChoice } } } });
+      return normalizeState(JSON.parse(JSON.stringify(mergeStateEdit(state, edit))))!;
+    };
+    let state = defaultState('win32');
+    for (let i = 0; i < 100; i++) state = choose(state, `unimux:a${i}`, i + 1);
+    state = choose(choose(state, 'unimux:a0', 500), 'unimux:a100', 501);
+    const kept = state.settings.agentMode!.lastChoice!;
+    expect([Object.keys(kept).length, 'unimux:a0' in kept, 'unimux:a1' in kept, 'unimux:a2' in kept, 'unimux:a100' in kept]).toEqual([100, true, false, true, true]);
+  });
+
+  it('gives a state of 1.2.8 none of the new fields', () => {
+    const { settings } = normalizeState(JSON.parse(readFileSync('test/fixtures/state-1.2.8-rich.json', 'utf8')))!;
+    expect(settings.agentMode).toBeUndefined();
+    expect(Object.keys(normalizeAgentModeSettings({})).filter((key) => key === 'sendKey' || key === 'lastChoice')).toEqual([]);
+    expect(Object.values(settings.providers ?? {}).filter((prefs) => 'defaultEffort' in prefs)).toEqual([]);
+  });
+
   it('normalizes a saved agentMode inside normalizeState', () => {
     const raw = JSON.parse(JSON.stringify(defaultState('win32')));
     raw.settings.agentMode = { maxLiveSessions: 3, openThreads: ['x', 'x'], caps: { perDay: 7, extra: 1 }, later: 'kept' };

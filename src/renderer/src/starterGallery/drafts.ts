@@ -13,7 +13,7 @@ import type { StarterAgent, StarterFlow, StarterPrompt } from './types';
 export const agentDefinition = (item: StarterAgent, name: string, displayName: string, provider: ProviderId, language: Language): AgentDefinition => (
   definitionFromForm({
     ...formFromEntry(null, { provider, permission: 'ask' }),
-    name, displayName, description: item.description, instructions: item.instructions, skills: [...item.skills], icon: item.icon, color: item.color,
+    name, displayName, description: item.description, instructions: item.instructions, skills: [...item.skills], icon: item.face, color: item.color,
     title: translate(language, item.job), starters: item.starters.map((text) => translate(language, text)).join('\n'),
   }, null)
 );

@@ -8,8 +8,9 @@ import { openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
 import { AgentAvatar } from '../AgentAvatar';
 import { branchThread, useAgent } from '../agentUi';
-import { appendToComposer, contentOf } from '../composerContent';
+import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
+import { ownWords } from '../quotes';
 import type { ChatRow, Entry, ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -97,10 +98,9 @@ function copyMessage(text: string): void {
   toast(say('Skopiowano'));
 }
 
-/** Puts the words as a quote at the end of what is written in the composer; the user goes on below them. */
+/** Puts the words as a quote above the field of the composer; the user writes on in the field. */
 function quoteMessage(threadId: string, text: string): void {
-  const lines = text.trim().split(/\r?\n/).map((line) => (line ? `> ${line}` : '>'));
-  appendToComposer(threadId, `${lines.join('\n')}\n\n`);
+  addQuote(threadId, text);
   composerField()?.focus();
 }
 
@@ -129,7 +129,7 @@ function RowMenu({ threadId, itemId, entry }: { threadId: string; itemId: string
         openMenuAt(e.currentTarget, [
           ...(text ? [
             { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, testId: `chat-row-copy-${itemId}`, onSelect: () => copyMessage(text) },
-            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || text) },
+            { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked, testId: `chat-row-quote-${itemId}`, onSelect: () => quoteMessage(threadId, part || (entry?.kind === 'user' ? ownWords(text) : text)) },
           ] : []),
           ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
         ]);

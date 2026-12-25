@@ -15,8 +15,15 @@ it('a low chat takes height from the requests, then from the queue, and never fr
   expect(box).toContain('min-height: 0');
   expect(shrink(dock)).toBe(1);
   expect(shrink(rule(sheet('agent/cards/requests.css'), '.chat-pending'))).toBeGreaterThanOrEqual(1000);
-  expect(shrink(rule(sheet('agent/agentMode.css'), '.chat-view__blank'))).toBeGreaterThanOrEqual(1000);
+  expect(shrink(rule(sheet('agent/chatView.css'), '.chat-view__blank'))).toBeGreaterThanOrEqual(1000);
   expect(shrink(rule(composer, '.chat-queue'))).toBeGreaterThanOrEqual(1000 * shrink(box));
+});
+
+it('the conversation has no box of its own, so its parts stand in the column of the chat', () => {
+  const css = sheet('agent/chatView.css');
+  expect(rule(css, '.chat-conversation')).toContain('display: contents');
+  expect(css).toContain('.chat-view:has(.chat-view__blank)::after');
+  expect(css).toContain(':is(.chat-view, .chat-conversation) > .chat-notice');
 });
 
 it('the finished entries of the board fit a section that is narrower than their column', () => {

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
     Attachment, AttachmentKind, CapDecision, ChatDeps, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    LiveCounts, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps, SpawnRequest, StartThreadRequest,
-    ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink, notices, policy,
+    LiveCounts, ModelChoice, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps, SpawnRequest,
+    StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink, notices, policy,
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -194,8 +194,9 @@ async fn pi_turns_stream_steer_abort_and_resume() {
     assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "fake/pi-large")));
     h.say(&t, "/scenario slow-stream\nx").await;
     h.svc.send(&t, input("left"), SendMode::Steer).await.unwrap();
-    h.svc.interrupt(&t).await.unwrap();
+    h.svc.stop_turn(&t).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Interrupted);
+    assert!(h.svc.has_queued(&t).await, "Pi gave it back");
     // The steered message must not start a run of its own, so the queue goes first.
     assert_eq!(h.sent_types(), ["get_state", "prompt", "prompt", "steer", "clear_queue", "abort"]);
 
@@ -239,6 +240,7 @@ async fn a_steered_message_reaches_the_running_turn() {
     h.svc.send(&t, input("left"), SendMode::Steer).await.unwrap();
     let events = h.until_turn_end(&t).await;
     assert_eq!(texts(&events), ["Working.", "Steered: left"]);
+    assert!(!h.svc.has_queued(&t).await, "Pi read it");
 }
 
 #[tokio::test]
@@ -252,6 +254,7 @@ async fn a_message_steered_too_late_starts_a_turn() {
     assert_eq!(h.sent_types(), ["get_state", "prompt", "steer", "clear_queue", "prompt"]);
     let sent = h.sent();
     assert_eq!(sent[4]["message"], sent[2]["message"]);
+    assert!(!h.svc.has_queued(&t).await, "the message is not there twice");
 }
 
 #[tokio::test]
@@ -362,10 +365,10 @@ async fn a_dialog_of_an_extension_is_cancelled() {
 async fn models_are_listed_and_switched_without_a_restart() {
     let h = Harness::pi("stream-text");
     let t = h.thread().await;
-    assert!(h.svc.models(&pid("pi")).await.is_empty(), "no process runs yet");
+    assert!(h.svc.models(&pid("pi")).await.models.is_empty(), "no process runs yet");
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
-    let models = h.svc.models(&pid("pi")).await;
+    let models = h.svc.models(&pid("pi")).await.models;
     let models: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.default)).collect();
     assert_eq!(models, [("fake/pi-large", "Pi Large (fake)", true), ("fake/org/pi-mini", "Pi Mini (fake)", false)]);
 
@@ -376,12 +379,12 @@ async fn models_are_listed_and_switched_without_a_restart() {
         });
         model.unwrap()
     };
-    h.svc.set_model(&t, Some("fake/org/pi-mini".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("fake/org/pi-mini".into()))).await.unwrap();
     h.say(&t, "x").await;
     assert_eq!(used(&h.until_turn_end(&t).await), "fake/org/pi-mini");
     assert_eq!(h.argvs().len(), 1);
     // A model Pi does not know by this name goes to its command line.
-    h.svc.set_model(&t, Some("other".into())).await.unwrap();
+    h.svc.set_model(&t, ModelChoice::model(Some("other".into()))).await.unwrap();
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
     let argvs = h.argvs();

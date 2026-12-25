@@ -1,7 +1,7 @@
 // The detail page of one provider in Settings > Dostawcy (1.3.0, plan 04): its status, accounts, models, environment, who
 // updates it, its program path and diagnostics; the user's own commands and endpoints can also be edited and removed.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ModelInfo } from '../../../shared/chat';
+import type { ModelInfo, ModelList } from '../../../shared/chat';
 import {
   hasUpdate, isAbsoluteProgramPath, normalizeDefaultModel, providerDisplayName, providerProgram, providerSignInMethods, statusTone, STATUS_LABEL_KEYS, updatesByOf,
   type ProviderId, type ProviderView,
@@ -28,8 +28,8 @@ function useModels(id: ProviderId, wanted: boolean): ModelInfo[] | null {
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   useEffect(() => {
     let alive = true;
-    const chat = (window.mc as { chat?: { models?(id: ProviderId): Promise<ModelInfo[]> } }).chat;
-    if (wanted) void chat?.models?.(id).then((list) => { if (alive) setModels(list.length ? list : null); }).catch(() => undefined);
+    const chat = (window.mc as { chat?: { models?(id: ProviderId): Promise<ModelList> } }).chat;
+    if (wanted) void chat?.models?.(id).then(({ models: list }) => { if (alive) setModels(list.length ? list : null); }).catch(() => undefined);
     return () => { alive = false; };
   }, [id, wanted]);
   return models;

@@ -1,0 +1,22 @@
+/* Problem: only the icon is red. In a narrow place the buttons go under the sentence. */
+.ui-problem {
+  container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; min-width: 0; padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45;
+}
+.ui-problem__row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-4); }
+.ui-problem__mark { display: flex; align-items: center; align-self: start; height: var(--control-h-sm); color: var(--text-secondary); }
+.ui-problem__icon { color: var(--status-danger); }
+.ui-problem__text { min-width: 0; padding: calc((var(--control-h-sm) - 1.45em) / 2) 0; overflow-wrap: anywhere; }
+.ui-problem__buttons { display: flex; flex-wrap: wrap; grid-column: 2; gap: var(--space-2); min-width: 0; }
+.ui-problem__buttons > .ui-button--ghost:first-child, .ui-problem__details > .ui-button--ghost { margin-left: calc(-1 * var(--space-4)); }
+.ui-problem__details { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; padding-left: calc(var(--icon-lg) + var(--space-4)); }
+.ui-problem__raw {
+  box-sizing: border-box; width: 100%; max-height: 160px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; border-radius: var(--radius-sm);
+  background: var(--surface-chrome); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.ui-problem__raw:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+
+@container (min-width: 480px) {
+  .ui-problem__row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ui-problem__buttons { grid-column: 3; align-self: start; }
+}

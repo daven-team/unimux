@@ -12,17 +12,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "catalog/AgentEditor.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 2
-    },
     "components/AuthModal.tsx": {
       "color": 0,
       "fontSize": 1,
@@ -186,17 +175,6 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/StatusMark.tsx": {
-      "color": 2,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
       "nativeButton": 0
     },
     "components/TabSwitcher.tsx": {
@@ -516,12 +494,6 @@
       "reason": "vendor logo marks keep their brand colours"
     },
     {
-      "file": "components/StatusMark.tsx",
-      "counter": "color",
-      "max": 2,
-      "reason": "SVG mask luminance of the status marks (white keeps the disc, black cuts the check, \"!\" and cross out of it), never painted"
-    },
-    {
       "file": "settings/SettingsSearch.tsx",
       "counter": "roleOutsideUi",
       "max": 1,
@@ -606,12 +578,6 @@
       "reason": "the round swatch and the colour dots: buttons filled with a colour the user picks; no ui button primitive is a swatch"
     },
     {
-      "file": "catalog/AgentEditor.tsx",
-      "counter": "nativeButton",
-      "max": 2,
-      "reason": "the colour dots of an agent and the one without a colour: buttons filled with a colour the user picks; no ui button primitive is a swatch"
-    },
-    {
       "file": "routines/WorkflowEditor.tsx",
       "counter": "nativeButton",
       "max": 1,
@@ -666,6 +632,14 @@
     {
       "class": "agent-list__level-3",
       "reason": "the depth of a row in the agent list (AgentList.tsx: agent-list__level-${level})"
+    },
+    {
+      "class": "agent-avatar--*",
+      "reason": "the size of the face of an agent (AgentAvatar.tsx)"
+    },
+    {
+      "class": "agent-face--*",
+      "reason": "the mood of the face that moves (FaceSvg.tsx)"
     },
     {
       "class": "agent-mark--*",

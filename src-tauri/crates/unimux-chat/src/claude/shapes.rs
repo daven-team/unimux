@@ -18,7 +18,6 @@ const QUIET_TYPES: &[&str] = &[
     "auth_status",
     "control_cancel_request",
     "control_request",
-    "control_response",
     "conversation_reset",
     "keep_alive",
     "prompt_suggestion",
@@ -75,6 +74,8 @@ pub(super) enum Frame<'a> {
     Activity(Activity),
     RateLimit(&'a Value),
     Result(&'a Value),
+    /// The answer to a stop: the messages the CLI took out of its queue, by their ids. None from a CLI that keeps them.
+    Stopped(Option<Vec<&'a str>>),
     /// Known, and nothing for the chat.
     Quiet,
     Unknown(String),
@@ -183,6 +184,10 @@ pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
         }
         "rate_limit_event" => Frame::RateLimit(&v["rate_limit_info"]),
         "result" => Frame::Result(v),
+        "control_response" => {
+            let cancelled = v["response"]["response"]["cancelled"].as_array();
+            Frame::Stopped(cancelled.map(|ids| ids.iter().filter_map(Value::as_str).collect()))
+        }
         quiet if QUIET_TYPES.contains(&quiet) => Frame::Quiet,
         other => Frame::Unknown(other.to_string()),
     }

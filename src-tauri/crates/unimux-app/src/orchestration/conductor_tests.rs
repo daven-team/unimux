@@ -468,6 +468,31 @@ async fn mention_creates_tasks_without_a_lead_turn() {
 }
 
 #[tokio::test]
+async fn a_mention_below_a_quote_reaches_the_member_with_the_quote() {
+    let t = Harness::channel(&["unimux:reviewer", "unimux:tester"], 2).await;
+    assert_eq!(t.user_sends("> The diff is done\n\n@Reviewer check it").await, SendDecision::Handled);
+    let task = &t.open_tasks_for("unimux:reviewer")[0];
+    assert_eq!((&task["title"], &task["prompt"]), (&json!("check it"), &json!("> The diff is done\n\ncheck it")));
+    // Whom only the quote names gets nothing.
+    assert_eq!(t.user_sends("> @tester go\n\nwhy?").await, SendDecision::Continue);
+    // A quote names the task without its signs when nothing is written below it.
+    assert_eq!(t.user_sends(">\n> > The diff is done\n\n@Tester").await, SendDecision::Handled);
+    let task = &t.open_tasks_for("unimux:tester")[0];
+    assert_eq!((&task["title"], &task["prompt"]), (&json!("The diff is done"), &json!(">\n> > The diff is done")));
+}
+
+/// It waited in the queue: the lead was starting, stopping or in a turn that takes no message.
+#[tokio::test]
+async fn the_answer_to_a_question_of_the_lead_stays_with_the_lead() {
+    let t = Harness::channel(&["unimux:reviewer", "unimux:tester"], 2).await;
+    for text in ["> Who should check it?\n@Reviewer", "> Who should check it?\n> And when?\n@all now"] {
+        let input = UserInput { text: text.into(), attachments: vec![] };
+        assert!(t.conductor.hand_out(&t.lead(), &input).is_none(), "{text}");
+    }
+    assert!(t.tasks().is_empty() && t.conductor.requests("c").is_empty());
+}
+
+#[tokio::test]
 async fn a_message_without_a_mention_is_for_the_lead_in_a_small_channel_too() {
     let t = Harness::channel(&["unimux:a"], 2).await;
     assert_eq!(t.user_sends("plan the work").await, SendDecision::Continue, "the only member is free");
@@ -744,6 +769,27 @@ async fn lead_routes_with_tasks_and_gets_the_routing_line() {
     t.conductor.turn_started(&t.lead().id, TurnOrigin::User, "thanks");
     t.turn_ends(LEAD, TurnOrigin::User, TurnStatus::Completed, None).await;
     assert_eq!((t.conductor.requests("c").len(), t.ports.notices_on_lead().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn what_the_user_says_into_the_turn_of_the_lead_counts_like_a_message_of_its_own() {
+    let t = Harness::channel(&["unimux:a", "unimux:b"], 8).await;
+    t.user_sends("plan it").await;
+    for _ in 0..8 {
+        t.lead_creates_task("unimux:a").await.unwrap();
+    }
+    assert!(t.lead_creates_task("unimux:b").await.is_err());
+    t.conductor.message_joined(&t.lead().id, "and test it");
+    t.lead_turn_creates_tasks(&["unimux:b"]).await;
+    assert!(t.conductor.requests("c").iter().all(|r| r.text == "plan it\n\nand test it"));
+    // Into a turn about the answers of the members: the message before it is over.
+    t.conductor.turn_started(&t.lead().id, TurnOrigin::Conductor, "results");
+    for text in ["now the docs", "in English"] {
+        t.conductor.message_joined(&t.lead().id, text);
+    }
+    t.lead_creates_task("unimux:b").await.unwrap();
+    t.turn_ends(LEAD, TurnOrigin::Conductor, TurnStatus::Completed, None).await;
+    assert!(t.conductor.requests("c").iter().any(|r| r.text == "now the docs\n\nin English"));
 }
 
 /// Its archived thread did not come back, so the message is in the composer again.

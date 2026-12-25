@@ -7,6 +7,7 @@
 
 use super::js;
 use serde_json::{Map, Value};
+use unimux_providers::is_effort;
 
 /// Env names a provider's env list never sets (`RESERVED_ENV_NAMES`): unimux owns them.
 pub const RESERVED_ENV: [&str; 4] = ["PATH", "HOME", "USERPROFILE", "NODE_OPTIONS"];
@@ -27,7 +28,7 @@ pub fn is_reserved_env(name: &str, provider: &str) -> bool {
 }
 
 /// `/^[a-z][a-z0-9-]{0,47}$/`
-fn is_provider_key(key: &str) -> bool {
+pub(super) fn is_provider_key(key: &str) -> bool {
     let b = key.as_bytes();
     (1..=48).contains(&b.len())
         && b[0].is_ascii_lowercase()
@@ -44,6 +45,16 @@ fn is_model_str(s: &str) -> bool {
     (1..=128).contains(&b.len())
         && b[0].is_ascii_alphanumeric()
         && b[1..].iter().all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'/' | b'-'))
+}
+
+/// A model of a chat (TS `isChatModel`): also with `[a-z0-9]+` in brackets at the end, at most 128 characters.
+pub(super) fn is_chat_model(s: &str) -> bool {
+    let name = match s.strip_suffix(']').and_then(|rest| rest.split_once('[')) {
+        Some((name, size)) if !size.is_empty() && size.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) => name,
+        Some(_) => return false,
+        None => s,
+    };
+    s.len() <= 128 && is_model_str(name)
 }
 
 /// `/^[A-Za-z_][A-Za-z0-9_]{0,127}$/`
@@ -68,6 +79,9 @@ fn normalize_prefs(id: &str, raw: &Map<String, Value>) -> Value {
     }
     if let Some(m) = raw.get("defaultModel").filter(|m| is_model_name(m)) {
         out.insert("defaultModel".into(), m.clone());
+    }
+    if let Some(e) = raw.get("defaultEffort").and_then(Value::as_str).filter(|e| is_effort(e)) {
+        out.insert("defaultEffort".into(), Value::from(e));
     }
     if let Some(list) = raw.get("hiddenModels").and_then(Value::as_array) {
         let mut hidden: Vec<Value> = Vec::new();

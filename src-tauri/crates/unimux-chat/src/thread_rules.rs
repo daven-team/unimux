@@ -73,10 +73,52 @@ pub fn archive_due<'a>(threads: &'a [ThreadFacts<'a>], now_ms: i64, days: u32) -
     threads.iter().filter(due).map(|t| t.id).collect()
 }
 
-/// The title a first message gives its thread: its first non-empty line with single spaces, cut to `TITLE_CHARS` characters
+/// What a line of a quote says; None for any other line. The same rule as in the window (`agent/quotes.ts`).
+fn quoted(line: &str) -> Option<&str> {
+    line.strip_prefix("> ").or_else(|| (line == ">").then_some(""))
+}
+
+/// `line` without the signs of the quotes it is in: a quote may hold another one.
+fn innermost(mut line: &str) -> &str {
+    while let Some(said) = quoted(line) {
+        line = said;
+    }
+    line
+}
+
+/// The quotes a message starts with, and what the user wrote below them. The two together are the message.
+pub fn split_quotes(text: &str) -> (&str, &str) {
+    let (mut at, mut says) = (0, false);
+    for line in text.split_inclusive('\n') {
+        match quoted(line.trim_end_matches(['\n', '\r'])) {
+            Some(words) => says |= !words.trim().is_empty(),
+            None if line.trim().is_empty() => {}
+            None => break,
+        }
+        at += line.len();
+    }
+    text.split_at(if says { at } else { 0 })
+}
+
+/// Whether a message answers a question of the agent: the answer stands right below the quoted question, while an empty line
+/// is between a quote the user chose and their words (`actor/questions.rs` and `withQuotes` in `agent/quotes.ts` write them).
+pub fn is_answer(text: &str) -> bool {
+    let (quotes, words) = split_quotes(text);
+    !words.is_empty() && quotes.lines().next_back().is_some_and(|line| !line.trim().is_empty())
+}
+
+/// The line that names what a message is about, its first non-empty one. A quote the message starts with does so only when
+/// nothing is written below it, and without its signs. Empty when the message has no text.
+pub fn naming_line(text: &str) -> &str {
+    let (quotes, words) = split_quotes(text);
+    let mut lines = words.lines().chain(quotes.lines().map(innermost));
+    lines.find(|line| !line.trim().is_empty()).unwrap_or_default()
+}
+
+/// The title a first message gives its thread: the line that names it with single spaces, cut to `TITLE_CHARS` characters
 /// ("..." included). Empty when the message has no text.
 pub fn title_from_message(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+    let line = naming_line(text);
     let title = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.chars().count() <= TITLE_CHARS {
         return title;
@@ -169,12 +211,35 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_its_quotes_and_the_words_below_them() {
+        for (quotes, words) in [("", "a\n> b"), ("> a\n>\n\n> b\n\n", "@x go\n> c"), ("> a\r\n", "b"), ("> a", ""), ("", ">\nb")]
+        {
+            assert_eq!(split_quotes(&format!("{quotes}{words}")), (quotes, words));
+        }
+        for (text, is) in
+            [("> a\nb", true), ("> a\r\nb", true), ("> a\n\nb", false), ("> a\n>\n\nb", false), ("> a", false), ("b", false)]
+        {
+            assert_eq!(is_answer(text), is, "{text:?}");
+        }
+    }
+
+    #[test]
     fn titles_come_from_the_first_message_and_never_replace_a_user_title() {
         assert_eq!(title_from_message("\n  Fix   the login\nmore"), "Fix the login");
         assert_eq!(title_from_message(&"x".repeat(60)), "x".repeat(60));
         assert_eq!(title_from_message(&"ż".repeat(80)).chars().count(), 60);
         assert!(title_from_message(&"ż".repeat(80)).ends_with("..."));
         assert_eq!(title_from_message(" \n\t"), "");
+        // The words of the user name the thread, not what they quote.
+        assert_eq!(
+            title_from_message("> Hi! How can I help?\n>\n> Tell me\n\n> two\r\n\r\nFix the login\nmore"),
+            "Fix the login"
+        );
+        assert_eq!(title_from_message("> Which one?\nsqlite"), "sqlite");
+        assert_eq!(title_from_message("\n>\n> > Hi  there\n> more\n\n"), "Hi there");
+        // No quotes.
+        assert_eq!(title_from_message(">= 5 is wrong\nx"), ">= 5 is wrong");
+        assert_eq!(title_from_message(">\n  text"), ">");
         assert!(next_title(TitleSource::Auto, TitleSource::Agent));
         assert!(next_title(TitleSource::Agent, TitleSource::Agent));
         assert!(!next_title(TitleSource::Agent, TitleSource::Auto));

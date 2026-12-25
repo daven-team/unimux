@@ -30,6 +30,7 @@ members = [
   "crates/unimux-catalog",
   "crates/unimux-dashboard",
   "crates/unimux-routines",
+  "crates/unimux-control",
 ]
 # Patched third-party crates (see [patch.crates-io]); never workspace members (no fmt / clippy on upstream code).
 exclude = ["vendor"]
@@ -69,8 +70,9 @@ unimux-usage = { path = "crates/unimux-usage" }
 unimux-catalog = { path = "crates/unimux-catalog" }
 unimux-dashboard = { path = "crates/unimux-dashboard" }
 unimux-routines = { path = "crates/unimux-routines" }
+unimux-control = { path = "crates/unimux-control" }
 
-tauri = { version = "=2.13.0", default-features = false, features = ["wry", "common-controls-v6", "compression"] }
+tauri = { version = "=2.13.0", default-features = false, features = ["wry", "common-controls-v6", "compression", "tray-icon"] }
 tauri-build = { version = "=2.8.0", default-features = false }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process"] }
 serde = { version = "1.0.229", features = ["derive"] }

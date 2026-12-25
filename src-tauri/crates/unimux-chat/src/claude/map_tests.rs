@@ -85,6 +85,85 @@ fn a_turn_after_a_result_is_announced_with_its_origin() {
 }
 
 #[test]
+fn a_message_into_a_turn_is_read_between_a_tool_and_the_next_request_or_starts_the_next_turn() {
+    let steered = |texts: &[&str]| {
+        let mut m = mapper();
+        texts.iter().for_each(|text| m.steered(text.to_string(), crate::testing::input(text)));
+        m
+    };
+    let left = |m: &mut ClaudeMapper| m.take_unread(true).into_iter().map(|input| input.text).collect::<Vec<_>>();
+    let begins = |id: &str| json!({ "type": "stream_event", "event": { "type": "message_start", "message": { "id": id } } });
+    let returned = |id: &str| json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "ok" }] } });
+    let result = |queued: u64| json!({ "type": "result", "subtype": "success", "is_error": false, "queued_turn_count": queued });
+
+    let mut m = steered(&[]);
+    m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "ls" })));
+    m.steered("one".into(), crate::testing::input("one"));
+    feed(&mut m, begins("m2"));
+    assert_eq!(m.unread(), 1, "the request was on its way before the tool returned");
+    feed(&mut m, returned("t"));
+    m.steered("two".into(), crate::testing::input("two"));
+    assert_eq!(m.unread(), 2);
+    feed(&mut m, begins("m3"));
+    assert_eq!(left(&mut m), ["two"]);
+
+    let mut m = steered(&["one", "two"]);
+    feed(&mut m, result(1));
+    assert_eq!(m.unread(), 1, "the CLI says how many it still has");
+    feed(&mut m, json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "a" }));
+    assert_eq!(m.unread(), 0, "the turn is about it");
+    let mut m = steered(&["one"]);
+    feed(&mut m, result(0));
+    assert_eq!(m.unread(), 0);
+}
+
+#[test]
+fn a_stop_gives_back_what_the_cli_has_not_read_and_nothing_else() {
+    let result = |queued: u64| json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "queued_turn_count": queued });
+    let receipt = |answer: Value| json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "r", "response": answer } });
+    let texts = |inputs: Vec<UserInput>| inputs.into_iter().map(|input| input.text).collect::<Vec<_>>();
+    let steered = || {
+        let mut m = mapper();
+        assert!(!m.stopping(), "nothing to give back");
+        ["one", "two", "three"].iter().for_each(|text| m.steered(text.to_string(), crate::testing::input(text)));
+        assert!(m.stopping());
+        m
+    };
+
+    // The CLI had read the first one, whatever its output said until then.
+    let mut m = steered();
+    feed(&mut m, receipt(json!({ "still_queued": [], "cancelled": ["two", "three", "its own"] })));
+    assert_eq!(m.unread(), 2);
+    feed(&mut m, result(0));
+    assert_eq!((texts(m.take_unread(false)), m.unread(), m.goes_on()), (vec!["two".to_string(), "three".into()], 0, false));
+
+    // A request that began as the stop was on its way says nothing: the CLI does.
+    let mut m = mapper();
+    m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "ls" })));
+    m.steered("one".into(), crate::testing::input("one"));
+    feed(
+        &mut m,
+        json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "ok" }] } }),
+    );
+    assert!(m.stopping());
+    feed(&mut m, json!({ "type": "stream_event", "event": { "type": "message_start", "message": { "id": "m2" } } }));
+    feed(&mut m, receipt(json!({ "still_queued": [], "cancelled": ["one"] })));
+    assert_eq!(texts(m.take_unread(false)), ["one"]);
+
+    // One that knows no way to give them back would go on with them.
+    let mut m = steered();
+    feed(&mut m, receipt(json!({ "still_queued": ["two", "three"] })));
+    feed(&mut m, result(2));
+    assert_eq!((texts(m.take_unread(false)), m.goes_on()), (vec!["two".to_string(), "three".into()], true));
+
+    // After a turn that nobody stopped it goes on with them.
+    let mut m = mapper();
+    m.steered("one".into(), crate::testing::input("one"));
+    feed(&mut m, result(1));
+    assert_eq!((m.take_unread(false).len(), m.unread(), m.goes_on()), (0, 1, false));
+}
+
+#[test]
 fn tool_uses_map_to_item_kinds() {
     let cases = [
         ("Bash", json!({ "command": "ls" }), "command"),
@@ -657,7 +736,7 @@ fn broken_frames_never_panic() {
 
 #[test]
 fn encode_user_puts_paths_as_mentions() {
-    let line = encode_user(&UserInput {
+    let input = UserInput {
         text: "look".into(),
         attachments: vec![Attachment {
             kind: AttachmentKind::Path,
@@ -667,10 +746,11 @@ fn encode_user_puts_paths_as_mentions() {
             small: None,
             copy: None,
         }],
-    })
-    .unwrap();
+    };
+    let line = encode_user(&input, Some("u1")).unwrap();
     let v: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(v["message"]["content"][0]["text"], "look @/p/a b.txt");
+    assert_eq!(v["uuid"], "u1");
     assert!(!line.contains('\n'));
 }
 
@@ -694,7 +774,7 @@ fn encode_user_sends_images_as_blocks_and_refuses_what_the_api_would() {
             }],
         }
     };
-    let line = encode_user(&image("a.jpg", b"\x89PNG\r\n\x1a\nrest")).unwrap();
+    let line = encode_user(&image("a.jpg", b"\x89PNG\r\n\x1a\nrest"), None).unwrap();
     let v: Value = serde_json::from_str(&line).unwrap();
     let source = json!({ "type": "base64", "media_type": "image/png", "data": "iVBORw0KGgpyZXN0" });
     assert_eq!(v["message"]["content"], json!([{ "type": "image", "source": source }]));
@@ -703,7 +783,7 @@ fn encode_user_sends_images_as_blocks_and_refuses_what_the_api_would() {
     let mut missing = image("c.png", b"x");
     missing.attachments[0].path.push_str(".gone");
     for input in [image("big.png", &big), image("b.png", b"text"), missing] {
-        assert_eq!(encode_user(&input).unwrap_err().code, ChatErrorCode::Refused);
+        assert_eq!(encode_user(&input, None).unwrap_err().code, ChatErrorCode::Refused);
     }
 }
 

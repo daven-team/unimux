@@ -1,0 +1,16 @@
+/* A quote in a chat: in a message of the user, above the field of the composer, in a waiting message and in an answer. */
+.chat-quote, .markdown-preview.chat-markdown blockquote { padding: 0 0 0 var(--space-4); border-left: 2px solid var(--text-muted); border-radius: 0; background: transparent; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.chat-quote { margin: 0; }
+.chat-quote__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-quote__text + .chat-quote, .chat-quote + .chat-quote__text { margin-top: var(--space-2); }
+.chat-quote__text.is-folded, .chat-quote--short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.chat-quote--short { min-width: 0; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.chat-quote__more.ui-button { margin: var(--space-1) 0 0 calc(-1 * var(--space-3)); color: var(--accent-text); user-select: none; }
+
+.chat-quotes { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-2); min-height: 26px; max-height: min(25vh, 128px); padding: 0 var(--space-1) 0 var(--space-3); overflow-y: auto; }
+.chat-quotes__one { display: flex; flex: none; align-items: center; gap: var(--space-3); }
+.chat-quotes__one > .chat-quote { flex: 1; }
+
+/* In the one line of a waiting message the words of the user keep most of the room. */
+.chat-quote--inline { display: inline-block; box-sizing: border-box; max-width: 40%; margin-right: var(--space-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.chat-quote--inline:only-child { max-width: 100%; margin-right: 0; }

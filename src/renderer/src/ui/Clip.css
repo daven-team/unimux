@@ -1,0 +1,2 @@
+/* Clip: one line that ends with an ellipsis. */
+.ui-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -4,6 +4,7 @@
 import { create } from 'zustand';
 import type { Attachment, PermissionLevel } from '../../../shared/chat';
 import type { ChatFailure } from './chatErrors';
+import { splitQuotes } from './quotes';
 
 /** A thread that starts with its first message. */
 export interface DraftThread {
@@ -15,6 +16,8 @@ export interface DraftThread {
 }
 
 export interface ComposerMessage {
+  /** What the user quotes, without the signs of a quote; it is sent in the text, above the words (`withQuotes`). */
+  quotes?: readonly string[];
   text: string;
   /** A picture with a `draft` is not in a thread yet. */
   attachments: readonly Attachment[];
@@ -57,10 +60,12 @@ export function parseDrafts(raw: string | null): Drafts {
   if (typeof all !== 'object' || all === null) return {};
   return Object.fromEntries(Object.entries(all).flatMap(([key, value]: [string, unknown]) => {
     if (typeof value !== 'object' || value === null) return [];
-    const { text, attachments, at } = value as Partial<SavedDraft>;
+    const { text, attachments, quotes, at } = value as Partial<SavedDraft>;
     if (typeof text !== 'string') return [];
     const kept = Array.isArray(attachments) ? attachments.filter(isAttachment) : [];
-    return text || kept.length > 0 ? [[key, { text, attachments: kept, at: typeof at === 'number' ? at : 0 }]] : [];
+    const quoted = Array.isArray(quotes) ? quotes.filter((quote) => typeof quote === 'string' && quote !== '') : [];
+    return text || kept.length > 0 || quoted.length > 0
+      ? [[key, { text, attachments: kept, ...(quoted.length > 0 && { quotes: quoted }), at: typeof at === 'number' ? at : 0 }]] : [];
   }));
 }
 
@@ -79,7 +84,7 @@ export async function keepLastDrafts(): Promise<void> {
 
 /** By composer: the id of its thread, or `draftKey`. */
 export const useContents = create<Readonly<Record<string, ComposerContent>>>(
-  () => Object.fromEntries(Object.entries(lastDrafts).map(([key, { text, attachments }]) => [key, { text, attachments }])),
+  () => Object.fromEntries(Object.entries(lastDrafts).map(([key, { at: _, ...message }]) => [key, message])),
 );
 const sent = new Map<string, readonly string[]>();
 
@@ -89,8 +94,8 @@ export const contentOf = (key: string): ComposerContent => useContents.getState(
 
 /** Whether nothing is written in a composer, on its way from it or about to come into it. */
 export function isEmptyContent(key: string): boolean {
-  const { text, attachments, sending, starting } = contentOf(key);
-  return text.trim() === '' && attachments.length === 0 && !sending && !starting && !isAdding(contentOf(key));
+  const { text, attachments, quotes = [], sending, starting } = contentOf(key);
+  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !isAdding(contentOf(key));
 }
 
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);
@@ -127,13 +132,39 @@ export function sendWhenAdded(key: string, send: () => void): void {
   });
 }
 
+/** A message as it was sent, with the quotes above its words taken out of the text again. */
+function takenApart({ quotes, text, attachments }: ComposerMessage): ComposerMessage {
+  if (quotes) return { quotes, text, attachments };
+  const split = splitQuotes(text, attachments.length > 0);
+  return { quotes: split.quotes, text: split.text, attachments };
+}
+
+/** One message out of two; `above` is first in the text, the quotes and the pictures. */
+export function joinMessages(above: ComposerMessage, below: ComposerMessage): ComposerMessage {
+  const first = takenApart(above);
+  const quotes = [...first.quotes!, ...below.quotes ?? []];
+  return {
+    text: [first.text, below.text].filter((part) => part !== '').join('\n'),
+    attachments: [...first.attachments, ...below.attachments],
+    ...(quotes.length > 0 && { quotes }),
+  };
+}
+
 /** Puts a message that did not go out, or a text that lost its place, above what was written meanwhile. */
-export function returnToContent(key: string, { text, attachments }: ComposerMessage): void {
-  const now = contentOf(key);
-  changeContent(key, {
-    text: [text, now.text].filter((part) => part !== '').join('\n'),
-    attachments: [...attachments, ...now.attachments],
-  });
+export function returnToContent(key: string, message: ComposerMessage): void {
+  changeContent(key, joinMessages(message, contentOf(key)));
+}
+
+/** Puts a quote above the field of a composer; the one that stands there last does not come twice. */
+export function addQuote(key: string, quote: string): void {
+  const { quotes = [] } = contentOf(key);
+  const said = quote.trim();
+  if (said !== '' && quotes.at(-1) !== said) changeContent(key, { quotes: [...quotes, said] });
+}
+
+export function removeQuote(key: string, index: number): void {
+  const quotes = contentOf(key).quotes?.filter((_, i) => i !== index);
+  changeContent(key, { quotes: quotes?.length ? quotes : undefined });
 }
 
 const joined = (before: string, text: string): string => (before && !before.endsWith('\n') ? `${before}\n${text}` : before + text);

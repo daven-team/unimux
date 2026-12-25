@@ -203,6 +203,7 @@ fn model_info(model: &Value) -> Option<ModelInfo> {
         default: model["isDefault"] == true,
         hidden: model["hidden"] == true,
         id,
+        ..ModelInfo::default()
     })
 }
 

@@ -85,11 +85,41 @@ import { commandScreenMessages } from './commandScreenMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
+import { chatQuoteMessages } from './chatQuoteMessages';
 import { questionMessages } from './questionMessages';
 import { requestMessages } from './requestMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
+import { faceMessages } from './faceMessages';
+import { stateMessages } from './stateMessages';
 import { agentRemovalMessages } from './agentRemovalMessages';
+import { calmCommonMessages } from './calmCommonMessages';
+import { frameMessages } from './frameMessages';
+import { chatRowsMessages } from './chatRowsMessages';
+import { chatAskMessages } from './chatAskMessages';
+import { chatHeadMessages } from './chatHeadMessages';
+import { modelMessages } from './modelMessages';
+import { chatListMessages } from './chatListMessages';
+import { cliCellMessages } from './cliCellMessages';
+import { cliStripMessages } from './cliStripMessages';
+import { behaviourMessages } from './behaviourMessages';
+import { controlMessages } from './controlMessages';
+import { dataViewMessages } from './dataViewMessages';
+import { gitFilesMessages } from './gitFilesMessages';
+import { sshPanelMessages } from './sshPanelMessages';
+import { newAgentMessages } from './newAgentMessages';
+import { agentPanelMessages } from './agentPanelMessages';
+import { settingsCalmMessages } from './settingsCalmMessages';
+import { islandMessages } from './islandMessages';
+import { dockMessages } from './dockMessages';
+import { smallChatMessages } from './smallChatMessages';
+import { providerPageMessages } from './providerPageMessages';
+import { limitsMessages } from './limitsMessages';
+import { dashboardCalmMessages } from './dashboardCalmMessages';
+import { automationsMessages } from './automationsMessages';
+import { skillsCalmMessages } from './skillsCalmMessages';
+import { teamCalmMessages } from './teamCalmMessages';
+import { calmMessages } from './calmMessages';
 /** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
@@ -167,6 +197,33 @@ export const messages = {
   ...chatComposerMessages,
   ...agentDefMessages,
   ...agentRemovalMessages,
+  ...calmCommonMessages,
+  ...frameMessages,
+  ...chatRowsMessages,
+  ...chatAskMessages,
+  ...chatHeadMessages,
+  ...modelMessages,
+  ...chatListMessages,
+  ...cliCellMessages,
+  ...cliStripMessages,
+  ...behaviourMessages,
+  ...controlMessages,
+  ...dataViewMessages,
+  ...gitFilesMessages,
+  ...sshPanelMessages,
+  ...newAgentMessages,
+  ...agentPanelMessages,
+  ...settingsCalmMessages,
+  ...islandMessages,
+  ...dockMessages,
+  ...smallChatMessages,
+  ...providerPageMessages,
+  ...limitsMessages,
+  ...dashboardCalmMessages,
+  ...automationsMessages,
+  ...skillsCalmMessages,
+  ...teamCalmMessages,
+  ...calmMessages,
   ...skillsMessages,
   ...mcpServersMessages,
   ...orchestrationMessages,
@@ -178,15 +235,17 @@ export const messages = {
   ...savedDataMessages,
   ...galleryMessages,
   ...needsYouMessages,
+  ...chatQuoteMessages,
   ...questionMessages,
   ...requestMessages,
   ...paletteMessages,
   ...agentFaceMessages,
+  ...faceMessages,
+  ...stateMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],
   'Nie udało się wczytać tego języka. Spróbuj ponownie.': ['Could not load this language. Please try again.', 'Diese Sprache konnte nicht geladen werden. Bitte versuche es erneut.', 'No se pudo cargar este idioma. Inténtalo de nuevo.', 'Impossible de charger cette langue. Veuillez réessayer.', 'Não foi possível carregar este idioma. Tente novamente.'],
   'Witaj w unimux': ['Welcome to unimux', 'Willkommen bei unimux', 'Bienvenido a unimux', 'Bienvenue dans unimux', 'Bem-vindo ao unimux'],
   'Wybierz język aplikacji. Możesz go później zmienić w ustawieniach.': ['Choose the app language. You can change it later in Settings.', 'Wähle die Sprache der App. Du kannst sie später in den Einstellungen ändern.', 'Elige el idioma de la aplicación. Puedes cambiarlo después en Ajustes.', 'Choisissez la langue de l’application. Vous pourrez la modifier dans les paramètres.', 'Escolha o idioma da aplicação. Pode alterá-lo mais tarde nas definições.'],
-  'Kontynuuj': ['Continue', 'Weiter', 'Continuar', 'Continuer', 'Continuar'],
   'Język aplikacji': ['App language', 'Sprache der App', 'Idioma de la aplicación', 'Langue de l’application', 'Idioma da aplicação'],
   'Zmiana języka działa od razu.': ['Language changes apply immediately.', 'Sprachänderungen werden sofort übernommen.', 'El cambio de idioma se aplica al instante.', 'Le changement de langue est immédiat.', 'A alteração de idioma é imediata.'],
   'Ustawienia': ['Settings', 'Einstellungen', 'Ajustes', 'Paramètres', 'Definições'],
@@ -204,7 +263,6 @@ export const messages = {
   'Dodaj': ['Add', 'Hinzufügen', 'Añadir', 'Ajouter', 'Adicionar'],
   'Dodaj agenta': ['Add agent', 'Agent hinzufügen', 'Añadir agente', 'Ajouter un agent', 'Adicionar agente'],
   'Wczytywanie…': ['Loading…', 'Wird geladen…', 'Cargando…', 'Chargement…', 'A carregar…'],
-  'Spróbuj ponownie': ['Try again', 'Erneut versuchen', 'Reintentar', 'Réessayer', 'Tentar novamente'],
   'Nic nie znaleziono.': ['No results found.', 'Keine Ergebnisse gefunden.', 'No se encontraron resultados.', 'Aucun résultat.', 'Nenhum resultado encontrado.'],
   'przed chwilą': ['just now', 'gerade eben', 'hace un momento', 'à l’instant', 'agora mesmo'],
   'Projekty': ['Projects', 'Projekte', 'Proyectos', 'Projets', 'Projetos'],

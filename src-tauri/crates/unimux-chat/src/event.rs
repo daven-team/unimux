@@ -658,6 +658,10 @@ pub struct QueuedMessage {
     /// The actor finds them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unseen: Vec<MediaId>,
+    /// It waits until the user lets it go, however many turns end meanwhile: they stopped the turn before it, or an earlier run
+    /// of unimux left it. The actor says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

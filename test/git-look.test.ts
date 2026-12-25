@@ -11,6 +11,10 @@ import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
 let h: any; let store: any; let git: any; let turns: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any;
+// The marks of the file tree ask for the status of the project too, 400 ms after an operation: into a later test, whose `statusOf`
+// would then name the wrong folder.
+vi.mock('../src/renderer/src/git/gitBadges', async (original) => ({ ...await original<object>(), refreshGitBadges: () => undefined }));
+
 let mounted: Mounted | null = null;
 const calls: unknown[][] = [];
 const ok = (data: unknown) => ({ ok: true, data });

@@ -1,4 +1,4 @@
-import { readdirSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { formatAgo, translate, translateError, type MessageKey } from '../src/shared/i18n';
@@ -115,5 +115,16 @@ describe('app languages', () => {
       }
     }
     expect(conflicts).toEqual([]);
+  });
+
+  it('has the texts that every part of the app shares in one table only', () => {
+    const dir = join(__dirname, '../src/shared');
+    const keysOf = (file: string) => [...readFileSync(join(dir, file), 'utf8').matchAll(/^ {2}'((?:[^'\\]|\\.)+)': \[/gm)].map((match) => match[1]);
+    for (const own of ['calmCommonMessages.ts', 'stateMessages.ts']) {
+      const shared = new Set(keysOf(own));
+      expect(shared.size, own).toBeGreaterThan(10);
+      const others = readdirSync(dir).filter((f) => /essages\.ts$/.test(f) && f !== own);
+      expect(others.flatMap((file) => keysOf(file).filter((key) => shared.has(key)).map((key) => `${file}: ${key}`)), own).toEqual([]);
+    }
   });
 });

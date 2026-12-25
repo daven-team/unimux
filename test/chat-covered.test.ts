@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The panel over the chat in a narrow view (agentMode.css, ui/coveringPane.ts): it gives way to a chat that was opened, it never
+// The panel over the chat in a narrow view (rightPanel.css, ui/coveringPane.ts): it gives way to a chat that was opened, it never
 // takes the field the user is typing in, and what it hides does not count as seen.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,7 +71,7 @@ const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="$
 const composer = () => get('chat-composer') as HTMLTextAreaElement;
 const panel = () => ui.useAgentUi.getState().rightPanel;
 const style = document.createElement('style');
-/** jsdom has no container queries: this is what the narrow rule of agentMode.css does. */
+/** jsdom has no container queries: this is what the narrow rule of rightPanel.css does. */
 const narrow = (isNarrow: boolean) => { style.textContent = isNarrow ? '.chat-view:has(+ .agent-side) { visibility: hidden; }' : ''; };
 const resize = (width: number) => act(async () => { for (const heard of [...observers]) heard([{ contentRect: { width } }]); });
 const settings = (change: object) => store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, ...change } } }));

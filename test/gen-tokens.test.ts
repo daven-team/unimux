@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
-import { splashTokens } from '../scripts/gen-tokens.mjs';
+import { sizesModule, splashTokens } from '../scripts/gen-tokens.mjs';
 
 describe('splash tokens', () => {
   it('keeps the splash subset and drops the rest', () => {
@@ -18,5 +18,19 @@ describe('splash tokens', () => {
     const root = join(__dirname, '..');
     expect(readFileSync(join(root, 'resources/update-splash/splash-tokens.css'), 'utf8'))
       .toBe(splashTokens(readFileSync(join(root, 'src/renderer/src/theme/tokens.css'), 'utf8')));
+  });
+});
+
+describe('row heights in code', () => {
+  const root = join(__dirname, '..');
+  const css = readFileSync(join(root, 'src/renderer/src/theme/tokens.css'), 'utf8');
+  it('are the numbers of the tokens', () => {
+    const out: string = sizesModule(css.replace('--row-h: 26px', '--row-h: 31px'));
+    expect(out).toContain('export const ROW_H = 31;');
+    expect(out).toContain('export const ROW_H_2 = 48;');
+    expect(() => sizesModule(css.replace('--row-h: 26px', '--row-h: 2em'))).toThrow('--row-h');
+  });
+  it('the checked-in file is current', () => {
+    expect(readFileSync(join(root, 'src/renderer/src/theme/sizes.gen.ts'), 'utf8')).toBe(sizesModule(css));
   });
 });

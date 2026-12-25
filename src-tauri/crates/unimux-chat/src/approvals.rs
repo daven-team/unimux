@@ -71,7 +71,7 @@ impl ApprovalBroker {
         (id, rx)
     }
 
-    /// The user's answer (`chat:respond`), the only way to settle a request with `by: user`. `false` when the id is
+    /// The user's answer (`chat:respond`), with [`Self::allow_for_session`] the only way to settle a request with `by: user`. `false` when the id is
     /// unknown or the request was already settled. The reason of a denial goes to the agent behind the fact that the user
     /// denied: alone it would read like the output of what was asked.
     pub fn answer(&self, id: &RequestId, mut d: ApprovalDecision) -> bool {
@@ -92,6 +92,19 @@ impl ApprovalBroker {
         let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User, answers };
         self.finish(id, pending, d, outcome);
         true
+    }
+
+    /// The answer for the session that the user gave to another request covers this one as well: settles it with its own
+    /// `allowSession` option. Nothing for a request without one, or a settled one.
+    pub fn allow_for_session(&self, id: &RequestId) {
+        let mut inner = self.inner.lock();
+        let option = |p: &Pending| p.request.options.iter().find(|o| o.kind == OptionKind::AllowSession).map(|o| o.id.clone());
+        let Some(option_id) = inner.open.get(id).and_then(option) else { return };
+        let Some(pending) = inner.open.remove(id) else { return };
+        drop(inner);
+        let decision = ApprovalDecision { option_id: option_id.clone(), ..Default::default() };
+        let outcome = ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None };
+        self.finish(id, pending, decision, outcome);
     }
 
     /// Denies every open request of `thread` with `by: closed` (thread stopped, archived or deleted). `reason` goes
@@ -347,6 +360,23 @@ mod tests {
         );
         assert!(!b.answer(&id, decision("yes")));
         assert_eq!(b.thread_of(&id), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_for_the_session_covers_only_a_request_that_offers_it() {
+        let (b, done) = broker();
+        let t = ThreadId::new();
+        let with = request_with(vec![option("session", OptionKind::AllowSession), option("deny", OptionKind::Deny)]);
+        let (id, rx) = b.open(&t, with, Duration::from_secs(60));
+        let (other, _rx) = b.open(&t, request(), Duration::from_secs(60));
+        for id in [&id, &other, &id] {
+            b.allow_for_session(id);
+        }
+        assert_eq!(rx.await.unwrap().option_id, "session");
+        assert_eq!(b.pending(&t).into_iter().map(|r| r.request_id).collect::<Vec<_>>(), [other]);
+        let done = done.lock();
+        assert_eq!(done.len(), 1);
+        assert_eq!((done[0].2.kind, done[0].2.by), (OptionKind::AllowSession, ApprovedBy::User));
     }
 
     #[tokio::test(start_paused = true)]

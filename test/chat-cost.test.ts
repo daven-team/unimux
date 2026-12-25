@@ -66,7 +66,7 @@ beforeAll(async () => {
     mc: {
       platform: 'win32',
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { list: async () => [], models: async () => [], visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      chat: { list: async () => [], models: async () => ({ source: 'none', models: [] }), visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       ledger: { costs, report },
       applyStateEdit: () => new Promise(() => undefined),
     },

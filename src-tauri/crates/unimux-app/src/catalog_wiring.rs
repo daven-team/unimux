@@ -133,7 +133,7 @@ fn cli_dir(env: &[(String, String)], var: &str, home: &Path, default: &str) -> P
 }
 
 /// Never the folder of whoever runs the tests.
-fn home_dir(ctx: &AppContext) -> PathBuf {
+pub(crate) fn home_dir(ctx: &AppContext) -> PathBuf {
     if cfg!(test) { ctx.data_dir.join("home") } else { unimux_core::home::home_dir() }
 }
 
@@ -142,7 +142,7 @@ fn own_env(var: &str) -> Vec<(String, String)> {
     std::env::var(var).into_iter().filter(|_| !cfg!(test)).map(|value| (var.to_string(), value)).collect()
 }
 
-fn claude_dir(ctx: &AppContext) -> PathBuf {
+pub(crate) fn claude_dir(ctx: &AppContext) -> PathBuf {
     user_claude_dir(&own_env("CLAUDE_CONFIG_DIR"), &home_dir(ctx))
 }
 

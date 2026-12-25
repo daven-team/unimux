@@ -2,7 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const agentDefMessages = {
   // The editor.
-  'Nowy agent': ['New agent', 'Neuer Agent', 'Nuevo agente', 'Nouvel agent', 'Novo agente'],
   'Opis': ['Description', 'Beschreibung', 'Descripción', 'Description', 'Descrição'],
   'Do czego służy ten agent': ['What this agent is for', 'Wofür dieser Agent da ist', 'Para qué sirve este agente', 'À quoi sert cet agent', 'Para que serve este agente'],
   'Instrukcje': ['Instructions', 'Anweisungen', 'Instrucciones', 'Instructions', 'Instruções'],

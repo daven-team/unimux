@@ -27,10 +27,12 @@ fn not_open() -> ChatError {
     refused("the question is not open any more").with_key(notices::QUESTION_NOT_OPEN)
 }
 
-/// The message that answers `questions`: each one with its answer below it. Nothing for those without one.
+/// The message that answers `questions`: each one with its answer right below it, which tells it from a message with a quote
+/// ([`crate::thread_rules::is_answer`]). Nothing for those without one.
 fn message_of(questions: &[ApprovalQuestion], answers: &Answers) -> String {
     let one = |q: &ApprovalQuestion| {
         let answer = answers.get(&q.id)?.joined();
+        let answer = answer.trim();
         // A quote, so no answer is taken for a command and the reader tells the two apart.
         let asked: Vec<String> = q.text.lines().map(|line| format!("> {line}")).collect();
         Some(format!("{}\n{answer}", asked.join("\n")))
@@ -139,7 +141,7 @@ impl Actor {
             self.shared.touch(&self.thread);
             self.release_queue(TurnOrigin::User);
             self.settle_questions(TurnOrigin::User);
-            self.enqueue_behind_turn(input, TurnOrigin::User);
+            self.enqueue_behind_turn(input, SendMode::Steer, TurnOrigin::User);
             let _ = reply.send(Ok(()));
         }
         self.answering = earlier;
@@ -232,5 +234,10 @@ mod tests {
             ("c".to_string(), Answer::from("/init")),
         ]);
         assert_eq!(message_of(&questions, &answers), "> Which\n> one?\nx, y, z\n\n> /init?\n/init");
+        // An answer that names a member of a channel is still one.
+        let answers = BTreeMap::from([("b".to_string(), Answer::from("\n@reviewer\n"))]);
+        let message = message_of(&questions, &answers);
+        assert_eq!(message, "> Why?\n@reviewer");
+        assert!(crate::thread_rules::is_answer(&message));
     }
 }

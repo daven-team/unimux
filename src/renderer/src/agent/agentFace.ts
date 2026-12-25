@@ -1,48 +1,40 @@
-/** What stands for an agent in the window: its picture and colour, its job and its first tasks. What its file leaves open gets a default that fits. */
+/** What stands for an agent in the window: its face and colour, its job and its first tasks. What its file leaves open gets a default that fits. */
+import { FACE_IDS, faceHash, isFaceId, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
 import { MAX_DISPLAY_NAME, shortLine } from '../../../shared/agentNames';
 import { foldText } from '../../../shared/noteTools';
 import { CLAUDE_FACE_COLORS, FACE_COLORS, WINDOW_BG } from '../theme/tokens';
-import type { IconName } from '../ui/icons/registry';
 
 export { MAX_DISPLAY_NAME, shortLine };
 export const MAX_TITLE = 80;
 export const MAX_STARTERS = 3;
 export const MAX_STARTER = 160;
 
-/** The pictures the editor offers and an agent may choose (`AGENT_ICONS` of unimux-mcp). */
-export const FACE_ICONS = [
-  'agent', 'sparkle', 'search', 'eye', 'shield', 'checklist', 'edit', 'note', 'snippet', 'terminal', 'branch', 'database', 'chart', 'dashboard', 'palette', 'tag',
-] as const satisfies readonly IconName[];
-export type FaceIcon = (typeof FACE_ICONS)[number];
-
 /** The start of a word tells the job, without Polish letters (`foldText`); the first line that finds one wins. */
-const ICON_WORDS: readonly (readonly [FaceIcon, string])[] = [
-  ['shield', 'secur|bezpiecz|audit|pentest|vulnerab'],
-  ['database', 'sql|database|postgres|mysql|migrat|migrac|baz'],
-  ['checklist', 'test|qa|verif'],
-  ['eye', 'review|recenz|critic|inspect'],
-  ['search', 'bug|debug|bled|blad|research|search|investigat|explor|find|hunt'],
-  ['tag', 'releas|wydan|publish|version|changelog'],
-  ['branch', 'refactor|refaktor|git|merg|commit'],
-  ['dashboard', 'dashboard'],
-  ['chart', 'chart|report|raport|metric|analy|statist'],
-  ['palette', 'design|ui|ux|css|styl|frontend|front'],
-  ['note', 'docs|document|dokument|writ|note|translat|tlumacz|blog|copy'],
-  ['terminal', 'devops|ops|infra|shell|script|deploy|docker|server|backend'],
-  ['snippet', 'cod|kod|develop|dev|engineer|program|implement|build'],
+const FACE_WORDS: readonly (readonly [FaceId, string])[] = [
+  ['bear', 'secur|bezpiecz|audit|pentest|vulnerab'],
+  ['hedgehog', 'sql|database|postgres|mysql|migrat|migrac|baz'],
+  ['bear', 'test|qa|verif'],
+  ['owl', 'review|recenz|critic|inspect|bug|debug|bled|blad|research|search|investigat|explor|find|hunt'],
+  ['frog', 'releas|wydan|publish|version|changelog'],
+  ['sprout', 'refactor|refaktor|git|merg|commit'],
+  ['frog', 'dashboard|chart|report|raport|metric|analy|statist'],
+  ['cat', 'design|ui|ux|css|styl|frontend|front'],
+  ['rabbit', 'docs|document|dokument|writ|note|translat|tlumacz|blog|copy'],
+  ['robot', 'devops|ops|infra|shell|script|deploy|docker|server|backend'],
+  ['hedgehog', 'cod|kod|develop|dev|engineer|program|implement|build'],
 ];
-const ICON_RULES = ICON_WORDS.map(([icon, words]) => [icon, new RegExp(`(?:^|[^a-z])(?:${words})`)] as const);
+const FACE_RULES = FACE_WORDS.map(([face, words]) => [face, new RegExp(`(?:^|[^a-z])(?:${words})`)] as const);
 
-const isFaceIcon = (icon: string): icon is FaceIcon => (FACE_ICONS as readonly string[]).includes(icon);
-
-/** The picture the file names, else the one that fits the name, else the description. */
-export function faceIcon(written: string | null | undefined, name: string, description: string): FaceIcon {
-  if (written && isFaceIcon(written)) return written;
+/** The character the file names, also by a picture of an earlier build, else one that fits the name or the description, else always the same for a name. */
+export function faceOf(written: string | null | undefined, name: string, description: string): FaceId {
+  if (isFaceId(written)) return written;
+  if (written && Object.hasOwn(OLD_ICON_FACES, written)) return OLD_ICON_FACES[written as keyof typeof OLD_ICON_FACES];
   for (const text of [name, description]) {
-    const found = ICON_RULES.find(([, words]) => words.test(foldText(text)));
+    const found = FACE_RULES.find(([, words]) => words.test(foldText(text)));
     if (found) return found[0];
   }
-  return 'agent';
+  // Not the part of the number that chooses the colour, or every owl would have the same one.
+  return FACE_IDS[Math.floor(faceHash(name) / FACE_COLORS.length) % FACE_IDS.length];
 }
 
 const CONTRAST = 4.5;
@@ -70,9 +62,7 @@ export function readableColor(hex: string): string {
 export function faceColor(written: string | null, claudeColor: string | null | undefined, name: string): string {
   if (written) return readableColor(written);
   if (claudeColor && Object.hasOwn(CLAUDE_FACE_COLORS, claudeColor)) return CLAUDE_FACE_COLORS[claudeColor];
-  let sum = 0;
-  for (const char of name) sum = (sum * 31 + char.codePointAt(0)!) % 65_521;
-  return FACE_COLORS[sum % FACE_COLORS.length];
+  return FACE_COLORS[faceHash(name) % FACE_COLORS.length];
 }
 
 /** The job as the file says it, else the first sentence of its description. */

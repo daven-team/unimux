@@ -14,7 +14,7 @@ import { getShownFileId, useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
-import { BUILTIN, closeThreadTab, findAgent, goneAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
 import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
@@ -105,8 +105,11 @@ async function threadThatStayed(threadId: string): Promise<ChatThread | undefine
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
  *  Without a level the user picked, the app takes the one of the agent's file. A start that takes its time is shown in the thread
  *  already, with its message and the stop button; the draft comes back when it is refused, unless the thread took another message.
- *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one. */
-export async function startFromDraft(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}): Promise<string> {
+ *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one.
+ *  `isInBackground`: the thread gets its tab and never comes to the front, also when the user is in the same draft. */
+export async function startFromDraft(
+  draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}, { isInBackground = false }: { isInBackground?: boolean } = {},
+): Promise<string> {
   const { agentRef, projectId, model, permission } = draft;
   const threadId = crypto.randomUUID();
   const request = { threadId, agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
@@ -118,7 +121,7 @@ export async function startFromDraft(draft: DraftThread, input: UserInput, onOpe
     isOpen = true;
     const now = useAgentUi.getState();
     changeTabs((tabs) => openThreadTab(tabs, id, now.visibleThreadId));
-    if (now.draft && draftKey(now.draft) === draftKey(draft)) {
+    if (!isInBackground && now.draft && draftKey(now.draft) === draftKey(draft)) {
       left = now.draft;
       show(id);
     }
@@ -141,7 +144,7 @@ export async function startFromDraft(draft: DraftThread, input: UserInput, onOpe
     }
     // What the user began to write there is not lost with the thread.
     if (isOpen) returnToContent(draftKey(draft), contentOf(threadId));
-    changeContent(threadId, { text: '', attachments: [] });
+    changeContent(threadId, { text: '', attachments: [], quotes: undefined });
     changeTabs((tabs) => closeThreadTab(tabs, threadId));
     if (left && useAgentUi.getState().visibleThreadId === threadId) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
     throw e;
@@ -229,12 +232,13 @@ export async function renameThread(threadId: string, title: string): Promise<voi
   if (failure) toast(tr(failureText(failure)), 'error');
 }
 
-/** One agent; for one that left the directory (its provider is turned off) what its thread still tells. */
+/** One agent; for one that is not in the list (its provider is off, or it is of another project) what its thread and its file still tell. */
 export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary {
-  const known = useAgentDirectory().find((a) => a.agentRef === agentRef);
+  // All of it: an answer that comes later may tell more of one that is not in the list.
+  const { all } = useDirectory();
   const settings = useStore((st) => st.s.settings);
-  if (known) return known;
-  return goneAgent(agentRef, provider, settings);
+  const activeProjectId = useStore((st) => st.s.activeProjectId);
+  return all.find((a) => a.agentRef === agentRef) ?? unlistedAgent(agentRef, provider, settings, activeProjectId);
 }
 
 /** Whether the chat is what the main area shows. */

@@ -1,0 +1,17 @@
+/* ExampleRow: the whole sentence is always readable (it wraps), because it is what gets sent. */
+.ui-example-list { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ui-example-row {
+  display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; width: 100%; min-width: 0; min-height: 40px; margin: 0; padding: var(--space-4) var(--space-6);
+  border: 0; border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-primary);
+  font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45; text-align: start; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.ui-example-row__text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ui-example-row__icon { color: var(--text-muted); }
+.ui-example-row:hover:not(:disabled), .ui-example-row.is-hover { background: var(--surface-field); }
+.ui-example-row:active:not(:disabled), .ui-example-row.is-active { background: var(--surface-track); }
+.ui-example-row:hover:not(:disabled) > .ui-example-row__icon, .ui-example-row.is-hover > .ui-example-row__icon { color: var(--accent-text); }
+.ui-example-row:focus-visible, .ui-example-row.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-example-row:disabled { opacity: .45; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) { .ui-example-row { transition: none; } }

@@ -2,11 +2,19 @@
 //!
 //! The twin of `normalizeAgentModeSettings` (src/shared/chat.ts); the normalize goldens check both byte for byte.
 
+use std::collections::BTreeSet;
+
 use super::js;
+use super::providers::{is_chat_model, is_provider_key};
 use serde_json::{Map, Value};
+use unimux_providers::is_effort;
 
 /// At most this many open threads are remembered.
 const MAX_OPEN_THREADS: usize = 20;
+/// At most this many agents have a last choice.
+const MAX_LAST_CHOICES: usize = 100;
+/// `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// A finite number floored and clamped to `[min, max]`; anything else is `fallback`.
 fn clamp_int(v: Option<&Value>, min: f64, max: f64, fallback: u32) -> Value {
@@ -16,8 +24,48 @@ fn clamp_int(v: Option<&Value>, min: f64, max: f64, fallback: u32) -> Value {
     }
 }
 
+fn effort(raw: Option<&Value>) -> Value {
+    js::get(raw, "effort").and_then(Value::as_str).filter(|e| is_effort(e)).map_or(Value::Null, Value::from)
+}
+
+/// `normalizeLastChoice(v)`: the choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest
+/// 100 by `at`, None without any.
+fn last_choice(v: Option<&Value>) -> Option<Value> {
+    let mut choices: Vec<(String, Value)> = Vec::new();
+    for (agent_ref, raw) in js::record(v)? {
+        let provider = js::get(Some(raw), "provider").and_then(Value::as_str).filter(|p| is_provider_key(p));
+        let (true, Some(provider)) = (agent_ref.contains(':'), provider) else { continue };
+        let model = match js::get(Some(raw), "model") {
+            None | Some(Value::Null) => Value::Null,
+            Some(Value::String(model)) if is_chat_model(model) => Value::from(model.as_str()),
+            Some(_) => continue,
+        };
+        let mut choice = Map::new();
+        choice.insert("provider".into(), Value::from(provider));
+        choice.insert("model".into(), model);
+        choice.insert("effort".into(), effort(Some(raw)));
+        choice.insert("at".into(), clamp_int(js::get(Some(raw), "at"), 0.0, MAX_SAFE_INTEGER, 0));
+        let base = js::get(Some(raw), "base");
+        if js::record(base).is_some() {
+            let model = js::get(base, "model").and_then(Value::as_str).filter(|m| is_chat_model(m));
+            let mut said = Map::new();
+            said.insert("model".into(), model.map_or(Value::Null, Value::from));
+            said.insert("effort".into(), effort(base));
+            choice.insert("base".into(), Value::Object(said));
+        }
+        choices.push((agent_ref.clone(), Value::Object(choice)));
+    }
+    let mut by_age: Vec<usize> = (0..choices.len()).collect();
+    by_age.sort_by_key(|&i| choices[i].1["at"].as_i64());
+    let newest: BTreeSet<usize> = by_age.into_iter().rev().take(MAX_LAST_CHOICES).collect();
+    // A choice keeps its place among the others, as in an edit of the state.
+    let kept: Map<String, Value> =
+        choices.into_iter().enumerate().filter(|(i, _)| newest.contains(i)).map(|(_, choice)| choice).collect();
+    (!kept.is_empty()).then_some(Value::Object(kept))
+}
+
 /// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `auto` only when exactly `auto`,
-/// `openThreads` unique strings in order (at most 20); unknown keys survive, also inside `caps`.
+/// `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`; unknown keys survive, also inside `caps`.
 pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let raw_caps = js::get(v, "caps");
     let g = |k: &str| js::get(v, k);
@@ -35,6 +83,8 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let mut out = Map::new();
     if js::record(v).is_some() {
         js::spread_into(&mut out, v);
+        out.shift_remove("sendKey");
+        out.shift_remove("lastChoice");
     }
     out.insert("maxLiveSessions".into(), clamp_int(g("maxLiveSessions"), 1.0, 16.0, 6));
     out.insert("idleStopMinutes".into(), clamp_int(g("idleStopMinutes"), 1.0, 120.0, 10));
@@ -53,6 +103,12 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     caps.insert("perMinute".into(), clamp_int(cg("perMinute"), 1.0, 60.0, 6));
     caps.insert("perDay".into(), clamp_int(cg("perDay"), 1.0, 1000.0, 60));
     out.insert("caps".into(), js::js_object(caps));
+    if let Some(key) = g("sendKey").filter(|key| key.as_str() == Some("modEnter")) {
+        out.insert("sendKey".into(), key.clone());
+    }
+    if let Some(choices) = last_choice(g("lastChoice")) {
+        out.insert("lastChoice".into(), choices);
+    }
     js::js_object(out)
 }
 
@@ -60,6 +116,23 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_choice_made_again_is_the_newest_after_an_edit_of_the_state() {
+        let choice = |at: u64| json!({ "provider": "claude", "model": null, "effort": "high", "at": at });
+        let agent = |i: u64| format!("unimux:a{i}");
+        let state = |choices: Map<String, Value>| json!({ "agentMode": { "lastChoice": choices } });
+        let first: Map<String, Value> = (0..100).map(|i| (agent(i), choice(i + 1))).collect();
+        let apply = |now: &Map<String, Value>, i: u64, at: u64| {
+            let mut next = now.clone();
+            next.insert(agent(i), choice(at));
+            let merged = crate::edits::merge_state_edit(&state(now.clone()), &state(now.clone()), &state(next));
+            normalize_agent_mode(merged.get("agentMode"))["lastChoice"].as_object().unwrap().clone()
+        };
+        let kept = apply(&apply(&first, 0, 500), 100, 501);
+        assert_eq!(kept.len(), 100);
+        assert_eq!([0, 1, 2, 100].map(|i| kept.contains_key(&agent(i))), [true, false, true, true]);
+    }
 
     #[test]
     fn agent_mode_matches_the_ts_normalizer() {

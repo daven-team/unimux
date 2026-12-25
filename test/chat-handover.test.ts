@@ -31,7 +31,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: typeof emitThreads) => { if (channel === 'chat:threads') emitThreads = cb; return () => undefined; },
-      chat: { openInTerminal, adoptCell, interrupt, visible: vi.fn(), models: async () => [], list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+      chat: { openInTerminal, adoptCell, interrupt, visible: vi.fn(), models: async () => ({ source: 'none', models: [] }), list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       applyStateEdit: () => new Promise(() => undefined),
       killCellAndWait,
     },

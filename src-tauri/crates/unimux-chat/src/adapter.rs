@@ -234,12 +234,13 @@ pub trait ProviderAdapter: Send {
     fn caps(&self) -> AdapterCaps;
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>>;
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>>;
-    /// The messages of [`SendMode::Steer`] the agent never got, oldest first; the actor takes them when a turn or the
-    /// session ends and queues them for the next turn.
-    fn take_unsent(&mut self) -> Vec<UserInput> {
+    /// The messages of [`SendMode::Steer`] the agent never read, oldest first; the actor takes them when a turn or the
+    /// session ends (`is_gone`) and queues them for the next turn. One that the provider still reads by itself after the turn
+    /// is only given once the session is gone; none may be left to it after an [`ProviderAdapter::interrupt`].
+    fn take_unsent(&mut self, _is_gone: bool) -> Vec<UserInput> {
         Vec::new()
     }
-    /// How many messages [`ProviderAdapter::take_unsent`] would give back now.
+    /// How many messages [`ProviderAdapter::take_unsent`] would give back if the session were gone now.
     fn unsent(&self) -> usize {
         0
     }

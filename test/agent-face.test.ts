@@ -1,34 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_ICONS, faceColor, faceIcon, jobOf, readableColor, shortLine, startersOf } from '../src/renderer/src/agent/agentFace';
+import { faceColor, faceOf, jobOf, readableColor, shortLine, startersOf } from '../src/renderer/src/agent/agentFace';
 import { FACE_COLORS, STATUS_COLORS } from '../src/renderer/src/theme/tokens';
-import { ICONS } from '../src/renderer/src/ui/icons/registry';
+import { FACE_IDS, OLD_ICON_FACES } from '../src/shared/agentFaces';
 // @ts-expect-error plain ESM script without types
 import { contrastRatio } from '../scripts/tokens-lib.mjs';
 
 describe('the face of an agent', () => {
   it.each([
-    ['security-auditor', '', 'shield'],
-    ['recenzent', '', 'eye'],
-    ['code-reviewer', 'Finds bugs and writes tests', 'eye'],
-    ['test-writer', '', 'checklist'],
-    ['Bug_Hunter', '', 'search'],
-    ['guide', '', 'agent'],
-    ['helper', 'Pisze dokumentację projektu', 'note'],
-    ['helper', '', 'agent'],
-    ['x', 'Znajduje błędy', 'search'],
-    ['x', 'Naprawia błąd w kodzie', 'search'],
-    ['x', 'Tłumaczy teksty', 'note'],
-    ['docker-helper', '', 'terminal'],
-    ['doctor', '', 'agent'],
-    ['docs-writer', '', 'note'],
-  ])('fits the name first, then the description: %s, "%s"', (name, description, icon) => {
-    expect(faceIcon(null, name, description)).toBe(icon);
+    ['security-auditor', '', 'bear'],
+    ['recenzent', '', 'owl'],
+    ['code-reviewer', 'Writes tests', 'owl'],
+    ['test-writer', '', 'bear'],
+    ['Bug_Hunter', '', 'owl'],
+    ['helper', 'Pisze dokumentację projektu', 'rabbit'],
+    ['x', 'Znajduje błędy', 'owl'],
+    ['x', 'Tłumaczy teksty', 'rabbit'],
+    ['docker-helper', '', 'robot'],
+    ['docs-writer', '', 'rabbit'],
+    ['sql-tuner', '', 'hedgehog'],
+    ['raporty', '', 'frog'],
+    ['git-helper', '', 'sprout'],
+    ['ui-polish', '', 'cat'],
+  ])('fits the name first, then the description: %s, "%s"', (name, description, face) => {
+    expect(faceOf(null, name, description)).toBe(face);
   });
 
-  it('takes the picture of the file when there is one with that name', () => {
-    expect(faceIcon('chart', 'code-reviewer', '')).toBe('chart');
-    for (const other of ['rocket', '../x', 'constructor', 'trash']) expect(faceIcon(other, 'code-reviewer', '')).toBe('eye');
-    for (const icon of FACE_ICONS) expect(ICONS[icon], icon).toBeDefined();
+  it('takes the character of the file, also by the name of an old picture', () => {
+    for (const face of FACE_IDS) expect(faceOf(face, 'code-reviewer', '')).toBe(face);
+    for (const [icon, face] of Object.entries(OLD_ICON_FACES)) expect(faceOf(icon, 'x', ''), icon).toBe(face);
+    for (const other of ['rocket', '../x', 'constructor', 'trash']) expect(faceOf(other, 'code-reviewer', '')).toBe('owl');
+  });
+
+  it('gives an agent whose job says nothing a face by its name, in any of the colours', () => {
+    const names = Array.from({ length: 400 }, (_, i) => `ala${i}`);
+    expect(new Set(names.map((name) => faceOf(null, name, ''))).size).toBe(FACE_IDS.length);
+    expect(new Set(names.map((name) => `${faceOf(null, name, '')} ${faceColor(null, null, name)}`)).size).toBe(FACE_IDS.length * FACE_COLORS.length);
+    expect(faceOf(null, 'ala7', '')).toBe(faceOf(undefined, 'ala7', ''));
   });
 
   it('keeps the colour of an agent, and any colour of a file can be read', () => {
