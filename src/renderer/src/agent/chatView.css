@@ -1,0 +1,21 @@
+/* Agent mode's own layout, the chat and what an empty one says. */
+.agent-main { position: relative; display: flex; flex: 1; align-items: stretch; min-width: 0; min-height: 0; container: agent-main / inline-size; background: var(--surface-page); color: var(--text-primary); }
+.agent-main > .ui-empty-state { align-self: center; }
+
+.chat-view { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: chat-view / inline-size; }
+/* A thread that has not started: the agent introduces itself, and the composer stands in the middle. In a low window what it
+   says scrolls, so the composer always has its place. */
+.chat-view__blank { display: flex; flex: 1 1000 auto; flex-direction: column; min-height: 0; overflow-y: auto; }
+.chat-view__blank ~ .chat-dock { margin-bottom: auto; }
+/* No box of its own: its parts stand in the column of the chat. */
+.chat-conversation { display: contents; }
+.chat-view:has(.chat-view__blank)::after { content: ''; flex: 1; }
+:is(.chat-view, .chat-conversation) > .chat-notice { flex: none; margin: var(--space-5) var(--space-7) 0; }
+
+.chat-welcome { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: var(--space-6) var(--space-7); text-align: center; }
+.chat-welcome__name { max-width: 100%; margin: var(--space-3) 0 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
+.chat-welcome__job, .chat-welcome__note { max-width: 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-welcome__note { font-size: var(--text-sm); }
+.chat-welcome__starters { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 100%; margin-top: var(--space-5); }
+.chat-welcome__starters > .ui-button { height: auto; min-height: var(--control-h-lg); padding-top: var(--space-3); padding-bottom: var(--space-3); font-weight: var(--weight-regular); white-space: normal; }
+.chat-welcome__starters > .ui-button > .ui-button__label { overflow-wrap: anywhere; }

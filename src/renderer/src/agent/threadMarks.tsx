@@ -6,7 +6,7 @@ import { Badge } from '../ui/Badge';
 import { cx } from '../ui/cx';
 import { Spinner } from '../ui/Spinner';
 import type { AgentStatus } from './agentDirectory';
-import './agentMode.css';
+import './agentList.css';
 
 const LABELS: Record<Exclude<AgentStatus, 'idle'> | 'notReady' | 'broken', MessageKey> = {
   needsYou: 'Potrzebuje Ciebie', working: 'Pracuje', error: 'Błąd', notReady: 'Dostawca niegotowy',

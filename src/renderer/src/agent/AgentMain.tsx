@@ -15,7 +15,9 @@ import { ChatView } from './ChatView';
 import { RightPanel } from './RightPanel';
 import { initThreadIndex, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
-import './agentMode.css';
+import './chatView.css';
+import './chatHeader.css';
+import '../shell/rightPanel.css';
 
 /** Connects this window to the threads and tells the service which one the user sees. */
 function useThreadFeed(): void {

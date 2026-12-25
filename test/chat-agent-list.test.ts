@@ -75,7 +75,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { start, visible, read, send, list, rename, models: async () => [] },
+      chat: { start, visible, read, send, list, rename, models: async () => ({ source: 'none', models: [] }) },
       providers: { list: async () => providerRows, secretNames: async () => [] },
       ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
       catalog: { list: async () => [] },
@@ -214,7 +214,7 @@ describe('agent list', () => {
     ['a provider that is not ready', 'notReady', '--text-muted'],
     ['an agent file that cannot be used', 'broken', '--status-danger'],
   ])('gives %s a mark of another colour and shape than work', async (_, status, colour) => {
-    const css = readFileSync('src/renderer/src/agent/agentMode.css', 'utf8');
+    const css = readFileSync('src/renderer/src/agent/agentList.css', 'utf8');
     const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => selector!.includes(`.agent-mark--${status}`)).map(([, , body]) => body!).join(' ');
     expect(rules).toContain(`color: var(${colour})`);
     expect(rules).toContain('background: transparent');

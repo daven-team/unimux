@@ -1,0 +1,18 @@
+/* The panel beside the chat: the views it holds bring their own padding. */
+.agent-side { display: flex; flex: 0 1 320px; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
+.agent-side__head { display: flex; flex: none; align-items: center; padding-right: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.agent-side__head > .ui-tabs { flex: 1; border-bottom: 0; }
+.agent-side__head > .ui-icon-button { flex: none; }
+.agent-side > .rpanel { flex: 1; width: auto; border-left: 0; }
+/* No room for the panel beside the head of the chat: it lies over the chat until it is closed (ui/coveringPane.ts). */
+@container agent-main (max-width: 680px) {
+  .chat-view:has(+ .agent-side) { visibility: hidden; }
+  .chat-view + .agent-side { position: absolute; inset: 0; border-left: 0; }
+}
+.chat-details { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; font-size: var(--text-sm); }
+.chat-details dt { color: var(--text-secondary); }
+.chat-details dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.chat-details__cost { font-variant-numeric: tabular-nums; }
+.chat-details__cost > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.chat-details__cost > div > span + span { flex: none; }
+.chat-details__cost > div + div { color: var(--text-secondary); }

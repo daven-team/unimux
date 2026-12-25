@@ -38,6 +38,7 @@ beforeEach(async () => {
   vi.useRealTimers();
   localStorage.clear();
   remove.mockClear();
+  keepDrafts.mockClear();
   await start();
 });
 
@@ -88,8 +89,30 @@ describe('drafts of the composers', () => {
     drafts.flushComposerDrafts();
     await start();
     // No composer was opened in this run.
-    await (await load('threadIndex')).initThreadIndex();
+    const index = await load('threadIndex');
+    await load('chatBoot');
+    expect(keepDrafts).not.toHaveBeenCalled();
+    await index.initThreadIndex();
+    await vi.waitFor(() => expect(keepDrafts).toHaveBeenCalled());
     expect(keepDrafts.mock.calls).toEqual([[['d1', 'd2']]]);
+  });
+
+  it.each([['the main window', 1, '/'], ['another window that lists the chats', 0, '/?detached=w1']])('are named to the service by the main window only: %s', async (_, times, url) => {
+    content.changeContent('t1', { text: '', attachments: [picture] });
+    drafts.flushComposerDrafts();
+    window.history.replaceState(null, '', url);
+    try {
+      await start();
+      const index = await load('threadIndex');
+      await load('chatBoot');
+      await index.initThreadIndex();
+      await index.initThreadIndex();
+      await import('../src/renderer/src/agent/composerContent');
+      await new Promise((done) => setTimeout(done, 20));
+      expect(keepDrafts).toHaveBeenCalledTimes(times);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('do not hold a message that is on its way, unless the user is asked first', () => {

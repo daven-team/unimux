@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The panel beside a chat (agent/RightPanel.tsx): "Hide the library" of its Library tab closes this panel, not the column.
-// In a narrow view the panel lies over the chat (agentMode.css), so it has a close button of its own.
+// In a narrow view the panel lies over the chat (shell/rightPanel.css), so it has a close button of its own.
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -50,7 +50,7 @@ it('hides the Library of the side panel and leaves its column closed', async () 
 });
 
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-/** jsdom has no container queries: this is what the narrow rule of agentMode.css does. */
+/** jsdom has no container queries: this is what the narrow rule of rightPanel.css does. */
 function narrow(): void {
   const style = document.head.appendChild(document.createElement('style'));
   style.dataset.narrow = '';
@@ -89,7 +89,7 @@ it('takes the focus when it opens over the chat', async () => {
 });
 
 it('has rules for a narrow view: the panel over the whole chat, a head that keeps its buttons', () => {
-  const css = readFileSync('src/renderer/src/agent/agentMode.css', 'utf8');
+  const css = ['agent/chatView.css', 'agent/chatHeader.css', 'shell/rightPanel.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
   const block = (query: string) => css.slice(css.indexOf(`@container ${query}`)).split('\n}')[0];
   const covering = block('agent-main (max-width: 680px)');
   expect(covering).toContain('.chat-view:has(+ .agent-side) { visibility: hidden; }');

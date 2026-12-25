@@ -36,7 +36,7 @@ import { RenameField } from './RenameField';
 import { listThreads, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
 import { archiveItem } from './threadMenu';
-import './agentMode.css';
+import './agentList.css';
 
 type Folds = Readonly<Record<string, boolean>>;
 

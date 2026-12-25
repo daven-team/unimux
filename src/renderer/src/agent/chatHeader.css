@@ -1,0 +1,35 @@
+/* The head of the chat and the card of its cost. */
+.chat-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-7); border-bottom: 1px solid var(--border-subtle); }
+.chat-head > .ui-chip { flex: none; }
+.chat-head__agent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-color); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; }
+.chat-head__job { flex: 0 1 auto; min-width: 0; max-width: 280px; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head__title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head .chat-head__rename { flex: 1; min-width: 120px; }
+/* The level the agent works with is never squeezed: the title, the name, the note and the model give way to it. */
+.chat-head .chat-head__model { flex: 0 1 auto; min-width: 56px; max-width: 240px; }
+.chat-head .chat-head__permission { flex: none; max-width: 240px; font-weight: var(--weight-regular); }
+.chat-head__note, .chat-head__cost { flex: none; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.chat-cost-card { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; }
+.chat-cost-card > div { display: flex; justify-content: space-between; gap: var(--space-7); }
+.chat-cost-card > .chat-cost-card__total { color: var(--text-primary); font-weight: var(--weight-medium); }
+.chat-head__note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The title of the thread comes first: the job is also in the tooltip of the name and in the details. */
+@container chat-view (max-width: 900px) {
+  .chat-head__job { display: none; }
+  .chat-head .chat-head__permission { max-width: 160px; }
+}
+/* A title that is being written takes the place of both choices. */
+@container chat-view (max-width: 700px) {
+  .chat-head:has(.chat-head__rename) :is(.chat-head__model, .chat-head__permission) { display: none; }
+}
+/* A narrow chat, as in a small window with the panels on both sides: the room is for the choices and the buttons. The details tell
+   the provider and the cost, the name is on every answer. */
+@container chat-view (max-width: 560px) {
+  .chat-head > .ui-chip { display: none; }
+  .chat-head__agent { position: absolute; clip-path: inset(50%); }
+  .chat-head .chat-head__cost { display: none; }
+}
+@container chat-view (max-width: 440px) {
+  .chat-head { gap: var(--space-2); }
+  .chat-head .chat-head__permission { max-width: 116px; }
+}
