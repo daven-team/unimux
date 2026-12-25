@@ -306,6 +306,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
           removeQuote(id, index);
           field.current?.focus();
         }}
+        testId="chat-composer-quotes"
       />
       <Textarea
         ref={fieldRef}

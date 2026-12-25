@@ -15,7 +15,7 @@ let threads = 0;
 let seq = 0;
 const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
-const send = vi.fn(); const setQueue = vi.fn(); const add = vi.fn();
+const send = vi.fn(); const setQueue = vi.fn(); const add = vi.fn(); const saveToProject = vi.fn();
 
 beforeAll(async () => {
   Object.assign(window, {
@@ -23,7 +23,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { media: { add, remove: vi.fn(), read: vi.fn(async () => ({ ok: true, media: {}, data: new Uint8Array([1]) })) }, send, setQueue, holdQueued: vi.fn(async () => ({ ok: true })), visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { media: { add, saveToProject, remove: vi.fn(), read: vi.fn(async () => ({ ok: true, media: {}, data: new Uint8Array([1]) })) }, send, setQueue, holdQueued: vi.fn(async () => ({ ok: true })), visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -55,6 +55,7 @@ const element = () => React.createElement(Composer, { threadId, draft: null, onF
 beforeEach(async () => {
   for (const f of [send, setQueue]) f.mockReset().mockResolvedValue({ ok: true });
   add.mockReset().mockImplementation(async (_owner, _bytes, name) => ({ ok: true, media: { id: 'm1', name, mime: 'image/png', size: 10, sha256: '0', width: 4, height: 3, kind: 'image', origin: 'user' } }));
+  saveToProject.mockReset().mockResolvedValue({ ok: true, path: 'C:\\p\\a.png' });
   await show(`c${++threads}`);
   mounted = await mount(element());
 });
@@ -186,6 +187,51 @@ describe('a quote in a waiting message', () => {
     await press(edit, 'Enter');
     expect(setQueue.mock.calls[0][1][0].text).toBe('> one\n> two\n\nbetter');
   });
+
+  const picture = { kind: 'image', path: 'a.png', mime: null, media: { id: 'm1', name: 'a.png', mime: 'image/png', size: 1, sha256: '0', width: 1, height: 1, kind: 'image', origin: 'user' } } as any;
+  const queued = () => setQueue.mock.calls.map(([, [item]]) => [item.text, item.attachments.length]);
+  const row = () => q('chat-queue-item-a');
+  const waits = async (text: string, more: object = {}) => {
+    await push({ type: 'queueChanged', items: [{ id: 'a', text, attachments: [], createdAt: 1, ...more }] });
+  };
+
+  it('gets new words below it, not in it, also when it had only a picture', async () => {
+    await waits('> one', { attachments: [picture] });
+    await click(q('chat-queue-edit-a'));
+    const edit = row().querySelector('textarea')!;
+    await typeInto(edit, 'what is this?');
+    expect([row().querySelector('blockquote')!.textContent, edit.value]).toEqual(['one', 'what is this?']);
+    await press(edit, 'Enter');
+    expect(queued()).toEqual([['> one\n\nwhat is this?', 1]]);
+  });
+
+  it('gets the path of a saved picture below it, not in it', async () => {
+    await waits('> one', { attachments: [picture], unseen: ['m1'] });
+    await click(q('chat-unseen-save'));
+    expect(queued()).toEqual([['> one\n\n@a.png', 0]]);
+  });
+
+  it('can be taken away in an edit, while the answer to a question keeps its place right below it', async () => {
+    await waits('> one\n\n> npm test\nfails');
+    await click(q('chat-queue-edit-a'));
+    const edit = row().querySelector('textarea')!;
+    await press(edit, 'Enter');
+    expect([queued(), row().querySelector('textarea')]).toEqual([[], null]);
+    await click(q('chat-queue-edit-a'));
+    await click(row().querySelector('[data-testid="chat-quote-remove-0"]')!);
+    const quotes = () => [...row().querySelectorAll('blockquote')].map((el) => el.textContent);
+    expect([quotes(), document.activeElement]).toEqual([['npm test'], row().querySelector('textarea')]);
+    await click(row().querySelector('[data-testid="chat-quote-remove-0"]')!);
+    expect([quotes(), row().querySelector('textarea')!.value]).toEqual([[], 'fails']);
+    await press(row().querySelector('textarea')!, 'Enter');
+    expect(queued()).toEqual([['fails', 0]]);
+
+    await waits('> Which?\nsqlite');
+    await click(q('chat-queue-edit-a'));
+    await typeInto(row().querySelector('textarea')!, 'postgres');
+    await press(row().querySelector('textarea')!, 'Enter');
+    expect(queued().at(-1)).toEqual(['> Which?\npostgres', 0]);
+  });
 });
 
 describe('a quote in a message of the user', () => {
@@ -212,5 +258,20 @@ describe('a quote in a message of the user', () => {
     await click(q('chat-quote-more'));
     expect(document.querySelector('.is-folded')).toBeNull();
     expect(q('chat-quote-more').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('comes back as it was left when its row was out of view, and opens no other one', async () => {
+    const long = Array.from({ length: 9 }, (_, i) => `> line ${i}`).join('\n');
+    const open = () => [...document.querySelectorAll('[data-testid="chat-quote-more"]')].map((el) => el.getAttribute('aria-expanded'));
+    await bubble(`${long}\n\n${long}`);
+    await click(document.querySelectorAll('[data-testid="chat-quote-more"]')[1]);
+    await mounted.rerender(element());
+    expect(open()).toEqual([]);
+    await bubble(`${long}\n\n${long}`);
+    expect(open()).toEqual(['false', 'true']);
+    threadId = `${threadId}-other`;
+    await mounted.rerender(element());
+    await bubble(`${long}\n\n${long}`);
+    expect(open()).toEqual(['false', 'false']);
   });
 });

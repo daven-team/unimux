@@ -16,8 +16,7 @@ import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
-import { splitQuotes } from './quotes';
-import { keepQueueEdit, setQueueEdit, useQueueEdit, type QueueEdit } from './queueEdit';
+import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -44,9 +43,6 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
   return isOnItsWay || now === null ? null : shown;
 }
 
-/** The quotes above the words of a waiting message, as they stand in its text: an edit leaves them as they are. */
-const headOf = ({ text, attachments }: QueuedMessage): string => splitQuotes(text, attachments.length > 0).head;
-
 /** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. */
 function useQueueTitle(threadId: string, count: number): string {
   const { tr } = useI18n();
@@ -72,6 +68,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const [changed, setChanged] = useState<{ of: typeof queue; items: QueuedMessage[] } | null>(null);
   const editing = useQueueEdit(threadId);
   const setEditing = (edit: QueueEdit | null) => setQueueEdit(threadId, edit);
+  const editField = useRef<HTMLTextAreaElement>(null);
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
   const title = useQueueTitle(threadId, items.length);
@@ -89,7 +86,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   useEffect(() => {
     if (!editing || !isEditedGone) return;
     // The message went out as it was: the new text is not lost.
-    if (editing.text !== editing.item.text) returnToContent(threadId, { text: editing.text, attachments: [] });
+    if (editedText(editing) !== editing.item.text) returnToContent(threadId, { text: editedText(editing), attachments: [] });
     setQueueEdit(threadId, null);
   }, [threadId, editing, isEditedGone]);
 
@@ -129,7 +126,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     const { text: named } = dropText(paths.map((abs) => ({ kind: 'file', abs })), {
       transport: agentTransportOf(thread?.provider ?? ''), cwd: thread?.cwd ?? '', platform: window.mc.platform, shell: getS().settings.shell,
     });
-    const text = [item.text.trimEnd(), named.trimEnd()].filter(Boolean).join(' ');
+    const was = editOf(item);
+    const text = editedText({ ...was, words: [was.words.trimEnd(), named.trimEnd()].filter(Boolean).join(' ') });
     const attachments = item.attachments.filter(({ media }) => !gone.some((a) => a.media?.id === media?.id));
     // Nothing is left of a message that was only a picture.
     if (!text && attachments.length === 0) void change(removeQueued(all, id));
@@ -138,8 +136,9 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   function saveEdit(): void {
     if (!editing) return;
-    const { item, text } = editing;
-    if (!text.slice(headOf(item).length).trim() && item.attachments.length === 0) return;
+    const { item, words } = editing;
+    if (!words.trim() && item.attachments.length === 0) return;
+    const text = editedText(editing);
     setEditing(null);
     if (text !== item.text) void change(editQueued(items, item.id, text));
   }
@@ -170,16 +169,24 @@ export function QueuePanel({ threadId }: { threadId: string }) {
             return (
               <li key={id} className="chat-queue__item" data-testid={`chat-queue-item-${id}`}>
                 <div className="chat-queue__edit">
-                  <ComposerQuotes id={`chat-queue-quotes-${id}`} quotes={splitQuotes(editing.item.text, attachments.length > 0).quotes} />
+                  <ComposerQuotes
+                    id={`chat-queue-quotes-${id}`}
+                    quotes={quotesOfEdit(editing)}
+                    onRemove={(index) => {
+                      setEditing(withoutQuote(editing, index));
+                      editField.current?.focus();
+                    }}
+                  />
                   <Textarea
+                    ref={editField}
                     className="chat-queue__field"
                     aria-label={tr('Edytuj')}
                     autoFocus
                     autoGrow
                     rows={1}
-                    value={editing.text.slice(headOf(editing.item).length)}
+                    value={editing.words}
                     data-ui-own-escape=""
-                    onChange={(next) => setEditing({ item: editing.item, text: headOf(editing.item) + next })}
+                    onChange={(words) => setEditing({ ...editing, words })}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Escape') setEditing(null);
@@ -203,7 +210,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
                 {canSend && unseen.length === 0 && <IconButton icon="send" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
                 <IconButton icon="move-up" size="sm" label={tr('Przesuń wyżej')} disabled={i === 0} testId={`chat-queue-up-${id}`} onClick={() => void change(moveQueued(items, id, -1))} />
                 <IconButton icon="move-down" size="sm" label={tr('Przesuń niżej')} disabled={i === items.length - 1} testId={`chat-queue-down-${id}`} onClick={() => void change(moveQueued(items, id, 1))} />
-                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing({ item, text })} />
+                <IconButton icon="edit" size="sm" label={tr('Edytuj')} testId={`chat-queue-edit-${id}`} onClick={() => setEditing(editOf(item))} />
                 <IconButton icon="trash" size="sm" label={tr('Usuń wiadomość')} testId={`chat-queue-remove-${id}`} onClick={() => void change(removeQueued(items, id))} />
               </li>
               {unseen.length > 0 && (

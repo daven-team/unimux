@@ -28,6 +28,11 @@ describe('quotes in a message', () => {
     expect(parts('> ```\n> code\n> ```\nwhy?')).toEqual(['q:```\ncode\n```', 't:why?']);
   });
 
+  it('may stand in a text with very many lines', () => {
+    const log = `<a\n>\n${'x\n'.repeat(300_000)}`;
+    expect(partsOf(log)).toEqual([{ isQuote: false, text: log }]);
+  });
+
   it('go into the text above the words and come out of it again', () => {
     const text = withQuotes(['one\n\ntwo', 'three'], 'words\n> inner\nx');
     expect(text).toBe('> one\n>\n> two\n\n> three\n\nwords\n> inner\nx');

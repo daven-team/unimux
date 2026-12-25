@@ -40,7 +40,8 @@ function runsOf(text: string): { isQuote: boolean; lines: string[] }[] {
   for (const { isQuote, lines } of runs) {
     const is = isQuote && lines.some((line) => !isBlank(line.slice(1)));
     const last = joined.at(-1);
-    if (last?.isQuote === is) last.lines.push(...lines);
+    // Not `push(...lines)`: a pasted log has more lines than a call takes arguments.
+    if (last?.isQuote === is) for (const line of lines) last.lines.push(line);
     else joined.push({ isQuote: is, lines });
   }
   return joined;
@@ -98,6 +99,10 @@ export function splitQuotes(message: string, hasMore = false): SplitMessage {
   const start = lineStart(message, words);
   return { quotes: quotes.map(({ text }) => text), text: message.slice(start), head: message.slice(0, start) };
 }
+
+/** Puts `words` below the quotes in `head`, which stay as they are: there is no empty line below the question of an agent. */
+export const belowQuotes = (head: string, words: string): string =>
+  (head && words && !head.endsWith('\n') ? `${head}\n\n${words}` : head + words);
 
 /** Where the line `n` of a text begins. */
 function lineStart(text: string, n: number): number {

@@ -15,11 +15,12 @@ interface ComposerQuotesProps {
   id: string;
   quotes: readonly string[];
   isLocked?: boolean;
-  onRemove?: (index: number) => void;
+  onRemove: (index: number) => void;
+  testId?: string;
 }
 
 /** The quotes of a message that is being written, above its field. */
-export function ComposerQuotes({ id, quotes, isLocked = false, onRemove }: ComposerQuotesProps) {
+export function ComposerQuotes({ id, quotes, isLocked = false, onRemove, testId }: ComposerQuotesProps) {
   const { tr } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   // The one that was added last is in view.
@@ -28,11 +29,11 @@ export function ComposerQuotes({ id, quotes, isLocked = false, onRemove }: Compo
   }, [quotes.length]);
   if (quotes.length === 0) return null;
   return (
-    <div ref={box} id={id} className="chat-quotes" role="group" aria-label={tr('Cytat')} data-testid={onRemove && 'chat-composer-quotes'}>
+    <div ref={box} id={id} className="chat-quotes" role="group" aria-label={tr('Cytat')} data-testid={testId}>
       {quotes.map((text, i) => (
         <div key={i} className="chat-quotes__one">
           <ShortQuote text={text} />
-          {onRemove && <IconButton icon="close" size="sm" label={tr('Usuń cytat')} disabled={isLocked} testId={`chat-quote-remove-${i}`} onClick={() => onRemove(i)} />}
+          <IconButton icon="close" size="sm" label={tr('Usuń cytat')} disabled={isLocked} testId={`chat-quote-remove-${i}`} onClick={() => onRemove(i)} />
         </div>
       ))}
     </div>
