@@ -595,7 +595,13 @@ impl Conductor {
         };
         let text = strip_mentions(words, &channel, &names);
         let text = if text.is_empty() && quotes.is_empty() && input.attachments.is_empty() { words } else { text };
-        Some(Route { prompt: prompt_of(&format!("{quotes}{text}"), input), pictures: pictures_of(input), text: input.text.clone(), channel, members })
+        Some(Route {
+            prompt: prompt_of(&format!("{quotes}{text}"), input),
+            pictures: pictures_of(input),
+            text: input.text.clone(),
+            channel,
+            members,
+        })
     }
 
     /// Gives every member a thread. No session starts and no worktree is made. All at once: the lead waits for this.

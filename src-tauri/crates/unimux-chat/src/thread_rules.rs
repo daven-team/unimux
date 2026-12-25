@@ -200,7 +200,8 @@ mod tests {
 
     #[test]
     fn a_message_is_its_quotes_and_the_words_below_them() {
-        for (quotes, words) in [("", "a\n> b"), ("> a\n>\n\n> b\n\n", "@x go\n> c"), ("> a\r\n", "b"), ("> a", ""), ("", ">\nb")] {
+        for (quotes, words) in [("", "a\n> b"), ("> a\n>\n\n> b\n\n", "@x go\n> c"), ("> a\r\n", "b"), ("> a", ""), ("", ">\nb")]
+        {
             assert_eq!(split_quotes(&format!("{quotes}{words}")), (quotes, words));
         }
     }
@@ -213,7 +214,10 @@ mod tests {
         assert!(title_from_message(&"ż".repeat(80)).ends_with("..."));
         assert_eq!(title_from_message(" \n\t"), "");
         // The words of the user name the thread, not what they quote.
-        assert_eq!(title_from_message("> Hi! How can I help?\n>\n> Tell me\n\n> two\r\n\r\nFix the login\nmore"), "Fix the login");
+        assert_eq!(
+            title_from_message("> Hi! How can I help?\n>\n> Tell me\n\n> two\r\n\r\nFix the login\nmore"),
+            "Fix the login"
+        );
         assert_eq!(title_from_message("> Which one?\nsqlite"), "sqlite");
         assert_eq!(title_from_message("\n>\n> > Hi  there\n> more\n\n"), "Hi there");
         // No quotes.
