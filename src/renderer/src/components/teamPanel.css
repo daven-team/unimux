@@ -146,7 +146,7 @@
 .team-agent > .ui-item-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); opacity: 1; }
 .team-agent .role-select { min-width: 118px; }
 .team-agent-open { margin-left: var(--space-3); }
-.team-agent-run { display: inline-flex; grid-column: 2; align-items: center; justify-self: end; gap: var(--space-3); }
+.team-agent-run { display: inline-flex; grid-column: 2; align-items: center; justify-self: end; gap: var(--space-3); min-width: 0; max-width: 220px; }
 .team-agent-run.is-ended { color: var(--status-danger); }
 .team-agent-run.is-never .smark { color: var(--status-danger); }
 .team-agent-mcp { grid-column: 3; }

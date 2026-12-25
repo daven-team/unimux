@@ -193,7 +193,8 @@ describe('AutomationPanel', () => {
     await click(get('team-tab-agents')!);
     const row = get('team-agent-lead')!;
     expect(row.classList.contains('ui-item')).toBe(true);
-    expect(get('team-run-lead')!.textContent).toBe('pracuje');
+    expect(get('team-run-lead')!.textContent).toBe('Pracuje');
+    expect(get('team-run-api')!.textContent, 'at rest').toBe('');
     expect(get('team-mcp-lead')!.classList.contains('ui-badge')).toBe(true);
     expect(get('team-mcp-lead')!.textContent).toBe('MCP');
     await click(row.querySelector<HTMLElement>('[aria-label="Otwórz agenta"]')!);
@@ -202,20 +203,33 @@ describe('AutomationPanel', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('marks an agent by what its cell waits for: a question, an unread turn, nothing once it was read', async () => {
-    const box = await show();
-    await click(get('team-tab-agents')!);
-    const run = () => { const el = get('team-run-api')!; return [el.querySelector<HTMLElement>('.smark')?.dataset.state ?? null, el.textContent]; };
-    expect(run()).toEqual([null, 'Gotowy']);
-    const waits = (mark: object) => act(async () => { store.setUi({ waits: { api: { since: 1, ...mark } } }); });
-    await waits({ kind: 'done' });
-    expect(run()).toEqual(['done', 'Gotowe']);
-    await waits({ kind: 'done', seenAt: 2 });
-    expect(run()).toEqual([null, 'Gotowy']);
-    await waits({ kind: 'permission', tool: 'Bash', seenAt: 2 });
-    expect(run()).toEqual(['ask', 'Czeka na zgodę']);
-    expect(await axeViolations(box)).toEqual([]);
-    act(() => store.setUi({ waits: {} }));
+  it('says the same of an agent in both tabs: what its cell waits for, whatever the runtime status of its turn', async () => {
+    const runtime = (status: string) => automation.mockImplementation(async (operation) => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status }] : {}));
+    // Codex, whose every ended turn is `needs_attention`; Claude has it only for a question and a failure.
+    runtime('needs_attention');
+    try {
+      const box = await show({ tasks: [task('a', 'in_progress')] });
+      const said = async (mark?: object) => {
+        await act(async () => { store.setUi({ waits: mark ? { api: { since: 1, ...mark } } : {} }); });
+        const read = (el: HTMLElement | null | undefined) => (el ? [el.querySelector<HTMLElement>('.smark')?.dataset.state ?? null, el.textContent] : null);
+        await click(get('team-tab-tasks')!);
+        const tag = read(get('team-task-a')!.querySelector<HTMLElement>('[data-testid="team-stuck-tag"]'));
+        await click(get('team-tab-agents')!);
+        return [read(get('team-run-api')), tag];
+      };
+      expect(await said()).toEqual([['ask', 'Wymaga uwagi'], ['ask', 'Czeka na Ciebie']]);
+      expect(await said({ kind: 'done' })).toEqual([['done', 'Gotowe'], null]);
+      for (const kind of ['done', 'interrupted']) expect(await said({ kind, seenAt: 2 }), kind).toEqual([[null, ''], null]);
+      expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na Ciebie']]);
+      expect(await axeViolations(box)).toEqual([]);
+      for (const seenAt of [undefined, 2]) {
+        expect(await said({ kind: 'limit', error: 'rate_limit', seenAt })).toEqual([['limit', 'Osiągnięto limit użycia'], ['limit', 'Osiągnięto limit użycia']]);
+        expect(await said({ kind: 'error', error: 'server_error', seenAt })).toEqual([['error', 'Błąd'], ['error', 'Błąd']]);
+      }
+      await click(get('team-tab-tasks')!);
+      await click(get('team-task-a')!);
+      expect(get('team-stuck-callout')!.textContent).toContain('błąd serwera');
+    } finally { runtime('ready'); act(() => store.setUi({ waits: {} })); }
   });
 
   it('ends a long agent name with an ellipsis and keeps it whole in the tooltip', async () => {

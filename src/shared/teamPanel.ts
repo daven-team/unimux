@@ -1,6 +1,8 @@
 // The logic of the "Zespół AI" panel (1.1.2, AutomationPanel.tsx): tasks grouped by state, message threads per agent, the
 // agent filter, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
 import type { ChatThread } from './chat';
+import type { AppState } from './stateMarks';
+import { stateOfWait, waitState, type WaitMark } from './waiting';
 import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult, type TaskStatus } from './automation';
 
 /** What the state of a task is called, and the colour role of its badge. */
@@ -116,7 +118,7 @@ export const NEVER_STARTED_MS = 90_000;
 
 /**
  * Why an open task does not move: its agent never connected to MCP, its CLI ended, its cell was closed (or its grid sent to
- * the history), or it waits for the user's answer.
+ * the history), or it stopped and waits: for the user's answer, for a limit (`limit`) or after an error (`failed`).
  */
 export type StuckKind = 'never-started' | 'ended' | 'closed' | 'waiting';
 export interface Stuck {
@@ -125,6 +127,9 @@ export interface Stuck {
   code?: number;
   /** The cell is in a closed grid (closed). */
   archived?: boolean;
+  /** Not a question: the turn ended on a limit or on an error, whose code is `error` (waiting). */
+  state?: 'limit' | 'failed';
+  error?: string;
 }
 
 /** What the renderer knows about an agent: its cell, the MCP connection, main's runtime status and the terminal's detail. */
@@ -136,11 +141,22 @@ export interface AgentHealth {
   /** Connected to unimux's MCP server now. */
   connected: boolean;
   runtime?: AgentRuntimeStatus;
+  /** What its cell waits for (ui.waits). */
+  wait?: WaitMark;
   /** The agent CLI ended and its shell is back (status detail cli-exited), with its exit code when known. */
   cliExited?: boolean;
   exitCode?: number;
   /** When the agent last started, when the renderer saw it. */
   startedAt?: number;
+}
+
+/**
+ * What an agent that stopped says by its cell, null when only its runtime status is known: that one is `needs_attention` for
+ * every turn of Codex that ended. A limit and an error hold it up also after the user has read them.
+ */
+export function stoppedState(runtime: AgentRuntimeStatus | undefined, wait: WaitMark | undefined): AppState | null {
+  if (!wait || (runtime !== 'ready' && runtime !== 'needs_attention')) return null;
+  return wait.kind === 'done' ? stateOfWait(wait) : waitState(wait.kind);
 }
 
 /**
@@ -151,7 +167,9 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
   if (isClosedTask(task)) return null;
   if (!health?.open) return health?.archived ? { kind: 'closed', archived: true } : { kind: 'closed' };
   if (health.cliExited || health.runtime === 'exited') return health.exitCode ? { kind: 'ended', code: health.exitCode } : { kind: 'ended' };
-  if (health.runtime === 'needs_attention') return { kind: 'waiting' };
+  const state = stoppedState(health.runtime, health.wait);
+  if (state === 'limit' || state === 'failed') return { kind: 'waiting', state, ...(health.wait?.error ? { error: health.wait.error } : {}) };
+  if (state ? state === 'question' || state === 'permission' : health.runtime === 'needs_attention') return { kind: 'waiting' };
   if (task.status === 'queued' && !health.connected && now - Math.max(task.createdAt, health.startedAt ?? 0, baseline) > NEVER_STARTED_MS) return { kind: 'never-started' };
   return null;
 }

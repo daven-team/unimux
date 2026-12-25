@@ -24,11 +24,15 @@ describe('the mark of a grid and a project', () => {
   });
 
   it('counts nothing that was read', () => {
-    for (const kind of ['done', 'error', 'limit', 'failed', 'interrupted'] as const) {
+    for (const kind of ['done', 'error', 'limit', 'failed'] as const) {
       const status = kind === 'failed' ? 'exited' : 'waiting';
       expect(markOf(counts({ a: status }, { a: waits(kind) })('g')), kind).not.toBeNull();
       expect(counts({ a: status }, { a: read(kind) })('g'), kind).toEqual(NO_COUNTS);
     }
+  });
+
+  it('never takes a turn that the user interrupted for a finished one, read or not', () => {
+    for (const mark of [waits('interrupted'), read('interrupted')]) expect(counts({ a: 'waiting' }, { a: mark })('g')).toEqual(NO_COUNTS);
   });
 
   it('keeps a failure, a limit and a finished turn apart, in this order', () => {
