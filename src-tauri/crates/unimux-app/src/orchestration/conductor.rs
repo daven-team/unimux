@@ -28,7 +28,7 @@ use unimux_chat::media::without_pictures;
 use unimux_chat::notices::STOPPED_BEFORE_START;
 use unimux_chat::policy::asks_approval;
 use unimux_chat::store::ChatDirs;
-use unimux_chat::thread_rules::split_quotes;
+use unimux_chat::thread_rules::{is_answer, naming_line, split_quotes};
 use unimux_chat::{
     AgentModeSettings, Attachment, AttachmentKind, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService,
     ChatThread, ConductorChannel, ConductorRequest, HandOut, NoticeLevel, RequestStore, RouteDecision, SendDecision,
@@ -583,7 +583,8 @@ impl Conductor {
     fn way_of(&self, channel: ConductorChannel, input: &UserInput) -> Option<Route> {
         // Whom the user names stands below what they quote.
         let (quotes, words) = split_quotes(&input.text);
-        if !may_mention(words) {
+        // The answer to a question is for the lead that asked, whatever it says.
+        if !may_mention(words) || is_answer(&input.text) {
             return None;
         }
         let members = channel.member_agent_refs.iter();
@@ -760,10 +761,7 @@ impl Conductor {
         }
         let thread = self.ports.ensure_member(channel, member).await.map_err(|e| e.message)?;
         let prompt = &request.prompt;
-        // What the user quotes names the task only when nothing stands below it.
-        let (quotes, words) = split_quotes(prompt);
-        let title = words.lines().chain(quotes.lines()).next().unwrap_or_default();
-        let title: String = title.chars().take(TITLE_CHARS).collect();
+        let title: String = naming_line(prompt).chars().take(TITLE_CHARS).collect();
         let args = json!({ "cellId": thread_actor(&thread.0), "title": title, "prompt": prompt });
         let lead = ThreadId(request.lead_thread_id.clone());
         self.runs.lock().giving = Some(Giving { member: thread, lead, pictures: request.pictures.clone() });

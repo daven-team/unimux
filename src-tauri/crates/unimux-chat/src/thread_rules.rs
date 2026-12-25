@@ -100,13 +100,25 @@ pub fn split_quotes(text: &str) -> (&str, &str) {
     text.split_at(if says { at } else { 0 })
 }
 
-/// The title a first message gives its thread: its first non-empty line with single spaces, cut to `TITLE_CHARS` characters
-/// ("..." included). A quote the message starts with names the thread only when nothing is written below it. Empty when the
-/// message has no text.
-pub fn title_from_message(text: &str) -> String {
+/// Whether a message answers a question of the agent: the answer stands right below the quoted question, while an empty line
+/// is between a quote the user chose and their words (`actor/questions.rs` and `withQuotes` in `agent/quotes.ts` write them).
+pub fn is_answer(text: &str) -> bool {
+    let (quotes, words) = split_quotes(text);
+    !words.is_empty() && quotes.lines().next_back().is_some_and(|line| !line.trim().is_empty())
+}
+
+/// The line that names what a message is about, its first non-empty one. A quote the message starts with does so only when
+/// nothing is written below it, and without its signs. Empty when the message has no text.
+pub fn naming_line(text: &str) -> &str {
     let (quotes, words) = split_quotes(text);
     let mut lines = words.lines().chain(quotes.lines().map(innermost));
-    let line = lines.find(|l| !l.trim().is_empty()).unwrap_or_default();
+    lines.find(|line| !line.trim().is_empty()).unwrap_or_default()
+}
+
+/// The title a first message gives its thread: the line that names it with single spaces, cut to `TITLE_CHARS` characters
+/// ("..." included). Empty when the message has no text.
+pub fn title_from_message(text: &str) -> String {
+    let line = naming_line(text);
     let title = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.chars().count() <= TITLE_CHARS {
         return title;
@@ -203,6 +215,11 @@ mod tests {
         for (quotes, words) in [("", "a\n> b"), ("> a\n>\n\n> b\n\n", "@x go\n> c"), ("> a\r\n", "b"), ("> a", ""), ("", ">\nb")]
         {
             assert_eq!(split_quotes(&format!("{quotes}{words}")), (quotes, words));
+        }
+        for (text, is) in
+            [("> a\nb", true), ("> a\r\nb", true), ("> a\n\nb", false), ("> a\n>\n\nb", false), ("> a", false), ("b", false)]
+        {
+            assert_eq!(is_answer(text), is, "{text:?}");
         }
     }
 

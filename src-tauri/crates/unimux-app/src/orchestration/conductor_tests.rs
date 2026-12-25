@@ -475,6 +475,21 @@ async fn a_mention_below_a_quote_reaches_the_member_with_the_quote() {
     assert_eq!((&task["title"], &task["prompt"]), (&json!("check it"), &json!("> The diff is done\n\ncheck it")));
     // Whom only the quote names gets nothing.
     assert_eq!(t.user_sends("> @tester go\n\nwhy?").await, SendDecision::Continue);
+    // A quote names the task without its signs when nothing is written below it.
+    assert_eq!(t.user_sends(">\n> > The diff is done\n\n@Tester").await, SendDecision::Handled);
+    let task = &t.open_tasks_for("unimux:tester")[0];
+    assert_eq!((&task["title"], &task["prompt"]), (&json!("The diff is done"), &json!(">\n> > The diff is done\n\n")));
+}
+
+/// It waited in the queue: the lead was starting, stopping or in a turn that takes no message.
+#[tokio::test]
+async fn the_answer_to_a_question_of_the_lead_stays_with_the_lead() {
+    let t = Harness::channel(&["unimux:reviewer", "unimux:tester"], 2).await;
+    for text in ["> Who should check it?\n@Reviewer", "> Who should check it?\n> And when?\n@all now"] {
+        let input = UserInput { text: text.into(), attachments: vec![] };
+        assert!(t.conductor.hand_out(&t.lead(), &input).is_none(), "{text}");
+    }
+    assert!(t.tasks().is_empty() && t.conductor.requests("c").is_empty());
 }
 
 #[tokio::test]
