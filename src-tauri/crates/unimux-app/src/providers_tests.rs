@@ -148,6 +148,24 @@ fn claude_and_codex_are_on_unless_missing_or_turned_off() {
 }
 
 #[test]
+fn a_missing_program_reads_as_turned_off_only_when_the_user_turned_it_off() {
+    use unimux_providers::status::ProviderStatusKind as Kind;
+    let missing = |id: &str| (id.to_string(), CliStatus { state: CliState::Missing, ..CliStatus::found(id, "", None) });
+    let statuses = CliStatusMap::from_iter([missing("claude"), missing("codex"), missing("grok")]);
+    let state = json!({ "settings": { "providers": { "codex": { "enabled": false } } } });
+    let views = view::build_views(&view::ViewInputs {
+        state: &state,
+        statuses: &statuses,
+        providers_on: true,
+        ..view::ViewInputs::empty()
+    });
+    let row = |id: &str| views.iter().find(|v| v.id == id).map(|v| (v.status, v.enabled)).unwrap();
+    assert_eq!(row("claude"), (Kind::NotInstalled, false));
+    assert_eq!(row("codex"), (Kind::Disabled, false));
+    assert_eq!(row("grok"), (Kind::Disabled, false), "off by default, installed or not");
+}
+
+#[test]
 fn the_detector_probes_only_enabled_providers_while_the_feature_is_on() {
     let endpoint = json!({ "id": "endpoint-lab", "name": "Lab", "baseUrl": "http://127.0.0.1:1/v1", "api": "openai", "model": "m", "runsIn": "opencode", "secretEnv": [] });
     let custom =

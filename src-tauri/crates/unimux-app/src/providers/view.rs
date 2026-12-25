@@ -147,7 +147,8 @@ fn view_of(i: &ViewInputs, d: &ProviderDescriptor) -> ProviderView {
     let signed_in = i.signed_in.get(id).copied();
     let gate = gate_of(d, version, i.blocklist);
     let kind = status_kind(&StatusInputs {
-        enabled,
+        // Claude and Codex are off without their program: nobody turned them off, so the page says "not installed".
+        enabled: provider_enabled(d, prefs_of(i.state, id), true),
         state: status.map(|s| match s.state {
             CliState::Found => "found",
             CliState::Missing => "missing",
