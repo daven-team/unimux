@@ -78,6 +78,8 @@ pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
 pub const BRANCH_KEEPS_FILES: &str = "Gałąź nie cofa zmian w plikach.";
+/// The turn ended before the agent read what the user said into it.
+pub const NOT_READ: &str = "Agent nie zdążył przeczytać Twojej ostatniej wiadomości. Czeka nad polem pisania.";
 /// A step of a workflow that still waited when unimux was closed.
 pub const STEP_NOT_SENT: &str = "Usunięto z kolejki krok przepływu pracy: unimux zamknięto, zanim agent go dostał. Przepływ sam zdecyduje, czy wysłać go ponownie.";
 

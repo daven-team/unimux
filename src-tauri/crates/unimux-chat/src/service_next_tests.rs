@@ -239,6 +239,7 @@ async fn nothing_goes_into_a_turn_that_still_stops_however_much_the_user_does() 
     assert!(!steered(&h));
 
     // A stop of the user and one of the app.
+    let after_stop = ["queue:one", "queue:two", "steer:four", "queue:three"];
     for by_user in [true, false] {
         let h = harness(AdapterCaps::all());
         let t = at_work(&h).await;
@@ -247,15 +248,15 @@ async fn nothing_goes_into_a_turn_that_still_stops_however_much_the_user_does() 
         let done = tokio::join!(stop, h.svc.send_queued(&t, two), h.svc.send(&t, input("four"), SendMode::Steer));
         assert!(done.0.is_ok() && done.1.is_ok() && done.2.is_ok());
         h.settle().await;
-        assert_eq!((sent(&h).join(" "), texts(&h, &t).len()), ("one two three four".to_string(), 0), "by the user: {by_user}");
-        assert!(!steered(&h), "by the user: {by_user}");
-        // The next turn takes them again.
+        // "four" goes into the turn after the one that stopped, before "three", which is to wait.
+        assert_eq!((got(&h), texts(&h, &t).len()), (after_stop.map(String::from).to_vec(), 0), "by the user: {by_user}");
+        // The next turn takes them too.
         h.factory.push_turn(vec![ScriptStep::Hold]);
         say(&h, &t, "five").await;
         h.settle().await;
         h.svc.send(&t, input("six"), SendMode::Steer).await.unwrap();
         h.settle().await;
-        assert!(steered(&h), "by the user: {by_user}");
+        assert_eq!(got(&h).last().unwrap(), "steer:six", "by the user: {by_user}");
     }
 }
 
@@ -572,4 +573,149 @@ async fn a_queue_that_only_waits_for_an_edit_does_not_stand_still_nor_does_one_t
     h.svc.set_queue(&t, Vec::new()).await.unwrap();
     h.settle().await;
     assert_eq!(h.thread(&t).standstill, None);
+}
+
+/// As the composer sends: into the turn when that is possible.
+async fn say_now(h: &Harness, t: &ThreadId, text: &str) {
+    h.svc.send(t, input(text), SendMode::Steer).await.unwrap();
+}
+
+/// What the agent got after its start, with the way it got there.
+fn got(h: &Harness) -> Vec<String> {
+    h.calls().iter().filter_map(|c| c.strip_prefix("send:")).map(str::to_string).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_written_during_a_start_goes_into_the_turn_that_begins_except_what_waits_on_purpose() {
+    let h = harness(AdapterCaps::all());
+    h.factory.delay_start(Duration::from_secs(5));
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    say_now(&h, &t, "one").await;
+    say_now(&h, &t, "two").await;
+    say(&h, &t, "later").await;
+    say_now(&h, &t, "three").await;
+    h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
+    h.settle_for(Duration::from_secs(1)).await;
+    assert_eq!(texts(&h, &t), ["two", "later", "three", "step"]);
+    h.settle_for(Duration::from_secs(5)).await;
+    assert_eq!(got(&h), ["queue:one", "steer:two", "steer:three"]);
+    assert_eq!(texts(&h, &t), ["later", "step"]);
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(got(&h)[3..], ["queue:later", "queue:step"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_written_while_a_turn_stops_goes_into_the_next_one_and_the_queue_still_waits() {
+    let h = harness(AdapterCaps::all());
+    let t = at_work(&h).await;
+    h.factory.delay_stop(Duration::from_secs(5));
+    let (svc, id) = (h.svc.clone(), t.clone());
+    let stop = tokio::spawn(async move { svc.stop_turn(&id).await });
+    h.settle().await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    for text in ["new", "and this"] {
+        say_now(&h, &t, text).await;
+    }
+    h.settle_for(Duration::from_secs(10)).await;
+    assert!(stop.await.unwrap().is_ok());
+    assert_eq!(got(&h), ["queue:one", "queue:new", "steer:and this"]);
+    assert_eq!(texts(&h, &t), ["two", "three"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_an_agent_that_takes_nothing_into_a_turn_gets_waits_in_its_order() {
+    let h = harness(AdapterCaps { steer: false, ..AdapterCaps::all() });
+    h.factory.delay_start(Duration::from_secs(5));
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    say_now(&h, &t, "one").await;
+    say_now(&h, &t, "two").await;
+    h.settle_for(Duration::from_secs(6)).await;
+    say_now(&h, &t, "three").await;
+    h.settle().await;
+    assert_eq!((got(&h), texts(&h, &t)), (vec!["queue:one".to_string()], vec!["two".into(), "three".into()]));
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(got(&h), ["queue:one", "queue:two", "queue:three"]);
+}
+
+/// The user stopped the start: what they wrote during it goes out one by one once they let it.
+#[tokio::test(start_paused = true)]
+async fn what_a_stopped_start_left_goes_out_turn_by_turn() {
+    let h = harness(AdapterCaps::all());
+    h.factory.delay_start(Duration::from_secs(60));
+    let t = h.started_thread().await.id;
+    say_now(&h, &t, "one").await;
+    say_now(&h, &t, "two").await;
+    h.settle().await;
+    h.svc.stop_turn(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!((got(&h), texts(&h, &t)), (vec![], vec!["one".to_string(), "two".into()]));
+    h.factory.delay_start(Duration::ZERO);
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send_queued(&t, id_of(&h, &t, "one")).await.unwrap();
+    h.settle().await;
+    assert_eq!((got(&h), texts(&h, &t)), (vec!["queue:one".to_string()], vec!["two".into()]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_that_is_edited_during_a_start_goes_into_the_turn_once_the_edit_is_over() {
+    let h = harness(AdapterCaps::all());
+    h.factory.delay_start(Duration::from_secs(5));
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    say_now(&h, &t, "one").await;
+    say_now(&h, &t, "two").await;
+    h.settle_for(Duration::from_secs(1)).await;
+    let two = queue(&h, &t).remove(0);
+    h.svc.hold_queued(&t, Some(two.id.clone())).await.unwrap();
+    h.settle_for(Duration::from_secs(6)).await;
+    assert_eq!(got(&h), ["queue:one"]);
+    h.svc.set_queue(&t, vec![QueuedMessage { text: "two, better".into(), ..two }]).await.unwrap();
+    h.svc.hold_queued(&t, None).await.unwrap();
+    h.settle().await;
+    assert_eq!(got(&h), ["queue:one", "steer:two, better"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_goes_into_a_turn_that_waits_for_a_permission_and_answers_nothing() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_waiting_for_approval().await.id;
+    say_now(&h, &t, "use the other folder").await;
+    h.settle().await;
+    let thread = h.thread(&t);
+    assert_eq!((thread.status, thread.needs_you), (ThreadStatus::NeedsYou, true));
+    assert_eq!(got(&h).last().unwrap(), "steer:use the other folder");
+    assert!(!h.events(&t).iter().any(|e| matches!(e, ThreadEvent::ApprovalDone { .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_thread_says_that_the_agent_did_not_read_a_message_before_its_turn_was_cut() {
+    use crate::notices;
+    let said = |h: &Harness, t: &ThreadId| {
+        h.events(t).iter().filter(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::NOT_READ)).count()
+    };
+    for status in [TurnStatus::Interrupted, TurnStatus::Completed] {
+        let h = harness(AdapterCaps::all());
+        h.factory.defer_steers();
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.set_visible("main", Some(t.clone()));
+        say_now(&h, &t, "one").await;
+        say_now(&h, &t, "left").await;
+        h.settle().await;
+        assert!(texts(&h, &t).is_empty(), "it stands in the chat");
+        if status == TurnStatus::Completed {
+            // It goes out at once: nothing waits.
+            h.factory.release_hold(status);
+            h.settle().await;
+            assert_eq!((said(&h, &t), got(&h).last().unwrap().as_str()), (0, "queue:left"));
+        } else {
+            h.svc.stop_turn(&t).await.unwrap();
+            h.settle().await;
+            assert_eq!((said(&h, &t), texts(&h, &t)), (1, vec!["left".to_string()]));
+        }
+    }
 }

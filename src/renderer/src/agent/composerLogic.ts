@@ -1,5 +1,5 @@
-/** What the composer decides without a DOM: its keys, the ways to send, dropped files and changes of the queue. */
-import type { Attachment, SendMode } from '../../../shared/chat';
+/** What the composer decides without a DOM: its keys, dropped files and changes of the queue. */
+import type { Attachment } from '../../../shared/chat';
 import type { AdapterCaps, QueuedMessage } from '../../../shared/chatEvents';
 import { buildPathText, type DropKind, type DropText } from '../../../shared/pathDrop';
 import type { AppPlatform } from '../../../shared/platform';
@@ -10,16 +10,18 @@ import { withQuotes } from './quotes';
 /** What an agent may get as a picture. The content decides, this only says which files are asked for it. */
 const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 
-export type ComposerKey = 'send' | 'newline' | 'recall' | 'slash' | 'none';
+/** `sendLater`: once the agent is done, when it works now. */
+export type ComposerKey = 'send' | 'sendLater' | 'newline' | 'recall' | 'slash' | 'none';
 
 export function composerKey(
-  e: { key: string; shiftKey: boolean; isComposing: boolean },
+  e: { key: string; shiftKey: boolean; isComposing: boolean; /** Ctrl, on macOS Cmd. */ isMod?: boolean },
   s: { text: string; quotes?: readonly string[]; history: readonly string[]; attachments?: readonly Attachment[]; isAdding?: boolean },
 ): ComposerKey {
   if (e.isComposing) return 'none';
   if (e.key === 'Enter') {
     if (e.shiftKey) return 'newline';
-    return s.text.trim() || s.attachments?.length || s.isAdding ? 'send' : 'none';
+    if (!s.text.trim() && !s.attachments?.length && !s.isAdding) return 'none';
+    return e.isMod ? 'sendLater' : 'send';
   }
   if (e.key === 'ArrowUp' && !e.shiftKey && recalledText(s.history, s.text, s.quotes) !== null) return 'recall';
   return e.key === '/' && s.text === '' ? 'slash' : 'none';
@@ -31,11 +33,6 @@ export function recalledText(history: readonly string[], text: string, quotes: r
   if (now === '') return history.at(-1) ?? null;
   // In a text of more lines Up moves the caret.
   return text.includes('\n') ? null : history[history.lastIndexOf(now) - 1] ?? null;
-}
-
-export function sendModes(caps: AdapterCaps | null, working: boolean): SendMode[] {
-  if (!working) return [];
-  return caps?.steer ? ['queue', 'steer'] : ['queue'];
 }
 
 /** How Agent mode talks to a provider; `null` for one without Agent mode. Own providers and endpoints speak ACP. */

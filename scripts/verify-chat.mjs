@@ -229,9 +229,8 @@ async function slowStream(run) {
   const thread = await ui.newThread('write the report');
   await ui.model(thread, 'the first words', isWriting);
 
-  await ui.chooseMode('queue');
-  await ui.say('first queued');
-  await ui.say('second queued');
+  await ui.sayLater('first queued');
+  await ui.sayLater('second queued');
   const { queue: [first, second] } = await ui.model(thread, 'two messages in the queue', (m) => m.queue.length === 2);
   assert(first.text === 'first queued', `the queue starts with ${js(first.text)}`);
   await ui.click(tid(`chat-queue-down-${first.id}`));
@@ -245,7 +244,6 @@ async function slowStream(run) {
   assertCompleted(next);
   const { turnId } = next.entries.find((e) => e.kind === 'user' && e.text === second.text);
 
-  await ui.chooseMode('steer');
   await ui.say('shorter, please');
   const steered = await ui.model(thread, 'the message that steers', (m) => m.entries.some((e) => e.kind === 'user' && e.text === 'shorter, please'));
   const message = steered.entries.find((e) => e.kind === 'user' && e.text === 'shorter, please');

@@ -85,6 +85,39 @@ fn a_turn_after_a_result_is_announced_with_its_origin() {
 }
 
 #[test]
+fn a_message_into_a_turn_is_read_between_a_tool_and_the_next_request_or_starts_the_next_turn() {
+    let steered = |texts: &[&str]| {
+        let mut m = mapper();
+        texts.iter().for_each(|text| m.steered(crate::testing::input(text)));
+        m
+    };
+    let left = |m: &mut ClaudeMapper| m.take_unread().into_iter().map(|input| input.text).collect::<Vec<_>>();
+    let begins = |id: &str| json!({ "type": "stream_event", "event": { "type": "message_start", "message": { "id": id } } });
+    let returned = |id: &str| json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "ok" }] } });
+    let result = |queued: u64| json!({ "type": "result", "subtype": "success", "is_error": false, "queued_turn_count": queued });
+
+    let mut m = steered(&[]);
+    m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "ls" })));
+    m.steered(crate::testing::input("one"));
+    feed(&mut m, begins("m2"));
+    assert_eq!(m.unread(), 1, "the request was on its way before the tool returned");
+    feed(&mut m, returned("t"));
+    m.steered(crate::testing::input("two"));
+    assert_eq!(m.unread(), 2);
+    feed(&mut m, begins("m3"));
+    assert_eq!(left(&mut m), ["two"]);
+
+    let mut m = steered(&["one", "two"]);
+    feed(&mut m, result(1));
+    assert_eq!(m.unread(), 1, "the CLI says how many it still has");
+    feed(&mut m, json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "a" }));
+    assert_eq!(m.unread(), 0, "the turn is about it");
+    let mut m = steered(&["one"]);
+    feed(&mut m, result(0));
+    assert_eq!(m.unread(), 0);
+}
+
+#[test]
 fn tool_uses_map_to_item_kinds() {
     let cases = [
         ("Bash", json!({ "command": "ls" }), "command"),

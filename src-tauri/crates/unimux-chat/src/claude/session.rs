@@ -405,14 +405,30 @@ impl ProviderAdapter for ClaudeAdapter {
     fn send(&mut self, input: UserInput, mode: SendMode) -> BoxFuture<'_, Result<(), ChatError>> {
         async move {
             // Reads the attached images.
-            let encoded = tokio::task::spawn_blocking(move || encode_user(&input));
-            let line = encoded.await.map_err(|e| failed(e.to_string()))??;
+            let encoded = tokio::task::spawn_blocking(move || encode_user(&input).map(|line| (line, input)));
+            let (line, input) = encoded.await.map_err(|e| failed(e.to_string()))??;
+            let shared = &self.live()?.0.shared;
             if mode == SendMode::Queue {
-                self.live()?.0.shared.turns.send_modify(|t| t.running = true);
+                shared.turns.send_modify(|t| t.running = true);
+                return self.write(line);
             }
-            self.write(line)
+            // Under the lock: what the CLI says after the message is read after it is noted.
+            let mut mapper = shared.mapper.lock();
+            self.write(line)?;
+            mapper.steered(input);
+            Ok(())
         }
         .boxed()
+    }
+
+    /// After a turn the CLI goes on with these itself.
+    fn take_unsent(&mut self, is_gone: bool) -> Vec<UserInput> {
+        let process = self.process.as_ref().filter(|_| is_gone);
+        process.map(|p| p.shared.mapper.lock().take_unread()).unwrap_or_default()
+    }
+
+    fn unsent(&self) -> usize {
+        self.process.as_ref().map_or(0, |p| p.shared.mapper.lock().unread())
     }
 
     /// Asks the CLI to end the turn and waits until it did. An error (a version that does not know the request, a turn that
