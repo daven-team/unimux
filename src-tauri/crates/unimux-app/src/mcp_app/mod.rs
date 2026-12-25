@@ -11,7 +11,8 @@
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
 //! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
 //!   AI panel's Activity list ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
-//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`].
+//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`]. Which of its reads need no permission
+//!   question in Agent mode: [`vouch`].
 
 pub mod activity;
 pub mod agents;
@@ -31,6 +32,7 @@ pub mod ssh;
 pub mod ssh_probe;
 pub mod threads;
 pub mod usage;
+pub mod vouch;
 pub mod waits;
 pub mod window;
 pub mod workflows;

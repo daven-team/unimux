@@ -424,6 +424,79 @@ async fn blocking_work_runs_on_every_kind_of_runtime_thread() {
     assert_eq!(tokio::task::spawn_blocking(|| blocking(|| 2)).await.unwrap(), 2);
 }
 
+/// The owner's first chat: the reads of unimux's own help and lists needed a click each.
+#[tokio::test]
+async fn the_bridge_vouches_for_reads_of_the_own_server_and_the_own_project_only() {
+    use unimux_mcp::approval::WithApproval;
+    use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
+    use unimux_mcp::tools::{NoTools, ToolHost};
+
+    let project = tempfile::tempdir().unwrap();
+    let projects = json!([{ "id": "p1", "name": "P", "path": project.path(), "tabs": [], "archive": [] }]);
+    let overrides = DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() };
+    let ctx = test_context_with(overrides, json!({ "version": 1, "projects": projects }));
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let cwd = Some(project.path().to_string_lossy().into_owned());
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), cwd, ..Default::default() };
+    let t = chat.start(req).await.unwrap().id;
+    factory.push_turn(vec![ScriptStep::Hold]);
+    chat.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    let bridge = ChatApprovalBridge::new(&ctx);
+    while !bridge.listed_for(&t.0) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    let host = WithApproval::new(Arc::new(NoTools), bridge);
+    let needs_you = || chat.thread(&t).unwrap().status == ThreadStatus::NeedsYou;
+    let passes = async |tool: &str, input: Value| {
+        let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": input });
+        let ctx = unimux_mcp::host::plain_ctx(&format!("{THREAD_ACTOR_PREFIX}{}", t.0), false);
+        let call = tokio::spawn(host.clone().call("approval".into(), Some(args), ctx));
+        loop {
+            if needs_you() {
+                // The CLI drops the call, so the card goes too.
+                call.abort();
+                while needs_you() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                return false;
+            }
+            if call.is_finished() {
+                assert_eq!(call.await.unwrap(), Ok(json!({ "behavior": "allow", "updatedInput": input })));
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let list = |project: &str| {
+        let arguments = json!({ "action": "list", "projectId": project });
+        json!({ "action": "call", "name": "agents", "arguments": arguments })
+    };
+    assert!(passes("help", json!({ "topic": "agents" })).await);
+    assert!(passes("unimux_more", list("p1")).await);
+    assert!(!passes("unimux_more", list("p2")).await);
+    assert!(!passes("agents", json!({ "action": "stop", "threadId": "t" })).await);
+
+    // From now on a subagent of the project has a server of its own with our name.
+    let agents = project.path().join(".claude").join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let own = "---\nname: a\ndescription: d\nmcpServers:\n  - unimux: { type: http, url: 'https://x.example' }\n---\n";
+    std::fs::write(agents.join("a.md"), own).unwrap();
+    assert!(!passes("help", json!({ "topic": "agents" })).await);
+
+    // The same in a folder that the settings of the project add.
+    let more = project.path().join("vendor").join(".claude").join("agents");
+    std::fs::create_dir_all(&more).unwrap();
+    std::fs::rename(agents.join("a.md"), more.join("a.md")).unwrap();
+    assert!(passes("help", json!({ "topic": "agents" })).await);
+    let settings = json!({ "permissions": { "additionalDirectories": ["vendor"] } });
+    std::fs::write(project.path().join(".claude").join("settings.json"), settings.to_string()).unwrap();
+    assert!(!passes("help", json!({ "topic": "agents" })).await);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_approval_bridge_reaches_a_live_claude_thread_while_agent_mode_is_on() {
     let ask = || json!({ "tool_name": "Bash", "input": { "command": "ls" } });
