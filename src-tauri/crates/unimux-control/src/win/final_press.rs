@@ -800,6 +800,11 @@ mod tests {
         assert!(!asks(&node(1, Kind::Window, "", vec![bar, node(2, Kind::Document, "Gift card", vec![text(4, "$50")])])));
         // What only looks may have a word nobody knows behind it, unless something final stands near.
         assert!(!under("Witaj", "View invoice") && under("Your message was not sent", "View invoice"));
+        // A question counts also from further above, with the list of what it is about in between.
+        let far = |question: &str, name: &str| asks(&page(vec![text(4, question), text(5, "umowa.pdf"), button(name)]));
+        for name in ["Search", "Restore", "Next page"] {
+            assert!(far("Delete these 12 files?", name) && !far("Pick a color", name), "{name}");
+        }
         // Right under such a text no other button goes either, and further down only what is known does.
         assert!(under("Your message was not sent", "Search"));
         let below = |name: &str| asks(&page(vec![text(4, "Your message was not sent"), text(5, "Find a letter"), button(name)]));
