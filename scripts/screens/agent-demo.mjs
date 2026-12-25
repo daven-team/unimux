@@ -3,7 +3,7 @@
 // the Polish UI. The app runs on a copy of the demo data, so the CLI screens never see any of it.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { STORE } from '../demo-workspace.mjs';
+import { STORE, closeRight, openRight } from '../demo-workspace.mjs';
 import { seedTrust } from '../chat-seed.mjs';
 import { fakeProvidersDir } from '../fake-providers.mjs';
 import { bridgeCall } from '../real-app.mjs';
@@ -452,7 +452,7 @@ export const AGENT_SCREENS = [
     await sleep(200);
   }, closeMenu),
   screen('menu-header', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await sleep(200); }, closeMenu),
-  screen('details', async (app) => { await openThread(app, CART); await app.click(tid('chat-panel-toggle')); await sleep(400); }, (app) => app.click(tid('chat-panel-close'))),
+  screen('details', async (app) => { await openThread(app, CART); await openRight(app, 'agent'); await sleep(400); }, closeRight),
   screen('cost', async (app) => { await openThread(app, CART); await app.hover(tid('chat-cost')); await sleep(900); }, (app) => app.parkMouse()),
   screen('board', async (app) => {
     await startLive(app);

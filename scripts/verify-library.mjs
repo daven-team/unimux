@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { ensureShots, quitApp } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
@@ -262,9 +263,9 @@ try {
   console.log('PASS library-open-tab opens the prompt in a strip tab');
 
   // 9. The title bar button and the notes key.
-  await click(tid('library-toggle'));
-  await until(`!document.querySelector(${js(tid('library-panel'))})`, 'library-panel hidden by library-toggle');
-  console.log('PASS library-toggle hides the panel');
+  await click(tid('titlebar-right-panel'));
+  await until(`!document.querySelector(${js(tid('library-panel'))})`, 'library-panel hidden by titlebar-right-panel');
+  console.log('PASS titlebar-right-panel hides the panel');
   await ev('document.activeElement?.blur(), true');
   await chord('o');
   await until(`!!document.querySelector(${js(tid('library-panel'))})`, 'library-panel opened by Ctrl+Shift+O');
@@ -292,7 +293,9 @@ try {
   for (const dir of [empty, emptyHome]) mkdirSync(dir, { recursive: true });
   seedState(empty, project, { notes: [], snippets: [] });
   await start(empty, emptyHome);
-  await until(`!!document.querySelector(${js(tid('library-empty'))})`, 'library-empty', 60000);
+  await until(`!!document.querySelector(${js(tid('titlebar-right-panel'))})`, 'the title bar', 60000);
+  await openRight(page, 'library');
+  await until(`!!document.querySelector(${js(tid('library-empty'))})`, 'library-empty');
   expect('library-empty offers a new note and a new prompt',
     (await count(`${tid('library-empty')} ${tid('library-empty-note')}`)) === 1 && (await count(`${tid('library-empty')} ${tid('library-empty-prompt')}`)) === 1);
   await shot('library-empty');

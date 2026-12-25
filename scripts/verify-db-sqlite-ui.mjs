@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { openRight } from './demo-workspace.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
 
 let passed = 0;
@@ -186,24 +187,24 @@ try {
   await app.screenshot('106-sqlite-after-cancel.png');
 
   // ── history ──
-  await app.click('[data-testid^="db-tab-"]:not([hidden]) [data-action=history]');
-  await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length >= 6`, 'history entries', 20000);
-  const entries = await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"] [data-testid="db-history-sql"]')].map((e) => e.textContent)`);
+  await openRight(app, 'history');
+  await app.until(`document.querySelectorAll('[data-testid="db-history-item"]').length >= 6`, 'history entries', 20000);
+  const entries = await ev(`[...document.querySelectorAll('[data-testid="db-history-item"] [data-testid="db-history-sql"]')].map((e) => e.textContent)`);
   check(entries[0] === 'SELECT count(*) FROM items' && entries.includes("SELECT 'a;b' AS s, sqlite_version() AS v"), 'the History panel lists every statement, newest first');
-  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]')].some((e) => e.dataset.state === 'error' && e.textContent.includes('syntax error'))`), 'a failed statement shows its error');
+  check(await ev(`[...document.querySelectorAll('[data-testid="db-history-item"]')].some((e) => e.dataset.state === 'error' && e.textContent.includes('syntax error'))`), 'a failed statement shows its error');
   await app.screenshot('106-sqlite-history.png');
-  await app.setValue('[data-testid^="db-tab-"]:not([hidden]) [data-field=history-search]', 'a;b');
-  await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length === 1`, 'search');
+  await app.setValue('[data-field=history-search]', 'a;b');
+  await app.until(`document.querySelectorAll('[data-testid="db-history-item"]').length === 1`, 'search');
   check(true, 'search narrows the history');
-  await ev(`document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"] [data-testid="db-history-star"]').click()`);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-star"][aria-pressed="true"]')`, 'starred');
-  await app.setValue('[data-testid^="db-tab-"]:not([hidden]) [data-field=history-search]', '');
+  await ev(`document.querySelector('[data-testid="db-history-item"] [data-testid="db-history-star"]').click()`);
+  await app.until(`!!document.querySelector('[data-testid="db-history-star"][aria-pressed="true"]')`, 'starred');
+  await app.setValue('[data-field=history-search]', '');
   await typeCm('');
-  await ev(`(() => { const el = [...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]')].find((e) => e.textContent.includes('LIMIT 3')); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true; })()`);
+  await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="db-history-item"]')].find((e) => e.textContent.includes('LIMIT 3')); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true; })()`);
   await app.until(`document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-sql-editor"] .cm-content').textContent.includes('LIMIT 3')`, 'inserted');
   check(true, 'a click puts the statement into the editor');
-  await ev(`(() => { const el = [...document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]')].find((e) => e.textContent.includes('LIMIT 3')); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); return true; })()`);
-  await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length >= 8 && document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"] [data-testid="db-history-sql"]').textContent.includes('LIMIT 3')`, 'double click ran it', 20000);
+  await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="db-history-item"]')].find((e) => e.textContent.includes('LIMIT 3')); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); return true; })()`);
+  await app.until(`document.querySelectorAll('[data-testid="db-history-item"]').length >= 8 && document.querySelector('[data-testid="db-history-item"] [data-testid="db-history-sql"]').textContent.includes('LIMIT 3')`, 'double click ran it', 20000);
   const editorText = await textOf('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-sql-editor"] .cm-content');
   // Its first click put it there again over the selected copy (a selection is replaced): one copy, and it ran.
   check((editorText.match(/LIMIT 3/g) ?? []).length === 1, 'a double click runs the statement it put into the editor');
@@ -215,17 +216,17 @@ try {
   let stored = false;
   for (let i = 0; i < 80 && !stored; i++) { await sleep(150); stored = starredOnDisk(); }
   check(stored, 'the history is kept in the data dir with its favourite');
-  await ev(`document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-action=history-clear]').click()`);
+  await ev(`document.querySelector('[data-action=history-clear]').click()`);
   await app.until(`!!document.querySelector('[data-testid="dialog-confirm"]')`, 'clear question');
   await ev(`[...document.querySelectorAll('[data-testid="dialog-confirm"] button')].find((b) => b.textContent === 'Wyczyść historię').click()`);
-  await app.until(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length === 1`, 'cleared but the favourite');
+  await app.until(`document.querySelectorAll('[data-testid="db-history-item"]').length === 1`, 'cleared but the favourite');
   check(true, 'clearing keeps the favourite');
-  await ev(`document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-field=history-enabled]').click()`);
+  await ev(`document.querySelector('[data-field=history-enabled]').click()`);
   await typeCm('SELECT 7');
   await key('Enter', CTRL);
   await app.until(`${cell(0, 0)}?.textContent === '7'`, 'ran with history off', 20000);
   await sleep(500);
-  check(await ev(`document.querySelectorAll('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-history-item"]').length === 1`), 'with the history off nothing is recorded');
+  check(await ev(`document.querySelectorAll('[data-testid="db-history-item"]').length === 1`), 'with the history off nothing is recorded');
   await app.screenshot('106-sqlite-history-off.png');
   console.log(`\n${passed} checks passed`);
 } catch (error) {

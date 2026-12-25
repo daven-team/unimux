@@ -134,7 +134,7 @@ try {
   const agentTiles = await tileIds();
   assert(agentTiles[0] === 'agents', `the Agents home is the first tile in Agent mode (${agentTiles.join(', ')})`);
   assert(!agentTiles.includes('monitor'), 'no Monitor tile in Agent mode');
-  assert(!agentTiles.includes('library') && (await page.evaluate(has('library-toggle'))), 'the Library has its button in the title bar and no tile');
+  assert(!agentTiles.includes('library') && (await page.evaluate(has('titlebar-right-panel'))), 'the Library is in the right panel, which has its button in the title bar, and has no tile');
 
   // One rule: a tool opens beside the work, a page (under the line) takes the whole width, and the panel is back with the work.
   const line = await box('rail-divider');

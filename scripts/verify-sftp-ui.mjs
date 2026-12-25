@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import ssh2 from 'ssh2';
 import { launchApp, scratchRoot, sleep, startTestServer, testHost, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
+import { openSftp } from './demo-workspace.mjs';
 
 const shot = (app, name) => app.screenshot(`098-sftp-${name}.png`);
 const shot99 = (name) => app.screenshot(`099-${name}.png`);
@@ -150,9 +151,7 @@ try {
   const clearDone = async () => { await app.click('[data-testid="sftp-transfers-head"] button', 'Wyczyść zakończone'); await app.until(`${sftp}.transfers.length === 0`, 'queue cleared'); };
 
   // 1. The SFTP entry of the SSH mode navigation opens the view with the empty state.
-  await app.click('[data-testid="rail-tile-ssh"]');
-  await app.until(`!!document.querySelector('[data-testid="ssh-nav-sftp"]') && !document.querySelector('[data-testid="ssh-nav-sftp"]').disabled`, 'SFTP entry enabled');
-  await app.click('[data-testid="ssh-nav-sftp"]');
+  await openSftp(app);
   await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] [class~="ui-empty-state__title"]').textContent === 'Połącz z hostem'`, 'empty state');
   await app.until(hasRow('local', 'a.txt') + ` && ${hasRow('local', 'site')}`, 'local pane in the remembered folder');
   const localOrder = await ev(rowsOf('local'));

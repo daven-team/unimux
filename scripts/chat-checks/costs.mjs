@@ -6,6 +6,7 @@
 // (`<scratch>/home`). The messages name their scenario, so UNIMUX_FAKE_SCENARIO does not matter.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { closeRight, openRight } from '../demo-workspace.mjs';
 import { waitFor } from '../tauri-app.mjs';
 import { tid, tidStart } from '../testids.mjs';
 
@@ -89,9 +90,9 @@ export async function checkCosts(page, { home }) {
     // The ledger's line below the total; an estimate can be under a cent.
     const amount = counted.usd < 0.01 ? `<${money(0.01)}` : money(counted.usd);
     // In a window of this size the head is too narrow for the cost, and the details tell all of it.
-    await click('chat-panel-toggle');
+    await openRight(page, 'agent');
     await waitFor(page, `(() => { const lines = ${element(tid('chat-details-cost'))}?.children; return lines?.[0].textContent === ${js(money(costUsd))} && !!lines[1]?.textContent.endsWith(${js(amount)}); })()`, 5000, `${money(costUsd)} and ${amount} in the details`);
-    await click('chat-panel-close');
+    await closeRight(page);
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
     await waitFor(page, `${element(tid('chat-cost'))}?.getBoundingClientRect().width > 0`, 5000, 'the cost in the head of a wide chat');
     const at = await page.evaluate(`(() => { const r = ${element(tid('chat-cost'))}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);

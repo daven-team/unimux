@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
+import { openSftp } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sha256, sleep, waitExit, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -278,7 +279,7 @@ try {
     window.mc.sftp.enqueue = async (queue, req) => { window.__w3.enqueued.push({ queue, req }); return { ok: true }; };
     return true;
   })()`);
-  await clickEl(page, tid('ssh-nav-sftp'));
+  await openSftp(page);
   const sftpReady = await waitFor(page, `document.querySelector(${js(`${LOCAL_PANE} ${tidStart('sftp-crumb-local-')}[aria-current="true"]`)}) !== null || document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-path-input')}`)})?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll(${js(`${LOCAL_PANE} *`)})].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
   const localPane = await center(`${LOCAL_PANE} ${tid('sftp-list')}`) ?? await center(LOCAL_PANE);
   check('the SFTP view shows its local pane on a folder', sftpReady && !!localPane);
