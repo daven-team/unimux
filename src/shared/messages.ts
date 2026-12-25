@@ -85,6 +85,7 @@ import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
 import { questionMessages } from './questionMessages';
+import { requestMessages } from './requestMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
 import { agentRemovalMessages } from './agentRemovalMessages';
@@ -176,6 +177,7 @@ export const messages = {
   ...galleryMessages,
   ...needsYouMessages,
   ...questionMessages,
+  ...requestMessages,
   ...paletteMessages,
   ...agentFaceMessages,
   'Wybierz język': ['Choose your language', 'Sprache wählen', 'Elige tu idioma', 'Choisissez votre langue', 'Escolha o seu idioma'],

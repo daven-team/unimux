@@ -203,9 +203,9 @@ function uiOf(page) {
       await page.evaluate(`(${option}.click(), true)`);
       await waitFor(page, `${option}.getAttribute('aria-checked') === 'true'`, 5000, `the choice to ${mode}`);
     },
-    /** Waits for a request of the agent other than `after`, and gives its id once its buttons take a click. */
+    /** Waits until a request of the agent other than `after` is on screen, and gives its id once its buttons take a click. */
     async request(after = null) {
-      const id = await waitFor(page, `[...document.querySelectorAll(${js(tidStart('approval-card-'))})]
+      const id = await waitFor(page, `[...document.querySelectorAll(${js(`.chat-pending__card:not([hidden]) > ${tidStart('approval-card-')}`)})]
         .map((card) => card.dataset.testid.slice('approval-card-'.length)).find((id) => id !== ${js(after)})`, 30000, 'a request of the agent');
       // A card that only just came up takes none for half a second (TWICE_MS in RequestCard.tsx).
       await sleep(600);

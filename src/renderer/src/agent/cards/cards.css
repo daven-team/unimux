@@ -30,8 +30,9 @@
 
 .chat-files { margin: 0; padding: 0; list-style: none; }
 .chat-file + .chat-file { border-top: 1px solid var(--border-subtle); }
-.chat-file__head { display: flex; align-items: center; gap: var(--space-4); min-height: 36px; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
-.chat-file__path { display: flex; flex: 1; justify-content: flex-start; min-width: 0; font-family: var(--font-mono); }
+/* In a narrow chat the path has a line of its own: nobody allows a change without the name of its file. */
+.chat-file__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); min-height: 36px; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.chat-file__path { display: flex; flex: 1 1 220px; justify-content: flex-start; min-width: 0; font-family: var(--font-mono); }
 span.chat-file__path { padding-left: var(--space-4); }
 .chat-file__path .ui-button__label { display: flex; }
 /* A long path loses the end of its folder, not the name of the file. */

@@ -1,10 +1,11 @@
 /** What an agent wants to do and waits to be allowed: a command, a change of files, a tool, a plan or a permission. */
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { InputFields, LongText, TEXT_SHOWN, type InputField } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Textarea } from '../../ui/Textarea';
 import { decisionWith, defaultDeny, planApproval, planDecision } from '../approvalKeys';
@@ -85,15 +86,43 @@ function Files({ request, cwd }: RequestProps) {
   );
 }
 
+/** What a line holds at the most; an input with more, or with other names than these, is drawn as JSON. */
+const LINES = 6;
+const LINE_LENGTH = 160;
+const LINE_NAME = /^[\w.$-]{1,40}$/;
+
+/** A value as a line shows it: a text in quotes where it would read as something else; `null` when it needs more than a line. */
+function lineOf(value: unknown): string | null {
+  if (typeof value !== 'string') return typeof value === 'object' && value !== null ? null : JSON.stringify(value);
+  // A run of spaces could push its end to the next line, where it would read as a field of its own.
+  if (value.length > LINE_LENGTH || /[^\S ]| {2}/.test(value)) return null;
+  const isPlain = value !== '' && value === value.trim() && !/^(["'\d[{+-]|(true|false|null)$)/.test(value);
+  return isPlain ? value : JSON.stringify(value);
+}
+
+/** The fields of a short flat input, one line each; `null` for any other, which is drawn whole. */
+function linesOf(input: unknown): [name: string, value: string][] | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
+  const lines = Object.entries(input).map(([name, value]) => [name, lineOf(value)] as const);
+  const isShort = lines.length <= LINES && lines.every(([name, value]) => LINE_NAME.test(name) && value !== null);
+  return isShort ? (lines as [string, string][]) : null;
+}
+
 function ToolInput({ request }: RequestProps) {
   const { tr } = useI18n();
   const details = detailsOf(request.details);
   const input = useMemo(() => inputOf(detailsOf(request.details)), [request]);
-  const text = useMemo(() => (input === undefined ? '' : inputText(input)), [input]);
+  const lines = useMemo(() => linesOf(input), [input]);
+  const text = useMemo(() => (input === undefined || lines ? '' : inputText(input)), [input, lines]);
   const names = typeof input === 'object' && input !== null && !Array.isArray(input) ? visibleText(Object.keys(input).join(', ')) : '';
   return (
     <>
       <div className="chat-request__name">{visibleText(request.summary || textOf(details.tool))}</div>
+      {lines && (
+        <dl className="chat-request__lines">
+          {lines.map(([name, value]) => <div key={name}><dt>{name}: </dt><dd>{visibleText(value)}</dd></div>)}
+        </dl>
+      )}
       {text && <LongText className="chat-request__code" text={text} whenCut={names && tr('Pola wejścia: {names}', { names })} />}
     </>
   );
@@ -163,10 +192,15 @@ interface ApprovalCardProps extends RequestProps {
   takesReason: boolean;
 }
 
+/** Shorter words for an answer, where they still name all that it allows. */
+const SHORT_LABELS: Partial<Record<string, MessageKey>> = { 'Zezwalaj na każde użycie {tool} w tej sesji': 'Zezwalaj na {tool} w tej sesji' };
+
 export function ApprovalCard({ request, cwd, takesReason }: ApprovalCardProps) {
   const { tr } = useI18n();
   const { sending, respond } = useRespond(request.requestId);
   const [note, setNote] = useState('');
+  const [isExplaining, setExplaining] = useState(false);
+  const why = useRef<HTMLTextAreaElement>(null);
   const { options } = request;
   const isPlan = request.kind === 'plan';
   const approval = planApproval(options);
@@ -175,26 +209,41 @@ export function ApprovalCard({ request, cwd, takesReason }: ApprovalCardProps) {
   const asksWhy = takesReason && ['command', 'fileChange', 'tool'].includes(request.kind) && defaultDeny(options) !== null;
 
   const pick = (optionId: string) => void respond(isPlan ? planDecision(request, optionId === approval?.id, note) : decisionWith(request, optionId, note));
-  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? undefined : option === approval ? 'Zatwierdź' : 'Odrzuć');
+  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === approval ? 'Zatwierdź' : 'Odrzuć');
 
   return (
     <RequestCard request={request} title="Agent prosi o zgodę" onPick={pick}>
-      <Body request={request} cwd={cwd} />
-      {reason && <div className="chat-request__text">{visibleText(reason)}</div>}
+      <div className="chat-request__body">
+        <Body request={request} cwd={cwd} />
+        {reason && <div className="chat-request__text">{visibleText(reason)}</div>}
+      </div>
       {isPlan && (
         <Textarea
           value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Notatka dla agenta (opcjonalnie)')}
           placeholder={tr('Notatka dla agenta (opcjonalnie)')} testId={`approval-note-${request.requestId}`}
         />
       )}
-      {asksWhy && (
+      {asksWhy && isExplaining && (
         <Textarea
-          className={REASON_FIELD} value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Powód odmowy dla agenta (opcjonalnie)')}
+          ref={why} autoFocus className={REASON_FIELD} value={note} onChange={setNote} rows={1} autoGrow aria-label={tr('Powód odmowy dla agenta (opcjonalnie)')}
           placeholder={tr('Powód odmowy dla agenta (opcjonalnie)')} testId={`approval-reason-${request.requestId}`}
         />
       )}
       <div className="chat-request__options">
-        {shown.map((o) => <OptionButton key={o.id} option={o} options={options} label={label(o)} disabled={sending} onPick={pick} />)}
+        {shown.map((o) => (
+          <Fragment key={o.id}>
+            <OptionButton option={o} options={options} label={label(o)} disabled={sending} onPick={pick} />
+            {/* It stays with the field open: a button in its place would get the second click of two. */}
+            {asksWhy && o === defaultDeny(options) && (
+              <Button
+                variant="link" size="sm" className="chat-request__why" disabled={sending} testId={`approval-why-${request.requestId}`}
+                onClick={() => { setExplaining(true); why.current?.focus(); }}
+              >
+                {tr('Podaj powód')}
+              </Button>
+            )}
+          </Fragment>
+        ))}
       </div>
     </RequestCard>
   );
