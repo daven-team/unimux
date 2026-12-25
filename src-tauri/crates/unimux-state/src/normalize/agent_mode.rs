@@ -2,6 +2,8 @@
 //!
 //! The twin of `normalizeAgentModeSettings` (src/shared/chat.ts); the normalize goldens check both byte for byte.
 
+use std::collections::BTreeSet;
+
 use super::js;
 use super::providers::{is_chat_model, is_provider_key};
 use serde_json::{Map, Value};
@@ -11,6 +13,8 @@ use unimux_providers::is_effort;
 const MAX_OPEN_THREADS: usize = 20;
 /// At most this many agents have a last choice.
 const MAX_LAST_CHOICES: usize = 100;
+/// `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// A finite number floored and clamped to `[min, max]`; anything else is `fallback`.
 fn clamp_int(v: Option<&Value>, min: f64, max: f64, fallback: u32) -> Value {
@@ -25,7 +29,7 @@ fn effort(raw: Option<&Value>) -> Value {
 }
 
 /// `normalizeLastChoice(v)`: the choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest
-/// 100, None without any.
+/// 100 by `at`, None without any.
 fn last_choice(v: Option<&Value>) -> Option<Value> {
     let mut choices: Vec<(String, Value)> = Vec::new();
     for (agent_ref, raw) in js::record(v)? {
@@ -40,6 +44,7 @@ fn last_choice(v: Option<&Value>) -> Option<Value> {
         choice.insert("provider".into(), Value::from(provider));
         choice.insert("model".into(), model);
         choice.insert("effort".into(), effort(Some(raw)));
+        choice.insert("at".into(), clamp_int(js::get(Some(raw), "at"), 0.0, MAX_SAFE_INTEGER, 0));
         let base = js::get(Some(raw), "base");
         if js::record(base).is_some() {
             let model = js::get(base, "model").and_then(Value::as_str).filter(|m| is_chat_model(m));
@@ -50,8 +55,13 @@ fn last_choice(v: Option<&Value>) -> Option<Value> {
         }
         choices.push((agent_ref.clone(), Value::Object(choice)));
     }
-    let old = choices.len().saturating_sub(MAX_LAST_CHOICES);
-    (!choices.is_empty()).then(|| Value::Object(choices.drain(old..).collect()))
+    let mut by_age: Vec<usize> = (0..choices.len()).collect();
+    by_age.sort_by_key(|&i| choices[i].1["at"].as_i64());
+    let newest: BTreeSet<usize> = by_age.into_iter().rev().take(MAX_LAST_CHOICES).collect();
+    // A choice keeps its place among the others, as in an edit of the state.
+    let kept: Map<String, Value> =
+        choices.into_iter().enumerate().filter(|(i, _)| newest.contains(i)).map(|(_, choice)| choice).collect();
+    (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
 /// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `auto` only when exactly `auto`,
@@ -106,6 +116,23 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_choice_made_again_is_the_newest_after_an_edit_of_the_state() {
+        let choice = |at: u64| json!({ "provider": "claude", "model": null, "effort": "high", "at": at });
+        let agent = |i: u64| format!("unimux:a{i}");
+        let state = |choices: Map<String, Value>| json!({ "agentMode": { "lastChoice": choices } });
+        let first: Map<String, Value> = (0..100).map(|i| (agent(i), choice(i + 1))).collect();
+        let apply = |now: &Map<String, Value>, i: u64, at: u64| {
+            let mut next = now.clone();
+            next.insert(agent(i), choice(at));
+            let merged = crate::edits::merge_state_edit(&state(now.clone()), &state(now.clone()), &state(next));
+            normalize_agent_mode(merged.get("agentMode"))["lastChoice"].as_object().unwrap().clone()
+        };
+        let kept = apply(&apply(&first, 0, 500), 100, 501);
+        assert_eq!(kept.len(), 100);
+        assert_eq!([0, 1, 2, 100].map(|i| kept.contains_key(&agent(i))), [true, false, true, true]);
+    }
 
     #[test]
     fn agent_mode_matches_the_ts_normalizer() {

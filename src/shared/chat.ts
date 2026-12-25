@@ -348,6 +348,8 @@ export interface AgentModeSettings {
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
 export interface LastModelChoice extends ModelChoice {
   provider: ProviderId;
+  /** When the user chose, in ms: past the limit the oldest choices go. The order of the keys does not tell, a changed one keeps its place. */
+  at: number;
   base?: ModelChoice;
 }
 
@@ -372,7 +374,7 @@ export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typ
 export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback;
 
-/** The choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest 100, undefined without any. */
+/** The choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest 100 by `at`, undefined without any. */
 function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | undefined {
   if (!isRecord(v)) return undefined;
   const out: [string, LastModelChoice][] = [];
@@ -380,13 +382,15 @@ function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | unde
     if (!agentRef.includes(':') || !isRecord(raw) || !isProviderKey(raw.provider)) continue;
     const model = raw.model ?? null;
     if (model !== null && !isChatModel(model)) continue;
-    const choice: LastModelChoice = { provider: raw.provider, model, effort: isEffort(raw.effort) ? raw.effort : null };
+    const at = clampInt(raw.at, 0, Number.MAX_SAFE_INTEGER, 0);
+    const choice: LastModelChoice = { provider: raw.provider, model, effort: isEffort(raw.effort) ? raw.effort : null, at };
     if (isRecord(raw.base)) {
       choice.base = { model: isChatModel(raw.base.model) ? raw.base.model : null, effort: isEffort(raw.base.effort) ? raw.base.effort : null };
     }
     out.push([agentRef, choice]);
   }
-  return out.length ? Object.fromEntries(out.slice(-MAX_LAST_CHOICES)) : undefined;
+  const newest = new Set([...out].sort(([, a], [, b]) => a.at - b.at).slice(-MAX_LAST_CHOICES));
+  return out.length ? Object.fromEntries(out.filter((entry) => newest.has(entry))) : undefined;
 }
 
 /**

@@ -238,14 +238,16 @@ function edgeStates() {
   out.push({ ...base(), settings: { providers: Object.fromEntries(efforts.map((defaultEffort, i) => [`p${i}`, { defaultModel: 'm', defaultEffort, hiddenModels: ['x'] }])) } });
   for (const sendKey of ['modEnter', 'enter', true, null]) out.push({ ...base(), settings: { agentMode: { sendKey, turnSteps: 'open', caps: { perDay: 9 } } } });
   out.push({ ...base(), settings: { agentMode: { lastChoice: {
-    'builtin:claude': { provider: 'claude', model: 'opus[1m]', effort: 'high', extra: 1 },
-    'unimux:reviewer': { base: { effort: 'low', model: 'gpt-5' }, effort: 'High', model: null, provider: 'codex' },
-    'unimux:own': { provider: 'opencode', model: 'zai/glm-5:free', base: { model: 'bad model', effort: 5 } },
+    'builtin:claude': { provider: 'claude', model: 'opus[1m]', effort: 'high', at: 1770000000000.5, extra: 1 },
+    'unimux:reviewer': { base: { effort: 'low', model: 'gpt-5' }, effort: 'High', model: null, provider: 'codex', at: -1 },
+    'unimux:own': { provider: 'opencode', model: 'zai/glm-5:free', base: { model: 'bad model', effort: 5 }, at: '7' },
     'unimux:nobase': { provider: 'pi', effort: 'max', base: 'x' },
     'unimux:model': { provider: 'pi', model: 'a b' }, 'unimux:brackets': { provider: 'pi', model: 'a[1m]b' }, 'unimux:empty': { provider: 'pi', model: 'a[]' }, 'unimux:number': { provider: 'pi', model: 4 },
     'unimux:provider': { provider: 'NO', model: 'm' }, 'unimux:none': { model: 'm' }, 'unimux:text': 'x', noAgent: { provider: 'pi', model: 'm' },
   }, sendKey: 'modEnter', future: 1 } } });
   out.push({ ...base(), settings: { agentMode: { lastChoice: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: `m${i}`, effort: null }])) } } });
+  // The newest by their time, wherever they stand; equal times go by their place.
+  out.push({ ...base(), settings: { agentMode: { lastChoice: Object.fromEntries(Array.from({ length: 103 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: `m${i}`, effort: null, at: i === 0 ? 900 : i < 5 ? 10 : 1e17 - i }])) } } });
   for (const lastChoice of [{}, [], 'x', null, { 'unimux:a': {} }]) out.push({ ...base(), settings: { agentMode: { lastChoice } } });
   for (const dashboardScriptsPaused of [true, false, 'yes']) out.push({ ...base(), settings: { dashboardScriptsPaused } });
   for (const routinesEnabled of [true, false, 'yes']) out.push({ ...base(), settings: { routinesEnabled } });

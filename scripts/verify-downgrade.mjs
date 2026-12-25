@@ -65,7 +65,7 @@ const NEW_SETTINGS = {
   agentMode: {
     maxLiveSessions: 3, idleStopMinutes: 10, approvalTimeoutMinutes: 30, defaultPermission: 'ask', openThreads: [], archiveAfterDays: 14,
     caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 7 },
-    sendKey: 'modEnter', lastChoice: { 'unimux:qa-agent': { provider: 'opencode', model: 'glm-5', effort: 'high', base: { model: null, effort: null } } },
+    sendKey: 'modEnter', lastChoice: { 'unimux:qa-agent': { provider: 'opencode', model: 'glm-5', effort: 'high', at: 1770000000000, base: { model: null, effort: null } } },
   },
   agentModeNoticeSeen: true,
   usagePlans: { 'acct-0123456789abcdef': { planId: 'max-5x', monthlyUsd: 100, currency: 'USD' } },

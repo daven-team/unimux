@@ -124,7 +124,7 @@ export const RULES = [
     'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission', 'agentMode.turnSteps', 'agentMode.sendKey',
     'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'memberWorktrees'].map((field) => [`settings.${field}`, 'keep']),
   ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
-  ...['provider', 'model', 'effort', 'base.model', 'base.effort'].map((field) => [`settings.agentMode.lastChoice{}.${field}`, 'keep']),
+  ...['provider', 'model', 'effort', 'at', 'base.model', 'base.effort'].map((field) => [`settings.agentMode.lastChoice{}.${field}`, 'keep']),
   ...['enabled', 'updatesBy', 'defaultModel', 'defaultEffort', 'hiddenModels[]', 'env[].name'].map((field) => [`settings.providers{}.${field}`, 'keep']),
   ['settings.providers{}.binaryPath', 'program'], ['settings.providers{}.env[].value', 'blank'],
   ['settings.customProviders[].id', 'id'], ['settings.customProviders[].name', 'text'], ['settings.customProviders[].command', 'program'],
