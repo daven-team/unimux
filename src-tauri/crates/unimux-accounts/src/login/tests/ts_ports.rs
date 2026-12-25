@@ -706,6 +706,28 @@ async fn ts_first_login_is_offered_as_main_only_without_a_main_login() {
     }
 }
 
+/// Without a main login and without a config the account could not be made main afterwards: it is signed in as main at once.
+#[tokio::test(start_paused = true)]
+async fn the_first_login_without_a_config_signs_claude_code_itself_in() {
+    let main = json!({ "provider": "claude", "target": { "type": "main" } });
+    let card = json!({ "provider": "claude", "target": { "type": "account", "id": "a" } });
+    let codex = json!({ "provider": "codex", "target": { "type": "new" } });
+    for (has_main, can, becomes_main) in
+        [(Some(false), false, true), (Some(false), true, false), (Some(true), false, false), (None, false, false)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Fake::new(dir.path());
+        *fake.has_main.lock() = has_main;
+        fake.can_make_main.store(can, Ordering::SeqCst);
+        let m = manager(&fake);
+        let started = m.first_login_is_main(&new_request()).await;
+        assert_eq!(started, if becomes_main { main.clone() } else { new_request() }, "{has_main:?} {can}");
+        for other in [&main, &card, &codex, &json!(null)] {
+            assert_eq!(m.first_login_is_main(other).await, *other);
+        }
+    }
+}
+
 /// auth-first-login "a duplicate names the record that really holds the account: the main login or a saved card"
 #[tokio::test(start_paused = true)]
 async fn ts_first_login_duplicate_names_the_main_login_or_the_saved_card() {

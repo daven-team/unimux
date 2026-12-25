@@ -180,6 +180,15 @@ describe('RailUsage', () => {
     expect(get('usage-card-claude:main')!.textContent).toContain('?');
     expect(get('usage-card-claude:main')!.textContent).not.toContain('0%');
   });
+  it('offers no exchange of the main account before Claude Code has a sign-in or a config', async () => {
+    const saved = card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false });
+    await rail({ providers: [saved, card({ accountId: 'claude:main', email: undefined, status: 'signedOut' })], noClaudeConfig: true });
+    await click('usage-ring-claude');
+    expect(get('usage-sign-in')!.textContent).toBe('Zaloguj się do Claude');
+    await click('usage-card-menu-claude:s1');
+    expect([...document.querySelectorAll('[data-testid="context-menu-item"]')].map((i) => i.textContent)).toEqual(['Skopiuj diagnostykę', 'Usuń konto']);
+    await act(async () => { menus.closeMenu(); });
+  });
   it('keeps the account menu, the sign-in button and the removal of an expired main card', async () => {
     const saved = card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false, windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });
     await rail({ providers: [card({ status: 'expired' }), saved, card({ accountId: 'claude:out', email: undefined, status: 'signedOut', active: false })] });

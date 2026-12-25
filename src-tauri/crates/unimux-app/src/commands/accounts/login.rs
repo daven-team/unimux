@@ -105,6 +105,7 @@ impl Logins {
     /// `startLogin(request)` of the accounts IPC.
     pub async fn start(&self, accounts: &ClaudeAccounts, request: &Value) -> LoginStartResult {
         let Some(req) = request.as_object() else { return LoginStartResult::refused("invalid request") };
+        let request = &self.claude.first_login_is_main(request).await;
         // Still held after that: the checks below answer "busy".
         let _ = tokio::time::timeout(SLOT_WAIT, accounts.slot.idle()).await;
         let busy = || accounts.slot.is_running() || accounts.slot.is_codex_running();
@@ -711,16 +712,31 @@ mod tests {
         });
         // A new account is offered as main only once Claude Code has its config.
         let deps = ClaudeDeps(shared.clone());
-        assert!(!deps.can_make_main().await);
-        std::fs::create_dir_all(dir.path().join("home").join(".claude")).unwrap();
-        std::fs::write(dir.path().join("home").join(".claude.json"), "{}").unwrap();
-        assert!(deps.can_make_main().await);
-
+        assert!(!deps.can_make_main().await && accounts.needs_first_login());
+        assert_eq!(accounts.signed_in(), Some(false));
+        // Until then the first one is a sign-in to Claude Code itself (which waits for an account change, a new card does not).
         let store = Arc::new(CodexAccountsStore::new(dir.path().join("codex-accounts")));
         let logins = Logins {
             claude: LoginManager::new(Arc::new(deps), LoginTimings::CLAUDE, rt.clone()),
-            codex: CodexLoginManager::new(Arc::new(CodexDeps { shared, store }), LoginTimings::CODEX, rt),
+            codex: CodexLoginManager::new(Arc::new(CodexDeps { shared: shared.clone(), store }), LoginTimings::CODEX, rt),
         };
+        std::fs::create_dir_all(accounts.backup_dir()).unwrap();
+        std::fs::write(accounts.backup_dir().join("left"), "").unwrap();
+        let new_account = json!({ "provider": "claude", "target": { "type": "new" } });
+        assert_eq!(logins.start(&accounts, &new_account).await, LoginStartResult::refused("pending"));
+        std::fs::remove_dir_all(accounts.backup_dir()).unwrap();
+        // An account of another build that was saved on its own does not sign Claude Code in.
+        let (id, _) = accounts.store.prepare().unwrap();
+        accounts.store.commit(&unimux_accounts::store::ManagedAccount { id, ..Default::default() }).unwrap();
+        assert_eq!((accounts.signed_in(), accounts.needs_first_login()), (Some(true), true));
+        std::fs::create_dir_all(dir.path().join("home").join(".claude")).unwrap();
+        std::fs::write(dir.path().join("home").join(".claude.json"), "{}").unwrap();
+        assert!(ClaudeDeps(shared).can_make_main().await && !accounts.needs_first_login());
+        std::fs::remove_file(dir.path().join("home").join(".claude.json")).unwrap();
+        std::fs::write(dir.path().join("home").join(".claude").join(".credentials.json"), r#"{"claudeAiOauth":{}}"#).unwrap();
+        assert_eq!((accounts.signed_in(), accounts.needs_first_login()), (Some(true), false), "signed in: nothing is missing");
+        std::fs::write(dir.path().join("home").join(".claude").join(".credentials.json"), "{").unwrap();
+        assert_eq!(accounts.signed_in(), None, "Claude Code writes the file right now");
         for provider in ["claude", "codex"] {
             for (held_ms, answer) in [(100, "invalid request"), (10_000, "busy")] {
                 let slot = accounts.slot.clone();

@@ -4,7 +4,8 @@
 //    for the pasted code and writes fake credentials into CLAUDE_CONFIG_DIR): the account is added (no "already added"),
 //    offered as main, made main, and its limits show.
 // B) No `claude` anywhere: the login offers the install, the install (a fake command copying the fake CLI into
-//    ~/.local/bin) succeeds and the login starts by itself.
+//    ~/.local/bin) succeeds and the login starts by itself. Without ~/.claude.json nothing could be made main afterwards, so
+//    it signs Claude Code itself in: no offer, the page says connected.
 // Fake home, fake tokens, a local fake usage endpoint, cmd as the shell, PATH without the real CLI, MC_CLI_NO_REGISTRY=1.
 // Run: npm run build:check && node scripts/verify-first-login-ui.mjs [shots dir]   (default: <tmp>/unimux-first-login-shots)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,10 +32,14 @@ const shoot = async (app, name) => {
 /** A stand-in for `claude`: version, auth status and an `auth login` that waits for a pasted code like the real one. */
 const FAKE_CLAUDE = [
   '@echo off',
+  'set "DIR=%CLAUDE_CONFIG_DIR%"',
+  'set "CONF=%CLAUDE_CONFIG_DIR%\\.claude.json"',
+  'if not defined CLAUDE_CONFIG_DIR set "DIR=%USERPROFILE%\\.claude"',
+  'if not defined CLAUDE_CONFIG_DIR set "CONF=%USERPROFILE%\\.claude.json"',
   'if "%1"=="--version" ( echo 2.1.99 ^(Claude Code^) & exit /b 0 )',
   'if not "%1"=="auth" exit /b 1',
   'if "%2"=="status" (',
-  '  if exist "%CLAUDE_CONFIG_DIR%\\.credentials.json" ( echo {"loggedIn":true,"email":"maksy@example.com","orgName":"Org"} ) else ( echo {"loggedIn":false} )',
+  '  if exist "%DIR%\\.credentials.json" ( echo {"loggedIn":true,"email":"maksy@example.com","orgName":"Org"} ) else ( echo {"loggedIn":false} )',
   '  exit /b 0',
   ')',
   'if not "%2"=="login" exit /b 1',
@@ -42,8 +47,9 @@ const FAKE_CLAUDE = [
   'set CODE=',
   'set /p CODE=Paste code here if prompted ^> ',
   'if not "%CODE%"=="fake-code#fake-state" ( echo Invalid code & exit /b 1 )',
-  'echo {"claudeAiOauth":{"accessToken":"fake-access-maksy","refreshToken":"fake-refresh-maksy","expiresAt":9999999999999,"scopes":["user:inference"],"subscriptionType":"pro"}}> "%CLAUDE_CONFIG_DIR%\\.credentials.json"',
-  'echo {"oauthAccount":{"emailAddress":"maksy@example.com","accountUuid":"fake-uuid-maksy","organizationUuid":"fake-org-1","organizationName":"Org"}}> "%CLAUDE_CONFIG_DIR%\\.claude.json"',
+  'if not exist "%DIR%" mkdir "%DIR%"',
+  'echo {"claudeAiOauth":{"accessToken":"fake-access-maksy","refreshToken":"fake-refresh-maksy","expiresAt":9999999999999,"scopes":["user:inference"],"subscriptionType":"pro"}}> "%DIR%\\.credentials.json"',
+  'echo {"oauthAccount":{"emailAddress":"maksy@example.com","accountUuid":"fake-uuid-maksy","organizationUuid":"fake-org-1","organizationName":"Org"}}> "%CONF%"',
   'echo Login successful.',
   'echo Your organization may apply global configuration to Claude Code.',
   'exit /b 0',
@@ -170,9 +176,12 @@ try {
     await shoot(app, 'B3-installed-login-follows.png');
     await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude' && !document.querySelector(${js(tid('dialog-install'))})`, 'login started by itself', 15_000);
     await pasteCode(app, true);
-    await app.until(`!!document.querySelector(${js(tid('dialog-auth-make-main'))})`, 'added and offered as main', 30_000);
-    await shoot(app, 'B4-added-after-install.png');
+    await app.until(`!document.querySelector(${js(tid('dialog-auth'))})`, 'signed in, the window closed', 30_000);
+    await app.until(`document.querySelector(${js(tid('provider-detail-claude'))})?.querySelector('header')?.textContent.includes('Połączony')`, 'the page says connected', 30_000);
+    await shoot(app, 'B4-signed-in-after-install.png');
   } finally { await app.close(); }
+  const main = JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8'));
+  if (main.claudeAiOauth?.refreshToken !== 'fake-refresh-maksy') throw new Error('Claude Code itself is not signed in');
   console.log('OK B: install offered and the login continued');
 } catch (error) { failed = true; console.error('FAIL B:', error.message); } finally { removeScratch(rootB); server.close(); }
 
