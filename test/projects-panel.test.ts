@@ -112,17 +112,20 @@ describe('ProjectsPanel', () => {
       projectFolders: [{ id: 'f', name: 'Klienci', collapsed: true, projectIds: ['q'] }], sidebarOrder: ['p', 'f'],
     });
     const mark = (id: string) => [...get(id)!.querySelectorAll<HTMLElement>('[data-testid^="badge-"]')].map((el) => `${el.dataset.testid} ${el.querySelector<HTMLElement>('.smark')!.title}`);
-    expect(mark('project-grid-g1')).toEqual(['badge-needsYou Potrzebują Cię: 1, Gotowe: 1']);
+    expect(mark('project-grid-g1')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe']);
     expect(get('project-grid-g1')!.querySelector<HTMLElement>('.smark')!.dataset.state).toBe('ask');
-    expect(mark('project-grid-g2')).toEqual(['badge-working Pracuje: 1']);
-    expect(mark('project-item-p')).toEqual(['badge-needsYou Potrzebują Cię: 1, Gotowe: 1, Pracuje: 1']);
+    expect(mark('project-grid-g2')).toEqual(['badge-working Pracuje']);
+    expect(mark('project-item-p')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe, Pracuje']);
     expect(mark('project-folder-f')).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
+    // The number of the cells must not read as the number of an error.
+    await act(async () => store.setUi({ waits: { a: { kind: 'question', since: 1 }, b: { kind: 'permission', since: 2 }, c: { kind: 'failed', code: 3, since: 2 } }, statuses: { c: 'exited' } }));
+    expect([mark('project-grid-g1'), mark('project-grid-g2')]).toEqual([['badge-needsYou Potrzebują Cię (komórki: 2)'], ['badge-failed Błąd']]);
     // The permission is given and its turn ends; the first turn was read.
     await act(async () => store.setUi({ waits: { a: { kind: 'done', since: 1, seenAt: 3 }, b: { kind: 'done', since: 4 }, d: { kind: 'limit', error: 'usage-limit', since: 5 } } }));
-    expect(mark('project-grid-g1')).toEqual(['badge-unread Gotowe: 1']);
+    expect(mark('project-grid-g1')).toEqual(['badge-unread Gotowe']);
     expect(get('project-grid-g1')!.querySelector<HTMLElement>('.smark')!.dataset.state).toBe('done');
-    expect(mark('project-folder-f')).toEqual(['badge-limit Osiągnięto limit użycia: 1']);
+    expect(mark('project-folder-f')).toEqual(['badge-limit Osiągnięto limit użycia']);
     await act(async () => store.setUi({ statuses: {}, waits: { a: { kind: 'done', since: 1, seenAt: 3 } } }));
     expect(container.querySelector('[data-testid^="badge-"]')).toBeNull();
   });

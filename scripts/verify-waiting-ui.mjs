@@ -149,9 +149,9 @@ try {
   // One mark per tab and project, the most important state; how many cells are in each is in its tooltip.
   const markIn = (testId) => main.evaluate(`[...document.querySelectorAll(${js(`${tid(testId)} ${tidStart('badge-')}`)})].map((b) => b.dataset.testid + ' ' + b.querySelector('[title]').title).join(' | ')`);
   const expectMark = async (testId, wanted, label) => { const got = await markIn(testId); check(got === wanted, label, got); };
-  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię: 2, Gotowe: 1', 'a tab with a permission, a question and a finished turn shows that it needs you');
-  await expectMark(`workspace-tab-${tabB}`, 'badge-limit Osiągnięto limit użycia: 1, Gotowe: 1', 'a tab with a limit and a finished turn shows the limit');
-  await expectMark('project-item-p-atlas', 'badge-needsYou Potrzebują Cię: 2, Osiągnięto limit użycia: 1, Gotowe: 2', 'the project adds up its grids');
+  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię (komórki: 2), Gotowe', 'a tab with a permission, a question and a finished turn shows that it needs you');
+  await expectMark(`workspace-tab-${tabB}`, 'badge-limit Osiągnięto limit użycia, Gotowe', 'a tab with a limit and a finished turn shows the limit');
+  await expectMark('project-item-p-atlas', 'badge-needsYou Potrzebują Cię (komórki: 2), Osiągnięto limit użycia, Gotowe (komórki: 2)', 'the project adds up its grids');
 
   // The panel from the rail; the badge counts four (the muted cell is not counted).
   await main.evaluate(`document.querySelector('#waiting-view').click()`);
@@ -183,7 +183,7 @@ try {
   await main.evaluate(`document.querySelector(${js(rowOf(ids.done))}).click()`);
   await main.until(`${store}.ui.focusedCellId === '${ids.done}' && !document.querySelector(${js(rowOf(ids.done))})`, 'the read turn leaves the list');
   check(await main.evaluate(`!!document.querySelector(${js(`${tid(`cell-${ids.done}`)}[data-flash="wait"]`)})`), 'the card flashes');
-  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię: 2', 'a turn that was read counts no more');
+  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię (komórki: 2)', 'a turn that was read counts no more');
   await main.shot('02-after-click');
 
   // Next / previous from the keyboard: the read cell left the list but keeps its place, so "next" goes on from there.

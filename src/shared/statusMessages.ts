@@ -30,5 +30,5 @@ export const statusMessages = {
   'CLI zakończył działanie (kod {code})': ['the CLI has ended (code {code})', 'die CLI wurde beendet (Code {code})', 'la CLI terminó (código {code})', 'la CLI s’est arrêtée (code {code})', 'a CLI terminou (código {code})'],
   'zakończony (kod {code})': ['exited (code {code})', 'beendet (Code {code})', 'finalizado (código {code})', 'terminé (code {code})', 'terminado (código {code})'],
   // The tooltip of the mark of a tab or a project: how many cells are in a state (stateMessages.ts).
-  '{state}: {count}': ['{state}: {count}', '{state}: {count}', '{state}: {count}', '{state} : {count}', '{state}: {count}'],
+  '{state} (komórki: {count})': ['{state} (cells: {count})', '{state} (Zellen: {count})', '{state} (celdas: {count})', '{state} (cellules : {count})', '{state} (células: {count})'],
 } as const;

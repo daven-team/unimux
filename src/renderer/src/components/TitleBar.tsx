@@ -456,7 +456,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                   <span data-testid="tab-label" className="workspace-tab-label">{tabLabels.get(t.id) ?? t.name}</span>
                 )}
                 <span className="workspace-tab-size">{describeLayout(t.layout)}</span>
-                <StatusBadges counts={counts} />
+                <StatusBadges counts={counts} isPlaceKept />
                 {closeButton(() => void closeTab(project.id, t.id), true)}
               </div>
             );
