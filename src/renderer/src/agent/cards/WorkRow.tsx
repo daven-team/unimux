@@ -83,6 +83,9 @@ export function refusedSteps(entries: readonly Entry[], onlySure = false): Reado
   return refused;
 }
 
+/** The steps that ended only because the user stopped the turn. */
+export const stoppedSteps = (entries: readonly Entry[]): ChatItem[] => entries.flatMap((entry) => (entry.kind === 'item' && entry.isStopped ? [entry.item] : []));
+
 /**
  * `entries`: the steps, the requests between them and the end of the turn. An open one has its steps in the rows after it. While
  * the first steps of a long turn are not loaded, nobody knows how many there were.
@@ -93,7 +96,8 @@ export function WorkRow({ turnId, isOpen, isCut, entries }: WorkOf & { entries: 
   const end = entries.find((e) => e.kind === 'turnEnd');
   const time = end?.kind === 'turnEnd' ? turnTime(end) : null;
   const refused = refusedSteps(entries);
-  const failed = steps.filter((item) => hasFailed(item) && !refused.has(item)).length;
+  const stopped = stoppedSteps(entries);
+  const failed = steps.filter((item) => hasFailed(item) && !refused.has(item) && !stopped.includes(item)).length;
   return (
     <div className="chat-steps chat-work">
       {/* The list keeps the row in its place by the class (`onClickCapture`). */}

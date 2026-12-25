@@ -34,7 +34,7 @@ export interface UsageInfo {
 
 export type Entry =
   | { kind: 'user'; id: string; turnId: string | null; text: string; attachments: Attachment[]; at: number; /** No words of the user: a routine, a workflow or another agent wrote it. */ isAutomatic?: true }
-  | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true; /** When the request that held it was answered. */ resumedAt?: number }
+  | { kind: 'item'; item: ChatItem; streaming: boolean; /** A subagent that ended after its turn. */ isLate?: true; /** When the request that held it was answered. */ resumedAt?: number; /** It ended with its turn, which was interrupted, and nothing says that it failed. */ isStopped?: true }
   | { kind: 'approval'; request: ApprovalRequest; outcome: ApprovalOutcome | null }
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null; /** The end of unimux stopped it, not the user. */ isCutOff?: true }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string> };
@@ -218,6 +218,20 @@ function joinedEntry(before: Entry | undefined, entry: Entry, version: number): 
   return item === entry.item && resumedAt === entry.resumedAt ? entry : made({ ...entry, item, resumedAt }, version);
 }
 
+/** A step that ended this shortly before its turn ended with it. A hidden window hears of both up to half a second later. */
+const WITH_TURN_MS = 1000;
+
+/** Whether a step ended as failed without a word about why. */
+function endedUntold(item: ChatItem): boolean {
+  if (item.endedAt === null) return false;
+  switch (item.kind) {
+    case 'toolCall': return item.isError && item.resultSummary === null;
+    case 'command': return item.isError === true && item.exitCode === null && item.outputTail === '';
+    case 'subagent': return item.status === 'failed';
+    default: return false;
+  }
+}
+
 const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
 
 /** Two usage reports of one turn as one; `last` names the model. One unpriced part leaves the price unknown. */
@@ -381,6 +395,7 @@ class Draft {
       case 'turnEnded': {
         const { turnId, status, durationMs } = e;
         this.closeStreaming(turnId);
+        if (status.status === 'interrupted') this.markStopped(turnId, at);
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
@@ -534,6 +549,14 @@ class Draft {
     }
     this.entries.set(key, made(entry, this.version));
     this.rowsChanged = true;
+  }
+
+  /** The service ends the open steps of a turn as failed, right before the end of that turn: here the user knows better. */
+  private markStopped(turnId: string, at: number): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.kind !== 'item' || entry.item.turnId !== turnId || !endedUntold(entry.item)) continue;
+      if (at - entry.item.endedAt! < WITH_TURN_MS) this.put(key, { ...entry, isStopped: true });
+    }
   }
 
   /** Ends the streaming items of a turn (`null`: of every turn). */
