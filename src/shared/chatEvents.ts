@@ -121,6 +121,14 @@ export interface ApprovalQuestion {
 export type Answers = Record<string, string | string[]>;
 /** `closed`: the user wrote something else, or said that it needs no answer. */
 export type QuestionState = 'open' | 'answered' | 'closed';
+/** A question of unimux itself: message keys and their values, never finished text. */
+export interface AppAsk {
+  titleKey: string;
+  params: Record<string, string>;
+  lines: { key: string; params: Record<string, string> }[];
+  /** The button that refuses has the focus. */
+  cancelFirst: boolean;
+}
 export interface ApprovalRequest {
   requestId: string;
   kind: ApprovalKind;
@@ -128,6 +136,8 @@ export interface ApprovalRequest {
   details: unknown;
   options: ApprovalOption[];
   questions?: ApprovalQuestion[];
+  /** Unimux asks, not the agent; no agent can set it. */
+  app?: AppAsk;
 }
 export type ApprovedBy = 'user' | 'timeout' | 'closed';
 export interface ApprovalOutcome {
@@ -136,6 +146,8 @@ export interface ApprovalOutcome {
   by: ApprovedBy;
   /** What the user answered to the questions of the request; absent when one of them is secret, and in older logs. */
   answers?: Answers;
+  /** Why the user refused, in their own words; absent when they only pressed the button. */
+  note?: string;
 }
 
 export interface QueuedMessage {
