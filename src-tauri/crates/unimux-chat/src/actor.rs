@@ -3533,6 +3533,12 @@ impl Actor {
             && outcome.kind == OptionKind::AllowSession
         {
             self.allowed_tools.allow(&tool);
+            // The CLI often asks several times at once: what waits is allowed by the same rule as what comes later.
+            for waiting in self.shared.broker.pending(&self.thread) {
+                if self.tool_requests.get(&waiting.request_id) == Some(&tool) {
+                    self.shared.broker.allow_for_session(&waiting.request_id);
+                }
+            }
         }
         let expired = outcome.by == ApprovedBy::Timeout;
         let unanswered = self.asked.remove(&id).filter(|_| outcome.by != ApprovedBy::User);

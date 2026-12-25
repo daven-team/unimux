@@ -1189,6 +1189,45 @@ async fn the_approval_tool_waits_for_the_user_and_remembers_a_tool_for_the_sessi
     assert_eq!(cards(&h, &t), 3);
 }
 
+/// Claude asks for several calls at once, and the answer for the session was given while the others waited already.
+#[tokio::test(start_paused = true)]
+async fn allowing_a_tool_for_the_session_answers_its_waiting_requests_and_no_others() {
+    use crate::event::{ApprovedBy, OptionKind};
+
+    let h = harness(AdapterCaps::all());
+    let (t, other) = (working_thread(&h).await, working_thread(&h).await);
+    let ask = |thread, input| tokio::spawn(h.svc.approval_from_tool(thread, input));
+    let mcp = |tool: &str, n: u32| serde_json::json!({ "tool_name": format!("mcp__db__{tool}"), "input": { "n": n } });
+    let first = ask(&t, mcp("query", 1));
+    h.settle().await;
+    let answered = h.pending_request(&t);
+    let same = [ask(&t, mcp("query", 2)), ask(&t, mcp("query", 3))];
+    let different = [ask(&t, mcp("write", 4)), ask(&t, bash("ls")), ask(&other, mcp("query", 5))];
+    h.settle().await;
+    assert_eq!(cards(&h, &t), 5);
+
+    h.svc.respond(&answered, pick("allowSession")).await.unwrap();
+    h.settle().await;
+    let allowed = |n: u32| serde_json::json!({ "behavior": "allow", "updatedInput": { "n": n } });
+    assert_eq!(first.await.unwrap(), allowed(1));
+    for (call, n) in same.into_iter().zip([2, 3]) {
+        assert!(call.is_finished(), "request {n} still waits");
+        assert_eq!(call.await.unwrap(), allowed(n));
+    }
+    assert!(different.iter().all(|call| !call.is_finished()));
+    // The log has a decision for each of them.
+    let done = |e: &ThreadEvent| matches!(e, ThreadEvent::ApprovalDone { decision, .. } if (decision.kind, decision.by) == (OptionKind::AllowSession, ApprovedBy::User));
+    assert_eq!(h.events(&t).iter().filter(|e| done(e)).count(), 3);
+    assert_eq!((h.thread(&t).status, h.thread(&other).status), (ThreadStatus::NeedsYou, ThreadStatus::NeedsYou));
+
+    // Allowing once answers one.
+    let more = [ask(&t, bash("pwd")), ask(&t, bash("id"))];
+    h.settle().await;
+    h.svc.respond(&h.pending_request(&other), pick("allowOnce")).await.unwrap();
+    h.settle().await;
+    assert!(more.iter().all(|call| !call.is_finished()));
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_approval_call_ends_with_its_session_and_its_card_with_the_call() {
     use crate::event::ApprovedBy;
