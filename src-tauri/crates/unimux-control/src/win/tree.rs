@@ -139,6 +139,8 @@ pub struct Seen {
     pub has_foreign: bool,
     /// Everything visible was read. When it was not, a password field may be missing in `hidden`.
     pub is_whole: bool,
+    /// The program was asked for every value in it and answered.
+    pub has_values: bool,
     pub is_dialog: bool,
 }
 
@@ -237,6 +239,7 @@ impl Reader {
                 UIA_IsPasswordPropertyId,
                 UIA_IsEnabledPropertyId,
                 UIA_IsDialogPropertyId,
+                UIA_AriaRolePropertyId,
                 UIA_IsInvokePatternAvailablePropertyId,
                 UIA_IsTogglePatternAvailablePropertyId,
                 UIA_IsSelectionItemPatternAvailablePropertyId,
@@ -310,7 +313,8 @@ impl Reader {
                     hidden: Vec::new(),
                     has_foreign: false,
                     is_whole: true,
-                    is_dialog: flag(&root, UIA_IsDialogPropertyId),
+                    has_values: true,
+                    is_dialog: is_dialog(&root),
                 },
             };
             let mut node = building.node(&root, 0).unwrap_or_default();
@@ -335,10 +339,12 @@ impl Reader {
         // SAFETY: plain calls on objects of this thread.
         unsafe {
             if one_by_one {
+                seen.has_values = fields.clone().count() <= MAX_SLOW_VALUES;
                 for field in fields.take(MAX_SLOW_VALUES) {
                     let value = field
                         .pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                         .and_then(|p| p.CurrentValue().map_err(|e| why(&e)));
+                    seen.has_values &= value.is_ok();
                     values.extend(value.ok().map(|value| (field.number, value.to_string())));
                 }
             } else if let Ok(found) = root.FindAllBuildCache(TreeScope_Subtree, &self.has_value, &self.values) {
@@ -351,6 +357,8 @@ impl Reader {
                         values.insert(*number, value.to_string());
                     }
                 }
+            } else {
+                seen.has_values = false;
             }
         }
         let mut documents = MAX_DOCUMENTS;
@@ -457,7 +465,7 @@ impl Building<'_> {
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
             is_open: element.is_open,
-            is_dialog: flag(com, UIA_IsDialogPropertyId),
+            is_dialog: is_dialog(com),
             children: Vec::new(),
         };
         self.seen.elements.insert(number, element);
@@ -499,7 +507,11 @@ impl Building<'_> {
             self.seen.is_whole = false;
             return;
         }
-        for at in 0..unsafe { children.Length() }.unwrap_or(0) {
+        let Ok(count) = (unsafe { children.Length() }) else {
+            self.seen.is_whole = false;
+            return;
+        };
+        for at in 0..count {
             if self.is_full() {
                 return;
             }
@@ -790,6 +802,17 @@ fn flag(element: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> bool {
     property(element, id).and_then(|value| bool::try_from(&value).ok()).unwrap_or(false)
 }
 
+/// Whether an element is a question or another window drawn inside of this one. Not every browser says it to Windows, but all
+/// give the role the page has for it.
+fn is_dialog(element: &IUIAutomationElement) -> bool {
+    let role = property(element, UIA_AriaRolePropertyId).and_then(|role| BSTR::try_from(&role).ok()).unwrap_or_default();
+    flag(element, UIA_IsDialogPropertyId) || is_dialog_role(&role.to_string())
+}
+
+fn is_dialog_role(role: &str) -> bool {
+    role.split_whitespace().any(|role| ["dialog", "alertdialog"].iter().any(|dialog| role.eq_ignore_ascii_case(dialog)))
+}
+
 fn int(element: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> Option<i32> {
     property(element, id).and_then(|value| i32::try_from(&value).ok())
 }
@@ -871,6 +894,12 @@ mod tests {
         // A canvas, or a plain text: nothing works from behind.
         assert_eq!(of(Kind::Other, Patterns::default(), false), None);
         assert_eq!(of(Kind::Field, Patterns { value: true, text: true, ..Patterns::default() }, false), None);
+    }
+
+    #[test]
+    fn a_page_says_what_is_a_question() {
+        assert!(is_dialog_role("dialog") && is_dialog_role("AlertDialog") && is_dialog_role("none dialog"));
+        assert!(!is_dialog_role("") && !is_dialog_role("button") && !is_dialog_role("log"));
     }
 
     #[test]

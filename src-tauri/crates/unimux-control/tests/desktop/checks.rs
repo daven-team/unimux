@@ -512,6 +512,19 @@ async fn a_question_drawn_in_the_window_asks_too() {
     assert_eq!(used.count("pressed 117"), 1);
 }
 
+async fn what_was_not_read_asks_too() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let save = click(number(&desk.look().await, "\"Zapisz\""));
+    desk.run(save.clone()).await.unwrap();
+    assert_eq!((used.count("pressed 101"), desk.user.asked()), (1, 1));
+    used.ask(program::TIPS);
+    assert!(desk.look().await.contains("(not everything could be read)"));
+    *desk.user.says.lock().unwrap() = Said::No;
+    assert_eq!(desk.run(save).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!((used.count("pressed 101"), desk.user.asked()), (1, 2));
+}
+
 /// Puts the window of one program into the window of another, where its lists are.
 fn put_into(inner: isize, outer: isize) {
     let (inner, outer) = (HWND(inner as *mut _), HWND(outer as *mut _));
@@ -533,8 +546,10 @@ async fn another_program_in_the_window_is_hidden() {
     let text = desk.look().await;
     assert_eq!(text.matches("\"Zapisz\"").count(), 1, "{text}");
     assert!(text.contains("(a part of this window belongs to another program: it is hidden)"), "{text}");
+    // What is hidden from the agent may be a question, so also an ordinary press asks here.
+    assert_eq!(desk.user.asked(), 1);
     desk.run(click(number(&text, "\"Zapisz\""))).await.unwrap();
-    assert_eq!((used.count("pressed 101"), other.count("pressed 101")), (1, 0));
+    assert_eq!((used.count("pressed 101"), other.count("pressed 101"), desk.user.asked()), (1, 0, 2));
     // Nor is it in a picture.
     let act = Action::Picture { target: Target::Window(1), area: None };
     let whole = desk.run(act).await.unwrap().picture.unwrap();
@@ -1081,6 +1096,7 @@ const CHECKS: &[Check] = checks![
     a_final_press_asks_every_time,
     a_question_with_an_ok_asks_too,
     a_question_drawn_in_the_window_asks_too,
+    what_was_not_read_asks_too,
     another_program_in_the_window_is_hidden,
     only_its_own_web_view_is_a_part_of_a_window,
     text_goes_into_a_field,

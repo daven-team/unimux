@@ -30,6 +30,7 @@ pub const ADD_END: usize = 12;
 pub const RICH: usize = 13;
 pub const USER_TYPES: usize = 14;
 pub const BROWSER: usize = 15;
+pub const TIPS: usize = 16;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -342,6 +343,16 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     None,
                 );
                 let _ = made;
+            }
+            // More small windows that hang on this one than are read.
+            TIPS => {
+                let (style, tool) = (WS_POPUP | WS_VISIBLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+                let module = Some(GetModuleHandleW(None).unwrap().into());
+                for at in 0..6 {
+                    let (x, y) = (800, 100 + at * 40);
+                    CreateWindowExW(tool, w!("STATIC"), w!("Wskazówka"), style, x, y, 120, 30, Some(window), None, module, None)
+                        .unwrap();
+                }
             }
             // A question that is no window of its own and does not say that it is one.
             DRAW_QUESTION => {

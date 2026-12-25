@@ -311,7 +311,9 @@ impl Server {
         let pid = program::pid_of(open.window);
         let mut is_part = |other| programs.part(other, &open.known).is_some();
         let mut seen = self.reader.read(open.window, pid, &mut is_part).map_err(named)?;
-        for popup in popups(open.window) {
+        let (popups, is_all) = popups(open.window);
+        seen.is_whole &= is_all;
+        for popup in popups {
             let Ok(mut more) = self.reader.read(popup, program::pid_of(popup), &mut is_part) else {
                 seen.is_whole &= !program::exists(popup);
                 continue;
@@ -321,6 +323,7 @@ impl Server {
             }
             seen.is_whole &= more.is_whole;
             seen.has_foreign |= more.has_foreign;
+            seen.has_values &= more.has_values;
             seen.hidden.extend(more.hidden);
             for (number, element) in more.elements {
                 seen.elements.entry(number).or_insert(element);
@@ -553,7 +556,8 @@ impl Server {
         let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
         let title = program::title_of(open.window);
         let is_dialog = seen.is_dialog || is_question(open.window);
-        let around = Around { root: &seen.root, title: &title, is_dialog, is_whole: seen.is_whole && !seen.has_foreign };
+        let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
+        let around = Around { root: &seen.root, title: &title, is_dialog, is_whole };
         if asks_first(&around, number, &element.help, press) && agreed != Some(label.as_str()) {
             return Ok(Reply::Final { button: label });
         }
@@ -748,8 +752,8 @@ fn stem_of(known: &Known) -> String {
     file_stem(known.key.trim_start_matches("package:")).to_string()
 }
 
-/// Menus, lists and tips that hang on a window but are windows themselves.
-fn popups(window: Hwnd) -> Vec<Hwnd> {
+/// Menus, lists and tips that hang on a window but are windows themselves, and whether these are all.
+fn popups(window: Hwnd) -> (Vec<Hwnd>, bool) {
     let pid = program::pid_of(window);
     let mut all = program::windows();
     all.retain(|other| {
@@ -760,8 +764,9 @@ fn popups(window: Hwnd) -> Vec<Hwnd> {
         let owner = unsafe { GetWindow(other.raw(), GW_OWNER) }.ok().map(Hwnd::from);
         matches!(program::class_of(*other).as_str(), "#32768" | "ComboLBox") || owner == Some(window) && !program::is_main(*other)
     });
+    let count = all.len();
     all.truncate(4);
-    all
+    (all, count <= 4)
 }
 
 /// Whether a window asks something: a classic question, or one that keeps the window behind it from being used.
