@@ -1,30 +1,59 @@
-/** The face of an agent: its picture on its colour. A built-in agent has the mark of its provider. */
-import type { CSSProperties } from 'react';
-import { ProviderIcon } from '../components/ProviderIcons';
-import { useI18n } from '../i18n';
+/** The face of an agent wherever it shows. One that comes with its provider also has the mark of the provider, where there is room. */
 import { cx } from '../ui/cx';
-import { Icon, type IconSize } from '../ui/Icon';
+import type { FaceMood } from '../../../shared/agentFaces';
+import { ProviderIcon } from '../components/ProviderIcons';
+import { StatusMark, type StatusKind } from '../components/StatusMark';
+import { useI18n } from '../i18n';
 import type { AgentSummary } from './agentDirectory';
+import { AgentFace } from './FaceSvg';
 import './agentAvatar.css';
 
-const SIZES = {
-  xs: { icon: 14, className: undefined },
-  sm: { icon: 14, className: 'agent-avatar--sm' },
-  lg: { icon: 20, className: 'agent-avatar--lg' },
-} as const satisfies Record<string, { icon: IconSize; className?: string }>;
+/** `live`: the line of a chat that says what the agent does. */
+export const AVATAR_PX = { xs: 16, sm: 20, live: 28, md: 32, lg: 40, xl: 88 } as const;
+export type AvatarSize = keyof typeof AVATAR_PX;
+
+export type AvatarAgent = Pick<AgentSummary, 'provider' | 'color' | 'face' | 'builtin'>;
 
 export interface AgentAvatarProps {
-  agent: Pick<AgentSummary, 'provider' | 'color' | 'icon'>;
-  /** `xs`: the picture alone, for a line of small text. */
-  size?: keyof typeof SIZES;
+  agent: AvatarAgent;
+  size?: AvatarSize;
+  /** From `moodOf`. */
+  mood?: FaceMood;
+  /** The mark of a state at the lower right, where no text beside it has one. */
+  mark?: StatusKind;
 }
 
 /** Decoration: the name of the agent always stands next to it. */
-export function AgentAvatar({ agent: { provider, color, icon }, size = 'sm' }: AgentAvatarProps) {
-  const { icon: iconSize, className } = SIZES[size];
+export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 'sm', mood = 'idle', mark }: AgentAvatarProps) {
+  const px = AVATAR_PX[size];
   return (
-    <span className={cx('agent-avatar', className)} data-agent-icon={icon} data-user-color={icon && ''} style={icon && { '--agent-color': color } as CSSProperties} aria-hidden="true">
-      {icon ? <Icon name={icon} size={iconSize} /> : <ProviderIcon provider={provider} size={iconSize} />}
+    <span className={cx('agent-avatar', `agent-avatar--${size}`)} data-agent-icon={face} data-mood={mood} data-user-color="" aria-hidden="true">
+      <AgentFace face={face} color={color} mood={mood} size={px} canMove={size === 'live' || px >= AVATAR_PX.lg} />
+      {builtin && px >= AVATAR_PX.md && <span className="agent-avatar__provider"><ProviderIcon provider={provider} size={size === 'xl' ? 20 : 12} /></span>}
+      {mark && <StatusMark kind={mark} className="agent-avatar__mark" />}
+    </span>
+  );
+}
+
+const GROUP_PX = { sm: 12, md: 19, lg: 24 } as const;
+
+/** The first two of a group, one a little over the other, in the place of one face. */
+export function AgentAvatarPair({ agents, size = 'md' }: { agents: readonly AvatarAgent[]; size?: keyof typeof GROUP_PX }) {
+  if (agents.length < 2) return agents[0] ? <AgentAvatar agent={agents[0]} size={size} /> : null;
+  return (
+    <span className={cx('agent-avatar', `agent-avatar--${size}`, 'agent-avatar--pair')} aria-hidden="true">
+      {agents.slice(0, 2).map(({ face, color }, i) => <AgentFace key={i} face={face} color={color} size={GROUP_PX[size]} isCutOut={i > 0} />)}
+    </span>
+  );
+}
+
+const MAX_IN_ROW = 3;
+
+/** The first three of several agents side by side; the text beside it says how many more there are. */
+export function AgentAvatarRow({ agents, size = 'sm' }: { agents: readonly (AvatarAgent & { mood?: FaceMood })[]; size?: 'xs' | 'sm' | 'live' }) {
+  return (
+    <span className="agent-avatar-row" aria-hidden="true">
+      {agents.slice(0, MAX_IN_ROW).map(({ face, color, mood }, i) => <AgentFace key={i} face={face} color={color} mood={mood} size={AVATAR_PX[size]} isCutOut={i > 0} />)}
     </span>
   );
 }

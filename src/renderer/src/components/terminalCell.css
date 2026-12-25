@@ -101,7 +101,7 @@
 
 .terminal-cell .cell-head .cell-muted { flex: none; display: inline-flex; color: var(--text-secondary); }
 
-/* The status badge beside the actions (working: warning, needs you: --status-waiting, done: ok, an error: danger). 1.0.7: it
+/* The status badge beside the actions (needs you: --status-waiting, done: ok, an error: danger, else neutral). 1.0.7: it
    comes before the details and the name (they shrink first), up to about half of the header; only a longer reason
    ellipsizes (its full text is the title). */
 .terminal-cell .cell-head .cell-status { flex: 0 1 auto; max-width: 52%; min-width: 0; }

@@ -114,7 +114,7 @@ describe('agents with files in the list', () => {
     files = [entry('unimux:reviewer', {}, { description: 'Reads diffs. Use it often.', unimux: fields({ provider: 'codex' }) }), entry('project:p:reviewer'), entry('user:tester', {}, { unimux: fields({ displayName: 'QA friend', title: 'Runs tests', icon: 'chart' }) })];
     await changed();
     const row = (slug: string) => q(`agent-item-${slug}`);
-    expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['eye', 'chart']);
+    expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['owl', 'frog']);
     expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerunimuxReads diffs', 'reviewerProjectAbout reviewer', 'QA friendRuns tests']);
     expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('QA friend\ntester\nRuns tests\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
@@ -467,16 +467,15 @@ describe('agent editor', () => {
   it('gives an agent a name to show, a job, first tasks and a face, and takes the face back', async () => {
     await open({ agentRef: 'unimux:reviewer' });
     const face = () => document.querySelector('.catalog-editor__face [data-agent-icon]')!.getAttribute('data-agent-icon');
-    expect(face()).toBe('eye');
-    await click(q('agent-editor-icon-shield'));
-    expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['shield', 'true']);
+    const chosen = () => [...document.querySelectorAll('.catalog-editor__face [aria-checked="true"]')].map((el) => el.getAttribute('aria-label'));
+    // What fits the name is shown as chosen, and a click on it keeps it.
+    expect([face(), chosen()[0]]).toEqual(['owl', 'Owl']);
+    await click(q('face-bear'));
+    await click(q('face-color-3'));
+    expect([face(), chosen()]).toEqual(['bear', ['Bear', 'Color 3']]);
     await click(q('agent-editor-face-auto'));
-    expect([face(), q('agent-editor-icon-shield').getAttribute('aria-pressed')]).toEqual(['eye', 'false']);
-    // Without a colour of its own it has the one the app gives it.
-    const auto = document.querySelector<HTMLElement>('.catalog-swatch--auto')!;
-    expect([auto.getAttribute('aria-label'), auto.title, auto.getAttribute('aria-pressed')]).toEqual(['Color chosen automatically', 'Color chosen automatically', 'true']);
-    expect(auto.style.getPropertyValue('--catalog-swatch')).toMatch(/^#[0-9a-f]{6}$/i);
-    await click(q('agent-editor-icon-tag'));
+    expect([face(), (q('agent-editor-face-auto') as HTMLButtonElement).disabled]).toEqual(['owl', true]);
+    await click(q('face-owl'));
     await typeInto(field('agent-editor-display-name'), 'My reviewer');
     await typeInto(field('agent-editor-job'), 'Reads diffs');
     await typeInto(field('agent-editor-starters'), '1\n2\n3\n4');
@@ -486,7 +485,7 @@ describe('agent editor', () => {
     await typeInto(field('agent-editor-starters'), 'Check my changes\n\nCheck the branch\n');
     await click(q('agent-editor-save'));
     expect(save.mock.calls[0][1]).toEqual({
-      ...files[0].def, unimux: { ...files[0].def.unimux, icon: 'tag', displayName: 'My reviewer', title: 'Reads diffs', starters: ['Check my changes', 'Check the branch'] },
+      ...files[0].def, unimux: { ...files[0].def.unimux, icon: 'owl', displayName: 'My reviewer', title: 'Reads diffs', starters: ['Check my changes', 'Check the branch'] },
     });
   });
 

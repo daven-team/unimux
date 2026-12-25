@@ -7,10 +7,10 @@ import { taskReason, type ConductorChannel, type ConductorRequestView } from '..
 import type { MessageKey } from '../../../shared/i18n';
 import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { agentStatus, nameOfAgent, useAgentDirectory, useIsListComplete, type AgentStatus } from '../agent/agentDirectory';
+import { agentStatus, moodOf, nameOfAgent, useAgentDirectory, useIsListComplete } from '../agent/agentDirectory';
 import { openThread, useAgentUi } from '../agent/agentUi';
 import { ownWords } from '../agent/quotes';
-import { StatusMark } from '../agent/threadMarks';
+import { StatusMark, statusWord } from '../agent/threadMarks';
 import { useI18n } from '../i18n';
 import { toast, useStore } from '../store';
 import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
@@ -56,7 +56,7 @@ function ChannelRow({ channel, onEdit }: { channel: ConductorChannel; onEdit: ()
       testId={`channel-item-${channel.id}`}
       title={<span title={channel.name}>{channel.name}</span>}
       description={lostNames && <span title={lostNames}>{lostNames}</span>}
-      meta={<StatusMark status={agentStatus(threads)} />}
+      meta={<StatusMark status={agentStatus(threads)} threads={threads} />}
       selected={isShown}
       onClick={open}
       onContextMenu={(e) => {
@@ -92,23 +92,14 @@ export function ConductorChannelsSection({ projectId }: { projectId: string }): 
 
 // ---- the head of the chat ----
 
-/** In the colours of the marks in the list of agents. */
-const STATUS: Record<AgentStatus, { label: MessageKey; tone: Tone }> = {
-  needsYou: { label: 'Potrzebuje Ciebie', tone: 'accent' },
-  working: { label: 'Pracuje', tone: 'warning' },
-  error: { label: 'Błąd', tone: 'danger' },
-  idle: { label: 'Gotowy', tone: 'neutral' },
-};
-
 function MemberBadge({ member, name, thread }: { member: string; name: string; thread: ChatThread | undefined }) {
-  const { tr } = useI18n();
   const agent = useMemberAgent(member);
-  const { label, tone } = STATUS[agentStatus(thread ? [thread] : [])];
-  const about = `${name}: ${tr(label)}`;
+  const threads = thread ? [thread] : [];
   return (
     <span className="conductor-member">
-      {agent && <AgentAvatar agent={agent} size="xs" />}
-      <Badge dot tone={tone} role="img" aria-label={about} title={about}>{name}</Badge>
+      {agent && <AgentAvatar agent={agent} mood={moodOf(threads, agent)} size="xs" />}
+      <span className="conductor-member__name" title={name}>{name}</span>
+      <StatusMark status={agentStatus(threads)} threads={threads} />
     </span>
   );
 }
@@ -196,7 +187,7 @@ interface RequestProps {
   threadOf: (ref: string) => ChatThread | undefined;
 }
 
-const STARTING: { label: MessageKey; tone: Tone } = { label: 'Uruchamianie', tone: 'warning' };
+const STARTING: { label: MessageKey; tone: Tone } = { label: 'Uruchamianie', tone: 'neutral' };
 
 /** `isNext`: of the tasks its member has not begun, this one comes first. */
 function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: RequestProps & { member: string; task: AgentTask | undefined; isNext: boolean }) {
@@ -210,7 +201,7 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
   const waitsForUser = status === 'in_progress' && thread !== undefined && agentStatus([thread]) === 'needsYou';
   // Git may still make its folder, or its session starts.
   const isStarting = status === 'queued' && isNext && (thread?.status === 'starting' || thread?.status === 'resuming');
-  const badge = waitsForUser ? STATUS.needsYou : isStarting ? STARTING : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
+  const badge = waitsForUser ? { label: statusWord('needsYou', [thread])!, tone: 'accent' as const } : isStarting ? STARTING : status && { label: TASK_LABELS[status], tone: TASK_TONES[status] };
   const canStop = thread !== undefined && (isStarting || (status === 'in_progress' && ['working', 'needsYou'].includes(agentStatus([thread]))));
   const reason = task?.blockedReason ?? task?.cancelReason;
   const outcome = task?.result?.summary ?? (reason && taskReason(reason, tr));
@@ -226,7 +217,7 @@ function MemberWork({ member, task, isNext, channel, request, lead, threadOf }: 
     <li className="conductor-work">
       <div className="conductor-work__head">
         <span className="conductor-member">
-          {agent && <AgentAvatar agent={agent} />}
+          {agent && <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />}
           {thread
             ? <Button ref={nameButton} variant="ghost" size="sm" testId={`conductor-member-${slug}`} onClick={() => openThread(thread.id)}>{name}</Button>
             : <span className="conductor-work__name">{name}</span>}

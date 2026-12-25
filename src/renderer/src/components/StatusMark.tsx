@@ -1,48 +1,50 @@
-import { useId } from 'react';
+import { ATTENTION_KINDS, LIMIT_CODES, waitState, type WaitKind } from '../../../shared/waiting';
+import { MARK_BOX, MARK_PARTS, markOf, type AppState, type MarkKind, type MarkPart } from '../../../shared/stateMarks';
+import { cx } from '../ui/cx';
 
 /**
- * One visual language for a status wherever it shows (the badges of a tab and a project, the mark on a cell's icon, the
- * status in the cell header): working, waiting for you (a finished turn), asking (a permission, a question, an MCP form),
- * an error, exited, idle. Colours: the --status-* tokens in statusStyles.css. 1.1.2: crisp SVG marks (a turning arc, filled discs with a
- * cut-out check, "!" and cross, a ring), each state with its own shape, so they read apart without the colour too.
+ * The one drawing of a state wherever it shows (stateMarks.ts): a turning arc for work, a disc with "!", a check, a cross or
+ * the hands of a clock. Each has its own shape, so they read apart without the colour too. A cell also has a ring for a
+ * process that ended and a dashed one for an agent of the team that never started.
  */
-/** Mask luminance (not painted): white keeps the disc, black cuts the check, "!" or cross out of it. */
-const MASK_KEEP = '#fff';
-const MASK_CUT = '#000';
+export type StatusKind = MarkKind | 'exited' | 'idle';
 
-export type StatusKind = 'working' | 'done' | 'ask' | 'error' | 'exited' | 'idle';
-/** The kind of a cell's status for the mark. */
-export function statusKind(status: string, error: boolean, detailKind?: string): StatusKind {
-  if (error) return 'error';
-  if (status === 'working') return 'working';
-  if (status === 'waiting') return detailKind === 'permission' || detailKind === 'question' || detailKind === 'elicitation' ? 'ask' : 'done';
-  if (status === 'exited') return 'exited';
-  return 'idle';
+const CELL_PARTS: Readonly<Record<Exclude<StatusKind, MarkKind>, readonly MarkPart[]>> = {
+  exited: [{ d: 'M1.4 6a4.6 4.6 0 1 1 9.2 0a4.6 4.6 0 1 1 -9.2 0Z', line: 1.6 }],
+  idle: [{ d: 'M1.4 6a4.6 4.6 0 1 1 9.2 0a4.6 4.6 0 1 1 -9.2 0Z', line: 1.6, isFaint: true }],
+};
+
+/** The kind of a cell's status for the mark; `failure` is the code of a turn that ended with an error. */
+export function statusKind(status: string, error: boolean, detailKind?: string, failure?: string): StatusKind {
+  const state = cellState(status, error, detailKind, failure);
+  return (state && markOf(state, 'cell')) ?? (status === 'exited' ? 'exited' : 'idle');
 }
 
-/** The mark of a status; `className` places it (the badges, the header, the icon's corner). Decorative: the text says it. */
-export function StatusMark({ kind, className = '' }: { kind: StatusKind; className?: string }) {
-  const mask = `sm${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const cls = `smark ${kind}${className ? ` ${className}` : ''}`;
-  // A 12-unit SVG drawn at the size the CSS gives it; the cut-outs are masks, so the mark sits on any background.
+function cellState(status: string, error: boolean, detailKind?: string, failure?: string): AppState | null {
+  if (status === 'waiting' && failure !== undefined && LIMIT_CODES.has(failure)) return 'limit';
+  if (error) return 'failed';
+  if (status === 'working') return 'working';
+  if (status !== 'waiting') return null;
+  return ATTENTION_KINDS.has(detailKind as WaitKind) ? waitState(detailKind as WaitKind) : 'done';
+}
+
+export interface StatusMarkProps {
+  kind: StatusKind;
+  /** Places it (the badges, the header, the corner of a face). */
+  className?: string;
+  /** What it means, where no text beside it says so. */
+  label?: string;
+}
+
+export function StatusMark({ kind, className, label }: StatusMarkProps) {
+  const parts = kind === 'exited' || kind === 'idle' ? CELL_PARTS[kind] : MARK_PARTS[kind];
+  const about = label ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': true as const };
   return (
-    <span data-testid="state-mark" data-state={kind} className={cls} aria-hidden="true">
-      <svg viewBox="0 0 12 12" width="100%" height="100%">
-        {kind === 'working' && <>
-          <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" opacity=".25" />
-          <path className="arc" d="M6 1.4a4.6 4.6 0 0 1 4.6 4.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </>}
-        {(kind === 'done' || kind === 'ask' || kind === 'error') && <>
-          <mask id={mask}>
-            <rect width="12" height="12" fill={MASK_KEEP} />
-            {kind === 'done' && <path d="M3.6 6.2l1.6 1.6 3.2-3.4" fill="none" stroke={MASK_CUT} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
-            {kind === 'ask' && <><rect x="5.25" y="2.9" width="1.5" height="4" rx=".75" fill={MASK_CUT} /><circle cx="6" cy="8.75" r=".85" fill={MASK_CUT} /></>}
-            {kind === 'error' && <path d="M4.2 4.2l3.6 3.6M7.8 4.2l-3.6 3.6" stroke={MASK_CUT} strokeWidth="1.5" strokeLinecap="round" />}
-          </mask>
-          <circle cx="6" cy="6" r="5.6" fill="currentColor" mask={`url(#${mask})`} />
-        </>}
-        {kind === 'exited' && <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" />}
-        {kind === 'idle' && <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.4 2.42" />}
+    <span data-testid="state-mark" data-state={kind} className={cx('smark', kind, className)} {...about}>
+      <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} width="100%" height="100%">
+        {parts.map(({ d, line, ink, isFaint }, i) => (
+          <path key={i} d={d} className={cx(line ? 'smark__line' : undefined, ink && 'smark__ink', isFaint && 'smark__faint') || undefined} strokeWidth={line} />
+        ))}
       </svg>
     </span>
   );

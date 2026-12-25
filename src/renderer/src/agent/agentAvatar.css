@@ -1,5 +1,25 @@
-/* The face of an agent: a soft square, so nobody takes it for the round dot of a state. */
-.agent-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; color: var(--agent-color, var(--text-secondary)); }
-.agent-avatar--sm, .agent-avatar--lg { background: color-mix(in srgb, var(--agent-color, var(--text-secondary)) 16%, transparent); }
-.agent-avatar--sm { width: 20px; height: 20px; border-radius: var(--radius-xs); }
-.agent-avatar--lg { width: 40px; height: 40px; border-radius: var(--radius-lg); }
+/* The faces of agents (AgentAvatar.tsx). What lies on one is cut out of it by a ring in the colour of the ground: a view with
+   another ground than the page says so with `--avatar-ground`. */
+.agent-avatar, .agent-avatar-row { --ground: var(--avatar-ground, var(--surface-page)); }
+.agent-avatar { position: relative; display: inline-flex; flex: none; }
+.agent-avatar--xs { width: 16px; height: 16px; }
+.agent-avatar--sm { width: 20px; height: 20px; }
+.agent-avatar--live { width: 28px; height: 28px; }
+.agent-avatar--md { width: 32px; height: 32px; }
+.agent-avatar--lg { width: 40px; height: 40px; }
+.agent-avatar--xl { width: 88px; height: 88px; }
+
+.agent-avatar__provider, .agent-avatar .agent-avatar__mark {
+  position: absolute; bottom: -2px; border-radius: 50%; background: var(--ground); box-shadow: 0 0 0 var(--space-1) var(--ground);
+}
+.agent-avatar__provider { left: -2px; }
+.agent-avatar .agent-avatar__mark { right: -2px; }
+.agent-avatar__provider > .provider-icon { display: block; }
+.agent-avatar--xl .agent-avatar__provider { bottom: 0; left: 0; box-shadow: 0 0 0 var(--space-2) var(--ground); }
+/* Where the face is small, so is its mark. */
+.agent-avatar--xs .agent-avatar__mark, .agent-avatar--sm .agent-avatar__mark { width: var(--swatch-size); height: var(--swatch-size); }
+
+.agent-avatar--pair > .agent-face { position: absolute; top: 0; left: 0; }
+.agent-avatar--pair > .agent-face:last-child { top: auto; right: 0; bottom: 0; left: auto; }
+.agent-avatar-row { display: inline-flex; flex: none; }
+.agent-avatar-row > .agent-face + .agent-face { margin-left: calc(-1 * var(--space-2)); }

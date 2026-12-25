@@ -4,7 +4,7 @@ import type { AgentEntry } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import type { ProviderView } from '../../../shared/providers';
 import { setCatalogAgents, setNewAgentHandler, type AgentSummary } from '../agent/agentDirectory';
-import { faceColor, faceIcon, jobOf, startersOf } from '../agent/agentFace';
+import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useStore } from '../store';
 import { openAgentEditor } from './agentEditorHost';
 import { agentName, formFromEntry, hexColor, isReadable, shownName } from './agentForm';
@@ -22,7 +22,7 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
       name: shownName(entry),
       provider,
       color: faceColor(hexColor(color), claudeColor, fileName),
-      icon: faceIcon(icon, fileName, description),
+      face: faceOf(icon, fileName, description),
       job: jobOf(unimux?.title, description),
       starters: startersOf(unimux?.starters),
       builtin: false,

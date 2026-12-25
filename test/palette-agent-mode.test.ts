@@ -31,7 +31,7 @@ const thread = (id: string, title: string, more: object = {}) => ({
   archived: false, createdAt: 1, updatedAt: 1, tokens: 0, unread: 0, needsYou: false, ...more,
 });
 const chatList = vi.fn(async () => [
-  thread('login', 'Napraw logowanie', { updatedAt: 9 }), thread('ask', 'Zbuduj raport', { needsYou: true }), thread('new', ''),
+  thread('login', 'Napraw logowanie', { updatedAt: 9, unseenFailure: 'provider' }), thread('ask', 'Zbuduj raport', { needsYou: true }), thread('new', ''),
   thread('gone', 'Napraw stare', { projectId: 'removed' }), thread('old', 'Napraw archiwum', { archived: true }),
   ...Array.from({ length: 12 }, (_, n) => thread(`many${n}`, `Porządki ${n}`)),
 ]);
@@ -173,7 +173,9 @@ describe('the palette in 1.3.0', () => {
     await open();
     await search('napraw logowanie');
     expect(row('Napraw logowanie').textContent).toContain('Recenzent (tester, unimux) · Alfa');
-    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('database');
+    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('hedgehog');
+    // As in the list and on the board, which know more of it than that it is there.
+    expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-mood')).toBe('worried');
     await search('nowy wątek');
     expect(titles().filter((t) => t!.startsWith('Nowy wątek: ')).sort()).toEqual(['Nowy wątek: Claude', 'Nowy wątek: Recenzent (rev-fast, Projekt)', 'Nowy wątek: Recenzent (tester, unimux)']);
   });

@@ -199,7 +199,7 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
         </>
       ) : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
       facts={[
-        { label: 'Czym się zajmuje', value: <span className="starter-preview__job"><AgentAvatar agent={{ ...item, provider }} />{tr(item.job)}</span> },
+        { label: 'Czym się zajmuje', value: <span className="starter-preview__job"><AgentAvatar agent={{ ...item, provider, builtin: false }} />{tr(item.job)}</span> },
         { label: 'Pierwsze zadania', value: <ul className="starter-preview__skills" data-testid="gallery-starters">{item.starters.map((text) => <li key={text}>{tr(text)}</li>)}</ul> },
         { label: 'Uprawnienia', value: <Rights provider={added ? added.def.unimux?.provider || 'claude' : provider} /> },
         ...(skills.length > 0 ? [{

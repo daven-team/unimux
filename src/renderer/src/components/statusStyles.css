@@ -1,6 +1,7 @@
-/* 1.1.2: the status marks (StatusMark.tsx) in the badges of tabs and projects, on a cell's avatar and in the team panel. One
-   palette for every place: the --status-* tokens (1.3.0); whole-pixel sizes (8 and 12 px stay whole at 100, 125, 150 and
-   200 % scaling). 1.1.3: a working mark turns smoothly the whole time, capped at 60 frames a second: the svg is its own layer
+/* The marks of states (StatusMark.tsx), the same in lists, chats, cells, tabs and on a face. Their colours are those of
+   MARK_COLORS (src/shared/stateMarks.ts): work and a limit are grey, as nobody has to do anything about them. Sizes are whole
+   pixels (8 and 12 px stay whole at 100, 125, 150 and 200 % scaling).
+   1.1.3: a working mark turns smoothly the whole time, capped at 60 frames a second: the svg is its own layer
    and only its transform animates, so the compositor turns it without layout or paint work (the old quarter steps restyled the
    whole document every 320 ms and looked choppy). Not `linear`: that composites the window at the display rate, 144 Hz and
    more on fast screens (scripts/bench-perf.mjs, 8 working cells on a ~150 Hz screen, one run: linear 55 % of a core, 60 steps
@@ -8,12 +9,16 @@
    and nothing turns while the window is hidden. */
 
 .smark { position: relative; flex: none; display: inline-block; width: var(--icon-sm); height: var(--icon-sm); color: var(--text-muted); }
-.smark.working { color: var(--status-working); }
+.smark.working, .smark.pulse, .smark.limit { color: var(--text-secondary); }
 .smark.done { color: var(--status-ok); }
 .smark.ask { color: var(--status-waiting); }
 .smark.error { color: var(--status-danger); }
-.smark.exited { color: var(--text-muted); }
 .smark > svg { display: block; overflow: visible; }
+.smark path { fill: currentColor; }
+.smark .smark__line { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.smark .smark__ink { stroke: var(--text-on-accent); }
+.smark .smark__faint { opacity: .25; }
+.smark.idle .smark__faint { opacity: 1; stroke-linecap: butt; stroke-dasharray: 2.4 2.42; }
 .smark.working > svg { will-change: transform; animation: mc-spin var(--dur-spin) steps(60) infinite; }
 
 /* ── the counts of a tab or a project (StatusBadges.tsx): a mark and a plain tabular count, no pill ─────────────────── */

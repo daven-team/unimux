@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
+import { moodOf } from './agentDirectory';
 import { useAgent, useAgentUi } from './agentUi';
 import { contentOf, useComposerContent } from './composerContent';
 
@@ -34,7 +35,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
   const hasTools = hasUnimuxTools(agent.provider);
   return (
     <div className="chat-welcome" data-testid="chat-welcome">
-      <AgentAvatar agent={agent} size="lg" />
+      <AgentAvatar agent={agent} mood={moodOf([], agent)} size="lg" />
       <h3 className="chat-welcome__name">{agent.name}</h3>
       {job && <p className="chat-welcome__job">{job}</p>}
       {!hasTools && <p className="chat-welcome__note">{tr('{provider} nie ma narzędzi unimux. Pliki pokazuje, podając ich nazwy w odpowiedzi.', { provider: providerDisplayName(agent.provider, settings) })}</p>}

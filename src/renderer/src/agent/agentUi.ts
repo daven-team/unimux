@@ -14,7 +14,7 @@ import { getShownFileId, useShownFileId } from '../splitView';
 import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
-import { BUILTIN, closeThreadTab, findAgent, goneAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
+import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
 import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
@@ -229,12 +229,13 @@ export async function renameThread(threadId: string, title: string): Promise<voi
   if (failure) toast(tr(failureText(failure)), 'error');
 }
 
-/** One agent; for one that left the directory (its provider is turned off) what its thread still tells. */
+/** One agent; for one that is not in the list (its provider is off, or it is of another project) what its thread and its file still tell. */
 export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary {
-  const known = useAgentDirectory().find((a) => a.agentRef === agentRef);
+  // All of it: an answer that comes later may tell more of one that is not in the list.
+  const { all } = useDirectory();
   const settings = useStore((st) => st.s.settings);
-  if (known) return known;
-  return goneAgent(agentRef, provider, settings);
+  const activeProjectId = useStore((st) => st.s.activeProjectId);
+  return all.find((a) => a.agentRef === agentRef) ?? unlistedAgent(agentRef, provider, settings, activeProjectId);
 }
 
 /** Whether the chat is what the main area shows. */
