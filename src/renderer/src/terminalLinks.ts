@@ -4,7 +4,8 @@ import { updateSettings } from '../../shared/state';
 import { askChoiceChecked, getS, getUi, toast, update } from './store';
 import { tr } from './i18n';
 export const confirmTerminalLink = createTerminalLinkOpener({
-  isBusy: () => { const ui = getUi(); return !!(ui.dialog || ui.modal || ui.palette); },
+  // The sign-in windows have links of their own (the page to sign in on, their terminal): the question opens above them.
+  isBusy: () => { const { dialog, modal, palette } = getUi(); return !!(dialog || palette || (modal && modal.kind !== 'auth' && modal.kind !== 'providerSignIn')); },
   invalid: () => toast(tr('Nieobsługiwany adres linku.'), 'error'),
   // 1.2.5: the address in a box with its host in bold, "Kopiuj", and "Nie pytaj więcej o ten adres" (trusts its host).
   confirm: async (address) => {

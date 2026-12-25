@@ -9,14 +9,14 @@ import { toast } from '../ui';
 
 /**
  * Starts the update and shows it in the install window. `running`: the sessions of the provider hold the program and must be
- * stopped first (the page says so); every other refusal is a toast.
+ * stopped first (the page says so); every other refusal is a toast. `versions`: what the window says it goes from and to.
  */
-export async function startProviderUpdate(id: ProviderId): Promise<'started' | 'running' | 'failed'> {
+export async function startProviderUpdate(id: ProviderId, versions: { from?: string; to?: string } = {}): Promise<'started' | 'running' | 'failed'> {
   let result: InstallStartResult;
   try { result = await window.mc.providers.update(id); } catch { result = { ok: false, error: 'spawn' }; }
   if (result.ok) {
     const { sessionId, ptyId, command } = result;
-    setUi({ install: { cli: id, locked: true, update: { sessionId, ptyId, command } } });
+    setUi({ install: { cli: id, locked: true, update: { sessionId, ptyId, command, ...versions } } });
     return 'started';
   }
   if (result.error === 'running') return 'running';

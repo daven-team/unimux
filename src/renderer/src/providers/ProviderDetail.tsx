@@ -214,7 +214,7 @@ export function ProviderDetail({ view, onBack, onChecked }: {
 
   const startUpdate = async () => {
     setUpdating(true);
-    const result = await startProviderUpdate(id);
+    const result = await startProviderUpdate(id, hasUpdate(view) ? { from: view.version, to: view.latest } : {});
     // The note counts the sessions that run now.
     await onChecked();
     setUpdated(result === 'failed' ? null : result);

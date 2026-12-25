@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
-  terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
+  terminals: new Proxy({}, { get: (_, name) => () => (name === 'readScreen' ? null : { cols: 80, rows: 24 }) }),
 }));
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -87,8 +87,8 @@ describe('the sign-in dialog', () => {
     await signIn();
     // An Enter still held from the button that opened it must not press Cancel.
     expect([isDialog('dialog-auth'), document.activeElement === tid('dialog-auth')]).toEqual([['dialog', 'true'], true]);
-    for (const part of ['title', 'close', 'foot', 'cancel', 'paste']) expect(tid(`dialog-auth-${part}`), part).not.toBeNull();
-    expect([!!tid('auth-terminal'), tid('dialog-auth-status')!.dataset.state]).toEqual([true, 'wait']);
+    for (const part of ['title', 'close', 'foot', 'cancel']) expect(tid(`dialog-auth-${part}`), part).not.toBeNull();
+    expect([tid('auth-terminal'), tid('dialog-auth-status')!.dataset.state]).toEqual([null, 'wait']);
     expect(await axeViolations(tid('dialog-auth')!)).toEqual([]);
     await emit('auth:state', { sessionId: 's1', status: 'mismatch', email: 'a@x', expected: 'b@x' });
     expect([tid('dialog-auth-status')!.dataset.state, tid('dialog-auth-status')!.textContent]).toEqual(['bad', 'Zalogowano jako a@x, a ta karta należy do b@x. Nic nie zmieniono.']);
@@ -100,7 +100,7 @@ describe('the sign-in dialog', () => {
   it('a missing CLI shows no terminal and offers the install', async () => {
     mc.startLogin.mockResolvedValue({ ok: false, error: 'cliMissing' });
     await signIn('codex');
-    expect([tid('auth-terminal'), tid('dialog-auth-paste-note')]).toEqual([null, null]);
+    expect([tid('auth-terminal'), tid('command-details')]).toEqual([null, null]);
     await click(tid('dialog-auth-install'));
     expect([store.getUi().modal, store.getUi().install?.cli]).toEqual([null, 'codex']);
   });
@@ -115,7 +115,7 @@ describe('the install dialog', () => {
     expect(await axeViolations(tid('dialog-install')!)).toEqual([]);
     await click(tid('dialog-install-install'));
     expect(mc.startInstall).toHaveBeenCalledWith({ cli: 'claude', method: 'native' });
-    expect([!!tid('auth-terminal'), store.getUi().install.locked]).toEqual([true, true]);
+    expect([tid('auth-terminal'), store.getUi().install.locked]).toEqual([null, true]);
     await press(tid('dialog-install')!, 'Escape');
     expect([!!tid('dialog-install'), store.getUi().dialog]).toEqual([true, null]);
     // The X stays and asks, like the stop button; a refusal lets the install run on.

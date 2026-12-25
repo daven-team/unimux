@@ -1,5 +1,5 @@
-/* The sign-in and install dialogs (AuthModal.tsx, InstallModal.tsx): notes, a terminal with the command that runs, and the
-   state line under it. */
+/* The sign-in and install dialogs (AuthModal.tsx, SignInDialog.tsx, InstallModal.tsx) and what they show while a command runs out
+   of sight (CommandScreen.tsx, SignInScreen.tsx). */
 .auth-dialog > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-5); }
 .auth-dialog > .ui-dialog__body > * { flex: none; }
 .auth-note { margin: 0; color: var(--text-secondary); line-height: 1.5; }
@@ -7,14 +7,51 @@
 .auth-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-secondary); line-height: 1.5; }
 .auth-row > :first-child { flex: 1; min-width: 0; }
 .auth-row > .ui-button { flex: none; }
-/* A flex basis, not a fixed height: in a short window the terminal shrinks, so the dialog needs no scrolling. */
-.auth-dialog > .ui-dialog__body > .auth-terminal {
+.auth-wait { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
+.auth-foot-left { margin-right: auto; }
+
+/* What happens now: the mark of the provider, the line and a smaller one under it. */
+.command-head { display: flex; align-items: center; gap: var(--space-5); }
+.command-head > .provider-icon { flex: none; }
+.command-head-text { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.command-head-text strong { font-weight: var(--weight-semibold); }
+.command-small { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+/* A band that moves along the bar: it says that work goes on, not how much is left. Like the shimmer of a skeleton it moves by
+   transform alone, exists only while something runs and pauses while the window is hidden; a still band with reduced motion. */
+.command-bar { position: relative; overflow: hidden; height: var(--meter-h-sm); border-radius: var(--radius-pill); background: var(--surface-track); }
+.command-bar::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  transform: translateX(-100%); will-change: transform;
+  animation: ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .command-bar::after { animation: none; transform: none; opacity: .5; }
+}
+html[data-window-shown='false'] .command-bar::after { animation-play-state: paused; }
+
+/* "Pokaż szczegóły": the terminal takes a wider dialog. A flex basis, not a fixed height: in a short window it shrinks, and the
+   dialog scrolls only when even its smallest size has no room. */
+.auth-dialog:has(.command-details.is-open) { width: var(--dialog-w-lg); }
+.command-details { display: flex; flex-direction: column; gap: var(--space-4); }
+.command-details-toggle { align-self: flex-start; }
+.auth-dialog > .ui-dialog__body > .command-details.is-open { flex: 0 1 auto; min-height: 226px; }
+.command-details-body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); min-height: 200px; }
+.command-details-body > * { flex: none; }
+.command-details-body > .auth-terminal {
   flex: 0 1 min(300px, 45vh); min-height: 96px; box-sizing: border-box; padding: var(--space-3); overflow: hidden;
   border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
 }
-.auth-status { display: flex; flex-direction: column; gap: var(--space-4); }
-.auth-wait { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
-.auth-foot-left { margin-right: auto; }
+
+/* Signing in: the page, the code to type there, the code to paste here. */
+.signin-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.signin-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+.signin-code {
+  padding: var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
+  color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: .12em; user-select: all;
+}
+.signin-field-row { display: flex; align-items: center; gap: var(--space-4); }
+.signin-field-row > .ui-input { flex: 1; min-width: 0; }
 
 /* The install methods: one card per method, the chosen one on the accent. */
 .install-options { display: flex; flex-direction: column; gap: var(--space-4); }
