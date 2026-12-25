@@ -21,7 +21,6 @@ function rules(css: string): { selector: string; body: string }[] {
 }
 
 function stripe(selector: string, body: string): boolean {
-  if (/border-radius:\s*50%/.test(body)) return false; // a spinner
   const px = (prop: string) => Number(new RegExp(`(?:^|;)\\s*${prop}:\\s*(\\d+(?:\\.\\d+)?)px`).exec(body)?.[1] ?? NaN);
   const side = /border-(?:left|right|inline-start|inline-end):\s*(\d+(?:\.\d+)?)px\s+(?:solid|double)/.exec(body);
   if (side && Number(side[1]) >= 2) return !QUOTE.test(selector) || /background(?:-color)?:(?!\s*(?:transparent|none))/.test(body);
@@ -38,13 +37,16 @@ describe('cards have no coloured side stripe', () => {
     expect(stripe('.card', 'box-shadow: inset 3px 0 0 var(--b);')).toBe(true);
     expect(stripe('blockquote', 'border-left: 2px solid var(--b); background: var(--c);')).toBe(true);
     expect(stripe('blockquote', 'border-left: 2px solid var(--b);')).toBe(false);
-    expect(stripe('.spin', 'border: 2px solid; border-right-color: transparent; border-radius: 50%;')).toBe(false);
     expect(stripe('.panel', 'border-left: 1px solid var(--b);')).toBe(false);
   });
 
   it('finds none in the app', () => {
-    const found = ROOTS.flatMap(sheets).flatMap((file) => rules(readFileSync(file, 'utf8'))
-      .filter((r) => stripe(r.selector, r.body)).map((r) => `${file}: ${r.selector}`));
+    const found = ROOTS.flatMap(sheets).flatMap((file) => {
+      const all = rules(readFileSync(file, 'utf8'));
+      // A round element (a spinner) colours its sides, also in a second rule of the same selector.
+      const round = new Set(all.filter((r) => /border-radius:\s*50%/.test(r.body)).map((r) => r.selector));
+      return all.filter((r) => !round.has(r.selector) && stripe(r.selector, r.body)).map((r) => `${file}: ${r.selector}`);
+    });
     expect(found).toEqual([]);
   });
 });
