@@ -69,7 +69,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "skills",
-        intro: "Agent skills (SKILL.md) of a project and of the user; your project's by default.",
+        intro: "Agent skills (SKILL.md) of a project and of the user; your project's by default. Before you create one, list them and update a similar one instead. Write general steps: when to use it, what to do, how to check the result; no dates, keys, passwords or private data.",
         example: "{\"action\":\"create\",\"name\":\"run-checks\",\"description\":\"Use before a commit.\",\"body\":\"1. Run the tests.\"}",
     },
     GroupDef {
@@ -79,7 +79,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "agents",
-        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked).",
+        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked). Before you create one, list them, then show the user its name, description and instructions and wait for a yes.",
         example: "{\"action\":\"start\",\"agentRef\":\"unimux:reviewer\",\"prompt\":\"Review the last commit.\"}",
     },
     GroupDef {
