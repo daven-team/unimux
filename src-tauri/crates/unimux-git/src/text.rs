@@ -116,11 +116,11 @@ fn tail_of(text: &str, max: usize) -> String {
     format!("…{}", tail.trim_start_matches(is_js_space))
 }
 
-/// The end of a long text after `…`: whole lines, unless the last line alone is longer than that.
+/// The end of a long text after `…`: whole lines, unless the line that is cut is most of it.
 fn last_lines(text: &str, max: usize) -> String {
     let tail = tail_of(text, max);
     match tail.split_once('\n') {
-        Some((_, lines)) if tail != text => format!("…\n{lines}"),
+        Some((_, lines)) if tail != text && lines.encode_utf16().count() >= max / 2 => format!("…\n{lines}"),
         _ => tail,
     }
 }
@@ -213,6 +213,11 @@ mod tests {
         ] {
             assert!(git_error_text(&format!("{line}\n{files}{end}")).starts_with(line.trim()), "{line}");
         }
+        // a hook that prints one very long line before its last one
+        let hook = "husky - pre-commit hook exited with code 1";
+        let report = git_error_text(&format!("{}END-OF-REPORT\n{hook}", "x".repeat(9000)));
+        assert!(report.starts_with("…x") && report.ends_with(&format!("xEND-OF-REPORT\n{hook}")), "{report}");
+        assert_eq!(report.encode_utf16().count(), 8001);
         let wide = git_error_text(&format!("fatal: {}end", "x".repeat(9000)));
         assert!(wide.starts_with("fatal: x") && wide.ends_with("xend") && wide.encode_utf16().count() <= 8005, "{wide}");
     }
