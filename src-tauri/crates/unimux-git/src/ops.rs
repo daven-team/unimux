@@ -569,9 +569,12 @@ impl Git {
         Some(names.split('\0').filter(|name| !name.is_empty()).count() as u64)
     }
 
-    /// The remote branches and the tags with their commits, to see whether a fetch brought anything.
-    async fn known_refs(&self, root: &str) -> Option<String> {
-        self.fact(root, &["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes", "refs/tags"]).await
+    /// The remote branches and the tags with their commits, to see whether a fetch brought anything. A name for another
+    /// branch (`origin/HEAD`, which a fetch may add by itself) is none of them.
+    async fn known_refs(&self, root: &str) -> Option<Vec<String>> {
+        let format = "--format=%(objectname) %(refname) %(symref)";
+        let refs = self.fact(root, &["for-each-ref", format, "refs/remotes", "refs/tags"]).await?;
+        Some(refs.lines().map(str::trim_end).filter(|line| line.split(' ').count() == 2).map(str::to_string).collect())
     }
 
     async fn pulled(&self, root: &str, before: GitResult<Option<String>>) -> Option<GitOpSummary> {
@@ -590,7 +593,7 @@ impl Git {
         Some(GitOpSummary::Pulled { commits: commits?, files })
     }
 
-    async fn fetched(&self, root: &str, before: Option<String>) -> Option<GitOpSummary> {
+    async fn fetched(&self, root: &str, before: Option<Vec<String>>) -> Option<GitOpSummary> {
         let (after, behind) = tokio::join!(self.known_refs(root), self.count(root, &["HEAD..@{upstream}"]));
         Some(GitOpSummary::Fetched { updated: before? != after?, behind })
     }

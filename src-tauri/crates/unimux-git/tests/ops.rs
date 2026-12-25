@@ -319,6 +319,16 @@ async fn every_change_says_what_it_did() {
     assert_eq!(push(&work).await, pushed("origin/main", 2, true));
     assert_eq!(push(&work).await, pushed("origin/main", 0, false));
 
+    // A newer git makes a missing `origin/HEAD` with a fetch, as in a repository that was pushed and not cloned: no news.
+    lab.sh(&work, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    lab.sh(&work, &["update-ref", "refs/remotes/origin/gone", "HEAD"]);
+    lab.sh(&work, &["config", "fetch.prune", "true"]);
+    let nothing_new = json!({"kind": "fetched", "updated": false, "behind": 0});
+    let pruned = ok(&git, &work, "fetch", json!({"requestId": id()})).await;
+    assert_eq!(pruned["summary"]["updated"], true, "a branch that is gone");
+    lab.sh(&work, &["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
+    assert_eq!(ok(&git, &work, "fetch", json!({"requestId": id()})).await["summary"], nothing_new);
+
     let clone = lab.dir.join("teller-clone");
     lab.sh(&lab.dir, &["clone", "-q", GITHUB_URL, &s(&clone)]);
     let fetch = async || ok(&git, &clone, "fetch", json!({"requestId": id()})).await["summary"].clone();
