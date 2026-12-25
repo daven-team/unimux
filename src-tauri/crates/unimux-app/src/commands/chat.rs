@@ -15,7 +15,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{Manager, WindowEvent};
+use tauri::{Manager, WebviewWindow, WindowEvent};
 use unimux_agents::hooks::route::cell_cli;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
 use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
@@ -144,6 +144,37 @@ impl ChatPort {
             }
             None => drop(state.drafts.insert(label.to_string(), threads)),
         }
+    }
+
+    /// Tells the service whether window `label` has the focus, from the first chat it shows until it is gone. `has_focus` is
+    /// asked once, for what the window said before; from then on `listen` hears every change.
+    fn follow_focus(
+        self: &Arc<Self>,
+        chat: &Arc<ChatService>,
+        label: &str,
+        has_focus: impl FnOnce() -> bool,
+        listen: impl FnOnce(Box<dyn Fn(&WindowEvent) + Send>),
+    ) {
+        if !self.0.lock().followed.insert(label.to_string()) {
+            return;
+        }
+        let (port, of_chat, of) = (Arc::downgrade(self), Arc::downgrade(chat), label.to_string());
+        listen(Box::new(move |event| {
+            let has_focus = match event {
+                WindowEvent::Focused(has_focus) => *has_focus,
+                WindowEvent::Destroyed => {
+                    if let Some(port) = port.upgrade() {
+                        port.0.lock().followed.remove(&of);
+                    }
+                    false
+                }
+                _ => return,
+            };
+            if let Some(chat) = of_chat.upgrade() {
+                chat.set_focus(&of, has_focus);
+            }
+        }));
+        chat.set_focus(label, has_focus());
     }
 }
 
@@ -680,37 +711,28 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
                 None => ctx.upgrade().and_then(|c| chat_if_running(&c)),
             };
             if let Some(chat) = chat {
-                chat.set_visible(&call.caller.label, thread);
-                follow_focus(&ctx, &chat, &call.caller.label);
+                let label = &call.caller.label;
+                chat.set_visible(label, thread);
+                let Some(ctx) = ctx.upgrade() else { return };
+                let Some(window) = ctx.app().and_then(|app| app.get_webview_window(label)) else { return };
+                ctx.chat_port.follow_focus(&chat, label, || has_focus(&window), |heard| window.on_window_event(heard));
             }
         }
     });
 }
 
-/// Tells the service whether window `label` has the focus, from the first chat it shows until it is gone.
-fn follow_focus(ctx: &Weak<AppContext>, chat: &Arc<ChatService>, label: &str) {
-    let Some(ctx) = ctx.upgrade() else { return };
-    let Some(window) = ctx.app().and_then(|app| app.get_webview_window(label)) else { return };
-    if ctx.chat_port.0.lock().followed.insert(label.to_string()) {
-        let (port, chat, label) = (Arc::downgrade(&ctx.chat_port), Arc::downgrade(chat), label.to_string());
-        window.on_window_event(move |event| {
-            let has_focus = match event {
-                WindowEvent::Focused(has_focus) => *has_focus,
-                WindowEvent::Destroyed => {
-                    if let Some(port) = port.upgrade() {
-                        port.0.lock().followed.remove(&label);
-                    }
-                    false
-                }
-                _ => return,
-            };
-            if let Some(chat) = chat.upgrade() {
-                chat.set_focus(&label, has_focus);
-            }
-        });
-    }
-    // Asked each time: a word of the window before the first chat was not heard.
-    chat.set_focus(label, window.is_focused().unwrap_or(false));
+/// Whether the user works in `window` now.
+#[cfg(windows)]
+fn has_focus(window: &WebviewWindow) -> bool {
+    // `is_focused` is false here while the keyboard is in the page, which is a window inside the window.
+    // SAFETY: it takes and changes nothing.
+    let in_front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    window.hwnd().is_ok_and(|hwnd| hwnd == in_front)
+}
+
+#[cfg(not(windows))]
+fn has_focus(window: &WebviewWindow) -> bool {
+    window.is_focused().unwrap_or(false)
 }
 
 // ---- conductor and stop-all (10) ----
