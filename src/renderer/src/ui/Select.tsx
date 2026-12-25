@@ -22,7 +22,7 @@ const LIST_MAX_H = 260;
 
 /**
  * Shared, keyboard-accessible listbox with the same controlled value API as a select. Inside a Field it takes the Field's
- * id and hint. The trigger keeps the `styled-select` class as a hook for the 1.2.8 layout rules in styles.css until those
+ * id, hint and error. The trigger keeps the `styled-select` class as a hook for the 1.2.8 layout rules in styles.css until those
  * surfaces move to the design system.
  */
 export function Select({ children, value, onChange, className, disabled, autoFocus, id: ownId, style, title, testId, heading, ...props }: SelectProps) {
@@ -78,7 +78,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
   }, [open]);
   return <>
     <button ref={trigger} id={id} data-testid={testId ?? 'select-trigger'} type="button" className={cx('ui-select', 'styled-select', className)} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
-      aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={field['aria-describedby']}
+      aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={field['aria-describedby']} aria-invalid={field['aria-invalid']}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => open ? close() : show()}
       onKeyDown={(event) => { if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(); } }}>

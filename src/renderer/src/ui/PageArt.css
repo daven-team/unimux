@@ -1,0 +1,16 @@
+/* PageArt: --page-art-h high, lower in a low window; it fades in once. */
+.ui-page-art { display: block; flex: none; width: auto; max-width: 100%; height: var(--page-art-h); animation: ui-page-art-in var(--page-art-fade) var(--ease-standard); }
+.ui-page-art path, .ui-page-art rect { fill: none; stroke: var(--border-subtle); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ui-page-art .ui-page-art__tile { fill: var(--surface-card); }
+.ui-page-art .ui-page-art__fold { fill: var(--surface-field); }
+.ui-page-art .ui-page-art__line { stroke: var(--text-muted); stroke-opacity: .6; }
+.ui-page-art .ui-page-art__text { stroke: var(--surface-track); stroke-width: 4; }
+.ui-page-art .ui-page-art__bar { stroke: var(--surface-track); stroke-width: 9; }
+.ui-page-art .ui-page-art__soft { stroke: var(--surface-field); stroke-width: 14; }
+.ui-page-art .ui-page-art__touch { stroke: var(--accent); stroke-opacity: .4; }
+
+@keyframes ui-page-art-in { from { opacity: 0; } }
+
+@media (max-height: 560px) { .ui-page-art { height: var(--page-art-h-sm); } }
+@media (prefers-reduced-motion: reduce) { .ui-page-art { animation: none; } }
+html[data-window-shown='false'] .ui-page-art { animation-play-state: paused; }

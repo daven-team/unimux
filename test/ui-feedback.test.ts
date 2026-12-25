@@ -26,6 +26,15 @@ describe('toasts', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(toasts().length).toBe(0);
   });
+  it('shows its tone as an icon, a neutral one only its text', async () => {
+    const icon = async (tone: string) => {
+      const { container, unmount } = await mount(h(ui.ToastView, { row: { tone, text: 'Zapisano', count: 1 } }));
+      const name = container.querySelector('.ui-toast__icon svg')?.getAttribute('data-icon');
+      await unmount();
+      return name;
+    };
+    expect([await icon('danger'), await icon('warning'), await icon('ok'), await icon('accent'), await icon('neutral')]).toEqual(['danger', 'warning', 'ok', 'info', undefined]);
+  });
   it('a flood keeps at most three toasts and folds repeats', async () => {
     vi.useFakeTimers();
     await mount(h(ui.ToastHost));

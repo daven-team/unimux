@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { act, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
 
@@ -8,7 +9,7 @@ let ui: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', { platform: 'win32' });
   const base = '../src/renderer/src/ui/';
-  ui = await import(/* @vite-ignore */ `${base}index`);
+  ui = Object.assign({}, ...await Promise.all(['index', 'WorkHead', 'Problem'].map((file) => import(/* @vite-ignore */ `${base}${file}`))));
   h = (await import('react')).createElement;
 });
 
@@ -56,6 +57,189 @@ describe('Button and IconButton', () => {
     expect(plain.container.querySelector('span')!.getAttribute('title')).toBe('Hej');
     const rich = await mount(h(ui.Tooltip, { content: h('b', null, 'B') }, h('span', null, 'x')));
     expect(rich.container.querySelector('span')!.getAttribute('data-ui-tooltip')).toMatch(/\S/);
+  });
+});
+
+describe('the rows around the work', () => {
+  const at = (container: HTMLElement, selector: string) => [...container.querySelectorAll<HTMLElement>(selector)];
+  /** jsdom has no layout: every box is 69.97 px wide, and every text as wide as given. */
+  const textIs = (width: number) => {
+    const spies = [vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 69.97 } as DOMRect), vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue({ width } as DOMRect)];
+    return () => { for (const spy of spies) spy.mockRestore(); };
+  };
+  const enter = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, relatedTarget: document.body })); }); };
+
+  it('WorkHead says where I am, leads back, and has "..." only with items', async () => {
+    const back = vi.fn(); const run = vi.fn(); const refresh = vi.fn();
+    const head = (more: unknown[]) => h('div', null, h(ui.WorkHead, { mark: { dot: 'red' }, path: [{ label: 'atlas', onClick: back }, 'products'], state: 'Tylko odczyt', action: { label: 'Uruchom', icon: 'play', primary: true, onClick: run }, more }), h(ui.ContextMenuHost));
+    const { container, rerender, unmount } = await mount(head([]));
+    expect(container.querySelector('h2')!.textContent).toBe('atlasproducts');
+    expect(at(container, 'button').map((b) => b.textContent)).toEqual(['atlas', 'Uruchom']);
+    for (const b of at(container, 'button')) b.click();
+    expect([back.mock.calls.length, run.mock.calls.length]).toEqual([1, 1]);
+    expect(await axeViolations(container)).toEqual([]);
+    await rerender(head([{ id: 'refresh', label: 'Odśwież', onSelect: refresh }]));
+    const more = container.querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
+    expect([more.getAttribute('aria-label'), more.getAttribute('aria-expanded')]).toEqual(['Więcej', 'false']);
+    await act(async () => { more.click(); });
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    // The second press: the menu closes at the press and the click after it does not open it again.
+    await act(async () => { more.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    await act(async () => { more.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    await act(async () => { more.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => { more.click(); });
+    await act(async () => { document.querySelector<HTMLElement>('[role="menuitem"]')!.click(); });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+  it('a cut text has the whole of it as its tooltip, one that fits has none', async () => {
+    const name = 'rechnungspositionen_archiv_2026';
+    const { container } = await mount(h(ui.WorkHead, { path: [name] }));
+    const text = container.querySelector('h2 .ui-clip')!;
+    // The ellipsis comes for a twentieth of a pixel, which scrollWidth and clientWidth round away.
+    let restore = textIs(70.02);
+    await enter(text);
+    expect(text.getAttribute('title')).toBe(name);
+    restore();
+    restore = textIs(69.97);
+    await enter(text);
+    expect(text.getAttribute('title')).toBe('');
+    restore();
+  });
+  it('an action keeps its name where only its icon is left', async () => {
+    const { container } = await mount(h(ui.WorkHead, { path: ['products'], action: { label: 'Wiersz', icon: 'plus', onClick: () => undefined } }));
+    const button = container.querySelector('button')!;
+    expect(button.getAttribute('aria-label')).toBe('Wiersz');
+    // offsetWidth is 0 in jsdom, as with the label out of sight.
+    await enter(button);
+    expect(button.title).toBe('Wiersz');
+  });
+  it('a long path has its first parts in one "...", which leads back to each of them', async () => {
+    const back = vi.fn();
+    const field = h(ui.SearchField, { value: '', onChange: () => undefined, 'aria-label': 'Filtr' });
+    const head = (path: unknown[], child?: unknown) => h('div', null, h(ui.WorkHead, { path }, child), h(ui.ContextMenuHost));
+    const { container, rerender, unmount } = await mount(head([{ label: 'atlas', onClick: back }, 'public', 'products']));
+    const folded = container.querySelector<HTMLElement>('h2 button[aria-haspopup="menu"]')!;
+    expect(folded.getAttribute('aria-label')).toBe('atlas / public');
+    await act(async () => { folded.click(); });
+    const [atlas, schema] = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect([atlas.textContent, schema.textContent, schema.getAttribute('aria-disabled')]).toEqual(['atlas', 'public', 'true']);
+    await act(async () => { atlas.click(); });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(await axeViolations(container)).toEqual([]);
+    // Two parts have the room, but not beside a field.
+    await rerender(head(['atlas', 'products']));
+    expect(container.querySelector('h2 button')).toBeNull();
+    await rerender(head(['atlas', 'products'], field));
+    expect(container.querySelector('h2 button')!.getAttribute('aria-label')).toBe('atlas');
+    await unmount();
+  });
+  it('"..." opens for a key after a press on it that ended elsewhere', async () => {
+    const { container, unmount } = await mount(h('div', null, h(ui.WorkHead, { path: ['products'], more: [{ id: 'a', label: 'Odśwież' }] }), h(ui.ContextMenuHost)));
+    const more = container.querySelector<HTMLElement>('button')!;
+    const fire = (type: string, detail = 0) => act(async () => { more.dispatchEvent(new MouseEvent(type, { bubbles: true, detail })); });
+    await fire('click', 1);
+    await fire('pointerdown');
+    await fire('mousedown');
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    // Enter and Space click without a press.
+    await fire('click', 0);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await unmount();
+  });
+  it('Problem: one sentence, one button that is not filled, the raw words only when asked for', async () => {
+    const again = vi.fn(); const copy = vi.fn();
+    const { container } = await mount(h(ui.Problem, { action: { label: 'Spróbuj ponownie', onClick: again }, raw: 'ECONNREFUSED', onCopyDiagnostics: copy }, 'Codex nie odpowiedział.'));
+    expect(container.querySelector('[role="alert"]')!.textContent).not.toContain('ECONNREFUSED');
+    expect(container.querySelector('.ui-button--primary')).toBeNull();
+    const [action, details] = at(container, 'button');
+    action.click();
+    expect([again.mock.calls.length, details.textContent, details.getAttribute('aria-expanded')]).toEqual([1, 'Szczegóły', 'false']);
+    await act(async () => { details.click(); });
+    expect([details.getAttribute('aria-expanded'), container.querySelector('pre')!.textContent]).toEqual(['true', 'ECONNREFUSED']);
+    // The alert is the sentence alone: details that open in it would have all of it read out again.
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('Codex nie odpowiedział.');
+    at(container, 'button').find((b) => b.textContent === 'Kopiuj diagnostykę')!.click();
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(await axeViolations(container)).toEqual([]);
+    const bare = await mount(h(ui.Problem, { raw: '  ', announce: false }, 'Nie wyszło.'));
+    expect([bare.container.querySelector('button'), bare.container.querySelector('[role="alert"]')]).toEqual([null, null]);
+  });
+});
+
+describe('pages', () => {
+  let page: any; let art: any;
+  beforeAll(async () => {
+    const base = '../src/renderer/src/ui/';
+    [page, art] = await Promise.all([import(/* @vite-ignore */ `${base}PageFrame`), import(/* @vite-ignore */ `${base}PageArt`)]);
+  });
+  const primary = { label: 'Dodaj', onClick: () => undefined };
+  const show = async (props: object) => {
+    const { container } = await mount(h(page.PageFrame, { title: 'Pulpit', primary, ...props }, h('p', null, 'treść')));
+    const filled = [...container.querySelectorAll<HTMLElement>('.ui-button--primary')].map((b) => b.textContent);
+    return { container, filled, state: container.querySelector('section')!.dataset.pageState, axe: await axeViolations(container) };
+  };
+
+  it('has one filled button in every state, and shows its content only when it is there', async () => {
+    const onOpen = vi.fn();
+    const ready = await show({ tabs: { value: 'a', onChange: () => undefined, ariaLabel: 'Strony', tabs: [{ id: 'a', label: 'Karty' }] } });
+    expect([ready.state, ready.filled, ready.container.querySelector('p')!.textContent, ready.axe]).toEqual(['ready', ['Dodaj'], 'treść', []]);
+    expect(ready.container.querySelector('[role="tablist"]')).toBeNull();
+    const empty = await show({ state: { kind: 'empty', title: 'Nic tu nie ma', action: { label: 'Nowa umiejętność', onClick: onOpen }, art: h(art.PageArt, { name: 'skills' }) } });
+    expect([empty.filled, empty.container.textContent!.includes('treść'), empty.axe]).toEqual([['Nowa umiejętność'], false, []]);
+    const noProject = await show({ controls: h('i'), state: { kind: 'noProject', title: 'Wybierz folder', action: { label: 'Otwórz folder', onClick: onOpen } } });
+    noProject.container.querySelector('button')!.click();
+    expect([noProject.state, noProject.filled, noProject.container.querySelector('i'), onOpen.mock.calls.length]).toEqual(['noProject', ['Otwórz folder'], null, 1]);
+    const signedOut = await show({ state: { kind: 'signedOut', title: 'Zaloguj się', action: { label: 'Połącz', onClick: onOpen } } });
+    expect([signedOut.state, signedOut.filled]).toEqual(['signedOut', ['Połącz']]);
+    // It may turn out to be empty, and the button would jump to the middle then.
+    const loading = await show({ state: { kind: 'loading' } });
+    expect([loading.filled, loading.container.querySelectorAll('[aria-busy="true"]').length, loading.axe]).toEqual([[], 3, []]);
+    const onRetry = vi.fn();
+    const error = await show({ state: { kind: 'error', onRetry } });
+    [...error.container.querySelectorAll('button')].find((b) => b.textContent === 'Spróbuj ponownie')!.click();
+    expect([error.filled, onRetry.mock.calls.length, error.axe]).toEqual([[], 1, []]);
+  });
+  it('a filter that finds nothing stays, with the focus on it', async () => {
+    function Usage() {
+      const [days, setDays] = useState('7');
+      const controls = h(ui.SegmentedControl, { ariaLabel: 'Okres', value: days, onChange: setDays, options: [{ value: '7', label: '7 dni' }, { value: '30', label: '30 dni' }] });
+      return h(page.PageFrame, { title: 'Użycie', primary, controls, state: days === '30' ? { kind: 'empty', title: 'Nic z tych dni' } : null });
+    }
+    const { container } = await mount(h(Usage));
+    const month = container.querySelectorAll<HTMLElement>('[role="radio"]')[1];
+    month.focus();
+    await act(async () => { month.click(); });
+    expect([container.querySelector('section')!.dataset.pageState, document.activeElement === month]).toEqual(['empty', true]);
+    await act(async () => { container.querySelector<HTMLElement>('[role="radio"]')!.click(); });
+    expect(container.querySelector('section')!.dataset.pageState).toBe('ready');
+  });
+  it('the keys walk the head in the order it is drawn in, also in a narrow page', () => {
+    expect(readFileSync(join(__dirname, '../src/renderer/src/ui/PageFrame.css'), 'utf8')).not.toMatch(/[\s;{]order:/);
+  });
+  it('read only says so and has no button that would fail', async () => {
+    const ready = await show({ readOnly: 'Zapisała to nowsza wersja.' });
+    expect([ready.filled, ready.container.textContent!.includes('Zapisała to nowsza wersja.'), ready.container.textContent!.includes('treść')]).toEqual([[], true, true]);
+    const empty = await show({ readOnly: 'Zapisała to nowsza wersja.', state: { kind: 'empty', title: 'Nic', action: primary, content: h('button', null, 'przykład') } });
+    expect(empty.container.querySelector('button')).toBeNull();
+    // A folder and a sign-in write nothing here: the way there stays.
+    for (const kind of ['noProject', 'signedOut']) {
+      const blocked = await show({ readOnly: 'Zapisała to nowsza wersja.', state: { kind, title: 'Najpierw to', action: { label: 'Otwórz folder', onClick: () => undefined } } });
+      expect(blocked.filled, kind).toEqual(['Otwórz folder']);
+    }
+  });
+  it('the drawings are small, for the eye only, and colour themselves from tokens', async () => {
+    for (const name of ['dashboard', 'skills', 'usage']) {
+      const { container } = await mount(h(art.PageArt, { name }));
+      const svg = container.querySelector('svg')!;
+      expect(svg.getAttribute('aria-hidden')).toBe('true');
+      expect(svg.outerHTML.length, name).toBeLessThan(2048);
+      expect(svg.outerHTML).not.toMatch(/#[0-9a-f]{3}|rgb|fill=|stroke=/i);
+    }
+    const css = readFileSync(join(__dirname, '../src/renderer/src/ui/PageArt.css'), 'utf8');
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ \.ui-page-art \{ animation: none/);
+    expect(css).not.toContain('infinite');
   });
 });
 

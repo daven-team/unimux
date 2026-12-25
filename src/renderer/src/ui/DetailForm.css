@@ -1,0 +1,40 @@
+/* DetailForm and its parts. Its controls are a size larger than in the rows around it. The body scrolls, the foot stays. */
+.ui-detail-form {
+  --control-h-md: var(--control-h-lg);
+  container-type: inline-size; display: flex; flex: 1 1 auto; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
+}
+.ui-detail-form__body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-5); min-height: 0; padding: var(--space-6); overflow-y: auto; }
+.ui-detail-form__body > * { flex: none; }
+.ui-detail-form__body .ui-field { scroll-margin: var(--space-4); }
+/* A long failure scrolls in the foot, all of it in one piece: half of the form stays for the fields it is about. */
+.ui-detail-form__foot { display: flex; flex: none; flex-direction: column; box-sizing: border-box; max-height: min(50%, 300px); gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: 1px solid var(--border-subtle); }
+.ui-detail-form__problem { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: var(--radius-lg); }
+.ui-detail-form__problem .ui-problem__raw { max-height: none; }
+.ui-detail-form__buttons { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+/* A quiet button in front stands with its words in line with the fields. */
+.ui-detail-form__buttons > .ui-button--ghost:first-child { margin-left: calc(-1 * var(--space-5)); }
+.ui-detail-form__submit { margin-left: auto; }
+
+.ui-form-group { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.ui-form-group:not(:first-child) { padding-top: var(--space-4); }
+.ui-form-group__title { margin: 0 0 calc(-1 * var(--space-2)); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.4; }
+
+.ui-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); align-items: start; gap: var(--space-5); min-width: 0; }
+.ui-form-row--narrow-last { grid-template-columns: minmax(0, 1fr) 80px; }
+
+.ui-form-more { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.ui-form-more__toggle {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: var(--space-2); height: var(--control-h-sm); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font: inherit; font-weight: var(--weight-medium); cursor: pointer;
+}
+.ui-form-more__toggle:hover, .ui-form-more__toggle.is-hover { color: var(--text-primary); }
+.ui-form-more__toggle:focus-visible, .ui-form-more__toggle.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-form-more__toggle > .is-open { transform: rotate(90deg); }
+.ui-form-more__body { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+
+/* In the work: a column in the middle, the buttons right under the last field. The scroll bar stays at the edge. */
+@container (min-width: 600px) {
+  .ui-detail-form__body { flex: 0 1 auto; padding: var(--space-8) calc((100% - var(--form-w)) / 2) var(--space-5); }
+  .ui-detail-form__foot { padding: var(--space-4) calc((100% - var(--form-w)) / 2) var(--space-8); border-top: 0; }
+}

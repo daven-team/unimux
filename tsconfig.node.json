@@ -59,7 +59,8 @@
     "src/renderer/src/catalog/agentForm.ts",
     "src/renderer/src/catalog/skillsView.ts",
     "src/renderer/src/catalog/mcpServerForm.ts",
-    "src/renderer/src/agent/quotes.ts"
+    "src/renderer/src/agent/quotes.ts",
+    "src/renderer/src/theme/sizes.gen.ts"
   ],
   "exclude": [
     "test/fixtures/testids-sample.tsx"

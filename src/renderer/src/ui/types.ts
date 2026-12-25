@@ -1,4 +1,5 @@
 // Shared types of the design system primitives (contract 9.3).
+import type { MouseEvent } from 'react';
 import type { ProviderId } from '../../../shared/providers';
 import type { IconName } from './icons/registry';
 
@@ -12,6 +13,17 @@ export type Tone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger' | 'provide
 
 /** Props every primitive takes: a test id (rendered as data-testid) and a class for layout only (never colour). */
 export type CommonProps = { testId?: string; className?: string };
+
+/** A button given as data: the main action of a head, a page or a failure (drawn by ActionButton). */
+export type Action = {
+  label: string;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+  icon?: IconName;
+  loading?: boolean;
+  disabled?: boolean;
+  title?: string;
+  testId?: string;
+};
 
 /** One row of a Menu or ContextMenu: an action, a separator, a section header or a row of colour swatches. */
 export type MenuItem =
