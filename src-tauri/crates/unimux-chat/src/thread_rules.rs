@@ -74,11 +74,12 @@ pub fn is_scheduled(automation: Option<&AutomationOrigin>) -> bool {
 /// asks and `MAX_OPEN_AGENT_STARTED` of the open ones were started by agents.
 pub fn check_open_limit(threads: &[ThreadFacts], agent_ref: &str, started_by_agent: bool) -> Result<(), ChatErrorCode> {
     let open = threads.iter().filter(|t| !t.archived && !t.scheduled && t.agent_ref == agent_ref);
-    if open.clone().count() >= MAX_OPEN_PER_AGENT {
-        return Err(ChatErrorCode::CapReached);
-    }
-    if started_by_agent && open.filter(|t| t.started_by_agent).count() >= MAX_OPEN_AGENT_STARTED {
+    // First: nobody makes room for a thread that is refused all the same.
+    if started_by_agent && open.clone().filter(|t| t.started_by_agent).count() >= MAX_OPEN_AGENT_STARTED {
         return Err(ChatErrorCode::Refused);
+    }
+    if open.count() >= MAX_OPEN_PER_AGENT {
+        return Err(ChatErrorCode::CapReached);
     }
     Ok(())
 }
@@ -109,7 +110,7 @@ fn quoted(line: &str) -> Option<&str> {
 }
 
 /// `line` without the signs of the quotes it is in: a quote may hold another one.
-fn innermost(mut line: &str) -> &str {
+pub(crate) fn innermost(mut line: &str) -> &str {
     while let Some(said) = quoted(line) {
         line = said;
     }
@@ -151,7 +152,7 @@ pub fn naming_line(text: &str) -> &str {
 }
 
 /// Greetings of the languages of the app, as people type them.
-const GREETINGS: [&str; 45] = [
+const GREETINGS: [&str; 47] = [
     "hej",
     "hejka",
     "heja",
@@ -162,6 +163,8 @@ const GREETINGS: [&str; 45] = [
     "siemanko",
     "elo",
     "witam",
+    "witam serdecznie",
+    "serdecznie witam",
     "witaj",
     "witajcie",
     "halo",
@@ -199,7 +202,7 @@ const GREETINGS: [&str; 45] = [
     "boa noite",
 ];
 /// Whom a greeting may name.
-const GREETED: [&str; 14] = [
+const GREETED: [&str; 19] = [
     "there",
     "all",
     "everyone",
@@ -211,9 +214,21 @@ const GREETED: [&str; 14] = [
     "à tous",
     "tout le monde",
     "claude",
+    "claude code",
     "codex",
+    "codex cli",
     "gemini",
+    "gemini cli",
     "copilot",
+    "github copilot",
+    "opencode",
+];
+/// What may follow a greeting before a sign or a name. Before anything else it says how to do what comes next.
+const AGAIN: [&str; 6] = ["ponownie", "jeszcze raz", "again", "nochmal", "de nuevo", "de novo"];
+/// Short forms with a dot behind which a sentence goes on, also with a capital letter.
+const SHORT_FORMS: [&str; 24] = [
+    "abs", "approx", "bspw", "bzw", "etc", "evtl", "fig", "ggf", "godz", "inkl", "itd", "itp", "núm", "pág", "pkt", "prof",
+    "rys", "sog", "str", "tzn", "tzw", "usw", "vgl", "zob",
 ];
 
 /// `text` behind the words of `list` it starts with, whole words only.
@@ -239,7 +254,13 @@ fn without_greeting(line: &str) -> &str {
         if behind(rest.trim_start(), &["world"]).is_some() {
             return line;
         }
-        let mut rest = behind(rest.trim_start(), &GREETED).unwrap_or(rest).trim_start();
+        let rest = rest.trim_start();
+        let again = |after: &&str| {
+            let has_sign = !rest[..rest.len() - after.len()].ends_with(char::is_alphanumeric);
+            has_sign || after.is_empty() || behind(after.trim_start(), &GREETED).is_some()
+        };
+        let rest = behind(rest, &AGAIN).filter(again).unwrap_or(rest).trim_start();
+        let mut rest = behind(rest, &GREETED).unwrap_or(rest).trim_start();
         while let Some(sign) = rest.split_whitespace().next() {
             if sign.chars().any(|c| c.is_alphanumeric() || c.is_ascii() && !",.!?:;()-~".contains(c)) || sign == "..." {
                 break;
@@ -251,8 +272,11 @@ fn without_greeting(line: &str) -> &str {
     line
 }
 
-/// The first sentence of `line`. A dot in a name, a number or a short form ends none.
+/// The first sentence of `line` that says more than one word. A dot ends it only before a capital letter: in a name, a number,
+/// a short form or an ellipsis it is none.
 fn first_sentence(line: &str) -> &str {
+    let starts_sentence =
+        |rest: &str| rest.chars().find(|c| c.is_alphanumeric()).is_none_or(|c| c.is_alphabetic() && !c.is_lowercase());
     let mut word_at = 0;
     for (at, c) in line.char_indices() {
         if c.is_whitespace() {
@@ -264,14 +288,31 @@ fn first_sentence(line: &str) -> &str {
             continue;
         }
         let word = line[word_at..at].trim_matches(|c: char| !c.is_alphanumeric());
+        let keeps_dot = line[..at].ends_with('.') || SHORT_FORMS.contains(&word.to_lowercase().as_str());
         let is_short_form = word.chars().count() < 3 || word.contains('.') || word.chars().all(char::is_numeric);
-        match c {
-            '.' if is_short_form && !rest.is_empty() => {}
-            '.' => return &line[..at],
-            _ => return &line[..at + 1],
+        let ends = match c {
+            '.' if keeps_dot => false,
+            _ if rest.is_empty() => true,
+            _ if line[..word_at].trim().is_empty() => false,
+            '.' => !is_short_form && starts_sentence(rest),
+            _ => true,
+        };
+        if ends {
+            return if c == '.' { &line[..at] } else { &line[..at + 1] };
         }
     }
     line
+}
+
+/// `title` with a capital letter at its start, unless its first word may be code.
+fn capitalized(title: String) -> String {
+    let word = title.split_whitespace().next().unwrap_or_default().trim_end_matches([',', '.', '!', '?', ':', ';']);
+    let is_plain = word.starts_with(char::is_lowercase) && word.chars().all(|c| c.is_lowercase() || "-'’".contains(c));
+    let mut chars = title.chars();
+    match chars.next().filter(|_| is_plain) {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => title,
+    }
 }
 
 /// `text` with single spaces, cut at a word to `TITLE_CHARS` characters ("..." included).
@@ -294,9 +335,11 @@ pub fn short_title(text: &str) -> String {
 /// it starts with. Empty when the message has no text, or only a greeting: then the next one names the thread.
 pub fn title_from_message(text: &str) -> String {
     let (quotes, words) = split_quotes(text);
-    let mut lines = words.lines().chain(quotes.lines().map(innermost)).map(without_greeting);
-    if let Some(line) = lines.find(|line| line.contains(char::is_alphanumeric)) {
-        return short_title(first_sentence(line));
+    let mut lines = words.lines().chain(quotes.lines().map(innermost)).map(|line| (without_greeting(line), line.trim()));
+    if let Some((rest, line)) = lines.find(|(rest, _)| rest.contains(char::is_alphanumeric)) {
+        let title = short_title(first_sentence(rest));
+        // Behind a greeting people go on with a small letter.
+        return if rest.len() < line.len() { capitalized(title) } else { title };
     }
     // Only signs: a smile behind a greeting names nothing.
     let line = naming_line(text).trim();
@@ -363,6 +406,11 @@ mod tests {
         assert_eq!(check_open_limit(&open, "builtin:claude", true), Err(ChatErrorCode::Refused));
         assert_eq!(check_open_limit(&open[1..], "builtin:claude", true), Ok(()));
         assert_eq!(check_open_limit(&open, "builtin:claude", false), Ok(()));
+        // Of both limits the one that no archive opens.
+        let users: Vec<String> = (0..42).map(|i| format!("t{i}")).collect();
+        let full: Vec<_> = users.iter().map(|i| facts(i, false)).chain(open).collect();
+        assert_eq!(check_open_limit(&full, "builtin:claude", true), Err(ChatErrorCode::Refused));
+        assert_eq!(check_open_limit(&full, "builtin:claude", false), Err(ChatErrorCode::CapReached));
     }
 
     #[test]
@@ -479,13 +527,23 @@ mod tests {
     #[test]
     fn a_title_is_the_first_sentence_without_its_greeting() {
         for (text, title) in [
-            ("Hej, napraw logowanie. Potem koszyk.", "napraw logowanie"),
+            ("Hej, napraw logowanie. Potem koszyk.", "Napraw logowanie"),
             ("Cześć!\n\nCzy koszyk działa? Bo nie wiem", "Czy koszyk działa?"),
             ("DZIEŃ DOBRY :) Dodaj testy", "Dodaj testy"),
-            ("hej hej \u{1f44b} - zrób raport", "zrób raport"),
-            ("Hi there, fix config.toml, e.g. the port", "fix config.toml, e.g. the port"),
-            ("Hallo Claude, räum auf!", "räum auf!"),
+            ("hej hej \u{1f44b} - zrób raport", "Zrób raport"),
+            ("Hi there, fix config.toml, e.g. the port", "Fix config.toml, e.g. the port"),
+            ("Hallo Claude, räum auf!", "Räum auf!"),
             ("Bonjour à tous. Ajoute un test", "Ajoute un test"),
+            ("Hej Claude Code, napraw logowanie", "Napraw logowanie"),
+            ("Hello GitHub Copilot! Gemini CLI fails", "Gemini CLI fails"),
+            ("Witam serdecznie, proszę o sprawdzenie koszyka", "Proszę o sprawdzenie koszyka"),
+            ("Hej ponownie, popraw testy", "Popraw testy"),
+            ("Hi again Claude, fix it", "Fix it"),
+            ("Hej ponownie uruchom serwer", "Ponownie uruchom serwer"),
+            // What looks like code stays as it is.
+            ("Hej, config.toml jest pusty", "config.toml jest pusty"),
+            ("Hej, useState nie działa", "useState nie działa"),
+            ("Hi, /etc/hosts is empty", "/etc/hosts is empty"),
             // No greetings.
             ("hi-res images are broken", "hi-res images are broken"),
             ("hi.txt is empty", "hi.txt is empty"),
@@ -494,8 +552,39 @@ mod tests {
             // Only a greeting: the next message names the thread.
             ("hej", ""),
             ("Cześć!", ""),
+            ("Hej Claude Code", ""),
+            ("Witam serdecznie", ""),
+            ("Hej ponownie!", ""),
             ("Dzień dobry\n:)", ""),
             ("\u{1f44d}", "\u{1f44d}"),
+        ] {
+            assert_eq!(title_from_message(text), title, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_title_does_not_end_in_the_middle_of_a_sentence() {
+        for (text, title) in [
+            ("Popraw str. 5 raportu", "Popraw str. 5 raportu"),
+            ("Usuń pkt. 3 z listy", "Usuń pkt. 3 z listy"),
+            ("Zmień kolor, tzn. tło nagłówka", "Zmień kolor, tzn. tło nagłówka"),
+            ("Dodaj przyciski, ikony itp. do menu", "Dodaj przyciski, ikony itp. do menu"),
+            ("Ändere Abs. 3 der Seite", "Ändere Abs. 3 der Seite"),
+            ("Fix approx. 20 tests", "Fix approx. 20 tests"),
+            ("Popraw tzw. czarny ekran po starcie", "Popraw tzw. czarny ekran po starcie"),
+            ("Prüfe bzw. repariere den Login", "Prüfe bzw. repariere den Login"),
+            ("Prüfe bzw. Lösche den Login", "Prüfe bzw. Lösche den Login"),
+            ("Dodaj testy itd. do modułu koszyka", "Dodaj testy itd. do modułu koszyka"),
+            ("Dodaj testy itd.", "Dodaj testy itd."),
+            ("Hmm... koszyk nie działa po zalogowaniu", "Hmm... koszyk nie działa po zalogowaniu"),
+            ("Słuchaj... Napraw koszyk", "Słuchaj... Napraw koszyk"),
+            // One word says nothing yet.
+            ("Super! Teraz popraw koszyk. Potem testy.", "Super! Teraz popraw koszyk"),
+            // These do end.
+            ("Popraw koszyk. Potem testy", "Popraw koszyk"),
+            ("Czy koszyk działa? bo nie wiem", "Czy koszyk działa?"),
+            ("Popraw koszyk. :)", "Popraw koszyk"),
+            ("Popraw koszyk.", "Popraw koszyk"),
         ] {
             assert_eq!(title_from_message(text), title, "{text:?}");
         }
