@@ -107,6 +107,13 @@ pub struct ChatThread {
     pub resume_at: Option<i64>,
 }
 
+impl ChatThread {
+    /// Its place among the other chats, the newest first: a rename, a stop or another model moves none.
+    pub fn ordered_at(&self) -> i64 {
+        self.last_message.as_ref().map_or(self.updated_at, |last| last.at)
+    }
+}
+
 /// See [`ChatThread::last_message`]: one line of at most 160 characters, secrets masked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

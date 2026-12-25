@@ -1,0 +1,64 @@
+{"case":"at rest and read","thread":{"status":"idle"},"section":"done","counts":false}
+{"case":"an answer nobody read","thread":{"status":"idle","unread":1},"section":"unread","counts":false}
+{"case":"an archived chat is in no list","thread":{"status":"idle","archived":true,"needsYou":true,"unread":2},"section":null,"counts":false}
+{"case":"works","thread":{"status":"working"},"section":"working","counts":false}
+{"case":"a session starts","thread":{"status":"starting"},"section":"working","counts":false}
+{"case":"a session comes back","thread":{"status":"resuming","unread":1},"section":"working","counts":false}
+{"case":"works on after an answer nobody read","thread":{"status":"working","unread":1},"section":"working","counts":false}
+{"case":"asks for a permission","thread":{"status":"needsYou","needsYou":true},"section":"needsYou","counts":true}
+{"case":"asks while one reads it: the row stays where it is","thread":{"status":"needsYou","needsYou":true},"seen":{"shown":true},"section":"working","counts":false}
+{"case":"asks, and the window lost the focus","thread":{"status":"needsYou","needsYou":true},"seen":{"shown":false},"section":"needsYou","counts":true}
+{"case":"asks, opened from the group: the row stays there until the answer","thread":{"status":"needsYou","needsYou":true},"seen":{"shown":true,"inGroup":true},"section":"needsYou","counts":false}
+{"case":"just answered: the row stays for a moment","thread":{"status":"working"},"seen":{"shown":true,"inGroup":true,"overFor":1999},"section":"needsYou","counts":false}
+{"case":"answered two seconds ago","thread":{"status":"working"},"seen":{"shown":true,"inGroup":true,"overFor":2000},"section":"working","counts":false}
+{"case":"answered from the desktop, not shown","thread":{"status":"working"},"seen":{"inGroup":true,"overFor":0},"section":"needsYou","counts":false}
+{"case":"was never in the group: nothing keeps it there","thread":{"status":"working"},"seen":{"overFor":0},"section":"working","counts":false}
+{"case":"a question that waits without a session","thread":{"status":"stopped","needsYou":true,"openQuestions":1},"section":"needsYou","counts":true}
+{"case":"the same, open in front","thread":{"status":"stopped","needsYou":true,"openQuestions":1},"seen":{"shown":true},"section":"done","counts":false}
+{"case":"works on while a question stays open","thread":{"status":"working","needsYou":true,"openQuestions":1},"section":"needsYou","counts":true}
+{"case":"nobody answered in time","thread":{"status":"idle","missed":{"text":"npm publish","at":1}},"section":"needsYou","counts":true}
+{"case":"nobody answered in time, with an answer to read","thread":{"status":"stopped","missed":{"text":"npm publish","at":1},"unread":1},"section":"needsYou","counts":true}
+{"case":"nobody answered in time, open in front","thread":{"status":"idle","missed":{"text":"npm publish","at":1},"unread":1},"seen":{"shown":true},"section":"unread","counts":false}
+{"case":"nobody answered in time, and it works on","thread":{"status":"working","missed":{"text":"npm publish","at":1}},"section":"working","counts":false}
+{"case":"signed out","thread":{"status":"error","failure":"auth","unseenFailure":"auth"},"section":"needsYou","counts":true}
+{"case":"signed out, and seen","thread":{"status":"error","failure":"auth"},"section":"done","counts":false}
+{"case":"signed out, opened from the group a moment ago","thread":{"status":"error","failure":"auth"},"seen":{"shown":true,"inGroup":true,"overFor":300},"section":"needsYou","counts":false}
+{"case":"too old a version","thread":{"status":"error","failure":"version","unseenFailure":"version"},"section":"needsYou","counts":true}
+{"case":"an error of the provider nobody saw","thread":{"status":"idle","unseenFailure":"provider"},"section":"unread","counts":false}
+{"case":"an error of the provider that was seen","thread":{"status":"error","failure":"provider"},"section":"done","counts":false}
+{"case":"a process that ended and was not seen","thread":{"status":"error","failure":"process-exited","unseenFailure":"process-exited"},"section":"unread","counts":false}
+{"case":"an error of an earlier build, without a reason","thread":{"status":"error"},"section":"done","counts":false}
+{"case":"a limit is no reason to call","thread":{"status":"idle","standstill":"limit","unseenFailure":"limit"},"section":"waiting","counts":false}
+{"case":"a limit that was seen","thread":{"status":"idle","standstill":"limit","unread":1},"section":"waiting","counts":false}
+{"case":"goes on by itself after the limit","thread":{"status":"idle","standstill":"limit","resumeAt":9},"section":"waiting","counts":false}
+{"case":"cut off","thread":{"status":"stopped","standstill":"cut-off"},"section":"needsYou","counts":true}
+{"case":"cut off, open in front","thread":{"status":"stopped","standstill":"cut-off"},"seen":{"shown":true},"section":"done","counts":false}
+{"case":"cut off, and it goes on","thread":{"status":"starting","standstill":"cut-off"},"section":"working","counts":false}
+{"case":"a queue that stands still","thread":{"status":"idle","standstill":"queue"},"section":"needsYou","counts":true}
+{"case":"a queue that stands still behind an answer","thread":{"status":"idle","standstill":"queue","unread":3},"section":"needsYou","counts":true}
+{"case":"a picture in the queue the agent cannot see","thread":{"status":"idle","needsYou":true,"standstill":"queue"},"section":"needsYou","counts":true}
+{"case":"a shell is in no list","cell":{"agent":false,"status":"waiting","wait":"done"},"section":null,"counts":false}
+{"case":"a cell works","cell":{"agent":true,"status":"working"},"section":"working","counts":false}
+{"case":"a cell asks for a permission","cell":{"agent":true,"status":"waiting","wait":"permission"},"section":"needsYou","counts":true}
+{"case":"a cell asks, and was seen: only an answer ends it","cell":{"agent":true,"status":"waiting","wait":"question","seen":true},"section":"needsYou","counts":true}
+{"case":"a server asks for input","cell":{"agent":true,"status":"waiting","wait":"elicitation"},"section":"needsYou","counts":true}
+{"case":"a cell waits for input","cell":{"agent":true,"status":"waiting","wait":"input"},"section":"needsYou","counts":true}
+{"case":"a muted cell asks: listed, not counted","cell":{"agent":true,"status":"waiting","wait":"permission","muted":true},"section":"needsYou","counts":false}
+{"case":"a cell asks in front of the user","cell":{"agent":true,"status":"waiting","wait":"permission"},"seen":{"shown":true},"section":"working","counts":false}
+{"case":"a cell finished","cell":{"agent":true,"status":"waiting","wait":"done"},"section":"unread","counts":false}
+{"case":"a cell finished and was read","cell":{"agent":true,"status":"waiting","wait":"done","seen":true},"section":"done","counts":false}
+{"case":"a cell was interrupted","cell":{"agent":true,"status":"waiting","wait":"interrupted"},"section":"unread","counts":false}
+{"case":"a cell ran into a limit","cell":{"agent":true,"status":"waiting","wait":"limit","error":"usage-limit","queued":2},"section":"waiting","counts":false}
+{"case":"a cell failed","cell":{"agent":true,"status":"waiting","wait":"error","error":"server_error"},"section":"unread","counts":false}
+{"case":"a cell failed and was seen","cell":{"agent":true,"status":"waiting","wait":"error","error":"server_error","seen":true},"section":"done","counts":false}
+{"case":"an error holds the queue of a cell","cell":{"agent":true,"status":"waiting","wait":"error","error":"server_error","seen":true,"queued":1},"section":"needsYou","counts":true}
+{"case":"a cell is signed out","cell":{"agent":true,"status":"waiting","wait":"error","error":"authentication_failed"},"section":"needsYou","counts":true}
+{"case":"a cell is signed out, and seen","cell":{"agent":true,"status":"waiting","wait":"error","error":"authentication_failed","seen":true},"section":"done","counts":false}
+{"case":"a cell whose program ended with an error","cell":{"agent":true,"status":"exited","wait":"failed","queued":1},"section":"unread","counts":false}
+{"case":"a cell with prompts in its queue","cell":{"agent":true,"status":"idle","queued":1},"section":"waiting","counts":false}
+{"case":"a cell at rest","cell":{"agent":true,"status":"idle"},"section":"done","counts":false}
+{"case":"a run waits for a decision","run":{"status":"waitingApproval"},"section":"needsYou","counts":true}
+{"case":"a run waits for a decision on the page in front","run":{"status":"waitingApproval"},"seen":{"shown":true},"section":null,"counts":false}
+{"case":"a run was just allowed","run":{"status":"running"},"seen":{"inGroup":true,"overFor":500},"section":"needsYou","counts":false}
+{"case":"a run goes on","run":{"status":"running"},"section":null,"counts":false}
+{"case":"a run failed","run":{"status":"failed"},"section":null,"counts":false}

@@ -14,6 +14,7 @@ pub use log::*;
 
 use crate::event::{ChatItem, ItemBody, QuestionState, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::ids::{ItemId, ThreadId};
+use crate::said;
 use crate::thread::{Standstill, ThreadStatus};
 
 /// The paths of the chat store; `root` is `<data>/chat`.
@@ -138,12 +139,14 @@ pub fn recover_open_turns(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) -> 
         if log.flush().is_ok() {
             repaired += 1;
             let known = index.get(&thread).map_or(0, |t| t.open_questions);
-            let open = open_questions(dirs, &thread, asked + known as usize).len();
-            let open = u32::try_from(open).unwrap_or(u32::MAX);
+            let questions = open_questions(dirs, &thread, asked + known as usize);
+            // Without the secrets of the session that is gone: keys known by their form are masked.
+            let asks = questions.first().and_then(|question| said::of_question(question, &[]));
+            let open = u32::try_from(questions.len()).unwrap_or(u32::MAX);
             index.update(&thread, |t| {
                 t.standstill = Some(Standstill::CutOff);
                 if open != known {
-                    (t.open_questions, t.needs_you) = (open, open > 0);
+                    (t.open_questions, t.needs_you, t.asks) = (open, open > 0, asks);
                 }
             });
             index.schedule_save();

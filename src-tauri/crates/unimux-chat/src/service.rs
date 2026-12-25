@@ -17,7 +17,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::Value;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
@@ -27,7 +27,7 @@ use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId, is_effort
 
 use crate::actor::{self, ActorHandle, Before, Cmd, Kept, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
-use crate::approvals::ApprovalBroker;
+use crate::approvals::{AppAnswer, ApprovalBroker, ApprovalNews, OpenApproval};
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::codex::session as codex;
@@ -46,6 +46,7 @@ use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::{mask, redact};
+use crate::said;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
 use crate::store::{
@@ -53,11 +54,12 @@ use crate::store::{
     recover_open_turns,
 };
 use crate::thread::{
-    AgentLaunchSpec, ChatThread, DueWorktree, ModelChoice, ModelInfo, ModelList, PersistedEvent, StartThreadRequest,
-    ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
+    AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
+    StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
 };
 use crate::thread_rules::{
-    MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, title_from_message,
+    MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, makes_room,
+    title_from_message,
 };
 use crate::trust::{FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
@@ -227,6 +229,8 @@ pub trait SessionClaims: Send + Sync {
 pub type ThreadsListener = Arc<dyn Fn(&[ChatThread], &[String]) + Send + Sync>;
 /// Called with the newest limit windows of a provider.
 pub type LimitsListener = Arc<dyn Fn(&ProviderId, &[LimitWindow]) + Send + Sync>;
+/// Called with the threads that windows with the focus show now.
+pub type WatchListener = Arc<dyn Fn(&HashSet<ThreadId>) + Send + Sync>;
 
 /// State shared by the service and its actors.
 pub(crate) struct Shared {
@@ -251,6 +255,13 @@ pub(crate) struct Shared {
     removing: Mutex<HashSet<String>>,
     /// Window label -> the thread it shows.
     visible: Mutex<HashMap<String, ThreadId>>,
+    /// The windows with the focus, by label.
+    focused: Mutex<HashSet<String>>,
+    /// Told when the threads that [`ChatService::watched`] answers may be others.
+    watch_listeners: Mutex<Vec<WatchListener>>,
+    /// Window label -> the threads with a text of the user that is not sent. Empty until a window has told, so nothing is
+    /// archived by itself before.
+    drafts: Mutex<HashMap<String, HashSet<ThreadId>>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
     interceptor: Mutex<Option<Arc<dyn SendInterceptor>>>,
@@ -411,7 +422,7 @@ impl Shared {
     ) -> Result<StartPlace<'_>, ChatError> {
         let mut starting = self.starting.lock();
         if !scheduled {
-            self.check_open(&starting, agent_ref, by_agent)?;
+            self.make_room(&starting, agent_ref, by_agent)?;
         }
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
         let place = self.next_place.fetch_add(1, Ordering::Relaxed);
@@ -620,7 +631,7 @@ impl Shared {
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
         if known.archived && !is_scheduled(known.automation.as_ref()) {
-            self.check_open(&starting, &known.agent_ref, false)?;
+            self.make_room(&starting, &known.agent_ref, false)?;
         }
         self.check_not_removed(&known)?;
         let now = self.deps.now_ms();
@@ -636,6 +647,22 @@ impl Shared {
         Ok(())
     }
 
+    /// [`Shared::check_open`], after the oldest finished thread of the agent went to the archive when that is what it takes.
+    /// Refused when every one of them has something to keep, and before a window told what the user has written.
+    fn make_room(&self, starting: &[Starting], agent_ref: &str, by_agent: bool) -> Result<(), ChatError> {
+        let Err(full) = self.check_open(starting, agent_ref, by_agent) else { return Ok(()) };
+        if full.code != ChatErrorCode::CapReached || self.drafts.lock().is_empty() {
+            return Err(full);
+        }
+        let threads = self.index.all();
+        let facts = self.facts_of(&threads);
+        let oldest = makes_room(&facts, agent_ref, |id| self.is_kept(id));
+        match oldest.and_then(|id| threads.iter().find(|t| t.id.0 == id)) {
+            Some(oldest) if self.archive_unused(oldest) => self.check_open(starting, agent_ref, by_agent),
+            _ => Err(full),
+        }
+    }
+
     /// Whether `agent_ref` may have one more open thread besides the ones of the index and `starting`.
     fn check_open(&self, starting: &[Starting], agent_ref: &str, by_agent: bool) -> Result<(), ChatError> {
         let threads = self.index.all();
@@ -648,7 +675,11 @@ impl Shared {
             started_by_agent: s.by_agent,
             scheduled: s.scheduled,
             updated_at_ms: 0,
+            said_at_ms: 0,
             busy: true,
+            waits: false,
+            has_worktree: false,
+            in_group: false,
             title_source: TitleSource::Auto,
         }));
         check_open_limit(&facts, agent_ref, by_agent).map_err(|code| match code {
@@ -749,35 +780,52 @@ impl Shared {
         keep(codex::models_of_new(&descriptor, provider, binary, base_env, env, &args, &self.data_dir).await)
     }
 
-    /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use.
+    /// What the rules know about `threads`. A session that still winds down writes to its thread, so it is busy.
+    fn facts_of<'a>(&self, threads: &'a [ChatThread]) -> Vec<ThreadFacts<'a>> {
+        let live = self.live.lock();
+        let facts = |t: &'a ChatThread| {
+            let facts = ThreadFacts::from(t);
+            ThreadFacts { busy: facts.busy || live.entries.contains_key(&t.id), ..facts }
+        };
+        threads.iter().map(facts).collect()
+    }
+
+    /// Whether a window shows the thread `id` or has a text for it that is not sent.
+    fn is_kept(&self, id: &str) -> bool {
+        let id = ThreadId(id.to_string());
+        self.is_visible(&id) || self.drafts.lock().values().any(|drafts| drafts.contains(&id))
+    }
+
+    /// Archives the threads not used for `archiveAfterDays`; they keep the time of their last use. Nothing before a window has
+    /// told in which ones the user has written something.
     fn archive_idle(&self) {
+        if self.drafts.lock().is_empty() {
+            return;
+        }
         let threads = self.index.all();
-        let mut facts: Vec<ThreadFacts> = threads.iter().map(ThreadFacts::from).collect();
-        {
-            // A session that still winds down writes to its thread.
-            let live = self.live.lock();
-            for (fact, thread) in facts.iter_mut().zip(&threads) {
-                fact.busy |= live.entries.contains_key(&thread.id);
-            }
-        }
-        let due: HashSet<&str> =
-            archive_due(&facts, self.deps.now_ms(), self.deps.settings().archive_after_days).into_iter().collect();
-        let mut worktrees = Vec::new();
-        for thread in threads.iter().filter(|t| due.contains(t.id.0.as_str())) {
-            // A message that came just now keeps its thread open.
-            let unused = |t: &ChatThread| t.updated_at == thread.updated_at && !is_live(t.status);
-            let mut archived = false;
-            self.index.update(&thread.id, |t| {
-                archived = unused(t);
-                t.archived |= archived;
-            });
-            if archived {
-                self.forget_session(&thread.id);
-                self.index.schedule_save();
-                worktrees.extend((thread.worktree.is_some() || thread.worktree_due.is_some()).then(|| thread.id.clone()));
-            }
-        }
+        let (now, days) = (self.deps.now_ms(), self.deps.settings().archive_after_days);
+        let facts = self.facts_of(&threads);
+        let due: HashSet<&str> = archive_due(&facts, now, days, |id| self.is_kept(id)).into_iter().collect();
+        let due = threads.iter().filter(|t| due.contains(t.id.0.as_str()));
+        let archived = due.filter(|t| self.archive_unused(t));
+        let worktrees = archived.filter(|t| t.worktree.is_some() || t.worktree_due.is_some()).map(|t| t.id.clone()).collect();
         self.remove_worktrees(worktrees);
+    }
+
+    /// Archives `thread` unless it was used since it was read. Its worktree stays for [`Shared::remove_worktrees`].
+    fn archive_unused(&self, thread: &ChatThread) -> bool {
+        // A message that came just now keeps its thread open.
+        let unused = |t: &ChatThread| t.updated_at == thread.updated_at && !is_live(t.status);
+        let mut archived = false;
+        self.index.update(&thread.id, |t| {
+            archived = unused(t);
+            t.archived |= archived;
+        });
+        if archived {
+            self.forget_session(&thread.id);
+            self.index.schedule_save();
+        }
+        archived
     }
 
     /// [`Shared::remove_worktree`] of each, in the background.
@@ -934,6 +982,35 @@ impl Shared {
         self.policy.lock().forget(thread);
     }
 
+    /// The threads that the windows with the focus show.
+    fn watched(&self) -> HashSet<ThreadId> {
+        let visible = self.visible.lock();
+        self.focused.lock().iter().filter_map(|label| visible.get(label).cloned()).collect()
+    }
+
+    /// Runs `change` of what the windows show or which one has the focus, and tells the listeners when the user has other
+    /// threads in front of them then.
+    fn watching(&self, change: impl FnOnce()) {
+        let before = self.watched();
+        change();
+        let now = self.watched();
+        if now == before {
+            return;
+        }
+        let listeners = self.watch_listeners.lock().clone();
+        for listener in listeners {
+            listener(&now);
+        }
+    }
+
+    /// The user knows that a request of `thread` ran out.
+    fn forget_missed(&self, thread: &ThreadId) {
+        if self.index.get(thread).is_some_and(|t| t.missed.is_some()) {
+            self.index.update(thread, |t| t.missed = None);
+            self.index.schedule_save();
+        }
+    }
+
     /// Whether any window shows `thread`.
     pub fn is_visible(&self, thread: &ThreadId) -> bool {
         self.visible.lock().values().any(|t| t == thread)
@@ -1070,6 +1147,43 @@ async fn archive_daily(shared: Weak<Shared>) {
         tokio::time::sleep(ARCHIVE_EVERY).await;
         let Some(shared) = shared.upgrade() else { return };
         shared.archive_idle();
+    }
+}
+
+/// How many logs [`note_old_messages`] reads one after the other before it makes room for others.
+const OLD_LOGS_AT_ONCE: usize = 4;
+
+/// Notes the last message of the threads of earlier builds, once: the newest first, a few logs at a time. The threads keep
+/// their time and their place, and what was said meanwhile wins.
+async fn note_old_messages(shared: Weak<Shared>) {
+    let old: Vec<ChatThread> = match shared.upgrade() {
+        Some(shared) => shared.index.all().into_iter().filter(|t| t.last_message.is_none()).collect(),
+        None => return,
+    };
+    let (open, archived): (Vec<_>, Vec<_>) = old.into_iter().partition(|t| !t.archived);
+    let old: Vec<ChatThread> = open.into_iter().chain(archived).collect();
+    for some in old.chunks(OLD_LOGS_AT_ONCE) {
+        let Some(shared) = shared.upgrade().filter(|shared| !shared.shutting_down.load(Ordering::SeqCst)) else { return };
+        let (some, dirs) = (some.to_vec(), shared.dirs.clone());
+        let read = move || {
+            let tail = |t: &ChatThread| {
+                let is_theirs = t.spawn.is_none() && t.automation.is_none() && t.channel_id.is_none();
+                said::tail_of(&dirs, &t.id, is_theirs).unwrap_or_default()
+            };
+            some.into_iter().map(|t| (tail(&t), t.id)).collect::<Vec<_>>()
+        };
+        for (tail, id) in tokio::task::spawn_blocking(read).await.unwrap_or_default() {
+            if tail.last.is_none() && !tail.user_wrote {
+                continue;
+            }
+            shared.index.update(&id, |t| {
+                t.user_wrote |= tail.user_wrote;
+                t.last_message = t.last_message.take().or(tail.last);
+            });
+            shared.index.schedule_save();
+        }
+        drop(shared);
+        tokio::task::yield_now().await;
     }
 }
 
@@ -1219,6 +1333,9 @@ impl ChatService {
                 git_works: Mutex::default(),
                 removing: Mutex::default(),
                 visible: Mutex::new(HashMap::new()),
+                focused: Mutex::default(),
+                watch_listeners: Mutex::default(),
+                drafts: Mutex::default(),
                 limits: Mutex::new(BTreeMap::new()),
                 limit_listeners: Mutex::new(Vec::new()),
                 interceptor: Mutex::new(None),
@@ -1236,13 +1353,13 @@ impl ChatService {
     }
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
-    /// archives the threads not used for `archiveAfterDays`, now and then every day, and removes the `mcp`, `prompts` and
-    /// `bridge` files of archived and unknown threads. When the index is sound ([`ChatService::index_is_sound`]), also the
+    /// removes the `mcp`, `prompts` and `bridge` files of archived and unknown threads, and notes the last message of threads of
+    /// earlier builds, in the background. The threads not used for `archiveAfterDays` are archived every day and once a
+    /// window told its drafts ([`ChatService::draft_threads`]). When the index is sound ([`ChatService::index_is_sound`]), also the
     /// queues and branch files of unknown ones, and the worktrees that waited for it. The pictures and files of the chats are
     /// swept later, in the background. Needs a tokio runtime.
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
-        self.shared.archive_idle();
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
         cleanup_orphans(&self.shared.dirs, &index.ids(), index.is_sound(), &archived);
         if index.is_sound() {
@@ -1250,6 +1367,7 @@ impl ChatService {
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
+        tokio::spawn(note_old_messages(Arc::downgrade(&self.shared)));
         tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
     }
 
@@ -1512,13 +1630,15 @@ impl ChatService {
                 BranchPlan::NativeFork => session,
                 BranchPlan::Handoff => None,
             };
+            let last = said::last_of(&point.events, true);
             let packet = handoff_packet(&point.events, &instructions.unwrap_or_default(), &places.media_place(&source).roots);
             PendingBranch { fork_session, packet }.save(&dirs, &branch)?;
-            Ok::<_, std::io::Error>(Some(point.item))
+            Ok::<_, std::io::Error>(Some((point.item, last)))
         };
         let item = tokio::task::spawn_blocking(prepare).await.map_err(|e| failed(e.to_string()))?;
         let item = item.map_err(|e| failed(e.to_string()))?;
-        let item = item.ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "the thread has no such message"))?;
+        let refused = || ChatError::new(ChatErrorCode::Refused, "the thread has no such message");
+        let (item, last_message) = item.ok_or_else(refused)?;
         let now = shared.deps.now_ms();
         let title = match parent.title.as_str() {
             "" => String::new(),
@@ -1549,7 +1669,8 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
-            last_message: None,
+            // Said long ago, and the branch is new: it stands on top.
+            last_message: last_message.map(|last| LastMessage { at: now, ..last }),
             asks: None,
             missed: None,
             user_wrote: false,
@@ -2069,31 +2190,37 @@ impl ChatService {
 
     /// Attaches the `chat` port of window `label` (a reload replaces the old sink and shows no thread until `set_visible`).
     pub fn attach_window(&self, label: &str, sink: Arc<dyn WireSink>) {
-        self.shared.visible.lock().remove(label);
+        self.shared.watching(|| drop(self.shared.visible.lock().remove(label)));
         self.shared.wire.attach(label, sink);
     }
 
     pub fn detach_window(&self, label: &str) {
-        self.shared.visible.lock().remove(label);
+        self.shared.watching(|| drop(self.shared.visible.lock().remove(label)));
         self.shared.wire.detach(label);
     }
 
     /// The thread window `label` shows (`None`: none). Its open streaming text goes first in the window's next batch and
-    /// its `unread` count and its unseen failure reset.
+    /// its `unread` count, its unseen failure and what nobody answered in it reset.
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>) {
+        // First, so that nobody is told of a thread that needs the user and is in front of them.
+        if let Some(t) = &thread
+            && self.shared.index.get(t).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some() || t.missed.is_some())
         {
+            self.shared.index.update(t, |t| (t.unread, t.unseen_failure, t.missed) = (0, None, None));
+            self.shared.index.schedule_save();
+        }
+        let left = self.shared.visible.lock().get(label).filter(|left| Some(*left) != thread.as_ref()).cloned();
+        // What they had in front of them and leave they know about.
+        if let Some(left) = left.filter(|_| self.shared.focused.lock().contains(label)) {
+            self.shared.forget_missed(&left);
+        }
+        self.shared.watching(|| {
             let mut visible = self.shared.visible.lock();
             match &thread {
                 Some(t) => visible.insert(label.to_string(), t.clone()),
                 None => visible.remove(label),
             };
-        }
-        if let Some(t) = &thread
-            && self.shared.index.get(t).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some())
-        {
-            self.shared.index.update(t, |t| (t.unread, t.unseen_failure) = (0, None));
-            self.shared.index.schedule_save();
-        }
+        });
         let open = thread.as_ref().and_then(|t| self.shared.actors.lock().get(t).map(|h| h.open.clone()));
         match open {
             // Under the actor's stream lock, so no delta lands between the catch-up and the switch.
@@ -2103,6 +2230,75 @@ impl ChatService {
             }
             None => self.shared.wire.set_visible(label, thread, Vec::new()),
         }
+    }
+
+    /// Whether window `label` has the focus. The thread it shows is in front of the user then.
+    pub fn set_focus(&self, label: &str, has_focus: bool) {
+        let shared = &self.shared;
+        shared.watching(|| {
+            let mut focused = shared.focused.lock();
+            if has_focus {
+                focused.insert(label.to_string())
+            } else {
+                focused.remove(label)
+            };
+        });
+        let shown = shared.visible.lock().get(label).cloned().filter(|_| has_focus);
+        if let Some(shown) = shown {
+            shared.forget_missed(&shown);
+        }
+    }
+
+    /// The threads the user has in front of them: a window with the focus shows them.
+    pub fn watched(&self) -> HashSet<ThreadId> {
+        self.shared.watched()
+    }
+
+    /// Listens to changes of [`Self::watched`].
+    pub fn on_watched(&self, f: WatchListener) {
+        self.shared.watch_listeners.lock().push(f);
+    }
+
+    /// Window `label` says for which threads it has a text that is not sent. It is kept in memory only. The first word of this
+    /// run lets the old threads go into the archive.
+    pub fn draft_threads(&self, label: &str, threads: Vec<ThreadId>) {
+        let is_first = {
+            let mut drafts = self.shared.drafts.lock();
+            let is_first = drafts.is_empty();
+            drafts.insert(label.to_string(), threads.into_iter().collect());
+            is_first
+        };
+        if is_first {
+            self.shared.archive_idle();
+        }
+    }
+
+    /// The user has read all of `threads`. Their place in the list stays.
+    pub fn mark_read(&self, threads: &[ThreadId]) {
+        for thread in threads.iter().filter(|t| self.shared.index.get(t).is_some_and(|t| t.unread > 0)) {
+            self.shared.index.update(thread, |t| t.unread = 0);
+            self.shared.index.schedule_save();
+        }
+    }
+
+    /// The open requests of all threads, oldest first.
+    pub fn pending_all(&self) -> Vec<OpenApproval> {
+        self.shared.broker.pending_all()
+    }
+
+    /// [`Self::pending_all`] and the news about requests from then on ([`ApprovalBroker::watch`]).
+    pub fn watch_approvals(&self) -> (Vec<OpenApproval>, mpsc::UnboundedReceiver<ApprovalNews>) {
+        self.shared.broker.watch()
+    }
+
+    /// Asks the user in the chat of `thread` for something unimux itself is to do, and waits for the answer: as long as a
+    /// permission of the agent waits (`approvalTimeoutMinutes`), or until its turn ends. Whoever stops waiting (drops this)
+    /// takes the question back. Refused without a live session: nobody waits for the answer then.
+    pub async fn ask_app(&self, thread: &ThreadId, ask: AppAsk) -> Result<AppAnswer, ChatError> {
+        let (reply, asked) = oneshot::channel();
+        self.shared.dispatch(thread, Cmd::AskApp { ask, reply })?;
+        let gone = |_| ChatError::new(ChatErrorCode::Refused, "the agent of the thread does not run");
+        Ok(AppAnswer::of(asked.await.map_err(gone)?.decision().await))
     }
 
     /// Whether a window shows `thread`.
@@ -2334,3 +2530,7 @@ mod question_tests;
 #[cfg(test)]
 #[path = "service_next_tests.rs"]
 mod next_tests;
+
+#[cfg(test)]
+#[path = "service_list_tests.rs"]
+mod list_tests;

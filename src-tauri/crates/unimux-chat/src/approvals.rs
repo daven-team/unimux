@@ -2,22 +2,89 @@
 //! by closing the thread. Each request is settled exactly once: the decision goes to the adapter waiting on the
 //! receiver and the outcome to `on_done` (the thread actor turns it into an `approvalDone` event).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::adapter::ApprovalDecision;
 use crate::claude::approval::DENIED;
-use crate::event::{ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
-use crate::expired;
+use crate::event::{ApprovalKind, ApprovalOption, ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
 use crate::ids::{RequestId, ThreadId};
+use crate::thread::AppAsk;
+use crate::{expired, notices};
 
 /// Called once per settled request, outside the broker's lock.
 pub type ApprovalDone = Arc<dyn Fn(&ThreadId, &RequestId, &ApprovalOutcome) + Send + Sync>;
+
+/// A request that waits for the user, with its thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenApproval {
+    pub thread: ThreadId,
+    pub request: ApprovalRequest,
+}
+
+/// What the user said to a question of unimux itself ([`crate::ChatService::ask_app`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppAnswer {
+    Allowed,
+    /// `note`: their reason, in words for the agent.
+    Denied {
+        note: Option<String>,
+    },
+    /// Nobody answered in time, which is no decision of the user.
+    Expired,
+    /// The turn or the session that asked ended first.
+    Closed,
+}
+
+impl AppAnswer {
+    pub(crate) fn of(decision: Option<ApprovalDecision>) -> AppAnswer {
+        let Some(decision) = decision else { return AppAnswer::Closed };
+        match decision.by {
+            Some(ApprovedBy::User) if decision.option_id == APP_ALLOWS => AppAnswer::Allowed,
+            Some(ApprovedBy::User) => AppAnswer::Denied { note: decision.note },
+            Some(ApprovedBy::Timeout) => AppAnswer::Expired,
+            Some(ApprovedBy::Closed) | None => AppAnswer::Closed,
+        }
+    }
+}
+
+const APP_ALLOWS: &str = "allowOnce";
+
+/// The card of a question of unimux. `tr` translates a key with its values, for windows and builds that draw only the summary.
+pub(crate) fn app_request(ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> ApprovalRequest {
+    let say = |key: &str, params: &BTreeMap<String, String>| {
+        tr(key, &params.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect::<Vec<_>>())
+    };
+    let option =
+        |id: &str, label: &str, kind| ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() };
+    let lines: Vec<String> = ask.lines.iter().map(|line| say(&line.key, &line.params)).collect();
+    ApprovalRequest {
+        request_id: RequestId(String::new()),
+        kind: ApprovalKind::Tool,
+        summary: say(&ask.title_key, &ask.params),
+        details: serde_json::json!({ "input": lines }),
+        options: vec![option(APP_ALLOWS, notices::ALLOW, OptionKind::AllowOnce), option("deny", notices::DENY, OptionKind::Deny)],
+        questions: None,
+        app: Some(ask),
+    }
+}
+
+/// See [`ApprovalBroker::watch`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApprovalNews {
+    Asked(Box<OpenApproval>),
+    /// The request is settled, however that came.
+    Over {
+        thread: ThreadId,
+        id: RequestId,
+        by: ApprovedBy,
+    },
+}
 
 struct Pending {
     seq: u64,
@@ -31,6 +98,20 @@ struct Pending {
 struct Inner {
     next_seq: u64,
     open: HashMap<RequestId, Pending>,
+    watchers: Vec<mpsc::UnboundedSender<ApprovalNews>>,
+}
+
+impl Inner {
+    fn pending_all(&self) -> Vec<OpenApproval> {
+        let mut open: Vec<&Pending> = self.open.values().collect();
+        open.sort_by_key(|p| p.seq);
+        open.into_iter().map(|p| OpenApproval { thread: p.thread.clone(), request: p.request.clone() }).collect()
+    }
+
+    /// One that listens no more is forgotten.
+    fn tell(&mut self, news: impl Fn() -> ApprovalNews) {
+        self.watchers.retain(|watcher| watcher.send(news()).is_ok());
+    }
 }
 
 /// Open approval requests of all threads.
@@ -67,6 +148,7 @@ impl ApprovalBroker {
         let mut inner = self.inner.lock();
         let seq = inner.next_seq;
         inner.next_seq += 1;
+        inner.tell(|| ApprovalNews::Asked(Box::new(OpenApproval { thread: thread.clone(), request: req.clone() })));
         inner.open.insert(id.clone(), Pending { seq, thread: thread.clone(), request: req, reply, timer: Some(timer) });
         (id, rx)
     }
@@ -133,6 +215,20 @@ impl ApprovalBroker {
         open.into_iter().map(|p| p.request.clone()).collect()
     }
 
+    /// The open requests of all threads in the order they were opened.
+    pub fn pending_all(&self) -> Vec<OpenApproval> {
+        self.inner.lock().pending_all()
+    }
+
+    /// [`Self::pending_all`] and everything that is asked or settled from then on: nothing is missed between the two, and the
+    /// news of a request come in their order.
+    pub fn watch(&self) -> (Vec<OpenApproval>, mpsc::UnboundedReceiver<ApprovalNews>) {
+        let (watcher, news) = mpsc::unbounded_channel();
+        let mut inner = self.inner.lock();
+        inner.watchers.push(watcher);
+        (inner.pending_all(), news)
+    }
+
     /// The thread of an open request.
     pub fn thread_of(&self, id: &RequestId) -> Option<ThreadId> {
         self.inner.lock().open.get(id).map(|p| p.thread.clone())
@@ -162,10 +258,13 @@ impl ApprovalBroker {
         self.finish(id, pending, decision, outcome);
     }
 
-    fn finish(&self, id: &RequestId, mut pending: Pending, decision: ApprovalDecision, outcome: ApprovalOutcome) {
+    fn finish(&self, id: &RequestId, mut pending: Pending, mut decision: ApprovalDecision, outcome: ApprovalOutcome) {
         if let Some(timer) = pending.timer.take() {
             timer.abort();
         }
+        decision.by = Some(outcome.by);
+        let over = || ApprovalNews::Over { thread: pending.thread.clone(), id: id.clone(), by: outcome.by };
+        self.inner.lock().tell(over);
         // The adapter may have gone away (process exited); the outcome is still reported.
         let _ = pending.reply.send(decision);
         (self.on_done)(&pending.thread, id, &outcome);
@@ -209,10 +308,8 @@ impl Drop for WaitingRequest {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
-    use crate::event::{Answer, ApprovalKind, ApprovalOption, ApprovalQuestion};
+    use crate::event::{Answer, ApprovalQuestion};
 
     type Done = Arc<Mutex<Vec<(ThreadId, RequestId, ApprovalOutcome)>>>;
 
@@ -237,6 +334,7 @@ mod tests {
             details: serde_json::Value::Null,
             options,
             questions: None,
+            app: None,
         }
     }
 
@@ -377,6 +475,31 @@ mod tests {
         let done = done.lock();
         assert_eq!(done.len(), 1);
         assert_eq!((done[0].2.kind, done[0].2.by), (OptionKind::AllowSession, ApprovedBy::User));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_watcher_hears_of_every_request_once_and_in_order() {
+        let (b, _) = broker();
+        let (t1, t2) = (ThreadId::new(), ThreadId::new());
+        let (first, _rx) = b.open(&t1, request(), Duration::from_secs(5));
+        let (open, mut news) = b.watch();
+        assert_eq!(open.iter().map(|o| (&o.thread, &o.request.request_id)).collect::<Vec<_>>(), [(&t1, &first)]);
+        let (second, _rx) = b.open(&t2, request(), Duration::from_secs(60));
+        assert_eq!(b.pending_all().iter().map(|o| &o.thread).collect::<Vec<_>>(), [&t1, &t2]);
+        b.answer(&second, decision("allow"));
+        b.answer(&second, decision("deny"));
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        let heard: Vec<ApprovalNews> = std::iter::from_fn(|| news.try_recv().ok()).collect();
+        let asked = OpenApproval { thread: t2.clone(), request: ApprovalRequest { request_id: second.clone(), ..request() } };
+        let over = |thread, id, by| ApprovalNews::Over { thread, id, by };
+        assert_eq!(
+            heard,
+            [ApprovalNews::Asked(Box::new(asked)), over(t2, second, ApprovedBy::User), over(t1, first, ApprovedBy::Timeout)]
+        );
+        assert!(b.pending_all().is_empty());
+        drop(news);
+        b.open(&ThreadId::new(), request(), Duration::from_secs(5));
+        assert!(b.inner.lock().watchers.is_empty());
     }
 
     #[tokio::test(start_paused = true)]

@@ -551,10 +551,7 @@ async fn respond_routes_to_the_adapter_and_read_returns_persisted_items() {
     h.settle().await;
     assert!(h.svc.list(&ThreadFilter::default())[0].needs_you);
     let request = h.pending_request(&t.id);
-    h.svc
-        .respond(&request, ApprovalDecision { option_id: "allow".into(), note: None, answers: None, updated_input: None })
-        .await
-        .unwrap();
+    h.svc.respond(&request, ApprovalDecision { option_id: "allow".into(), ..Default::default() }).await.unwrap();
     h.settle().await;
     assert!(h.calls().contains(&"respond:allow".to_string()));
     let page = h.svc.read(&t.id, None).await.unwrap();
@@ -728,6 +725,8 @@ async fn the_startup_sweep_archives_old_threads_and_removes_files_nobody_needs()
         crate::testing::ScriptedFactory::new(AdapterCaps::all()),
     );
     svc.startup_sweep();
+    assert!(!svc.thread(&crate::ids::ThreadId("old".into())).unwrap().archived, "no window has told its drafts");
+    svc.draft_threads("main", Vec::new());
     assert_eq!((mcp("fresh").exists(), mcp("old").exists(), mcp("gone").exists()), (true, false, false));
     let all = svc.list(&ThreadFilter { include_archived: true, ..Default::default() });
     let seen: Vec<_> = all.iter().map(|t| (t.id.0.as_str(), t.archived, t.updated_at)).collect();
@@ -870,6 +869,7 @@ async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays()
         let factory = crate::testing::ScriptedFactory::new(AdapterCaps::all());
         let svc = crate::service::ChatService::with_factory(deps, dir.path().to_path_buf(), factory);
         svc.startup_sweep();
+        svc.draft_threads("main", Vec::new());
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         let old = svc.thread(&crate::ids::ThreadId("old".into())).unwrap();
         assert_eq!((old.archived, old.worktree.is_none()), (true, is_sound));
@@ -1117,7 +1117,7 @@ async fn threads_archived_for_their_age_lose_their_worktree_too() {
         StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), worktree: true, ..Default::default() };
     let t = h.svc.start(request).await.unwrap();
     h.deps.advance_clock(2 * 86_400_000);
-    h.svc.startup_sweep();
+    h.svc.draft_threads("main", Vec::new());
     h.settle().await;
     let archived = h.thread(&t.id);
     assert_eq!((archived.archived, archived.worktree, archived.updated_at), (true, None, t.updated_at));

@@ -157,7 +157,7 @@ async fn a_long_turn_does_not_push_the_session_and_the_queue_off_the_page() {
         _ => None,
     };
     let request = h.service.read(&thread.id, None).await.unwrap().events.iter().find_map(approval).unwrap();
-    let decision = ApprovalDecision { option_id: "allow".into(), note: None, answers: None, updated_input: None };
+    let decision = ApprovalDecision { option_id: "allow".into(), ..Default::default() };
     h.service.respond(&request, decision).await.unwrap();
     h.settle().await;
 

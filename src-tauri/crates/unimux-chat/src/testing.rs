@@ -963,6 +963,7 @@ pub fn command_request() -> ApprovalRequest {
             },
         ],
         questions: None,
+        app: None,
     }
 }
 

@@ -57,15 +57,18 @@ use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, w
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
+use crate::redact::redact;
+use crate::said;
 use crate::service::{
     ChatDeps, DIAG_NOTICES, MIN_SECRET_CHARS, RestartWhy, SessionClaims, Shared, project_removed, unknown_thread,
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
-use crate::thread::{ChatThread, PersistedEvent, Standstill, ThreadStatus};
+use crate::thread::{AppAsk, ChatThread, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
+mod listed;
 mod questions;
 
 use questions::{Answering, Answers};
@@ -254,6 +257,11 @@ pub(crate) enum Cmd {
         request: ApprovalRequest,
         reply: Reply<ToolVerdict>,
     },
+    /// See [`crate::service::ChatService::ask_app`]. Dropping `reply` says that no session runs.
+    AskApp {
+        ask: AppAsk,
+        reply: Reply<WaitingRequest>,
+    },
     /// Stop an idle session (the cap or the idle sweep); a session that is busy again keeps running.
     Stop {
         why: StopWhy,
@@ -288,11 +296,12 @@ pub(crate) enum Cmd {
 impl Cmd {
     /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
     fn has_time(&self) -> bool {
-        use Cmd::{ApprovalDone, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
+        use Cmd::{ApprovalDone, AskApp, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
         matches!(
             self,
             Event { .. }
                 | ApprovalDone { .. }
+                | AskApp { .. }
                 | Decided { .. }
                 | EditOver
                 | LateMedia { .. }
@@ -718,6 +727,10 @@ struct Actor {
     expired: Vec<String>,
     /// The questions of the open requests that stay open when nobody answers in time; none once the user wrote instead.
     asked: HashMap<RequestId, Vec<ApprovalQuestion>>,
+    /// What each open request asks the user for, in the order they came; `None` for a secret.
+    asks: Vec<(RequestId, Option<ThreadAsk>)>,
+    /// No turn runs, and the last one is counted: what the agent still says is a new answer.
+    is_counted: bool,
     /// The open `question` items, oldest first.
     questions: Vec<ChatItem>,
     /// The one of them that the message on its way answers.
@@ -828,6 +841,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         approvals: HashSet::new(),
         untold: HashMap::new(),
         expired,
+        asks: Vec::new(),
+        is_counted: true,
         asked: HashMap::new(),
         questions: Vec::new(),
         answering: None,
@@ -1136,6 +1151,7 @@ impl Actor {
                 }
             }
             Cmd::ToolApproval { tool, request, reply } => self.on_tool_approval(tool, request, reply),
+            Cmd::AskApp { ask, reply } => self.on_app_ask(ask, reply),
         }
     }
 
@@ -1363,6 +1379,8 @@ impl Actor {
                 }
                 let _ = reply.send(Ok(()));
             }
+            // Its tool call ends with the turn.
+            Cmd::AskApp { .. } => {}
             // It stops already. What the user wrote since the first stop waits for them too.
             Cmd::Interrupt { by_user, reply } => {
                 if by_user {
@@ -1719,6 +1737,8 @@ impl Actor {
             if automation_origin(origin).is_none() {
                 self.shared.notify(|observer| observer.message_joined(&self.thread, &text));
             }
+            self.name_after(&text);
+            self.note_user_message(&text, &attachments, origin);
             self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
         }
         match result {
@@ -2762,6 +2782,7 @@ impl Actor {
         self.hide_held();
         self.save_queue();
         self.name_after(&input.text);
+        self.note_user_message(&input.text, &input.attachments, origin);
         let packet = self.branch.as_ref().filter(|branch| branch.fork_session.is_none()).map(|branch| &branch.packet);
         // A command keeps its place at the start; the next message tells.
         let tells = packet.is_some() || !(is_command(&input.text) && self.client() == Some(McpClientKind::Acp));
@@ -2819,12 +2840,13 @@ impl Actor {
         let item_id = self.turn.as_mut().map_or_else(|| ItemId(uuid::Uuid::new_v4().to_string()), OpenTurn::next_id);
         let UserInput { text, attachments } = input;
         self.name_after(&text);
+        self.note_user_message(&text, &attachments, TurnOrigin::User);
         self.emit(ThreadEvent::UserMessage { item_id, text, attachments });
     }
 
     /// Titles a thread without a title after `message`; whether it did.
     fn name_after(&self, message: &str) -> bool {
-        let title = title_from_message(message);
+        let title = title_from_message(&redact(message, &self.secrets()));
         let mut named = false;
         if !title.is_empty() {
             self.update_thread(|t| {
@@ -2850,6 +2872,7 @@ impl Actor {
     fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
         self.end_late_texts();
         self.shown_pictures.clear();
+        self.is_counted = false;
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
         self.turn = Some(OpenTurn {
@@ -2907,6 +2930,7 @@ impl Actor {
         if let Some(after) = self.stopped.take() {
             self.park(&after);
         }
+        self.count_answer(&turn);
         self.refresh_status();
         self.snapshot_diagnostics();
         self.just_ended = Some(status.clone());
@@ -3598,6 +3622,7 @@ impl Actor {
         let minutes = u64::from(self.shared.deps.settings().approval_timeout_minutes);
         let (id, decided) = self.shared.broker.open(&self.thread, request.clone(), Duration::from_secs(minutes * 60));
         self.approvals.insert(id.clone());
+        self.asks.push((id.clone(), said::of_request(&request, &self.secrets())));
         let asked = request.lasting_questions().map(<[_]>::to_vec);
         request.request_id = id.clone();
         self.emit(ThreadEvent::Approval { request });
@@ -3610,6 +3635,7 @@ impl Actor {
 
     fn on_approval_done(&mut self, id: RequestId, outcome: ApprovalOutcome) {
         self.approvals.remove(&id);
+        let ask = self.asks.iter().position(|(asked, _)| *asked == id).and_then(|at| self.asks.remove(at).1);
         if let Some(tool) = self.tool_requests.remove(&id)
             && outcome.kind == OptionKind::AllowSession
         {
@@ -3634,7 +3660,10 @@ impl Actor {
         self.emit(ThreadEvent::ApprovalDone { request_id: id, decision: outcome });
         match unanswered {
             Some(questions) => self.open_question(questions),
-            None if expired => self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED),
+            None if expired => {
+                self.notice(NoticeLevel::Warning, notices::APPROVAL_EXPIRED);
+                self.note_missed(ask);
+            }
             None => {}
         }
         self.refresh_status();
@@ -3658,6 +3687,7 @@ impl Actor {
         let open_questions = u32::try_from(self.questions.len()).unwrap_or(u32::MAX);
         let needs_you = is_asked || self.has_unseen || open_questions > 0;
         let failure = self.failure.filter(|_| status == ThreadStatus::Error);
+        let asks = self.asks_now();
         let live = match self.phase {
             // A search has no session slot yet.
             Phase::Down(_) | Phase::Searching { .. } => None,
@@ -3669,6 +3699,7 @@ impl Actor {
         let changed = status != self.status
             || self.shared.index.get(&self.thread).is_some_and(|t| {
                 (t.status, t.failure, t.needs_you, t.open_questions) != (status, failure, needs_you, open_questions)
+                    || t.asks != asks
             });
         if !changed {
             return;
@@ -3679,6 +3710,7 @@ impl Actor {
             t.failure = failure;
             t.needs_you = needs_you;
             t.open_questions = open_questions;
+            t.asks = asks;
         });
         self.shared.wire.push_status(&self.thread, status);
         if let Some(thread) = self.shared.index.get(&self.thread) {
@@ -3793,11 +3825,7 @@ impl Actor {
             }
         }
         match &event {
-            ThreadEvent::ItemCompleted { item }
-                if matches!(item.body, ItemBody::AgentMessage { .. }) && !self.shared.is_visible(&self.thread) =>
-            {
-                self.update_thread(|t| t.unread += 1);
-            }
+            ThreadEvent::ItemCompleted { item } => self.note_agent_message(&item.body, now),
             ThreadEvent::TurnEnded { status: TurnStatus::Failed { kind, .. }, .. } => {
                 let unseen = (!self.shared.is_visible(&self.thread)).then_some(*kind);
                 let limit = (*kind == FailKind::Limit).then_some(Standstill::Limit);

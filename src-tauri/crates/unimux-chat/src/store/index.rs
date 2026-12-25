@@ -343,6 +343,9 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
                 }
                 // Of what waits for the user only a question does without a process.
                 thread.needs_you = thread.open_questions > 0;
+                if !thread.needs_you {
+                    thread.asks = None;
+                }
                 threads.insert(thread.id.0.clone(), thread);
             }
             Err(_) => partial = true,

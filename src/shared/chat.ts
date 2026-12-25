@@ -104,7 +104,7 @@ export interface ChatThread {
   lastMessage?: { from: 'user' | 'agent'; text: string; at: number; kind?: 'picture' | 'file' };
   /** What it waits for the user with, in short. Absent also when the answer is a secret. */
   asks?: { kind: 'permission' | 'question'; text: string };
-  /** What ended without an answer of the user; gone once they open the chat or write in it. */
+  /** What ended without an answer of the user; gone once they open the chat or write in it. `text` is empty when it was about a secret. */
   missed?: { text: string; at: number };
   /** The user wrote in it. */
   userWrote?: true;

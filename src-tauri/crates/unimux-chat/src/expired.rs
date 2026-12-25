@@ -28,6 +28,8 @@ pub(crate) fn note_for(request: &ApprovalRequest) -> String {
 /// Whether the answer to `request` carries the note to the agent.
 pub(crate) fn is_told(client: McpClientKind, request: &ApprovalRequest) -> bool {
     match client {
+        // The answer to a question of unimux is the result of the tool that asked.
+        _ if request.app.is_some() => true,
         McpClientKind::Claude => true,
         // A form of an MCP server is a question too: it has details, and its refusal has no text.
         McpClientKind::Codex => request.kind == ApprovalKind::Question && request.details.is_null(),
@@ -63,7 +65,15 @@ mod tests {
     use crate::ids::RequestId;
 
     fn request(kind: ApprovalKind, details: Value) -> ApprovalRequest {
-        ApprovalRequest { request_id: RequestId::new(), kind, summary: "x".into(), details, options: Vec::new(), questions: None }
+        ApprovalRequest {
+            request_id: RequestId::new(),
+            kind,
+            summary: "x".into(),
+            details,
+            options: Vec::new(),
+            questions: None,
+            app: None,
+        }
     }
 
     #[test]

@@ -85,6 +85,7 @@ pub const STEP_NOT_SENT: &str = "Usunięto z kolejki krok przepływu pracy: unim
 
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
+pub const ALLOW: &str = "Zezwól";
 /// What an answer for the session allows, one text for each scope. `{tool}`.
 pub const ALLOW_COMMANDS: &str = "Zezwalaj na wszystkie polecenia {tool} w tej sesji";
 /// `{tool}`.
@@ -152,6 +153,7 @@ pub const CHAT_KEYS: &[&str] = &[
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
     STEP_NOT_SENT,
+    ALLOW,
     ALLOW_ONCE,
     ALLOW_COMMANDS,
     ALLOW_EDITS,

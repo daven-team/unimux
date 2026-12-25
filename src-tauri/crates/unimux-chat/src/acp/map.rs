@@ -736,7 +736,15 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
             Some(ApprovalOption { label, id, kind, label_params: Default::default() })
         })
         .collect();
-    ApprovalRequest { request_id: RequestId(String::new()), kind: approval, summary, details, options, questions: None }
+    ApprovalRequest {
+        request_id: RequestId(String::new()),
+        kind: approval,
+        summary,
+        details,
+        options,
+        questions: None,
+        app: None,
+    }
 }
 
 #[cfg(test)]
