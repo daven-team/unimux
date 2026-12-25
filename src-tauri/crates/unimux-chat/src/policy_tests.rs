@@ -35,7 +35,7 @@ async fn lru_idle_session_stops_at_the_cap() {
     assert!(h.events(&b.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::Cap })));
     assert!(!h.events(&a.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
     assert!(notice_keys(&h.events(&b.id)).iter().any(|(k, _)| k == notices::CAP_STOPPED));
-    assert_eq!(h.thread(&b.id).status, ThreadStatus::Stopped);
+    assert_eq!((h.thread(&b.id).status, h.thread(&b.id).updated_at), (ThreadStatus::Stopped, b.updated_at));
 }
 
 #[tokio::test(start_paused = true)]
@@ -72,10 +72,11 @@ async fn idle_sessions_stop_and_resume_but_not_with_a_pending_approval() {
     assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::IdleStop })));
     let idle = notice_keys(&h.events(&t.id));
     assert!(idle.iter().any(|(k, p)| k == notices::IDLE_STOPPED && p.get("minutes").map(String::as_str) == Some("10")));
-    assert_eq!(h.thread(&t.id).status, ThreadStatus::Stopped);
+    assert_eq!((h.thread(&t.id).status, h.thread(&t.id).updated_at), (ThreadStatus::Stopped, t.updated_at));
     h.svc.send(&t.id, input("again"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert!(h.calls().contains(&"start:resume=s1".to_string()));
+    assert!(h.thread(&t.id).updated_at > t.updated_at, "a message is a use");
     let waiting = h.thread_waiting_for_approval().await;
     tokio::time::advance(Duration::from_secs(11 * 60)).await;
     h.settle().await;
@@ -930,6 +931,31 @@ async fn shutdown_lets_a_turn_finish_within_the_grace_then_stops_everything() {
     assert_eq!(h.thread(&idle.id).status, ThreadStatus::Stopped);
     assert!(h.svc.live_counts("p1").live_in_project == 0);
     assert_eq!(h.svc.send(&idle.id, input("late"), SendMode::Queue).await.unwrap_err().code, ChatErrorCode::Refused);
+}
+
+/// The lists and the chat in front after the next start go by the time of the last use.
+#[tokio::test(start_paused = true)]
+async fn a_quit_is_no_use_of_a_thread() {
+    let h = harness(AdapterCaps::all());
+    let mut before = Vec::new();
+    for session in ["s-a", "s-b", "s-c"] {
+        before.insert(0, h.thread_after_one_turn(session).await);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+    before.insert(0, h.thread_waiting_for_approval().await);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let busy = h.started_thread().await;
+    h.svc.send(&busy.id, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    before.insert(0, h.thread(&busy.id));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    h.svc.shutdown(Duration::from_secs(1)).await;
+    h.settle().await;
+    let after = h.svc.list(&ThreadFilter::default());
+    let times = |threads: &[crate::thread::ChatThread]| threads.iter().map(|t| (t.id.clone(), t.updated_at)).collect::<Vec<_>>();
+    assert_eq!(times(&after), times(&before));
+    assert!(after.iter().all(|t| t.status == ThreadStatus::Stopped));
 }
 
 #[tokio::test(start_paused = true)]

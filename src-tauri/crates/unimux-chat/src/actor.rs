@@ -743,6 +743,8 @@ struct Actor {
     failure: Option<FailKind>,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
     just_ended: Option<TurnStatus>,
+    /// The app quits: what still changes is no use of the thread.
+    is_closing: bool,
     /// The account changed while a turn ran: stop the session once it ends.
     restart: Option<RestartWhy>,
     /// The last turn ended on a usage limit.
@@ -842,6 +844,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         status,
         failure,
         just_ended: None,
+        is_closing: false,
         restart: None,
         last_turn_limited: false,
         quiet: false,
@@ -2600,6 +2603,7 @@ impl Actor {
 
     /// App exit: the session stops now; an open turn ends `interrupted`.
     async fn on_shutdown(&mut self) {
+        self.is_closing = true;
         self.keep_asked();
         self.shared.broker.deny_all(&self.thread, "the app is closing");
         self.deferred.clear();
@@ -3673,27 +3677,39 @@ impl Actor {
         if !changed {
             return;
         }
+        let is_only_stopped = (self.status, status) == (ThreadStatus::Idle, ThreadStatus::Stopped);
         self.status = status;
-        self.update_thread(|t| {
+        let change = |t: &mut ChatThread| {
             t.status = status;
             t.failure = failure;
             t.needs_you = needs_you;
             t.open_questions = open_questions;
-        });
+        };
+        // The end of a session that had nothing to do is no use of the thread.
+        if is_only_stopped {
+            self.mark_thread(change);
+        } else {
+            self.update_thread(change);
+        }
         self.shared.wire.push_status(&self.thread, status);
         if let Some(thread) = self.shared.index.get(&self.thread) {
             self.shared.notify(|observer| observer.status_changed(&thread));
         }
     }
 
-    /// Changes the thread in the index (with `updated_at`) and schedules a save.
+    /// Changes the thread in the index and schedules a save. A use of the thread moves its `updated_at`; the quit of the app
+    /// is none.
     fn update_thread(&self, change: impl FnOnce(&mut ChatThread)) {
-        let now = self.now();
-        let changed = self.shared.index.update(&self.thread, |t| {
+        let now = (!self.is_closing).then(|| self.now());
+        self.mark_thread(|t| {
             change(t);
-            t.updated_at = now;
+            t.updated_at = now.unwrap_or(t.updated_at);
         });
-        if changed.is_some() {
+    }
+
+    /// Changes the thread in the index and schedules a save; the thread keeps its time and so its place in the lists.
+    fn mark_thread(&self, change: impl FnOnce(&mut ChatThread)) {
+        if self.shared.index.update(&self.thread, change).is_some() {
             self.shared.index.schedule_save();
         }
     }
