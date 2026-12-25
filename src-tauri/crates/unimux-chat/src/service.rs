@@ -59,7 +59,7 @@ use crate::thread::{
 use crate::thread_rules::{
     MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, title_from_message,
 };
-use crate::trust::{FolderTrust, UntrustedFolder};
+use crate::trust::{FolderPlace, FolderTrust, UntrustedFolder};
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
@@ -2113,6 +2113,17 @@ impl ChatService {
     /// The newest limit windows each provider reported since its main account changed.
     pub fn limits(&self) -> BTreeMap<String, Vec<LimitWindow>> {
         self.shared.limits.lock().clone()
+    }
+
+    /// The folder the user is asked about before a message to `place` starts an agent; `None`: nothing stands in its way.
+    pub async fn folder_to_trust(&self, place: FolderPlace) -> Option<UntrustedFolder> {
+        let checked = match place {
+            FolderPlace::Thread { thread_id } => self.shared.check_folder_of(&self.shared.index.get(&thread_id)?).await,
+            FolderPlace::Project { project_id, provider } => {
+                self.shared.check_folder(&provider, &project_id, &self.shared.deps.project_root(&project_id)?)
+            }
+        };
+        checked.err()?.folder
     }
 
     /// The models a thread of `provider` can pick: the list of a live process (Pi, and ACP with its adapter), for Codex also

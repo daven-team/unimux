@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 375,
-  "invokeMethods": 324,
+  "methods": 376,
+  "invokeMethods": 325,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 341,
-  "invokeChannels": 294,
+  "channels": 342,
+  "invokeChannels": 295,
   "sendChannels": 47,
   "events": 67
  },
@@ -637,6 +637,13 @@
    "domain": "chat",
    "methods": [
     "chat.trustFolder"
+   ]
+  },
+  "chat:trust:check": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.folderToTrust"
    ]
   },
   "chat:trust:list": {
@@ -4171,6 +4178,21 @@
    "params": [],
    "returns": "Promise<string[]>",
    "call": "t.invoke('chat:trust:list')"
+  },
+  {
+   "path": "chat.folderToTrust",
+   "kind": "invoke",
+   "channel": "chat:trust:check",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "place",
+     "type": "FolderPlace",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<UntrustedFolder | null>",
+   "call": "t.invoke('chat:trust:check', place)"
   },
   {
    "path": "chat.trustFolder",

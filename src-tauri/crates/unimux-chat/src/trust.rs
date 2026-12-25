@@ -14,6 +14,9 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unimux_core::json_file::write_private_file;
+use unimux_providers::ProviderId;
+
+use crate::ids::ThreadId;
 
 /// The file in the data folder.
 pub const TRUST_FILE: &str = "trusted-folders.json";
@@ -25,6 +28,14 @@ pub struct UntrustedFolder {
     /// The real path.
     pub path: String,
     pub files: Vec<String>,
+}
+
+/// Where a message of the user is about to go: to a thread, or to a new one in the folder of a project.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum FolderPlace {
+    Thread { thread_id: ThreadId },
+    Project { project_id: String, provider: ProviderId },
 }
 
 impl UntrustedFolder {

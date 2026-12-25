@@ -88,6 +88,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "chat:start": "invoke",
   "chat:stopAll": "invoke",
   "chat:trust:add": "invoke",
+  "chat:trust:check": "invoke",
   "chat:trust:list": "invoke",
   "chat:trust:remove": "invoke",
   "chat:visible": "send",
