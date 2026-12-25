@@ -9,6 +9,7 @@ import type {
   UsageEventSource,
 } from '../../../shared/chatEvents';
 import type { ChatFailure } from './chatErrors';
+import { partsOf } from './quotes';
 
 /** Entries kept while the list follows the newest message. */
 export const MAX_HELD_ITEMS = 300;
@@ -89,6 +90,8 @@ export interface ChatRow {
   version: number;
   /** The pictures and files its entries show, in their order: they tell how high the row will be (`rowHeights.ts`). */
   media?: readonly ChatMedia[];
+  /** What a message of the user quotes: that tells its height too. */
+  quotes?: readonly string[];
   /** The first thing of the agent after a message of the user: its name stands above it. */
   isReply?: boolean;
   /** Of a `work` row: whose steps it has, whether they stand in the list, and whether the turn began before what is held. */
@@ -935,6 +938,16 @@ function mediaOf(entry: Entry): readonly ChatMedia[] {
   return entry.item.kind === 'media' ? entry.item.items : ('media' in entry.item && entry.item.media) || [];
 }
 
+const quotesCache = new WeakMap<Entry, readonly string[]>();
+
+/** The quotes an entry shows; read once, as the rows are made anew with every change. */
+function quotesOf(entry: Entry): readonly string[] {
+  if (entry.kind !== 'user') return [];
+  let quotes = quotesCache.get(entry);
+  if (!quotes) quotesCache.set(entry, quotes = partsOf(entry.text).flatMap(({ isQuote, text }) => (isQuote ? [text] : [])));
+  return quotes;
+}
+
 /** What the messages of a model got after their end, by their keys, and the rows that brought it. */
 interface LateMedia {
   ofMessage: ReadonlyMap<string, { media: readonly ChatMedia[]; version: number }>;
@@ -1135,7 +1148,8 @@ export function rowsOf(m: ThreadModel, folding?: Folding): readonly ChatRow[] {
       // The row says how long the turn took.
       addToWork(work.row.work.turnId, key, version, []);
     }
-    add({ key, kind: rowKind(entry), entryIds: [key], version: folding ? version * 2 + Number(!!work) : version, ...(media.length > 0 && { media }), ...(work && { hasWork: true }) });
+    const quotes = quotesOf(entry);
+    add({ key, kind: rowKind(entry), entryIds: [key], version: folding ? version * 2 + Number(!!work) : version, ...(quotes.length > 0 && { quotes }), ...(media.length > 0 && { media }), ...(work && { hasWork: true }) });
     if (entry.kind === 'turnEnd' && entry.status.status === 'failed') {
       rows.push({ key: `error:${entry.turnId}`, kind: 'error', entryIds: [key], version });
     }

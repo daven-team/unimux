@@ -85,6 +85,7 @@ import { commandScreenMessages } from './commandScreenMessages';
 import { settingsSearchMessages } from './settingsSearchMessages';
 import { galleryMessages } from './galleryMessages';
 import { needsYouMessages } from './needsYouMessages';
+import { chatQuoteMessages } from './chatQuoteMessages';
 import { questionMessages } from './questionMessages';
 import { requestMessages } from './requestMessages';
 import { paletteMessages } from './paletteMessages';
@@ -178,6 +179,7 @@ export const messages = {
   ...savedDataMessages,
   ...galleryMessages,
   ...needsYouMessages,
+  ...chatQuoteMessages,
   ...questionMessages,
   ...requestMessages,
   ...paletteMessages,

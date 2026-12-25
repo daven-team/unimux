@@ -60,6 +60,28 @@ describe('drafts of the composers', () => {
     expect(saved()).toEqual({});
   });
 
+  it('have their quotes with them, also those of a message that waits for an answer about its folder', async () => {
+    content.changeContent('t1', { text: 'words' });
+    content.addQuote('t1', ' said ');
+    content.addQuote('t1', 'said');
+    content.addQuote('t2', 'only this');
+    drafts.flushComposerDrafts();
+    expect(saved()).toMatchObject({ t1: { text: 'words', quotes: ['said'] }, t2: { text: '', quotes: ['only this'] } });
+    await start();
+    expect(content.contentOf('t1')).toEqual({ text: 'words', attachments: [], quotes: ['said'] });
+    expect([content.isEmptyContent('t2'), content.isEmptyContent('t3')]).toEqual([false, true]);
+    content.changeContent('t1', { sending: { text: '> before\n\nsent', attachments: [] } });
+    trust.useTrustQuestion.setState({ isOpen: true });
+    drafts.flushComposerDrafts();
+    expect(saved().t1).toMatchObject({ text: 'sent\nwords', quotes: ['before', 'said'] });
+    trust.useTrustQuestion.setState({ isOpen: false });
+    content.removeQuote('t2', 0);
+    drafts.flushComposerDrafts();
+    expect(Object.keys(saved())).toEqual(['t1']);
+    expect(content.parseDrafts('{"a":{"text":"x","quotes":[1,"q",""]},"b":{"text":"y","quotes":"q"}}'))
+      .toEqual({ a: { text: 'x', attachments: [], quotes: ['q'], at: 0 }, b: { text: 'y', attachments: [], at: 0 } });
+  });
+
   it('are named to the service when the threads are read, so it does not clear their pictures up', async () => {
     content.changeContent('t1', { text: '', attachments: [picture, { ...picture, draft: 'd2' }] });
     content.changeContent('t2', { text: 'words', attachments: [] });

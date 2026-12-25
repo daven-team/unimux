@@ -28,6 +28,7 @@ use unimux_chat::media::without_pictures;
 use unimux_chat::notices::STOPPED_BEFORE_START;
 use unimux_chat::policy::asks_approval;
 use unimux_chat::store::ChatDirs;
+use unimux_chat::thread_rules::{is_answer, naming_line, split_quotes};
 use unimux_chat::{
     AgentModeSettings, Attachment, AttachmentKind, AutomationOrigin, CapDecision, ChatError, ChatErrorCode, ChatService,
     ChatThread, ConductorChannel, ConductorRequest, HandOut, NoticeLevel, RequestStore, RouteDecision, SendDecision,
@@ -580,19 +581,28 @@ impl Conductor {
 
     /// Where a message to the lead of `channel` goes instead; `None`: the lead gets it.
     fn way_of(&self, channel: ConductorChannel, input: &UserInput) -> Option<Route> {
-        if !may_mention(&input.text) {
+        // Whom the user names stands below what they quote.
+        let (quotes, words) = split_quotes(&input.text);
+        // The answer to a question is for the lead that asked, whatever it says.
+        if !may_mention(words) || is_answer(&input.text) {
             return None;
         }
         let members = channel.member_agent_refs.iter();
         let names = members.filter_map(|member| Some((member.clone(), self.ports.shown_name(member)?))).collect();
-        let members = match route_message(&input.text, &channel, &names) {
+        let members = match route_message(words, &channel, &names) {
             RouteDecision::Lead => return None,
             RouteDecision::All => channel.member_agent_refs.clone(),
             RouteDecision::Members(members) => members,
         };
-        let text = strip_mentions(&input.text, &channel, &names);
-        let text = if text.is_empty() && input.attachments.is_empty() { input.text.as_str() } else { text };
-        Some(Route { prompt: prompt_of(text, input), pictures: pictures_of(input), text: input.text.clone(), channel, members })
+        let text = strip_mentions(words, &channel, &names);
+        let text = if text.is_empty() && quotes.is_empty() && input.attachments.is_empty() { words } else { text };
+        Some(Route {
+            prompt: prompt_of(&format!("{quotes}{text}"), input),
+            pictures: pictures_of(input),
+            text: input.text.clone(),
+            channel,
+            members,
+        })
     }
 
     /// Gives every member a thread. No session starts and no worktree is made. All at once: the lead waits for this.
@@ -751,7 +761,7 @@ impl Conductor {
         }
         let thread = self.ports.ensure_member(channel, member).await.map_err(|e| e.message)?;
         let prompt = &request.prompt;
-        let title: String = prompt.lines().next().unwrap_or_default().chars().take(TITLE_CHARS).collect();
+        let title: String = naming_line(prompt).chars().take(TITLE_CHARS).collect();
         let args = json!({ "cellId": thread_actor(&thread.0), "title": title, "prompt": prompt });
         let lead = ThreadId(request.lead_thread_id.clone());
         self.runs.lock().giving = Some(Giving { member: thread, lead, pictures: request.pictures.clone() });

@@ -5,6 +5,7 @@ import { buildPathText, type DropKind, type DropText } from '../../../shared/pat
 import type { AppPlatform } from '../../../shared/platform';
 import { PROVIDER_REGISTRY, type AgentTransport } from '../../../shared/providers.gen';
 import type { ShellKind } from '../../../shared/types';
+import { withQuotes } from './quotes';
 
 /** What an agent may get as a picture. The content decides, this only says which files are asked for it. */
 const PICTURE_FILE = /\.(png|jpe?g|gif|webp)$/i;
@@ -14,7 +15,7 @@ export type ComposerKey = 'send' | 'sendLater' | 'newline' | 'recall' | 'slash' 
 
 export function composerKey(
   e: { key: string; shiftKey: boolean; isComposing: boolean; /** Ctrl, on macOS Cmd. */ isMod?: boolean },
-  s: { text: string; history: readonly string[]; attachments?: readonly Attachment[]; isAdding?: boolean },
+  s: { text: string; quotes?: readonly string[]; history: readonly string[]; attachments?: readonly Attachment[]; isAdding?: boolean },
 ): ComposerKey {
   if (e.isComposing) return 'none';
   if (e.key === 'Enter') {
@@ -22,15 +23,16 @@ export function composerKey(
     if (!s.text.trim() && !s.attachments?.length && !s.isAdding) return 'none';
     return e.isMod ? 'sendLater' : 'send';
   }
-  if (e.key === 'ArrowUp' && !e.shiftKey && recalledText(s.history, s.text) !== null) return 'recall';
+  if (e.key === 'ArrowUp' && !e.shiftKey && recalledText(s.history, s.text, s.quotes) !== null) return 'recall';
   return e.key === '/' && s.text === '' ? 'slash' : 'none';
 }
 
-/** What Up brings back: the last sent text, and from a recalled one the text sent before it. */
-export function recalledText(history: readonly string[], text: string): string | null {
-  if (text === '') return history.at(-1) ?? null;
+/** What Up brings back: the last sent text, and from a recalled one the text sent before it. A sent text has its quotes in it. */
+export function recalledText(history: readonly string[], text: string, quotes: readonly string[] = []): string | null {
+  const now = withQuotes(quotes, text);
+  if (now === '') return history.at(-1) ?? null;
   // In a text of more lines Up moves the caret.
-  return text.includes('\n') ? null : history[history.lastIndexOf(text) - 1] ?? null;
+  return text.includes('\n') ? null : history[history.lastIndexOf(now) - 1] ?? null;
 }
 
 /** How Agent mode talks to a provider; `null` for one without Agent mode. Own providers and endpoints speak ACP. */
