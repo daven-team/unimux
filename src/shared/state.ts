@@ -69,10 +69,10 @@ export function defaultState(platform: AppPlatform = 'win32'): AppState {
     settings: { language: null, fontSize: 13, shell: defaultShell(platform), lastProfileId: 'claude', updateMode: DEFAULT_UPDATE_MODE, showAiUsage: true, usageIntervalMinutes: 5, usageCollapsed: false, alerts: defaultAlerts(), accountSwitch: defaultAutoSwitch(), backgroundLoad: DEFAULT_BACKGROUND_LOAD, shortcuts: {}, confirmCloseWorking: true, scrollbackLines: DEFAULT_SCROLLBACK_LINES, sshTheme: DEFAULT_SSH_THEME, stripScope: DEFAULT_STRIP_SCOPE, delegation: { ...DEFAULT_DELEGATION }, agentTools: true, agentToolsConfirm: true, agentSqlAskFunctions: [], appMode: DEFAULT_APP_MODE },
     sidebarCollapsed: false,
     snippetsOpen: false,
-    notesOpen: true,
+    notesOpen: false,
     sidebarWidth: PANEL_LIMITS.sidebar.default,
     snippetsWidth: PANEL_LIMITS.snippets.default,
-    libraryOpen: true,
+    libraryOpen: false,
   };
 }
 

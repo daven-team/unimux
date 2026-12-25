@@ -7,7 +7,6 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { resultText, whereText, withTab } from '../../redis/redisClient';
 import { openMenuAt } from '../../ui/ContextMenu';
-import { PANE_CLOSE } from '../../ui/coveringPane';
 import { Button, Field, IconButton, Input } from '../../ui';
 import { DataText, RedisDialog, TypeBadge, useOffline } from './common';
 import { HashView, ListView, SetView, StreamView, StringView, ZsetView } from './RedisValues';
@@ -24,8 +23,8 @@ export interface ValueProps {
   where: string;
 }
 
-export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone, onClose }: {
-  tabId: string; info: RedisKeyInfo; readOnly: boolean; onChanged: (key: RedisData) => void; onGone: (key: RedisData, renamedTo?: RedisData) => void; onClose: () => void;
+export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone }: {
+  tabId: string; info: RedisKeyInfo; readOnly: boolean; onChanged: (key: RedisData) => void; onGone: (key: RedisData, renamedTo?: RedisData) => void;
 }) {
   const { tr } = useI18n();
   const offline = useOffline();
@@ -65,8 +64,6 @@ ${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
           {!readOnly && <Button testId="redis-delete-key" variant="danger" size="sm" disabled={offline} onClick={() => void remove()}>{tr('Usuń')}</Button>}
         </span>
         <IconButton className="redis-value-more" size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => moreMenu(e.currentTarget)} />
-        {/* Only where the value lies over the keys (redis.css). */}
-        <IconButton {...PANE_CLOSE} className="redis-value-close" size="sm" icon="close" label={tr('Zamknij szczegóły')} testId="redis-value-close" onClick={onClose} />
       </header>
       <div className="redis-value-meta">
         <span className="redis-meta-item">TTL: {readOnly

@@ -20,6 +20,7 @@ import { toggleAppMode } from './shell/appModeActions';
 import { toggleSidePanel } from './shell/railView';
 import { featureFlags } from './features';
 import { showLibrary } from './library/libraryUi';
+import { toggleRightPanel } from './shell/rightPanelStore';
 
 let cached: { overrides: unknown; platform: string; resolution: ShortcutResolution } | null = null;
 
@@ -88,9 +89,10 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'history.open': if (project) setUi({ modal: { kind: 'history', projectId: project.id } }); break;
     // The tab in front, whatever its kind: with a file or the SSH view in front this never closes the grid behind it.
     case 'tab.close': closeFrontTab(); break;
-    // 1.3.0: the Library column; the notes key opens it on the notes (or closes it there).
-    case 'library.toggle': showLibrary(null); break;
-    case 'notes.toggle': showLibrary('notes'); break;
+    // 1.3.0: the Library is a tab of the right panel; the notes key opens it on the notes (or closes it there).
+    case 'library.toggle': showLibrary(null, true); break;
+    case 'notes.toggle': showLibrary('notes', true); break;
+    case 'rightPanel.toggle': toggleRightPanel(true); break;
     case 'notes.capture': captureSelectionToNote(); break;
     case 'folder.new': void createProjectFolder(); break;
     case 'file.new': newUntitledFile(); break;

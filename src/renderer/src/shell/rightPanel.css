@@ -1,14 +1,18 @@
-/* The panel beside the chat: the views it holds bring their own padding. */
-.agent-side { display: flex; flex: 0 1 320px; flex-direction: column; min-width: 240px; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.agent-side__head { display: flex; flex: none; align-items: center; padding-right: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
-.agent-side__head > .ui-tabs { flex: 1; border-bottom: 0; }
-.agent-side__head > .ui-icon-button { flex: none; }
-.agent-side > .rpanel { flex: 1; width: auto; border-left: 0; }
-/* No room for the panel beside the head of the chat: it lies over the chat until it is closed (ui/coveringPane.ts). */
-@container agent-main (max-width: 680px) {
-  .chat-view:has(+ .agent-side) { visibility: hidden; }
-  .chat-view + .agent-side { position: absolute; inset: 0; border-left: 0; }
-}
+/* The one panel on the right: its head and one tab or detail at a time. The views in it bring their own padding. */
+.right-panel-place { position: relative; display: flex; flex: none; min-width: 0; min-height: 0; }
+.right-panel-place.is-aside { display: none; }
+/* No room beside the work, or a detail that takes its place: the panel lies over the work, which keeps its size. */
+.right-panel-place.is-over { position: absolute; z-index: 1; top: 0; right: 0; bottom: 0; }
+.right-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
+.right-panel__head { display: flex; flex: none; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--panel-head-h); padding: 0 var(--space-3); }
+.right-panel__tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.right-panel__title { flex: 1; min-width: 0; margin: 0; padding-left: var(--space-3); overflow: hidden; color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+[data-testid='right-panel-back'] + .right-panel__title { padding-left: 0; }
+.right-panel__head > .ui-icon-button, .right-panel__head > .ui-button { flex: none; }
+.right-panel__content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.right-panel__content[hidden] { display: none; }
+.right-panel__body, .right-panel__slot { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* What is known about the chat. */
 .chat-details { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; font-size: var(--text-sm); }
 .chat-details dt { color: var(--text-secondary); }
 .chat-details dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }

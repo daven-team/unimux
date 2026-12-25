@@ -1,6 +1,6 @@
 // The SSH view (W3, SSH mode in 0.9.2): one workspace tab with three sections chosen in the side panel (SshNav): Hosty (group
-// tiles, host cards by group), Klucze (identities and key tiles) and Znane hosty (trusted host keys). A details pane on the
-// right shows a host, key or identity only while one is chosen; with nothing chosen the tiles use the whole width. Opened by
+// tiles, host cards by group), Klucze (identities and key tiles) and Znane hosty (trusted host keys). The right
+// panel shows a host, key or identity only while one is chosen; with nothing chosen the tiles use the whole width. Opened by
 // the SSH rail tile, the palette, "Edytuj host" and "Wszystkie hosty…" (Add and cell menus). It stays mounted while its tab is
 // open; the pane is "active" only while the view is on screen (D4: typed secrets go).
 // Host cards work like Termius: a click picks the card, a double-click or Enter connects, the pencil opens the editor.
@@ -9,17 +9,21 @@ import { activeProject, activeTab, duplicateSshHost, updateSshHost } from '../..
 import { existingSelection, filterHosts, groupHosts, parseFoldedGroups, userAtEndpoint, type SshHost } from '../../../../shared/ssh';
 import { identityCredential, identityCredentialText } from '../../../../shared/sshIdentity';
 import {
-  cardKeyConnects, clickedDetail, ctrlPick, detailKey, groupTiles, hostCardDetail, hostsInGroup, hostTileState, liveDetail, liveGroupFilter, newKeyDetail, paneDetail, paneEscape, paneLeaves,
+  cardKeyConnects, clickedDetail, ctrlPick, detailKey, groupTiles, hostCardDetail, hostsInGroup, hostTileState, liveDetail, liveGroupFilter, newKeyDetail, paneDetail, paneLeaves,
   showGroupHeadings, showGroupRow, toggleGroupFilter, visibleSelection, type NewKeyMode, type PaneScreen, type SshDetail,
 } from '../../../../shared/sshView';
 import type { MessageKey } from '../../../../shared/i18n';
 import { showTerminalTabs } from '../../files';
 import { useI18n } from '../../i18n';
-import { askChoice, askText, getS, setUi, update, useStore } from '../../store';
+import { askText, getS, setUi, update, useStore } from '../../store';
 import { useSshStore } from '../../sshStore';
 import { confirmRemoveSshHost, openHostInCell, openHostsAsGrid, showSshDetail } from '../../ssh';
 import { openMenu, openMenuAt } from '../../ui/ContextMenu';
-import { PANE_CLOSE, useCoveringPane } from '../../ui/coveringPane';
+import { DetailSlot } from '../../shell/DetailSlot';
+import { closeDetail } from '../../shell/rightPanelStore';
+import { useSidePanelFolded } from '../../shell/railView';
+import { askToDrop } from '../../shell/askToDrop';
+import { useUnsavedEdits } from '../../shell/unsavedEdits';
 import type { MenuItem } from '../../ui/types';
 import { Button, Callout, EmptyState, Icon, IconButton, SearchField } from '../../ui';
 import { HostEditor } from './HostEditor';
@@ -37,6 +41,10 @@ const FOLD_KEY = 'mc-ssh-groups-v1';
 const shortType = (type: string) => type.replace('ssh-', '').replace('ecdsa-sha2-nist', 'ecdsa-');
 const STATE_LABEL = { connected: 'połączono', connecting: 'łączenie…', error: 'błąd połączenia', idle: 'rozłączono' } as const;
 
+/** The work of the SSH view in the right panel (`frameNow().workKey`). */
+const SSH_WORK = 'ssh';
+const DETAIL_KINDS = { host: 'sshHost', key: 'sshKey', newKey: 'sshKey', identity: 'sshIdentity' } as const;
+
 /** "Nowy klucz > mode": always that mode, also when a new-key pane is already open (it is replaced by a fresh one). */
 const newKey = (mode: NewKeyMode) => showSshDetail(newKeyDetail(useSshStore.getState().detail, mode));
 const newKeyItems = (tr: (key: MessageKey) => string): MenuItem[] => [
@@ -50,7 +58,7 @@ export function SshView() {
   const hosts = useStore((st) => st.s.sshHosts);
   const identities = useStore((st) => st.s.sshIdentities);
   const settingsActive = useStore((st) => st.ui.settingsActive);
-  const collapsed = useStore((st) => st.s.sidebarCollapsed);
+  const collapsed = useSidePanelFolded();
   const viewActive = useSshStore((st) => st.viewActive);
   const vault = useSshStore((st) => st.vault);
   const storedDetail = useSshStore((st) => st.detail);
@@ -58,14 +66,23 @@ export function SshView() {
   const keys = vault?.keys ?? [];
   const detail = paneDetail(section, liveDetail(storedDetail, hosts, keys.map((k) => k.id), identities.map((i) => i.id)));
 
+  const detailTitle = (d: SshDetail): string => {
+    if (d.kind === 'host') return hosts.find((h) => h.id === d.hostId)?.label ?? tr('Nowy host');
+    if (d.kind === 'identity') return identities.find((i) => i.id === d.identityId)?.label ?? tr('Nowa tożsamość');
+    return (d.kind === 'key' && keys.find((k) => k.id === d.keyId)?.label) || tr('Nowy klucz');
+  };
+
   /** Unsaved changes reported by the pane's editors (useReportDirty). */
   const dirty = useRef(new Map<string, boolean>());
-  const reportDirty = useCallback((id: string, value: boolean) => { if (value) dirty.current.set(id, true); else dirty.current.delete(id); }, []);
-  const askDiscard = async () => await askChoice(tr('Odrzucić niezapisane zmiany?'), '', [{ label: tr('Odrzuć zmiany'), value: 'yes', danger: true }]) === 'yes';
+  const [isDirty, setDirty] = useState(false);
+  const reportDirty = useCallback((id: string, value: boolean) => {
+    if (value) dirty.current.set(id, true); else dirty.current.delete(id);
+    setDirty(dirty.current.size > 0);
+  }, []);
+  // Quitting and an update ask about them too.
+  useUnsavedEdits(isDirty);
   /** Connecting shows the grid (the view keeps its pane in the background): host key and password prompts appear in the cell. */
   const connect = (hostId: string, target: 'cell' | 'tab') => { showTerminalTabs(); void openHostInCell(hostId, target); };
-  const askRef = useRef(askDiscard);
-  askRef.current = askDiscard;
   /**
    * 0.9.3: another tile, another section or closing the SSH tab never drops unsaved edits of the pane silently. The change is
    * undone at once and asked about; "Odrzuć zmiany" applies it, "Anuluj" keeps the item and its edits. Going to the background
@@ -88,18 +105,15 @@ export function SshView() {
       withoutPaneGuard(() => useSshStore.setState(screen(prev, closed)));
       if (asking) return;
       asking = true;
-      void askRef.current().then((yes) => { asking = false; if (yes) withoutPaneGuard(() => useSshStore.setState(wanted)); });
+      void askToDrop().then((yes) => { asking = false; if (yes) withoutPaneGuard(() => useSshStore.setState(wanted)); });
     });
   }, []);
   /**
-   * The pane closes (X, Esc in the pane, a second click on its tile): the tiles get the whole width back and the focus goes to
-   * the tile that was shown. Unsaved changes are never dropped silently: the user is asked first.
+   * The detail was closed (X, Esc in it, a second click on its tile), after the question about unsaved changes: the tiles get
+   * the room back and the focus goes to the tile that was shown.
    */
-  const closePane = async () => {
+  const onPaneClosed = () => {
     const shown = detail;
-    if (dirty.current.size && !await askDiscard()) return;
-    // Another item may have been chosen while the question was open.
-    if (useSshStore.getState().detail !== storedDetail) return;
     withoutPaneGuard(() => showSshDetail(null));
     if (!shown || shown.kind === 'newKey') return;
     const selector = shown.kind === 'host' ? (shown.hostId ? `[data-host-id="${shown.hostId}"]` : null)
@@ -107,14 +121,6 @@ export function SshView() {
         : `[data-key-id="${shown.keyId}"]`;
     // Not when another pane opened by then: its form has the focus.
     if (selector) requestAnimationFrame(() => { if (!useSshStore.getState().detail) document.querySelector<HTMLElement>(`[data-testid="ssh-view"] ${selector}`)?.focus(); });
-  };
-  const pane = useRef<HTMLElement>(null);
-  useCoveringPane(pane, detail && detailKey(detail));
-  const onPaneKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !paneEscape(true, detail)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void closePane();
   };
   /** Esc clears the multi-selection; with nothing selected it is left to the rest of the app. */
   const onKeyDown = (e: KeyboardEvent) => {
@@ -139,19 +145,20 @@ export function SshView() {
         {vault?.storage === 'unavailable' && <Callout tone="warning" testId="ssh-banner-warn" className="ssh-view-banner">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
         <div id="ssh-section" role="tabpanel" className="ssh-view-body" aria-label={tr(section === 'hosts' ? 'Hosty' : section === 'keys' ? 'Klucze' : section === 'sftp' ? 'SFTP' : 'Znane hosty')}>
           {section === 'hosts' && <HostsSection detail={detail} onConnect={connect} />}
-          {section === 'keys' && <KeysSection detail={detail} onClosePane={closePane} />}
+          {section === 'keys' && <KeysSection detail={detail} onClosePane={() => void closeDetail(SSH_WORK)} />}
           {section === 'knownHosts' && <KnownHostsView />}
         </div>
       </div>
       {detail && (
-        <aside ref={pane} data-testid="ssh-detail" className="ssh-view-detail" aria-label={tr('Szczegóły')} onKeyDown={onPaneKeyDown}>
-          <IconButton {...PANE_CLOSE} icon="close" testId="ssh-detail-close" className="ssh-detail-close" label={tr('Zamknij szczegóły')} onClick={() => void closePane()} />
-          <PaneDirty.Provider value={reportDirty}>
-            <PaneActive.Provider value={viewActive && !settingsActive}>
-              <DetailPane key={detailKey(detail)} detail={detail} onConnect={connect} />
-            </PaneActive.Provider>
-          </PaneDirty.Provider>
-        </aside>
+        <DetailSlot owner={SSH_WORK} kind={DETAIL_KINDS[detail.kind]} id={detailKey(detail)} title={detailTitle(detail)} isDirty={() => dirty.current.size > 0} onClose={onPaneClosed}>
+          <div data-testid="ssh-detail" className="ssh-view-detail">
+            <PaneDirty.Provider value={reportDirty}>
+              <PaneActive.Provider value={viewActive && !settingsActive}>
+                <DetailPane key={detailKey(detail)} detail={detail} onConnect={connect} />
+              </PaneActive.Provider>
+            </PaneDirty.Provider>
+          </div>
+        </DetailSlot>
       )}
     </div>
     </>
@@ -376,7 +383,7 @@ function HostsSection({ detail, onConnect }: { detail: SshDetail | null; onConne
 }
 
 /** The Klucze section is the keychain: identities (a user name with an optional key and password) above the vault keys. */
-function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClosePane: () => Promise<void> }) {
+function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClosePane: () => void }) {
   const { tr } = useI18n();
   const vault = useSshStore((st) => st.vault);
   const identities = useStore((st) => st.s.sshIdentities);
@@ -386,7 +393,7 @@ function KeysSection({ detail, onClosePane }: { detail: SshDetail | null; onClos
   const toggle = (e: MouseEvent, clicked: SshDetail) => {
     if (e.detail > 1) return;
     const next = clickedDetail(detail, clicked);
-    if (next) showSshDetail(next); else void onClosePane();
+    if (next) showSshDetail(next); else onClosePane();
   };
   return (
     <>

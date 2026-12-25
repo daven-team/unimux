@@ -3,7 +3,7 @@ import type { SshHost, SshSessionState } from '../src/shared/ssh';
 import { filterHosts, formDirty, hostFormDirty, hostToDraft } from '../src/shared/ssh';
 import {
   chooseSshSection, clickedDetail, DEFAULT_SSH_SECTION, detailKey, detailPaneOpen, groupTiles, hostsInGroup, hostTileState, liveDetail, liveGroupFilter, menuHosts,
-  newKeyDetail, paneDetail, paneEscape, paneLeaves, sectionChange, sectionForDetail, showGroupHeadings, showGroupRow, SSH_NAV, sshModeActive, toggleGroupFilter, visibleSelection,
+  newKeyDetail, paneDetail, paneLeaves, sectionChange, sectionForDetail, showGroupHeadings, showGroupRow, SSH_NAV, sshModeActive, toggleGroupFilter, visibleSelection,
 } from '../src/shared/sshView';
 
 const host = (id: string, label: string, group?: string): SshHost => ({ id, label, address: `${label}.example`, port: 22, username: 'u', createdAt: 0, updatedAt: 0, ...(group ? { group } : {}) });
@@ -158,12 +158,6 @@ describe('details pane visibility (0.9.2 polish)', () => {
     expect(clickedDetail({ kind: 'host' }, h1)).toEqual(h1);
     expect(clickedDetail(k1, { kind: 'key', keyId: 'k1' })).toBeNull();
     expect(clickedDetail({ kind: 'newKey' }, k1)).toEqual(k1);
-  });
-
-  it('closes on Esc only when the focus is in the pane and it shows something', () => {
-    expect(paneEscape(true, h1)).toBe(true);
-    expect(paneEscape(false, h1)).toBe(false);
-    expect(paneEscape(true, null)).toBe(false);
   });
 });
 

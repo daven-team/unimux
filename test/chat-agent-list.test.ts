@@ -57,7 +57,7 @@ describe('agent directory', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let MenuHost: any; let openAgentDraft: any;
+let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let MenuHost: any; let openAgentDraft: any; let RightPanel: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn();
@@ -92,6 +92,7 @@ beforeAll(async () => {
   ({ AgentList: List } = await load('agent/AgentList'));
   ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
   ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
+  ({ RightPanel } = await load('shell/RightPanel'));
   ({ openAgentDraft } = await load('agent/threadStore'));
   await (await load('features')).loadFeatures();
 });
@@ -102,7 +103,7 @@ beforeEach(async () => {
   send.mockResolvedValue({ ok: true });
   read.mockReset().mockImplementation(async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
   providerRows = [view('claude', 'Claude'), view('codex', 'Codex', { agentReady: false, signedIn: false })];
-  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
   store.setUi({ settingsActive: false });
   store.update((s: any) => ({
     ...s,
@@ -110,7 +111,7 @@ beforeEach(async () => {
     projects: ['p', 'q'].map((id) => ({ ...s.projects[0], id, name: id.toUpperCase(), path: `C:\\${id}`, tabs: [], activeTabId: null, archive: [] })),
     activeProjectId: 'p',
   }));
-  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main), React.createElement(MenuHost)));
+  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main), React.createElement(RightPanel), React.createElement(MenuHost)));
 });
 afterEach(async () => {
   await mounted.unmount();
@@ -581,15 +582,16 @@ describe('chat view', () => {
   it('shows what is known about a thread, money in the format of the language', async () => {
     await have(t('a', { model: 'opus', permission: 'full', costUsd: 1.84, tokens: { inputUncached: 1200, inputCached: null, cacheWrite5m: null, cacheWrite1h: null, output: 340, reasoning: null } }), t('b', { createdAt: 2 }));
     await act(async () => { ui.openThread('a'); });
-    await click(q('chat-panel-toggle'));
+    await click(q('chat-agent'));
     const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    await vi.waitFor(() => expect(terms()).not.toEqual([]));
     expect(terms()).toEqual([
       ['Agent', 'Claude (built-in)'], ['Model', 'opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
     ]);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
     expect(terms().map(([name]) => name)).toEqual(['Agent', 'Permissions']);
-    await click(q('chat-panel-toggle'));
+    await click(q('right-panel-close'));
     expect(q('chat-right-panel')).toBeNull();
   });
 });

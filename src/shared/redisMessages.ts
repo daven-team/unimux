@@ -44,7 +44,6 @@ export const redisMessages = {
   'Wczytano kluczy: {count}': ['Keys loaded: {count}', 'Geladene Schlüssel: {count}', 'Claves cargadas: {count}', 'Clés chargées : {count}', 'Chaves carregadas: {count}'],
   'Zaznaczono: {count}': ['Selected: {count}', 'Ausgewählt: {count}', 'Seleccionadas: {count}', 'Sélectionnées : {count}', 'Selecionadas: {count}'],
   'Usuń zaznaczone': ['Delete selected', 'Ausgewählte löschen', 'Eliminar seleccionadas', 'Supprimer la sélection', 'Eliminar selecionadas'],
-  'Wybierz klucz, aby zobaczyć jego wartość': ['Choose a key to see its value', 'Wähle einen Schlüssel, um seinen Wert zu sehen', 'Elige una clave para ver su valor', 'Choisissez une clé pour voir sa valeur', 'Escolha uma chave para ver o seu valor'],
   'Pole': ['Field', 'Feld', 'Campo', 'Champ', 'Campo'],
   'Element': ['Member', 'Element', 'Elemento', 'Élément', 'Elemento'],
   'Wartość': ['Value', 'Wert', 'Valor', 'Valeur', 'Valor'],

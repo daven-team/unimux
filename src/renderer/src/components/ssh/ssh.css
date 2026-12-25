@@ -99,10 +99,8 @@
 .ssh-host-card > .ssh-host-edit { position: absolute; top: calc(50% - var(--control-h-sm) / 2); right: var(--space-4); opacity: 0; }
 .ssh-host-card:hover > .ssh-host-edit, .ssh-host-card > [data-state='picked'] + .ssh-host-edit, .ssh-host-card > .ssh-host-edit:focus-visible { opacity: 1; }
 
-/* The details pane exists only while it shows a host, a key or an identity; its X sits in the top right corner. */
-.ssh-view-detail { position: relative; flex: none; box-sizing: border-box; width: clamp(280px, 38%, 560px); padding: var(--space-7) var(--space-7) var(--space-8); overflow: auto; border-left: 1px solid var(--border-subtle); background: var(--surface-page); }
-.ssh-view-detail > .ssh-detail-close { position: absolute; top: var(--space-6); right: var(--space-6); z-index: 1; }
-.ssh-view-detail > .ssh-detail-actions, .ssh-view-detail .ssh-editor > h2 { padding-right: calc(var(--control-h-md) + var(--space-4)); }
+/* A host, a key or an identity in the right panel. */
+.ssh-view-detail { flex: 1; box-sizing: border-box; min-height: 0; padding: var(--space-5) var(--space-6) var(--space-8); overflow: auto; }
 .ssh-detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-6); }
 
 /* Known hosts. */
@@ -121,25 +119,17 @@
 .ssh-known td { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .ssh-known td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; padding-top: 0; }
 
-/* A narrow view (a small window with both side panels): less padding, so the host column keeps its room. */
+/* A narrow view (a small window with a side panel): less padding, so the host column keeps its room. */
 @container (max-width: 640px) {
-  .ssh-view-main, .ssh-view-detail { padding: var(--space-5) var(--space-5) var(--space-8); }
-  .ssh-view-detail > .ssh-detail-close { top: var(--space-4); right: var(--space-4); }
+  .ssh-view-main { padding: var(--space-5) var(--space-5) var(--space-8); }
   /* The search on its own line, the three buttons under it in one wrapping row. */
   .ssh-view-head { flex-direction: column; align-items: stretch; }
   .ssh-view-head > .ssh-search { flex: none; width: 100%; }
   .ssh-view-head > .ssh-view-actions { width: 100%; }
 }
-/* No room for the list beside the pane: the pane lies over the list until it is closed (ui/coveringPane.ts). */
-@container (max-width: 480px) {
-  .ssh-view-main:has(+ .ssh-view-detail) { visibility: hidden; }
-  .ssh-view-main + .ssh-view-detail { position: absolute; inset: 0; width: auto; border-left: 0; }
-}
-
 /* ── editors: cards with a heading ── */
 .ssh-editor { display: flex; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 680px; height: max-content; }
 .ssh-view-detail .ssh-editor { max-width: none; }
-.ssh-editor > h2 { margin: 0 0 var(--space-2); color: var(--text-primary); font-size: var(--text-xl); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .ssh-section, .ssh-he-card { position: relative; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
 .ssh-he-card { gap: var(--space-4); }
 .ssh-he-card > h3 { margin: 0 0 var(--space-1); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }

@@ -197,7 +197,7 @@ describe('ThreadsBoard', () => {
 
   beforeEach(async () => {
     const now = Date.now();
-    ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, rightPanel: null, composerSeed: null });
+    ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
     store.update((s: any) => ({
       ...s,
       settings: { ...s.settings, language: 'en', appMode: 'cli', agentMode: undefined },

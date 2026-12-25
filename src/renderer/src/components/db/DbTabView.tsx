@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DbSort, DbValue } from '../../../../shared/db';
 import { DB_LIMITS, dbConnectionColor, isTruncated } from '../../../../shared/db';
-import { errorSpan, formatDbValue, parseDbInput, rowsToCsv, rowsToJson, splitSql, statementAt } from '../../../../shared/dbSql';
+import { errorSpan, rowsToCsv, rowsToJson, splitSql, statementAt } from '../../../../shared/dbSql';
 import { addInsert, conflictRowIndex, isDeleted, rowOriginal, txToggle, parseStaged, removeInserts, rowKey, setInsertValue, stageCell, stagedCell, stagedCount, toggleDeletes, type DbRowKey, type DbStaged } from '../../../../shared/dbTabs';
 import { uid } from '../../../../shared/state';
 import type { SQLNamespace } from '@codemirror/lang-sql';
@@ -15,10 +15,13 @@ import {
   applyStaged, cancelSql, connectionOf, loadDdl, loadMore, loadPage, openSqlTab, previewStaged, readOnlyReason, runSql, setStaged, sqlTransaction,
   tabState, useDbTabs, type SqlResult, type SqlTabState, type TableTabState, type DdlTabState,
 } from '../../db/tabs';
+import { dropStaleValue, openValue } from '../../db/valueViewer';
 import { useI18n } from '../../i18n';
+import { HistorySlot } from '../../shell/DetailSlot';
+import { isTabShown, toggleRightTab, useFrame } from '../../shell/rightPanelStore';
 import { askChoice, toast, useStore } from '../../store';
 import { openMenuAt } from '../../ui/ContextMenu';
-import { Badge, Button, Callout, Checkbox, Dialog, IconButton, Input, PanelHeader, RefreshIcon, Select, Tabs, Textarea } from '../../ui';
+import { Badge, Button, Callout, Checkbox, Dialog, IconButton, Input, RefreshIcon, Select, Tabs } from '../../ui';
 import { DbGrid, type GridCell, type GridColumn, type RowState } from './DbGrid';
 import { DbLogin } from './DbLogin';
 import { SqlEditor, type SqlEditorApi, type SqlEditorDialect, type SqlRunRequest } from './SqlEditor';
@@ -65,55 +68,6 @@ function TabHeader({ doc, sessionId, children }: { doc: FileDocument; sessionId:
   );
 }
 
-// ── value viewer ────────────────────────────────────────────────────────────
-
-interface ViewerTarget { title: string; kind: GridColumn['kind']; typeName: string; value: DbValue | undefined; load?: () => Promise<{ ok: true; value: string | null } | { ok: false; error: string }>; onApply?: (value: string | null) => void }
-
-function ValueViewer({ target, onClose }: { target: ViewerTarget; onClose: () => void }) {
-  const { tr } = useI18n();
-  const [full, setFull] = useState<{ value: string | null } | null>(() => (target.value === undefined || target.value === null || !isTruncated(target.value) ? { value: target.value ?? null } : null));
-  const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState('');
-  const [inputError, setInputError] = useState<string | null>(null);
-  useEffect(() => {
-    if (full || !target.load) return;
-    void target.load().then((r) => (r.ok ? setFull({ value: r.value }) : setError(r.error)));
-  }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = full ? formatDbValue(full.value, target.kind, { pretty: true }) : null;
-  useEffect(() => { setText(shown ?? ''); }, [shown]);
-  const apply = (asNull: boolean, compact = false) => {
-    // Unchanged text (also a re-indented JSON view or line breaks the text box normalized) stages nothing.
-    const norm = (t: string) => t.replace(/\r\n?/g, '\n');
-    if (!asNull && full && full.value !== null && norm(text) === norm(shown ?? '')) { onClose(); return; }
-    let typed = text;
-    if (compact) { try { typed = JSON.stringify(JSON.parse(text)); } catch { /* checked below */ } }
-    const r = parseDbInput(target.kind, typed, { asNull, typeName: target.typeName });
-    if (!r.ok) { setInputError(tr(r.error)); return; }
-    if (r.value === full?.value) { onClose(); return; }
-    target.onApply?.(r.value);
-    onClose();
-  };
-  return (
-    <aside className="db-viewer" aria-label={target.title}>
-      <PanelHeader className="db-side-head" title={target.title} subtitle={target.typeName} actions={<IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} />} />
-      {error ? <Callout tone="danger" className="db-bar">{error}</Callout>
-        : !full ? <div className="db-status">{tr('Wczytywanie…')}</div>
-          : full.value === null && !target.onApply ? <div data-testid="db-null" className="db-null big">NULL</div>
-            : <Textarea className="db-viewer-text" value={text} readOnly={!target.onApply} spellCheck={false} aria-label={target.title} onChange={(v) => { setText(v); setInputError(null); }} />}
-      {inputError && <Callout tone="danger" className="db-bar">{inputError}</Callout>}
-      <div className="db-viewer-foot">
-        <Button size="sm" disabled={!full} onClick={() => window.mc.clipboardWrite(full?.value ?? '')}>{tr('Kopiuj')}</Button>
-        {target.onApply && full && <>
-          <span className="db-space" />
-          <Button size="sm" onClick={() => apply(true)}>{tr('Ustaw NULL')}</Button>
-          {target.kind === 'json' && <Button size="sm" title={tr('Zapisz JSON bez wcięć')} onClick={() => apply(false, true)}>{tr('Zastosuj zwięźle')}</Button>}
-          <Button variant="primary" size="sm" data-action="viewer-apply" onClick={() => apply(false)}>{tr('Zastosuj')}</Button>
-        </>}
-      </div>
-    </aside>
-  );
-}
-
 function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void; onSave?: () => void }) {
   const { tr } = useI18n();
   return (
@@ -145,7 +99,6 @@ function DbTableView({ id }: { id: string }) {
   const prompt = useDbStore((s) => Object.values(s.sessions).find((x) => x.connectionId === ref.connectionId && s.prompts[x.id] && !x.test)?.id ?? null);
   const staged: DbStaged = useMemo(() => parseStaged(doc.text), [doc.text]);
   const [filter, setFilter] = useState(st.filter);
-  const [viewer, setViewer] = useState<ViewerTarget | null>(null);
   const [preview, setPreview] = useState<{ sql: string; staged: string } | null>(null);
   const sessionReadOnly = useDbStore((s) => (st.sessionId ? s.sessions[st.sessionId]?.readOnly : undefined));
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -188,11 +141,19 @@ function DbTableView({ id }: { id: string }) {
     const original = st.rows[r][c];
     setStaged(id, stageCell(staged, key, name, value, original === null ? null : isTruncated(original) ? undefined : original));
   };
-  const openValue = (r: number, c: number) => {
+  const showValue = (r: number, c: number, isByKey?: boolean) => {
     const col = columns[c];
     const value = cell(r, c).value;
     const key = r < st.rows.length ? keys[r] : null;
-    setViewer({
+    // The edit is staged in the table as it is when it is applied: rows may have been edited, added or read again by then.
+    const original = key ? st.rows[r][c] : null;
+    const insertId = r >= st.rows.length ? insertAt(r)?.id : undefined;
+    const apply = (next: string | null) => {
+      const now = parseStaged(useFileStore.getState().documents.find((d) => d.id === id)?.text ?? '');
+      if (insertId !== undefined) setStaged(id, setInsertValue(now, insertId, col.name, next));
+      else if (key) setStaged(id, stageCell(now, key, col.name, next, original === null ? null : isTruncated(original) ? undefined : original));
+    };
+    void openValue(id, {
       title: col.name, kind: col.kind, typeName: col.typeName, value,
       ...(key && value !== undefined && value !== null && isTruncated(value) && st.sessionId ? {
         load: async () => {
@@ -200,8 +161,8 @@ function DbTableView({ id }: { id: string }) {
           return res.ok ? { ok: true as const, value: res.value } : { ok: false as const, error: resultError(res, ref.connectionId) };
         },
       } : {}),
-      ...(canEdit(r, c) ? { onApply: (v: string | null) => onEdit(r, c, v) } : {}),
-    });
+      ...(canEdit(r, c) ? { onApply: apply } : {}),
+    }, { isByKey });
   };
   const changeSort = (column: string, add: boolean) => {
     const cur = st.sort.find((s) => s.column === column);
@@ -295,14 +256,13 @@ function DbTableView({ id }: { id: string }) {
       {st.notice && <div role="status" className="db-bar"><Callout testId="db-notice" tone="ok">{st.notice}</Callout></div>}
       <div className="db-tab-body">
         <DbGrid label={doc.name} columns={columns} rowCount={rowCount} cell={cell} rowState={rowState} firstNumber={from} sort={st.sort}
-          onSort={changeSort} canEdit={canEdit} onEdit={onEdit} onOpenValue={openValue} onDeleteKey={locked ? undefined : deleteRows}
+          onSort={changeSort} canEdit={canEdit} onEdit={onEdit} onOpenValue={showValue} onDeleteKey={locked ? undefined : deleteRows}
           resetKey={st.loads} widths={widths} onWidths={setWidths} emptyText={st.loading ? tr('Wczytywanie…') : st.error ? ' ' : undefined}
           onSelectRows={setSelRows} reveal={reveal}
           menuItems={(rows) => locked ? [] : [
             { id: 'duplicate-rows', label: tr('Duplikuj wiersz'), onSelect: () => duplicateRows(rows) },
             { id: 'delete-rows', label: rows.every((r) => rowState(r) === 'deleted') ? tr('Przywróć wiersze') : tr('Usuń wiersze'), danger: true, onSelect: () => deleteRows(rows) },
           ]} />
-        {viewer && <ValueViewer target={viewer} onClose={() => setViewer(null)} />}
       </div>
       {preview !== null && <SqlPreview sql={preview.sql} onClose={() => setPreview(null)}
         onSave={readOnly || st.saving ? undefined : () => { const expect = preview.staged; setPreview(null); void applyStaged(id, expect); }} />}
@@ -370,7 +330,8 @@ function DbSqlView({ id }: { id: string }) {
     ]);
     if (choice === 'commit' || choice === 'rollback') void sqlTransaction(id, choice);
   };
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const isHistoryOpen = useFrame((frame) => isTabShown(frame, 'history'));
+  useEffect(() => dropStaleValue(id, st.results), [id, st.results]);
   /** History: a click puts the statement at the cursor; a double click puts it there and runs it. */
   const insertHistory = (sql: string, run: boolean) => {
     const e = api.current;
@@ -417,7 +378,7 @@ function DbSqlView({ id }: { id: string }) {
         <span className="db-space" />
         {st.timeMs !== null && !st.running && <span className="db-meta">{st.cancelled ? tr('anulowano') : ''} {st.timeMs} ms</span>}
         {st.running && <span className="db-meta db-busy"><RefreshIcon spinning /> {tr('Wykonywanie…')}</span>}
-        <Button variant={historyOpen ? 'secondary' : 'ghost'} size="sm" icon="history" data-action="history" aria-pressed={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>{tr('Historia')}</Button>
+        <Button variant={isHistoryOpen ? 'secondary' : 'ghost'} size="sm" icon="history" data-action="history" aria-pressed={isHistoryOpen} onClick={(e) => toggleRightTab('history', e.detail === 0)}>{tr('Historia')}</Button>
       </div>
       {prompt && <div className="db-tab-login"><DbLogin sessionId={prompt} /></div>}
       {st.error && <Callout testId="db-field-error" tone="danger" className="db-bar" data-field="error">{st.error}</Callout>}
@@ -467,15 +428,14 @@ function DbSqlView({ id }: { id: string }) {
           )}
         </div>
       </div>
-      {historyOpen && <SqlHistoryPanel connectionId={ref.connectionId} onInsert={(sql) => insertHistory(sql, false)} onRun={(sql) => insertHistory(sql, true)} onClose={() => setHistoryOpen(false)} />}
       </div>
+      <HistorySlot><SqlHistoryPanel connectionId={ref.connectionId} onInsert={(sql) => insertHistory(sql, false)} onRun={(sql) => insertHistory(sql, true)} /></HistorySlot>
     </section>
   );
 }
 
 function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name: string }) {
   const { tr } = useI18n();
-  const [viewer, setViewer] = useState<ViewerTarget | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const columns: GridColumn[] = (result.columns ?? []).map((c) => ({ name: c.name, typeName: c.typeName, kind: c.kind }));
   const cell = (r: number, c: number): GridCell => ({ value: result.rows[r]?.[c] ?? null });
@@ -483,8 +443,7 @@ function ResultGrid({ id, result, name }: { id: string; result: SqlResult; name:
     <div data-testid="db-result" className="db-result-body">
       <div className="db-tab-body">
         <DbGrid label={name} columns={columns} rowCount={result.rows.length} cell={cell} widths={widths} onWidths={setWidths}
-          onOpenValue={(r, c) => setViewer({ title: columns[c].name, kind: columns[c].kind, typeName: columns[c].typeName, value: result.rows[r][c] })} />
-        {viewer && <ValueViewer target={viewer} onClose={() => setViewer(null)} />}
+          onOpenValue={(r, c, isByKey) => void openValue(id, { title: columns[c].name, kind: columns[c].kind, typeName: columns[c].typeName, value: result.rows[r][c] }, { source: result, isByKey })} />
       </div>
       <div data-testid="db-result-foot" className="db-result-foot">
         <span className="db-meta" data-testid="db-field-result-rows" data-field="result-rows">{tr('wiersze: {count}', { count: result.rows.length })}{result.timeMs !== null ? ` · ${result.timeMs} ms` : ''}</span>

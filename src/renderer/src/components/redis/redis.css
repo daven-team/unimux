@@ -45,18 +45,8 @@
 .redis-seg { align-self: flex-start; max-width: 100%; }
 
 /* key browser */
-.redis-browser { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 38%) minmax(0, 1fr); }
-.redis-keys-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.redis-value-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-/* No room for the value beside the keys: it lies over them until it is closed (ui/coveringPane.ts). */
-@container redis-view (max-width: 440px) {
-  .redis-browser { grid-template-columns: minmax(0, 1fr); }
-  .redis-keys-pane { border-right: 0; }
-  .redis-value-pane { position: absolute; inset: 0; }
-  .redis-value-pane:not(:has(> .redis-value)) { display: none; }
-  .redis-keys-pane:has(+ .redis-value-pane > .redis-value) { visibility: hidden; }
-  .redis-value-head .redis-value-close { display: inline-flex; }
-}
+.redis-browser { display: flex; flex: 1; min-height: 0; }
+.redis-keys-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .redis-vlist { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
 /* The keyboard row of a focused list (aria-activedescendant). */
 .redis-vlist:focus-visible .redis-vrow.active > * { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
@@ -94,7 +84,7 @@
 /* value panel */
 .redis-value { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; container: redis-value / inline-size; }
 .redis-value-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.redis-value-head .redis-value-more, .redis-value-head .redis-value-close { display: none; }
+.redis-value-head .redis-value-more { display: none; }
 @container redis-value (max-width: 420px) {
   .redis-value-actions { display: none; }
   .redis-value-head .redis-value-more { display: inline-flex; }

@@ -7,8 +7,8 @@ import { getGitProbe } from './git/gitProbe';
 import { tr } from './i18n';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import { getAppMode, setAppMode } from './shell/appModeActions';
-import { leaveMainViews } from './shell/railView';
-import { getS, setUi, toast, update } from './store';
+import { showTool } from './shell/homes';
+import { getS, toast } from './store';
 
 /** What the rail knows about the window right now (the Sidebar builds the same from its hooks). */
 export function panelContext(): PanelContext {
@@ -37,9 +37,7 @@ export function openSidebarPanel(id: string): boolean {
     if (reason) toast(tr(reason), 'error');
     return false;
   }
-  if (getS().sidebarCollapsed) update((s) => ({ ...s, sidebarCollapsed: false }));
   // The side panel shows the SSH navigation while the SSH view is in front and steps aside for a page: opening a panel ends both.
-  leaveMainViews();
-  setUi({ sidebarView: id });
+  showTool(id);
   return true;
 }

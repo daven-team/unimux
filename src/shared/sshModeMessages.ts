@@ -35,7 +35,6 @@ export const sshModeMessages = {
   'Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.': ['Quitting the app discards the changes in the open form.', 'Beim Beenden der App gehen die Änderungen im geöffneten Formular verloren.', 'Al salir de la aplicación se descartan los cambios del formulario abierto.', 'Quitter l’application abandonne les modifications du formulaire ouvert.', 'Sair da aplicação descarta as alterações do formulário aberto.'],
   'Odrzucić niezapisane zmiany?': ['Discard unsaved changes?', 'Nicht gespeicherte Änderungen verwerfen?', '¿Descartar los cambios sin guardar?', 'Abandonner les modifications non enregistrées ?', 'Descartar as alterações não guardadas?'],
   'Odrzuć zmiany': ['Discard changes', 'Änderungen verwerfen', 'Descartar cambios', 'Abandonner les modifications', 'Descartar alterações'],
-  'Zamknij szczegóły': ['Close details', 'Details schließen', 'Cerrar detalles', 'Fermer les détails', 'Fechar detalhes'],
   'Wysyłanie masowe': ['Bulk send', 'Massenversand', 'Envío masivo', 'Envoi groupé', 'Envio em massa'],
   'Wysyłanie masowe ({count})': ['Bulk send ({count})', 'Massenversand ({count})', 'Envío masivo ({count})', 'Envoi groupé ({count})', 'Envio em massa ({count})'],
   'SSH: wysyłanie masowe': ['SSH: bulk send', 'SSH: Massenversand', 'SSH: envío masivo', 'SSH : envoi groupé', 'SSH: envio em massa'],

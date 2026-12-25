@@ -11,13 +11,17 @@ export function reorderWorkspace(order: string[], source: string, target: string
   return next;
 }
 
+/** The strip key of the form of a new thing. Such a tab is at the end of the strip and never in the stored order. */
+export const formTabKey = (kind: string): string => `form:${kind}`;
+
 /**
- * Which workspace tab is shown: Settings above a file above the grid. The SSH view (1.0.4) is no tab of the strip: while it is
+ * Which workspace tab is shown: Settings above the form of a new thing above a file above the grid. The SSH view (1.0.4) is no tab of the strip: while it is
  * in front no strip tab is, so the shortcuts never close the grid or file behind it.
  */
-export function activeWorkspaceKey(s: { settingsActive: boolean; sshActive: boolean; fileId: string | null; gridId: string | null }): string | null {
+export function activeWorkspaceKey(s: { settingsActive: boolean; sshActive: boolean; form?: string | null; fileId: string | null; gridId: string | null }): string | null {
   if (s.settingsActive) return 'settings';
   if (s.sshActive) return null;
+  if (s.form) return formTabKey(s.form);
   if (s.fileId) return `file:${s.fileId}`;
   return s.gridId ? `grid:${s.gridId}` : null;
 }
@@ -112,13 +116,14 @@ export function groupWorkspaceKeys(shown: readonly string[], projectOf: (key: st
   return [null, ...projectIds].filter((id) => groups.has(id)).map((id) => ({ projectId: id, keys: groups.get(id)! }));
 }
 
-export type WorkspaceTarget = { kind: 'settings' } | { kind: 'file'; id: string } | { kind: 'grid'; id: string };
+export type WorkspaceTarget = { kind: 'settings' } | { kind: 'file'; id: string } | { kind: 'grid'; id: string } | { kind: 'form'; id: string };
 
 /** What a strip key stands for (what Mod+Shift+W, a click or Mod+Tab acts on); null for an unknown key (also the old 'ssh'). */
 export function parseWorkspaceKey(key: string): WorkspaceTarget | null {
   if (key === 'settings') return { kind: key };
   if (key.startsWith('file:') && key.length > 5) return { kind: 'file', id: key.slice(5) };
   if (isGridKey(key) && key.length > 5) return { kind: 'grid', id: key.slice(5) };
+  if (key.startsWith('form:') && key.length > 5) return { kind: 'form', id: key.slice(5) };
   return null;
 }
 

@@ -147,8 +147,7 @@
 .lib-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5) 0; }
 
 /* The panel (LB-2.4): the right column's one panel, header, search, chips, tags and the list of cards. */
-.lib-panel { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.lib-header { flex: none; }
+.lib-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 .lib-toolbar { flex: none; align-items: center; gap: var(--space-2); }
 .lib-search { flex: 1; min-width: 0; }
 .lib-filters {

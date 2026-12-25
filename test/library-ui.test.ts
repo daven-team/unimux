@@ -23,7 +23,9 @@ const clipboardRead = vi.fn(async () => 'from clipboard');
 beforeAll(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+  vi.stubGlobal('document', { activeElement: null, querySelector: () => null });
   vi.stubGlobal('window', {
+    innerWidth: 1400,
     mc: {
       platform: 'linux',
       // Edits stay local: no acknowledgement, so the test's state is never replaced by a snapshot.

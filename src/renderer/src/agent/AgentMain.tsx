@@ -1,4 +1,4 @@
-/** The main area of Agent mode: the chat and the panel beside it. Reached only through `import()` (shell/AgentWorkspace.tsx). */
+/** The main area of Agent mode: the chat. Reached only through `import()` (shell/AgentWorkspace.tsx). */
 import { useEffect, useState } from 'react';
 import type { ProviderView } from '../../../shared/providers';
 import { createProject } from '../actions';
@@ -12,12 +12,11 @@ import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
 import { ChatView } from './ChatView';
-import { RightPanel } from './RightPanel';
+import { useChatInFrame } from './rightPanelActions';
 import { initThreadIndex, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 import './chatView.css';
 import './chatHeader.css';
-import '../shell/rightPanel.css';
 
 /** Connects this window to the threads and tells the service which one the user sees. */
 function useThreadFeed(): void {
@@ -51,16 +50,14 @@ export function AgentMain() {
   useCatalogFeed(useProviderFeed());
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
+  useChatInFrame(thread !== null || draft !== null);
   const hasProject = useStore((st) => st.s.activeProjectId !== null);
   const worktree = thread?.worktree?.path;
   useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
     <div className="agent-main" data-testid="agent-main">
       {thread || draft ? (
-        <>
-          <ChatView thread={thread} draft={draft} />
-          <RightPanel thread={thread} draft={draft} />
-        </>
+        <ChatView thread={thread} draft={draft} />
       ) : hasProject
         ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />
         : (

@@ -1,0 +1,97 @@
+// The one panel on the right (1.3.0): "about this thing, or to put into this". Which tabs the work in front has, which of them
+// and which detail show, and which side the Files and Git tools live on. Pure; the state is kept by shell/rightPanelStore.ts.
+import type { AppMode } from './appMode';
+
+export type RightTab = 'agent' | 'files' | 'git' | 'history' | 'library' | 'team';
+export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts';
+/** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
+export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
+
+/** One thing shown on top of the tabs. */
+export interface RightDetail {
+  kind: RightDetailKind;
+  /** The work it belongs to (`workKeyOf`): it goes away with it and is back with it. `ANY_WORK`: it was opened from the left panel. */
+  owner: string;
+  id: string;
+  title: string;
+}
+export const ANY_WORK = '';
+
+export interface RightWork {
+  mode: AppMode;
+  /** A chat is open in Agent mode, also behind a file or a table. */
+  chat: boolean;
+  /** An SQL editor is in front. */
+  sql: boolean;
+  /** The team of the grid has a task or a message. */
+  team: boolean;
+  /** The Library exists here (its switch is on, and this is the main window). */
+  library: boolean;
+}
+
+/** The tabs of the work in front, in their order; the first is what the panel opens with. */
+export function tabsFor({ mode, chat, sql, team, library }: RightWork): RightTab[] {
+  const isChat = mode === 'agent' && chat;
+  return [
+    ...(sql ? ['history' as const] : []),
+    ...(isChat ? ['agent' as const, 'files' as const, 'git' as const] : []),
+    ...(library ? ['library' as const] : []),
+    ...(mode === 'cli' && team ? ['team' as const] : []),
+  ];
+}
+
+export type HomeTool = 'files' | 'git';
+export const isHomeTool = (id: string): id is HomeTool => id === 'files' || id === 'git';
+
+/** Files and Git have one home per mode: beside a chat on the right, as the list of agents stays; else in the left panel. */
+export function homeOf(tool: string, { mode, chat }: Pick<RightWork, 'mode' | 'chat'>): 'left' | 'right' {
+  return isHomeTool(tool) && mode === 'agent' && chat ? 'right' : 'left';
+}
+
+export interface RightState {
+  /** The chosen tab; a work without it shows the Library, if that was open, else nothing, and the tab is back with a work that has it. */
+  tab: Exclude<RightTab, 'library'> | null;
+  /** `AppState.libraryOpen`: the panel is open on the Library, maybe under another tab. */
+  library: boolean;
+  /** At most one per work, by its key. */
+  details: Readonly<Record<string, RightDetail>>;
+}
+
+export function openTab(state: RightState, tab: RightTab): RightState {
+  return tab === 'library' ? { ...state, tab: null, library: true } : { ...state, tab };
+}
+
+export function showDetail(state: RightState, detail: RightDetail): RightState {
+  return { ...state, details: { ...state.details, [detail.owner]: detail } };
+}
+
+export function closeDetail(state: RightState, owner: string): RightState {
+  if (!(owner in state.details)) return state;
+  const { [owner]: _closed, ...details } = state.details;
+  return { ...state, details };
+}
+
+/** Closes the tabs; a detail is asked about and closed before (`closeDetail`). */
+export function closeTabs(state: RightState): RightState {
+  return { ...state, tab: null, library: false };
+}
+
+export interface RightView {
+  tabs: RightTab[];
+  tab: RightTab | null;
+  detail: RightDetail | null;
+  /** Not while a page is in front: then the panel steps aside with what it holds. */
+  isOpen: boolean;
+}
+
+/**
+ * What the panel holds. `workKey`: the work in front. `page`: a page that takes the whole width, or null; `pageRight`: the page
+ * beside which the user called the panel back, for as long as that page is open: there it has the Library alone.
+ */
+export function rightView(state: RightState, work: RightWork, workKey: string, page: string | null, pageRight: string | null): RightView {
+  if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isOpen: true };
+  const tabs = tabsFor(work);
+  const tab = state.tab !== null && tabs.includes(state.tab) ? state.tab : state.library && tabs.includes('library') ? 'library' : null;
+  const detail = state.details[workKey] ?? state.details[ANY_WORK] ?? null;
+  return { tabs, tab, detail, isOpen: page === null && (tab !== null || detail !== null) };
+}

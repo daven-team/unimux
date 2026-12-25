@@ -1,6 +1,6 @@
 import { chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { fitPanelWidths, MIN_WORKSPACE_WIDTH, RAIL_WIDTH, type Panel } from '../../shared/panels';
+import { normalizePanelWidth, RAIL_WIDTH, WORK_MIN, type Panel } from '../../shared/panels';
 import { activeProject, activeTab, findCell, getProfile, updateCell } from '../../shared/state';
 import { cellOwners, ownsCell } from '../../shared/detached';
 import { ptyHostRestartToast } from '../../shared/ssh';
@@ -27,9 +27,6 @@ import { LanguageSetup } from './components/LanguageSetup';
 import { LazyScreen } from './components/LazyScreen';
 import { Modals } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
-import { LibraryPanel } from './library/LibraryPanel';
-import { useFeature } from './features';
-import { PanelResizeHandle } from './components/PanelResizeHandle';
 import { StatusBar } from './components/StatusBar';
 import { TitleBar, WorkspaceTabs } from './components/TitleBar';
 import { useShortcuts } from './shortcuts';
@@ -61,9 +58,11 @@ import { McpAppDialog } from './components/McpAppDialog';
 import { ConsentDialogHost } from './dashboard/ConsentDialogHost';
 import { initConsentQueue } from './dashboard/consentQueue';
 import { isWindowShown, onWindowShown } from './windowShown';
-import { mainSurface } from '../../shared/mainSurface';
 import { useAppMode } from './shell/appModeActions';
-import { useRailView, useSidePanelFolded } from './shell/railView';
+import { useRailView } from './shell/railView';
+import { useFrame, useRightPanel } from './shell/rightPanelStore';
+import { RightPanel } from './shell/RightPanel';
+import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { AgentEditorHost } from './catalog/agentEditorHost';
@@ -286,39 +285,28 @@ const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><Ta
 
 export function App() {
   const { language } = useI18n();
-  const settingsActive = useStore((st) => st.ui.settingsActive);
   const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
   // An id and a kind, not the documents: typing in the editor must not re-render the whole app.
   // Tabs of files outside the projects (remote and local SFTP files, projectId '') show in every project.
   // The tab on screen: the one in front, or with the split view on the one beside the grid (shared/splitView.ts).
   const shownFileId = useShownFileId();
   const shownKind = useFileStore((st) => { const doc = st.documents.find((d) => d.id === shownFileId); return !doc ? null : doc.redis ? 'redis' : doc.db ? 'db' : doc.note ? 'note' : 'file'; });
-  const fileOpen = shownKind !== null;
-  const split = useSplitStore((st) => st.on) && fileOpen;
   const splitRatio = useSplitStore((st) => st.ratio);
   const splitSwapped = useSplitStore((st) => st.swapped);
-  const sshViewActive = useSshStore((st) => st.viewActive);
   const sshViewOpen = useSshStore((st) => st.viewOpen);
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
-  const surface = mainSurface({ mode: appMode, settingsActive, sshActive: sshViewActive, railView, fileOpen, split });
+  const { surface, left, right, over } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
   if (appMode === 'agent') agentSeen.current = true;
   const ready = useStore((st) => st.ready);
   const automationOpen = useStore((st) => st.ui.automationOpen);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
-  // The right column holds the Library (libraryOpen); with the `library` switch off (MC_FEATURES=library=off) it is not shown.
-  const libraryOn = useFeature('library');
-  const libraryOpen = useStore((st) => st.s.libraryOpen);
-  // Folded by the user, or stepped aside for a page.
-  const collapsed = useSidePanelFolded();
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
-  const snippetsWidth = useStore((st) => st.s.snippetsWidth);
+  const available = useRightPanel((st) => st.available);
   const body = useRef<HTMLDivElement>(null);
-  const [available, setAvailable] = useState(window.innerWidth);
-  const [live, setLive] = useState<Partial<Record<Panel, number>>>({});
   const [bootFailed, setBootFailed] = useState(false);
   useEffect(() => {
     // The retry card is translated too: its language loads first (the state may not have arrived, so the system language).
@@ -346,7 +334,7 @@ export function App() {
   }, [language]);
   useLayoutEffect(() => {
     if (!ready || !body.current) return;
-    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => useRightPanel.setState({ available: entry.contentRect.width }));
     observer.observe(body.current);
     return () => observer.disconnect();
   }, [ready, languageChosen]);
@@ -356,57 +344,50 @@ export function App() {
   if (!ready) return bootFailed ? <WindowFallback message={tr('Nie udało się wczytać danych aplikacji.')} retry={() => setBootFailed(false)} /> : <div className="app" />;
   // Toasts show over it too (the ToastHost of main.tsx): a language that fails to load in the preview says so.
   if (!languageChosen) return <LanguageSetup />;
-  const rightShown = libraryOn && libraryOpen;
-  const widths = fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, collapsed, rightShown);
   // The width the panel has when it shows: one that stepped aside keeps it, so nothing in it is laid out again when it is back.
-  const openSidebar = collapsed ? fitPanelWidths(available, live.sidebar ?? sidebarWidth, live.snippets ?? snippetsWidth, false, rightShown).sidebar : widths.sidebar;
+  const openLeft = left || normalizePanelWidth(sidebarWidth, 'sidebar');
+  const setLive = (change: Partial<Record<Panel, number>>) => useRightPanel.setState(({ live }) => ({ live: { ...live, ...change } }));
   const resizeProps = (panel: Panel) => ({
     panel,
     // The sidebar handle sizes the panel content; the rail in front of it is not part of that width.
-    width: panel === 'sidebar' ? openSidebar - RAIL_WIDTH : widths.snippets,
-    maxWidth: panel === 'sidebar'
-      ? available - MIN_WORKSPACE_WIDTH - widths.snippets - RAIL_WIDTH
-      : available - MIN_WORKSPACE_WIDTH - widths.sidebar,
-    onResize: (width: number) => setLive((current) => ({ ...current, [panel]: width })),
+    width: panel === 'sidebar' ? openLeft : right,
+    maxWidth: available - RAIL_WIDTH - WORK_MIN - (panel === 'sidebar' ? right : left),
+    onResize: (width: number) => setLive({ [panel]: width }),
     onFinish: (width: number | null) => {
       if (width !== null) update((s) => ({ ...s, [panel === 'sidebar' ? 'sidebarWidth' : 'snippetsWidth']: width }));
-      setLive((current) => { const next = { ...current }; delete next[panel]; return next; });
+      setLive({ [panel]: undefined });
     },
   });
   // The panel widths are custom properties of the few parts that use them (display: contents wrappers), not of the whole app:
   // a custom property changed on the root restyled every element of the grid at each move of a panel edge (about 12 ms a
   // move with a 16-cell grid).
-  const sidebarWidthVar = { '--sidebar-width': `${widths.sidebar}px` } as CSSProperties;
+  const sidebarWidthVar = { '--sidebar-width': `${RAIL_WIDTH + left}px` } as CSSProperties;
   return (
     <div className="app">
       <div className="app-width-scope" style={sidebarWidthVar}>{titleBar}</div>
       <div className="app-body" ref={body}>
-        <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${openSidebar}px` } as CSSProperties}>
+        <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
-        <div data-testid="app-main" className="main">
+        <div data-testid="app-main" className="main" inert={over} data-under-panel={over ? '' : undefined}>
           {workspaceTabs}
           <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
-            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - widths.sidebar - (rightShown ? widths.snippets : 0)) * 100}%` } : {}) }}
+            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - left - (over ? 0 : right)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
             {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
             {settingsTabOpen && <div data-testid="settings-workspace" className="settings-workspace" style={{ display: surface === 'settings' ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
             {sshViewOpen && <div data-testid="ssh-workspace" className="ssh-workspace" style={{ display: surface === 'ssh' ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}
             <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
+            <FormHost active={surface === 'form'} />
             {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />
             </div>}
           </div>
           {automationOpen && <LazyScreen load={loadAutomationPanel} />}
         </div>
-        {rightShown && (
-          <div className="rcolumn" style={{ '--snippets-width': `${widths.snippets}px` } as CSSProperties}>
-            <PanelResizeHandle {...resizeProps('snippets')} />
-            <ErrorBoundary key="library" name="library" fallback={(retry) => <PanelFallback retry={retry} />}><LibraryPanel resize={resizeProps('snippets')} /></ErrorBoundary>
-          </div>
-        )}
+        <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel resize={resizeProps('snippets')} /></ErrorBoundary>
       </div>
       {statusBar}
       {commandPalette}

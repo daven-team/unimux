@@ -203,7 +203,8 @@ function viewMenu(): MenuItem[] {
   const project = getS().projects.some((p) => p.id === getS().activeProjectId);
   return [
     { id: 'sidebar', label: tr('Pokaż / ukryj panel boczny'), shortcut: hint('sidebar.toggle'), onSelect: () => runShortcut('sidebar.toggle') },
-    // 1.3.0: one Library column for notes and prompts.
+    { id: 'right-panel', label: tr('Pokaż lub ukryj prawy panel'), shortcut: hint('rightPanel.toggle'), onSelect: () => runShortcut('rightPanel.toggle') },
+    // 1.3.0: one Library for notes and prompts.
     { id: 'library', label: tr('Pokaż / ukryj bibliotekę'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
     { id: 'notes', label: tr('Pokaż / ukryj notatki'), shortcut: hint('notes.toggle'), onSelect: () => runShortcut('notes.toggle') },
     { id: 'team', label: tr('Pokaż / ukryj zespół AI'), onSelect: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },

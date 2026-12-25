@@ -29,7 +29,7 @@ export interface DbGridProps {
   canEdit?(row: number, col: number): boolean;
   onEdit?(row: number, col: number, value: string | null): void;
   /** Opens the value viewer (JSON, long text). */
-  onOpenValue?(row: number, col: number): void;
+  onOpenValue?(row: number, col: number, isByKey?: boolean): void;
   /** Extra context menu items for the selected rows. */
   menuItems?(rows: number[], range: CellRange): MenuItem[];
   onDeleteKey?(rows: number[]): void;
@@ -176,16 +176,16 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     reveal(p);
     scroller.current?.focus();
   }, [props.reveal?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const startEdit = (p: CellPos) => {
+  const startEdit = (p: CellPos, isByKey?: boolean) => {
     if (!props.canEdit?.(p.row, p.col) || !props.onEdit) {
       const v = props.cell(p.row, p.col).value;
-      if (props.onOpenValue && v !== undefined && v !== null) props.onOpenValue(p.row, p.col);
+      if (props.onOpenValue && v !== undefined && v !== null) props.onOpenValue(p.row, p.col, isByKey);
       return;
     }
     const col = columns[p.col];
     const v = props.cell(p.row, p.col).value;
     // JSON, long and truncated values open in the side viewer (it edits them there).
-    if (v !== undefined && v !== null && (isTruncated(v) || v.length > 200 || v.includes('\n') || col.kind === 'json') && props.onOpenValue) { props.onOpenValue(p.row, p.col); return; }
+    if (v !== undefined && v !== null && (isTruncated(v) || v.length > 200 || v.includes('\n') || col.kind === 'json') && props.onOpenValue) { props.onOpenValue(p.row, p.col, isByKey); return; }
     setEditing(p);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -194,7 +194,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     if (mod && e.key.toLowerCase() === 'c') { if (range) { e.preventDefault(); copy(range, 'tsv'); } return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); setAnchor({ row: 0, col: 0 }); setFocus({ row: rowCount - 1, col: columns.length - 1 }); return; }
     const cur = focus ?? { row: 0, col: 0 };
-    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (focus) startEdit(focus); return; }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (focus) startEdit(focus, true); return; }
     if (e.key === 'Delete' && props.onDeleteKey && range) { e.preventDefault(); props.onDeleteKey(selectedRows()); return; }
     const next = moveCell(cur, e.key === 'Tab' && e.shiftKey ? 'ArrowLeft' : e.key, rowCount, columns.length, Math.max(1, Math.floor((view.height - HEAD) / ROW) - 1));
     if (next === cur && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab'].includes(e.key)) return;

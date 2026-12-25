@@ -1,5 +1,5 @@
-// The Library column (1.3.0): notes and prompts in one list at the right of the terminals, behind the `library` switch until
-// LB-2.5. The header (help, new item), the search field (#tag, typ:prompt, words), the chips (kind, pinned, this project), the
+// The Library (1.3.0): notes and prompts in one list, a tab of the right panel, behind the `library` switch until
+// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and the order beside it, the chips (kind, pinned, this project), the
 // order, the tag chips and the cards; the item open in the column shows its editor in place of the list. A prompt card sends
 // itself to the active cell, in Agent mode to the chat (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
 // the list moves it among the items of its own kind (only in the user's own order); .md and .txt files dropped on the panel
@@ -10,36 +10,33 @@ import {
   type LibraryFields, type LibraryFilter, type LibraryItem, type LibraryKind,
 } from '../../../shared/library';
 import type { NoteSort } from '../../../shared/noteTools';
-import { PANEL_LIMITS } from '../../../shared/panels';
 import type { DropEdge } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { shortcutText, useShortcutText } from '../shortcuts';
 import { useFeature } from '../features';
-import { useAppMode } from '../shell/appModeActions';
+import { closeRight } from '../shell/rightPanelStore';
 import { openGallery } from '../starterGallery/openGallery';
 import { getS, update, useStore } from '../store';
 import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
 import { SNIPPET_MIME } from '../components/CellView';
-import { HelpPopover } from '../components/HelpPopover';
 import { dropEdge, scrollDragList } from '../components/listDrag';
-import type { PanelResizeProps } from '../components/PanelResizeHandle';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
-import { PanelHeader, PanelList, PanelToolbar } from '../ui/Panel';
+import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
 import { cx } from '../ui/cx';
-import { LibraryCard, promptHint } from './LibraryCard';
+import { LibraryCard } from './LibraryCard';
 import { LibraryEditor } from './LibraryEditor';
 import { libraryMenuItems } from './libraryMenu';
 import { sendPrompt } from './librarySend';
 import {
-  closeLibraryItem, createPrompt, openLibraryItem, setLibraryFilter, setLibraryQuery, setLibrarySort, showLibrary, useLibraryUi,
+  closeLibraryItem, createPrompt, openLibraryItem, setLibraryFilter, setLibraryQuery, setLibrarySort, useLibraryUi,
 } from './libraryUi';
 import './library.css';
 
@@ -89,8 +86,7 @@ interface CardHandlers {
   };
 }
 
-/** `onHide`: how the place that shows the panel hides it (the column closes itself). */
-export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; onHide?: () => void }) {
+export function LibraryPanel() {
   const { tr, language } = useI18n();
   useShortcutText();
   const notes = useStore((st) => st.s.notes);
@@ -244,8 +240,6 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
   };
 
   const hasGallery = useFeature('agentMode');
-  const mode = useAppMode();
-  const hide = onHide ?? (() => showLibrary(null));
   const newItems = (): MenuItem[] => [
     { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
     { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
@@ -275,8 +269,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
       { separator: true },
       ...sortItems(),
       { separator: true },
-      ...(resize ? [{ id: 'width', label: tr('Przywróć szerokość panelu'), icon: 'width' as const, onSelect: () => resize.onFinish(PANEL_LIMITS.snippets.default) }] : []),
-      { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: (!onHide && shortcutText('library.toggle')) || undefined, onSelect: hide },
+      { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: shortcutText('library.toggle') || undefined, onSelect: closeRight },
     ]);
   };
   // Markdown and text files dropped anywhere on the panel become notes.
@@ -300,21 +293,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
   const pinnedCount = shown.filter((f) => f.pinned).length;
   const clearFilters = () => { setLibraryQuery(''); setLibraryFilter('all'); search.current?.focus(); };
 
-  const help = (
-    <HelpPopover
-      label={tr('Pomoc: {panel}', { panel: tr('Biblioteka') })}
-      intro={tr('Notatki i prompty, zawsze pod ręką, obok terminali.')}
-      rows={[
-        [tr('Prompt'), tr(promptHint(mode))],
-        [tr('Notatka'), tr('Klik: otwórz · przeciągnij na komórkę, aby wkleić')],
-        [tr('Prawy klik'), tr('otwórz w karcie, wklej do komórki, przypnij i więcej')],
-        [tr('Przeciągnij'), tr('zmień kolejność albo wklej do komórki')],
-        ['#tag', tr('słowo z # w treści to tag; kliknij go, aby filtrować')],
-        ...(shortcutText('notes.capture') ? [[shortcutText('notes.capture'), tr('notatka z zaznaczonego tekstu')] as const] : []),
-        ['.md', tr('upuść pliki .md lub .txt na panel, aby dodać je jako notatki')],
-      ]}
-    />
-  );
+  const addButton = <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')} onClick={(e) => openMenuAt(e.currentTarget, newItems())} />;
 
   let body;
   if (opened) {
@@ -336,6 +315,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
         <PanelToolbar className="lib-toolbar">
           <SearchField ref={search} testId="library-search" className="lib-search" aria-label={tr('Szukaj w bibliotece')}
             placeholder={tr('Szukaj, #tag albo typ:prompt')} value={query} onChange={setLibraryQuery} />
+          {addButton}
           <IconButton testId="library-sort" icon="sort" size="sm" label={tr('Kolejność')} pressed={sort !== 'manual'}
             onClick={(e) => openMenuAt(e.currentTarget, sortItems())} />
         </PanelToolbar>
@@ -407,14 +387,7 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
   }
 
   return (
-    <aside data-testid="library-panel" className={cx('rpanel', 'lib-panel', fileDrop && 'is-file-drop')} aria-label={tr('Panel biblioteki')}
-      onContextMenu={backgroundMenu} {...fileDropProps}>
-      <PanelHeader className="lib-header" title={tr('Biblioteka')}
-        actions={<>
-          {help}
-          <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')}
-            onClick={(e) => openMenuAt(e.currentTarget, newItems())} />
-        </>} />
+    <div data-testid="library-panel" className={cx('lib-panel', fileDrop && 'is-file-drop')} onContextMenu={backgroundMenu} {...fileDropProps}>
       {body}
       {fileDrop && (
         <div className="lib-drop-hint" aria-hidden="true">
@@ -422,6 +395,6 @@ export function LibraryPanel({ resize, onHide }: { resize?: PanelResizeProps; on
           <span>{tr('Upuść pliki .md lub .txt, aby dodać je jako notatki')}</span>
         </div>
       )}
-    </aside>
+    </div>
   );
 }

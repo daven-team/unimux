@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-// The panel beside a chat (agent/RightPanel.tsx): "Hide the library" of its Library tab closes this panel, not the column.
-// In a narrow view the panel lies over the chat (shell/rightPanel.css), so it has a close button of its own.
+// The one panel on the right (shell/RightPanel.tsx) beside a chat: its tabs, its focus, and what the tab Agent tells.
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { mount, type Mounted } from './helpers/dom';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
@@ -12,7 +11,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${src}${file}`);
-let h: any; let store: any; let ui: any; let RightPanel: any; let ContextMenuHost: any; let field: any;
+let h: any; let store: any; let ui: any; let right: any; let RightPanel: any; let ContextMenuHost: any; let noteThread: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -25,97 +24,111 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await load('store');
   ui = await load('agent/agentUi');
-  field = await load('agent/composerField');
-  ({ RightPanel } = await load('agent/RightPanel'));
+  right = await load('shell/rightPanelStore');
+  ({ noteThread } = await load('agent/threadIndex'));
+  ({ RightPanel } = await load('shell/RightPanel'));
   ({ ContextMenuHost } = await load('ui/ContextMenu'));
 }, 60000);
 
 const nextFrame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
 // The focus of a closed panel moves in the next frame: not in the next test.
-afterEach(async () => { await mounted?.unmount(); mounted = null; document.head.querySelector('style[data-narrow]')?.remove(); await nextFrame(); });
-
-it('hides the Library of the side panel and leaves its column closed', async () => {
-  store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, notesOpen: false, settings: { ...st.s.settings, language: 'pl' } } }));
-  ui.useAgentUi.setState({ rightPanel: 'library' });
-  mounted = await mount(h('div', null, h(RightPanel, { thread: null, draft: null }), h(ContextMenuHost)));
-  const empty = document.querySelector('[data-testid="library-empty"]')!;
-  await act(async () => { empty.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
-  const hide = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.startsWith('Ukryj bibliotekę'))!;
-  // The key of the Library opens the column from here, so the item does not show it.
-  expect(hide.textContent).toBe('Ukryj bibliotekę');
-  await act(async () => { hide.click(); });
-  expect(store.getS().libraryOpen).toBe(false);
-  expect(ui.useAgentUi.getState().rightPanel).toBeNull();
-  expect(document.querySelector('[data-testid="chat-right-panel"]')).toBeNull();
-});
+afterEach(async () => { await mounted?.unmount(); mounted = null; await nextFrame(); });
 
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-/** jsdom has no container queries: this is what the narrow rule of rightPanel.css does. */
-function narrow(): void {
-  const style = document.head.appendChild(document.createElement('style'));
-  style.dataset.narrow = '';
-  style.textContent = '.covered { visibility: hidden; }';
-}
+const run = (change: () => unknown) => act(async () => { await change(); });
+const click = (id: string) => run(() => get(id)!.click());
+const shown = () => { const { right: width, view } = right.frameNow(); return width > 0 ? view.tab : null; };
 const draftOf = (agentRef: string) => ({ agentRef, projectId: 'p', model: null, permission: 'ask' });
-/** The chat (its switch and its text field) with the panel after it, as in AgentMain. */
-const chatWith = (draft: object, isOpen = true) => h('div', null,
-  h('section', { className: isOpen ? 'covered' : '' }, h('button', { 'data-testid': 'chat-panel-toggle' }), h('textarea', { ref: field.setComposerField })),
-  h(RightPanel, { thread: null, draft }));
-
-for (const libraryOpen of [false, true]) {
-  it(`has a close button that gives the focus back to the switch, ${libraryOpen ? 'with' : 'without'} the Library column`, async () => {
-    store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen } }));
-    ui.useAgentUi.setState({ rightPanel: 'details' });
-    mounted = await mount(chatWith(draftOf('builtin:claude')));
-    // Beside the chat it leaves the focus alone.
-    expect(document.activeElement).toBe(document.body);
-    await act(async () => { get('chat-panel-close')!.click(); });
-    await nextFrame();
-    expect(ui.useAgentUi.getState().rightPanel).toBeNull();
-    expect(get('chat-right-panel')).toBeNull();
-    expect(document.activeElement).toBe(get('chat-panel-toggle'));
-  });
+/** The work with one field, a button that opens the panel, and the panel beside them. */
+const frame = () => h('div', null, h('div', { 'data-under-panel': '' }, h('button', { 'data-testid': 'opener', onClick: () => right.openRight('files') })), h('button', { 'data-testid': 'titlebar-right-panel' }), h(RightPanel), h(ContextMenuHost));
+async function open(tab: string): Promise<void> {
+  store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, settings: { ...st.s.settings, language: 'pl', appMode: 'agent' } } }));
+  store.setUi({ railView: null, pageRight: null });
+  ui.useAgentUi.setState({ draft: draftOf('builtin:claude'), visibleThreadId: null });
+  right.useRightPanel.setState({ isChatOpen: true, tab: null, chatTab: null, details: {}, available: 1400 });
+  mounted = await mount(frame());
+  await run(() => right.openRight(tab));
 }
 
-it('takes the focus when it opens over the chat', async () => {
-  narrow();
-  store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false } }));
-  ui.useAgentUi.setState({ rightPanel: null });
-  mounted = await mount(chatWith(draftOf('builtin:claude'), false));
-  get('chat-panel-toggle')!.focus();
-  await mounted.rerender(chatWith(draftOf('builtin:claude')));
-  await act(async () => { ui.useAgentUi.setState({ rightPanel: 'details' }); });
-  expect(document.activeElement).toBe(get('chat-panel-close'));
+it('hides the Library from its menu, and says with which key it is back', async () => {
+  await open('library');
+  expect(store.getS().libraryOpen).toBe(true);
+  await run(() => get('library-empty')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  const hide = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.startsWith('Ukryj bibliotekę'))!;
+  expect(hide.textContent).toBe('Ukryj bibliotekęCtrl+Shift+B');
+  await run(() => hide.click());
+  expect([store.getS().libraryOpen, shown(), get('chat-right-panel')]).toEqual([false, null, null]);
 });
 
-it('has rules for a narrow view: the panel over the whole chat, a head that keeps its buttons', () => {
-  const css = ['agent/chatView.css', 'agent/chatHeader.css', 'shell/rightPanel.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
-  const block = (query: string) => css.slice(css.indexOf(`@container ${query}`)).split('\n}')[0];
-  const covering = block('agent-main (max-width: 680px)');
-  expect(covering).toContain('.chat-view:has(+ .agent-side) { visibility: hidden; }');
-  expect(covering).toContain('.chat-view + .agent-side { position: absolute; inset: 0;');
-  expect(css).toMatch(/\n\.agent-main \{ position: relative;[^}]*container: agent-main/);
+it('has the tabs of a chat as words, and the first opening shows the agent', async () => {
+  await open('agent');
+  expect([...document.querySelectorAll('[role="tab"]')].map((el) => el.textContent)).toEqual(['Agent', 'Pliki', 'Git', 'Biblioteka']);
+  expect(get('chat-right-panel')!.getAttribute('aria-label')).toBe('Agent');
+  await click('right-tab-library');
+  expect([shown(), get('library-panel') !== null, get('chat-right-panel')!.getAttribute('aria-label')]).toEqual(['library', true, 'Biblioteka']);
+  expect(await axeViolations(get('chat-right-panel')!)).toEqual([]);
+  // The button of the title bar is back to the tab the chat showed last.
+  await run(() => right.toggleRightPanel());
+  expect(shown()).toBeNull();
+  await run(() => right.toggleRightPanel());
+  expect(shown()).toBe('library');
+});
+
+it('has only a name where there is one tab', async () => {
+  await open('library');
+  await run(() => right.setChatOpen(false));
+  expect([document.querySelector('[role="tablist"]'), get('right-panel-title')!.textContent]).toEqual([null, 'Biblioteka']);
+});
+
+it('opens without the focus, and closed it gives the focus back to what opened it', async () => {
+  await open('agent');
+  await click('right-panel-close');
+  get('opener')!.focus();
+  await click('opener');
+  expect(document.activeElement).toBe(get('opener'));
+  get('right-tab-files')!.focus();
+  await click('right-panel-close');
+  await nextFrame();
+  expect([get('chat-right-panel'), document.activeElement]).toEqual([null, get('opener')]);
+});
+
+it('takes the focus when it lies over the work, and Esc closes it there alone', async () => {
+  await open('agent');
+  get('right-tab-agent')!.focus();
+  await press(get('right-tab-agent')!, 'Escape');
+  expect(shown()).toBe('agent');
+  await click('right-panel-close');
+  await run(() => right.useRightPanel.setState({ available: 700 }));
+  get('opener')!.focus();
+  await run(() => right.openRight('agent'));
+  expect([right.frameNow().over, document.activeElement]).toEqual([true, get('right-panel-close')]);
+  await press(get('right-panel-close')!, 'Escape');
+  await nextFrame();
+  expect([shown(), document.activeElement]).toEqual([null, get('opener')]);
+});
+
+it('a head of the chat that keeps its buttons in a narrow view', () => {
+  const css = ['agent/chatView.css', 'agent/chatHeader.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
   expect(css).toMatch(/\n\.chat-head__agent \{ min-width: 0;[^}]*ellipsis/);
   expect(css).toMatch(/\n\.chat-head \.chat-head__permission \{ flex: none;/);
   expect(css.match(/chat-head__permission \{[^}]*(?:flex-shrink|flex: 0 1)/)).toBeNull();
-  const narrow = block('chat-view (max-width: 560px)');
+  const narrow = css.slice(css.indexOf('@container chat-view (max-width: 560px)')).split('\n}')[0];
   expect(narrow).toContain('.chat-head > .ui-chip { display: none; }');
   expect(narrow).toContain('.chat-head .chat-head__cost { display: none; }');
 });
 
 it('leads to the prompts of the gallery from an empty library, its menu and the list of prompts', async () => {
-  store.useStore.setState((st: any) => ({ s: { ...st.s, notes: [], snippets: [], settings: { ...st.s.settings, language: 'pl' } } }));
-  ui.useAgentUi.setState({ rightPanel: 'library' });
-  mounted = await mount(h('div', null, h(RightPanel, { thread: null, draft: null }), h(ContextMenuHost)));
+  store.useStore.setState((st: any) => ({ s: { ...st.s, notes: [], snippets: [] } }));
+  await open('library');
   const follow = async (testId: string) => {
-    store.setUi({ railView: null });
+    await run(() => store.setUi({ railView: null }));
     await act(async () => { document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click(); });
     return store.getUi().railView;
   };
   expect(await follow('library-empty-gallery')).toBe('gallery');
+  await act(async () => { store.update((s: any) => ({ ...s, snippets: [{ id: 's', name: 'Plan', text: 'x', autoSend: false }] })); });
   await follow('library-new');
   expect(await follow('library-new-gallery')).toBe('gallery');
-  await act(async () => { store.update((s: any) => ({ ...s, snippets: [{ id: 's', name: 'Plan', text: 'x', autoSend: false }] })); });
   expect(document.querySelector('[data-testid="library-gallery"]')).toBeNull();
   await follow('library-filter-prompts');
   expect(await follow('library-gallery')).toBe('gallery');
@@ -127,9 +140,12 @@ it('names the branch and the folder of an agent that works in a worktree of its 
     archived: false, createdAt: 1, updatedAt: 1, tokens: 0, unread: 0,
   };
   const rows = () => [...document.querySelectorAll('.chat-details > div')].map((el) => el.textContent);
-  ui.useAgentUi.setState({ rightPanel: 'details' });
-  mounted = await mount(h(RightPanel, { thread: { ...thread, cwd: 'C:/p-wt-chat-1', worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } }, draft: null }));
-  expect(rows()).toEqual(expect.arrayContaining(['Gałąźmc/chat-1', 'FolderC:/p-wt-chat-1']));
-  await mounted.rerender(h(RightPanel, { thread, draft: null }));
+  const show = async (id: string) => { await run(() => ui.useAgentUi.setState({ visibleThreadId: id, draft: null })); };
+  noteThread({ ...thread, id: 'own', cwd: 'C:/p-wt-chat-1', worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } });
+  noteThread(thread);
+  await open('agent');
+  await show('own');
+  await vi.waitFor(() => expect(rows()).toEqual(expect.arrayContaining(['Gałąźmc/chat-1', 'FolderC:/p-wt-chat-1'])));
+  await show('t');
   expect(rows().join()).not.toMatch(/Gałąź|Folder/);
 });

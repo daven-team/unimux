@@ -109,7 +109,6 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
   if (readOnly) {
     return (
       <div data-testid="ssh-editor" className="ssh-editor">
-        <h2 data-testid="ssh-detail-title">{tr('Nowy klucz')}</h2>
         <Callout tone="warning" testId="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</Callout>
       </div>
     );
@@ -118,7 +117,6 @@ export function NewKeyEditor({ initialMode }: { initialMode?: Mode }) {
   const modes: Array<[Mode, 'Wygeneruj klucz' | 'Importuj z pliku' | 'Wklej klucz']> = [['generate', 'Wygeneruj klucz'], ['file', 'Importuj z pliku'], ['paste', 'Wklej klucz']];
   return (
     <div data-testid="ssh-editor" className="ssh-editor">
-      <h2 data-testid="ssh-detail-title">{tr('Nowy klucz')}</h2>
       {storage === 'unavailable' && <Callout tone="warning" testId="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
       {/* A draft or a running step belongs to its mode: the fieldset disables the choice until it is over. */}
       <fieldset className="ssh-key-modes" disabled={!!draft || busy}>

@@ -16,12 +16,12 @@ describe('library state on load', () => {
     const s = load(flags);
     expect([s.libraryOpen, s.notesOpen, s.snippetsOpen]).toEqual([open, open, false]);
   });
-  it('starts a new install with the library open', () => {
+  it('starts a new install with the library closed', () => {
     const d = defaultState();
-    expect([d.libraryOpen, d.notesOpen, d.snippetsOpen]).toEqual([true, true, false]);
+    expect([d.libraryOpen, d.notesOpen, d.snippetsOpen]).toEqual([false, false, false]);
   });
   it('writes the 1.2.8 flags from the library flag', () => {
-    expect(setLibraryOpen(defaultState(), false)).toMatchObject({ libraryOpen: false, notesOpen: false, snippetsOpen: false });
+    expect(setLibraryOpen(defaultState(), true)).toMatchObject({ libraryOpen: true, notesOpen: true, snippetsOpen: false });
   });
   it('gives a snippet whose id a note or an earlier snippet holds a new id, in order', () => {
     let n = 0;

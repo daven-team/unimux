@@ -1,4 +1,4 @@
-// The History panel of a SQL editor tab (1.0.6): the statements this connection ran (kept by main on this computer), newest
+// The tab "Historia" of the right panel beside a SQL editor (1.0.6): the statements this connection ran (kept by main on this computer), newest
 // first, with search, favourites and clearing. A click puts a statement at the editor's cursor, a double click (or Shift+Enter)
 // puts it there and runs it. "Zapisuj historię" turns recording off for every connection.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -6,7 +6,7 @@ import { searchHistory, type DbHistoryItem } from '../../../../shared/dbHistory'
 import { historyChanged, onHistoryChanged } from '../../db/tabs';
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
-import { Button, Checkbox, IconButton, PanelHeader, SearchField } from '../../ui';
+import { Button, Checkbox, SearchField } from '../../ui';
 
 /** The favourite mark: filled in the warning yellow when on. */
 const Star = ({ on }: { on: boolean }) => <span className={`db-star ${on ? 'on' : ''}`} aria-hidden="true">{on ? '★' : '☆'}</span>;
@@ -14,7 +14,7 @@ const Star = ({ on }: { on: boolean }) => <span className={`db-star ${on ? 'on' 
 /** Entries the list shows at most (the search reaches every one). */
 const SHOWN = 300;
 
-export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { connectionId: string; onInsert(sql: string): void; onRun(sql: string): void; onClose(): void }) {
+export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionId: string; onInsert(sql: string): void; onRun(sql: string): void }) {
   const { tr, language } = useI18n();
   const [entries, setEntries] = useState<DbHistoryItem[] | null>(null);
   const [enabled, setEnabled] = useState(true);
@@ -72,8 +72,7 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { co
   };
 
   return (
-    <aside className="db-history" aria-label={tr('Historia zapytań')} data-testid="db-field-history" data-field="history">
-      <PanelHeader className="db-side-head" title={tr('Historia zapytań')} actions={<IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} />} />
+    <div className="db-history" data-testid="db-field-history" data-field="history">
       <div className="db-history-tools">
         <SearchField data-testid="db-field-history-search" data-field="history-search" placeholder={tr('Szukaj w historii…')} aria-label={tr('Szukaj w historii…')} value={query} onChange={setQuery} />
         <Button variant="ghost" aria-pressed={starred} title={tr('Tylko ulubione')} aria-label={tr('Tylko ulubione')} onClick={() => setStarred((v) => !v)}><Star on={starred} /></Button>
@@ -107,6 +106,6 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun, onClose }: { co
         <span className="db-space" />
         <Button variant="ghost" size="sm" data-action="history-clear" disabled={!entries?.some((e) => !e.star)} onClick={() => void clear()}>{tr('Wyczyść')}</Button>
       </div>
-    </aside>
+    </div>
   );
 }

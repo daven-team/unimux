@@ -367,7 +367,8 @@ describe('the gallery page', () => {
     await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'de' } })); });
     expect(q('gallery-has-plan-first')).not.toBeNull();
     await click('gallery-edit');
-    expect(store.getS().libraryOpen).toBe(true);
+    // Beside the page, and only for as long as it is open.
+    expect([store.getUi().pageRight, store.getS().libraryOpen]).toEqual(['gallery', false]);
   });
 
   it('opens a workflow in the editor and saves nothing before the user does', async () => {

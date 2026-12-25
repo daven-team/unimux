@@ -1,13 +1,29 @@
-/** Closing the panel beside the chat, which in a narrow view lies over the chat (ui/coveringPane.ts). */
-import { useAgentUi } from './agentUi';
+/** The right panel where there is no room for it beside the chat: it lies over the chat and gives way to it. */
+import { useEffect, useLayoutEffect } from 'react';
+import { closeRight, frameNow, isTypingInRight, setChatOpen } from '../shell/rightPanelStore';
+import { useAgentUi, useIsChatInFront } from './agentUi';
+import { focusComposer } from './focusComposer';
 
-/** Closes the panel; `then` moves the focus in the next frame, when the chat is no longer under it. */
-export function closePanel(then: () => void): void {
-  useAgentUi.setState({ rightPanel: null });
+/** Closes a panel that hides the chat, after something was put in the chat; beside the chat it stays. `then` moves the focus once the chat is no longer under it. */
+export function revealChat(then: () => void): void {
+  if (!frameNow().over) return;
+  closeRight();
   requestAnimationFrame(then);
 }
 
-/** Closes a panel that hides the chat, after something was put in the chat; beside the chat it stays. */
-export function revealChat(then: () => void): void {
-  if (useAgentUi.getState().isChatCovered) closePanel(then);
+/** Tells the frame that a chat is open, and makes room for one that was opened, but never takes away the field the user is typing in. */
+export function useChatInFrame(isOpen: boolean): void {
+  // Before the paint: the tabs of the panel are those of the chat at once.
+  useLayoutEffect(() => {
+    setChatOpen(isOpen);
+    return () => setChatOpen(false);
+  }, [isOpen]);
+  const isChatWanted = useAgentUi((ui) => ui.isChatWanted);
+  const isInFront = useIsChatInFront();
+  // Behind another screen nothing covers the chat yet, so this waits until it is back in front.
+  useEffect(() => {
+    if (!isChatWanted || !isInFront) return;
+    useAgentUi.setState({ isChatWanted: false });
+    if (!isTypingInRight()) revealChat(focusComposer);
+  }, [isChatWanted, isInFront]);
 }

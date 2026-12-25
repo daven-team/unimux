@@ -5,7 +5,10 @@ import { NOTE_LIMITS, notePreview } from '../../../shared/notes';
 import { CODE_LANGUAGES, resolveCodeLanguage } from '../../../shared/codeLanguages';
 import { editNote, removeNote, upsertNote } from '../../../shared/state';
 import { addNote, openNoteInPanel } from '../notesUi';
+import { tr } from '../i18n';
+import { isTypingInRight } from '../shell/rightPanelStore';
 import { getS, setUi, update } from '../store';
+import { toast as showToast } from '../ui/Toast';
 import type { GroupHandlers, McpAppContext } from './types';
 
 const PREVIEW_MAX = 160;
@@ -133,11 +136,16 @@ export const notesActions: GroupHandlers = {
   // Shown in the panel; a note of another project brings that project to the front first (the panel lists the active one's).
   open: async (args) => {
     const note = noteOf(args.noteId);
-    setUi({ settingsActive: false });
-    if (note.projectId && note.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === note.projectId)) {
-      update((s) => ({ ...s, activeProjectId: note.projectId! }));
-    }
-    openNoteInPanel(note.id);
+    const show = (): void => {
+      setUi({ settingsActive: false });
+      if (note.projectId && note.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === note.projectId)) {
+        update((s) => ({ ...s, activeProjectId: note.projectId! }));
+      }
+      openNoteInPanel(note.id);
+    };
+    // The user may be writing in the panel the note opens in: then it waits behind a button.
+    if (isTypingInRight()) showToast({ tone: 'neutral', text: note.name, action: { label: tr('Pokaż'), onClick: show } });
+    else show();
     return { opened: true, noteId: note.id };
   },
 };

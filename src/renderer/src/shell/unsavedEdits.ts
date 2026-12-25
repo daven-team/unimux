@@ -7,7 +7,7 @@ import { create } from 'zustand';
 /** The rail view a component belongs to; null outside of them. */
 export const RailViewContext = createContext<string | null>(null);
 
-interface OpenForm { view: string | null; isDirty: boolean }
+interface OpenForm { view: string | null; isDirty: boolean; key?: string }
 export const useUnsavedForms = create<{ forms: readonly OpenForm[] }>(() => ({ forms: [] }));
 
 export const hasUnsavedEdits = (): boolean => useUnsavedForms.getState().forms.some((form) => form.isDirty);
@@ -20,4 +20,10 @@ export function useUnsavedEdits(isDirty: boolean): void {
     useUnsavedForms.setState(({ forms }) => ({ forms: [...forms, form] }));
     return () => useUnsavedForms.setState(({ forms }) => ({ forms: forms.filter((other) => other !== form) }));
   }, [isDirty, view]);
+}
+
+/** The same for edits that a store keeps while their form is not on the screen; `key` names them. */
+export function markUnsaved(key: string, isDirty: boolean): void {
+  if (useUnsavedForms.getState().forms.some((form) => form.key === key) === isDirty) return;
+  useUnsavedForms.setState(({ forms }) => ({ forms: isDirty ? [...forms, { view: null, isDirty, key }] : forms.filter((form) => form.key !== key) }));
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The panel over the chat in a narrow view (rightPanel.css, ui/coveringPane.ts): it gives way to a chat that was opened, it never
+// The right panel over the chat in a narrow window (shell/RightPanel.tsx): it gives way to a chat that was opened, it never
 // takes the field the user is typing in, and what it hides does not count as seen.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,6 @@ vi.mock('../src/renderer/src/agent/ChatView', async () => {
   const ChatView = ({ thread, draft }: any) => {
     useEffect(focusComposer, [thread?.id, draft?.agentRef]);
     return createElement('section', { className: 'chat-view' },
-      createElement('button', { 'data-testid': 'chat-panel-toggle' }),
       createElement(Composer, { threadId: thread?.id ?? null, draft, onFirstSend: first }));
   };
   return { ChatView };
@@ -34,10 +33,9 @@ vi.mock('../src/renderer/src/components/GitPanel', async () => {
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (file: string) => import(/* @vite-ignore */ `${src}${file}`);
-let h: any; let store: any; let ui: any; let AgentMain: any; let chatTarget: any; let openAgentDraft: any; let useContents: any;
+let h: any; let store: any; let ui: any; let AgentMain: any; let chatTarget: any; let openAgentDraft: any; let useContents: any; let right: any; let RightPanel: any;
 let mounted: Mounted;
 const seen = vi.fn(); const send = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
-const observers = new Set<(entries: object[]) => void>();
 
 const thread = (id: string, projectId = 'p') => ({
   id, projectId, title: id, agentRef: 'builtin:claude', provider: 'claude', model: null, permission: 'ask', cwd: 'C:/p', status: 'idle',
@@ -46,12 +44,7 @@ const thread = (id: string, projectId = 'p') => ({
 
 beforeAll(async () => {
   Element.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(private readonly heard: (entries: object[]) => void) {}
-    observe() { observers.add(this.heard); }
-    unobserve() {}
-    disconnect() { observers.delete(this.heard); }
-  });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const chat = { list: async () => [thread('a'), thread('b'), thread('other', 'q')], read: () => new Promise(() => undefined), visible: seen, send };
   const answers: Record<string, unknown> = {
     platform: 'win32', chat, pickFolder, on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
@@ -64,22 +57,22 @@ beforeAll(async () => {
   ({ useContents } = await load('agent/composerContent'));
   ({ openAgentDraft } = await load('agent/openThread'));
   ({ AgentMain } = await load('agent/AgentMain'));
+  right = await load('shell/rightPanelStore');
+  ({ RightPanel } = await load('shell/RightPanel'));
 }, 60000);
 
 const nextFrame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const composer = () => get('chat-composer') as HTMLTextAreaElement;
-const panel = () => ui.useAgentUi.getState().rightPanel;
-const style = document.createElement('style');
-/** jsdom has no container queries: this is what the narrow rule of rightPanel.css does. */
-const narrow = (isNarrow: boolean) => { style.textContent = isNarrow ? '.chat-view:has(+ .agent-side) { visibility: hidden; }' : ''; };
-const resize = (width: number) => act(async () => { for (const heard of [...observers]) heard([{ contentRect: { width } }]); });
+/** The tab on the screen. */
+const panel = () => { const { right: width, view } = right.frameNow(); return width > 0 ? view.tab : null; };
+/** A window with no room for the panel beside the chat, or one with room for all. */
+const narrow = (isNarrow: boolean) => right.useRightPanel.setState({ available: isNarrow ? 700 : 1400 });
 const settings = (change: object) => store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, ...change } } }));
 const run = (change: () => unknown) => act(async () => { await change(); });
-const openPanel = (id = 'details') => run(() => ui.useAgentUi.setState({ rightPanel: id }));
+const openPanel = (id = 'agent') => run(() => right.openRight(id));
 
 beforeEach(async () => {
-  document.head.append(style);
   narrow(true);
   store.useStore.setState((st: any) => ({
     s: {
@@ -88,8 +81,9 @@ beforeEach(async () => {
       settings: { ...st.s.settings, language: 'pl', appMode: 'agent', agentMode: { ...st.s.settings.agentMode, openThreads: [] } },
     },
   }));
-  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, rightPanel: null });
-  mounted = await mount(h(AgentMain));
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null });
+  right.useRightPanel.setState({ tab: null, chatTab: null, last: 'left', details: {} });
+  mounted = await mount(h('div', null, h('div', { inert: undefined, 'data-under-panel': '' }, h(AgentMain)), h(RightPanel)));
   await run(() => ui.openThread('a'));
   await nextFrame();
   seen.mockClear();
@@ -97,7 +91,7 @@ beforeEach(async () => {
   first.mockClear();
 });
 // The focus of a closed panel moves in the next frame: not in the next test.
-afterEach(async () => { await mounted.unmount(); style.remove(); await nextFrame(); });
+afterEach(async () => { await mounted.unmount(); await nextFrame(); });
 
 describe('a chat that is opened under the panel', () => {
   const isOnScreen = async () => {
@@ -115,7 +109,7 @@ describe('a chat that is opened under the panel', () => {
     ['the tab beside the closed one', () => { settings({ agentMode: { openThreads: ['a', 'b'] } }); ui.closeTab('a'); }],
   ])('closes it: %s', async (_name, open) => {
     await openPanel();
-    expect(document.activeElement).toBe(get('chat-panel-close'));
+    expect(document.activeElement).toBe(get('right-panel-close'));
     await run(open);
     await isOnScreen();
   });
@@ -131,23 +125,22 @@ describe('a chat that is opened under the panel', () => {
   it('closes it when the user comes back to a chat that changed behind another screen', async () => {
     settings({ agentMode: { openThreads: ['a', 'other'] } });
     await openPanel();
-    // In the background no container query applies.
-    await run(() => { narrow(false); settings({ appMode: 'cli' }); });
+    await run(() => settings({ appMode: 'cli' }));
     await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'q' } })));
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('other');
-    expect(panel()).toBe('details');
-    await run(() => { narrow(true); settings({ appMode: 'agent' }); });
+    expect(panel()).toBeNull();
+    await run(() => settings({ appMode: 'agent' }));
     expect(panel()).toBeNull();
   });
 
   it('keeps it when the user comes back to the same chat, and beside the chat', async () => {
     await openPanel();
-    await run(() => { narrow(false); settings({ appMode: 'cli' }); });
-    await run(() => { narrow(true); settings({ appMode: 'agent' }); });
-    expect(panel()).toBe('details');
-    narrow(false);
+    await run(() => settings({ appMode: 'cli' }));
+    await run(() => settings({ appMode: 'agent' }));
+    expect(panel()).toBe('agent');
+    await run(() => narrow(false));
     await run(() => ui.openThread('b'));
-    expect(panel()).toBe('details');
+    expect(panel()).toBe('agent');
   });
 
   it('leaves the field the user is typing in, whatever the chat becomes', async () => {
@@ -167,7 +160,7 @@ describe('a chat that is opened under the panel', () => {
     await openPanel();
     await run(() => ui.useAgentUi.setState({ visibleThreadId: 'b' }));
     await nextFrame();
-    expect(panel()).toBe('details');
+    expect(panel()).toBe('agent');
   });
 });
 
@@ -188,10 +181,10 @@ describe('a text sent from the Library to a covered chat', () => {
     await run(() => chatTarget.getLibraryChatTarget().insert('hello', { send: true }));
     expect(send).toHaveBeenCalledTimes(1);
     expect(panel()).toBeNull();
-    narrow(false);
+    await run(() => narrow(false));
     await openPanel();
     await run(() => chatTarget.getLibraryChatTarget().insert('again', { send: true }));
-    expect(panel()).toBe('details');
+    expect(panel()).toBe('agent');
   });
 });
 
@@ -256,7 +249,7 @@ describe('a covered chat', () => {
     await openPanel();
     expect(ui.isThreadInFront('a')).toBe(false);
     expect(seen.mock.lastCall).toEqual([null]);
-    await run(() => get('chat-panel-close')!.click());
+    await run(() => get('right-panel-close')!.click());
     expect(ui.isThreadInFront('a')).toBe(true);
     expect(seen.mock.lastCall).toEqual(['a']);
   });
@@ -266,15 +259,10 @@ describe('a covered chat', () => {
     await openPanel();
     composer().focus();
     expect(ui.isThreadInFront('a')).toBe(true);
-    narrow(true);
-    await resize(500);
+    await run(() => narrow(true));
     expect(ui.isThreadInFront('a')).toBe(false);
-    expect(document.activeElement).toBe(get('chat-panel-close'));
-    // Another screen in front: no width, and nothing changes.
-    narrow(false);
-    await resize(0);
-    expect(ui.useAgentUi.getState().isChatCovered).toBe(true);
-    await resize(900);
+    expect(document.activeElement).toBe(get('right-panel-close'));
+    await run(() => narrow(false));
     expect(ui.isThreadInFront('a')).toBe(true);
   });
 });

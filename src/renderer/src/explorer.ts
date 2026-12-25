@@ -8,8 +8,8 @@ import {
 import { fullProjectPath } from '../../shared/platform';
 import { forgetDeletedFiles, holdTreeFocus, openFile, refreshReplacedFiles, retargetOpenFiles } from './files';
 import { errorText, tr } from './i18n';
-import { askChoice, askText, getS, setUi, toast, update } from './store';
-import { leaveMainViews } from './shell/railView';
+import { askChoice, askText, getS, toast } from './store';
+import { showTool } from './shell/homes';
 import { switchProject } from './actions';
 
 export interface Selection { paths: string[]; anchor: string | null }
@@ -75,13 +75,10 @@ export function selectPaths(projectId: string, paths: string[], anchor: string |
 }
 export const selectedPaths = (projectId: string): string[] => get().selection[projectId]?.paths ?? [];
 
-/** Switches the left panel to Files, expands the folders down to `path`, selects it and scrolls it into view. */
+/** Shows Files in its place, expands the folders down to `path`, selects it and scrolls it into view. */
 export function locateInFiles(projectId: string, path: string): void {
   if (getS().activeProjectId !== projectId) switchProject(projectId);
-  update((st) => st.sidebarCollapsed ? { ...st, sidebarCollapsed: false } : st);
-  // SSH mode ends (the side panel would show the SSH navigation instead of Files); the SSH view stays open as a tab.
-  leaveMainViews();
-  setUi({ sidebarView: 'files' });
+  showTool('files');
   expandAncestors(projectId, path);
   selectPaths(projectId, [path], path);
   set({ reveal: { projectId, path, nonce: Date.now() } });

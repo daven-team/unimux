@@ -1,7 +1,7 @@
 // The top strip as one list (1.0.0): grids of every project, file tabs and Settings (the SSH view has no tab since 1.0.4: it
 // is entered from the rail and stays open in the background). The order is AppState.workspaceOrder (kept up to date by
 // WorkspaceTabs); the shortcuts walk and close what the strip shows.
-import { activeWorkspaceKey, mergeWorkspaceOrder, parseWorkspaceKey, scopeWorkspaceKeys, stepWorkspace, stripKeyOwner, stripKeys } from '../../shared/workspaceOrder';
+import { activeWorkspaceKey, formTabKey, mergeWorkspaceOrder, parseWorkspaceKey, scopeWorkspaceKeys, stepWorkspace, stripKeyOwner, stripKeys } from '../../shared/workspaceOrder';
 import { activeProject } from '../../shared/state';
 import { detachedGridIds } from '../../shared/detached';
 import { getS, getUi, setUi } from './store';
@@ -10,6 +10,8 @@ import { useSshStore } from './sshStore';
 import { closeTab, selectTab } from './actions';
 import { stripKeysForMode } from '../../shared/appMode';
 import { getAppMode } from './shell/appModeActions';
+import { closeForm, openNewForm, useForms } from './shell/formStore';
+import type { NewFormKind } from '../../shared/rightPanel';
 
 /** The per-project orders of 0.9.x, read once for the migration into state.json. */
 export const LEGACY_ORDER_KEY = 'mc-workspace-order-v1';
@@ -28,7 +30,7 @@ export function currentStrip(): { shown: string[]; active: string | null } {
   // Grids in their own window (1.0.6) are not walked or closed from here.
   const away = detachedGridIds(s);
   const scoped = scopeWorkspaceKeys(order, s.settings.stripScope, s.activeProjectId, stripKeyOwner(input)).filter((key) => !away.has(key.slice(5)) || !key.startsWith('grid:'));
-  const shown = stripKeysForMode(scoped, getAppMode());
+  const shown = [...stripKeysForMode(scoped, getAppMode()), ...useForms.getState().open.map((f) => formTabKey(f.kind))];
   return { shown, active: frontKey() };
 }
 
@@ -42,7 +44,7 @@ export function frontKey(): string | null {
   const ssh = useSshStore.getState();
   const fileId = files.activeFileId && files.documents.some((d) => d.id === files.activeFileId && (!d.projectId || d.projectId === project?.id)) ? files.activeFileId : null;
   const gridId = getAppMode() === 'agent' ? null : project?.activeTabId ?? null;
-  return activeWorkspaceKey({ settingsActive: getUi().settingsActive, sshActive: ssh.viewActive || getUi().railView !== null, fileId, gridId });
+  return activeWorkspaceKey({ settingsActive: getUi().settingsActive, sshActive: ssh.viewActive || getUi().railView !== null, form: useForms.getState().front, fileId, gridId });
 }
 
 /** The project and grid of a grid id. */
@@ -57,6 +59,7 @@ function findGrid(id: string) {
 export function activateWorkspaceKey(key: string): void {
   const target = parseWorkspaceKey(key);
   if (target?.kind === 'settings') setUi({ settingsActive: true });
+  else if (target?.kind === 'form') openNewForm(target.id as NewFormKind);
   else if (target?.kind === 'file') activateFile(target.id);
   else if (target?.kind === 'grid') {
     const grid = findGrid(target.id);
@@ -68,6 +71,7 @@ export function activateWorkspaceKey(key: string): void {
 export function closeWorkspaceKey(key: string): void {
   const target = parseWorkspaceKey(key);
   if (target?.kind === 'settings') setUi({ settingsTabOpen: false, settingsActive: false });
+  else if (target?.kind === 'form') void closeForm(target.id as NewFormKind);
   else if (target?.kind === 'file') void closeFile(target.id);
   else if (target?.kind === 'grid') {
     const grid = findGrid(target.id);

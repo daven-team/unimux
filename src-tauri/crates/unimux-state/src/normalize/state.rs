@@ -54,10 +54,10 @@ pub fn default_state(platform: Platform) -> Value {
         },
         "sidebarCollapsed": false,
         "snippetsOpen": false,
-        "notesOpen": true,
+        "notesOpen": false,
         "sidebarWidth": 228,
         "snippetsWidth": 280,
-        "libraryOpen": true,
+        "libraryOpen": false,
     })
 }
 
