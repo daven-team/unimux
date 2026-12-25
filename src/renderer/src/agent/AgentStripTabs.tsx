@@ -2,12 +2,13 @@
 import { useEffect, useRef } from 'react';
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import { useI18n } from '../i18n';
+import { useAgentLooks } from '../catalog/agentLooks';
 import { useStore } from '../store';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { AgentAvatar } from './AgentAvatar';
-import { agentStatus } from './agentDirectory';
+import { agentStatus, moodOf } from './agentDirectory';
 import { closeTab, openThread, useAgent, useAgentUi, useIsChatInFront } from './agentUi';
 import { useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
@@ -53,9 +54,9 @@ function ThreadTab({ thread, isActive }: { thread: ChatThread; isActive: boolean
       }}
       onAuxClick={(e) => { if (e.button === 1) closeTab(thread.id); }}
     >
-      <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} size="xs" /></span>
+      <span className="tab-type-icon" aria-hidden="true"><AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="xs" /></span>
       <span className="workspace-tab-label">{title}</span>
-      <StatusMark status={agentStatus([thread])} />
+      <StatusMark status={agentStatus([thread])} threads={[thread]} />
       <UnreadBadge count={thread.unread} />
       <IconButton
         icon="close"
@@ -80,5 +81,6 @@ export function AgentStripTabs() {
   const isChatInFront = useIsChatInFront();
   const shown = agentModeSettingsOf(settings).openThreads.flatMap((id) => threads.find((t) => t.id === id) ?? [])
     .filter((t) => settings.stripScope !== 'project' || t.projectId === projectId);
+  useAgentLooks(shown);
   return shown.map((thread) => <ThreadTab key={thread.id} thread={thread} isActive={isChatInFront && thread.id === visible} />);
 }

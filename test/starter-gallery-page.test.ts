@@ -170,7 +170,7 @@ describe('the gallery page', () => {
     expect([ref, hash]).toEqual(['unimux:release-assistant', null]);
     expect(def.unimux).toMatchObject({ provider: 'codex', permission: 'ask', model: null, skills: ['release-checklist', 'commit-message'] });
     // Its face comes along, in the language of the app.
-    expect(def.unimux).toMatchObject({ icon: 'tag', displayName: 'Release assistant', title: 'Prepares a release step by step' });
+    expect(def.unimux).toMatchObject({ icon: 'frog', displayName: 'Release assistant', title: 'Prepares a release step by step' });
     expect(def.unimux!.starters[0]).toBe('Check whether the project is ready for a release.');
     expect(q('gallery-added').textContent).toContain('C:\\data\\agents\\release-assistant.md');
     expect(document.activeElement).toBe(q('gallery-start'));

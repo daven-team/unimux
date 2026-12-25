@@ -57,10 +57,10 @@ import './terminalCell.css';
 export const SNIPPET_MIME = 'application/x-mc-snippet';
 
 /**
- * The status badge's tone for a status mark (plan 02 CL-2.3): working warning, done ok, an error danger; a question or a
- * permission ("needs you") is neutral here and takes --status-waiting through `data-status-tone` (terminalCell.css).
+ * The status badge's tone for a status mark: done ok, an error danger; a question or a permission ("needs you") is neutral
+ * here and takes --status-waiting through `data-status-tone` (terminalCell.css).
  */
-const MARK_TONE: Record<StatusKind, Tone> = { working: 'warning', done: 'ok', ask: 'neutral', error: 'danger', exited: 'neutral', idle: 'neutral' };
+const MARK_TONE: Record<StatusKind, Tone> = { working: 'neutral', pulse: 'neutral', done: 'ok', ask: 'neutral', error: 'danger', limit: 'neutral', exited: 'neutral', idle: 'neutral' };
 
 /** Memoized: the grid re-renders a cell only when its cell object, slot, style values or drag props changed. */
 export const CellView = memo(function CellView({ cell, index, style, maximized, dragSource, onHeadPointerDown }: {
@@ -164,7 +164,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   // A non-zero exit code (the last command, the CLI, the process) is an error in the dot and the pill alike (1.0.7).
   const exitFailed = failedExit(statusDetail);
   // 1.1.2: one mark for the icon's corner and the header (StatusMark.tsx); an SSH cell's header has its own phase text.
-  const markKind = statusKind(status, (status === 'waiting' && failure !== undefined) || exitFailed, statusDetail?.kind);
+  const markKind = statusKind(status, (status === 'waiting' && failure !== undefined) || exitFailed, statusDetail?.kind, failure);
 
   const sshItems = (): MenuItem[] => [
     { id: 'ssh-reconnect', label: tr('Połącz ponownie'), onSelect: () => void reconnectCell(cell.id) },
@@ -327,14 +327,14 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
           {ssh ? (
             <Button variant="ghost" size="sm" testId="ssh-host" className="cell-avatar-button" onClick={(e) => openMenuAt(e.currentTarget, sshItems())} title={host ? userAtEndpoint(host) : tr('Host usunięty')} aria-label={host?.label ?? tr('Host usunięty')}>
               <span className={`cell-avatar is-host${host?.color ? '' : ' is-uncolored'}`} data-user-color={host?.color ? '' : undefined} style={host?.color ? { background: host.color } : undefined}>{hostInitials(host?.label ?? '?')}</span>
-              <StatusMark kind={markKind} className="cell-dot" />
+              {markKind !== 'idle' && <StatusMark kind={markKind} className="cell-dot" />}
             </Button>
           ) : (
             <Button variant="ghost" size="sm" className="cell-avatar-button" onClick={(e) => openMenuAt(e.currentTarget, profileItems())} title={`${profileName}\n${tr("Zmień profil")}`} aria-label={`${tr("Zmień profil")}: ${profileName}`}>
               <span className="cell-avatar" style={{ ['--cell-provider' as string]: isCliId(profile.cli) ? providerVar(profile.cli) : 'var(--text-secondary)' }}>
                 {isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={12} /> : <Icon name="terminal" size={12} />}
               </span>
-              <StatusMark kind={markKind} className="cell-dot" />
+              {markKind !== 'idle' && <StatusMark kind={markKind} className="cell-dot" />}
             </Button>
           )}
           <span className="cell-index">{index + 1}</span>
@@ -383,7 +383,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         {phaseLabel
           ? <Badge tone="neutral" testId="status-ssh" className="cell-status">{tr(phaseLabel.key, phaseLabel.params)}</Badge>
           : status === 'waiting' && failure !== undefined
-          ? <Badge tone="danger" testId="status-error" className="cell-status" title={`${tr(errorPhrase(failure))}${tookLine}`}>{tr(failureLabel(failure))}</Badge>
+          ? <Badge tone={MARK_TONE[markKind]} testId="status-error" className="cell-status" title={`${tr(errorPhrase(failure))}${tookLine}`}>{tr(failureLabel(failure))}</Badge>
           : statusLabel && <Badge tone={MARK_TONE[markKind]} data-status-tone={markKind === 'ask' ? 'waiting' : undefined} testId={`status-${status}`} className="cell-status"
             title={`${tr(statusLabel.key, statusLabel.params)}${tookLine}${approximateLine}`}>{tr(statusLabel.key, statusLabel.params)}{timed && <TurnTime cellId={cell.id} />}</Badge>}
         <span className="cell-actions">

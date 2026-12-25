@@ -57,6 +57,10 @@ describe('agent form', () => {
   ])('an unchanged form changes nothing in %s', (_, d) => {
     expect(definitionFromForm(formFromEntry(entry(d), DEFAULTS), d, DEFAULTS)).toEqual(d);
   });
+  it('keeps the picture of an earlier build in the file when something else is saved', () => {
+    const d = def({ unimux: fields({ icon: 'database' }) });
+    expect(definitionFromForm({ ...formFromEntry(entry(d), DEFAULTS), description: 'new' }, d, DEFAULTS).unimux?.icon).toBe('database');
+  });
   it('leaves out of the file what it left to the settings, until the user chooses', () => {
     const d = def();
     const wide = { provider: 'claude', permission: 'full' } as const;

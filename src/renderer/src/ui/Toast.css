@@ -1,7 +1,7 @@
 /* Toasts: a column at the bottom right, above the status bar and every dialog (--z-toast), newest at the bottom. Each toast
    is a popover-surface row with its message, an optional ×N count and an optional link-style action; a sticky one has a close button and its action
-   below the text, which may be long; the tone shows as a
-   bar at the left edge (danger, warning, ok, accent) so the text keeps its readable primary colour. The host lets clicks
+   below the text, which may be long; the tone shows as
+   an icon in its colour (danger, warning, ok, accent) so the text keeps its readable primary colour. The host lets clicks
    through between toasts. No motion. */
 .ui-toast-host {
   position: fixed; right: var(--space-6); bottom: calc(var(--statusbar, 0px) + var(--space-4)); z-index: var(--z-toast);
@@ -9,10 +9,9 @@
   max-width: calc(100vw - var(--space-8)); pointer-events: none;
 }
 .ui-toast {
-  --ui-tone: var(--border-subtle);
   display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box;
   max-width: min(var(--toast-max-width), 100%); min-height: var(--control-h-lg); padding: var(--space-3) var(--space-5);
-  border: 1px solid var(--border-subtle); border-left: var(--space-1) solid var(--ui-tone); border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
   background: var(--surface-popover); box-shadow: var(--shadow-popover);
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.4;
   pointer-events: auto; overflow-wrap: anywhere;
@@ -22,14 +21,18 @@
 .ui-toast--warning { --ui-tone: var(--status-warning); }
 .ui-toast--danger { --ui-tone: var(--status-danger); }
 
+/* On the first line of the text, also when it has more. */
+.ui-toast__icon { display: flex; flex: none; align-items: center; align-self: flex-start; height: calc(var(--text-md) * 1.4); color: var(--ui-tone); }
+
 /* A long text ends after a few lines, so a toast never covers the window; the whole of it is in the title. */
 .ui-toast__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; line-clamp: 7; overflow: hidden; min-width: 0; white-space: pre-line; }
 .ui-toast__count { flex: none; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .ui-toast__action { flex: none; margin-left: auto; }
 
-.ui-toast--sticky { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-4); }
+.ui-toast--sticky { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) 0; }
+.ui-toast--sticky .ui-toast__icon { grid-area: 1 / 1; margin-right: var(--space-4); }
 /* A long text scrolls, so the close button never leaves the window. */
-.ui-toast--sticky .ui-toast__text { grid-area: 1 / 1; display: block; max-height: 30vh; overflow-y: auto; }
-.ui-toast--sticky .ui-toast__close { grid-area: 1 / 2; }
-.ui-toast--sticky .ui-toast__action { grid-area: 2 / 1; justify-self: start; margin-left: 0; }
-.ui-toast--sticky .ui-toast__count { grid-area: 2 / 2; justify-self: end; }
+.ui-toast--sticky .ui-toast__text { grid-area: 1 / 2; display: block; max-height: 30vh; overflow-y: auto; }
+.ui-toast--sticky .ui-toast__close { grid-area: 1 / 3; margin-left: var(--space-4); }
+.ui-toast--sticky .ui-toast__action { grid-area: 2 / 2; justify-self: start; margin-left: 0; }
+.ui-toast--sticky .ui-toast__count { grid-area: 2 / 3; justify-self: end; }

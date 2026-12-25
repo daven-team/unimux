@@ -120,7 +120,7 @@ export function GalleryPage() {
                   testId={`gallery-item-${item.id}`}
                   title={(
                     <span className="starter-gallery__face">
-                      {item.kind === 'agent' && <AgentAvatar agent={{ ...item, provider: 'claude' }} />}
+                      {item.kind === 'agent' && <AgentAvatar agent={{ ...item, provider: 'claude', builtin: false }} />}
                       <h2 className="starter-gallery__name" title={tr(item.title)}>{tr(item.title)}</h2>
                     </span>
                   )}

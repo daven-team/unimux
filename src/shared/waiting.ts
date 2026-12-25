@@ -8,6 +8,7 @@
 // finished turn, an error or a failed command only until the user has looked at the cell (focused it in a focused window).
 import { errorPhrase } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
+import { wordOf, type AppState } from './stateMarks';
 import type { CellStatus, StatusDetail } from './status';
 
 export type WaitKind =
@@ -34,7 +35,7 @@ export type WaitKind =
 export const ATTENTION_KINDS: ReadonlySet<WaitKind> = new Set(['permission', 'question', 'elicitation', 'input']);
 const KINDS: ReadonlySet<string> = new Set(['permission', 'question', 'elicitation', 'input', 'limit', 'error', 'failed', 'interrupted', 'done']);
 /** Failure codes shown as a limit (the turn ended because of how much was used, not because something broke). */
-const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_limit']);
+export const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_limit']);
 
 export interface WaitState { kind: WaitKind; tool?: string; error?: string; code?: number }
 
@@ -195,15 +196,14 @@ export function stepWaiting(
 
 export interface WaitText { key: MessageKey; params?: MessageParams }
 
-/** What the cell waits for, as the list shows it ("czeka na zgodę: Bash", "pyta Cię o coś", "limit osiągnięty"). */
+/** What the cell waits for, as the list shows it ("czeka na zgodę: Bash", "pyta Cię o coś"); a limit in the words of a chat. */
 export function waitText(mark: WaitState): WaitText {
   switch (mark.kind) {
     case 'permission': return mark.tool ? { key: 'czeka na zgodę: {tool}', params: { tool: mark.tool } } : { key: 'czeka na zgodę' };
     case 'question': return { key: 'pyta Cię o coś' };
     case 'elicitation': return { key: 'serwer MCP prosi o dane' };
     case 'input': return { key: 'czeka na Twoją odpowiedź' };
-    // A mark from another window may have lost its code.
-    case 'limit': return { key: errorPhrase(mark.error ?? 'usage-limit') };
+    case 'limit': return wordOf('limit')!;
     case 'error': return { key: errorPhrase(mark.error) };
     case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : { key: 'zakończony' };
     case 'interrupted': return { key: 'przerwane' };
@@ -221,8 +221,15 @@ export function waitAge(since: number, now: number): WaitText {
   return { key: '{n} d', params: { n: Math.floor(hours / 24) } };
 }
 
-/** The tone of a row: a question (needs an answer), a failure, or a plain finished turn. */
-export function waitTone(kind: WaitKind): 'attention' | 'error' | 'done' {
+/** The state of a cell that waits, in the one language of states (stateMarks.ts). */
+const WAIT_STATES: Readonly<Record<WaitKind, AppState>> = {
+  permission: 'permission', question: 'question', elicitation: 'question', input: 'question', limit: 'limit', error: 'failed', failed: 'failed', interrupted: 'done', done: 'done',
+};
+export const waitState = (kind: WaitKind): AppState => WAIT_STATES[kind];
+
+/** The tone of a row: a question (needs an answer), a failure, a limit (passes by itself, so it is neither), or a plain finished turn. */
+export function waitTone(kind: WaitKind): 'attention' | 'error' | 'limit' | 'done' {
   if (ATTENTION_KINDS.has(kind)) return 'attention';
-  return kind === 'limit' || kind === 'error' || kind === 'failed' ? 'error' : 'done';
+  const state = waitState(kind);
+  return state === 'failed' ? 'error' : state === 'limit' ? 'limit' : 'done';
 }

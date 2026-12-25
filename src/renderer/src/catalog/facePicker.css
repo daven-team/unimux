@@ -1,0 +1,11 @@
+/* The faces and the colours to choose from (FacePicker.tsx). */
+.face-picker { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+/* Always four in a row: the form leaves the picker less room than eight need. */
+.face-picker__faces { display: grid; grid-template-columns: repeat(4, 44px); gap: var(--space-1); }
+.face-picker__colors { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.face-picker .face-picker__option { padding: 0; border: 1px solid transparent; }
+.face-picker__faces .face-picker__option { width: 44px; height: 44px; border-radius: var(--radius-lg); }
+.face-picker__colors .face-picker__option { width: 24px; height: 24px; border-radius: var(--radius-pill); }
+.face-picker .face-picker__option.is-chosen { border-color: var(--text-primary); background: var(--surface-active); }
+.face-picker__option .ui-button__label { display: inline-flex; }
+.face-picker__dot { display: block; }

@@ -50,3 +50,4 @@
 .ui-gallery-shadow-box {
   width: calc(var(--space-8) * 4); height: calc(var(--space-8) * 2); background: var(--surface-popover); border-radius: var(--radius-sm);
 }
+

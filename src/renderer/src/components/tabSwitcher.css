@@ -5,4 +5,4 @@
 .tabsw-list { padding: 0; }
 .tabsw-list > .ui-item { flex: none; }
 .tabsw-media { display: inline-flex; align-items: center; gap: var(--space-4); }
-.tabsw-chip { flex: none; width: var(--space-1); height: var(--icon-lg); border-radius: var(--radius-pill); background: var(--tabsw-color, transparent); }
+.tabsw-chip { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--tabsw-color, transparent); }

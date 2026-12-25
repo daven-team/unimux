@@ -1,0 +1,8 @@
+/* FootBar: the --foot-h row under the work. Where the buttons do not fit beside the count they take a row of their own. */
+.ui-foot-bar {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--space-5); box-sizing: border-box; min-width: 0;
+  min-height: var(--foot-h); padding: 0 var(--space-4) 0 var(--space-6); border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm); font-variant-numeric: tabular-nums;
+}
+.ui-foot-bar__count { flex: 1 1 96px; line-height: calc(var(--foot-h) - 1px); }
+.ui-foot-bar__end { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-3); min-width: 0; margin-left: auto; padding: 1px 0; }

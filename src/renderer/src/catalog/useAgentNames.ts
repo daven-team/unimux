@@ -15,14 +15,14 @@ type Tr = ReturnType<typeof useI18n>['tr'];
 const NONE: Lists = [];
 
 /** The projects whose lists have the agents of `refs`, as a text; '' when no file has to be read. */
-function listsFor(refs: readonly string[]): string {
+export function listsFor(refs: readonly string[]): string {
   const own = refs.map(parseAgentRef).filter((parts) => parts !== null && parts.scope !== 'builtin');
   const projects = [...new Set(own.flatMap((parts) => parts?.projectId ?? []))].sort();
   // Every list has the agents outside the projects.
   return own.length === 0 ? '' : JSON.stringify(projects.length > 0 ? projects : [null]);
 }
 
-const readLists = (wanted: string): Promise<Lists> =>
+export const readLists = (wanted: string): Promise<Lists> =>
   Promise.all((JSON.parse(wanted) as (string | null)[]).map((id) => window.mc.catalog.list(id ?? undefined).catch(() => null)));
 
 /** The agents of all lists, each once. */

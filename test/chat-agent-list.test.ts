@@ -8,7 +8,7 @@ import {
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const t = (id: string, o: Partial<Record<string, unknown>> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o }) as any;
-const agent = (name: string, o: object = {}) => ({ agentRef: `project:p:${name.toLowerCase()}`, name, provider: 'claude', color: '#d97757', builtin: false, ready: true, ...o });
+const agent = (name: string, o: object = {}) => ({ agentRef: `project:p:${name.toLowerCase()}`, name, provider: 'claude', color: '#dda68c', face: 'cat' as const, builtin: false, ready: true, ...o });
 
 describe('agent directory', () => {
   it('lists one built-in agent per enabled provider with an agent transport', () => {
@@ -127,11 +127,13 @@ const openTabs = () => store.getS().settings.agentMode?.openThreads ?? [];
 
 describe('agent list', () => {
   it('shows the face and the name of every agent, the job of an own one and nothing more while it is idle', async () => {
-    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', icon: 'eye', job: 'Reads changes' })]));
+    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', face: 'owl', job: 'Reads changes' })]));
     const rows = ['builtin-claude', 'builtin-codex', 'project-p-reviewer'].map((slug) => q(`agent-item-${slug}`));
     expect(rows.map((r) => r.textContent)).toEqual(['Claude', 'Codex', 'ReviewerReads changes']);
-    expect(rows.map((r) => r.querySelector('[data-provider-icon]')?.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex', undefined]);
-    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual([undefined, undefined, 'eye']);
+    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['cat', 'robot', 'owl']);
+    // One that cannot work sleeps. The mark of the provider needs a larger face.
+    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-mood'))).toEqual(['idle', 'asleep', 'idle']);
+    expect(q('agent-list').querySelector('[data-provider-icon]')).toBeNull();
     expect(labels(rows[0])).toEqual([]);
     expect(labels(rows[1])).toEqual([['Provider not ready', 'Provider not ready']]);
     expect(rows[1].querySelector('.agent-mark--notReady')).not.toBeNull();
@@ -141,7 +143,7 @@ describe('agent list', () => {
   });
 
   it('greets with the agent in an empty chat, and a click puts a first task into the message without sending it', async () => {
-    const own = agent('Reviewer', { icon: 'eye', job: 'Reads <b>changes</b>', starters: ['Check my changes', 'Check the last commit'] });
+    const own = agent('Reviewer', { face: 'owl', job: 'Reads <b>changes</b>', starters: ['Check my changes', 'Check the last commit'] });
     await act(async () => setCatalogAgents([own, agent('Plain'), agent('Small', { provider: 'pi' })]));
     await click(q('agent-item-project-p-reviewer'));
     expect(q('chat-welcome').querySelector('h3')!.textContent).toBe('Reviewer');
@@ -214,8 +216,8 @@ describe('agent list', () => {
     ['a provider that is not ready', 'notReady', '--text-muted'],
     ['an agent file that cannot be used', 'broken', '--status-danger'],
   ])('gives %s a mark of another colour and shape than work', async (_, status, colour) => {
-    const css = readFileSync('src/renderer/src/agent/agentList.css', 'utf8');
-    const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => selector!.includes(`.agent-mark--${status}`)).map(([, , body]) => body!).join(' ');
+    const css = readFileSync('src/renderer/src/agent/agentList.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, selector]) => selector!.trim() === `.agent-mark--${status}` || selector!.trim() === '.agent-mark::before').map(([, , body]) => body!).join(' ');
     expect(rules).toContain(`color: var(${colour})`);
     expect(rules).toContain('background: transparent');
     // The yellow of the tokens is work.
@@ -229,7 +231,7 @@ describe('agent list', () => {
     expect(labels(q('thread-item-main'))).toEqual([['Needs you', 'Needs you']]);
     expect(labels(q('thread-item-side'))).toEqual([['Unread: 3', 'Unread: 3']]);
     expect(labels(q('thread-item-busy'))).toEqual([['Working', 'Working']]);
-    expect(q('thread-item-busy').querySelector('.ui-spinner')).not.toBeNull();
+    expect(['main', 'side', 'busy', 'bad'].map((id) => q(`thread-item-${id}`).querySelector('[data-state]')?.getAttribute('data-state'))).toEqual(['ask', undefined, 'working', 'error']);
     expect(labels(q('thread-item-bad'))).toEqual([['Error', 'Error']]);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });

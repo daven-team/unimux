@@ -301,8 +301,16 @@ const SKILL_SCOPES: &[&str] = &["project", "user"];
 const MCP_TRANSPORTS: &[&str] = &["stdio", "http"];
 /// Full access is the user's to give.
 const AGENT_PERMISSIONS: &[&str] = &["ask", "auto"];
-/// The pictures the agent editor offers (`FACE_ICONS` in agentFace.ts).
+/// The faces of agents (`FACE_IDS` in agentFaces.ts), then the pictures of earlier builds, each shown as one of the faces.
 const AGENT_ICONS: &[&str] = &[
+    "owl",
+    "cat",
+    "bear",
+    "robot",
+    "sprout",
+    "hedgehog",
+    "frog",
+    "rabbit",
     "agent",
     "sparkle",
     "search",

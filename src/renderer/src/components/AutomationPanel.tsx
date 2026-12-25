@@ -473,7 +473,7 @@ function TaskRow({ ctx, task, tasks, selected, onSelect }: { ctx: Ctx; task: Age
   const stuck = ctx.stuck.get(task.id);
   return <Item
     testId={`team-task-${task.id}`} data-state={task.status} data-stuck={stuck?.kind}
-    className={cx('team-row', task.status === 'cancelled' && 'is-cancelled', stuck && (stuck.kind === 'waiting' ? 'is-asking' : 'is-stuck'))}
+    className={cx('team-row', task.status === 'cancelled' && 'is-cancelled')}
     selected={selected} onClick={onSelect}
     media={<StatusDot status={task.status} />}
     title={<span title={task.title}>{task.title}</span>}
