@@ -529,6 +529,41 @@ impl Page {
     }
 }
 
+/// Until its first word nothing is archived by itself, and that word is no reason to make the service.
+#[tokio::test(start_paused = true)]
+async fn the_drafts_of_a_window_wait_for_the_service() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let dirs = ChatDirs::in_data_dir(&ctx.data_dir);
+    std::fs::create_dir_all(&dirs.root).unwrap();
+    let thread = |id: &str| {
+        json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": id, "titleSource": "user",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "archived": false, "unread": 1, "needsYou": false })
+    };
+    let threads = ["draft", "old", "late"].map(thread);
+    std::fs::write(dirs.threads_json(), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
+    assert_eq!(router.invoke_json("chat:draftThreads", vec![json!(["draft"])]).await.unwrap(), json!({ "ok": true }));
+    assert!(chat_if_running(&ctx).is_none());
+
+    let deps = FakeDeps::default().with_settings(|s| s.archive_after_days = 14);
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory);
+    chat.mark_read(&[ThreadId("draft".into()), ThreadId("old".into())]);
+    connect(&ctx, &chat);
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    let open = || {
+        let mut ids: Vec<_> = chat.list(&ThreadFilter::default()).into_iter().map(|t| t.id.0).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(open(), ["draft", "late"], "the unread one waits for the user");
+    // With the service the word goes straight to it.
+    assert_eq!(router.invoke_json("chat:markRead", vec![json!(["late", "gone"])]).await.unwrap(), json!({ "ok": true }));
+    assert_eq!(chat.thread(&ThreadId("late".into())).unwrap().unread, 0);
+    assert_eq!(router.invoke_json("chat:draftThreads", vec![json!([])]).await.unwrap(), json!({ "ok": true }));
+    assert!(router.invoke_json("chat:draftThreads", vec![json!("draft")]).await.is_err());
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_chat_port_waits_for_the_service_and_streams_to_every_window() {
     let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);

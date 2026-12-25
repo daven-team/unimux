@@ -5,7 +5,7 @@
 //! switch on; with it off the reads answer an empty value, everything else a `refused` result, and nothing is started. The
 //! streaming goes over the port, never over events.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -15,6 +15,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
+use tauri::{Manager, WindowEvent};
 use unimux_agents::hooks::route::cell_cli;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
 use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
@@ -107,6 +108,10 @@ pub mod sent {
 struct PortState {
     sinks: HashMap<String, Arc<dyn PortSink>>,
     chat: Option<Arc<ChatService>>,
+    /// What the windows said of their drafts while there was no service.
+    drafts: HashMap<String, Vec<ThreadId>>,
+    /// The windows whose focus the service is told of.
+    followed: HashSet<String>,
 }
 
 /// The owner of the `chat` port. A page attaches on every load, whatever the switch says, so an attach never makes the
@@ -122,6 +127,23 @@ impl ChatPort {
             chat.attach_window(label, PortWire::new(label, sink.clone()));
         }
         state.chat = Some(chat.clone());
+        let drafts = std::mem::take(&mut state.drafts);
+        drop(state);
+        for (label, threads) in drafts {
+            chat.draft_threads(&label, threads);
+        }
+    }
+
+    /// A window that only has a composer loaded is no reason to make the service: its word waits here.
+    fn draft_threads(&self, label: &str, threads: Vec<ThreadId>) {
+        let mut state = self.0.lock();
+        match state.chat.clone() {
+            Some(chat) => {
+                drop(state);
+                chat.draft_threads(label, threads);
+            }
+            None => drop(state.drafts.insert(label.to_string(), threads)),
+        }
     }
 }
 
@@ -415,6 +437,22 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(done.map(empty))
         }
     });
+    action(r, ctx, "chat:markRead", |chat, call| async move {
+        chat.mark_read(&call.arg_as::<Vec<ThreadId>>(0)?);
+        Ok(Ok(json!({})))
+    });
+    let weak = Arc::downgrade(ctx);
+    r.invoke("chat:draftThreads", move |call| {
+        let ctx = weak.upgrade().filter(|ctx| ctx.features.on(FeatureId::AgentMode));
+        async move {
+            let threads = call.arg_as::<Vec<ThreadId>>(0)?;
+            let Some(ctx) = ctx else {
+                return Ok(chat_result(Err(ChatError::new(ChatErrorCode::Refused, "agentMode off"))));
+            };
+            ctx.chat_port.draft_threads(&call.caller.label, threads);
+            Ok(chat_result(Ok(json!({}))))
+        }
+    });
 }
 
 /// Brings a thread back from the archive.
@@ -643,9 +681,36 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             };
             if let Some(chat) = chat {
                 chat.set_visible(&call.caller.label, thread);
+                follow_focus(&ctx, &chat, &call.caller.label);
             }
         }
     });
+}
+
+/// Tells the service whether window `label` has the focus, from the first chat it shows until it is gone.
+fn follow_focus(ctx: &Weak<AppContext>, chat: &Arc<ChatService>, label: &str) {
+    let Some(ctx) = ctx.upgrade() else { return };
+    let Some(window) = ctx.app().and_then(|app| app.get_webview_window(label)) else { return };
+    if ctx.chat_port.0.lock().followed.insert(label.to_string()) {
+        let (port, chat, label) = (Arc::downgrade(&ctx.chat_port), Arc::downgrade(chat), label.to_string());
+        window.on_window_event(move |event| {
+            let has_focus = match event {
+                WindowEvent::Focused(has_focus) => *has_focus,
+                WindowEvent::Destroyed => {
+                    if let Some(port) = port.upgrade() {
+                        port.0.lock().followed.remove(&label);
+                    }
+                    false
+                }
+                _ => return,
+            };
+            if let Some(chat) = chat.upgrade() {
+                chat.set_focus(&label, has_focus);
+            }
+        });
+    }
+    // Asked each time: a word of the window before the first chat was not heard.
+    chat.set_focus(label, window.is_focused().unwrap_or(false));
 }
 
 // ---- conductor and stop-all (10) ----
