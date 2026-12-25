@@ -105,7 +105,8 @@ impl ApprovalBroker {
         let Some(pending) = inner.open.remove(id) else { return };
         drop(inner);
         let decision = ApprovalDecision { option_id: option_id.clone(), ..Default::default() };
-        let outcome = ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None, note: None };
+        let outcome =
+            ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None, note: None };
         self.finish(id, pending, decision, outcome);
     }
 
@@ -368,7 +369,13 @@ mod tests {
         assert_eq!((done[0].0.clone(), done[0].1.clone()), (t, id.clone()));
         assert_eq!(
             done[0].2,
-            ApprovalOutcome { option_id: "stop".into(), kind: OptionKind::Cancel, by: ApprovedBy::Closed, answers: None, note: None }
+            ApprovalOutcome {
+                option_id: "stop".into(),
+                kind: OptionKind::Cancel,
+                by: ApprovedBy::Closed,
+                answers: None,
+                note: None
+            }
         );
         assert!(!b.answer(&id, decision("yes")));
         assert_eq!(b.thread_of(&id), None);
