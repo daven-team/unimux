@@ -88,9 +88,31 @@ export const rememberModels = (provider: ProviderId, models: readonly ModelInfo[
   if (models.length > 0) told.set(provider, new Map(models.map((m) => [m.id, m])));
 };
 
-/** The name of a model wherever one stands. Without a label the one its provider gave it in this run, else its id. */
+/** By list the houses that sell a model of the same name; a list never changes, a new one takes its place. */
+const sellers = new WeakMap<ReadonlyMap<string, ModelInfo>, ReadonlyMap<string, ReadonlySet<string | null>>>();
+
+function sellersOf(provider: ProviderId, models: ReadonlyMap<string, ModelInfo>): ReadonlyMap<string, ReadonlySet<string | null>> {
+  const known = sellers.get(models);
+  if (known) return known;
+  const all = new Map<string, Set<string | null>>();
+  for (const model of models.values()) {
+    const { name, house } = modelLook(provider, model);
+    all.set(name, (all.get(name) ?? new Set()).add(house));
+  }
+  sellers.set(models, all);
+  return all;
+}
+
+/**
+ * The name of a model wherever one stands alone. Without a label the one its provider gave it in this run, else its id. It says
+ * what a row of the picker shows beside the name: that the model is free, and whose it is when several houses sell one of that name.
+ */
 export function modelName(provider: ProviderId, id: string, label?: string): string {
-  return modelLook(provider, label === undefined ? told.get(provider)?.get(id) ?? { id } : { id, label }).name;
+  const models = told.get(provider);
+  const known = models?.get(id);
+  const { name, house, isFree } = modelLook(provider, label === undefined ? known ?? { id } : { ...known, id, label });
+  const isShared = house !== null && models !== undefined && (sellersOf(provider, models).get(name)?.size ?? 0) > 1;
+  return [name, isShared && house, isFree && tr('Darmowy')].filter(Boolean).join(' \u00B7 ');
 }
 
 const FAMILY = /^claude-/;

@@ -13,6 +13,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
 import { uiLanguage, useUiText } from '../ui/text';
+import { modelNameOf } from '../models/modelNames';
 import { UsageAbout } from './UsageAbout';
 import { UsageChart } from './UsageChart';
 import { UsageHero } from './UsageHero';
@@ -59,7 +60,7 @@ function UsageFilter({ dim, label, all, options, value, onChange }: { dim: Usage
 export function UsagePageView({ report, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource }: UsagePageViewProps) {
   const tr = useUiText();
   const lang = uiLanguage();
-  const banners = report ? usageBanners(report, status, providerName) : [];
+  const banners = report ? usageBanners(report, status, providerName, modelNameOf) : [];
   const history = banners.find((b) => b.key === 'Historia od {date}');
   const filter = (dim: UsageFilterDim) => (value: string) => onQuery(withUsageFilter(query, dim, value));
   // Some agents (OpenCode, endpoints) report what a turn cost without its tokens.

@@ -34,6 +34,8 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
     return rowLabel?.(d, key) ?? (d === 'model' ? modelNameOf(key) : key);
   };
   const rows = tableRows(report, dim, metric, label, lang);
+  // Two versions of a model may have one name: then their ids tell them apart.
+  const isTwice = (name: string): boolean => dim === 'model' && rows.filter((row) => row.label === name).length > 1;
   const shares = usageShares(report, dim, metric);
   // The report has no cache rate per day, so that table has no such column.
   const cache = dim !== 'day';
@@ -56,9 +58,10 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
           return (
             <tr key={row.key}>
               <th scope="row">
-                <span className="usage-row-name">
+                <span className="usage-row-name" title={dim === 'model' ? row.key : undefined}>
                   {dim === 'provider' ? <ProviderIcon provider={row.key} size={16} /> : null}
                   <span>{row.label}</span>
+                  {isTwice(row.label) && row.label !== row.key ? <span className="usage-unknown">{row.key}</span> : null}
                 </span>
               </th>
               <td>{row.cost ?? unknown}</td>
