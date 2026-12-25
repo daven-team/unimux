@@ -149,7 +149,9 @@ function uiOf(page) {
       await ui.see(tid('rail-more'), 'the rail', 60000);
       await ui.click(tid('rail-more'));
       await ui.see(tid(`rail-more-${id}`), `the page ${id} under "..."`);
-      await ui.click(tid(`rail-more-${id}`));
+      // A click on the row of the page in front would close it; the "..." tile closes the menu.
+      const isCurrent = await page.evaluate(`document.querySelector(${js(tid(`rail-more-${id}`))}).getAttribute('aria-current') === 'true'`);
+      await ui.click(tid(isCurrent ? 'rail-more' : `rail-more-${id}`));
       await ui.see(tid(testId), `the page ${id}`);
     },
 

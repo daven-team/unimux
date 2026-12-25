@@ -52,8 +52,9 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const collapsed = useStore((st) => st.s.sidebarCollapsed);
   const page = usePageOnScreen();
   const folded = useSidePanelFolded();
-  /** Open, but hidden for the page in front. */
-  const aside = page !== null && folded && !collapsed;
+  const kept = useStore((st) => st.ui.pagePanelKept);
+  /** Mounted, but hidden: open and stepped aside for the page in front, or called back beside a page and hidden again. */
+  const aside = folded && ((page !== null && !collapsed) || kept);
   const wanted = useStore((st) => st.ui.sidebarView);
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);

@@ -1,6 +1,6 @@
 // The limits at the bottom of the rail (1.3.0, plan 03 SH-3): one ring per provider that reports limits, with its mark inside,
 // and a hover card with the details. Rings that do not fit the rail's height share one overflow ring. A click opens the Usage
-// page; until that page is there it shows the card (the keyboard then goes into it).
+// page, and on that page closes it; until that page is there it shows the card (the keyboard then goes into it).
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ProviderId } from '../../../shared/providers';
 import { railPagesFor, visiblePanels } from '../../../shared/sidebarPanels';
@@ -20,6 +20,7 @@ import { useWaitClock } from '../waiting';
 import { getAppMode } from './appModeActions';
 import { useProviderLimits } from './extraLimits';
 import { openRailPage } from './railPins';
+import { closeRailPage, pageOnScreen } from './railView';
 import { useAccountActions, useCardRequest, type AccountActions } from './usageActions';
 import { providerName, UsageHoverCard, USAGE_MENU_OWNER } from './UsageHoverCard';
 
@@ -110,7 +111,7 @@ function RailRing({ shared, label, rings, front, actions, extra, now }: {
       className="shell-usage-hovercard"
       trigger={(
         <button type="button" className="shell-usage-ring" data-testid={shared ? 'usage-ring-overflow' : `usage-ring-${top.provider}`} data-state={top.tone} aria-label={label}
-          onClick={(e) => { if (openRailPage('usage')) close(); else if (e.detail === 0) enter(); else card.current?.open(); }}
+          onClick={(e) => { if (pageOnScreen() === 'usage') { closeRailPage(); close(); } else if (openRailPage('usage')) close(); else if (e.detail === 0) enter(); else card.current?.open(); }}
           onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); enter(); } }}>
           <Ring size={34} outer={shared ? top.critical : top.outer} inner={shared || top.innerKind === null ? undefined : top.inner}
             pace={shared ? undefined : top.pace ?? undefined} tone={top.tone} provider={top.provider} label={label}>

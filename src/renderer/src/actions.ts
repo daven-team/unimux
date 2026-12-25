@@ -783,14 +783,14 @@ export function toggleMaximize(cellId?: string): void {
 
 // ── projects ────────────────────────────────────────────────────────────────
 
-/** A new project folder at the end of the Projects panel (shown if hidden), named right away. Returns its id. */
-/** 1.2.5: the name is asked first; a cancelled dialog makes no folder (an empty "Nowy folder" stayed behind before). */
+/** A new project folder at the end of the Projects panel (shown if hidden). Returns its id. */
+/** 1.2.5: the name is asked first; a cancelled dialog makes no folder and leaves the page and the panel as they were. */
 export async function createProjectFolder(): Promise<string | null> {
+  const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
+  if (!name) return null;
   update((s) => ({ ...s, sidebarCollapsed: false }));
   leaveMainViews(); // a page keeps the panel aside, and the SSH view shows its own list there
   setUi({ sidebarView: 'projects' });
-  const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
-  if (!name) return null;
   let id = '';
   update((s) => { const r = addFolder(s, name); id = r.folderId; return r.state; });
   return id;

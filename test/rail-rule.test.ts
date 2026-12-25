@@ -148,11 +148,93 @@ describe('a page takes the whole width', () => {
     expect([page(), shownPanel(), $<HTMLInputElement>('form')!.value]).toEqual([null, 'files', 'typed']);
   });
 
-  it('comes to the front for a new project folder, which is named in the Projects panel', async () => {
+  it('gives way to a new project folder once it has a name, and stays when that is cancelled', async () => {
+    await click('rail-tile-files');
     await click('rail-tile-usage');
-    await run(() => { void actions.createProjectFolder(); });
-    expect([page(), shownPanel()]).toEqual([null, 'projects']);
-    await run(() => store.setUi({ dialog: null }));
+    await typeInto($<HTMLInputElement>('field-usage')!, 'search me');
+    const ask = async (name: string | null) => {
+      await run(() => { void actions.createProjectFolder(); });
+      expect([page(), store.getS().sidebarCollapsed]).toEqual(['usage', true]);
+      await run(() => { if (name === null) store.closeDialog(); else store.getUi().dialog.onSubmit(name); });
+    };
+    await ask(null);
+    expect([page(), store.getS().sidebarCollapsed, store.getUi().sidebarView, $<HTMLInputElement>('field-usage')!.value]).toEqual(['usage', true, 'files', 'search me']);
+    await ask('Clients');
+    expect([page(), shownPanel(), store.getS().projectFolders.map((f: any) => f.name)]).toEqual([null, 'projects', ['Clients']]);
+  });
+
+  it('goes back to the app mode it was opened from, when the page is one of the other mode', async () => {
+    const at = () => [page(), modes.getAppMode(), shownPanel()];
+    await run(() => { pins.setRailPinned('agent', 'skills', true); pins.openRailPage('skills'); });
+    expect(at()).toEqual(['skills', 'agent', null]);
+    await click('rail-tile-skills');
+    expect(at()).toEqual([null, 'cli', 'files']);
+    // Over other pages it is the mode of before the first one, and SSH comes back too.
+    await click('rail-tile-ssh');
+    await run(() => { pins.openRailPage('usage'); pins.openRailPage('skills'); pins.openRailPage('gallery'); });
+    expect(at()).toEqual(['gallery', 'agent', null]);
+    await click('rail-more');
+    await click('rail-more-gallery');
+    expect([at(), ssh.getState().viewActive]).toEqual([[null, 'cli', null], true]);
+    // The mode the user chooses on the page stays, also for the next page.
+    await run(() => { pins.openRailPage('skills'); });
+    await click('rail-tile-files');
+    await run(() => { pins.openRailPage('skills'); });
+    await click('rail-tile-skills');
+    expect(at()).toEqual([null, 'agent', 'files']);
+    await run(() => modes.chooseAppMode('cli'));
+  });
+});
+
+describe('a page without a tile', () => {
+  beforeEach(() => run(() => {
+    store.update((st: any) => ({ ...st, sidebarCollapsed: true, settings: { ...st.settings, railPins: undefined } }));
+  }));
+
+  it.each(['cli', 'agent'])('is closed by its row under "...", which leaves a folded panel folded (%s)', async (mode) => {
+    await run(() => modes.setAppMode(mode));
+    for (const id of ['usage', 'schedule', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills', 'gallery'] : [])]) {
+      await click('rail-more');
+      expect($(`rail-more-${id}`)!.textContent).not.toContain('Click again');
+      await click(`rail-more-${id}`);
+      expect([page(), lit()]).toEqual([id, ['rail-more']]);
+      await click('rail-more');
+      expect($(`rail-more-${id}`)!.textContent).toContain('Click again to go back');
+      expect(await axeViolations(document.querySelector('.shell-rail-more')!)).toEqual([]);
+      await click(`rail-more-${id}`);
+      expect([page(), shownPanel(), store.getS().sidebarCollapsed, modes.getAppMode(), lit()]).toEqual([null, null, true, mode, []]);
+      expect(document.activeElement).toBe($('rail-more'));
+    }
+  });
+
+  it('has a row while it is in front in the other mode, where it cannot be pinned', async () => {
+    await click('rail-more');
+    expect($('rail-more-gallery')).toBeNull();
+    await click('rail-more');
+    await run(() => view.openRailView('gallery'));
+    await click('rail-more');
+    expect([!!$('rail-more-gallery'), $('rail-more-gallery-pin'), !!$('rail-more-usage-pin')]).toEqual([true, null, true]);
+    await click('rail-more-gallery');
+    expect([page(), modes.getAppMode()]).toEqual([null, 'cli']);
+  });
+
+  it('is not the only thing its row closes: an open panel without a tile folds the same way', async () => {
+    await click('rail-more');
+    await click('rail-more-monitor');
+    expect([shownPanel(), lit()]).toEqual(['monitor', ['rail-more']]);
+    await click('rail-more');
+    expect($('rail-more-monitor')!.textContent).toContain('Click again to collapse the panel');
+    await click('rail-more-monitor');
+    expect([shownPanel(), store.getS().sidebarCollapsed, lit()]).toEqual([null, true, []]);
+    // SSH stays in front and its list folds, so with the list folded there is nothing to collapse.
+    await run(() => pins.setRailPinned('cli', 'ssh', false));
+    for (const [hint, list] of [[false, true], [true, false]]) {
+      if (!ssh.getState().viewActive) { await click('rail-more'); await click('rail-more-ssh'); }
+      await click('rail-more');
+      expect($('rail-more-ssh')!.textContent!.includes('Click again')).toBe(hint);
+      await click('rail-more-ssh');
+      expect([ssh.getState().viewActive, !!$('ssh-nav')]).toEqual([true, list]);
+    }
   });
 });
 
@@ -178,10 +260,22 @@ describe('the side panel button on a page', () => {
     await click('titlebar-sidebar');
     expect([store.getS().sidebarCollapsed, button()]).toEqual([true, 'false']);
     await click('rail-tile-usage');
+    // Never called back, it is not there at all.
+    expect($('side-panel-files')).toBeNull();
     await click('titlebar-sidebar');
     expect([shownPanel(), store.getS().sidebarCollapsed]).toEqual(['files', true]);
-    await click('rail-tile-usage');
-    expect([page(), shownPanel(), store.getS().sidebarCollapsed]).toEqual([null, null, true]);
+    // Hidden again it keeps what was typed, also over another page and under Settings, for as long as a page is open.
+    await typeInto($<HTMLInputElement>('field-files')!, 'search me');
+    await click('titlebar-sidebar');
+    expect([shownPanel(), button()]).toEqual([null, 'false']);
+    await click('rail-tile-workflows');
+    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
+    expect([shownPanel(), foldedLook()]).toEqual([null, true]);
+    await run(() => store.setUi({ settingsActive: false }));
+    await click('titlebar-sidebar');
+    expect([shownPanel(), $<HTMLInputElement>('field-files')!.value]).toEqual(['files', 'search me']);
+    await click('rail-tile-workflows');
+    expect([page(), shownPanel(), $('side-panel-files'), store.getS().sidebarCollapsed]).toEqual([null, null, null, true]);
   });
 
   it('folds as before over Settings in front of a page', async () => {
@@ -235,7 +329,7 @@ describe('the two groups', () => {
 
   it('has the same groups with headings under "...", and one list for the arrows', async () => {
     await click('rail-more');
-    const rows = (group: string) => [...$(`rail-more-group-${group}`)!.querySelectorAll<HTMLElement>('[data-ui-item-focus]')].map((el) => el.textContent);
+    const rows = (group: string) => [...$(`rail-more-group-${group}`)!.querySelectorAll<HTMLElement>('.ui-item-title')].map((el) => el.textContent);
     expect(rows('tools')).toEqual(['Files', 'Git', 'Databases', 'SSH', 'Monitor', 'Waiting for you']);
     expect(rows('pages')).toEqual(['Threads', 'Dashboard', 'Usage', 'Schedule', 'Workflows', 'MCP servers']);
     expect(['tools', 'pages'].map((group) => $(`rail-more-group-${group}`)!.firstElementChild!.textContent)).toEqual(['Panels', 'Pages']);

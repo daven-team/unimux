@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { defaultState } from '../../shared/state';
+import type { AppMode } from '../../shared/appMode';
 import type { CellStatus, StatusDetail } from '../../shared/status';
 import type { AppState } from '../../shared/types';
 import type { WaitMark } from '../../shared/waiting';
@@ -105,8 +106,12 @@ export interface Ui {
   railView: string | null;
   /** 1.3.0: the page the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
   pagePanel: string | null;
+  /** 1.3.0: the left panel was called back beside a page: hidden again it stays mounted, with what was typed in it, until no page is open. */
+  pagePanelKept: boolean;
   /** 1.3.0: what was in front when the first page opened, for the way back (shell/railView.ts `closeRailPage`); null: the grid, the file or the chat. */
   pageFrom: 'ssh' | 'settings' | null;
+  /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), also for the way back; null: it did not. */
+  pageFromMode: AppMode | null;
   /** 1.1.2: open Settings at a section and scroll to a row or a control, or open the page of a `provider` (settings/openSettings.ts; `seq` makes a repeated request count). */
   settingsSection: { section: SettingsSectionId; row?: string; focus?: string; provider?: ProviderId; seq: number } | null;
   mcpInfo: McpInfo;
@@ -181,7 +186,9 @@ export const useStore = create<Store>((set, get) => ({
     settingsActive: false,
     railView: null,
     pagePanel: null,
+    pagePanelKept: false,
     pageFrom: null,
+    pageFromMode: null,
     mcpInfo: { running: false },
     cliStatus: {},
     install: null,

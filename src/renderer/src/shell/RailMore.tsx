@@ -1,11 +1,12 @@
 // The "..." menu of the rail (1.3.0, plan 03 SH-2): every page of the app mode except its home, pinned or not. A row opens
 // its page; the pin button at the row's end pins or unpins it (the tile appears in or leaves the rail). The row of the page
-// in front is marked current (pinned tiles that do not fit a short rail are reached here, plan 03 SH-2.2). The rows are in the
-// two groups of the rail, each under its heading: the tools beside the work, then the pages.
+// in front is marked current (pinned tiles that do not fit a short rail are reached here, plan 03 SH-2.2) and closes it, as a
+// tile does; a page of the other mode has a row for as long as it is in front. The rows are in the two groups of the rail,
+// each under its heading: the tools beside the work, then the pages.
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { AppMode } from '../../../shared/appMode';
 import type { MessageKey } from '../../../shared/i18n';
-import { railHome, railPagesFor, resolvePinned, visiblePanels, type PanelContext, type RailGroup } from '../../../shared/sidebarPanels';
+import { RAIL_PAGES, railHome, railPagesFor, resolvePinned, visiblePanels, type PanelContext, type RailGroup } from '../../../shared/sidebarPanels';
 import { useI18n } from '../i18n';
 import { SIDEBAR_PANELS } from '../panelRegistry';
 import { useStore } from '../store';
@@ -14,6 +15,7 @@ import { Item } from '../ui/Item';
 import { listTarget, PanelList } from '../ui/Panel';
 import { Popover } from '../ui/Popover';
 import { openRailPage, setRailPinned } from './railPins';
+import { closeRailPage, toggleSidePanel, useSidePanelFolded } from './railView';
 
 const RAIL_GROUPS: ReadonlyArray<{ id: RailGroup; title: MessageKey }> = [{ id: 'tools', title: 'Panele' }, { id: 'pages', title: 'Strony' }];
 
@@ -32,6 +34,7 @@ export interface RailMoreProps {
 export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: RailMoreProps) {
   const { tr } = useI18n();
   const pins = useStore((st) => st.s.settings.railPins);
+  const folded = useSidePanelFolded();
   const list = useRef<HTMLDivElement>(null);
   // Opened from the keyboard or the mouse, the focus goes to the first row (after the popover is placed and visible), so
   // the arrows work at once; closing with the focus inside gives it back to the "..." tile.
@@ -47,7 +50,8 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
   if (!open) return null;
   const home = railHome(mode);
   const registered = visiblePanels(SIDEBAR_PANELS, ctx);
-  const rows = railPagesFor(mode, ctx).flatMap((page) => {
+  const listed = railPagesFor(mode, ctx);
+  const rows = RAIL_PAGES.filter((page) => page.id === current || listed.includes(page)).flatMap((page) => {
     const entry = page.id === home ? undefined : registered.find((e) => e.id === page.id);
     return entry ? [{ page, entry }] : [];
   });
@@ -72,18 +76,24 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
               {group.rows.map(({ page, entry }) => {
                 const pinned = resolvePinned(page, mode, pins);
                 const label = tr(entry.label);
+                const isCurrent = page.id === current;
+                const isPage = page.group === 'pages';
+                // As a click on a tile: what is not open opens, what is open closes (SSH folds and unfolds its list).
+                const choose = !isCurrent ? () => { openRailPage(page.id); } : isPage ? closeRailPage : toggleSidePanel;
+                const hint = !isCurrent ? null : isPage ? tr('Kliknij ponownie, aby wrócić') : folded ? null : tr('Kliknij ponownie, aby zwinąć panel');
                 const { icon: PageIcon, badge: PageBadge } = entry;
                 return (
                   <Item
                     key={page.id}
                     testId={`rail-more-${page.id}`}
                     className={pinned ? 'is-pinned' : undefined}
-                    selected={page.id === current}
+                    selected={isCurrent}
                     media={<PageIcon />}
                     title={label}
+                    description={hint}
                     meta={PageBadge && <PageBadge />}
-                    onClick={() => { close(); openRailPage(page.id); }}
-                    actions={(
+                    onClick={() => { close(); choose(); }}
+                    actions={listed.includes(page) && (
                       <IconButton
                         icon="pin"
                         size="sm"
