@@ -8,13 +8,13 @@ import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
 import { decisionOf, defaultAllow, defaultDeny, planApproval, refusal } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
-import { useFieldCard } from '../questionAnswer';
+import { dropConsent, useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
 import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
 import { ChangedFiles } from './FileChangeCard';
 import { shownPath } from './paths';
-import { OptionButton, RequestCard, useRespond, type RequestProps } from './RequestCard';
+import { OptionButton, RequestCard, useOptionLabel, useRespond, type RequestProps } from './RequestCard';
 import { useRowThread } from './threadContext';
 
 type Details = Record<string, unknown>;
@@ -240,13 +240,22 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   const reason = reasonOf(request);
   const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === allow ? 'Zatwierdź' : 'Odmów');
 
-  useFieldCard(threadId, isShown ? { id: request.requestId, kind: 'permission', allow: isPlan ? 'Zatwierdź' : 'Zezwól' } : null, async (text) => {
-    if (!await respond(refusal(request, text))) return 'failed';
-    return takesReason || app ? 'sent' : 'next';
+  const labelOf = useOptionLabel();
+  /** Any button that says yes, the smallest one first. */
+  const yes = allow ?? options.find((o) => o.kind === 'allowAlways');
+  useFieldCard(threadId, isShown ? { id: request.requestId, kind: 'permission', allow: yes ? labelOf(yes, label(yes)) : null } : null, async (text) => {
+    const isHeard = takesReason || app !== undefined;
+    const { optionId, note } = refusal(request, text);
+    // Words that follow as a message are said there, and not twice.
+    if (!await respond(isHeard ? { optionId, note } : { optionId })) return 'failed';
+    return isHeard ? 'sent' : 'next';
   });
 
-  const pick = (optionId: string) => void respond(decisionOf(request, optionId));
-  const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} disabled={sending} onPick={pick} />;
+  const pick = (optionId: string) => {
+    if (options.find((o) => o.id === optionId)?.kind.startsWith('allow')) dropConsent(threadId, request.requestId);
+    void respond(decisionOf(request, optionId));
+  };
+  const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={app?.cancelFirst} disabled={sending} onPick={pick} />;
   return (
     <RequestCard request={request} title={titleOf(request, tr)} isCareful={app?.cancelFirst} onPick={pick}>
       <div className="chat-request__body">
@@ -274,7 +283,9 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const { tr } = useI18n();
   if (!outcome) return null;
   const by = SETTLED_BY[outcome.by];
-  const isUnanswered = request.kind === 'question' && outcome.by !== 'user';
+  const isLate = request.kind === 'question' && outcome.by !== 'user';
+  // A question without any choice or field is a yes or no: its no is one.
+  const isUnanswered = isLate || request.kind === 'question' && (request.questions?.length ?? 0) > 0 && (outcome.kind === 'deny' || outcome.kind === 'cancel');
   const what = visibleText(request.app ? tr(request.app.titleKey as MessageKey, request.app.params) : accessLines(request, tr).join(', ') || request.summary);
   return (
     <div className="chat-outcome">
@@ -284,7 +295,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
       {outcome.answers && request.questions
         ? <AnsweredQuestions questions={answersTo(request.questions, outcome.answers)} />
         : <span className="chat-outcome__what" title={what}>{what}</span>}
-      {isUnanswered && request.questions?.some((q) => q.secret) && <span>{tr('Poproś agenta, żeby zapytał ponownie, jeśli nadal tego potrzebuje.')}</span>}
+      {isLate && request.questions?.some((q) => q.secret) && <span>{tr('Poproś agenta, żeby zapytał ponownie, jeśli nadal tego potrzebuje.')}</span>}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 /** Questions of an agent, one at a time: the choices are rows to click, an answer in the user's own words is written in the composer. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
+import type { MessageKey } from '../../../../shared/i18n';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -10,10 +11,11 @@ import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { defaultDeny, questionDecision } from '../approvalKeys';
 import { withFolderTrust } from '../folderTrust';
-import { changeContent } from '../composerContent';
-import { answerInField, useFieldCard, wordsFor } from '../questionAnswer';
+import { changeContent, contentOf, returnToContent } from '../composerContent';
+import { composerField } from '../composerField';
+import { answerInField, setWordsAside, useFieldCard, useHasWords, wordsFor, writing } from '../questionAnswer';
 import {
-  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasChoices, inWords, isDone, isWritten, keepDraft, NO_ANSWER, picking, takesOwn,
+  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasChoices, inWords, isDone, isWritten, keepDraft, letterOf, NO_ANSWER, picking, takesOwn,
   type AnswerDraft, type QuestionsDraft,
 } from '../questionDraft';
 import type { OpenQuestion } from '../threadStore';
@@ -27,9 +29,6 @@ export const CHOICE_MS = 250;
 const SECRET_FIELD = 'chat-question__secret';
 const CHOICE = '.chat-question__choice input';
 const PICKED = `${CHOICE}:checked`;
-
-/** A, B, C. More choices than letters go on with numbers. */
-const letterOf = (at: number): string => (at < 26 ? String.fromCharCode(65 + at) : String(at + 1));
 
 interface MarkProps {
   at: number;
@@ -81,7 +80,7 @@ function Question({ question, draft, disabled, onDraft, onPick, onWrite }: Quest
             );
           })}
           {takesOwn(question) && !secret && (
-            <Button variant="ghost" className={cx('chat-question__choice', own && 'is-picked')} disabled={disabled} testId={`question-other-${id}`} onClick={onWrite}>
+            <Button variant="ghost" className={cx('chat-question__choice', own && 'is-picked')} aria-pressed={multiSelect ? own !== '' : undefined} disabled={disabled} testId={`question-other-${id}`} onClick={onWrite}>
               <Mark at={choices.length} isPicked={own !== ''} />
               <span className="chat-question__words">
                 <span className="chat-question__label">{tr('Coś innego')}</span>
@@ -121,13 +120,15 @@ interface CardProps {
   /** True when the answers went out. */
   onAnswer: (answers: Answers) => Promise<boolean>;
   onPick: (optionId: string) => void;
+  /** Escape gives no answer, for a card without an option that does. */
+  onSkip?: () => void;
   /** Gets the key of the draft when the card goes away with the focus in it. */
   lostFocus?: RefObject<string | null>;
   /** The button that gives no answer. */
   children: ReactNode;
 }
 
-function QuestionsCard({ id, options, questions, summary, server, isShown, sending, onAnswer, onPick, lostFocus, children }: CardProps) {
+function QuestionsCard({ id, options, questions, summary, server, isShown, sending, onAnswer, onPick, onSkip, lostFocus, children }: CardProps) {
   const { tr } = useI18n();
   const threadId = useRowThread();
   const key = draftKey(threadId, questions);
@@ -153,8 +154,14 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
     if (!isLast) return isDone(question, now.answers[question.id]);
     return questions.every((q) => isDone(q, now.answers[q.id])) && (Object.keys(answersOf(questions, now)).length > 0 || questions.every((q) => q.optional));
   };
-  const isReady = canGoOn(draft);
   const cardId = `${key}/${step}`;
+  /** The draft with what stands in the composer for this question, as its last word; `null` without such a text. */
+  function withWords(): QuestionsDraft | null {
+    const words = wordsFor(threadId, cardId);
+    return question && words !== null ? { step, answers: { ...draft.answers, [question.id]: inWords(question, answer, words) } } : null;
+  }
+  useHasWords(threadId, cardId);
+  const isReady = canGoOn(withWords() ?? draft);
 
   // The control that had the focus is gone with the question before. Who writes goes on writing.
   useEffect(() => {
@@ -165,7 +172,8 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
     if (active !== document.body && !form.current?.closest('.chat-request')?.contains(active)) return;
     const at = form.current?.querySelector<HTMLElement>(PICKED) ?? form.current?.querySelector<HTMLElement>(CHOICE) ?? form.current?.querySelector<HTMLElement>(`.${SECRET_FIELD}`);
     if (at) at.focus({ preventScroll: true });
-    else answerInField(threadId);
+    // A text that was begun before is a message, unless the user says that it is the answer.
+    else composerField()?.focus();
   }, [step]);
 
   // An effect of the layout ends while the card is still in the document.
@@ -201,10 +209,14 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
   }
   async function goOn(): Promise<void> {
     if (isSecondOfTwo()) return;
-    // The button of the card also takes what stands in the composer for a question that is answered there.
-    const words = question && isWritten(question) && !hasChoices(question) ? wordsFor(threadId, cardId) : null;
-    if (words === null || !question) return void await goOnWith(draft);
-    if (await goOnWith({ step, answers: { ...draft.answers, [question.id]: inWords(question, answer, words) } })) changeContent(threadId, { text: '', quotes: undefined });
+    // The button of the card also takes what stands in the composer for its question.
+    const written = withWords();
+    if (!written) return void await goOnWith(draft);
+    if (!canGoOn(written) || sending) return;
+    // They leave the field at once, as with its own button: what the user writes meanwhile is something else.
+    const { text, quotes } = contentOf(threadId);
+    changeContent(threadId, { text: '', quotes: undefined });
+    if (!await goOnWith(written)) writing(cardId, () => returnToContent(threadId, { text, quotes, attachments: [] }));
   }
 
   function goBack(): void {
@@ -216,17 +228,22 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
   function pick(choice: string, isClick: boolean): void {
     if (!question || sending) return;
     forget();
+    if (!question.multiSelect) setWordsAside(threadId);
     const next = picking(question, answer, choice);
     answerWith(question, next);
     if (!isClickEnough) return;
     setHeld(!isClick);
     if (isClick) clicked.current = setTimeout(() => void latestGoOn.current({ step, answers: { [question.id]: next } }), CHOICE_MS);
   }
+  /** An answer in words that was given before the user came back to the question. */
+  const isOwnGiven = question !== undefined && isWritten(question) && (answer.isOwn || !hasChoices(question)) && answer.own.trim() !== '';
   const latestGoOn = useRef(goOnWith);
   latestGoOn.current = goOnWith;
 
   function write(): void {
     forget();
+    // One of several, which a second click takes back like any other.
+    if (question?.multiSelect && isOwnGiven) return answerWith(question, { ...answer, own: '', isOwn: false });
     if (question && isClickEnough && answer.picked.length > 0) answerWith(question, choosingOwn(question, answer, true));
     answerInField(threadId);
   }
@@ -243,7 +260,12 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
       void goOn();
       return true;
     }
-    if (isTextField(target) || !question) return false;
+    if (isTextField(target)) return false;
+    if (e.key === 'Escape' && onSkip) {
+      onSkip();
+      return true;
+    }
+    if (!question) return false;
     const digit = digitPick(question, e.key);
     if (digit === null) return false;
     if (isNew) return true;
@@ -265,13 +287,14 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
 
   function clear(e: MouseEvent<HTMLButtonElement>): void {
     // The button goes away with the answer.
-    e.currentTarget.closest('form')?.querySelector<HTMLElement>(CHOICE)?.focus();
+    (e.currentTarget.closest('form')?.querySelector<HTMLElement>(CHOICE) ?? composerField())?.focus();
     if (question) answerWith(question, NO_ANSWER);
   }
 
   const isSubmitShown = question !== undefined && (questions.length > 1 || question.multiSelect === true || takesSecret(question) || isHeld && isReady);
-  // A radio button cannot be switched off by itself.
-  const canClear = questions.length > 1 && question?.optional === true && !question.multiSelect && hasChoices(question) && (answer.picked.length > 0 || answer.isOwn);
+  // Neither a radio button nor an answer in words can be switched off by itself; of several choices each one can.
+  const canClear = questions.length > 1 && question !== undefined && !question.multiSelect
+    && (isOwnGiven || question.optional === true && hasChoices(question) && (answer.picked.length > 0 || answer.isOwn));
   const title = visibleText(question?.text || summary);
   return (
     <RequestCard
@@ -314,6 +337,9 @@ function serverOf(details: unknown): string | undefined {
   return typeof server === 'string' && server !== '' ? server : undefined;
 }
 
+/** The button that gives no answer: to one question or, as it says then, to all of a set. */
+const skipLabel = (questions: readonly ApprovalQuestion[]): MessageKey => (questions.length > 1 ? 'Pomiń wszystkie' : 'Pomiń');
+
 interface ShownProps {
   isShown: boolean;
 }
@@ -333,7 +359,7 @@ export function QuestionCard({ request, isShown, lostFocus }: RequestProps & Sho
       id={request.requestId} options={options} questions={questions} summary={request.summary} server={serverOf(request.details)} isShown={isShown} sending={sending} onPick={pick}
       lostFocus={lostFocus} onAnswer={(answers) => respond(questionDecision(request, answers))}
     >
-      {shown.map((o) => <OptionButton key={o.id} option={o} options={options} label={questions.length > 0 ? 'Pomiń' : undefined} disabled={sending} onPick={pick} />)}
+      {shown.map((o) => <OptionButton key={o.id} option={o} options={options} label={questions.length > 0 ? skipLabel(questions) : undefined} disabled={sending} onPick={pick} />)}
     </QuestionsCard>
   );
 }
@@ -347,8 +373,8 @@ export function OpenQuestionCard({ item, isShown }: ShownProps & { item: OpenQue
   const answer = (answers: Answers | null) => send(() => withFolderTrust(() => window.mc.chat.answerQuestion(threadId, item.id, answers)));
   const dismiss = async () => { if (await answer(null)) dropDraft(draftKey(threadId, item.questions)); };
   return (
-    <QuestionsCard id={item.id} options={[]} questions={item.questions} summary="" isShown={isShown} sending={sending} onAnswer={answer} onPick={() => undefined}>
-      <Button disabled={sending} testId={`question-dismiss-${item.id}`} onClick={() => void dismiss()}>{tr('Pomiń')}</Button>
+    <QuestionsCard id={item.id} options={[]} questions={item.questions} summary="" isShown={isShown} sending={sending} onAnswer={answer} onPick={() => undefined} onSkip={() => void dismiss()}>
+      <Button disabled={sending} title="Esc" aria-keyshortcuts="Escape" testId={`question-dismiss-${item.id}`} onClick={() => void dismiss()}>{tr(skipLabel(item.questions))}</Button>
     </QuestionsCard>
   );
 }

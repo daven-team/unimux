@@ -11,7 +11,8 @@ import { approvalKeyAction, defaultAllow, defaultDeny } from '../approvalKeys';
 import { chatFailure } from '../chatCall';
 import { failureText, type ChatFailure } from '../chatErrors';
 import { composerField } from '../composerField';
-import { CardPlace } from './threadContext';
+import { noteAnswer } from '../questionAnswer';
+import { CardPlace, useRowThread } from './threadContext';
 
 export interface RequestProps {
   request: ApprovalRequest;
@@ -28,15 +29,18 @@ function reasonOf(failure: ChatFailure): string {
 /** Sends an answer to the service, true when it went out; its card stays until the service says it is settled. */
 export function useSendAnswer(): { sending: boolean; send: (call: () => Promise<ChatResult<object>>) => Promise<boolean> } {
   const [sending, setSending] = useState(false);
+  const threadId = useRowThread();
   async function send(call: () => Promise<ChatResult<object>>): Promise<boolean> {
     if (sending) return false;
     const card = document.activeElement?.closest<HTMLElement>('.chat-request');
     // Its buttons are about to be disabled and would lose the focus.
     card?.focus();
     setSending(true);
+    const takeBack = noteAnswer(threadId);
     const failure = await chatFailure(call);
     setSending(false);
     if (failure !== null) {
+      takeBack();
       toast(say('Nie udało się przekazać odpowiedzi agentowi: {error}', { error: reasonOf(failure) }), 'error');
       return false;
     }
@@ -160,6 +164,8 @@ interface OptionButtonProps {
   /** All options of the request: the keys pick among them. */
   options: readonly ApprovalOption[];
   label?: MessageKey;
+  /** Enter allows nothing on this card (`RequestCard`). */
+  isCareful?: boolean;
   disabled: boolean;
   onPick: (optionId: string) => void;
 }
@@ -170,14 +176,15 @@ export function useOptionLabel(): (option: ApprovalOption, label?: MessageKey) =
   return (option, label) => visibleText(tr(label ?? (option.label as MessageKey), option.labelParams));
 }
 
-export function OptionButton({ option, options, label, disabled, onPick }: OptionButtonProps) {
+export function OptionButton({ option, options, label, isCareful = false, disabled, onPick }: OptionButtonProps) {
   const labelOf = useOptionLabel();
   const key = option === defaultAllow(options) ? 'Enter' : option === defaultDeny(options) ? 'Escape' : undefined;
   const isMain = key !== undefined;
+  const isShortcut = isMain && !(isCareful && key === 'Enter');
   return (
     <Button
-      variant={key === 'Enter' ? 'primary' : isMain ? 'secondary' : 'ghost'} disabled={disabled} aria-keyshortcuts={key} className={isMain ? undefined : 'chat-request__other'}
-      title={key === 'Enter' ? 'Enter' : key && 'Esc'} testId={`approval-option-${option.id}`} onClick={() => onPick(option.id)}
+      variant={key === 'Enter' ? 'primary' : isMain ? 'secondary' : 'ghost'} disabled={disabled} aria-keyshortcuts={isShortcut ? key : undefined} className={isMain ? undefined : 'chat-request__other'}
+      title={!isShortcut ? undefined : key === 'Enter' ? 'Enter' : 'Esc'} testId={`approval-option-${option.id}`} onClick={() => onPick(option.id)}
     >
       {labelOf(option, label)}
     </Button>

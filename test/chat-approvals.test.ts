@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { approvalKeyAction, decisionOf, defaultAllow, defaultDeny, questionDecision, refusal, shouldFocusApproval } from '../src/renderer/src/agent/approvalKeys';
 import { setComposerField } from '../src/renderer/src/agent/composerField';
 import { changeContent, contentOf } from '../src/renderer/src/agent/composerContent';
-import { fieldCard, takeText } from '../src/renderer/src/agent/questionAnswer';
+import { fieldCard, takeText, writesFor, writing } from '../src/renderer/src/agent/questionAnswer';
 import { rowsOf } from '../src/renderer/src/agent/threadModel';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ApprovalRequest, ThreadEvent } from '../src/shared/chatEvents';
@@ -121,10 +121,12 @@ const point = async (el: Element, isAtOnce = false) => {
   await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); });
 };
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
+/** The user writes in the composer. */
+const write = (text: string) => act(async () => writing(writesFor(threadId), () => changeContent(threadId, { text })));
 /** What the composer does with a text: the card it is for gets it. */
 const say = async (text: string) => {
-  await act(async () => changeContent(threadId, { text }));
-  await act(async () => changeContent(threadId, { text: '' }));
+  await write(text);
+  await write('');
   let taken: unknown;
   await act(async () => { taken = await takeText(threadId, text); });
   return taken;
@@ -345,20 +347,20 @@ describe('pending approval cards', () => {
     removed: [],
   }));
 
+  // `next`: the agent does not hear the words with the refusal, so the composer sends them after it, and the refusal leaves them out.
   it.each([
-    ['claude', 'sent'],
-    ['codex', 'next'],
-    ['gemini', 'next'],
-    ['custom-mine', 'next'],
-  ])('takes words for a refusal, never for a yes, with %s', async (provider, taken) => {
+    ['claude', 'sent', { note: 'yes, use pnpm' }],
+    ['codex', 'next', {}],
+    ['gemini', 'next', {}],
+    ['custom-mine', 'next', {}],
+  ])('takes words for a refusal, never for a yes, with %s', async (provider, taken, said) => {
     await threadOf(provider);
     for (const [i, kind] of (['command', 'fileChange', 'tool', 'permissions', 'plan'] as const).entries()) {
       const requestId = `k${i}`;
       await ask({ requestId, kind, summary: 'x', details: {} });
-      expect(fieldCard(threadId)).toMatchObject({ id: requestId, kind: 'permission', allow: kind === 'plan' ? 'Zatwierdź' : 'Zezwól' });
-      // `next`: the agent does not hear the note, so the composer sends the words after it.
+      expect(fieldCard(threadId)).toMatchObject({ id: requestId, kind: 'permission', allow: kind === 'plan' ? 'Approve' : 'Allow once' });
       expect(await say('yes, use pnpm')).toBe(taken);
-      expect(respond).toHaveBeenLastCalledWith(requestId, { optionId: 'no', note: 'yes, use pnpm' });
+      expect(respond).toHaveBeenLastCalledWith(requestId, { optionId: 'no', ...said });
       await done(requestId, 'deny');
     }
   });
@@ -379,6 +381,7 @@ describe('pending approval cards', () => {
     expect(card().querySelector('.chat-request__body')!.textContent).toBe('Write: C:\\a');
     expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Deny', 'Allow']);
     expect(document.activeElement).toBe(q('approval-option-deny'));
+    expect(['allowOnce', 'deny'].map((id) => [q(`approval-option-${id}`).title, q(`approval-option-${id}`).getAttribute('aria-keyshortcuts')])).toEqual([['', null], ['Esc', 'Escape']]);
     ahead += 1000;
     // Enter on the card says nothing here.
     card().focus();
@@ -487,6 +490,8 @@ describe('pending approval cards', () => {
     await ask({ requestId: 'r2', summary: 'rm -rf build' });
     await ask({ requestId: 'r3', kind: 'question', summary: 'Which?', options, questions: [{ id: 'a', text: 'Which?' }] });
     await ask({ requestId: 'r4', summary: 'curl' });
+    await ask({ requestId: 'r5', kind: 'question', summary: 'Where?', options, questions: [{ id: 'a', text: 'Where?' }] });
+    await ask({ requestId: 'r6', kind: 'question', summary: 'Go on?', options: opts });
     const rows = () => rowsOf(chatWire().store(threadId).get());
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
     expect(mounted!.container.textContent).toBe('');
@@ -494,9 +499,11 @@ describe('pending approval cards', () => {
     await done('r2', 'deny', 'timeout');
     await done('r3', 'answer');
     await done('r4', 'deny', 'closed');
+    await done('r5', 'deny');
+    await done('r6', 'deny');
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
     expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual([
-      'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (interrupted)curl',
+      'Allowednpm test', 'Denied (timed out)rm -rf build', 'AnsweredWhich?', 'Denied (interrupted)curl', 'No answerWhere?', 'DeniedGo on?',
     ]);
   });
 
@@ -687,7 +694,7 @@ describe('pending approval cards', () => {
     await askTwo();
     await press(card(), '1');
     await press(card(), 'Enter');
-    await act(async () => changeContent(threadId, { text: ' nothing ' }));
+    await write(' nothing ');
     await click(q('question-submit-r1'));
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'sqlite', why: 'nothing' } }]]);
     expect(contentOf(threadId).text).toBe('');
@@ -755,7 +762,7 @@ describe('pending approval cards', () => {
   it('leaves a question open after its time, with what was picked and written for it, and sends the late answer', async () => {
     await askQuestion(which);
     await press(card(), '1');
-    await act(async () => changeContent(threadId, { text: 'late' }));
+    await write('late');
     await done('r1', 'deny', 'timeout');
     await push({ type: 'itemStarted', ...open('q1') });
     expect(card()).toBeNull();
@@ -772,6 +779,17 @@ describe('pending approval cards', () => {
     expect(card('q1')).toBeNull();
     await drawRows();
     expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['No answer (timed out)x', 'AnsweredWhich database?']);
+  });
+
+  it('skips an open question with Escape too, once it is on screen for a moment', async () => {
+    await push({ type: 'itemStarted', ...open('q1') });
+    expect([q('question-dismiss-q1').title, q('question-dismiss-q1').getAttribute('aria-keyshortcuts')]).toEqual(['Esc', 'Escape']);
+    card('q1').focus();
+    await press(card('q1'), 'Escape');
+    expect(answerQuestion).not.toHaveBeenCalled();
+    ahead += 1000;
+    await press(card('q1'), 'Escape');
+    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', null]]);
   });
 
   it('skips an open question', async () => {
@@ -1033,11 +1051,11 @@ describe('several requests at once', () => {
     await askAll('r1', 'r2');
     await click(q('approval-next'));
     expect(await say('use pnpm')).toBe('next');
-    expect(respond.mock.calls).toEqual([['r2', { optionId: 'no', note: 'use pnpm' }]]);
+    expect(respond.mock.calls).toEqual([['r2', { optionId: 'no' }]]);
     await done('r2', 'deny');
     await askAll('r3');
     expect([shownId(), fieldCard(threadId)?.id]).toEqual(['r1', 'r1']);
-    await act(async () => changeContent(threadId, { text: 'no, bec' }));
+    await write('no, bec');
     await done('r1', 'deny', 'timeout');
     expect([shownId(), fieldCard(threadId)]).toEqual(['r3', null]);
     await act(async () => changeContent(threadId, { text: '' }));

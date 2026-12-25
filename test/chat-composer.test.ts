@@ -163,6 +163,8 @@ async function show(id: string): Promise<void> {
   });
 }
 beforeEach(async () => {
+  // What was sent in the test before was not sent a moment ago.
+  ahead += 1000;
   for (const f of [send, setQueue, sendQueued, holdQueued, interrupt, archive]) f.mockReset().mockResolvedValue({ ok: true });
   onFirstSend.mockReset().mockResolvedValue('new');
   branches.mockReset().mockResolvedValue({ ok: true, data: [{ name: 'feature', current: true, remote: false }] });
@@ -880,6 +882,19 @@ describe('prompts behind "/"', () => {
     expect([shown(), document.activeElement]).toEqual([[], field()]);
   });
 
+  it('do not come up from the menu of the plus once the user writes or sends', async () => {
+    let read = (_: unknown) => {};
+    skills.mockReturnValue(new Promise((resolve) => { read = resolve; }));
+    const { snippets } = store.getS();
+    await act(async () => store.update((s: any) => ({ ...s, snippets: [] })));
+    await click(q('chat-add'));
+    await click(q('chat-add-prompt'));
+    await write('hello wor');
+    await act(async () => read([{ skillRef: 'user:zed', name: 'zed', description: '', projectId: null, enabled: true, readBy: ['claude'] }]));
+    expect([q('chat-prompts'), document.activeElement]).toEqual([null, field()]);
+    await act(async () => store.update((s: any) => ({ ...s, snippets })));
+  });
+
   it('say so when there are none', async () => {
     const { snippets } = store.getS();
     await act(async () => store.update((s: any) => ({ ...s, snippets: [] })));
@@ -1001,6 +1016,8 @@ describe('queue', () => {
     expect(q('chat-queue').textContent).toContain('Waiting to be sent (3)');
     expect(q('chat-queue-send-a')).not.toBeNull(); // nothing runs: it starts the next turn
     expect(await axeViolations(mounted.container)).toEqual([]);
+    const row = q('chat-queue-edit-a');
+    expect(document.getElementById(row.getAttribute('aria-describedby')!)!.textContent).toBe('Edit');
     // A row is its text; what else can be done with it comes with the pointer or the focus.
     expect([...q('chat-queue-item-a').querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['A', 'Send now', 'Delete']);
     const menu = () => act(async () => { q('chat-queue-item-c').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
@@ -1376,6 +1393,23 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     expect(q('chat-failure').textContent).toContain('50 open threads');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('does not stop the start of its thread with the second click of two on the button that sends', async () => {
+    let started = (_: string) => {};
+    onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
+    await mounted.rerender(element({ draft }));
+    await write('hello');
+    await click(q('chat-send'));
+    await show(`c${++threads}`);
+    await push({ type: 'starting', message: message('hello') });
+    await act(async () => started(threadId));
+    await mounted.rerender(element({ threadId }));
+    await click(q('chat-stop'));
+    expect(interrupt).not.toHaveBeenCalled();
+    ahead += 500;
+    await click(q('chat-stop'));
+    expect(interrupt.mock.calls).toEqual([[threadId]]);
   });
 
   it('starts it also when the user is in another thread before the picture is there', async () => {

@@ -11,6 +11,7 @@ import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
 import { batchWith, NO_BATCH, paged, placeOf, type Batch } from './pendingBatch';
 import { draftFor, draftKey, hasChoices, isWritten } from './questionDraft';
+import { noteShownCard } from './questionAnswer';
 import { useThread } from './threadIndex';
 import { usePendingApprovals, type PendingEntry } from './threadStore';
 import './cards/cards.css';
@@ -68,7 +69,11 @@ function Pending({ threadId }: { threadId: string }): JSX.Element {
   const hasMore = batch.waiting.length > 1;
   const cardOnScreen = () => box.current?.querySelector<HTMLElement>('.chat-pending__card:not([hidden]) > .chat-request');
 
-  useLayoutEffect(() => cardsMoved(box.current!), [shown]);
+  useLayoutEffect(() => {
+    cardsMoved(box.current!);
+    noteShownCard(threadId, shown);
+    return () => noteShownCard(threadId, null);
+  }, [shown]);
 
   useEffect(() => {
     const card = cardOnScreen();

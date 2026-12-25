@@ -1,5 +1,5 @@
 /** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { displayCombo, parseDefault } from '../../../shared/shortcuts';
@@ -20,6 +20,7 @@ import { ComposerQuotes, QueuedText } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
+import { useShownCard } from './questionAnswer';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { usePendingApprovals, useThreadValue } from './threadStore';
 import { chatWire } from './wire';
@@ -82,8 +83,23 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   const isCardUp = usePendingApprovals(threadId).length > 0;
   /** The user opened the one line that stands for the messages while a card waits. */
   const [isOpened, setOpened] = useState(false);
-  useEffect(() => { if (!isCardUp) setOpened(false); }, [isCardUp]);
   const isLine = isCardUp && !isOpened && editing === null;
+  const panel = useRef<HTMLElement>(null);
+  const line = useRef<HTMLButtonElement>(null);
+  /** The focus was in the panel that was folded. */
+  const hadFocus = useRef(false);
+  function fold(): void {
+    hadFocus.current = isCardUp && panel.current?.contains(document.activeElement) === true;
+    setOpened(false);
+  }
+  // Another card needs the height again; what is edited stays open.
+  const shownCard = useShownCard(threadId);
+  useEffect(() => { if (!isCardUp || editing === null) fold(); }, [isCardUp, shownCard]);
+  useLayoutEffect(() => {
+    if (isLine && hadFocus.current) line.current?.focus();
+    hadFocus.current = false;
+  }, [isLine]);
+  const editHint = useId();
   const list = useRef<HTMLOListElement>(null);
   /** The message whose row gets the focus back: moving it in the document takes it away. */
   const focused = useRef<string | null>(null);
@@ -222,7 +238,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
   if (isLine) {
     return (
       <Button
-        variant="ghost" size="sm" iconRight="chevron-down" className="chat-queue-line" aria-expanded={false} testId="chat-queue-line"
+        ref={line} variant="ghost" size="sm" iconRight="chevron-down" className="chat-queue-line" aria-expanded={false} testId="chat-queue-line"
         onClick={() => {
           focused.current = items[0].id;
           setOpened(true);
@@ -233,11 +249,11 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     );
   }
   return (
-    <section className="chat-queue" aria-label={title} data-testid="chat-queue">
+    <section ref={panel} className="chat-queue" aria-label={title} data-testid="chat-queue">
       <div className="chat-queue__head">
         {/* One line: why they wait says more than that they do. */}
         {!(next && reason) && <div className="chat-queue__title">{title}</div>}
-        <div className="chat-queue__wait" role="status" data-testid="chat-queue-wait">{next && reason && tr(reason)}</div>
+        <div className="chat-queue__wait" role="status" title={next && reason ? tr(reason) : undefined} data-testid="chat-queue-wait">{next && reason && tr(reason)}</div>
         <span className="sr-only" role="status">{place}</span>
         {next && !editing && wait && (
           <Button
@@ -251,6 +267,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
             {tr('Wznów')}
           </Button>
         )}
+        {isCardUp && !editing && <IconButton icon="chevron-down" size="sm" className="chat-queue__fold" aria-expanded label={tr('Zwiń')} testId="chat-queue-fold" onClick={fold} />}
+        <span id={editHint} hidden>{tr('Edytuj')}</span>
       </div>
       <ol ref={list} className="chat-queue__list" onDragOver={(e) => { if (dragged.current) e.preventDefault(); }}>
         {items.map((item, i) => {
@@ -321,7 +339,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
                 }}
               >
                 <Button
-                  variant="ghost" className="chat-queue__row" data-row={id} aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} testId={`chat-queue-edit-${id}`}
+                  variant="ghost" className="chat-queue__row" data-row={id} aria-describedby={editHint} aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} testId={`chat-queue-edit-${id}`}
                   onKeyDown={(e) => onRowKey(e, id)} onClick={() => setEditing(editOf(item))}
                 >
                   <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />

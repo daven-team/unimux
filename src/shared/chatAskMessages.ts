@@ -5,6 +5,8 @@ export const chatAskMessages = {
   'Napisz do grupy albo do jednej osoby: @{name}': ['Write to the group or to one of them: @{name}', 'Schreib der Gruppe oder nur einem: @{name}', 'Escribe al grupo o solo a uno: @{name}', 'Écrivez au groupe ou à un seul : @{name}', 'Escreva ao grupo ou só a um: @{name}'],
   'Napisz, co zrobić inaczej': ['Say what to do instead', 'Schreib, was stattdessen passieren soll', 'Escribe qué hacer en su lugar', 'Dites quoi faire à la place', 'Escreva o que fazer em vez disso'],
   'Odmów i wyślij': ['Deny and send', 'Ablehnen und senden', 'Denegar y enviar', 'Refuser et envoyer', 'Recusar e enviar'],
+  'Wyślesz to jako odmowę': ['This will be sent as a refusal', 'Das wird als Ablehnung gesendet', 'Se enviará como un rechazo', 'Ce sera envoyé comme un refus', 'Será enviado como uma recusa'],
+  'Pomiń wszystkie': ['Skip all', 'Alle überspringen', 'Omitir todas', 'Tout ignorer', 'Ignorar todas'],
   'Żeby się zgodzić, kliknij {button}': ['To agree, click {button}', 'Zum Zustimmen auf {button} klicken', 'Para aceptar, haz clic en {button}', 'Pour accepter, cliquez sur {button}', 'Para aceitar, clique em {button}'],
   'Dodaj plik lub obraz': ['Add a file or an image', 'Datei oder Bild hinzufügen', 'Añadir un archivo o una imagen', 'Ajouter un fichier ou une image', 'Adicionar um ficheiro ou uma imagem'],
   'Użyj umiejętności lub promptu': ['Use a skill or a prompt', 'Skill oder Prompt verwenden', 'Usar una habilidad o un prompt', 'Utiliser une compétence ou un prompt', 'Usar uma habilidade ou um prompt'],

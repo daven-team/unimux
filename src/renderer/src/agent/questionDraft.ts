@@ -39,8 +39,21 @@ export function choosingOwn(q: ApprovalQuestion, draft: AnswerDraft, isOwn: bool
 /** Whether the composer may take the answer: never a secret, which is written only in its card. */
 export const isWritten = (q: ApprovalQuestion): boolean => q.secret !== true && (!hasChoices(q) || takesOwn(q));
 
+/** A, B, C. More choices than letters go on with numbers. */
+export const letterOf = (at: number): string => (at < 26 ? String.fromCharCode(65 + at) : String(at + 1));
+
+/** The choice a text names: by its own words or by the letter of its row. */
+function namedChoice({ choices = [] }: ApprovalQuestion, text: string): string | undefined {
+  const said = text.toLowerCase();
+  return choices.find((choice) => choice.toLowerCase() === said) ?? (/^[a-z]$/.test(said) ? choices.find((_, at) => letterOf(at).toLowerCase() === said) : undefined);
+}
+
 /** The draft once the user wrote their answer: it stands beside the picked choices where several count, else in their place. */
-export const inWords = (q: ApprovalQuestion, draft: AnswerDraft, own: string): AnswerDraft => ({ ...choosingOwn(q, draft, true), own });
+export function inWords(q: ApprovalQuestion, draft: AnswerDraft, own: string): AnswerDraft {
+  const choice = namedChoice(q, own);
+  if (choice === undefined) return { ...choosingOwn(q, draft, true), own };
+  return q.multiSelect && draft.picked.includes(choice) ? draft : picking(q, draft, choice);
+}
 
 /** The answer to one question; `null` while it has none. Several choices stay a list, so a comma in one parts nothing. */
 export function answerOf(q: ApprovalQuestion, draft: AnswerDraft = NO_ANSWER): string | string[] | null {

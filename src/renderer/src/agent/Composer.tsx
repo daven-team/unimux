@@ -38,7 +38,7 @@ import { ComposerQuotes } from './ComposerQuotes';
 import { withFolderTrust } from './folderTrust';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
-import { fieldCard, hintConsent, isConsent, takeText, useCardOfField, useConsentHint, type FieldCard } from './questionAnswer';
+import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
 import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
@@ -114,6 +114,10 @@ interface MessageBoxProps {
   onSend: (input: UserInput, mode: SendMode) => void;
 }
 
+/** When the last message went out from a composer: the button under the pointer may be another one since, also that of the thread
+ *  which the message began. */
+let sentAt = -Infinity;
+
 /** What the button that sends does, in words. */
 const SEND: Record<FieldCard['kind'], MessageKey> = { question: 'Odpowiedz', permission: 'Odmów i wyślij' };
 
@@ -141,8 +145,6 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const picked = enterChoice(choices, text.slice(1));
   const isLocked = starting || due;
   const sendKey = useStore((st) => agentModeSettingsOf(st.s.settings).sendKey);
-  /** When the last message went out from here: the button under the pointer may be another one since. */
-  const sentAt = useRef(-Infinity);
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
     field.current = el;
@@ -178,7 +180,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     if (isAdding(now)) return sendWhenAdded(id, () => latestSend.current(mode));
     if (!now.text.trim() && now.attachments.length === 0) return;
     setSlash(false);
-    sentAt.current = performance.now();
+    setIsListed(false);
+    sentAt = performance.now();
     onSend({ text: withQuotes(now.quotes, now.text.trim()), attachments: [...now.attachments] }, mode);
     field.current?.focus();
   }
@@ -246,8 +249,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     }
   }
 
-  /** Pictures go with the message, the paths of all other files into its text. */
-  async function addFiles(files: readonly DroppedFile[]): Promise<number> {
+  /** Pictures go with the message, the paths of all other files into its text. `card`: what the user wrote for when they came. */
+  async function addFiles(files: readonly DroppedFile[], card: string | null): Promise<number> {
     const { pictures, others } = splitDrop(files, sees);
     const { attachments: had } = contentOf(id);
     const refused = await Promise.all(pictures.map(async (file) => {
@@ -261,28 +264,30 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
     // An "@" in the middle of a word names no file.
     const { text: written } = contentOf(id);
     const before = written.slice(0, field.current?.selectionStart ?? written.length);
-    if (inserted) insertAtCaret(id, field, /\S$/.test(before) ? ` ${inserted}` : inserted);
+    if (inserted) writing(card, () => insertAtCaret(id, field, /\S$/.test(before) ? ` ${inserted}` : inserted));
     else field.current?.focus();
     return skipped;
   }
 
   const addDrop = (drop: FileDrop): Promise<void> => add(async () => {
+    const card = writesFor(id);
     const dropped = await readDrop(drop, place);
     if (!dropped) {
       toast(say('Nie udało się dodać ścieżki.'), 'error');
       return false;
     }
     if (dropped.cut) toast(say('Dodano pierwsze {count} ścieżek', { count: MAX_DROP_ITEMS }));
-    const skipped = dropped.rejected + await addFiles(dropped.files);
+    const skipped = dropped.rejected + await addFiles(dropped.files, card);
     if (skipped > 0) toast(say('Pominięto elementy, których nie można dodać: {count}', { count: skipped }), 'error');
     return skipped === 0;
   });
 
   async function choose(): Promise<void> {
+    const card = writesFor(id);
     const abs = await window.mc.openFileDialog();
     if (abs === null) return field.current?.focus();
     await add(async () => {
-      const isThere = await addFiles([{ kind: 'file', abs, size: null }]) === 0;
+      const isThere = await addFiles([{ kind: 'file', abs, size: null }], card) === 0;
       if (!isThere) toast(say('Nie udało się dodać ścieżki.'), 'error');
       return isThere;
     });
@@ -308,7 +313,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
   /** Stops the agent, unless the click is the second one of two on the button that sent: this one came in its place. */
   function onStop(): void {
-    if (performance.now() - sentAt.current >= TWICE_MS) stop?.run();
+    if (performance.now() - sentAt >= TWICE_MS) stop?.run();
   }
 
   function openPlus(at: HTMLElement): void {
@@ -395,7 +400,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
             aria-describedby={quotes.length > 0 ? quotesId : undefined}
             testId="chat-composer"
             onChange={(next) => {
-              changeContent(id, { text: next });
+              writing(writesFor(id), () => changeContent(id, { text: next }));
+              setIsListed(false);
               if (!next.startsWith('/')) setSlash(false);
             }}
             onKeyDown={onKeyDown}
@@ -465,15 +471,19 @@ function useLibraryTarget(id: string, title: string, field: Field, take: (text: 
   }, [isShown, id, title, field]);
 }
 
-/** One line above the field: how to agree, for a user who did it in words, or that the agent cannot read a message yet, once there is one. */
-function HeldHint({ threadId }: { threadId: string }) {
+/** Words never allow anything: a yes stays in the field, and the line above it names the button to press. */
+const isYesTo = (card: FieldCard, text: string): boolean => card.kind === 'permission' && card.allow !== null && isConsent(text);
+
+/** One line above the field: that its text refuses, or how to agree when it says yes, or that the agent cannot read a message yet, once there is one. */
+function HeldHint({ threadId, card }: { threadId: string; card: FieldCard | null }) {
   const { tr } = useI18n();
-  const allow = useConsentHint(threadId);
-  const isForCard = useCardOfField(threadId) !== null;
   const held = useThreadValue(threadId, heldMessage);
-  const isWriting = useComposerContent(threadId).text.trim() !== '';
-  const isHeld = held === 'sent' || held === 'open' && isWriting && !isForCard;
-  const hint = allow ? tr('Żeby się zgodzić, kliknij {button}', { button: tr(allow) }) : isHeld ? tr('Agent przeczyta wiadomość, gdy odpowiesz na prośbę powyżej.') : undefined;
+  const { text, attachments } = useComposerContent(threadId);
+  const isWriting = text.trim() !== '';
+  const isHeld = held === 'sent' || held === 'open' && (isWriting || attachments.length > 0) && !card;
+  let hint: string | undefined;
+  if (card?.kind === 'permission' && isWriting) hint = isYesTo(card, text) ? tr('Żeby się zgodzić, kliknij {button}', { button: card.allow! }) : tr('Wyślesz to jako odmowę');
+  else if (isHeld) hint = tr('Agent przeczyta wiadomość, gdy odpowiesz na prośbę powyżej.');
   // A low window cuts it to one line.
   return (
     <div className={hint ? 'chat-composer__hint' : 'sr-only'} role="status" title={hint} data-testid="chat-held">
@@ -517,7 +527,6 @@ function ThreadComposer({ threadId }: { threadId: string }) {
 
   const { name } = useAgent(thread?.agentRef ?? '', thread?.provider);
   const card = useCardOfField(threadId);
-  const isInChannel = thread?.channelId !== undefined;
   const placeholder = usePlaceholder(thread ? name : '', card);
 
   async function send(input: UserInput, mode: SendMode = 'steer'): Promise<void> {
@@ -536,10 +545,11 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     rememberSent(threadId, input.text);
     changeContent(threadId, { failure: undefined, sending: input });
     flushComposerDrafts();
+    const card = writesFor(threadId);
     const taken = await takeText(threadId, input.text);
     if (taken === 'next') return void await send(input);
     changeContent(threadId, { sending: undefined });
-    if (taken === 'failed') returnToContent(threadId, input);
+    if (taken === 'failed') writing(card, () => returnToContent(threadId, input));
   }
 
   async function stop(): Promise<void> {
@@ -564,10 +574,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     canWait: canStop && !isStopping && caps?.steer === true,
     stop: canStop ? { isStopping, run: () => void stop() } : undefined,
     onSend(input, mode) {
-      const isForCard = mode === 'steer' && input.attachments.length === 0 && !(isInChannel && startsWithMention(input.text));
-      const taker = isForCard ? fieldCard(threadId) : null;
-      // Words never allow anything.
-      if (taker?.kind === 'permission' && isConsent(input.text)) return hintConsent(threadId);
+      const taker = mode === 'steer' ? fieldCard(threadId) : null;
+      if (taker && isYesTo(taker, input.text)) return;
       changeContent(threadId, { text: '', attachments: [], quotes: undefined });
       void (taker ? answer(input) : send(input, mode));
     },
@@ -576,7 +584,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
-      <HeldHint threadId={threadId} />
+      <HeldHint threadId={threadId} card={card} />
       {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} />}
     </div>
   );

@@ -170,6 +170,121 @@ describe('a question and the field', () => {
   });
 });
 
+describe('the card of a question and what is written for it', () => {
+  const some = { id: 'm', text: 'Which ones?', choices: ['a1', 'b1'], multiSelect: true };
+  const answers = () => respond.mock.calls.map((c) => c[1].answers);
+  const isDisabled = (testId: string) => (q(testId) as HTMLButtonElement).disabled;
+
+  it('takes no draft from before for the next question of a set', async () => {
+    await write('by the way');
+    await askQuestion(which, { id: 'name', text: 'Which name?' });
+    await click(q('question-choice-db-0'));
+    q('question-next-r1').focus();
+    await click(q('question-next-r1'));
+    // The caret is there, and the draft is still a message.
+    expect(document.activeElement).toBe(field());
+    expect(q('chat-send').getAttribute('aria-label')).toBe('Send message');
+    await click(q('question-submit-r1'));
+    expect([answers(), field().value]).toEqual([[{ db: 'sqlite' }], 'by the way']);
+  });
+
+  it('takes the words along with its button, beside several choices and in place of the only one', async () => {
+    await askQuestion(some);
+    expect(isDisabled('question-submit-r1')).toBe(true);
+    await click(q('question-other-m'));
+    await write('also c');
+    expect(isDisabled('question-submit-r1')).toBe(false);
+    await click(q('question-choice-m-0'));
+    await click(q('question-submit-r1'));
+    expect([answers(), field().value]).toEqual([[{ m: ['a1', 'also c'] }], '']);
+    await done();
+    await ask({ requestId: 'r2', kind: 'question', summary: 'x', details: null, options: answering, questions: [which, { ...which, id: 'on' }] });
+    await click(q('question-choice-db-0'));
+    await click(q('question-other-db'));
+    await write('mysql');
+    await click(q('question-next-r2'));
+    // The one that is said last counts.
+    await write('mysql');
+    await click(q('question-choice-on-1'));
+    await click(q('question-submit-r2'));
+    expect([answers()[1], field().value]).toEqual([{ db: 'mysql', on: 'postgres' }, 'mysql']);
+  });
+
+  it('keeps what is written while the words are on their way, and gives them back when they stay', async () => {
+    let answer = (_: unknown) => {};
+    respond.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await askQuestion(some);
+    await write('also c');
+    await click(q('question-submit-r1'));
+    expect(field().value).toBe('');
+    await act(async () => answer({ ok: false, code: 'failed', message: 'gone' }));
+    expect([field().value, q('chat-send').getAttribute('aria-label')]).toEqual(['also c', 'Answer']);
+    respond.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click(q('question-submit-r1'));
+    await write('by the way');
+    await act(async () => answer({ ok: true }));
+    expect([answers(), field().value]).toEqual([[{ m: ['also c'] }, { m: ['also c'] }], 'by the way']);
+  });
+
+  it('gives an answer in words back after "Back"', async () => {
+    await askQuestion(some, { id: 'name', text: 'Which name?' }, which);
+    await write('oops');
+    await enter();
+    await write('atlas');
+    await enter();
+    await click(q('question-back-r1'));
+    expect(q('question-other-m')).toBeNull();
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('question-clear-name'));
+    expect([q('question-clear-name'), document.activeElement]).toEqual([null, field()]);
+    await click(q('question-back-r1'));
+    const other = () => q('question-other-m').getAttribute('aria-pressed');
+    expect(other()).toBe('true');
+    await click(q('question-choice-m-0'));
+    await click(q('question-other-m'));
+    expect(other()).toBe('false');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('question-next-r1'));
+    await click(q('question-next-r1'));
+    await click(q('question-choice-db-0'));
+    await click(q('question-submit-r1'));
+    expect(answers()).toEqual([{ m: ['a1'], db: 'sqlite' }]);
+  });
+
+  it('knows a choice by the letter of its row and by its name', async () => {
+    await askQuestion(which, some, { ...which, id: 'on' }, { ...which, id: 'lang' });
+    await write('b');
+    await enter();
+    await click(q('question-choice-m-0'));
+    await write('A');
+    await enter();
+    await write('Postgres');
+    await enter();
+    // The row "something else" is no choice: this is a word of the user.
+    await write('C');
+    await enter();
+    expect(answers()).toEqual([{ db: 'postgres', m: ['a1'], on: 'postgres', lang: 'C' }]);
+  });
+
+  it('says that it skips all questions of a set', async () => {
+    await askQuestion(which);
+    expect(q('approval-option-no').textContent).toBe('Skip');
+    await done();
+    await ask({ requestId: 'r2', kind: 'question', summary: 'x', details: null, options: answering, questions: [which, some] });
+    expect(q('approval-option-no').textContent).toBe('Skip all');
+  });
+
+  it('leaves the field to messages while a choice is on its way', async () => {
+    answerQuestion.mockReturnValueOnce(new Promise(() => undefined));
+    await push({ type: 'itemStarted', item: { id: 'q1', turnId: `${threadId}:1`, startedAt: 1, endedAt: null, kind: 'question', state: 'open', questions: [some] } });
+    await click(q('question-choice-m-0'));
+    await click(q('question-submit-q1'));
+    await write('and use version 3');
+    await enter();
+    expect([answerQuestion.mock.calls.length, send.mock.calls, field().value]).toEqual([1, [message('and use version 3')], '']);
+  });
+});
+
 describe('a permission and the field', () => {
   it('refuses with the words of the user, which go to Claude with the refusal', async () => {
     await ask();
@@ -186,7 +301,8 @@ describe('a permission and the field', () => {
     await ask();
     await write('use pnpm');
     await enter();
-    expect([calls, respond.mock.calls, send.mock.calls]).toEqual([['respond', 'send'], [['r1', { optionId: 'no', note: 'use pnpm' }]], [message('use pnpm')]]);
+    // The message says it: the refusal does not say it once more.
+    expect([calls, respond.mock.calls, send.mock.calls]).toEqual([['respond', 'send'], [['r1', { optionId: 'no' }]], [message('use pnpm')]]);
   });
 
   it('sends nothing after a refusal that did not go out', async () => {
@@ -216,7 +332,7 @@ describe('a permission and the field', () => {
     expect(q('chat-held').textContent).toBe('To agree, click Allow');
     expect(await axeViolations(mounted.container)).toEqual([]);
     await write('Tak!, but later');
-    expect(q('chat-held').textContent).toBe('');
+    expect(q('chat-held').textContent).toBe('This will be sent as a refusal');
     await done();
     await ask({ requestId: 'r2', kind: 'plan', summary: 'x', details: '1. a' });
     await write('');
@@ -226,6 +342,105 @@ describe('a permission and the field', () => {
     // Later it is an ordinary message.
     await enter({ ctrlKey: true });
     expect(send.mock.calls.map((c) => c[2])).toEqual(['queue']);
+  });
+
+  it('names the button as it is drawn, and none where there is none', async () => {
+    await provider('gemini');
+    await ask({ options: [{ id: 'all', label: 'Allow all edits', kind: 'allowSession' }, { id: 'ok', label: 'Yes, proceed', kind: 'allowOnce' }, { id: 'no', label: 'No (esc)', kind: 'deny' }] });
+    await write('tak');
+    expect(q('chat-held').textContent).toBe('To agree, click Yes, proceed');
+    await write('');
+    await done();
+    await ask({ requestId: 'r2', options: [{ id: 's', label: 'Zezwalaj na wszystkie polecenia {tool} w tej sesji', kind: 'allowSession', labelParams: { tool: 'Bash' } }, options[1]] });
+    await write('tak');
+    expect(q('chat-held').textContent).toBe('To agree, click Allow all Bash commands in this session');
+    await write('');
+    await done('r2');
+    await ask({ requestId: 'r3', options: [options[1]] });
+    await write('tak');
+    expect(q('chat-held').textContent).toBe('This will be sent as a refusal');
+  });
+
+  it('forgets a yes in words once its button is pressed', async () => {
+    await ask();
+    await write('tak');
+    await enter();
+    await click(q('approval-option-once'));
+    expect([respond.mock.calls, field().value]).toEqual([[['r1', { optionId: 'once' }]], '']);
+    await done();
+    await ask({ requestId: 'r2' });
+    expect(field().placeholder).toBe('Say what to do instead');
+    // Other words stay: nobody has read them yet.
+    await write('tak, but later');
+    await click(q('approval-option-once'));
+    expect(field().value).toBe('tak, but later');
+  });
+
+  it('refuses with no text that the user did not write for it', async () => {
+    const { seedRequest } = await import(/* @vite-ignore */ `${src}agent/chatRequests`);
+    await ask();
+    await act(async () => seedRequest(threadId, 'Commit the changes'));
+    expect([field().value, q('chat-send').getAttribute('aria-label')]).toEqual(['Commit the changes', 'Send message']);
+    await enter();
+    expect([respond.mock.calls.length, send.mock.calls]).toEqual([0, [message('Commit the changes')]]);
+    // Nor with one that takes the place of a refusal.
+    await write('no, use');
+    await act(async () => seedRequest(threadId, 'Commit the changes'));
+    await enter();
+    expect([respond.mock.calls.length, send.mock.calls.length]).toEqual([0, 2]);
+  });
+
+  it.each([{}, { ctrlKey: true }])('refuses with no message that came back unsent %o', async (key) => {
+    await write('and the docs');
+    await ask();
+    send.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'gone' });
+    await enter(key);
+    expect(field().value).toBe('and the docs');
+    await enter();
+    expect([respond.mock.calls.length, send.mock.calls.length]).toEqual([0, 2]);
+  });
+
+  it('refuses with no edit of a waiting message that lost its place', async () => {
+    await push({ type: 'queueChanged', items: [{ id: 'a', text: 'A', attachments: [], createdAt: 1 }] });
+    await click(q('chat-queue-edit-a'));
+    await ask();
+    await typeInto(q('chat-queue-item-a').querySelector('textarea')!, 'new words');
+    await push({ type: 'queueChanged', items: [] });
+    expect(field().value).toBe('new words');
+    await enter();
+    expect([respond.mock.calls.length, send.mock.calls]).toEqual([0, [message('new words')]]);
+  });
+
+  it('says what the button does with a picture and with a message for a member', async () => {
+    const { changeContent } = await import('../src/renderer/src/agent/composerContent');
+    const says = () => [q('chat-send').getAttribute('aria-label'), q('chat-held').textContent];
+    const isMessage = ['Send message', 'The agent reads the message once you answer the request above.'];
+    await ask();
+    await write('like this');
+    expect(says()).toEqual(['Deny and send', 'This will be sent as a refusal']);
+    await act(async () => changeContent(threadId, { attachments: [image as never] }));
+    expect(says()).toEqual(isMessage);
+    await act(async () => changeContent(threadId, { attachments: [] }));
+    expect(says()[0]).toBe('Deny and send');
+    Object.assign(window.mc.chat, { channels: { list: async () => [] } });
+    await provider('claude', { channelId: 'ch' });
+    await write('@reviewer look');
+    expect(says()).toEqual(isMessage);
+  });
+
+  it('takes what is written while its answer is on its way for a message', async () => {
+    let answer = (_: unknown) => {};
+    respond.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await ask();
+    await click(q('approval-option-once'));
+    await write('and use version 3');
+    expect(q('chat-send').getAttribute('aria-label')).toBe('Send message');
+    // Also when the answer did not go out after all.
+    await act(async () => answer({ ok: false, code: 'failed', message: 'gone' }));
+    expect(q('chat-send').getAttribute('aria-label')).toBe('Send message');
+    await enter();
+    expect([respond.mock.calls.length, send.mock.calls]).toEqual([1, [message('and use version 3')]]);
+    expect(field().placeholder).toBe('Say what to do instead');
   });
 
   it('gives a message for a member of a group to that one', async () => {
@@ -238,8 +453,10 @@ describe('a permission and the field', () => {
   });
 
   it('knows a yes in every language of the app, and nothing more', () => {
-    for (const yes of ['tak', 'OK.', 'Zgoda', 'zezwól', 'yes', 'go ahead!', 'ja', 'In Ordnung', 'sí', 'vale', 'oui', 'd\u2019accord', 'Bien s\u00fbr', 'sim', 'est\u00e1 bem', '\u{1f44d}', '\u{1f44d}\u{1f3fd}']) expect([yes, isConsent(yes)]).toEqual([yes, true]);
-    for (const no of ['nie', 'no', 'nein', 'non', 'n\u00e3o', 'tak, ale u\u017cyj pnpm', 'ok?? why', '', '\u{1f44e}', '...']) expect([no, isConsent(no)]).toEqual([no, false]);
+    for (const yes of ['tak', 'OK.', 'Zgoda', 'zezwól', 'yes', 'go ahead!', 'ja', 'In Ordnung', 'sí', 'vale', 'oui', 'd\u2019accord', 'Bien s\u00fbr', 'sim', 'est\u00e1 bem', '\u{1f44d}', '\u{1f44d}\u{1f3fd}',
+      'tak, zrób to', 'tak proszę', 'ok, dawaj', 'tak tak', 'ok dzięki', 'yes please', 'ok go ahead', 'działaj', 'ja, bitte', 'oui, merci', "oui, s'il te plaît",
+      'proceed', 'continue', 'kontynuuj', 'weiter', 'accept', 'confirm', '> run it?\n\ntak']) expect([yes, isConsent(yes)]).toEqual([yes, true]);
+    for (const no of ['nie', 'no', 'nein', 'non', 'n\u00e3o', 'tak, ale u\u017cyj pnpm', 'ok?? why', '', 'dzięki', 'nie, dzięki', 'yes, but use pnpm', '> tak\n\nnie', '\u{1f44e}', '...']) expect([no, isConsent(no)]).toEqual([no, false]);
   });
 });
 
@@ -260,6 +477,26 @@ describe('waiting messages under a card', () => {
     await done();
     await ask({ requestId: 'r2' });
     expect(q('chat-queue-line')).not.toBeNull();
+  });
+
+  it('fold again with their button, and when another card comes', async () => {
+    await queued('a', 'b');
+    await ask();
+    await ask({ requestId: 'r2' });
+    await click(q('chat-queue-line'));
+    expect(q('chat-queue-fold').getAttribute('aria-expanded')).toBe('true');
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-queue-fold'));
+    // The focus was on the row that is gone.
+    expect(document.activeElement).toBe(q('chat-queue-line'));
+    await click(q('chat-queue-line'));
+    await done();
+    expect([q('chat-queue'), document.activeElement]).toEqual([null, q('chat-queue-line')]);
+    await click(q('chat-queue-line'));
+    await click(q('chat-queue-edit-a'));
+    await ask({ requestId: 'r3' });
+    await done('r2');
+    expect([q('chat-queue-fold'), q('chat-queue-item-a').querySelector('textarea')]).toEqual([null, expect.anything()]);
   });
 
   it('stay open while one of them is edited', async () => {
