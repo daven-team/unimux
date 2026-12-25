@@ -91,6 +91,33 @@ import { requestMessages } from './requestMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
 import { agentRemovalMessages } from './agentRemovalMessages';
+import { calmCommonMessages } from './calmCommonMessages';
+import { frameMessages } from './frameMessages';
+import { chatRowsMessages } from './chatRowsMessages';
+import { chatAskMessages } from './chatAskMessages';
+import { chatHeadMessages } from './chatHeadMessages';
+import { modelMessages } from './modelMessages';
+import { chatListMessages } from './chatListMessages';
+import { cliCellMessages } from './cliCellMessages';
+import { cliStripMessages } from './cliStripMessages';
+import { behaviourMessages } from './behaviourMessages';
+import { controlMessages } from './controlMessages';
+import { dataViewMessages } from './dataViewMessages';
+import { gitFilesMessages } from './gitFilesMessages';
+import { sshPanelMessages } from './sshPanelMessages';
+import { newAgentMessages } from './newAgentMessages';
+import { agentPanelMessages } from './agentPanelMessages';
+import { settingsCalmMessages } from './settingsCalmMessages';
+import { islandMessages } from './islandMessages';
+import { dockMessages } from './dockMessages';
+import { smallChatMessages } from './smallChatMessages';
+import { providerPageMessages } from './providerPageMessages';
+import { limitsMessages } from './limitsMessages';
+import { dashboardCalmMessages } from './dashboardCalmMessages';
+import { automationsMessages } from './automationsMessages';
+import { skillsCalmMessages } from './skillsCalmMessages';
+import { teamCalmMessages } from './teamCalmMessages';
+import { calmMessages } from './calmMessages';
 /** Without `as const`: with the text of every row in it this type is longer than the compiler can write out (TS7056). */
 export const messages = {
   ...accountSwitchMessages,
@@ -168,6 +195,33 @@ export const messages = {
   ...chatComposerMessages,
   ...agentDefMessages,
   ...agentRemovalMessages,
+  ...calmCommonMessages,
+  ...frameMessages,
+  ...chatRowsMessages,
+  ...chatAskMessages,
+  ...chatHeadMessages,
+  ...modelMessages,
+  ...chatListMessages,
+  ...cliCellMessages,
+  ...cliStripMessages,
+  ...behaviourMessages,
+  ...controlMessages,
+  ...dataViewMessages,
+  ...gitFilesMessages,
+  ...sshPanelMessages,
+  ...newAgentMessages,
+  ...agentPanelMessages,
+  ...settingsCalmMessages,
+  ...islandMessages,
+  ...dockMessages,
+  ...smallChatMessages,
+  ...providerPageMessages,
+  ...limitsMessages,
+  ...dashboardCalmMessages,
+  ...automationsMessages,
+  ...skillsCalmMessages,
+  ...teamCalmMessages,
+  ...calmMessages,
   ...skillsMessages,
   ...mcpServersMessages,
   ...orchestrationMessages,
