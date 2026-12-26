@@ -311,7 +311,10 @@ export const README_SCREENS = {
     const all = Object.fromEntries(Object.keys(INSTALLED).map((id) => [id, { enabled: true }]));
     await app.evaluate(`(${STORE}.update((st) => ({ ...st, settings: { ...st.settings, providers: { ...st.settings.providers, ...${js(all)} } } })), true)`);
     await app.click(tid('settings-section-providers'));
-    await app.until(`${has(tid('provider-update-all'))} && ${Object.keys(INSTALLED).length + 2} <= document.querySelectorAll('[data-settings-row="providers.connected"] [data-testid^="provider-row-"]').length && !/Łączenie/.test(${q('[data-settings-row="providers.connected"]')}.textContent)`, 'the providers with their updates', 60000);
+    // One update: its row says from what to what and has the only button ("Update all" comes with the second one). The demo is in English.
+    const list = '[data-settings-row="providers.connected"]';
+    const rowText = (id) => `(document.querySelector(${js(`${list} ${tid(`provider-row-${id}`)}`)})?.textContent ?? '')`;
+    await app.until(`${rowText('opencode')}.includes('1.4.2 to 1.5.0') && ${has(tid('provider-update-opencode'))} && !${has(tid('provider-update-all'))} && ${Object.keys(INSTALLED).length + 2} <= document.querySelectorAll('${list} [data-testid^="provider-row-"]').length && !/Check|Sign in|Not installed/.test(${q(list)}.textContent)`, 'the providers with the update of one', 60000);
     await app.parkMouse();
     await sleep(500);
   },

@@ -12,7 +12,8 @@
 .ui-work-head__dot { width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; }
 
 .ui-work-head__path { display: contents; font-size: var(--text-md); font-weight: var(--weight-regular); }
-.ui-work-head__step { flex: 0 1e12 auto; box-sizing: border-box; min-width: 2.4em; color: var(--text-secondary); }
+/* A long part keeps two letters, a short one ("src") is no wider than its name; a browser without calc-size takes the first. */
+.ui-work-head__step { flex: 0 1e12 auto; box-sizing: border-box; min-width: 2.4em; min-width: calc-size(max-content, min(size, 2.4em)); color: var(--text-secondary); }
 .ui-work-head__step:last-child { flex-shrink: 1; min-width: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .ui-work-head__step.is-link {
   margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-xs); background: transparent;
