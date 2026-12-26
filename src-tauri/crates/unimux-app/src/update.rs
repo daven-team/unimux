@@ -575,6 +575,19 @@ pub fn schedule_update_cleanup(ctx: &Arc<AppContext>) {
     });
 }
 
+/// A version that failed to install lately is not downloaded and offered again before its time. Every start knows that from the
+/// file, whether it has a gate or not.
+pub fn remember_failed_version(ctx: &AppContext) {
+    let Some(svc) = ctx.update.get() else { return };
+    let state = ctx.state.get();
+    let mode = UpdateMode::parse(state.pointer("/settings/updateMode").and_then(Value::as_str));
+    let failure = gate::read_gate_failure(&ctx.data_dir);
+    let failed = gate::gate_skip_version(failure.as_ref(), VERSION, now_ms() as f64);
+    if let Some(version) = failed.filter(|_| mode != UpdateMode::Manual) {
+        svc.coordinator.block(Some(&version));
+    }
+}
+
 /// `runUpdateGate`: decides whether the startup check runs before the main window. False: start the app now (nothing was
 /// started). True: the gate runs and calls `start_app` when the current version is to start (it never does when the
 /// installer took over).
@@ -585,12 +598,6 @@ pub fn startup_gate(ctx: &Arc<AppContext>, app: &AppHandle, start_app: Arc<dyn F
     let recent = gate::is_active_failure(failure.as_ref(), VERSION, now);
     let state = ctx.state.get();
     let mode = UpdateMode::parse(state.pointer("/settings/updateMode").and_then(Value::as_str));
-    if let Some(f) = &failure
-        && recent
-        && mode != UpdateMode::Manual
-    {
-        svc.coordinator.block(Some(&f.version));
-    }
     let env = GateEnv {
         supported_platform: cfg!(any(windows, target_os = "macos")),
         packaged: svc.active,
@@ -691,4 +698,25 @@ pub fn open_install_window(ctx: &Arc<AppContext>) {
             svc.ui.release(UpdateUiOwner::InstallWindow);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Also without a gate, as in a start that the system made: its menu would offer the version again and again.
+    #[test]
+    fn a_version_that_failed_lately_is_not_offered_again() {
+        let blocked = |settings: Value, failed_at: i64| {
+            let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [], "settings": settings }));
+            gate::write_gate_record(&ctx.data_dir, "99.0.0", failed_at);
+            remember_failed_version(&ctx);
+            let blocked = ctx.update.get().unwrap().coordinator.blocked_version();
+            ctx.saver.stop();
+            blocked
+        };
+        assert_eq!(blocked(json!({ "updateMode": "ask" }), now_ms()).as_deref(), Some("99.0.0"));
+        assert_eq!(blocked(json!({ "updateMode": "ask" }), 1), None, "it was long ago");
+        assert_eq!(blocked(json!({}), now_ms()), None, "the user asks for each update");
+    }
 }

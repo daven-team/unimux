@@ -370,6 +370,10 @@ fn main() {
             if code.is_none() && (run_ctx.lifecycle.is_gating() || run_ctx.lifecycle.rebuild.runs()) {
                 return;
             }
+            // Its last window went while it winds down: nobody asked for anything.
+            if run_ctx.lifecycle.is_quitting() {
+                return;
+            }
             lifecycle::request_quit(&run_ctx, lifecycle::QuitSource::Request);
         }
         RunEvent::Exit => {
@@ -416,6 +420,8 @@ fn gate_or_start(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result
             startup::mark_started();
         });
     });
+    // Also for a start without a window: its menu must not offer what has just failed.
+    update::remember_failed_version(ctx);
     // A start without a window asks nothing: the update waits in the menu of the icon and in the window.
     if ctx.background.starts_hidden() || !update::startup_gate(ctx, app, start_later) {
         ctx.mark("update-gate-done");
