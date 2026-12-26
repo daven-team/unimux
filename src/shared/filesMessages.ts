@@ -87,7 +87,6 @@ export const filesMessages = {
   'Wszystkie karty': ['All tabs', 'Alle Tabs', 'Todas las pestañas', 'Tous les onglets', 'Todos os separadores'],
   'Przewiń karty w lewo': ['Scroll tabs left', 'Tabs nach links scrollen', 'Desplazar pestañas a la izquierda', 'Faire défiler les onglets vers la gauche', 'Deslocar separadores para a esquerda'],
   'Przewiń karty w prawo': ['Scroll tabs right', 'Tabs nach rechts scrollen', 'Desplazar pestañas a la derecha', 'Faire défiler les onglets vers la droite', 'Deslocar separadores para a direita'],
-  'Kolor projektu': ['Project color', 'Projektfarbe', 'Color del proyecto', 'Couleur du projet', 'Cor do projeto'],
   // Preview tabs: a single click opens a file in the one preview tab (its title in italics), the next file replaces it.
   'Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje ją na stałe.': [
     'Preview: the next file you click replaces this tab. Double-click to keep it.',

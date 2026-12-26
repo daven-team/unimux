@@ -94,12 +94,12 @@ try {
 
   // 1. Both projects' grids are tabs of the strip.
   await app.until(`document.querySelectorAll(${js(GRID_TAB)}).length === 4`, 'four grid tabs');
-  const tabs = await app.evaluate(`[...document.querySelectorAll(${js(GRID_TAB)})].map((t) => ({ id: t.dataset.workspaceId, project: t.dataset.projectId, label: t.querySelector(${js(tid('tab-label'))})?.textContent, title: t.title, bar: getComputedStyle(t.querySelector(${js(tid('tab-project'))})).backgroundColor }))`);
+  const tabs = await app.evaluate(`[...document.querySelectorAll(${js(GRID_TAB)})].map((t) => ({ id: t.dataset.workspaceId, project: t.dataset.projectId, label: t.querySelector(${js(tid('tab-label'))})?.textContent, title: t.title, icon: getComputedStyle(t.querySelector(${js(tid('tab-type-icon'))})).color }))`);
   const byId = Object.fromEntries(tabs.map((t) => [t.id.slice(5), t]));
   if (byId[T.betaBuild].project !== P.beta || byId[T.alphaNotes].project !== P.alpha) fail(`project ids: ${JSON.stringify(tabs)}`);
   if (byId[T.alphaMain].label !== 'Alpha · Main' || byId[T.betaMain].label !== 'Beta · Main' || byId[T.betaBuild].label !== 'Build') fail(`labels: ${JSON.stringify(tabs)}`);
   if (!byId[T.betaBuild].title.includes('Project: Beta')) fail(`tooltip: ${byId[T.betaBuild].title}`);
-  if (byId[T.alphaNotes].bar !== 'rgb(59, 130, 246)' || byId[T.betaBuild].bar !== 'rgb(34, 197, 94)') fail(`colour bars: ${JSON.stringify(tabs)}`);
+  if (byId[T.alphaNotes].icon !== 'rgb(59, 130, 246)' || byId[T.betaBuild].icon !== 'rgb(34, 197, 94)') fail(`icon colours: ${JSON.stringify(tabs)}`);
   ok('the grids of both projects are tabs of one strip with the project colour, tooltip and a prefix for the shared name');
 
   // Every grid once so its shell starts (only shown cells start), ending on Alpha / Main.
@@ -159,7 +159,10 @@ try {
   await app.screenshot('100-tabs-reordered.png');
   ok('a drag across projects reorders the strip and the order is in state.json; the sidebar list follows the strip');
 
-  // 5. "All tabs" lists the entries grouped by project.
+  // 5. "All tabs", there while the tabs do not fit, lists the entries grouped by project.
+  if (await app.evaluate(`!!document.querySelector(${js(tid('workspace-tabs-all'))})`)) fail('the list of all tabs shows though every tab fits');
+  await app.cdp('Emulation.setDeviceMetricsOverride', { width: 620, height: 700, deviceScaleFactor: 1, mobile: false });
+  await app.until(`!!document.querySelector(${js(tid('workspace-tabs-all'))})`, 'the list of all tabs in a narrow window');
   await app.click(tid('workspace-tabs-all'));
   await app.until(`!!document.querySelector(${js(tid('context-menu'))})`, 'all tabs menu');
   const menu = await app.evaluate(`(document.querySelector(${js(tid('context-menu'))})).innerText`);
@@ -170,6 +173,7 @@ try {
   await app.screenshot('100-tabs-all-menu.png');
   await app.press('Escape');
   await app.evaluate(`(document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })), true)`);
+  await app.cdp('Emulation.clearDeviceMetricsOverride');
   ok(`"All tabs" groups the entries by project: ${JSON.stringify(lines)}`);
 
   // 6. The cells become "agents" (profile cli claude in Settings; the running shells stay shells).
@@ -215,17 +219,17 @@ try {
   await filesShow('notes.txt', 'Alpha files again');
   await app.click(tid('explorer-row-notes.txt'));
   await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.kind === 'file'`, 'file tab in front');
-  // The file tab of Alpha stays in the strip while Beta is on screen (with Alpha's colour); clicking it switches back to Alpha.
+  // The file tab of Alpha stays in the strip while Beta is on screen; clicking it switches back to Alpha.
   const fileSel = `document.querySelector(${js(`${tid('workspace-tabs')} ${TAB}[data-kind="file"]`)})`;
   await selectTab(T.betaBuild);
   await projectIs('Beta', 'Beta with the Alpha file open');
-  const fileTab = await app.evaluate(`(() => { const t = ${fileSel}; return t && { project: t.dataset.projectId, bar: getComputedStyle(t.querySelector(${js(tid('tab-project'))})).backgroundColor, title: t.title }; })()`);
-  if (!fileTab || fileTab.project !== P.alpha || fileTab.bar !== 'rgb(59, 130, 246)' || !fileTab.title.includes('Project: Alpha')) fail(`Alpha file tab while Beta is shown: ${JSON.stringify(fileTab)}`);
+  const fileTab = await app.evaluate(`(() => { const t = ${fileSel}; return t && { project: t.dataset.projectId, title: t.title }; })()`);
+  if (!fileTab || fileTab.project !== P.alpha || !fileTab.title.includes('Project: Alpha')) fail(`Alpha file tab while Beta is shown: ${JSON.stringify(fileTab)}`);
   await app.screenshot('100-tabs-file-other-project.png');
   await app.evaluate(`${fileSel}.click(), true`);
   await projectIs('Alpha', 'the file tab switches to Alpha');
   await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.kind === 'file' && !!document.querySelector(${js(tid('file-editor'))})`, 'file in front again');
-  ok('a file tab of another project stays in the strip with its colour; clicking it switches the project');
+  ok('a file tab of another project stays in the strip and names it in its tooltip; clicking it switches the project');
   await app.screenshot('100-tabs-file-front.png');
   await app.evaluate(`(document.activeElement?.blur(), true)`);
   await key('KeyW', 'W', 87, CTRL | SHIFT);

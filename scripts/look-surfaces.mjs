@@ -688,11 +688,11 @@ export const SURFACES = [
   },
   {
     // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs without pills (--radius-sm), the active one on
-    // --surface-card in --text-primary, the others in --text-secondary. The project chip shows the user's own colour; the
+    // --surface-card in --text-primary, the others in --text-secondary. The icon of a grid may show the user's own colour; the
     // masks of the status marks hold luminance, not paint (as in the `cell` surface).
     id: 'workspace-tabs',
     root: tid('workspace-tabs'),
-    allow: [tid('tab-project'), 'mask'],
+    allow: [tid('tab-project'), '[data-user-color]', 'mask'],
     async open(page) {
       await openApp(page);
     },

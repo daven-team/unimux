@@ -229,9 +229,9 @@ try {
 
   // Second round from the grid tab's menu: only the busy ones checked, "add to the queue" on.
   await main.evaluate(`(() => { const t = document.querySelector(${js(`${tidStart('workspace-tab-')}[data-kind="grid"][data-project-id="p-atlas"]`)}); const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 10, clientY: r.top + 10 })); return true; })()`);
-  await main.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Wyślij prompt do agentów tej siatki'))`, 'tab menu entry');
+  await main.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Wyślij prompt do agentów…'))`, 'tab menu entry');
   await main.shot('06-tab-menu');
-  await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów tej siatki')).click()`);
+  await main.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Wyślij prompt do agentów…')).click()`);
   await main.until(`${rows}.length === 6`, 'dialog from the tab menu') && check(true, 'the grid tab menu opens the dialog');
   await clickButton(main, 'Odznacz wszystkie');
   await main.evaluate(`(() => { for (const r of document.querySelectorAll(${js(ROW)})) { const n = r.querySelector(${js(tid('agent-prompt-name'))}).textContent; if (n === 'Importer' || n === 'Porządki') r.querySelector(${js(tid('agent-prompt-check'))}).click(); } return true; })()`);

@@ -144,7 +144,9 @@ export const SCREENS = [
   {
     name: 'grid-dialog', mode: 'cli',
     async open(app) {
-      await app.click(tid('workspace-tabs-new-grid'));
+      await app.click(tid('workspace-tabs-add'));
+      await app.until(has(tid('new-menu-grid')), 'the menu of the plus');
+      await app.click(tid('new-menu-grid'));
       await app.until(has(tid('dialog-grid-cells')), 'grid dialog');
       if (await app.evaluate(has(tid('grid-template-chip')))) await app.click(tid('grid-template-chip'));
     },

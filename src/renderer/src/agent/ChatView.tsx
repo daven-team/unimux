@@ -23,7 +23,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
   useToastLift(view);
 
   return (
-    <section ref={view} className="chat-view" data-testid="chat-view">
+    <section ref={view} className="chat-view" data-testid="chat-view" data-thread-id={thread?.id}>
       <ChatHeader thread={thread} draft={draft} />
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {/* One that is on its way back works in it again. */}

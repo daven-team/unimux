@@ -43,7 +43,7 @@ export function CellFallback({ style, retry }: { style: CSSProperties; retry: ()
 }
 
 /**
- * A panel (sidebar, right panel) that failed to draw. It reads the language itself: the boundaries of the status bar,
+ * A panel (sidebar, right panel) that failed to draw. It reads the language itself: the boundaries of the title bar,
  * the palette and the modals are hoisted elements in App.tsx that never re-render, so their fallback must follow a language change on its own.
  */
 export function PanelFallback({ retry, className }: { retry: () => void; className?: string }) {

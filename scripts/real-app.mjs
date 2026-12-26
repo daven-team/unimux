@@ -39,7 +39,7 @@ if (legacyTarget && !/(^|=)tauri$/i.test(legacyTarget)) throw new Error(`${legac
 export const APP_TARGET = 'tauri';
 export const isTauri = true;
 
-/** The version the app under test reports (its status bar): the one of tauri.conf.json. */
+/** The version the app under test reports: the one of tauri.conf.json. */
 export function appVersion(checkout = ROOT) {
   return JSON.parse(readFileSync(join(checkout, 'src-tauri', 'crates', 'unimux-app', 'tauri.conf.json'), 'utf8')).version;
 }

@@ -26,7 +26,7 @@ function startsNewVersion(version: string): boolean {
 interface ChipView {
   label: MessageKey;
   icon: IconName;
-  tone?: 'accent' | 'danger';
+  tone?: 'update-chip--accent' | 'update-chip--danger';
   isBusy?: true;
   onClick?: () => void;
 }
@@ -37,13 +37,13 @@ function chipOf(update: UpdateState, isWaiting: boolean): ChipView | null {
   if (isWaiting && ['available', 'downloading', 'ready'].includes(update.status)) return { label: 'Zainstaluję, gdy agenci skończą', icon: 'clock', onClick: install };
   switch (update.status) {
     // Without an installation in the app (the portable build, a macOS app that cannot replace itself) it opens the download page.
-    case 'available': return { label: 'Aktualizuj', icon: 'download', tone: 'accent', onClick: update.portable ? () => window.mc.openReleases() : install };
+    case 'available': return { label: 'Aktualizuj', icon: 'download', tone: 'update-chip--accent', onClick: update.portable ? () => window.mc.openReleases() : install };
     // A click opens the update window, which waits for the rest of the download.
     case 'downloading': return { label: 'Pobieram {percent}%', icon: 'download', onClick: update.portable ? undefined : install };
-    case 'ready': return { label: 'Zainstaluj', icon: 'download', tone: 'accent', onClick: install };
+    case 'ready': return { label: 'Zainstaluj', icon: 'download', tone: 'update-chip--accent', onClick: install };
     case 'installing': return { label: 'Instalowanie {version}…', icon: 'download', isBusy: true };
     // A look that failed (no network) names no version: Settings say so, there is nothing to install.
-    case 'error': return update.version ? { label: 'Błąd aktualizacji', icon: 'warning', tone: 'danger', onClick: requestUpdateCheck } : null;
+    case 'error': return update.version ? { label: 'Błąd aktualizacji', icon: 'warning', tone: 'update-chip--danger', onClick: requestUpdateCheck } : null;
     default: return null;
   }
 }
@@ -65,7 +65,7 @@ export function UpdateChip() {
   const text = tr(label, { percent, version: update.version ?? '' });
   const detail = isWaiting ? tr(pending.text.key, pending.text.params) : update.message ? errorText(update.message) : update.version ?? '';
   return (
-    <span className={cx('update-chip no-drag', tone && `update-chip--${tone}`)} data-testid={isWaiting ? 'status-update-wait' : 'update-chip'}>
+    <span className={cx('update-chip no-drag', tone)} data-testid={isWaiting ? 'status-update-wait' : 'update-chip'}>
       <Button variant="ghost" size="sm" icon={icon} loading={isBusy} disabled={!onClick} className="update-chip__button" testId={label === 'Co nowego' ? 'update-news' : 'status-update-action'}
         aria-label={text} title={detail ? `${text}\n${detail}` : text} data-update-wait={isWaiting ? '' : undefined} onClick={onClick}>
         {text}

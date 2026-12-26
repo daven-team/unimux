@@ -14,7 +14,6 @@ import { raiseRight } from './shell/rightPanelStore';
 import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
-import type { MessageKey } from '../../shared/i18n';
 import { askChoice, getS, getUi, setUi, toast, update } from './store';
 import { createInitGate, useSshStore } from './sshStore';
 import { useSshConnectStore } from './sshConnectStore';
@@ -213,12 +212,11 @@ export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Pr
 }
 
 /** Menu rows that add an SSH cell to the active grid, like choosing a profile (R14): at most 12 hosts, then "Wszystkie hosty…". */
-export function sshHostMenuItems(header: MessageKey): MenuItem[] {
+export function sshHostMenuItems(): MenuItem[] {
   const { shown, more } = menuHosts(getS().sshHosts);
   // The host's colour (Hosty) as a swatch; once one host has a colour the others keep an empty one, so the names line up.
   const anyColor = shown.some((h) => h.color);
   return [
-    { header: tr(header) },
     ...(shown.length
       ? shown.map((h) => ({ id: `ssh-host-${h.id}`, label: h.label, shortcut: h.group, swatch: h.color ?? (anyColor ? 'transparent' : undefined), onSelect: () => void openHostInCell(h.id, 'cell') }))
       : [{ id: 'ssh-add-host', label: tr('Dodaj host SSH…'), icon: 'plus' as const, onSelect: () => openSshView({ kind: 'host' }) }]),

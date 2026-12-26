@@ -1,7 +1,7 @@
 /* The title bar (TitleBar.tsx, Brand.tsx, MenuBar.tsx) and the workspace tabs strip below it (WorkspaceTabs in TitleBar.tsx),
    both on the chrome surface with a subtle line. The caption buttons (CaptionButtons.tsx) keep their native geometry and
    hit-testing; only their background takes the chrome colour (captionPaint.ts, CAPTION_COLORS). The detached windows
-   (DetachedApp.tsx) and the language screen reuse `.titlebar`, `.tab-type-icon`, `.tab-project` and `.file-dirty`. */
+   (DetachedApp.tsx) and the language screen reuse `.titlebar`, `.tab-type-icon` and `.file-dirty`. */
 
 /* ── title bar ─────────────────────────────────────────────────────────── */
 /* The right padding keeps the page clear of the caption buttons (137 DIP plus a gap), whatever the page zoom (uiZoom.ts). */
@@ -63,10 +63,9 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 }
 
 /* ── workspace tabs ────────────────────────────────────────────────────── */
-/* Grids and files of every project share the strip (1.0.0), so a tab shows at most one colour, always in the same place: a
-   small chip in the colour of what it belongs to, its project or its database connection (--project-color, see
-   stripTabColor in shared/tabStrip.ts). Tabs have no pill: the active one sits on the card surface in the primary text, the
-   others are secondary text on the chrome. */
+/* Grids and files of every project share the strip (1.0.0): with several projects the icon of a grid has the colour of its
+   project (--project-color, see stripTabColor in shared/tabStrip.ts); a database connection with a colour has a small chip.
+   Tabs have no pill: the active one sits on the card surface in the primary text, the others are secondary text on the chrome. */
 .workspace-tabs {
   flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0;
   height: calc(var(--control-h-md) + var(--space-3)); padding: 0 var(--space-3);
@@ -100,30 +99,28 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 /* It takes the room a short name leaves, so the close button always ends the tab. */
 .workspace-tab-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab.is-preview .workspace-tab-label { font-style: italic; }
-.workspace-tab-size { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .workspace-tab .workspace-tab-tag { max-width: 110px; }
 .workspace-tab-rename {
   width: 130px; height: var(--badge-h); padding: 0 var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-xs);
   background: var(--surface-field); color: var(--text-primary); font: inherit; outline: none;
 }
-/* The close button: smaller than the tab, shown on the active and the hovered tab. */
-.workspace-tab .workspace-tab-close { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); opacity: .55; }
+/* The close button: smaller than the tab, shown on the active and the hovered tab. Its place is always there. */
+.workspace-tab .workspace-tab-close { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); opacity: 0; }
 .workspace-tab:hover .workspace-tab-close, .workspace-tab.is-active .workspace-tab-close, .workspace-tab .workspace-tab-close:focus-visible { opacity: 1; }
 /* A tab that lives in its own window (1.0.6), as a dimmed chip at the end of the strip: a click brings the window up. */
 .workspace-tab.detached-chip { outline: 1px dashed var(--border-subtle); outline-offset: -1px; color: var(--text-muted); opacity: .8; }
 .workspace-tab.detached-chip:hover { opacity: 1; }
 
-/* Shared with the detached window's tab (detached.css): the type icon, the owner chip and the unsaved mark. */
+/* Shared with the detached window's tab (detached.css): the type icon and the unsaved mark. */
 .workspace-tabs .tab-type-icon { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); opacity: .8; }
 .workspace-tabs .tab-type-icon svg { width: var(--icon-md); height: var(--icon-md); }
-/* The owner chip: a rounded square like the project swatches of the sidebar (status dots are round). */
+.workspace-tabs .tab-type-icon.is-tinted { color: var(--project-color); opacity: 1; }
+/* The chip of a connection: a rounded square like the project swatches of the sidebar (status dots are round). */
 .workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); pointer-events: none; }
 .file-dirty { color: var(--status-warning); font-size: var(--text-xs); line-height: 1; }
 
 /* The buttons at the strip's ends (two classes: the primitives' own `margin: 0` may load after this file). */
-.workspace-tabs .workspace-tabs-scroll, .workspace-tabs .workspace-tabs-new-grid { flex: none; }
-.workspace-tabs .workspace-tabs-all { flex: none; margin-left: auto; }
-.workspace-tabs .workspace-tabs-add { flex: none; margin-left: var(--space-1); }
+.workspace-tabs .workspace-tabs-scroll, .workspace-tabs .workspace-tabs-add, .workspace-tabs .workspace-tabs-all { flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .workspace-tab { transition: none; }

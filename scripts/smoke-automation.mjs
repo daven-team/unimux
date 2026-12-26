@@ -183,7 +183,9 @@ try {
   await until(async () => !(await snapshot()).state.automation.paused, 'resume control');
 
   // Check the grid editor and narrow-window layout.
-  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('workspace-tabs')} button`)})).find(b => b.title.includes("Nowa siatka")).click()`);
+  await evaluate(`document.querySelector(${js(tid('workspace-tabs-add'))}).click()`);
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('new-menu-grid'))}))`), 'the menu of the plus');
+  await evaluate(`document.querySelector(${js(tid('new-menu-grid'))}).click()`);
   await until(() => evaluate(`Boolean(document.querySelector(${js(tid('dialog-grid-cells'))}))`), 'grid editor');
   assert.equal(await evaluate(`document.querySelector(${js(tid('dialog-grid-cells'))}).textContent.includes("Rola / MCP")`), true);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)})).every(s => s.dataset.role === "")`), true);

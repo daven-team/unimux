@@ -293,7 +293,7 @@ Buildy nie są podpisane płatnym certyfikatem. Na Windowsie SmartScreen może w
 
 ### Aktualizacje
 
-Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Pasek statusu proponuje nową wersję, a **Ustawienia > Ogólne > Aktualizacje** pozwalają wybrać tryb **Ręcznie** (domyślny) albo **Automatycznie**, który pyta przy starcie. Gdy agenci jeszcze pracują, aktualizacja może poczekać, aż skończą. Szczegóły w [aktualizacjach](docs/UPDATES.md) (po angielsku).
+Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Pasek tytułu proponuje nową wersję, a **Ustawienia > Ogólne > Aktualizacje** pozwalają wybrać tryb **Ręcznie** (domyślny) albo **Automatycznie**, który pyta przy starcie. Gdy agenci jeszcze pracują, aktualizacja może poczekać, aż skończą. Szczegóły w [aktualizacjach](docs/UPDATES.md) (po angielsku).
 
 ## Szybki start
 
@@ -333,7 +333,7 @@ Pełna lista: [skróty klawiszowe](docs/SHORTCUTS.md) (po angielsku).
 - [Agenci i lokalny MCP](docs/MCP.md) (po polsku)
 - Po angielsku: [skróty klawiszowe](docs/SHORTCUTS.md), [statusy, alerty i konta AI](docs/ALERTS.md), [panel Git i zaufanie do repozytorium](docs/GIT.md), [połączenia SSH i SFTP](docs/SSH.md), [aktualizacje](docs/UPDATES.md), [który plik pobrać](docs/releases/DOWNLOADS.md), [development i architektura](docs/DEVELOPMENT.md)
 
-Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je pod **Co nowego** na pasku statusu.
+Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je pod **Co nowego** w **Ustawienia > Ogólne**.
 
 ## Budowanie ze źródeł
 

@@ -301,7 +301,7 @@ async function runRunning() {
     await main.evaluate('window.mc.installUpdate()');
     const gate = await attach(port, GATE_PAGE, 30000);
     const shown = await until(() => stageOf(gate), 15000, 'the install window');
-    check('the status bar install opens the update window', !!shown.stage, JSON.stringify(shown));
+    check('the install button of the title bar opens the update window', !!shown.stage, JSON.stringify(shown));
     await until(() => exited(child), 60000, 'the old app to exit');
     const saved = json(join(p.dataDir, 'state.json'));
     check('state saved before install', saved?.settings?.scrollbackLines === 25000, String(saved?.settings?.scrollbackLines));

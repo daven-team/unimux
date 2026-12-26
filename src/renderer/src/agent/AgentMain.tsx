@@ -11,6 +11,7 @@ import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
+import { ChatTabs } from './chatTabs';
 import { ChatView } from './ChatView';
 import { NoAgentReady, useNoAgent } from './NoAgentReady';
 import { noteProviders } from './providerNews';
@@ -65,6 +66,7 @@ export function AgentMain() {
   useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
     <div className="agent-main" data-testid="agent-main">
+      <ChatTabs />
       {hasProject && isNone ? (
         <NoAgentReady onPick={onPick} />
       ) : thread || draft ? (
@@ -72,8 +74,8 @@ export function AgentMain() {
       ) : hasProject
         ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy czat')} />
         : (
-          <EmptyState icon="chat" title={tr('Najpierw dodaj projekt')} testId="agent-no-project"
-            actions={<Button variant="primary" icon="plus" testId="agent-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />
+          <EmptyState icon="chat" title={tr('Wybierz folder, w którym mają pracować agenci')} testId="agent-no-project"
+            actions={<Button variant="primary" testId="agent-add-project" onClick={() => void createProject()}>{tr('Otwórz folder')}</Button>} />
         )}
     </div>
   );

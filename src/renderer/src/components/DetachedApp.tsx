@@ -7,9 +7,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { cleanWork, DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS, findDetached, viewOverlay } from '../../../shared/detached';
 import { activeProject, activeTab, updateCell } from '../../../shared/state';
-import { describeLayout } from '../../../shared/layout';
 import { ptyHostRestartToast } from '../../../shared/ssh';
-import { addAgent, applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart, takeOverRunning } from '../actions';
+import { applyCliStatus, ensureStarted, flushPendingSaves, releaseCellTerminal, resetStarted, setAliveAtStart, takeOverRunning } from '../actions';
 import { adoptDocuments, portableDoc, reopenTarget, tabHandoff } from '../detach';
 import { activateFile, draftStorageKey, isFileDirty, useFileStore, watchFilesOnDisk } from '../files';
 import { databaseWork, dbTabBusy, initDbTabs } from '../db/tabs';
@@ -20,9 +19,9 @@ import { initSftpFollow } from '../sftp';
 import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
 import { initNotices, showNotices } from '../notices';
-import { useShortcuts, shortcutText, titleWithShortcut } from '../shortcuts';
+import { useShortcuts, titleWithShortcut } from '../shortcuts';
 import { useAppliedAppearance } from '../appearanceHooks';
-import { initSsh, sshHostMenuItems } from '../ssh';
+import { initSsh } from '../ssh';
 import { initPromptQueue } from '../promptQueue';
 import { initAgentPrompt } from '../agentPrompt';
 import { followCells } from '../statusFollow';
@@ -30,23 +29,23 @@ import { useSshStore } from '../sshStore';
 import { getS, setStateOverlay, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { isPermissionAnswer } from '../../../shared/permissionAction';
-import { profileOptionLabel } from '../cliUi';
 import { initWaitTracking, revealCell } from '../waiting';
 import { initTurnTracking } from '../turnTimer';
 import { detachedId, thisDetached } from '../windowRole';
-import { openMenuAt, ContextMenuHost } from '../ui/ContextMenu';
+import { ContextMenuHost } from '../ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './ErrorBoundary';
 import { FileIcon } from './FileIcon';
 import { GridView } from './GridView';
 import { DbKindIcon } from './db/DbKindIcon';
 import { LazyScreen } from './LazyScreen';
 import { Modals } from './Modals';
+import { openNewMenu } from './newMenu';
 import { StatusBadges } from './StatusBadges';
 import { useStatusCounts } from '../statusCounts';
 import { RightPanel } from '../shell/RightPanel';
 import { useFrame, useRightPanel } from '../shell/rightPanelStore';
 import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from '../shell/unsavedEdits';
-import { Button, EmptyState, Icon } from '../ui';
+import { Button, EmptyState, Icon, IconButton } from '../ui';
 import './detached.css';
 
 const loadFileEditor = () => import('./FileEditor').then((m) => ({ default: m.FileEditor }));
@@ -253,9 +252,6 @@ function DetachedTitleBar() {
   const entry = useStore((st) => (detachedId === null ? undefined : findDetached(st.s, detachedId)));
   const project = useStore((st) => activeProject(st.s));
   const tab = useStore((st) => activeTab(activeProject(st.s)));
-  const profiles = useStore((st) => st.s.profiles);
-  const lastProfileId = useStore((st) => st.s.settings.lastProfileId);
-  const cliStatus = useStore((st) => st.ui.cliStatus);
   const dirty = useFileStore((st) => st.documents.some((d) => entry?.target.kind === 'file' && d.id === entry.target.fileId && d.text !== d.savedText));
   // 1.0.8: a database, Redis or remote tab belongs to no project: its icon and where it is (connection, host) instead.
   const doc = useFileStore((st) => (entry?.target.kind === 'file' ? st.documents.find((d) => d.id === (entry.target as { fileId: string }).fileId) : undefined));
@@ -266,22 +262,10 @@ function DetachedTitleBar() {
   const grid = entry.target.kind === 'grid';
   const name = grid ? tab?.name ?? '' : entry.target.kind === 'file' ? entry.target.name : '';
   const outside = entry.target.kind === 'file' && !entry.target.projectId;
-  const color = outside ? undefined : project?.color;
   const icon = grid ? <Icon name="grid" size={14} /> : doc?.redis ? <DbKindIcon kind="redis" /> : doc?.db?.kind === 'table' ? <Icon name="table" size={14} />
     : doc?.db ? <DbKindIcon kind={connection?.kind === 'mysql' || connection?.kind === 'sqlite' ? connection.kind : 'postgres'} flavor={connection?.flavor} /> : <FileIcon name={name} />;
   // A Redis tab is named after its connection: its view and DB say where it is ("cache · Pub/Sub · DB 0").
   const where = !outside ? project?.name : doc?.redis ? doc.relativePath : doc?.db ? connection?.name : hostLabel ? `${hostLabel}:${doc?.relativePath ?? ''}` : doc?.relativePath;
-  const agentMenu = (el: HTMLElement) => openMenuAt(el, [
-    { header: tr('Dodaj komórkę do siatki') },
-    ...profiles.map((p) => ({ id: `profile-${p.id}`, label: profileOptionLabel(p, cliStatus, tr), swatch: p.color, onSelect: () => void addAgent(p.id), shortcut: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
-    ...(profiles.some((p) => p.cli !== 'shell') ? [
-      { separator: true as const },
-      { header: tr('W osobnym git worktree') },
-      ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ id: `worktree-${p.id}`, label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, swatch: p.color, onSelect: () => void addAgent(p.id, true) })),
-    ] : []),
-    { separator: true as const },
-    ...sshHostMenuItems('Komórka SSH'),
-  ]);
   // Dragged onto the main window (anywhere over it), the tab goes back; dropped elsewhere nothing happens.
   const dragProps = {
     draggable: true,
@@ -293,24 +277,19 @@ function DetachedTitleBar() {
   };
   return (
     <div data-testid="detached-titlebar" className="titlebar detached-titlebar">
-      <div data-testid="detached-tab" className="detached-tab no-drag" {...dragProps} style={color ? { ['--project-color' as string]: color } : undefined}
+      <div data-testid="detached-tab" className="detached-tab no-drag" {...dragProps}
         title={tr('Przeciągnij na główne okno, aby przypiąć z powrotem')}>
-        {color && <span className="tab-project" data-user-color="" aria-hidden="true" />}
         <span className="tab-type-icon" aria-hidden="true">{icon}</span>
         <span className="detached-tab-label">{name}</span>
-        {grid && tab && <span className="detached-tab-size">{describeLayout(tab.layout)}</span>}
         {grid && tab && <StatusBadges counts={countsOf(tab.id)} />}
         {dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
       </div>
+      {grid && tab && (
+        <IconButton icon="plus" size="sm" testId="detached-add" label={titleWithShortcut(tr('Dodaj'), 'agent.add')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
+      )}
       {where && <span data-testid="detached-project" className="detached-project" title={doc?.relativePath}>{where}</span>}
       <div className="titlebar-spacer" />
       <div className="detached-tools no-drag">
-        {/* 1.0.7: no grid-wide maximize button here: every cell has its own (and the shortcut stays), a lone square looked lost. */}
-        {grid && tab && (
-          <Button variant="primary" size="sm" icon="plus" iconRight="chevron-down" testId="detached-add" title={titleWithShortcut(tr('Dodaj agenta do siatki'), 'agent.add')} aria-haspopup="menu" onClick={(e) => agentMenu(e.currentTarget)}>
-            {tr('Dodaj')}
-          </Button>
-        )}
         <Button size="sm" icon="attach-back" testId="detached-attach" title={tr('Przypnij kartę z powrotem do głównego okna')} onClick={() => void attachBack()}>
           {tr('Przypnij z powrotem')}
         </Button>

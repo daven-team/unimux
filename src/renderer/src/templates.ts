@@ -107,13 +107,7 @@ export function templateMenuItems(template: Preset, projectId: string): MenuItem
   ];
 }
 
-/** "New grid from template" entries of the Add menu (empty without templates). */
+/** A row for every template: it opens a new grid (none without templates). */
 export function newGridFromTemplateItems(projectId: string): MenuItem[] {
-  const list = templatesFor(getS().presets, projectId);
-  if (!list.length) return [];
-  return [
-    { separator: true },
-    { header: tr('Nowa siatka z szablonu') },
-    ...list.slice(0, 12).map((t) => ({ id: `template-${t.id}`, label: t.name, onSelect: () => void openTemplate(projectId, t.id) })),
-  ];
+  return templatesFor(getS().presets, projectId).slice(0, 12).map((t) => ({ id: `template-${t.id}`, label: t.name, onSelect: () => void openTemplate(projectId, t.id) }));
 }
