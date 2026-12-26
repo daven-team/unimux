@@ -224,11 +224,11 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await openUsageCard(app, 'claude');
     await app.click(tid('usage-switcher-settings-claude'));
     await app.until(`!document.querySelector(${js(USAGE_HOVERCARD)})`, 'card closed by its link');
-    await app.until(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === 'Dostawcy i konta' && !!document.querySelector('#settings-switch-enabled')`, 'settings section Dostawcy i konta');
+    await app.until(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === 'Konta i limity' && !!document.querySelector('#settings-switch-enabled')`, 'the page Konta i limity');
     await app.until(`document.activeElement?.id === 'settings-switch-enabled'`, 'switcher row focused');
     const nav = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
     if (!nav.includes('Dostawcy i konta*')) throw new Error(`settings navigation: ${nav.join(', ')}`);
-    ok(`the card link opens Settings > Dostawcy i konta at the switcher (${nav.join(' | ')})`);
+    ok(`the card link opens Settings > Dostawcy i konta > Konta i limity at the switcher (${nav.join(' | ')})`);
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
     if (titles.join('|') !== 'Panel po lewej|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
     ok(`section groups: ${titles.join(' | ')}`);

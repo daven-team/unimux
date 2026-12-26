@@ -1,6 +1,6 @@
-// Real-app check of Settings > Dostawcy (1.3.0, plan 04): the provider list, the enable switch and the detail page with a
-// plain variable, a secret and the diagnostics. The secret must reach neither state.json, the vault file as plain text nor
-// the copied diagnostics. Then Qwen Code is installed from its page (MC_INSTALL_COMMAND_OVERRIDE: a copy of a fake script), gets
+// Real-app check of Settings > Dostawcy (1.3.0): the provider list, "Użyj" for a program that is on the disk, and the page of
+// a provider with its API key, a plain variable, a secret one and the diagnostics, then "Nie używaj". The secrets must reach
+// neither state.json, the vault file as plain text nor the copied diagnostics. Then Qwen Code is installed from its page (MC_INSTALL_COMMAND_OVERRIDE: a copy of a fake script), gets
 // an update offered (MC_PROVIDER_VERSIONS_FILE) and opens its sign-in terminal, which is cancelled. Gemini and Qwen Code are
 // fake scripts in the scratch folder; no vendor CLI is installed or needed.
 // Run: npm run build:check && node scripts/verify-providers-page.mjs
@@ -14,6 +14,7 @@ import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const SECRET = 'verify-secret-value';
+const API_KEY = 'verify-api-key-value';
 const PROVIDERS = 15;
 /** What the fake Qwen Code prints when it starts without arguments, as its sign-in does; then it waits. */
 const SIGN_IN_PROMPT = 'fake qwen sign-in';
@@ -76,7 +77,14 @@ const enter = (id, value, leave = true) => page.evaluate(`(() => {
   return true;
 })()`);
 
-/** An expression: the detail page of `id` shows one of the texts (a status badge). */
+/** Picks an entry from the "..." of the page. */
+async function pick(id) {
+  await press('provider-more');
+  await present(id);
+  await press(id);
+}
+
+/** An expression: the detail page of `id` shows one of the texts. */
 const detailSays = (id, ...texts) => `${js(texts)}.some((text) => document.querySelector(${js(tid(`provider-detail-${id}`))})?.textContent.includes(text))`;
 
 function check(ok, message) {
@@ -131,9 +139,10 @@ async function run() {
   const rows = await page.evaluate(`${all(tidStart('provider-row-'))}.length`);
   check(rows === PROVIDERS, `${rows} provider rows, expected ${PROVIDERS}`);
 
-  step = 'enable gemini';
-  await press('provider-enable-gemini');
-  await waitFor(page, `(() => { const row = document.querySelector(${js(tid('provider-row-gemini'))}); return !!row && !row.textContent.includes('Wyłączony'); })()`, 30000, 'the gemini status');
+  step = 'use gemini';
+  await present('provider-use-gemini');
+  await press('provider-use-gemini');
+  await waitFor(page, `!!document.querySelector(${js(tid('provider-row-gemini'))}) && !document.querySelector(${js(tid('provider-use-gemini'))})`, 30000, 'gemini among the providers in use');
   await eventually(() => {
     const state = savedState();
     return state.settings.providers?.gemini?.enabled === true && state.profiles?.some((p) => p.cli === 'gemini');
@@ -143,42 +152,72 @@ async function run() {
   step = 'gemini detail page';
   await press('provider-open-gemini');
   await present('provider-detail-gemini');
+  await press('provider-advanced');
+  await present('provider-env-add');
   await press('provider-env-add');
   await enter('provider-env-name', 'GEMINI_LOG', false);
   await enter('provider-env-value', '1');
   await eventually(() => savedState().settings.providers.gemini.env?.some((e) => e.name === 'GEMINI_LOG' && e.value === '1'), 'GEMINI_LOG in state.json');
 
+  step = 'API key';
+  await press('provider-api-key-add');
+  await present('provider-api-key');
+  await enter('provider-api-key', API_KEY, false);
+  await press('provider-api-key-save');
+  await present('provider-api-key-remove');
+  await waitFor(page, detailSays('gemini', 'Klucz działa zamiast konta'), 15000, 'the words of the saved key');
+  await eventually(() => existsSync(vaultFile) && readFileSync(vaultFile, 'utf8').includes('GEMINI_API_KEY'), 'the key in the vault file');
+
   step = 'secret';
   await press('provider-env-add');
-  await enter('provider-env-name', 'GEMINI_API_KEY', false);
+  await enter('provider-env-name', 'GEMINI_TOKEN', false);
   await press('provider-env-secret');
   await enter('provider-env-value', SECRET);
   await waitFor(page, `(() => { const el = ${all(tid('provider-env-value'))}.at(-1); return !!el && el.placeholder === 'ustawiono' && el.value === ''; })()`, 20000, 'the secret marked as set');
-  await eventually(() => existsSync(vaultFile) && readFileSync(vaultFile, 'utf8').includes('GEMINI_API_KEY'), 'the vault file');
-  check(!readFileSync(vaultFile, 'utf8').includes(SECRET), 'vault.json holds the plain secret');
+  await eventually(() => existsSync(vaultFile) && readFileSync(vaultFile, 'utf8').includes('GEMINI_TOKEN'), 'the vault file');
+  const vault = readFileSync(vaultFile, 'utf8');
+  check(!vault.includes(SECRET) && !vault.includes(API_KEY), 'vault.json holds a plain secret');
   // The state file is saved a moment after an edit: a leak would show up by now.
   await sleep(1500);
   const text = readFileSync(stateFile, 'utf8');
   check(text.includes('GEMINI_LOG'), 'state.json lost GEMINI_LOG');
-  check(!text.includes(SECRET), 'state.json holds the plain secret');
+  check(!text.includes(SECRET) && !text.includes(API_KEY), 'state.json holds a plain secret');
+  check(!(await page.evaluate('document.documentElement.innerHTML')).includes(API_KEY), 'the page shows the key again');
 
   step = 'diagnostics';
   await page.evaluate(`window.mc.clipboardWrite(''), true`);
-  await press('provider-diagnostics');
+  await pick('provider-diagnostics');
   // Offscreen the app's clipboard is a scratch file, never the user's clipboard.
   const copied = await waitFor(page, 'window.mc.clipboardRead()', 15000, 'the copied diagnostics');
-  check(copied.includes('GEMINI_LOG=1') && copied.includes('GEMINI_API_KEY'), 'the diagnostics miss the variables');
-  check(!copied.includes(SECRET), 'the diagnostics hold the secret');
+  check(copied.includes('GEMINI_LOG=1') && copied.includes('GEMINI_TOKEN'), 'the diagnostics miss the variables');
+  check(!copied.includes(SECRET) && !copied.includes(API_KEY), 'the diagnostics hold a secret');
   const detailShot = await screenshot('provider-detail.png');
+
+  step = 'remove the API key';
+  await press('provider-api-key-remove');
+  await present('confirm-ok');
+  await press('confirm-ok');
+  await present('provider-api-key-add');
+  await eventually(() => !readFileSync(vaultFile, 'utf8').includes('GEMINI_API_KEY'), 'the key gone from the vault file');
+
+  step = 'stop using gemini';
+  await pick('provider-off-gemini');
+  await present('provider-use-gemini');
+  await eventually(() => {
+    const state = savedState();
+    const gemini = state.settings.providers.gemini;
+    return gemini.enabled === false && gemini.env?.length > 0 && state.profiles.some((p) => p.cli === 'gemini');
+  }, 'gemini turned off with its settings and its profile kept');
 
   step = 'install qwen';
   await press('provider-back');
-  await present('provider-enable-qwen');
-  await press('provider-enable-qwen');
-  await eventually(() => savedState().settings.providers?.qwen?.enabled === true, 'qwen turned on in state.json');
+  await present('provider-open-qwen');
   await press('provider-open-qwen');
   await present('provider-install-qwen');
+  check(!(await page.evaluate(`!!document.querySelector(${js(`${tid('provider-account')}, ${tid('provider-model')}`)})`)), 'an account or a model for a program that is not installed');
+  // The install turns it on: nobody has to look for a switch first.
   await press('provider-install-qwen');
+  await eventually(() => savedState().settings.providers?.qwen?.enabled === true, 'qwen turned on in state.json');
   const installButton = `document.querySelector(${js(tid('dialog-install-install'))})`;
   await waitFor(page, `${installButton}?.disabled === false`, 30000, 'the install methods');
   await press('dialog-install-install');
@@ -188,13 +227,13 @@ async function run() {
   check(failure === null, `the install failed: ${failure}`);
   check(existsSync(qwenFile), 'the install command did not run');
   await press('dialog-install-cancel');
-  await waitFor(page, detailSays('qwen', 'Zainstalowany', 'Wymaga logowania'), 30000, 'qwen installed');
-  await present('provider-update-qwen');
+  await waitFor(page, detailSays('qwen', '0.1.0'), 30000, 'qwen installed');
+  check(!(await page.evaluate(`!!document.querySelector(${js(tid('provider-update-qwen'))})`)), 'an update is offered although no newer version is known');
 
   step = 'update for qwen';
   writeFileSync(versionsFile, js({ qwen: '9.9.9' }));
   await press('provider-check');
-  await waitFor(page, detailSays('qwen', 'Dostępna aktualizacja'), 30000, 'the update of qwen');
+  await waitFor(page, detailSays('qwen', 'Zaktualizuj do 9.9.9'), 30000, 'the update of qwen');
   await present('provider-update-qwen');
 
   step = 'sign in to qwen';
@@ -212,7 +251,7 @@ async function run() {
   check(phase === 'running', `the sign-in is ${phase}, expected running`);
   await press('provider-signin-cancel');
   await waitFor(page, `!document.querySelector(${js(tid('dialog-provider-signin'))}) && !window.__mc.terminals.has(${js(pty)})`, 15000, 'the cancelled sign-in gone');
-  await waitFor(page, detailSays('qwen', 'Dostępna aktualizacja'), 15000, 'qwen back to its status');
+  await waitFor(page, detailSays('qwen', 'Zaktualizuj do 9.9.9'), 15000, 'qwen back to its status');
 
   console.log(listShot);
   console.log(detailShot);

@@ -1,11 +1,11 @@
 // Restart check of the providers (scripts/verify-restart-existing-data.mjs, plan 04 PR-4d): a 1.2.8 seed keeps its Claude and
 // Codex profiles and cells, gets no provider settings or profiles of its own accord, and Settings > Dostawcy lists every
 // provider with Claude as the default. Stand-ins of both are installed, so either can be the default. The edit turns Gemini on
-// with its switch, gives Claude a plain variable and makes Codex the default provider; it also saves settings and a profile of a
+// ("Użyj": its stand-in is on the disk), gives Claude a plain variable and makes Codex the default provider; it also saves settings and a profile of a
 // provider this build does not know, as a newer version would. After a quit and a restart all of it holds, and state.json still
 // has version 1 and every key of the seed.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, readFileSync } from 'node:fs';
+import { extname, dirname, join } from 'node:path';
 import { standInClis } from '../app-env.mjs';
 import { missingPaths } from '../restart-lib.mjs';
 import { ROOT } from '../real-app.mjs';
@@ -23,7 +23,8 @@ const fail = (message) => { throw new Error(message); };
 const state = (page) => page.evaluate('window.__mc.useStore.getState().s');
 const present = (page, id) => waitFor(page, `!!document.querySelector(${js(tid(id))})`, 15000, id);
 const press = (page, id) => page.evaluate(`(document.querySelector(${js(tid(id))}).click(), true)`);
-const switchedOn = (page, id) => page.evaluate(`document.querySelector(${js(tid(`provider-enable-${id}`))})?.getAttribute('aria-checked') === 'true'`);
+/** In use: a row of "Twoi dostawcy", not a tile below them. */
+const isInUse = (id) => `!!document.querySelector(${js(`[data-settings-row="providers.connected"] ${tid(`provider-row-${id}`)}`)})`;
 
 /** Runs `fn` on the Providers page and leaves the settings again: the other checks need the main window. */
 async function onProvidersPage(page, fn) {
@@ -63,13 +64,18 @@ async function pageLists(page, defaultProvider) {
     const text = await page.evaluate(`document.querySelector(${js(tid(`provider-row-${id}`))})?.textContent ?? null`);
     if (!text?.includes(displayName)) fail(`provider-row-${id} shows ${js(text)}, expected ${displayName}`);
   }
-  const chosen = await page.evaluate(`document.querySelector(${js(tid('provider-default-select'))})?.textContent.trim() ?? null`);
+  const chosen = await page.evaluate(`document.querySelector('[data-settings-row="providers.default"]')?.textContent.trim() ?? null`);
   const expected = providers.find((p) => p.id === defaultProvider).displayName;
-  if (chosen !== expected) fail(`the default provider is ${js(chosen)}, expected ${expected}`);
+  if (!chosen?.includes(expected)) fail(`the default provider is ${js(chosen)}, expected ${expected}`);
 }
 
-/** Claude and Codex are installed. */
-export const prepare = ({ home }) => standInClis(home);
+/** Claude and Codex are installed, and a Gemini nobody asked for. */
+export const prepare = ({ home }) => {
+  const env = standInClis(home);
+  const gemini = join(dirname(env.UNIMUX_CODEX_PATH), `gemini${extname(env.UNIMUX_CODEX_PATH)}`);
+  copyFileSync(env.UNIMUX_CODEX_PATH, gemini);
+  return { ...env, UNIMUX_GEMINI_PATH: gemini };
+};
 
 export async function check(page, phase) {
   const s = await state(page);
@@ -81,7 +87,8 @@ export async function check(page, phase) {
     if (s.profiles.length !== page.seed.profiles.length) fail(`profiles: ${s.profiles.map((p) => p.id).join(', ')}`);
     await onProvidersPage(page, async () => {
       await pageLists(page, 'claude');
-      if (await switchedOn(page, 'gemini')) fail('Gemini is on without being asked for');
+      if (await page.evaluate(isInUse('gemini'))) fail('Gemini is on without being asked for');
+      await present(page, 'provider-use-gemini');
     });
     return;
   }
@@ -101,14 +108,15 @@ export async function check(page, phase) {
 
   await onProvidersPage(page, async () => {
     await pageLists(page, 'codex');
-    if (!(await switchedOn(page, 'gemini'))) fail('the switch of Gemini is off after the restart');
+    if (!(await page.evaluate(isInUse('gemini')))) fail('Gemini is not in use after the restart');
   });
 }
 
 export async function edit(page) {
   await onProvidersPage(page, async () => {
-    await press(page, 'provider-enable-gemini');
-    await waitFor(page, `document.querySelector(${js(tid('provider-enable-gemini'))})?.getAttribute('aria-checked') === 'true'`, 10000, 'Gemini turned on');
+    await present(page, 'provider-use-gemini');
+    await press(page, 'provider-use-gemini');
+    await waitFor(page, isInUse('gemini'), 10000, 'Gemini turned on');
   });
   await page.evaluate(`(window.__mc.useStore.getState().update((s) => ({
     ...s,

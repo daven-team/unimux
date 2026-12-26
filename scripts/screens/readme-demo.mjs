@@ -309,7 +309,7 @@ export const README_SCREENS = {
     const all = Object.fromEntries(Object.keys(INSTALLED).map((id) => [id, { enabled: true }]));
     await app.evaluate(`(${STORE}.update((st) => ({ ...st, settings: { ...st.settings, providers: { ...st.settings.providers, ...${js(all)} } } })), true)`);
     await app.click(tid('settings-section-providers'));
-    await app.until(`${has(tid('provider-update-all'))} && ${Object.keys(INSTALLED).length + 2} <= [...document.querySelectorAll('[data-testid^="provider-row-"]')].filter((row) => /\\d+\\.\\d+\\.\\d+/.test(row.textContent)).length`, 'the versions of the providers', 60000);
+    await app.until(`${has(tid('provider-update-all'))} && ${Object.keys(INSTALLED).length + 2} <= document.querySelectorAll('[data-settings-row="providers.connected"] [data-testid^="provider-row-"]').length && !/Łączenie/.test(${q('[data-settings-row="providers.connected"]')}.textContent)`, 'the providers with their updates', 60000);
     await app.parkMouse();
     await sleep(500);
   },

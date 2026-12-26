@@ -386,7 +386,7 @@ export const SCREENS = [
     async open(app) {
       await openSettings(app, 'providers');
       await app.until(has(tid('provider-row-gemini')), 'the provider list', 20000);
-      await app.click(tid('provider-row-gemini'));
+      await app.click(tid('provider-open-gemini'));
       await app.until(has(tid('provider-detail-gemini')), 'the provider page');
       await sleep(500);
     },

@@ -148,6 +148,8 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
       await screenshot('settings-notifications');
     }
     if (label === 'Providers and accounts') {
+      await click('[data-settings-row="providers.accounts"] button');
+      await until(() => evaluate(`!!document.querySelector('#settings-ai-usage')`), 'the page of the accounts and limits');
       const before = await evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === 'true'`);
       await click('#settings-ai-usage');
       await until(() => evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === '${!before}'`), 'AI usage toggle');
