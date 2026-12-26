@@ -387,7 +387,7 @@ async fn a_window_is_read_without_its_password() {
     let again = desk.look().await;
     assert_eq!(number(&text, "\"Zapisz\""), number(&again, "\"Zapisz\""));
     assert_eq!(desk.user.asked(), 1);
-    assert!(desk.run(Action::Programs).await.unwrap().text.contains("Okienko (allowed in this chat)"));
+    assert!(desk.run(Action::Programs).await.unwrap().text.contains("Okienko (allowed in this turn)"));
     let found = desk.run(Action::Look { target: Target::Window(1), find: Some("miasto".into()), page: None }).await.unwrap();
     assert!(found.text.contains("Miasto") && !found.text.contains("Zapisz"), "{}", found.text);
 }
@@ -485,7 +485,7 @@ async fn a_final_press_asks_every_time() {
         assert_eq!(desk.run(delete.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     }
     assert_eq!((used.count("pressed 102"), desk.user.asked()), (0, 2));
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     *desk.user.says.lock().unwrap() = Said::Yes;
     for count in 1..=2 {
         desk.run(delete.clone()).await.unwrap();
@@ -530,7 +530,7 @@ async fn a_question_drawn_in_the_window_asks_too() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(yes.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert_eq!(used.count("pressed 117"), 0);
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(yes).await.unwrap();
     assert_eq!(used.count("pressed 117"), 1);
@@ -616,7 +616,7 @@ async fn a_slider_that_pays_asks() {
     let asked = desk.user.asked.lock().unwrap().last().cloned();
     let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
     assert!(button.contains("zapłacić 500 zł") && about.typed.as_deref() == Some("100"), "{button} {about:?}");
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(slide).await.unwrap();
     assert!(used.has("slider 100"), "{:?}", used.lines());
@@ -749,7 +749,7 @@ async fn text_goes_into_a_field() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(type_in(notes, "x", true)).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert!(desk.look().await.contains("| Druga linia"));
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     *desk.user.says.lock().unwrap() = Said::Yes;
     let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
     let asked = desk.user.asked.lock().unwrap().last().cloned();
@@ -918,7 +918,7 @@ async fn a_stop_during_a_hung_read_is_quick() {
     // Nothing more in this turn, and a new question in the next one.
     assert_eq!(desk.run(look()).await, Err(ControlError::Stopped));
     assert_eq!(desk.states.lock().unwrap().last().unwrap().ended, Some(Ended::Stopped));
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     assert_eq!(desk.run(look()).await, Err(ControlError::NotResponding { program: "Okienko".into() }));
     assert_eq!(desk.user.asked(), 2);
 }
@@ -1155,7 +1155,7 @@ async fn a_consent_is_for_one_chat_and_one_agent_acts() {
     // The same turn does not ask again, the next one does.
     assert_eq!(of_b(save.clone()).await, refused);
     assert_eq!(no.asked(), 1);
-    desk.control.turn_began("b");
+    desk.control.turn_began("b", desk.control.nos("b"));
     assert_eq!(of_b(save).await, refused);
     assert_eq!((no.asked(), used.count("pressed 101")), (2, 0));
     // After its own end the first chat keeps its consent.
@@ -1273,7 +1273,7 @@ async fn a_press_nobody_heard_about_may_have_happened() {
     let Err(stopped) = running.await.unwrap() else { panic!("it went on") };
     assert!(matches!(&stopped, ControlError::MayHaveHappened { why: Some(why), .. } if **why == ControlError::Stopped));
     assert!(stopped.for_agent().contains("stopped the control") && stopped.for_agent().contains(ControlError::WAS_SENT));
-    desk.control.turn_began("a");
+    desk.control.turn_began("a", desk.control.nos("a"));
     // The call is cancelled right after it.
     let running = press(number(&desk.look().await, "\"Zapisz\""), 3);
     pressed(3).await;
@@ -1325,11 +1325,11 @@ async fn a_lock_withdraws_the_consents_also_without_a_helper() {
         options.is_locked = Arc::new(move || seen.load(Ordering::Relaxed));
     });
     desk.look().await;
-    desk.control.turn_ended("a");
+    desk.run(Action::Done).await.unwrap();
     eventually("the helper still runs", || helpers().is_empty()).await;
     desk.look().await;
     assert_eq!(desk.user.asked(), 1, "the consent outlives the control");
-    desk.control.turn_ended("a");
+    desk.run(Action::Done).await.unwrap();
     eventually("the helper still runs", || helpers().is_empty()).await;
     is_locked.store(true, Ordering::Relaxed);
     assert_eq!(desk.run(look()).await, Err(ControlError::Locked));
@@ -1337,7 +1337,7 @@ async fn a_lock_withdraws_the_consents_also_without_a_helper() {
     desk.look().await;
     assert_eq!(desk.user.asked(), 2);
     // The same when no agent wants anything while it is locked.
-    desk.control.turn_ended("a");
+    desk.run(Action::Done).await.unwrap();
     eventually("the helper still runs", || helpers().is_empty()).await;
     is_locked.store(true, Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(1500)).await;

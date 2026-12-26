@@ -195,6 +195,9 @@ pub struct AppAsk {
     /// What the agent called the tool with: the card shows all of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<serde_json::Value>,
+    /// The `text` of `input` would be typed into a program: the log has it masked and cut ([`crate::typed`]).
+    #[serde(skip)]
+    pub is_typed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

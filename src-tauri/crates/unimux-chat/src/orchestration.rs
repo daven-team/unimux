@@ -92,6 +92,8 @@ pub trait ThreadObserver: Send + Sync {
     /// Said right before [`ThreadObserver::turn_started`]: unimux itself sends the message of this turn (the word to go on after a
     /// limit or with another account), or a message whose sender nobody knows any more. Its origin does not say so.
     fn begins_alone(&self, _thread: &ThreadId) {}
+    /// The user sent a message, or one that waited: said at once, and its turn may begin much later. Not on the task of the thread.
+    fn user_wrote(&self, _thread: &ThreadId) {}
     /// The user said `text` into the running turn.
     fn message_joined(&self, _thread: &ThreadId, _text: &str) {}
     /// The log of the thread holds everything of the turn.
@@ -160,6 +162,8 @@ mod tests {
         /// How many turns had begun when it was said that the next one begins alone, or that the thread is stopped.
         alone: Mutex<Vec<usize>>,
         stops: Mutex<Vec<ThreadId>>,
+        /// How many turns had begun when the user wrote.
+        wrote: Mutex<Vec<usize>>,
         joins: Mutex<Vec<String>>,
         ends: Mutex<Vec<TurnEnd>>,
         statuses: Mutex<Vec<ThreadStatus>>,
@@ -172,6 +176,10 @@ mod tests {
 
         fn begins_alone(&self, _thread: &ThreadId) {
             self.alone.lock().push(self.starts.lock().len());
+        }
+
+        fn user_wrote(&self, _thread: &ThreadId) {
+            self.wrote.lock().push(self.starts.lock().len());
         }
 
         fn stop_ordered(&self, thread: &ThreadId) {
@@ -533,6 +541,35 @@ mod tests {
             assert_eq!(seen.starts.lock().last(), Some(&(TurnOrigin::Queue, String::new())));
             assert_eq!(*seen.alone.lock(), if spoke { vec![] } else { vec![1] });
         }
+    }
+
+    /// An agent sends a text of the library into a chat: with the word of the user, and yet no turn of theirs, wherever it waits
+    /// until then. What the user sends is told at once, before its turn.
+    #[tokio::test(start_paused = true)]
+    async fn a_text_that_an_agent_sends_begins_no_turn_of_the_user() {
+        let h = harness(AdapterCaps::all());
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await;
+        // Without a session, into a turn that runs, and behind it.
+        h.svc.send_for_agent(&t.id, input("agent 1"), None).await.unwrap();
+        h.settle().await;
+        h.svc.send_for_agent(&t.id, input("agent 2"), None).await.unwrap();
+        h.svc.send(&t.id, input("mine"), SendMode::Queue).await.unwrap();
+        assert_eq!(*seen.wrote.lock(), [1]);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle_for(Duration::from_secs(5)).await;
+        let texts: Vec<String> = seen.starts.lock().iter().map(|(_, text)| text.clone()).collect();
+        assert_eq!(texts, ["agent 1", "agent 2", "mine"]);
+        assert_eq!(*seen.alone.lock(), [0, 1]);
+        // At rest with a session.
+        h.svc.send_for_agent(&t.id, input("agent 3"), None).await.unwrap();
+        h.settle().await;
+        h.svc.send(&t.id, input("mine too"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!((seen.starts.lock().len(), seen.alone.lock().clone()), (5, vec![0, 1, 3]));
+        assert_eq!(*seen.wrote.lock(), [1, 4]);
     }
 
     #[tokio::test(start_paused = true)]

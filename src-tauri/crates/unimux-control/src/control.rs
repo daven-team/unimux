@@ -178,14 +178,21 @@ impl Control {
         self.0.end_all(Ended::Locked);
     }
 
-    /// The user wrote to the agent: what was refused or stopped may be asked for again.
-    pub fn turn_began(&self, actor: &str) {
-        self.0.session.lock().new_turn(actor);
+    /// The stops and the refusals of the user so far: what they write to `actor` now may take back these, for
+    /// [`Self::turn_began`].
+    pub fn nos(&self, actor: &str) -> u64 {
+        self.0.session.lock().nos(actor)
     }
 
-    /// The turn is over: the frame and the pill go, an open question is withdrawn, the consents of the chat stay.
+    /// The turn of a message of the user began: what was refused or stopped before they wrote it (`written_at`, see
+    /// [`Self::nos`]) may be asked for again.
+    pub fn turn_began(&self, actor: &str, written_at: u64) {
+        self.0.session.lock().new_turn(actor, written_at);
+    }
+
+    /// The turn is over: the frame and the pill go, an open question is withdrawn, and so are the consents.
     pub fn turn_ended(&self, actor: &str) {
-        let state = self.0.session.lock().end_turn(actor);
+        let state = self.0.session.lock().withdraw(actor);
         self.0.void();
         self.0.rest(state);
     }
@@ -697,7 +704,7 @@ fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
     let line = |row: &Row| {
         let what = match row.group {
             Group::Never(_) => " (never used by agents)",
-            _ if is_allowed(&row.key) => " (allowed in this chat)",
+            _ if is_allowed(&row.key) => " (allowed in this turn)",
             Group::OnlyLook => " (only to look at, the user is asked first)",
             Group::MayUse => " (the user is asked first)",
         };

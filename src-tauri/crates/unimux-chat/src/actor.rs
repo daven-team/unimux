@@ -68,6 +68,7 @@ use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
 use crate::thread::{AppAsk, ChatThread, ModelChoice, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
+use crate::typed;
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
 mod listed;
@@ -122,6 +123,8 @@ pub(crate) enum Cmd {
         origin: TurnOrigin,
         /// It was refused before, and the thread said why.
         again: bool,
+        /// An agent sends it and not the user, whatever `origin` says.
+        by_agent: bool,
         /// See [`Before`].
         before: Option<Before>,
         reply: Reply<Result<(), ChatError>>,
@@ -1057,11 +1060,11 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, mode, origin, again, before, reply } => {
-                self.quiet = again;
+            Cmd::Send { input, mode, origin, again, by_agent, before, reply } => {
+                (self.quiet, self.goes_alone) = (again, by_agent);
                 self.note_before(before);
                 self.on_send(input, mode, origin, false, reply).await;
-                self.quiet = false;
+                (self.quiet, self.goes_alone) = (false, false);
             }
             Cmd::GoOn { turn, input, by_itself, before, reply } => {
                 self.on_go_on(&turn, input, by_itself, before, reply).await;
@@ -1276,7 +1279,7 @@ impl Actor {
                     self.shared.diag(&self.thread, |d| d.dropped += 1);
                 }
             }
-            Cmd::Send { input, mode, origin, before, reply, .. } => {
+            Cmd::Send { input, mode, origin, by_agent, before, reply, .. } => {
                 self.note_before(before);
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
@@ -1285,6 +1288,7 @@ impl Actor {
                     self.close_questions();
                 }
                 let id = self.enqueue(input, origin);
+                self.note_alone(&id, by_agent);
                 self.join_later(id, mode, origin);
                 let _ = reply.send(Ok(()));
             }
@@ -1393,7 +1397,7 @@ impl Actor {
             cmd @ (Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::AnswerQuestion { .. }) if self.dying => {
                 self.deferred.push_back(cmd)
             }
-            Cmd::Send { input, mode, origin, before, reply, .. } => {
+            Cmd::Send { input, mode, origin, by_agent, before, reply, .. } => {
                 self.note_before(before);
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
@@ -1402,7 +1406,8 @@ impl Actor {
                 }
                 self.settle_questions(origin);
                 let _ = reply.send(Ok(()));
-                self.enqueue_behind_turn(input, mode, origin);
+                let id = self.enqueue_behind_turn(input, mode, origin);
+                self.note_alone(&id, by_agent);
             }
             // The others may have to wait for the folder, or are refused.
             Cmd::SendQueued { id, before, reply }
@@ -1483,10 +1488,12 @@ impl Actor {
                 if mode == SendMode::Steer && self.can_steer() {
                     self.steer(input, origin, None).await;
                 } else {
-                    self.enqueue_behind_turn(input, mode, origin);
+                    let id = self.enqueue_behind_turn(input, mode, origin);
+                    self.note_alone(&id, self.goes_alone);
                 }
             } else if !goes_on && self.has_next() {
                 let id = self.enqueue(input, origin);
+                self.note_alone(&id, std::mem::take(&mut self.goes_alone));
                 self.join_later(id, mode, origin);
                 let _ = reply.send(Ok(()));
             } else {
@@ -3242,11 +3249,20 @@ impl Actor {
     }
 
     /// Queues a message behind the turn that runs. After a stop one of the user goes out once the turn is over.
-    fn enqueue_behind_turn(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin) {
+    fn enqueue_behind_turn(&mut self, input: UserInput, mode: SendMode, origin: TurnOrigin) -> String {
         let id = self.enqueue(input, origin);
         self.join_later(id.clone(), mode, origin);
         if let Some(after) = self.stopped.as_mut().filter(|_| origin == TurnOrigin::User) {
-            after.insert(id);
+            after.insert(id.clone());
+        }
+        id
+    }
+
+    /// See [`Actor::alone`].
+    fn note_alone(&mut self, id: &str, is_alone: bool) {
+        if is_alone {
+            self.alone.insert(id.to_string());
+            self.save_queue();
         }
     }
 
@@ -3958,9 +3974,10 @@ impl Actor {
 
     /// Delivers one stamped event: catch-up text, the cost of a usage, the log, the index, the ledger and the wire.
     fn emit(&mut self, mut event: ThreadEvent) {
+        typed::hide(&mut event);
         let now = self.now();
         let observation = self.price_usage(&mut event, now);
-        if self.log.append(now, &event).is_some() {
+        if self.log.append(now, &typed::for_log(&event)).is_some() {
             if self.log.is_full() && !self.flush_failed {
                 self.flush();
             } else if self.flush_at.is_none() {
