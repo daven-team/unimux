@@ -1282,8 +1282,12 @@ export const SURFACES = [
         const colours = new Set([...tab.querySelectorAll('.cm-line span')].map((el) => getComputedStyle(el).color));
         for (const name of ['--syntax-keyword', '--syntax-string', '--syntax-literal', '--syntax-comment', '--syntax-type']) if (!colours.has(token(name))) out.push('no text in ' + name);
         const bar = tab.querySelector(${js(tid('file-editor-toolbar'))});
-        const middles = [...bar.firstElementChild.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
-        if (Math.max(...middles) - Math.min(...middles) >= 1) out.push('the toolbar is not in one line');
+        // The path and the controls have no box of their own (display: contents): what they hold stands in the row.
+        const boxes = (el) => { const { display } = getComputedStyle(el); return display === 'none' ? [] : display === 'contents' ? [...el.children].flatMap(boxes) : [el]; };
+        const parts = [...bar.firstElementChild.children].flatMap(boxes);
+        const middles = parts.map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+        if (!parts.some((el) => el.textContent === 'catalog.ts')) out.push('no name of the file in the toolbar');
+        if (Math.max(...middles) - Math.min(...middles) >= 1) out.push('the toolbar is not in one line: ' + parts.map((el, i) => (el.textContent || el.className) + ' ' + middles[i]).join(', '));
         return out;
       })()`);
     },
@@ -1378,6 +1382,7 @@ export const SURFACES = [
     // Plan 02 DS-6.3: the diff of the change in its tab: added and removed lines on the soft status fills.
     id: 'git-diff',
     root: tid('git-diff-view'),
+    allow: FILE_MARKS,
     async open(page, ctx) {
       await openGit(page, ctx);
       await page.evaluate(`(document.querySelector(${js(tid('git-change-README.md'))}).click(), true)`);

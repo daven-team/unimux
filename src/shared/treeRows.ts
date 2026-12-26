@@ -161,11 +161,19 @@ export function scrollTopForPinned(index: number, depth: number, rowHeight: numb
 }
 
 /** Indentation: a full step per level up to `cap`, then a small step, and no growth at all after `cap + compressed`. */
-export const INDENT = { base: 4, step: 10, cap: 7, small: 2, compressed: 8 } as const;
+export interface Indent { base: number; step: number; cap: number; small: number; compressed: number }
+export const INDENT: Indent = { base: 4, step: 10, cap: 7, small: 2, compressed: 8 };
+/** In a narrow panel the names keep the larger part of the row at every depth. */
+export const NARROW_INDENT: Indent = { base: 4, step: 10, cap: 3, small: 3, compressed: 4 };
+const WIDE_TREE = 300;
+
+/** The indentation for a tree of this width in pixels. */
+export const indentOf = (width: number): Indent => (width < WIDE_TREE ? NARROW_INDENT : INDENT);
+
 /** Width of the twistie slot (the chevron, or the empty space of a file row) that starts every row; guides run through its middle. */
 export const TWISTIE = 16;
 
-export function indentFor(depth: number, o: { base: number; step: number; cap: number; small: number; compressed: number } = INDENT): number {
+export function indentFor(depth: number, o: Indent = INDENT): number {
   const d = Math.max(0, depth);
   return o.base + Math.min(d, o.cap) * o.step + Math.min(Math.max(0, d - o.cap), o.compressed) * o.small;
 }
@@ -174,10 +182,10 @@ export function indentFor(depth: number, o: { base: number; step: number; cap: n
  * X positions of the indent guide lines of a row at `depth`: one per ancestor level, under that level's chevron
  * (packed closer on the compressed levels, always left of the row's own indent; equal positions are drawn once).
  */
-export function indentGuides(depth: number, chevronCenter = TWISTIE / 2): number[] {
+export function indentGuides(depth: number, o: Indent = INDENT): number[] {
   const guides: number[] = [];
   for (let level = 0; level < depth; level++) {
-    const x = indentFor(level + 1) - (INDENT.step - chevronCenter);
+    const x = indentFor(level + 1, o) - (o.step - TWISTIE / 2);
     if (guides[guides.length - 1] !== x) guides.push(x);
   }
   return guides;

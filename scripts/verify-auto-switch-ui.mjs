@@ -11,7 +11,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
+import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
 import { tid } from './testids.mjs';
@@ -19,6 +20,9 @@ import { closeUsageCard, openUsageCard, USAGE_CARD, USAGE_HOVERCARD } from './us
 
 const js = JSON.stringify;
 const CARD = USAGE_CARD;
+
+const repo = resolve(import.meta.dirname, '..');
+const { SETTINGS_SECTIONS } = (await runnerImport(join(repo, 'src/renderer/src/settings/registry.ts'), { configFile: false, logLevel: 'silent', root: repo })).module;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-auto-switch-shots');
 mkdirSync(shots, { recursive: true });
@@ -228,6 +232,10 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.until(`document.activeElement?.id === 'settings-switch-enabled'`, 'switcher row focused');
     const nav = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
     if (!nav.includes('Dostawcy i konta*')) throw new Error(`settings navigation: ${nav.join(', ')}`);
+    // The sections in the order of the registry; only one behind a feature may be missing.
+    const sections = nav.map((title) => title.replace(/\*$/, ''));
+    const expectSections = SETTINGS_SECTIONS.filter((section) => !section.feature || sections.includes(section.titleKey)).map((section) => section.titleKey);
+    if (sections.join('|') !== expectSections.join('|')) throw new Error(`settings navigation: ${sections.join(', ')}, the registry has ${expectSections.join(', ')}`);
     ok(`the card link opens Settings > Dostawcy i konta > Konta i limity at the switcher (${nav.join(' | ')})`);
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
     if (titles.join('|') !== 'Panel po lewej|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
@@ -283,10 +291,12 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await shoot(app, '11-settings-search.png', null);
     await app.setValue(`${tid('settings-search')} input`, '');
     await app.evaluate(`document.querySelector(${js(`${tid('settings-nav')} [role=tab][aria-selected="true"]`)}).focus()`);
+    const below = sections[sections.indexOf('Dostawcy i konta') + 1];
+    if (!below) throw new Error('no section after Dostawcy i konta');
     await key('ArrowDown', 40);
     const afterDown = await app.evaluate(`document.querySelector(${js(tid('settings-content-title'))}).textContent`);
-    if (afterDown !== 'Terminal i SSH') throw new Error(`ArrowDown from Dostawcy opened ${afterDown}`);
-    ok('the section navigation: ArrowDown from Dostawcy i konta opens Terminal i SSH');
+    if (afterDown !== below) throw new Error(`ArrowDown from Dostawcy i konta opened ${afterDown}, not ${below}`);
+    ok(`the section navigation: ArrowDown from Dostawcy i konta opens ${below}`);
   } finally { main.close(); await app.close(); }
   console.log(`screenshots: ${shots}`);
 } finally {

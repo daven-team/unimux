@@ -5,10 +5,12 @@
 // check build, Electron's main inspector). PATH is cut to the Windows folders, so even a restarted cell could not find a real CLI.
 // Checks: closing a tab with a working agent asks and Cancel keeps it; "do not ask again" skips the question afterwards; the
 // notification text names the cell and a burst becomes one notification; the Files tree shows a file made during the turn
-// once the turn ends (no manual refresh); closing the window asks and Cancel keeps the app.
+// once the turn ends (no manual refresh); closing the window asks whether unimux stays in the background and its X keeps the
+// window; a quit asks about the working agents and Cancel keeps the app.
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bridgeCall } from './real-app.mjs';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
 import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
@@ -132,46 +134,67 @@ try {
   if (!(await app.evaluate(`document.querySelector('#settings-confirm-close').getAttribute('aria-checked') === 'true'`))) throw new Error('the setting did not turn on');
   ok('the setting is off in Settings and turns back on');
 
-  // 6. Closing the window while an agent works asks in the window; Cancel keeps the app.
+  // 6. Closing the window while an agent works asks whether unimux stays in the background; the X of the question keeps the window.
+  const isQuestion = (t) => t.includes('Keep unimux in the background?') && t.includes('Tester') && t.includes('The work goes on in the background.');
+  const keepWindow = () => app.click(tid('dialog-confirm-close'));
   await selectTab('Third');
   await sleep(500);
   await main.hook(ids.d, 'prompt');
   await sleep(800);
   await main.requestClose();
-  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close question');
+  const closeText = await dialogText();
+  if (!isQuestion(closeText)) throw new Error(`close question: ${closeText}`);
+  const buttons = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('dialog-confirm-foot')} button`)})].map((b) => b.dataset.testid + '=' + b.textContent.trim()).join('|')`);
+  if (buttons !== 'close-quit=Quit unimux|close-to-background=Keep in the background') throw new Error(`buttons of the close question: ${buttons}`);
+  const closeLabel = await app.evaluate(`document.querySelector(${js(tid('dialog-confirm-close'))}).getAttribute('aria-label')`);
+  if (closeLabel !== 'Keep the window open') throw new Error(`the X of the close question: ${closeLabel}`);
+  await keepWindow();
+  await sleep(1000);
+  const kept = await main.windows();
+  if (kept.length !== 1 || !kept[0].visible) throw new Error(`the window did not stay: ${JSON.stringify(kept)}`);
+  ok('closing the window with a working agent asks about the background; the X of the question keeps the window');
+
+  // 6a. A quit asks about the agents instead; closing the window is no answer to it, and Cancel keeps the app.
+  await bridgeCall(app.evaluate, 'quit');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit question');
   const quitText = await dialogText();
-  if (!quitText.includes('Quit while agents are working?') || !quitText.includes('Tester')) throw new Error(`quit dialog: ${quitText}`);
+  if (!quitText.includes('Quit while agents are working?') || !quitText.includes('Tester')) throw new Error(`quit question: ${quitText}`);
+  await main.requestClose();
+  await sleep(1000);
+  if ((await dialogText()) !== quitText) throw new Error('closing the window changed the quit question');
   await clickDialog('Cancel');
   await sleep(1000);
   if ((await main.windows()).length !== 1) throw new Error('the window closed after Cancel');
-  ok('closing the window with a working agent asks; Cancel keeps the app');
+  ok('a quit with a working agent asks; Cancel keeps the app');
 
-  // 6b. A quit while the window is minimized brings the window up with the question; a second Close while it is open does not get
-  // stuck (the question stays, the app neither quits nor ignores the answer); Cancel keeps the app.
+  // 6b. A close while the window is minimized brings the window up with the question; a second Close while it is open does not get
+  // stuck (the question stays, the app neither quits nor ignores the answer); the X keeps the app.
   await main.minimize();
   await sleep(800);
   if (!(await main.windows())[0].minimized) throw new Error('the window did not minimize');
   await main.requestClose();
-  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog (minimized)');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close question (minimized)');
   await sleep(500);
   const shown = (await main.windows())[0];
   if (shown.minimized || !shown.visible) throw new Error(`the question is not visible: ${JSON.stringify(shown)}`);
-  ok('a quit while minimized brings the window up with the question');
+  ok('a close while minimized brings the window up with the question');
   const firstDialog = await dialogText();
+  if (!isQuestion(firstDialog)) throw new Error(`close question (minimized): ${firstDialog}`);
   await main.requestClose();
   await sleep(4000); // past the 3 s acknowledgement fallback
   if ((await main.windows()).length !== 1) throw new Error('the second Close quit while the question was open');
   if ((await app.evaluate(`document.querySelectorAll(${js(DIALOG)}).length`)) !== 1 || (await dialogText()) !== firstDialog) throw new Error('the second Close changed the question');
-  await clickDialog('Cancel');
+  await keepWindow();
   await sleep(1000);
-  if ((await main.windows()).length !== 1) throw new Error('the window closed after Cancel (second Close)');
-  if (await app.evaluate(`!!document.querySelector(${js(DIALOG)})`)) throw new Error('the question stayed open after Cancel');
+  if ((await main.windows()).length !== 1) throw new Error('the window closed after the X of the question (second Close)');
+  if (await app.evaluate(`!!document.querySelector(${js(DIALOG)})`)) throw new Error('the question stayed open after its X');
   // Not stuck: the next Close asks again at once.
   await main.requestClose();
-  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'quit dialog after Cancel');
-  await clickDialog('Cancel');
+  await app.until(`!!document.querySelector(${js(DIALOG)})`, 'close question after its X');
+  await keepWindow();
   await sleep(800);
-  ok('a second Close while the question is open does not get stuck; Cancel keeps the app');
+  ok('a second Close while the question is open does not get stuck; its X keeps the app');
 
   // 7. A waiting agent does not count: the window close goes through without a question.
   await main.hook(ids.d, 'stop');

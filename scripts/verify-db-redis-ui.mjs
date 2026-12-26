@@ -43,11 +43,18 @@ try {
   const b = await evaluate(`window.mc.db.saveConnection({ kind: 'redis', name: 'vps redis', color: '#a78bfa', host: 'localhost', port: 6379, user: '', dbIndex: 0, tls: 'disable', ssh: { hostId: ${j(host.id)}, dbHost: '127.0.0.1', dbPort: ${redis.port} }, readOnly: true }, { set: 'redis-ui-pw' })`);
   check(a.ok && b.ok, 'two Redis connections are saved (direct, and read-only through SSH)');
   // A separate session that reads back what the UI wrote.
-  const probe = await evaluate(`(async () => {
-    const c = await window.mc.db.connect(${j(a.connection.id)});
-    for (let i = 0; i < 100; i++) { const s = (await window.mc.db.sessions()).sessions.find((x) => x.id === c.sessionId); if (s?.state === 'connected') return c.sessionId; await new Promise((r) => setTimeout(r, 100)); }
-    return null; })()`);
-  check(!!probe, 'a probe session connects');
+  const opened = await evaluate(`window.mc.db.connect(${j(a.connection.id)})`);
+  if (!opened.ok) throw new Error(`FAILED: the probe session did not open: ${j(opened)}`);
+  const probe = opened.sessionId;
+  // A session that failed, or asks for the password that was just saved, says so at once.
+  const probeState = () => evaluate(`window.mc.db.sessions().then((r) => {
+    const s = r.sessions.find((x) => x.id === ${j(probe)});
+    const asked = r.prompts.find((x) => x.sessionId === ${j(probe)})?.prompt.kind;
+    return { state: s?.state ?? 'gone', ...(s?.error && { error: s.error, message: s.message }), ...(asked && { asked }) }; })`);
+  let state = await probeState();
+  for (const end = Date.now() + 30000; state.state === 'connecting' && !state.asked && Date.now() < end; state = await probeState()) await sleep(100);
+  if (state.state !== 'connected') throw new Error(`FAILED: the probe session does not connect: ${j(state)}`);
+  check(true, 'a probe session connects with the saved password');
   const cmd = (...argv) => evaluate(`window.mc.db.redis.command(${j(probe)}, { argv: ${j(argv)} }).then((r) => r.ok ? r.value.reply : r)`);
 
   // Helpers on the page: React inputs, form submits, Select options, rows by title.
@@ -61,6 +68,11 @@ try {
     }
   };
   const HEAD = '[data-testid="redis-more"]', VALUE = '[data-testid="right-panel-more"]';
+  /** The switch of the head; where a value beside it leaves too little room, the console is in "...". */
+  const toConsole = async () => {
+    if (await evaluate(`!!document.querySelector('[data-testid="redis-view-btn"]')`)) await click('[data-testid="redis-view-btn"]', 'Konsola');
+    else await fromMenu(HEAD, 'redis-console');
+  };
   const textOf = (selector) => evaluate(`document.querySelector(${j(selector)})?.textContent ?? ''`);
   const count = (selector) => evaluate(`document.querySelectorAll(${j(selector)}).length`);
   const openPalette = async (query, item) => {
@@ -312,6 +324,10 @@ try {
   await cmd('SET', 'a1:x', '2');
   await search('');
   const folderRow = `[...document.querySelectorAll('[data-testid^="redis-folder-"]')].find((r) => r.querySelector('[data-testid="redis-row-name"]')?.textContent === 'a[1]')`;
+  // The newest keys come last in SCAN and more than one page is left: the next page brings the folder.
+  await until(`!document.querySelector('[data-testid="redis-load-more"]')?.disabled && (document.querySelector('[data-testid="redis-loaded"]')?.textContent ?? '').includes('500')`, 'first page of all keys');
+  check(!(await evaluate(`!!${folderRow}`)), 'a new key at the end of the scan is not on the first page');
+  await click('[data-testid="redis-load-more"]');
   await until(`!!${folderRow}`, 'folder a[1]');
   await evaluate(`(() => { const r = ${folderRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
   await until(`[...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.includes('a\\\\[1\\\\]:*'))`, 'escaped folder pattern in the menu');
@@ -330,7 +346,7 @@ try {
   check(await evaluate(`!!document.querySelector('[data-testid="redis-keys-list"][aria-activedescendant]')`), 'the keys are a tree for the keyboard: the arrow key opens the key');
 
   // ── console ──
-  await click('[data-testid="redis-view-btn"]', 'Konsola');
+  await toConsole();
   await until(`!!document.querySelector('[data-testid="redis-console-line"]') && !document.querySelector('[data-testid="redis-console-line"]').readOnly`, 'console', 30000);
   const run = async (line) => {
     await until(`!document.querySelector('[data-testid="redis-console-line"]').readOnly`, 'console ready');
@@ -444,7 +460,7 @@ try {
   await until(`!!document.querySelector('[data-testid="redis-editor"] [data-testid="redis-value-text"]')`, 'ro editor');
   check(await count('[data-testid="redis-editor"] [data-testid="redis-save"]') === 0 && await count('[data-testid="redis-add"]') === 0, 'the value panel has no edit controls on a read-only connection');
   await shot('readonly');
-  await click('[data-testid="redis-view-btn"]', 'Konsola');
+  await toConsole();
   await until(`!!document.querySelector('[data-testid="redis-console-line"]') && !document.querySelector('[data-testid="redis-console-line"]').readOnly`, 'ro console', 30000);
   await run('SET x 1');
   await until(`[...document.querySelectorAll('[data-testid="redis-console-note"][data-tone="error"]')].some((e) => e.textContent.includes('tylko do odczytu'))`, 'ro refusal');
