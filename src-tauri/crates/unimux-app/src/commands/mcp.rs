@@ -382,7 +382,7 @@ mod tests {
         let tools = McpTools::with_tr(crate::commands::automation::create(&ctx), translator(state.clone()));
         assert!(tools.instructions("lead").starts_with("Unimux: you are cell lead \"Lead\" (coordinator) in project Proj."));
         assert!(tools.instructions("lead").contains("Create agents only when the user asked to delegate"));
-        // 1.2.8: a cell without a role is a member (app tools only) until Settings > Agents turns unimux tools off.
+        // 1.2.8: a cell without a role is a member (app tools only), also for a user who had turned them off.
         assert!(tools.instructions("plain").contains("(member)"));
         // Without the app's actions (none here) a member has no app tools; its snippets are one of them.
         let names: Vec<Value> = tools.tools("plain").iter().map(|t| t["name"].clone()).collect();
@@ -398,9 +398,8 @@ mod tests {
                 false,
             )
             .unwrap();
-        assert_eq!(tools.instructions("plain"), "Unimux MCP is disabled for this cell.");
+        assert!(tools.instructions("plain").contains("(member)"));
         assert_eq!(tools.tools("lead").len(), unimux_mcp::catalog::tools_for_role(Some(Role::Coordinator)).len());
-        assert!(tools.tools("plain").is_empty());
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let call = |name: &str, args: Value| {
             rt.block_on(tools.clone().call(name.into(), Some(args), unimux_mcp::host::plain_ctx("lead", false)))

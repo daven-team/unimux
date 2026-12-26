@@ -11,8 +11,8 @@ use crate::apptools::more::more_tool;
 use crate::apptools::registry::CHAT_GROUP;
 use crate::apptools::{GROUPS, THREAD_ACTOR_PREFIX, schema};
 
-/// The MCP role of a cell. `Member` (1.2.8) is never stored in the state: it is an agent cell without a team role while
-/// Settings > Agents allows unimux tools for agents (app tools, no team tools, no delegation).
+/// The MCP role of a cell. `Member` (1.2.8) is never stored in the state: it is an agent cell without a team role
+/// (app tools, no team tools, no delegation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Coordinator,
@@ -495,7 +495,7 @@ pub fn tools_for_role(role: Option<Role>) -> &'static [Value] {
     }
 }
 
-/// 1.2.8: the grid tools every cell with MCP gets while unimux tools for agents are on (the MCP host lists them only then,
+/// 1.2.8: the grid tools every cell with MCP gets while the app is there (the MCP host lists them only then,
 /// in place of the coordinator-only definitions above, which stay as 1.1.4 pinned them).
 pub const APP_GRID_TOOLS: [&str; 3] = ["create_grid", "close_grid", "update_grid"];
 

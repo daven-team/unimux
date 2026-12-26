@@ -478,7 +478,7 @@ pub fn delegation_refusal(state: &Value, coordinator: &str, new_agents: usize, t
     }
     (total > limit).then(|| {
         format!(
-            "Team limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} already hold open tasks from you. Wait for them (wait_for) or give the work to agents you already use, or do it yourself.",
+            "Team limit: at most {limit} agents at once (the user's setting in Settings > Advanced). {} already hold open tasks from you. Wait for them (wait_for) or give the work to agents you already use, or do it yourself.",
             busy.len()
         )
     })

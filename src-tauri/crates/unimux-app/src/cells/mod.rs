@@ -1,7 +1,7 @@
 //! W7: the core cell bookkeeping of src/main/index.ts, the one place every domain plugs its per-cell cleanup into.
 //!
 //! - The state change hook (index.ts `new StateController(state, ...)`): when the projects change, the MCP tokens of cells
-//!   with MCP (a role, or 1.2.8 none while unimux tools for agents are on) that left the grids or lost it are revoked (`mcp.revokeCell`), every cell that left the state for good (archive emptied,
+//!   with MCP (with a role or without) that left the grids or lost it are revoked (`mcp.revokeCell`), every cell that left the state for good (archive emptied,
 //!   project removed) is forgotten (`forgetCell`, the domain parts only while no process of it runs), and the open tasks of
 //!   agents the user closed or archived are cancelled after the change settled (`automation.cancelOrphans`). Every change
 //!   then reaches the domains' `stateChanged` hooks (ssh / db / taskbar / limit alerts / usage).
@@ -166,7 +166,7 @@ impl Cells {
 
     // ── registration (the domains) ───────────────────────────────────────────
 
-    /// A cell with MCP (a role, or 1.2.8 none while unimux tools for agents are on) left the grids (closed or archived) or
+    /// A cell with MCP (with a role or without) left the grids (closed or archived) or
     /// lost its MCP: its token goes (`mcp.revokeCell`).
     pub fn on_revoke(&self, name: &'static str, hook: impl Fn(&str) + Send + Sync + 'static) {
         self.registry.write().revoke.push((name, Arc::new(hook)));
@@ -376,10 +376,8 @@ impl Cells {
         };
         if previous.get("projects") != next.get("projects") {
             // One pass over each state (a lookup per cell was quadratic in the number of cells).
-            // Each state is judged with its own agent tools switch: turning the switch off alone changes no projects, so the
-            // members' tokens stay and their calls get the readable "disabled" answer until the next start.
-            let roles = cell_ids_of(next, true, |c| unimux_mcp::automation::mcp_cell(next, c));
-            for id in cell_ids_of(previous, true, |c| unimux_mcp::automation::mcp_cell(previous, c)) {
+            let roles = cell_ids_of(next, true, unimux_mcp::automation::mcp_cell);
+            for id in cell_ids_of(previous, true, unimux_mcp::automation::mcp_cell) {
                 if !roles.contains(&id) {
                     for (_, hook) in &revoke {
                         hook(&id);

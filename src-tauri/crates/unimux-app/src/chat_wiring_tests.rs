@@ -175,10 +175,10 @@ fn the_app_layer_follows_the_settings_and_the_provider() {
     let text = layer("claude", json!({ "language": "pl" }), url);
     assert!(is_told_of_the_tool(&text) && text.contains("\"reviewer\"") && text.contains("Polish"), "{text}");
     assert!(is_told_of_the_tool(&layer("codex", json!({}), url)) && is_told_of_the_tool(&layer("gemini", json!({}), url)));
+    // Also for a user of 1.2.8 who had turned the tools off.
+    assert!(is_told_of_the_tool(&layer("claude", json!({ "agentTools": false }), url)));
     // Without the tool the answer itself shows the picture.
-    for text in
-        [layer("pi", json!({}), url), layer("claude", json!({ "agentTools": false }), url), layer("claude", json!({}), "")]
-    {
+    for text in [layer("pi", json!({}), url), layer("claude", json!({}), "")] {
         assert!(!is_told_of_the_tool(&text) && text.contains("![what it shows]"), "{text}");
     }
 }

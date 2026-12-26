@@ -75,7 +75,7 @@ impl<A: Automation> ToolHost for McpTools<A> {
         let mut out = catalog::tools_for_role(role).to_vec();
         let groups = self.app.as_ref().map_or(&[][..], |app| app.listed(&*self.automation, cell));
         if groups.is_empty() && role != Some(Role::Coordinator) {
-            // A worker's or member's snippets are an app tool: with unimux tools for agents off it keeps its 1.1.4 list.
+            // A worker's or member's snippets are an app tool: without the app it keeps its 1.1.4 list.
             out.retain(|t| t["name"] != "snippets");
         }
         if !groups.is_empty() {
@@ -360,7 +360,7 @@ impl<A: Automation> Run<'_, A> {
                 let variant = CatalogVariant::of(self.actor(), self.a.role_of(self.actor()), self.ctx.client);
                 return more::run_more(app, self.a, variant, args, self.ctx).await.map(Some);
             }
-            // 1.2.8: the grid tools of every cell while unimux tools for agents are on.
+            // 1.2.8: the grid tools of every cell while the app is there.
             let thread = self.actor().starts_with(THREAD_ACTOR_PREFIX);
             if catalog::APP_GRID_TOOLS.contains(&name) && self.app_scope() {
                 if thread {
@@ -975,7 +975,7 @@ impl<A: Automation> Run<'_, A> {
     }
 
     /// 1.2.8: create_grid, close_grid and update_grid run with the app tools' scope (every cell, every project, the user's
-    /// OK for team cells and for closing running agents): the app is there and unimux tools for agents are on.
+    /// OK for team cells and for closing running agents): the app is there.
     fn app_scope(&self) -> bool {
         self.app.is_some_and(|app| !app.listed(self.a, self.actor()).is_empty())
     }

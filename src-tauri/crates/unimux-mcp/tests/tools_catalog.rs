@@ -163,7 +163,7 @@ fn keeps_the_advertised_properties_in_step_with_what_the_tools_accept() {
             );
         }
     }
-    // 1.2.8: the grid tools every cell lists while unimux tools for agents are on (projectId, SSH hosts, folders).
+    // 1.2.8: the grid tools every cell lists (projectId, SSH hosts, folders).
     for t in catalog::app_grid_tools() {
         let accepted = schemas::tool(t["name"].as_str().unwrap()).unwrap().shape_keys();
         assert!(keys(&t["inputSchema"]["properties"]).iter().all(|k| accepted.contains(&k.as_str())), "app {}", t["name"]);
