@@ -230,6 +230,11 @@ async function run() {
   await waitFor(page, detailSays('qwen', '0.1.0'), 30000, 'qwen installed');
   check(!(await page.evaluate(`!!document.querySelector(${js(tid('provider-update-qwen'))})`)), 'an update is offered although no newer version is known');
 
+  step = 'the newest qwen';
+  writeFileSync(versionsFile, js({ qwen: '0.1.0' }));
+  await press('provider-check');
+  await waitFor(page, detailSays('qwen', 'To najnowsza wersja'), 30000, 'the answer of the check');
+
   step = 'update for qwen';
   writeFileSync(versionsFile, js({ qwen: '9.9.9' }));
   await press('provider-check');

@@ -70,7 +70,7 @@ export interface ProviderView {
   updatable?: boolean;
 }
 
-/** An update of "Aktualizuj wszystkie" that was queued but could not start (`running`: sessions hold the program). */
+/** An update of "Zaktualizuj wszystkie" that was queued but could not start (`running`: sessions hold the program). */
 export interface ProviderUpdateSkip { id: ProviderId; error: 'running' | 'unavailable' | 'spawn' | 'invalid' }
 
 export type ProviderSignInStart = { ok: true; sessionId: string; ptyId?: string; headless?: boolean } | { ok: false; error: string };
@@ -84,6 +84,7 @@ export interface ProviderSignInState {
 
 export interface ProvidersApi {
   list(): Promise<ProviderView[]>;
+  /** What is known now. `force`: looked up first; one whose `checkedAt` is older than the call could not be looked up. */
   latest(id?: ProviderId, force?: boolean): Promise<Record<ProviderId, LatestVersion>>;
   update(id: ProviderId): Promise<InstallStartResult>;
   updateAll(): Promise<{ queued: ProviderId[]; skipped: ProviderId[] }>;
@@ -390,11 +391,11 @@ export function defaultProfileId(state: DefaultProfileSource): string {
 
 // ── the Providers page ───────────────────────────────────────────────────────
 
-/** The status names the page shows (Polish keys of providerMessages and the shared tables). */
+/** The words of a state, the same in the list and on the page of a provider (Polish keys). */
 export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>> = {
   connected: 'Połączony',
-  connecting: 'Łączenie',
-  signInNeeded: 'Wymaga logowania',
+  connecting: 'Sprawdzam…',
+  signInNeeded: 'Nie zalogowano',
   notInstalled: 'Nie zainstalowano',
   updateAvailable: 'Dostępna aktualizacja',
   updateRequired: 'Wymagana aktualizacja',

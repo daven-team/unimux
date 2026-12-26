@@ -11,6 +11,7 @@ const v = (id: string, enabled: boolean, status: ProviderView['status'], display
 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const onDisk = vi.fn<() => Promise<string[]>>();
+const recheck = vi.fn<(id: string) => Promise<object>>(async () => ({}));
 const update = vi.fn<(id: string) => Promise<object>>();
 const models = vi.fn<(id: string) => Promise<object>>();
 const getUsage = vi.fn<() => Promise<object>>();
@@ -25,6 +26,7 @@ beforeAll(async () => {
     platform: 'win32',
     providers: { list, onDisk, update, latest: async () => ({}), secretNames: async () => [] },
     chat: { models },
+    cliRecheck: recheck,
     getUsage,
     installCurrent: async () => null,
     applyStateEdit: () => new Promise(() => undefined),
@@ -107,12 +109,15 @@ describe('providers page', () => {
     expect([ids(container, 'connected'), ids(container, 'others')]).toEqual([['claude', 'codex', 'opencode', 'kimi', 'grok'], ['gemini']]);
     expect(['claude', 'codex', 'opencode', 'kimi', 'grok'].map((id) => [row(container, id).textContent, buttons(container, id)])).toEqual([
       ['Claude Codemain@example.com', []],
-      ['CodexWymaga logowaniaZaloguj się', ['provider-signin-codex']],
-      ['OpenCode2.6.7 do 2.6.9Aktualizuj', ['provider-update-opencode']],
-      ['KimiNie znaleziono programuZainstaluj', ['provider-install-kimi']],
+      ['CodexNie zalogowanoZaloguj się', ['provider-signin-codex']],
+      ['OpenCode2.6.7 do 2.6.9Zaktualizuj', ['provider-update-opencode']],
+      ['KimiNie zainstalowanoZainstaluj', ['provider-install-kimi']],
       ['Grok', []],
     ]);
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(0);
+    // Whose button it is is heard too.
+    expect(['provider-signin-codex', 'provider-update-opencode', 'provider-install-kimi', 'provider-open-grok'].map((id) => find(container, id).getAttribute('aria-label')))
+      .toEqual(['Zaloguj się: Codex', 'Zaktualizuj: OpenCode', 'Zainstaluj: Kimi', 'Szczegóły: Grok']);
     // One update waits: its own button is enough.
     expect(find(container, 'provider-update-all')).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
@@ -141,6 +146,16 @@ describe('providers page', () => {
     expect(store.getS().profiles.some((p: { cli: string }) => p.cli === 'gemini')).toBe(true);
     expect([ids(container, 'connected'), ids(container, 'others')]).toEqual([['claude', 'gemini'], ['grok']]);
     expect(document.activeElement).toBe(find(container, 'provider-open-gemini'));
+    await unmount();
+  });
+
+  it('a failed search has its next step in the row', async () => {
+    list.mockResolvedValue([v('claude', true, 'connecting', 'Claude Code'), v('codex', true, 'error', 'Codex')]);
+    const { container, unmount } = await show();
+    expect([row(container, 'claude').textContent, row(container, 'codex').textContent]).toEqual(['Claude CodeSprawdzam…', 'CodexBłądSprawdź']);
+    recheck.mockImplementationOnce(async () => { list.mockResolvedValue([v('codex', true, 'connected', 'Codex')]); return {}; });
+    await act(async () => find(container, 'provider-check-codex').click());
+    expect([recheck.mock.calls, row(container, 'codex').textContent]).toEqual([[['codex']], 'Codex']);
     await unmount();
   });
 
@@ -185,7 +200,7 @@ describe('providers page', () => {
   it('follows a finished sign-in also while the limits are off and send nothing', async () => {
     const { container, unmount } = await show();
     const codex = () => find(container, 'provider-row-codex').textContent;
-    expect(codex()).toContain('Wymaga logowania');
+    expect(codex()).toContain('Nie zalogowano');
     const read = list.mock.calls.length;
     list.mockResolvedValue([VIEWS[0], { ...v('codex', true, 'connected', 'Codex'), signedIn: true }, VIEWS[2]]);
     for (const status of ['waiting', 'failed']) await emit('auth:state', { sessionId: 's', status });
@@ -200,7 +215,7 @@ describe('providers page', () => {
     const codex = () => find(container, 'provider-row-codex').textContent;
     const usage = (status: string, usedPercent = 1) => emit('usage:state', { providers: [{ accountId: 'a', provider: 'codex', status, windows: [{ id: '5h', usedPercent, resetsAt: 0 }] }] });
     await usage('signedOut');
-    expect(codex()).toContain('Wymaga logowania');
+    expect(codex()).toContain('Nie zalogowano');
     const read = list.mock.calls.length;
     list.mockResolvedValue([VIEWS[0], { ...v('codex', true, 'connected', 'Codex'), signedIn: true }, VIEWS[2]]);
     await usage('ok');
@@ -210,7 +225,7 @@ describe('providers page', () => {
     expect(list).toHaveBeenCalledTimes(read + 1);
     list.mockResolvedValue(VIEWS);
     await usage('signedOut');
-    expect(codex()).toContain('Wymaga logowania');
+    expect(codex()).toContain('Nie zalogowano');
     await unmount();
   });
 
@@ -239,27 +254,82 @@ describe('providers page', () => {
     await failed.unmount();
   });
 
-  it('new agents and chats: one choice writes the provider, its model and its effort', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    list.mockResolvedValue([{ ...VIEWS[0], agentReady: true }, { ...v('codex', true, 'connected', 'Codex'), signedIn: true, version: '1.0.0', agentReady: true }, VIEWS[2]]);
-    models.mockImplementation(async (id) => ({ source: 'live', models: id === 'codex' ? [{ id: 'gpt-6', label: 'GPT-6', efforts: ['low', 'high'], defaultEffort: 'low' }] : [{ id: 'opus', label: 'Opus' }] }));
-    // The setting of the field that did nothing stays as it is.
-    store.update((s: any) => updateSettings(s, { defaultModel: 'old' }));
-    const { container, unmount } = await show();
-    const line = find(container, 'settings-row-providers.default');
-    expect(line.textContent).toContain('Nowi agenci i czatyClaude Code');
-    const pick = async (id: string) => act(async () => (document.querySelector(`[data-testid="${id}"]`) as HTMLElement).click());
-    await act(async () => find(container, 'provider-default-model').click());
-    // Only those in use are offered.
-    expect([...document.querySelectorAll('[data-provider]')].map((tab) => tab.getAttribute('data-provider'))).toEqual(['claude', 'codex']);
-    await pick('model-provider-codex');
-    await pick('model-option-gpt-6');
-    expect(settings()).toMatchObject({ defaultProvider: 'codex', defaultModel: 'old', providers: { codex: { defaultModel: 'gpt-6' } } });
-    expect(settings().providers.claude).toBeUndefined();
-    expect(store.getS().profiles.some((p: { cli: string }) => p.cli === 'codex')).toBe(true);
-    expect(line.textContent).toContain('Codex');
-    expect(line.textContent).toContain('GPT-6');
-    await unmount();
+  describe('what new agents, chats and cells start with', () => {
+    const ready = (id: string, displayName: string): ProviderView => ({ ...v(id, true, 'connected', displayName), signedIn: true, version: '1.0.0', agentReady: true });
+    const CLAUDE = ready('claude', 'Claude Code');
+    const CODEX = ready('codex', 'Codex');
+    const line = (root: Element) => find(root, 'settings-row-providers.default');
+    const press = (id: string) => act(async () => (document.querySelector(`[data-testid="${id}"]`) as HTMLElement).click());
+    const choose = async (id: string) => { await press('provider-default'); await press(`select-option-${id}`); };
+    const offered = async () => {
+      await press('provider-default');
+      const found = [...document.querySelectorAll<HTMLElement>('[data-testid^="select-option-"]')].map((o) => o.dataset.testid!.slice('select-option-'.length));
+      await press('provider-default');
+      return found;
+    };
+    beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); });
+
+    it('another provider leaves the model and the effort of both as they were', async () => {
+      list.mockResolvedValue([CLAUDE, CODEX, VIEWS[2]]);
+      models.mockImplementation(async (id) => ({ source: 'live', models: id === 'codex' ? [{ id: 'gpt-6', label: 'GPT-6', efforts: ['low', 'high'], defaultEffort: 'low' }] : [{ id: 'opus', label: 'Opus', efforts: ['low', 'high'] }] }));
+      const prefs = { claude: { defaultModel: 'opus', defaultEffort: 'high' } };
+      // The setting of the field that did nothing stays as it is.
+      store.update((s: any) => updateSettings(s, { defaultModel: 'old', providers: prefs }));
+      const { container, unmount } = await show();
+      expect(line(container).textContent).toContain('Nowi agenci, czaty i komórkiClaude Code');
+      expect(find(container, 'provider-default-model').getAttribute('aria-label')).toBe('Nowi agenci, czaty i komórki: Claude Code, Model: Opus, wysiłek: Wysoki');
+      expect(find(container, 'provider-default').getAttribute('aria-label')).toBe('Nowi agenci, czaty i komórki: Claude Code');
+      expect(await axeViolations(container)).toEqual([]);
+      // Only those in use are offered.
+      expect(await offered()).toEqual(['claude', 'codex']);
+      await choose('codex');
+      expect(settings()).toMatchObject({ defaultProvider: 'codex', defaultModel: 'old' });
+      expect(settings().providers).toEqual(prefs);
+      expect(store.getS().profiles.some((p: { cli: string }) => p.cli === 'codex')).toBe(true);
+      await choose('claude');
+      expect([settings().defaultProvider, settings().providers]).toEqual(['claude', prefs]);
+      await choose('codex');
+      await press('provider-default-model');
+      await press('model-option-gpt-6');
+      expect(settings().providers).toEqual({ ...prefs, codex: { defaultModel: 'gpt-6' } });
+      expect(line(container).textContent).toContain('GPT-6');
+      await unmount();
+    });
+
+    it('every provider in use can be chosen, also one without a list of models or without chats', async () => {
+      store.update((s: any) => updateSettings(s, { customProviders: [{ id: 'custom-mine', name: 'Mine', command: 'mine', args: [], env: [], mode: 'cli' }] }));
+      list.mockResolvedValue([CLAUDE, ready('gemini', 'Gemini'), v('custom-mine', true, 'connected', 'Mine')]);
+      const { container, unmount } = await show();
+      expect(await offered()).toEqual(['claude', 'gemini', 'custom-mine']);
+      await choose('gemini');
+      expect([settings().defaultProvider, settings().providers]).toEqual(['gemini', undefined]);
+      await press('provider-default-model');
+      expect(document.querySelector('[data-testid="model-option-default"]')!.getAttribute('aria-selected')).toBe('true');
+      await press('provider-default-model');
+      await choose('custom-mine');
+      expect(settings().defaultProvider).toBe('custom-mine');
+      // Only cells can start with it, and it has no model.
+      expect(line(container).textContent).toContain('Nowi agenci i czaty zaczynają teraz od: Claude Code');
+      expect(find(container, 'provider-default-model')).toBeNull();
+      await unmount();
+    });
+
+    it('names the provider that is really used', async () => {
+      const chosen = async (views: ProviderView[], defaultProvider?: string) => {
+        store.update((s: any) => updateSettings(s, { defaultProvider }));
+        list.mockResolvedValue(views);
+        const { container, unmount } = await show();
+        const words = [find(container, 'provider-default').textContent, line(container).querySelector('.setting-hint')?.textContent];
+        await unmount();
+        return words;
+      };
+      const noClaude = v('claude', false, 'notInstalled', 'Claude Code');
+      const signedOut: ProviderView = { ...CODEX, status: 'signInNeeded', signedIn: false };
+      expect(await chosen([noClaude, CODEX])).toEqual(['Codex', undefined]);
+      expect(await chosen([CLAUDE, CODEX, VIEWS[2]], 'gemini')).toEqual(['Claude Code', undefined]);
+      expect(await chosen([CLAUDE, signedOut], 'codex')).toEqual(['Codex', 'Nowi agenci i czaty zaczynają teraz od: Claude Code']);
+      expect(await chosen([noClaude, signedOut])).toEqual(['Wybierz dostawcę', undefined]);
+    });
   });
 
   it('is a Settings section whose rows the page renders', async () => {

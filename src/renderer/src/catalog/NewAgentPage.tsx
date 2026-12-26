@@ -10,7 +10,7 @@ import { useAgentUi, useIsChatInFront } from '../agent/agentUi';
 import { confirmFullAccess } from '../agent/chatChoices';
 import { agentTransportOf } from '../agent/composerLogic';
 import { asksNobody, levelOn, permissionChoices } from '../agent/headerLogic';
-import { chatProviders, useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
+import { chatProviders, usualProvider, useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { NO_CHOICE } from '../models/choice';
@@ -37,7 +37,7 @@ import { Textarea } from '../ui/Textarea';
 import { agentName } from './agentForm';
 import { FacePicker } from './FacePicker';
 import { displayNameOf, hasMore, withBase, withoutBase, type NewAgent } from './newAgent';
-import { createAgent, failureText, usualProvider } from './newAgentActions';
+import { createAgent, failureText } from './newAgentActions';
 import { changeNewAgent, leaveNewAgent, useFreeName, useNewAgent } from './newAgentStore';
 import './newAgent.css';
 

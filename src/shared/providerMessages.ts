@@ -24,8 +24,6 @@ export const providerMessages = {
   'Połączony': ['Connected', 'Verbunden', 'Conectado', 'Connecté', 'Ligado'],
   // Installed, and nobody knows whether it is signed in.
   'Zainstalowany': ['Installed', 'Installiert', 'Instalado', 'Installé', 'Instalado'],
-  'Łączenie': ['Connecting', 'Verbindung wird hergestellt', 'Conectando', 'Connexion en cours', 'A ligar'],
-  'Wymaga logowania': ['Sign-in needed', 'Anmeldung nötig', 'Requiere iniciar sesión', 'Connexion requise', 'Requer início de sessão'],
   'Nie zainstalowano': ['Not installed', 'Nicht installiert', 'No instalado', 'Non installé', 'Não instalado'],
   'Dostępna aktualizacja': ['Update available', 'Update verfügbar', 'Actualización disponible', 'Mise à jour disponible', 'Atualização disponível'],
   'Wymagana aktualizacja': ['Update required', 'Update erforderlich', 'Actualización necesaria', 'Mise à jour requise', 'Atualização necessária'],
@@ -39,8 +37,6 @@ export const providerMessages = {
   'Działa w: {name}': ['Runs in: {name}', 'Läuft in: {name}', 'Se ejecuta en: {name}', "S'exécute dans : {name}", 'Funciona em: {name}'],
   'Konta': ['Accounts', 'Konten', 'Cuentas', 'Comptes', 'Contas'],
   'Kto aktualizuje program': ['Who updates the program', 'Wer das Programm aktualisiert', 'Quién actualiza el programa', 'Qui met à jour le programme', 'Quem atualiza o programa'],
-  'Przez CLI': ['By the CLI', 'Durch die CLI', 'Por la CLI', 'Par la CLI', 'Pela CLI'],
-  'Przez unimux': ['By unimux', 'Durch unimux', 'Por unimux', 'Par unimux', 'Pelo unimux'],
   'Ścieżka programu': ['Program path', 'Programmpfad', 'Ruta del programa', 'Chemin du programme', 'Caminho do programa'],
   'Puste pole: unimux sam znajduje program.': ['Empty: unimux finds the program by itself.', 'Leer: unimux findet das Programm selbst.', 'Vacío: unimux encuentra el programa por sí mismo.', 'Vide : unimux trouve le programme lui-même.', 'Vazio: o unimux encontra o programa sozinho.'],
   'Podaj pełną ścieżkę do programu': ['Enter the full path of the program', 'Gib den vollständigen Pfad des Programms ein', 'Indica la ruta completa del programa', 'Indiquez le chemin complet du programme', 'Indique o caminho completo do programa'],
@@ -120,7 +116,6 @@ export const providerMessages = {
   'Producent nie podaje polecenia instalacji. Zainstaluj program według jego strony, potem wróć do unimux.': ['The vendor gives no install command. Install the program as its page says, then come back to unimux.', 'Der Hersteller nennt keinen Installationsbefehl. Installiere das Programm nach der Anleitung auf seiner Seite und kehre dann zu unimux zurück.', 'El fabricante no ofrece un comando de instalación. Instala el programa según su página y vuelve a unimux.', "L'éditeur ne fournit pas de commande d'installation. Installez le programme en suivant sa page, puis revenez dans unimux.", 'O fabricante não indica um comando de instalação. Instale o programa seguindo a página dele e volte ao unimux.'],
   // Updates of the programs (Task PR-4b).
   'Aktualizuj': ['Update', 'Aktualisieren', 'Actualizar', 'Mettre à jour', 'Atualizar'],
-  'Aktualizuj wszystkie': ['Update all', 'Alle aktualisieren', 'Actualizar todos', 'Tout mettre à jour', 'Atualizar todos'],
   'Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.': [
     'Stop the running sessions of {name} ({count}) to update.',
     'Beende die laufenden Sitzungen von {name} ({count}), um zu aktualisieren.',

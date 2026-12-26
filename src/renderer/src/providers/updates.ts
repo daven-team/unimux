@@ -1,4 +1,4 @@
-// Updates of the provider programs: "Aktualizuj" of one provider (in the install window) and "Aktualizuj wszystkie" (one after
+// Updates of the provider programs: "Zaktualizuj" of one provider (in the install window) and "Zaktualizuj wszystkie" (one after
 // another, without a window; how each one ended comes as a toast).
 import { useCallback, useEffect, useRef } from 'react';
 import type { InstallStartResult } from '../../../shared/cliInstall';
@@ -32,7 +32,7 @@ export function runningWords(view: ProviderView): string {
 
 const toastSkipped = (names: string[]) => toast({ tone: 'neutral', text: tr('Pominięto: {names} (działające sesje)', { names: names.join(', ') }) });
 
-/** "Aktualizuj wszystkie" for the rows of the page. Install events name a session only, so its provider is asked for once. */
+/** "Zaktualizuj wszystkie" for the rows of the page. Install events name a session only, so its provider is asked for once. */
 export function useUpdateAll(views: readonly ProviderView[]): () => Promise<void> {
   /** The providers this page queued: id to name. An update with its own window reports there. */
   const queued = useRef(new Map<ProviderId, string>());

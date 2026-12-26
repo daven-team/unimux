@@ -93,16 +93,23 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
   const cliName = CLI_NAMES[provider];
   /** The CLI is not installed: the install window opens and starts this very login once it succeeds. */
   const install = () => { closeModal(); offerInstall(provider, { provider, target }); };
+  /** This window speaks of the account that Claude Code uses, never of a "main" one: the shared texts do. */
+  const swapFailure = (error: unknown, email?: string): string => {
+    if (error === 'sameAccount' && email) return tr('Claude Code już używa tego konta ({email}).', { email });
+    // Without the name of the account it is only about Claude Code.
+    const text = error === 'locked' ? { key: swapErrorKey(error) } : swapErrorText({ error, email });
+    return text.key === swapErrorKey('invalid') ? tr('Nie udało się zmienić konta w Claude Code.') : tr(text.key, 'params' in text ? text.params : undefined);
+  };
   const makeMain = async () => {
     const id = current?.recordId;
     if (!id || makingMain) return;
     setMakingMain(true);
     try {
       const result = await window.mc.makeMainAccount(id);
-      if (result.ok) { toast(result.email ? tr('Konto główne: {email}', { email: result.email }) : tr('Zmieniono konto główne.')); closeModal(); }
-      else { const text = swapErrorText({ error: result.error, email: result.email ?? current?.email }); toast(tr(text.key, text.params), 'error'); }
+      if (result.ok) { toast(result.email ? tr('Claude Code używa teraz konta {email}', { email: result.email }) : tr('Claude Code używa teraz tego konta')); closeModal(); }
+      else toast(swapFailure(result.error, result.email ?? current?.email), 'error');
     } catch {
-      toast(tr('Nie udało się zmienić konta głównego.'), 'error');
+      toast(tr('Nie udało się zmienić konta w Claude Code.'), 'error');
     } finally {
       setMakingMain(false);
     }
@@ -122,7 +129,7 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
     ? tr('Dodano konto {email}. Używać go w Claude Code?', { email })
     : tr('Dodano konto. Używać go w Claude Code?');
   else if (status === 'success') line = email ? tr('Zalogowano jako {email}', { email }) : tr('Zalogowano.');
-  else if (status === 'duplicate' && email && current?.duplicateOf === 'main') line = tr('To konto jest już zalogowane w Claude Code jako konto główne ({email}).', { email });
+  else if (status === 'duplicate' && email && current?.duplicateOf === 'main') line = tr('Claude Code już używa tego konta ({email}).', { email });
   else if (status === 'duplicate' && email) line = tr('To konto jest już dodane ({email}).', { email });
   else if (startFailed && refusal === 'cliMissing') line = tr('Najpierw zainstaluj {name}.', { name: cliName });
   else if (status === 'mismatch' && email && current?.expected) line = tr('Zalogowano jako {email}, a ta karta należy do {expected}. Nic nie zmieniono.', { email, expected: current.expected });

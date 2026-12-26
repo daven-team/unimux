@@ -118,7 +118,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     id: 'providers', titleKey: 'Dostawcy i konta', icon: 'plug', group: 'app',
     component: lazy(() => import('../providers/ProvidersSection')),
     rows: [
-      { id: 'default', titleKey: 'Nowi agenci i czaty', keywords: ['Domyślny dostawca', 'Model'] },
+      { id: 'default', titleKey: 'Nowi agenci, czaty i komórki', keywords: ['Domyślny dostawca', 'Model'] },
       { id: 'connected', titleKey: 'Twoi dostawcy', keywords: ['Włączeni'] },
       { id: 'others', titleKey: 'Dodaj dostawcę', keywords: ['Inni dostawcy'] },
       { id: 'custom', titleKey: 'Własne polecenie', keywords: ['Własny adres API', 'Własne polecenia i punkty końcowe'] },

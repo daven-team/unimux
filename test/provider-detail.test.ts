@@ -17,6 +17,9 @@ const VIEWS: ProviderView[] = [
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const setSecret = vi.fn<(id: string, name: string, value: string | null) => Promise<{ ok: boolean; error?: string }>>();
 const latest = vi.fn<(id?: string, force?: boolean) => Promise<object>>(async () => ({}));
+/** What a forced look answers: a lookup that failed leaves the time of an earlier one. */
+const looked = (id: string, version: string | null, checkedAt = Date.now(), source = 'npm:x') => latest.mockResolvedValueOnce({ [id]: { version, checkedAt, source } });
+const IN_A_WHILE = 60_000;
 const onDisk = vi.fn<() => Promise<string[]>>();
 const signOut = vi.fn<(id: string) => Promise<{ ok: boolean }>>();
 const secretNames = vi.fn<(id: string) => Promise<string[]>>();
@@ -187,19 +190,45 @@ describe('provider detail page', () => {
     expect(version()).toBe('Wersja0.161.0Zaktualizuj do 0.180.0');
     await mounted.unmount();
     codex({ version: '0.181.0', latest: '0.180.0' });
-    latest.mockResolvedValue({ codex: { version: '0.180.0', checkedAt: 1, source: 'npm' } });
     mounted = await openDetail('codex');
     expect([version(), all('provider-update-codex')]).toEqual(['Wersja0.181.0Sprawdź', []]);
+    // Offline: the version of an earlier look proves nothing.
+    looked('codex', '0.180.0', 1);
+    await click('provider-check');
+    expect(version()).toBe('Wersja0.181.0Nie udało się sprawdzić, czy jest nowszaSprawdź');
+    looked('codex', '0.180.0', Date.now() + IN_A_WHILE);
     await click('provider-check');
     expect(version()).toBe('Wersja0.181.0To najnowsza wersjaSprawdź');
-    latest.mockResolvedValue({});
+    looked('codex', null, 0);
     await click('provider-check');
     expect(version()).toBe('Wersja0.181.0Nie udało się sprawdzić, czy jest nowszaSprawdź');
     await mounted.unmount();
     codex({ latest: '0.180.0' });
     mounted = await openDetail('codex');
-    expect(version()).toBe('WersjaZainstalowanyZaktualizuj do 0.180.0');
+    expect(version()).toBe('WersjaNieznanaZaktualizuj do 0.180.0');
     await mounted.unmount();
+  });
+
+  it('says nothing before the look is over, and no failure where nobody publishes the newest version', async () => {
+    list.mockResolvedValue([v('codex', 'Codex', { version: '1.0.0', signedIn: true })]);
+    const version = () => find('provider-version').textContent;
+    let mounted = await openDetail('codex');
+    let answer: (found: object) => void = () => undefined;
+    latest.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click('provider-check');
+    expect(version()).toBe('Wersja1.0.0Sprawdź');
+    await act(async () => answer({ codex: { version: '1.0.0', checkedAt: Date.now() + IN_A_WHILE, source: 'npm:x' } }));
+    expect(version()).toBe('Wersja1.0.0To najnowsza wersjaSprawdź');
+    await mounted.unmount();
+    store.update((s: any) => updateSettings(s, { customProviders: [{ id: 'custom-mine', name: 'Mine', command: 'mine', args: [], env: [], mode: 'cli' }] }));
+    for (const [id, words] of [['cursor', 'Wersja1.0.0'], ['custom-mine', 'ProgramZainstalowany']]) {
+      list.mockResolvedValue([v(id, id, id === 'cursor' ? { version: '1.0.0' } : {})]);
+      mounted = await openDetail(id);
+      looked(id, null, 0, 'none');
+      await click('provider-check');
+      expect(version()).toBe(`${words}SprawdzonoSprawdź`);
+      await mounted.unmount();
+    }
   });
 
   it('a page has four rows and what few people need closed below them', async () => {
@@ -222,11 +251,58 @@ describe('provider detail page', () => {
     for (const [id, name] of [['claude', 'Claude Code'], ['gemini', 'Gemini']]) {
       list.mockResolvedValue([v(id, name, { status: id === 'claude' ? 'notInstalled' : 'disabled', enabled: false, signedIn: false })]);
       const { container, unmount } = await openDetail(id);
-      expect(rows()).toEqual([['provider-version', 'WersjaNie zainstalowanoZainstaluj']]);
+      expect(rows()).toEqual([['provider-version', 'WersjaNie zainstalowanoSprawdź ponownieZainstaluj']]);
+      expect(container.querySelectorAll('.ui-button--primary')).toHaveLength(1);
       expect([...all('provider-account-add'), ...all('provider-model'), ...container.querySelectorAll('.ui-callout, [role="alert"]')]).toEqual([]);
       expect(cliRecheck).not.toHaveBeenCalled();
       await unmount();
     }
+  });
+
+  it('says "not installed" only when somebody looked', async () => {
+    let answer: (ids: string[]) => void = () => undefined;
+    const unread = () => onDisk.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    unread();
+    list.mockResolvedValue([v('gemini', 'Gemini', { status: 'disabled', enabled: false })]);
+    let mounted = await openDetail('gemini');
+    expect(rows()).toEqual([['provider-version', 'WersjaSprawdzam…']]);
+    await act(async () => answer([]));
+    expect(rows()).toEqual([['provider-version', 'WersjaNie zainstalowanoSprawdź ponownieZainstaluj']]);
+    await mounted.unmount();
+    onDisk.mockRejectedValueOnce(new Error('closed'));
+    mounted = await openDetail('gemini');
+    expect(rows()).toEqual([['provider-version', 'WersjaNie udało się sprawdzić dostawcy.Sprawdź ponownieZainstaluj']]);
+    await mounted.unmount();
+    // In use: the search decides, whatever the disk says, and the rows are there from the start.
+    for (const found of [null, []]) {
+      if (found === null) unread();
+      list.mockResolvedValue([v('claude', 'Claude Code', { status: 'connecting' })]);
+      mounted = await openDetail('claude');
+      expect(rows().map(([id]) => id)).toEqual(['provider-accounts', 'provider-model-row', 'provider-key-row', 'provider-version']);
+      expect(find('provider-version').textContent).toBe('WersjaSprawdzam…');
+      await mounted.unmount();
+    }
+  });
+
+  it('a program that only the shell of the user knows is found by a check and used without an install', async () => {
+    list.mockResolvedValue([v('gemini', 'Gemini', { status: 'disabled', enabled: false })]);
+    const { unmount } = await openDetail('gemini');
+    cliRecheck.mockResolvedValueOnce({ gemini: { cli: 'gemini', state: 'missing', checkedAt: 1 } });
+    await click('provider-check');
+    expect(ui.toastRows().map((t: { text: string }) => t.text)).toEqual(['Nadal nie znaleziono: Gemini']);
+    expect(find('provider-version').textContent).toContain('Nie zainstalowano');
+    cliRecheck.mockResolvedValueOnce({ gemini: { cli: 'gemini', state: 'found', checkedAt: 1 } });
+    await act(async () => { find('provider-check').focus(); find('provider-check').click(); });
+    expect(rows()).toEqual([['provider-version', 'WersjaJest na tym komputerzeUżyj']]);
+    expect(document.activeElement).toBe(find('provider-use-gemini'));
+    expect([settings().providers, latest.mock.calls]).toEqual([undefined, []]);
+    await unmount();
+    list.mockResolvedValue([v('claude', 'Claude Code', { status: 'notInstalled' })]);
+    const missing = await openDetail('claude');
+    cliRecheck.mockResolvedValueOnce({ claude: { cli: 'claude', state: 'missing', checkedAt: 1 } });
+    await click('provider-check');
+    expect(ui.toastRows().at(-1).text).toBe('Nadal nie znaleziono: Claude Code');
+    await missing.unmount();
   });
 
   it('an install turns the provider on first, and off again when nothing came of it', async () => {
@@ -240,13 +316,25 @@ describe('provider detail page', () => {
     expect(store.getUi().install).toEqual({ cli: 'gemini', locked: false });
     list.mockResolvedValue([{ ...off, enabled: true, status: 'notInstalled' }]);
     await act(async () => store.setUi({ install: null }));
-    expect(settings().providers.gemini.enabled).toBe(false);
+    expect(settings().providers.gemini).toEqual({});
+    list.mockResolvedValue([off]);
+    await emit('cli:changed');
     await click('provider-install-gemini');
     await emit('state:changed');
     list.mockResolvedValue([{ ...off, enabled: true, status: 'connected', version: '1.0.0' }]);
     await act(async () => store.setUi({ install: null }));
     expect(settings().providers.gemini.enabled).toBe(true);
     await unmount();
+    // One the user had put aside goes back there, Codex too.
+    store.update((s: any) => setProviderEnabled(s, 'codex', false));
+    list.mockResolvedValue([v('codex', 'Codex', { status: 'disabled', enabled: false })]);
+    const codex = await openDetail('codex');
+    await click('provider-install-codex');
+    await emit('state:changed');
+    list.mockResolvedValue([v('codex', 'Codex', { status: 'notInstalled' })]);
+    await act(async () => store.setUi({ install: null }));
+    expect(settings().providers.codex.enabled).toBe(false);
+    await codex.unmount();
   });
 
   it('a found program is used with one click, and turned off it keeps all that is of it', async () => {
@@ -287,6 +375,28 @@ describe('provider detail page', () => {
     await click('confirm-ok');
     expect(signOut).toHaveBeenCalledWith('cursor');
     await unmount();
+  });
+
+  it('says that nobody knows whether somebody is signed in, with a quiet way to sign in', async () => {
+    let answer: (statuses: object) => void = () => undefined;
+    cliRecheck.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    list.mockResolvedValue([v('opencode', 'OpenCode', { version: '2.6.9' })]);
+    const { unmount } = await openDetail('opencode');
+    expect(find('provider-account').textContent).toBe('KontoSprawdzam…Zaloguj się');
+    await act(async () => answer({}));
+    expect(find('provider-account').textContent).toBe('KontoStan logowania nieznanyZaloguj się');
+    expect(find('provider-signin-opencode').className).toContain('ui-button--ghost');
+    await unmount();
+  });
+
+  it('has one filled button also when a blocked version waits for a sign-in too', async () => {
+    for (const id of ['claude', 'grok']) {
+      list.mockResolvedValue([v(id, id, { status: 'updateRequired', version: '0.9.0', updatable: true, signedIn: false, blocked: { provider: id, versions: '<1.0.0', reason: 'loses edits', since: '2026-12-01' } })]);
+      const { container, unmount } = await openDetail(id);
+      expect(all(`provider-signin-${id}`)).toHaveLength(1);
+      expect([...container.querySelectorAll<HTMLElement>('.ui-button--primary')].map((b) => b.dataset.testid), id).toEqual([`provider-update-${id}`]);
+      await unmount();
+    }
   });
 
   it('offers the sign-in without the key, which has its row, and gives the keyboard back after it', async () => {
@@ -372,6 +482,16 @@ describe('provider detail page', () => {
     await unmount();
   });
 
+  it('signed out with a saved account there is one row and one way to sign in', async () => {
+    store.update((s: any) => updateSettings(s, { showAiUsage: true }));
+    getUsage.mockResolvedValue({ providers: [{ accountId: 'b', provider: 'codex', status: 'ok', email: 'ola@example.com', managed: true, windows: [], fetchedAt: 0, source: 'api' }] });
+    list.mockResolvedValue([v('codex', 'Codex', { status: 'signInNeeded', signedIn: false, version: '1.0.0' })]);
+    const { unmount } = await openDetail('codex');
+    expect(find('provider-account').textContent).toBe('KontoNie zalogowanoZapisane konta: ola@example.comZaloguj się');
+    expect([...all('provider-accounts'), ...all('provider-account-add')]).toEqual([]);
+    await unmount();
+  });
+
   it('writes the updates and the program path, and clears them', async () => {
     const { unmount } = await openDetail('gemini');
     await openAdvanced();
@@ -396,11 +516,16 @@ describe('provider detail page', () => {
     store.update((s: any) => updateProviderPrefs(s, 'claude', { hiddenModels: ['opus'] }));
     const { unmount } = await openDetail('claude');
     await click('provider-model');
-    // Hidden once, it is there again; "Default" is no model.
-    expect([...document.querySelectorAll('[data-testid^="model-option-"]')].map((o) => (o as HTMLElement).dataset.testid)).toEqual(['model-option-opus', 'model-option-sonnet']);
+    const options = () => [...document.querySelectorAll('[data-testid^="model-option-"]')].map((o) => [(o as HTMLElement).dataset.testid, o.textContent, o.getAttribute('aria-selected')]);
+    // Hidden once, it is there again; "Default" is no model, the first row is the choice of none.
+    expect(options()).toEqual([['model-option-default', 'Model domyślny', 'true'], ['model-option-opus', 'Opus', 'false'], ['model-option-sonnet', 'Sonnet', 'false']]);
     await click('model-option-opus');
     expect(settings().providers.claude).toEqual({ hiddenModels: ['opus'], defaultModel: 'opus' });
     expect(settings().defaultProvider).toBeUndefined();
+    store.update((s: any) => updateProviderPrefs(s, 'claude', { defaultEffort: 'high' }));
+    // The way back to what the provider takes by itself.
+    await click('model-option-default');
+    expect(settings().providers.claude).toEqual({ hiddenModels: ['opus'] });
     await unmount();
   });
 });
@@ -509,6 +634,54 @@ describe('provider environment', () => {
     setSecret.mockResolvedValue({ ok: true });
     await click('provider-env-secret');
     expect(settings().providers.gemini).toEqual({});
+    await unmount();
+  });
+
+  it('says that a saved key goes to the gateway too, and removes it there', async () => {
+    secretNames.mockResolvedValue(['ANTHROPIC_API_KEY']);
+    const { container, unmount } = await openDetail('claude');
+    const names = () => all('provider-env-name').map((el) => (el as HTMLInputElement).value);
+    await openAdvanced();
+    expect(all('provider-env-key')).toEqual([]);
+    await click('provider-env-preset-anthropicGateway');
+    // No empty twin that says the key is not used.
+    expect(names()).toEqual(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN']);
+    expect(find('provider-env-key').textContent).toContain('Do bramki trafi też zapisany klucz API.');
+    const [url] = all('provider-env-value') as HTMLInputElement[];
+    await typeInto(url, 'https://gw.example');
+    await blur(url);
+    expect(find('provider-key-row').textContent).toBe('Klucz APIKlucz trafia do bramki ustawionej w „Zaawansowane”.Usuń klucz');
+    expect(await axeViolations(container)).toEqual([]);
+    await click('provider-env-key-remove');
+    secretNames.mockResolvedValue([]);
+    await click('confirm-ok');
+    expect(setSecret.mock.calls).toEqual([['claude', 'ANTHROPIC_API_KEY', null]]);
+    expect([names(), all('provider-env-key')]).toEqual([['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'], []]);
+    expect(settings().providers.claude.env).toEqual([{ name: 'ANTHROPIC_BASE_URL', value: 'https://gw.example' }, { name: 'ANTHROPIC_API_KEY', value: '' }]);
+    await unmount();
+  });
+
+  it('a key added while a gateway is set says where it goes and takes the place of the empty one', async () => {
+    const url = { name: 'ANTHROPIC_BASE_URL', value: 'https://gw.example' };
+    const twin = { name: 'ANTHROPIC_API_KEY', value: '' };
+    store.update((s: any) => updateProviderPrefs(s, 'claude', { env: [url, twin] }));
+    const { unmount } = await openDetail('claude');
+    await openAdvanced();
+    await click('provider-api-key-add');
+    expect(find('provider-key-row').textContent).toContain('Klucz trafia do bramki ustawionej w „Zaawansowane”.');
+    await fill('provider-api-key', 'sk');
+    secretNames.mockResolvedValue(['ANTHROPIC_API_KEY']);
+    await click('provider-api-key-save');
+    expect(settings().providers.claude.env).toEqual([url]);
+    expect(all('provider-env-name').map((el) => (el as HTMLInputElement).value)).toEqual(['ANTHROPIC_BASE_URL']);
+    await click('provider-env-add');
+    await fill('provider-env-name', 'ANTHROPIC_API_KEY');
+    await leaveRow();
+    expect(find('provider-env').textContent).toContain('Ta zmienna już jest na liście');
+    await click('provider-api-key-remove');
+    secretNames.mockResolvedValue([]);
+    await click('confirm-ok');
+    expect(settings().providers.claude.env).toEqual([url, twin]);
     await unmount();
   });
 

@@ -54,8 +54,17 @@ export function whyNotReady({ status, version, agentReady, signedIn }: ProviderV
 /** A command of the user that is only for the terminal has no chat; an endpoint always has one. */
 const isOwnForChat = (id: ProviderId): boolean => isCustomOrEndpointKey(id) && getS().settings.customProviders?.find((own) => own.id === id)?.mode !== 'cli';
 
+/** Whether a chat can run on it at all. */
+export const hasChat = (id: ProviderId): boolean => isOwnForChat(id) || PROVIDER_REGISTRY.some((d) => d.id === id && d.agentTransport !== null);
+
 /** Those a chat can run on, turned on by the user: in the order of the registry, the user's own ones after them. */
 export const chatProviders = (views: readonly ProviderView[]): ProviderView[] => [
   ...PROVIDER_REGISTRY.flatMap(({ id, agentTransport }) => (agentTransport ? views.find((v) => v.id === id && v.enabled) ?? [] : [])),
   ...views.filter(({ id, enabled }) => enabled && isOwnForChat(id)),
 ];
+
+/** The provider of an agent nobody chose a model for: the default one, else the first that can work now, else the default again. */
+export function usualProvider(views: readonly ProviderView[], usual: ProviderId = 'claude'): ProviderId {
+  const able = chatProviders(views).filter((view) => whyNotReady(view) === null).map(({ id }) => id);
+  return able.includes(usual) ? usual : able[0] ?? usual;
+}

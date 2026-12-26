@@ -84,15 +84,15 @@ export function useProviders(): ProvidersList {
   return { views, loading: list === null && !failed, failed, refresh };
 }
 
-/** The providers whose program lies on this disk, on or off; empty while nobody knows. */
-export function useOnDisk(): readonly ProviderId[] {
+/** The providers whose program lies on this disk, on or off. `null`: not read yet; `unread`: nobody could look. */
+export function useOnDisk(): readonly ProviderId[] | 'unread' | null {
   const settingsShown = useStore((st) => st.ui.settingsActive);
-  const [ids, setIds] = useState<readonly ProviderId[]>([]);
+  const [ids, setIds] = useState<readonly ProviderId[] | 'unread' | null>(null);
   useEffect(() => {
     let alive = true;
     const read = async () => {
       const found = await window.mc.providers.onDisk().catch(() => null);
-      if (alive && found) setIds(found);
+      if (alive) setIds((before) => found ?? before ?? 'unread');
     };
     void read();
     const stop = window.mc.on('cli:changed', () => void read());

@@ -1,13 +1,15 @@
 // The API key of a provider: it goes to the encrypted vault and is never shown again.
 import { useEffect, useRef, useState } from 'react';
-import { MAX_ENV_VALUE, type ProviderId } from '../../../shared/providers';
+import { MAX_ENV_VALUE } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { Button, Input, toast, useConfirm } from '../ui';
 import { DetailRow } from './DetailRow';
-import { tellKeySaved } from './signIn';
 
-/** `secret`: the name of the key in the vault; `hasAccount`: the program can also run with an account, which the key replaces. `isSaved`: null until the vault answered. */
-export function ApiKeyRow({ id, secret, isSaved, hasAccount, onChanged }: { id: ProviderId; secret: string; isSaved: boolean | 'unread' | null; hasAccount: boolean; onChanged: () => Promise<void> }) {
+type Tr = ReturnType<typeof useI18n>['tr'];
+export const removalQuestion = (tr: Tr) => ({ title: tr('Usunąć klucz API?'), message: tr('Zapisany klucz API zostanie usunięty.'), confirmLabel: tr('Usuń klucz'), tone: 'danger' as const });
+
+/** `hasGateway`: the key goes to the gateway of the environment. `onStore` saves the key, or removes it (null), and answers whether it went well. `hasAccount`: the program can also run with an account, which the key replaces. `isSaved`: null until the vault answered. */
+export function ApiKeyRow({ isSaved, hasAccount, hasGateway, onStore }: { isSaved: boolean | 'unread' | null; hasAccount: boolean; hasGateway: boolean; onStore: (value: string | null) => Promise<boolean> }) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   /** What is typed; null while nobody types. */
@@ -23,14 +25,9 @@ export function ApiKeyRow({ id, secret, isSaved, hasAccount, onChanged }: { id: 
   }, [isTyping]);
 
   const cancel = () => { setTyped(null); setError(null); };
-  /** An error is never shown as it came: it could quote the key. */
   const store = async (value: string | null): Promise<boolean> => {
     setBusy(true);
-    const ok = await window.mc.providers.setSecret(id, secret, value).then((answer) => answer.ok, () => false);
-    if (ok) {
-      tellKeySaved(id);
-      await onChanged();
-    }
+    const ok = await onStore(value);
     setBusy(false);
     return ok;
   };
@@ -42,17 +39,18 @@ export function ApiKeyRow({ id, secret, isSaved, hasAccount, onChanged }: { id: 
     toast({ tone: 'ok', text: tr('Zapisano klucz API') });
   };
   const remove = async () => {
-    if (!(await confirm({ title: tr('Usunąć klucz API?'), message: tr('Zapisany klucz API zostanie usunięty.'), confirmLabel: tr('Usuń klucz'), tone: 'danger' }))) return;
+    if (!(await confirm(removalQuestion(tr)))) return;
     setError((await store(null)) ? null : tr('Nie udało się usunąć klucza. Spróbuj ponownie.'));
   };
   const isThere = isSaved === true;
-  const saved = hasAccount ? tr('Klucz działa zamiast konta. Płacisz według cennika API.') : tr('Klucz zapisany');
+  const toGateway = tr('Klucz trafia do bramki ustawionej w „Zaawansowane”.');
+  const saved = hasGateway ? toGateway : hasAccount ? tr('Klucz działa zamiast konta. Płacisz według cennika API.') : tr('Klucz zapisany');
   return (
     <form noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <DetailRow
         title={tr('Klucz API')}
         testId="provider-key-row"
-        note={error}
+        note={error ?? (isTyping && hasGateway ? toGateway : null)}
         action={isTyping
           ? <>
             <Button size="sm" variant="ghost" onClick={cancel}>{tr('Anuluj')}</Button>

@@ -1,13 +1,16 @@
 // The page of one provider in Settings: the account, the model, the API key and the version, a row each. What few people need is
 // behind "Zaawansowane", what is done once in a while in the menu.
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { MessageKey } from '../../../shared/i18n';
+import { envAroundKey, goesToGateway } from '../../../shared/providerEnv';
 import {
-  apiKeyName, hasUpdate, isAbsoluteProgramPath, isCustomOrEndpointKey, providerDisplayName, providerSignInMethods, updatesByOf,
+  apiKeyName, hasUpdate, isAbsoluteProgramPath, isCustomOrEndpointKey, providerDisplayName, providerSignInMethods, STATUS_LABEL_KEYS, updatesByOf,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { removeOwnProvider, setProviderEnabled, updateProviderPrefs } from '../../../shared/state';
 import { offerInstall } from '../actions';
+import { hasChat } from '../agent/providerReady';
 import { AccountsSettings } from '../components/AccountsSettings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { SettingsCard } from '../components/SettingRow';
@@ -22,13 +25,16 @@ import { DetailRow } from './DetailRow';
 import { DraftField } from './DraftField';
 import { EndpointForm } from './EndpointForm';
 import { EnvEditor } from './EnvEditor';
-import { ProviderModel, saveModelChoice } from './ModelChoice';
-import { startProviderSignIn } from './signIn';
+import { ProviderModel } from './ModelChoice';
+import { startProviderSignIn, tellKeySaved } from './signIn';
 import { turnOn } from './turnOn';
 import { runningWords, startProviderUpdate } from './updates';
 import { useFocusBack } from './useFocusBack';
+import type { useOnDisk } from './useProviders';
 
 const NO_SECRETS: readonly string[] = [];
+/** `LatestVersion.source` of a program whose newest version nobody publishes. */
+const NO_SOURCE = 'none';
 const isClaudeOrCodex = (id: ProviderId): id is 'claude' | 'codex' => id === 'claude' || id === 'codex';
 
 /** Why Agent mode refuses the installed version: it is on the blocklist, or older than the oldest one it works with. */
@@ -65,8 +71,12 @@ function Advanced({ id, secrets, isOpenFirst, children }: { id: ProviderId; secr
 }
 
 /** The account of a provider beyond Claude and Codex. With a key in its row the program does not ask for the account. */
-function AccountRow({ view, methods, hasKeyRow, isKeySaved, onSignedOut }: {
+function AccountRow({ view, isAsked, isQuiet, methods, hasKeyRow, isKeySaved, onSignedOut }: {
   view: ProviderView;
+  /** Its program answered who is signed in, or could not. */
+  isAsked: boolean;
+  /** Something else has to be done first. */
+  isQuiet: boolean;
   methods: ReturnType<typeof providerSignInMethods>;
   hasKeyRow: boolean;
   isKeySaved: boolean;
@@ -97,26 +107,26 @@ function AccountRow({ view, methods, hasKeyRow, isKeySaved, onSignedOut }: {
     // Only some programs can be told to sign out.
     if (PROVIDER_REGISTRY.find((d) => d.id === id)?.hasSignOut) action = <Button size="sm" loading={leaving} keepsFocus testId={`provider-signout-${id}`} onClick={() => void signOut()}>{tr('Wyloguj')}</Button>;
   } else if (!isKeySaved) {
-    action = <Button size="sm" variant={signedIn === false ? 'primary' : undefined} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
+    action = <Button size="sm" variant={signedIn === null ? 'ghost' : isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
   }
-  const words = isKeySaved ? tr('Nieużywane') : signedIn ? tr('Zalogowano') : signedIn === false ? tr('Nie zalogowano') : null;
+  const words = isKeySaved ? tr('Nieużywane') : signedIn ? tr('Zalogowano') : signedIn === false ? tr(STATUS_LABEL_KEYS.signInNeeded) : isAsked ? tr('Stan logowania nieznany') : tr('Sprawdzam…');
   return <DetailRow title={tr('Konto')} testId="provider-account" action={action}>{words}</DetailRow>;
 }
 
-/** The main account of Claude or Codex while nobody is signed in to it: a saved one alone does not help. */
-function MainAccountRow({ id }: { id: 'claude' | 'codex' }) {
+/** The account of Claude or Codex while nobody is signed in to it: the saved ones alone do not help. */
+function MainAccountRow({ id, isQuiet, saved }: { id: 'claude' | 'codex'; isQuiet: boolean; saved: readonly string[] }) {
   const { tr } = useI18n();
   return (
-    <DetailRow title={tr('Konto')} testId="provider-account" action={<Button size="sm" variant="primary" testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, [])}>{tr('Zaloguj się')}</Button>}>
-      {tr('Nie zalogowano')}
+    <DetailRow title={tr('Konto')} testId="provider-account" note={saved.length > 0 ? tr('Zapisane konta: {emails}', { emails: saved.join(', ') }) : null} action={<Button size="sm" variant={isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, [])}>{tr('Zaloguj się')}</Button>}>
+      {tr(STATUS_LABEL_KEYS.signInNeeded)}
     </DetailRow>
   );
 }
 
-export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
+export function ProviderDetail({ view, onDisk, onBack, onChecked }: {
   view: ProviderView;
-  /** Its program lies on this disk, also while the provider is off. */
-  isOnDisk: boolean;
+  /** Whether its program lies on this disk, also while the provider is off (`useOnDisk`). */
+  onDisk: ReturnType<typeof useOnDisk>;
   onBack: () => void;
   /** Reads the list again. */
   onChecked: () => Promise<void>;
@@ -132,8 +142,10 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
   const isOwn = isCustomOrEndpointKey(id);
   const { providers: usageCards } = useUsage(isClaudeOrCodex(id));
   const [checking, setChecking] = useState(false);
-  /** What the last "Sprawdź" found: a newer version shows by itself. */
-  const [checked, setChecked] = useState<'newest' | 'unknown' | null>(null);
+  /** What the last "Sprawdź" found: a newer version shows by itself. `program`: nobody publishes the versions of this one. */
+  const [checked, setChecked] = useState<'newest' | 'unknown' | 'program' | null>(null);
+  /** The search found it where the look at the disk did not. */
+  const [isFoundHere, setFoundHere] = useState(false);
   const [editing, setEditing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updated, setUpdated] = useState<'started' | 'running' | null>(null);
@@ -154,25 +166,48 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
   }, [signingIn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isMissing = view.status === 'notInstalled';
-  /** Not on this disk either, while it is off or was just turned on: the search says the same in a moment. */
-  const isUnfound = isMissing || (!isOwn && !isOnDisk && (!view.enabled || (view.status === 'connecting' && !view.version)));
-  const isOff = !view.enabled && !isUnfound;
+  const isInstalling = useStore((st) => st.ui.install?.cli === id);
+  const [isTurningOn, setTurningOn] = useState(false);
+  /** The search for the program of a provider in use runs. */
+  const isSearching = view.enabled && view.status === 'connecting' && !view.version;
+  /** Nobody searches for one that is off: the look at the disk tells, but not of a program that only the shell of the user knows. */
+  const isElsewhere = !view.enabled && !isOwn && !isFoundHere && !(Array.isArray(onDisk) && onDisk.includes(id));
+  const isUnread = isElsewhere && onDisk === null;
+  // One turned on for its install stays what it was until the search ends.
+  const isUnfound = isMissing || (isElsewhere && !isUnread) || (isSearching && (isTurningOn || isInstalling));
+  const isOff = !view.enabled && !isUnfound && !isUnread;
   const isReady = view.enabled && !isUnfound;
 
   const methods = providerSignInMethods(id, customs);
   const keyName = apiKeyName(id, endpoints);
   const secrets = keys === null || keys === 'unread' ? NO_SECRETS : keys;
   const isKeySaved = keyName !== null && secrets.includes(keyName);
+  const hasGateway = goesToGateway(keyName, [...(prefs?.env ?? []), ...secrets.map((name) => ({ name }))]);
+  /** Saves the API key, or removes it (null). An error is not told as it came: it could quote the key. */
+  const storeKey = async (value: string | null): Promise<boolean> => {
+    if (keyName === null) return false;
+    const ok = await window.mc.providers.setSecret(id, keyName, value).then((answer) => answer.ok, () => false);
+    if (!ok) return false;
+    update((s) => {
+      const env = s.settings.providers?.[id]?.env ?? [];
+      const next = envAroundKey(env, keyName, value !== null);
+      return next.length === env.length ? s : updateProviderPrefs(s, id, { env: next.length ? next : undefined });
+    });
+    tellKeySaved(id);
+    await refresh();
+    return true;
+  };
   const hasAccount = methods.some((method) => method.kind !== 'apiKey');
   const hasSignIn = isReady && !isClaudeOrCodex(id) && hasAccount;
   const accounts = usageCards.filter((card) => card.provider === id && card.status !== 'signedOut');
 
   // Only its program knows whether somebody signed in or out in a terminal meanwhile.
   const asked = useRef(false);
+  const [isAsked, setAsked] = useState(false);
   useEffect(() => {
     if (!hasSignIn || asked.current) return;
     asked.current = true;
-    void window.mc.cliRecheck(id).then(onChecked, () => undefined);
+    void window.mc.cliRecheck(id).then(onChecked, () => undefined).then(() => setAsked(true));
   }, [hasSignIn, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const head = useRef<HTMLElement>(null);
@@ -192,10 +227,17 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
     setChecking(true);
     setChecked(null);
     try {
-      await window.mc.cliRecheck(id);
-      const found = await window.mc.providers.latest(id, true);
+      const program = (await window.mc.cliRecheck(id))[id]?.state;
+      if (isUnfound && program !== 'found') {
+        toast(program === 'missing' ? { tone: 'neutral', text: tr('Nadal nie znaleziono: {name}', { name: view.displayName }) } : { tone: 'danger', text: tr('Nie udało się sprawdzić dostawcy.') });
+      } else if (!view.enabled) setFoundHere(true);
+      else {
+        const started = Date.now();
+        const newest = (await window.mc.providers.latest(id, true))[id];
+        // A lookup that failed leaves the version of an earlier one.
+        setChecked(newest?.source === NO_SOURCE ? 'program' : newest?.version && newest.checkedAt >= started ? 'newest' : 'unknown');
+      }
       await onChecked();
-      setChecked(found?.[id]?.version ? 'newest' : 'unknown');
     } catch {
       toast({ tone: 'danger', text: tr('Nie udało się sprawdzić dostawcy.') });
     }
@@ -212,21 +254,28 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
     setUpdating(false);
   };
 
-  /** Turned on only for the install that did not come about: it goes back to what it was. */
-  const forInstall = useRef(false);
+  // The button that found it is gone.
+  useEffect(() => {
+    if (isFoundHere && document.activeElement === document.body) versionRow.current?.querySelector<HTMLElement>('button')?.focus();
+  }, [isFoundHere]);
+
+  /** What the settings said before the install turned it on: they say it again when nothing came of it. */
+  const beforeInstall = useRef<{ enabled: boolean | undefined } | null>(null);
   const install = async () => {
     acted.current = versionRow;
-    forInstall.current = !view.enabled && !isClaudeOrCodex(id);
+    beforeInstall.current = view.enabled ? null : { enabled: prefs?.enabled };
+    setTurningOn(true);
     await turnOn(view);
     offerInstall(id);
+    setTurningOn(false);
   };
-  const isInstalling = useStore((st) => st.ui.install?.cli === id);
   const wasInstalling = useRef(false);
   useEffect(() => {
-    if (wasInstalling.current && !isInstalling && forInstall.current) {
-      forInstall.current = false;
+    const before = beforeInstall.current;
+    if (wasInstalling.current && !isInstalling && before) {
+      beforeInstall.current = null;
       void window.mc.providers.list().then((views) => {
-        if (views.find((v) => v.id === id)?.status === 'notInstalled') update((s) => setProviderEnabled(s, id, false));
+        if (views.find((v) => v.id === id)?.status === 'notInstalled') update((s) => (s.settings.providers?.[id]?.enabled === before.enabled ? s : updateProviderPrefs(s, id, before)));
       }).catch(() => undefined);
     }
     wasInstalling.current = isInstalling;
@@ -269,8 +318,7 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
     ...(isOwn ? [] : [{ id: 'docs', label: tr('Instrukcja'), testId: 'provider-docs', onSelect: () => window.mc.cliOpenDocs(id) }]),
     { id: 'diagnostics', label: tr('Kopiuj diagnostykę'), testId: 'provider-diagnostics', onSelect: () => void copyDiagnostics() },
     // Nobody can tell the newest version: the program may know a newer one.
-    ...(canUpdate && !view.latest ? [{ id: 'update', label: tr('Aktualizuj'), testId: `provider-update-${id}`, onSelect: () => void startUpdate() }] : []),
-    ...(isMissing ? [{ id: 'check', label: tr('Sprawdź ponownie'), testId: 'provider-check', onSelect: () => void check() }] : []),
+    ...(canUpdate && !view.latest ? [{ id: 'update', label: tr('Zaktualizuj'), testId: `provider-update-${id}`, onSelect: () => void startUpdate() }] : []),
     ...(hasSignIn && view.signedIn && !isKeySaved ? [{ id: 'signin', label: tr('Zaloguj ponownie'), testId: `provider-signin-${id}`, onSelect: () => startProviderSignIn(head.current!.querySelector<HTMLElement>('[aria-haspopup="menu"]')!, id, methods, undefined, keyName !== null) }] : []),
     ...(view.enabled ? [{
       id: 'off', label: tr('Nie używaj'), testId: `provider-off-${id}`, disabled: isBusy,
@@ -287,27 +335,34 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
     </Button>
   );
 
+  const checkButton = (label: MessageKey) => <Button size="sm" variant={isUnfound ? 'ghost' : undefined} loading={checking} keepsFocus testId="provider-check" onClick={() => void check()}>{tr(label)}</Button>;
   let versionAction: ReactNode = null;
   if (isUnfound) {
-    // The user's own command has no installer: its address is what can be wrong.
-    versionAction = custom ? <Button size="sm" testId="provider-edit-command" onClick={() => setEditing(true)}>{tr('Edytuj')}</Button>
-      : <Button size="sm" variant="primary" testId={`provider-install-${id}`} onClick={() => void install()}>{tr('Zainstaluj')}</Button>;
+    versionAction = <>
+      {checkButton('Sprawdź ponownie')}
+      {/* The user's own command has no installer: its address is what can be wrong. */}
+      {custom ? <Button size="sm" testId="provider-edit-command" onClick={() => setEditing(true)}>{tr('Edytuj')}</Button>
+        : <Button size="sm" variant="primary" testId={`provider-install-${id}`} onClick={() => void install()}>{tr('Zainstaluj')}</Button>}
+    </>;
   } else if (isOff) {
     versionAction = <Button size="sm" variant="primary" testId={`provider-use-${id}`} onClick={() => void turnOn(view)}>{tr('Użyj')}</Button>;
   } else if (updateButton && !mustUpdate) versionAction = updateButton;
-  else versionAction = <Button size="sm" loading={checking} keepsFocus testId="provider-check" onClick={() => void check()}>{tr('Sprawdź')}</Button>;
+  else if (!isUnread && !isSearching) versionAction = checkButton('Sprawdź');
 
   const versionWords = (): string => {
-    if (isUnfound) return custom ? tr('Nie znaleziono programu') : tr('Nie zainstalowano');
+    if (isUnread) return tr('Sprawdzam…');
+    if (isUnfound && !isMissing && onDisk === 'unread') return tr('Nie udało się sprawdzić dostawcy.');
+    if (isUnfound) return custom ? tr('Nie znaleziono programu') : tr(STATUS_LABEL_KEYS.notInstalled);
     if (isOff) return isOwn ? tr('Wyłączony') : tr('Jest na tym komputerze');
-    if (view.status === 'error') return tr('Błąd');
-    return view.version ?? (view.status === 'connecting' ? tr('Sprawdzam…') : tr('Zainstalowany'));
+    if (view.status === 'error') return tr(STATUS_LABEL_KEYS.error);
+    return view.version ?? (isSearching ? tr(STATUS_LABEL_KEYS.connecting) : custom ? tr('Zainstalowany') : tr('Nieznana'));
   };
   const versionNote = (): string | null => {
     if (!isReady) return null;
     if (updated && (view.programSessions ?? view.runningSessions) > 0) return updated === 'running' ? runningWords(view) : tr('Działające sesje użyją nowej wersji po ponownym uruchomieniu.');
     if (next && !canUpdate) return tr('Najnowsza: {version}', { version: next });
     if (checked === 'newest' && !next && view.version) return tr('To najnowsza wersja');
+    if (checked === 'program') return tr('Sprawdzono');
     if (checked === 'unknown' && !next) return tr('Nie udało się sprawdzić, czy jest nowsza');
     return endpoint ? tr('Działa w: {name}', { name: providerDisplayName(endpoint.runsIn, {}) }) : null;
   };
@@ -326,22 +381,22 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
       {mustUpdate && <UpdateRequired view={view} action={updateButton || null} />}
       <SettingsCard>
         {isReady && isClaudeOrCodex(id) && <div ref={accountRow} onClickCapture={() => { acted.current = accountRow; }}>
-          {view.signedIn === false && <MainAccountRow id={id} />}
-          {(view.signedIn !== false || accounts.length > 0) && <AccountsSettings provider={id} />}
+          {view.signedIn === false ? <MainAccountRow id={id} isQuiet={mustUpdate} saved={accounts.filter((card) => !card.active).map((card) => card.email || view.displayName)} /> : <AccountsSettings provider={id} />}
         </div>}
         {hasSignIn && <div ref={accountRow} onClickCapture={() => { acted.current = accountRow; }}>
-          <AccountRow view={view} methods={methods} hasKeyRow={keyName !== null} isKeySaved={isKeySaved} onSignedOut={refreshAll} />
+          <AccountRow view={view} isAsked={isAsked} isQuiet={mustUpdate} methods={methods} hasKeyRow={keyName !== null} isKeySaved={isKeySaved} onSignedOut={refreshAll} />
         </div>}
-        {isReady && <DetailRow title={tr('Model')} testId="provider-model-row">
-          {/* An endpoint has one model, a part of its own settings ("Edytuj"). */}
-          {endpoint ? endpoint.model : <ProviderModel id={id} testId="provider-model" onChange={(choice) => update((s) => saveModelChoice(s, id, choice))} />}
-        </DetailRow>}
-        {isReady && keyName !== null && <ApiKeyRow id={id} secret={keyName} isSaved={keys === null || keys === 'unread' ? keys : isKeySaved} hasAccount={hasAccount || isClaudeOrCodex(id)} onChanged={refreshAll} />}
+        {isReady && hasChat(id) && <DetailRow title={tr('Model')} testId="provider-model-row"><ProviderModel id={id} testId="provider-model" /></DetailRow>}
+        {isReady && keyName !== null && <ApiKeyRow isSaved={keys === null || keys === 'unread' ? keys : isKeySaved} hasAccount={hasAccount || isClaudeOrCodex(id)} hasGateway={hasGateway} onStore={async (value) => {
+          const ok = await storeKey(value);
+          if (ok) setSecretsRead((n) => n + 1);
+          return ok;
+        }} />}
         <DetailRow ref={versionRow} title={custom ? tr('Program') : tr('Wersja')} testId="provider-version" note={versionNote()} action={versionAction}>{versionWords()}</DetailRow>
         <Advanced id={id} secrets={secrets.filter((name) => name !== keyName).length} isOpenFirst={isMissing && !!prefs?.binaryPath}>
           <section className="provider-advanced__part">
             <h3 className="provider-advanced__title">{tr('Środowisko')}</h3>
-            <EnvEditor key={`${id} ${endpoint?.secretEnv.join(' ')} ${secretsRead}`} id={id} keyName={keyName} secretNames={endpoint?.secretEnv.slice(1) ?? NO_SECRETS} onSecretsChanged={() => void refresh()} />
+            <EnvEditor key={`${id} ${endpoint?.secretEnv.join(' ')} ${secretsRead}`} id={id} keyName={keyName} isKeySaved={isKeySaved} onRemoveKey={() => storeKey(null)} secretNames={endpoint?.secretEnv.slice(1) ?? NO_SECRETS} onSecretsChanged={() => void refresh()} />
           </section>
           {/* A custom command names its program itself and unimux never updates it. */}
           {!custom && <>
@@ -359,7 +414,7 @@ export function ProviderDetail({ view, isOnDisk, onBack, onChecked }: {
               <SegmentedControl
                 value={updatesBy}
                 ariaLabel={tr('Kto aktualizuje program')}
-                options={[{ value: 'cli', label: tr('Przez CLI'), testId: 'provider-updates-cli' }, { value: 'unimux', label: tr('Przez unimux'), testId: 'provider-updates-unimux' }]}
+                options={[{ value: 'cli', label: tr('Sam program'), testId: 'provider-updates-cli' }, { value: 'unimux', label: 'unimux', testId: 'provider-updates-unimux' }]}
                 onChange={(next) => update((s) => updateProviderPrefs(s, id, { updatesBy: next }))}
               />
             </div>

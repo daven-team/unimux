@@ -8,17 +8,17 @@ import {
 import { ensureProviderProfile } from '../../../shared/profiles';
 import { updateSettings } from '../../../shared/state';
 import { offerInstall } from '../actions';
-import { noteProviderViews } from '../agent/providerReady';
+import { hasChat, noteProviderViews, usualProvider } from '../agent/providerReady';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { SettingLink, SettingRow, SettingsCard } from '../components/SettingRow';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { update, useStore } from '../store';
-import { Button, Card, EmptyState, IconButton, Item, PanelList, SearchField, Skeleton, toast } from '../ui';
+import { Button, Card, EmptyState, IconButton, Item, PanelList, SearchField, Select, Skeleton, toast } from '../ui';
 import { useUsage } from '../usage';
 import { CustomProviderForm } from './CustomProviderForm';
 import { EndpointForm } from './EndpointForm';
-import { ProviderModel, saveModelChoice } from './ModelChoice';
+import { ProviderModel } from './ModelChoice';
 import { ProviderDetail } from './ProviderDetail';
 import { startProviderSignIn } from './signIn';
 import { turnOn } from './turnOn';
@@ -33,27 +33,33 @@ const settingsRow = (id: string) => ({ 'data-settings-row': `providers.${id}`, '
 /** With fewer to add nobody needs a search. */
 const SEARCH_FROM = 5;
 
-/** What new agents, chats and cells start with. */
-function DefaultRow() {
+/** What new agents, chats and cells start with: the provider, and the model of its chats. `inUse` is empty until the list is read. */
+function DefaultRow({ inUse }: { inUse: readonly ProviderView[] }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   // Absent = Claude (Settings.defaultProvider).
-  const provider = settings.defaultProvider ?? 'claude';
+  const chosen = settings.defaultProvider ?? 'claude';
+  const used = usualProvider(inUse, chosen);
+  const isInUse = (id: ProviderId) => inUse.some((view) => view.id === id);
+  // One that was turned off or is gone decides nothing any more.
+  const shown = !inUse.length || isInUse(chosen) ? chosen : isInUse(used) ? used : null;
+  const title = tr('Nowi agenci, czaty i komórki');
+  const name = shown === null ? tr('Wybierz dostawcę') : providerDisplayName(shown, settings);
+  // New cells start with the first profile of the default provider, so choosing one makes sure it has a profile.
+  const choose = (id: ProviderId) => { if (id && id !== settings.defaultProvider) update((s) => updateSettings(ensureProviderProfile(s, id), { defaultProvider: id })); };
   return (
-    <SettingRow rowId="default" title={tr('Nowi agenci i czaty')} hint={providerDisplayName(provider, settings)}>
-      <ProviderModel
-        id={provider}
-        offers={() => true}
-        testId="provider-default-model"
-        // New cells start with the first profile of the default provider, so choosing one makes sure it has a profile.
-        onChange={(choice, id) => update((s) => saveModelChoice(updateSettings(ensureProviderProfile(s, id), { defaultProvider: id }), id, choice))}
-      />
+    <SettingRow rowId="default" title={title} htmlFor="settings-default-provider" hint={isInUse(used) && used !== shown ? tr('Nowi agenci i czaty zaczynają teraz od: {name}', { name: providerDisplayName(used, settings) }) : undefined}>
+      <Select id="settings-default-provider" aria-label={`${title}: ${name}`} value={shown ?? ''} testId="provider-default" onChange={(e) => choose(e.target.value)}>
+        {(shown === null || !isInUse(shown)) && <option value={shown ?? ''}>{name}</option>}
+        {inUse.map(({ id, displayName }) => <option key={id} value={id}>{displayName}</option>)}
+      </Select>
+      {shown !== null && hasChat(shown) && <ProviderModel key={shown} id={shown} owner={`${title}: ${name}`} testId="provider-default-model" />}
     </SettingRow>
   );
 }
 
 /** A provider in use: quiet while all is well, else what is to be done and the one button for it. */
-function ProviderRow({ view, email, onOpen, onAct, openRef }: { view: ProviderView; email?: string; onOpen: () => void; /** Its button opens a window. */ onAct: () => void; openRef?: Ref<HTMLButtonElement> }) {
+function ProviderRow({ view, email, onOpen, onAct, onChecked, openRef }: { view: ProviderView; email?: string; onOpen: () => void; /** Its button opens a window. */ onAct: () => void; onChecked: () => Promise<void>; openRef?: Ref<HTMLButtonElement> }) {
   const { tr } = useI18n();
   const customs = useStore((st) => st.s.settings.customProviders);
   const [isStarting, setStarting] = useState(false);
@@ -67,18 +73,36 @@ function ProviderRow({ view, email, onOpen, onAct, openRef }: { view: ProviderVi
     setStarting(false);
   };
 
+  const check = async () => {
+    setStarting(true);
+    try {
+      await window.mc.cliRecheck(id);
+      await onChecked();
+    } catch {
+      toast({ tone: 'danger', text: tr('Nie udało się sprawdzić dostawcy.') });
+    }
+    setStarting(false);
+  };
+
   let words = email;
   let action = null;
+  /** The words of a button are the same in every row: whose it is has to be heard. */
+  const nameOf = (label: string) => `${label}: ${view.displayName}`;
   if (status === 'notInstalled') {
-    words = tr('Nie znaleziono programu');
-    if (!id.startsWith('custom-')) action = <Button size="sm" testId={`provider-install-${id}`} onClick={() => { onAct(); offerInstall(id); }}>{tr('Zainstaluj')}</Button>;
+    const isCustom = id.startsWith('custom-');
+    words = isCustom ? tr('Nie znaleziono programu') : tr(STATUS_LABEL_KEYS[status]);
+    if (!isCustom) action = <Button size="sm" aria-label={nameOf(tr('Zainstaluj'))} testId={`provider-install-${id}`} onClick={() => { onAct(); offerInstall(id); }}>{tr('Zainstaluj')}</Button>;
   } else if (status === 'signInNeeded') {
-    words = tr('Wymaga logowania');
-    if (methods.length || !isCustomOrEndpointKey(id)) action = <Button size="sm" testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
+    words = tr(STATUS_LABEL_KEYS[status]);
+    if (methods.length || !isCustomOrEndpointKey(id)) action = <Button size="sm" aria-label={nameOf(tr('Zaloguj się'))} testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
   } else if (hasUpdate(view)) {
     words = view.version && view.latest && view.newer ? tr('{from} do {to}', { from: view.version, to: view.latest }) : tr(STATUS_LABEL_KEYS[status]);
-    if (view.updatable) action = <Button size="sm" loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>;
-  } else if (status === 'connecting' || status === 'error') words = tr(STATUS_LABEL_KEYS[status]);
+    if (view.updatable) action = <Button size="sm" aria-label={nameOf(tr('Zaktualizuj'))} loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Zaktualizuj')}</Button>;
+  } else if (status === 'connecting') words = tr(STATUS_LABEL_KEYS[status]);
+  else if (status === 'error') {
+    words = tr(STATUS_LABEL_KEYS[status]);
+    action = <Button size="sm" aria-label={nameOf(tr('Sprawdź'))} loading={isStarting} keepsFocus testId={`provider-check-${id}`} onClick={() => void check()}>{tr('Sprawdź')}</Button>;
+  }
 
   return (
     <Item
@@ -89,7 +113,7 @@ function ProviderRow({ view, email, onOpen, onAct, openRef }: { view: ProviderVi
       description={words}
       actions={<>
         {action}
-        <IconButton ref={openRef} icon="chevron-right" label={tr('Szczegóły')} size="sm" testId={`provider-open-${id}`} onClick={onOpen} />
+        <IconButton ref={openRef} icon="chevron-right" label={nameOf(tr('Szczegóły'))} size="sm" testId={`provider-open-${id}`} onClick={onOpen} />
       </>}
       onClick={onOpen}
     />
@@ -158,7 +182,8 @@ export default function ProvidersSection() {
   };
   const headingId = useId();
   const searched = query.trim();
-  const { inUse, toAdd } = groupProviders(views, onDisk, query);
+  const found = Array.isArray(onDisk) ? onDisk : [];
+  const { inUse, toAdd } = groupProviders(views, found, query);
   const canSearch = views.filter((view) => !view.enabled).length >= SEARCH_FROM;
   const open = (id: ProviderId) => { setAdding(null); setOpened(id); setReturnTo({ id }); };
   const use = (view: ProviderView) => { void turnOn(view); setReturnTo({ id: view.id }); };
@@ -166,7 +191,7 @@ export default function ProvidersSection() {
 
   const added = [...(customs ?? []), ...(endpoints ?? [])].find((own) => own.id === opened);
   const shown = views.find((view) => view.id === opened) ?? (added && addedView(added.id, added.name));
-  if (shown) return <ProviderDetail key={shown.id} view={shown} isOnDisk={onDisk.includes(shown.id)} onBack={() => setOpened(null)} onChecked={refresh} />;
+  if (shown) return <ProviderDetail key={shown.id} view={shown} onDisk={onDisk} onBack={() => setOpened(null)} onChecked={refresh} />;
 
   const inUseBody = () => {
     if (loading) return <Card><div className="providers-loading">{[0, 1, 2].map((i) => <Skeleton key={i} height={28} />)}</div></Card>;
@@ -184,6 +209,7 @@ export default function ProvidersSection() {
               email={usageCards.find((card) => card.provider === view.id && card.active && card.status !== 'signedOut')?.email}
               onOpen={() => open(view.id)}
               onAct={() => { acted.current = view.id; }}
+              onChecked={refresh}
               openRef={refOf(view.id)}
             />
           ))}
@@ -194,11 +220,11 @@ export default function ProvidersSection() {
 
   return (
     <div ref={root} className="providers-page">
-      {(loading || inUse.length > 0) && <SettingsCard><DefaultRow /></SettingsCard>}
+      {(loading || inUse.length > 0) && <SettingsCard><DefaultRow inUse={inUse} /></SettingsCard>}
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
         <div className="providers-head">
           <h3 id={`${headingId}-connected`} className="providers-title">{tr('Twoi dostawcy')}</h3>
-          {inUse.filter(hasUpdate).length > 1 && <Button size="sm" loading={startingAll} keepsFocus testId="provider-update-all" onClick={() => void startAll()}>{tr('Aktualizuj wszystkie')}</Button>}
+          {inUse.filter(hasUpdate).length > 1 && <Button size="sm" loading={startingAll} keepsFocus testId="provider-update-all" onClick={() => void startAll()}>{tr('Zaktualizuj wszystkie')}</Button>}
         </div>
         {inUseBody()}
       </section>
@@ -211,7 +237,7 @@ export default function ProvidersSection() {
           {toAdd.length > 0 && (
             <ul className="provider-tiles">
               {toAdd.map((view) => (
-                <ProviderTile key={view.id} view={view} isHere={onDisk.includes(view.id) || isCustomOrEndpointKey(view.id)} onOpen={() => open(view.id)} onUse={() => use(view)} openRef={refOf(view.id)} />
+                <ProviderTile key={view.id} view={view} isHere={found.includes(view.id) || isCustomOrEndpointKey(view.id)} onOpen={() => open(view.id)} onUse={() => use(view)} openRef={refOf(view.id)} />
               ))}
             </ul>
           )}
