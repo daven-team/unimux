@@ -153,6 +153,17 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
+    // `window:shown` for a page that starts: an event before it listens is lost. A detached window hears its own again.
+    let c = ctx.clone();
+    r.invoke("window:isShown", move |call| {
+        let c = c.clone();
+        async move {
+            let window = window_of(&c, &call.caller.label).filter(|_| !call.caller.is_main());
+            let is_shown = |w: tauri::WebviewWindow| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false);
+            Ok(Value::Bool(window.map_or_else(|| c.background.is_shown(), is_shown)))
+        }
+    });
+
     // The View menu of the title bar: full screen on and off, and the zoom of the whole page (the renderer keeps the level).
     let c = ctx.clone();
     r.send("window:toggleFullscreen", move |call| {

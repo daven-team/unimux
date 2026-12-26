@@ -454,9 +454,15 @@ impl Host for TauriHost {
     }
 
     fn show(&self, label: &str) {
+        if label == windows::MAIN {
+            if let Some(ctx) = self.ctx.upgrade() {
+                crate::background::show(&ctx);
+            }
+            return;
+        }
         let Some(w) = self.window(label) else { return };
         let offscreen = self.ctx.upgrade().is_some_and(|c| c.overrides.offscreen);
-        if label != windows::MAIN && self.hidden {
+        if self.hidden {
             return;
         }
         if w.is_minimized().unwrap_or(false) {
@@ -491,6 +497,10 @@ impl Host for TauriHost {
     fn main_bounds(&self) -> Option<Rect> {
         let w = self.window(windows::MAIN)?;
         Some(to_state(&self.screen().rect_to_dip(&outer_rect(&w)?)))
+    }
+
+    fn is_main_away(&self) -> bool {
+        self.ctx.upgrade().is_some_and(|ctx| ctx.background.is_away())
     }
 
     fn main_shown(&self) -> bool {

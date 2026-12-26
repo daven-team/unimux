@@ -303,6 +303,31 @@ describe('Settings > Zaawansowane', () => {
     }
   });
 
+  it('the restart is offered while the graphics card is not used as it was at the start, also when Settings opens anew', async () => {
+    const services = (await load('settings/services')).SERVICES_READY;
+    const { mc } = window as any;
+    services.graphics = true;
+    let now: object = { graphics: 'off' };
+    const restart = vi.fn();
+    mc.behaviour = { get: async () => now, set: async (patch: { graphics: string | null }) => (now = patch.graphics ? { graphics: patch.graphics } : {}) };
+    mc.computer = { get: async () => ({ startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }), restart };
+    const button = () => rowOf('graphics').querySelector('button:not([role=switch])');
+    try {
+      await open();
+      await click(button()!);
+      expect(restart).toHaveBeenCalledOnce();
+      await view!.unmount();
+      await open();
+      expect(button()?.textContent).toBe('Uruchom ponownie');
+      await click(el('#settings-graphics'));
+      expect(button()).toBeNull();
+      await click(el('#settings-graphics'));
+      expect(button()).not.toBeNull();
+    } finally {
+      services.graphics = false;
+    }
+  });
+
   it('a question that was turned off stands in the open and goes back on', async () => {
     await set({ ...clean, agentToolsConfirm: false, confirmCloseWorking: false });
     await open();
@@ -325,7 +350,7 @@ describe('Settings > Działanie aplikacji', () => {
   let services: any;
   const get = vi.fn(); const setNow = vi.fn();
   const setStart = vi.fn();
-  const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false }) => {
+  const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }) => {
     get.mockResolvedValue(now);
     (window as any).mc.behaviour = { get, set: setNow };
     (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
@@ -351,9 +376,10 @@ describe('Settings > Działanie aplikacji', () => {
     await click(el('#settings-background'));
     expect(setNow.mock.calls).toEqual([[{ background: true }]]);
     expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
-    setNow.mockResolvedValue({});
+    // Off is a choice too: without one the close of the window asks.
+    setNow.mockResolvedValue({ background: false });
     await click(el('#settings-background'));
-    expect(setNow.mock.lastCall).toEqual([{ background: null }]);
+    expect(setNow.mock.lastCall).toEqual([{ background: false }]);
     expect(await axeViolations(box)).toEqual([]);
   });
 

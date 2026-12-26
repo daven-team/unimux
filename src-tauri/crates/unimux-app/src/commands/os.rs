@@ -180,6 +180,14 @@ impl OsService {
         self.ctx.upgrade()
     }
 
+    /// These are the quiet hours of the user.
+    pub fn is_quiet(&self) -> bool {
+        self.ctx().is_none_or(|ctx| {
+            let settings = AlertSettings::from_value(Some(alerts(&ctx.state.get())));
+            settings.quiet_hours.contains(now_ms() as f64)
+        })
+    }
+
     /// Shows a notification. A click shows the main window (and `cell`); a button runs `on_button(index)` when given, else
     /// it acts like a click. Closed and failed ones are forgotten; a timed-out one stays (it is parked in the Action Center
     /// and still clickable); only the newest 50 keep their handlers.
@@ -361,15 +369,7 @@ impl OsService {
     /// never takes the focus.
     pub fn show_cell(&self, cell: Option<&str>) {
         let Some(ctx) = self.ctx() else { return };
-        if !ctx.overrides.offscreen
-            && let Some(window) = ctx.app().and_then(|a| a.get_webview_window(crate::windows::MAIN))
-        {
-            if window.is_minimized().unwrap_or(false) {
-                let _ = window.unminimize();
-            }
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        crate::background::bring_up(&ctx);
         if let Some(c) = cell.filter(|c| !c.is_empty()) {
             ctx.events.emit(Scope::Cell(c.to_string()), "focus-cell", vec![json!(c)]);
         }
@@ -390,10 +390,16 @@ impl OsService {
         if self.flash_watch.lock().insert(label.to_string()) {
             let desktop = self.desktop.clone();
             let w = window.clone();
-            window.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Focused(true)) {
-                    desktop.flash(&w, false);
+            let me = self.ctx.clone();
+            window.on_window_event(move |event| match event {
+                WindowEvent::Focused(true) => desktop.flash(&w, false),
+                // The next window with this label is another one.
+                WindowEvent::Destroyed => {
+                    if let Some(os) = me.upgrade().and_then(|ctx| ctx.os.get().cloned()) {
+                        os.flash_watch.lock().remove(w.label());
+                    }
                 }
+                _ => {}
             });
         }
     }

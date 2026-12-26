@@ -174,8 +174,8 @@ function fileMenu(): MenuItem[] {
     { id: 'stop-agents', label: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', onSelect: () => void stopAllAgents(requestConfirm) },
     { id: 'news', label: tr('Co nowego'), onSelect: () => setUi({ modal: { kind: 'changelog' } }) },
     { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
-    // The main window's close: the same quit as its close button (the quit question when agents work).
-    { id: 'quit', label: tr('Zakończ'), onSelect: () => window.mc.windowControls.close() },
+    // Always the end, also when the close button leaves unimux in the background.
+    { id: 'quit', label: tr('Zakończ unimux'), onSelect: () => window.mc.quitApp() },
   ];
 }
 

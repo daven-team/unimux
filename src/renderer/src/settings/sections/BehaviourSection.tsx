@@ -48,7 +48,7 @@ export function BehaviourSection() {
           : startBlocked === 'unavailable' ? tr('Ten komputer nie pozwala tego ustawić.') : tr('Startuje po cichu, bez otwierania okna.'),
         computer?.startWithSystem === true && startBlocked === undefined, (on) => void setStartWithSystem(on), computer === null || startBlocked === 'unavailable'),
       background: toggle('background', tr('Zostaw unimux w tle po zamknięciu okna'), tr('Agenci i zaplanowane zadania pracują dalej.'),
-        now.background === true, (on) => void setBehaviour({ background: on || null })),
+        now.background === true, (on) => void setBehaviour({ background: on })),
       keepAwake: (
         <SettingRow key="keep-awake" rowId="keep-awake" title={tr('Nie usypiaj komputera')} htmlFor="settings-keep-awake" hint={awake === 'never' ? undefined
           : computer?.hasBattery ? tr('Tylko przy zasilaniu z sieci. Ekran może się wyłączyć.') : tr('Ekran może się wyłączyć.')}>

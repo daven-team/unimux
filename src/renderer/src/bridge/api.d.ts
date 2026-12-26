@@ -38,7 +38,7 @@ import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { Behaviour, BehaviourApi, DeskApi, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
-import type { ChatWork } from '../../../shared/agentWork';
+import type { ChatWork, CloseQuestion } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { NoticeTarget } from '../../../shared/noticeTarget';
 import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
@@ -141,8 +141,10 @@ export interface McApi {
   reportDraft(cellId: string, draft: boolean): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
-  /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit' or 'cancel'. */
-  answerQuit(answer: 'asking' | 'quit' | 'cancel'): void;
+  /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit', 'cancel' or, to a close, 'background'. */
+  answerQuit(answer: 'asking' | 'quit' | 'background' | 'cancel'): void;
+  /** 1.3.0: ends unimux, whatever the close button of the window does. */
+  quitApp(): void;
   pickFolder(): Promise<string | null>;
   /** Native open dialog for any file (File > Open file); null when cancelled. */
   openFileDialog(): Promise<string | null>;
@@ -287,6 +289,8 @@ export interface McApi {
     toggleMaximize(): void;
     close(): void;
     isMaximized(): Promise<boolean>;
+    /** 1.3.0: what 'window:shown' said last, for a page that starts and heard nothing yet. */
+    isShown(): Promise<boolean>;
     /** Full screen on or off (View menu). */
     toggleFullscreen(): void;
     /** The zoom of the whole page (View menu), 1 = 100 percent; main keeps it within 50-300 percent. */
@@ -386,8 +390,9 @@ export interface McApi {
   on(channel: 'db:hostCrashed', cb: () => void): () => void;
   on(channel: 'db:vault:changed', cb: (info: DbVaultInfo) => void): () => void;
   on(channel: 'app:before-quit', cb: () => void): () => void;
-  /** The user closes the window or quits while agents work: the renderer asks and answers with answerQuit. */
-  on(channel: 'app:confirm-quit', cb: (chat: ChatWork) => void): () => void;
+  /** The user closes the window or quits while something goes on: the renderer asks and answers with answerQuit. null: it is
+   *  decided already, and an open question goes. */
+  on(channel: 'app:confirm-quit', cb: (chat: ChatWork | null, about: CloseQuestion | null) => void): () => void;
   on(channel: 'update:state', cb: (s: UpdateState) => void): () => void;
   on(channel: 'usage:state', cb: (state: UsageState) => void): () => void;
   /** A limit warning or a switch notice was clicked (1.1.1): show the AI account limits of the provider it is about. */

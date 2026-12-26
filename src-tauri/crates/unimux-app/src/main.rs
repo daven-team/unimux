@@ -6,6 +6,7 @@
 
 mod agent_work;
 mod app_layer;
+mod background;
 mod caption;
 #[cfg(all(windows, feature = "test-bridge"))]
 mod caption_test;
@@ -178,6 +179,10 @@ fn main() {
         // The files it was started with (Explorer's "Open with": `unimux.exe "<path>"`), relative ones against its folder.
         let args = unimux_platform::instance::split_command_line(&s.command_line);
         let files = open_files::file_args(&args, std::path::Path::new(&s.cwd));
+        // The system starts unimux without a window, and it runs already.
+        if background::is_quiet_start(&args, &files) {
+            return;
+        }
         if let Some(ctx) = second_ctx.lock().clone() {
             let c = ctx.clone();
             if let Some(app) = ctx.app() {
@@ -233,7 +238,16 @@ fn main() {
     ctx.lifecycle.keep_instance(instance);
     // Files on our own command line (Explorer's "Open with" / default app): they wait for the main window's renderer.
     let own_args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
-    ctx.open_files.push(open_files::file_args(&own_args, &std::env::current_dir().unwrap_or_default()));
+    let files = open_files::file_args(&own_args, &std::env::current_dir().unwrap_or_default());
+    // The system started it (`--background`): no window until the user opens it, and nothing asks before.
+    if background::is_quiet_start(&own_args, &files) {
+        ctx.background.start_hidden();
+    }
+    ctx.open_files.push(files);
+    // Before the first webview: every one has the same arguments.
+    if ctx.desk.store.behaviour().graphics.as_deref() == Some("off") {
+        windows::do_without_graphics();
+    }
     let builder = build_router(&ctx);
     for error in builder.errors() {
         crash.error(&format!("ipc registration: {error}"));
@@ -353,7 +367,11 @@ fn main() {
                 return;
             }
             api.prevent_exit();
-            if code.is_none() && run_ctx.lifecycle.is_gating() {
+            if code.is_none() && (run_ctx.lifecycle.is_gating() || run_ctx.lifecycle.rebuild.runs()) {
+                return;
+            }
+            // Its last window went while it winds down: nobody asked for anything.
+            if run_ctx.lifecycle.is_quitting() {
                 return;
             }
             lifecycle::request_quit(&run_ctx, lifecycle::QuitSource::Request);
@@ -368,6 +386,13 @@ fn main() {
             hooks::stop(&run_ctx);
             // After the wind-down (or a forced exit): whatever came in after the last save, then a pending relaunch.
             lifecycle::after_exit(&run_ctx);
+        }
+        // A click on the icon in the Dock opens the window again.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { has_visible_windows, .. } => {
+            if !has_visible_windows || run_ctx.background.is_away() {
+                background::show(&run_ctx);
+            }
         }
         // Finder's Open With / a file dropped on the Dock icon (at the start too: the files wait for the main window).
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -395,7 +420,10 @@ fn gate_or_start(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result
             startup::mark_started();
         });
     });
-    if !update::startup_gate(ctx, app, start_later) {
+    // Also for a start without a window: its menu must not offer what has just failed.
+    update::remember_failed_version(ctx);
+    // A start without a window asks nothing: the update waits in the menu of the icon and in the window.
+    if ctx.background.starts_hidden() || !update::startup_gate(ctx, app, start_later) {
         ctx.mark("update-gate-done");
         start_main_app(app, ctx)?;
         startup::mark_started();
@@ -406,20 +434,17 @@ fn gate_or_start(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result
 /// `startMainApp`: the window first, then the rest in parallel behind it. Runs after the startup gate (U1), on the main thread.
 fn start_main_app(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<()> {
     webview_import::prepare(app, ctx);
-    let main_window = windows::create_main(app, ctx)?;
+    // The icon first: a start without a window has nothing else on the screen.
+    background::start(ctx);
+    windows::create_main(app, ctx)?;
     // The macOS stand-in for CDP (MC_EVAL_PORT, check build only).
     #[cfg(feature = "test-bridge")]
     let _ = eval_bridge::start(ctx.clone());
-    // Tabs that were in their own window at the last quit open there again (W5). The main window closing closes them as they
-    // are (their registry stays for the next start).
+    // Tabs that were in their own window at the last quit open there again (W5), with the main window.
     ctx.detached.set_host(detached::host::TauriHost::new(app.clone(), ctx));
-    let closing = ctx.detached.clone();
-    main_window.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Destroyed) {
-            closing.close_all();
-        }
-    });
-    ctx.detached.start();
+    if !ctx.background.starts_hidden() {
+        ctx.detached.start();
+    }
     // In parallel with the window (1.1.4: hooks.start next to the cell file prune and the MCP server, the MCP server retried
     // twice in the background), then the cell services gate; the account work and its gates beside them (W7).
     cells::startup::start(ctx, hooks::start(ctx), commands::mcp::start(ctx));

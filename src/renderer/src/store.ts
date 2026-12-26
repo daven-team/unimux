@@ -50,15 +50,17 @@ export type Dialog = { id: number } & (
       title: string;
       body: string;
       /** side 'left': the button sits at the left of the footer (1.2.5, "Kopiuj"); hint: a key shown on the button. */
-      actions: Array<{ label: string; value: string; danger?: boolean; primary?: boolean; title?: string; side?: 'left'; hint?: string }>;
+      actions: Array<{ label: string; value: string; danger?: boolean; primary?: boolean; title?: string; side?: 'left'; hint?: string; testId?: string }>;
       /** A checkbox under the text (for example "do not ask again"); its state comes with the choice. */
       check?: string;
       /** 1.2.5: an address shown in a box under the title, its host in bold (the link question). */
       url?: string;
       /** 1.1.2: a grouped list under the text (the update question: what would be interrupted, with the cell names). */
       groups?: DialogGroup[];
-      /** The label of the button that closes the dialog without a choice (default "Anuluj"). */
-      cancelLabel?: string;
+      /** The label of the button that closes the dialog without a choice (default "Anuluj"); null: only its cross and Escape do. */
+      cancelLabel?: string | null;
+      /** What the cross says it does (default "Zamknij"). */
+      closeLabel?: string;
       onChoose: (value: string | null, checked?: boolean) => void;
     }
   | {
@@ -265,8 +267,8 @@ export function askText(title: string, value = '', placeholder?: string): Promis
 
 export function askChoice(
   title: string, body: string,
-  actions: Array<{ label: string; value: string; danger?: boolean; primary?: boolean; title?: string }>,
-  extra: { groups?: DialogGroup[]; cancelLabel?: string } = {},
+  actions: Array<{ label: string; value: string; danger?: boolean; primary?: boolean; title?: string; testId?: string }>,
+  extra: { groups?: DialogGroup[]; cancelLabel?: string | null; closeLabel?: string } = {},
 ): Promise<string | null> {
   const id = replaceOpenDialog();
   return new Promise((resolve) => {

@@ -101,7 +101,9 @@ pub fn ask_user(ctx: &Arc<AppContext>, source: &'static str) -> Attention {
         };
         if let Some(window) = ctx.app().and_then(|app| tauri::Manager::get_webview_window(app, crate::windows::MAIN)) {
             if ctx.overrides.offscreen {
-                crate::windows::show_offscreen(&window);
+                if !ctx.background.is_away() {
+                    crate::windows::show_offscreen(&window);
+                }
             } else if window.is_focused().unwrap_or(false) {
                 return;
             }

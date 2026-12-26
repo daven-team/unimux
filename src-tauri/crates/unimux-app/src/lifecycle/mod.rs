@@ -15,25 +15,29 @@
 //!   save (3 s at most) before Windows ends the process. macOS: NSWorkspaceWillPowerOff does the same, the quit follows through
 //!   `applicationShouldTerminate:`, answered NSTerminateLater (never Cancel, which would abort the log-out) and replied to
 //!   when the app exits (YES) or the user keeps it at the quit question (NO).
+//! - Whether a close ends unimux, asks, or only hides the window is a table of its own ([`closing`]); the hiding is
+//!   [`crate::background`]. While the window is in the background no dialog comes up: what would ask waits for its opening.
 //! - Renderer: WebView2's ProcessFailed (macOS: the web content process terminated) reloads the page, 3 times a minute, then
 //!   asks Reload / Quit; a renderer that stops running scripts (heartbeat, [`renderer`]) is asked about after the grace period
 //!   (Wait / Reload; Reload ends the hung renderer process and the crash path reloads it). Detached windows always reload.
+//!   A dead browser process takes every page with it: the windows are built again ([`rebuild`]).
 //!
 //! Dialogs are native message boxes parented to the window. In an unattended run (MC_OFFSCREEN, the real-app harness) they
 //! are recorded instead and answered through the test bridge: no test ever shows a dialog on the desktop.
 
+pub mod closing;
 pub mod quit_confirm;
+pub mod rebuild;
 pub mod renderer;
 pub mod webview;
 pub mod wind_down;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde_json::Value;
-#[cfg(feature = "test-bridge")]
 use serde_json::json;
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
@@ -48,6 +52,7 @@ use unimux_state::store::Saver;
 
 use crate::context::AppContext;
 use crate::windows::MAIN;
+use closing::{Facts, Question, Source, Verdict};
 use quit_confirm::{Effect, QuitAnswer, QuitConfirm, SESSION_END_WINDOW_MS, session_ending_now};
 use renderer::{Heartbeat, ReloadLimiter, Tick, UNRESPONSIVE_GRACE};
 use wind_down::{SHUTDOWN_HARD_LIMIT, WindDown, phase};
@@ -55,14 +60,30 @@ use wind_down::{SHUTDOWN_HARD_LIMIT, WindDown, phase};
 /// Where a quit request came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuitSource {
-    /// The main window's close (button, Alt+F4, taskbar): the window goes away at once, like 1.1.4's closed window.
+    /// The main window's close (button, Alt+F4, taskbar): it may hide the window. When unimux ends, the window goes away at
+    /// once, like 1.1.4's closed window.
     WindowClose,
+    /// The window of the event loop was closed, which only another program can (`taskkill`, an installer).
+    #[cfg_attr(not(windows), allow(dead_code, reason = "the window of the event loop is Windows only"))]
+    Outside,
     /// `app.exit`, Cmd+Q, Dock Quit, the test bridge.
     Request,
+    /// [`restart`]: unimux comes back.
+    Restart,
     /// The quit question was answered "quit" or ran out.
     Confirmed,
     /// "Quit" in the renderer crash dialog.
     Dialog,
+}
+
+impl QuitSource {
+    fn of_close(self) -> Source {
+        match self {
+            QuitSource::WindowClose => Source::Close,
+            QuitSource::Outside => Source::Outside,
+            QuitSource::Request | QuitSource::Restart | QuitSource::Confirmed | QuitSource::Dialog => Source::Quit,
+        }
+    }
 }
 
 /// The longest WM_ENDSESSION waits for the save that WM_QUERYENDSESSION started.
@@ -70,6 +91,8 @@ pub enum QuitSource {
 pub const SESSION_END_SAVE_WAIT: Duration = Duration::from_secs(3);
 /// After [`exit_now`] asked the event loop to end: the process ends anyway after this (a stuck loop must not keep it).
 const EXIT_BACKSTOP: Duration = Duration::from_secs(5);
+/// A page in the background that keeps dying is loaded again after this long, or when the window is opened.
+const HIDDEN_RETRY: Duration = Duration::from_secs(5 * 60);
 
 /// The wall clock in ms (the session-end window and the reload limiter count real time, like Date.now()).
 fn wall_ms() -> u64 {
@@ -88,6 +111,8 @@ struct RendererState {
     /// The main page's renderer process ended and the page has not loaded again (Electron's `isCrashed()`).
     dead: bool,
     crash_dialog_open: bool,
+    /// It hung in the background, where nobody was asked.
+    hung_unasked: bool,
 }
 
 /// A dialog of an unattended run, kept for the test bridge.
@@ -116,6 +141,8 @@ pub struct Lifecycle {
     exit_allowed: AtomicBool,
     exiting: AtomicBool,
     relaunch_requested: AtomicBool,
+    /// The user asked for a restart; keeping unimux at its question takes that back, and so does an end asked for otherwise.
+    restart_requested: AtomicBool,
     relaunched: AtomicBool,
     after_exit_done: AtomicBool,
     session_ending_at: Mutex<Option<u64>>,
@@ -123,6 +150,9 @@ pub struct Lifecycle {
     /// The wind-down steps; every service registers its own (see [`wind_down::phase`]).
     pub wind_down: WindDown,
     renderer: Mutex<RendererState>,
+    pub rebuild: rebuild::Rebuild,
+    /// Which window the heartbeat belongs to: every build of the main window starts one of its own.
+    heartbeat_of: AtomicU64,
     /// The crashes of the small chat's page.
     small_chat: Mutex<ReloadLimiter>,
     /// Wakes the heartbeat loop (with `renderer`) when its next deadline changes: an answer, a navigation.
@@ -151,12 +181,15 @@ impl Lifecycle {
             exit_allowed: AtomicBool::new(false),
             exiting: AtomicBool::new(false),
             relaunch_requested: AtomicBool::new(false),
+            restart_requested: AtomicBool::new(false),
             relaunched: AtomicBool::new(false),
             after_exit_done: AtomicBool::new(false),
             session_ending_at: Mutex::new(None),
             confirm: Mutex::new(QuitConfirm::default()),
             wind_down: WindDown::new(),
             renderer: Mutex::new(RendererState::default()),
+            rebuild: rebuild::Rebuild::default(),
+            heartbeat_of: AtomicU64::new(0),
             small_chat: Mutex::default(),
             heartbeat_wake: Condvar::new(),
             page_gone_hooks: RwLock::new(Vec::new()),
@@ -200,6 +233,28 @@ impl Lifecycle {
     /// is built anew when it is asked for the next time.
     fn may_reload(&self, label: &str, now: u64) -> bool {
         label != DESK_CHAT || self.small_chat.lock().allow(now)
+    }
+
+    /// Who asks for the end says whether unimux comes back: only [`restart`] does, and the answer to its question, or a close
+    /// that leaves that question open, changes nothing.
+    fn heard(&self, source: QuitSource) {
+        match source {
+            QuitSource::Restart => self.restart_requested.store(true, Ordering::SeqCst),
+            QuitSource::Confirmed | QuitSource::WindowClose => {}
+            QuitSource::Outside | QuitSource::Request | QuitSource::Dialog => self.forget_restart(),
+        }
+    }
+
+    fn forget_restart(&self) {
+        self.restart_requested.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether another unimux starts once this one is gone.
+    fn comes_back(&self) -> bool {
+        should_relaunch_after_quit(
+            self.relaunch_requested.load(Ordering::SeqCst) || self.restart_requested.load(Ordering::SeqCst),
+            self.handoff_started.load(Ordering::SeqCst),
+        )
     }
 
     fn mono_ms(&self) -> u64 {
@@ -287,23 +342,54 @@ pub(crate) fn language(ctx: &AppContext) -> String {
     }
 }
 
-/// Never hold this quit: winding down already, the gate decides, superseded, the session ends, an update took over, or no
-/// live renderer could ask.
-fn exempt(ctx: &AppContext) -> bool {
+/// Nothing holds this end: unimux winds down already or the user confirmed it, the gate decides, superseded, the session ends,
+/// an update took over.
+fn is_ending(ctx: &AppContext) -> bool {
     let lc = &ctx.lifecycle;
     lc.is_quitting()
         || lc.is_gating()
         || lc.superseded.load(Ordering::SeqCst)
         || lc.session_ending()
         || lc.handoff_started.load(Ordering::SeqCst)
-        || main_window(ctx).is_none()
-        || lc.renderer.lock().dead
+        || lc.confirm.lock().is_confirmed()
+}
+
+/// What [`closing::decide`] reads.
+fn facts(ctx: &AppContext, source: QuitSource) -> Facts {
+    let lc = &ctx.lifecycle;
+    let is_ending = is_ending(ctx);
+    let (guard, open) = {
+        let confirm = lc.confirm.lock();
+        (confirm.guard(), confirm.pending())
+    };
+    Facts {
+        source: source.of_close(),
+        is_ending,
+        is_page_dead: main_window(ctx).is_none() || lc.renderer.lock().dead,
+        background: ctx.desk.store.behaviour().background,
+        alive: if is_ending { Default::default() } else { crate::background::alive(ctx) },
+        asks_when_working: crate::agent_work::asks_when_working(ctx),
+        guard,
+        open,
+    }
 }
 
 fn run_effects(ctx: &Arc<AppContext>, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
-            Effect::Ask => ask_renderer(ctx),
+            Effect::Ask(question) => ask_renderer(ctx, question),
+            Effect::Remember(stays) => {
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = ctx.desk.store.set(&json!({ "background": stays })) {
+                        ctx.crash.warn(&e);
+                    }
+                });
+            }
+            Effect::Hide => {
+                question_is_over(ctx);
+                crate::background::hide(ctx);
+            }
             Effect::Quit => request_quit(ctx, QuitSource::Confirmed),
             Effect::Arm { timer, id, ms } => {
                 let c = ctx.clone();
@@ -317,20 +403,26 @@ fn run_effects(ctx: &Arc<AppContext>, effects: Vec<Effect>) {
     }
 }
 
-/// A minimized or hidden window (taskbar "Close window", Dock Quit after Cmd+H) is brought up first: the question must be
-/// seen. Then the renderer asks (`app:confirm-quit`, with what works outside the cells it knows).
-fn ask_renderer(ctx: &Arc<AppContext>) {
-    if let Some(window) = main_window(ctx) {
-        if ctx.overrides.offscreen {
-            crate::windows::show_offscreen(&window);
-        } else {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-    }
+/// A minimized or hidden window (the menu of the icon, taskbar "Close window", Dock Quit after Cmd+H) is brought up first: the
+/// question must be seen. Then the renderer asks (`app:confirm-quit`, with what works outside the cells it knows).
+fn ask_renderer(ctx: &Arc<AppContext>, question: Question) {
+    crate::background::show(ctx);
     let work = serde_json::to_value(crate::agent_work::collect(ctx)).unwrap_or_default();
-    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![work]);
+    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![work, about(ctx, question)]);
+}
+
+/// Why it asks (`CloseQuestion` of src/shared/agentWork.ts).
+fn about(ctx: &AppContext, question: Question) -> Value {
+    let alive = crate::background::alive(ctx);
+    let kind = if question == Question::Quit { "quit" } else { "close" };
+    let restart = question == Question::Quit && ctx.lifecycle.restart_requested.load(Ordering::SeqCst);
+    let resume = crate::background::next_resume(ctx);
+    json!({ "kind": kind, "dock": alive.dock, "schedule": alive.schedule, "resume": resume, "restart": restart })
+}
+
+/// Decided without the page: it takes its question away.
+fn question_is_over(ctx: &AppContext) {
+    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![Value::Null, Value::Null]);
 }
 
 /// `app:quitGuard`: whether quitting must ask first (an agent works, transfers run, unsaved database work).
@@ -342,11 +434,12 @@ pub fn set_quit_guard(ctx: &AppContext, ask: bool) {
 pub fn quit_answer(ctx: &Arc<AppContext>, answer: QuitAnswer) {
     let (kept, effects) = {
         let mut confirm = ctx.lifecycle.confirm.lock();
-        let was_pending = confirm.is_pending();
+        let was_pending = confirm.pending().is_some();
         let effects = confirm.answer(answer);
         (was_pending && answer == QuitAnswer::Cancel, effects)
     };
     if kept {
+        ctx.lifecycle.forget_restart();
         // The user keeps the app: a Cmd+Q / Dock Quit that is still waiting for its answer is cancelled now.
         reply_terminate(ctx, false);
     }
@@ -382,18 +475,48 @@ pub fn quit_confirmed(ctx: &Arc<AppContext>) {
     request_quit(ctx, QuitSource::Dialog);
 }
 
-/// 1.1.4's `before-quit`: asks first when agents work, else winds down and exits. Never blocks.
+/// The end and another start: for a setting that counts from the next one, and after trouble with the window.
+pub fn restart(ctx: &Arc<AppContext>) {
+    request_quit(ctx, QuitSource::Restart);
+}
+
+/// The window opens: what waited for the user in the background goes on.
+pub fn opened(ctx: &Arc<AppContext>) {
+    rebuild::opened(ctx);
+    let (is_dead, is_hung) = {
+        let mut st = ctx.lifecycle.renderer.lock();
+        (st.dead && !st.crash_dialog_open, std::mem::take(&mut st.hung_unasked))
+    };
+    if is_dead {
+        reload(ctx, MAIN);
+    } else if is_hung {
+        unresponsive(ctx);
+    }
+}
+
+/// 1.1.4's `before-quit`: asks first when agents work, else winds down and exits; the close of the window may only hide it
+/// ([`closing`]). Never blocks.
 pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
     let lc = &ctx.lifecycle;
     if lc.exit_allowed.load(Ordering::SeqCst) {
         return;
     }
-    let exempt = exempt(ctx);
-    let works = !exempt && crate::agent_work::holds_quit(ctx);
-    let (held, effects) = lc.confirm.lock().hold(exempt, works);
-    run_effects(ctx, effects);
-    if held {
-        return;
+    lc.heard(source);
+    let facts = facts(ctx, source);
+    match closing::decide(&facts) {
+        Verdict::Ask(question) => {
+            let effects = lc.confirm.lock().ask(question);
+            return run_effects(ctx, effects);
+        }
+        Verdict::Hide => {
+            lc.forget_restart();
+            lc.confirm.lock().drop_question();
+            if facts.open.is_some() {
+                question_is_over(ctx);
+            }
+            return crate::background::hide(ctx);
+        }
+        Verdict::End => lc.confirm.lock().drop_question(),
     }
     // The installer took over before anything was started, or another instance owns the dir: nothing to wind down.
     if lc.is_gating() || lc.superseded.load(Ordering::SeqCst) {
@@ -404,7 +527,9 @@ pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
         return;
     }
     crate::startup::set_shutting_down();
-    if source == QuitSource::WindowClose
+    // The icon goes, and the computer may sleep.
+    ctx.background.changed();
+    if matches!(source, QuitSource::WindowClose | QuitSource::Outside)
         && let Some(window) = main_window(ctx)
     {
         let _ = window.hide();
@@ -481,10 +606,7 @@ pub fn after_exit(ctx: &Arc<AppContext>) {
 
 fn relaunch_if_requested(ctx: &AppContext) {
     let lc = &ctx.lifecycle;
-    if lc.exiting.load(Ordering::SeqCst)
-        && should_relaunch_after_quit(lc.relaunch_requested.load(Ordering::SeqCst), lc.handoff_started.load(Ordering::SeqCst))
-        && !lc.relaunched.swap(true, Ordering::SeqCst)
-    {
+    if lc.exiting.load(Ordering::SeqCst) && lc.comes_back() && !lc.relaunched.swap(true, Ordering::SeqCst) {
         relaunch(ctx);
     }
 }
@@ -567,13 +689,15 @@ pub fn second_instance(ctx: &Arc<AppContext>, files: Vec<String>) {
         return;
     }
     crate::open_files::deliver(ctx, files);
-    crate::windows::focus_main(ctx);
+    crate::background::bring_up(ctx);
 }
 
 /// The OS ends the session (WM_QUERYENDSESSION, NSWorkspaceWillPowerOff): quits within the next minute are never held, an
 /// open question lets the quit go on, the renderers push their last edits and the save starts now.
 pub fn mark_session_ending(ctx: &Arc<AppContext>) {
     *ctx.lifecycle.session_ending_at.lock() = Some(wall_ms());
+    // Its end lets a question go on that a restart opened, and nothing starts in a session that ends.
+    ctx.lifecycle.forget_restart();
     start_session_flush(ctx);
     // Off the window procedure: the quit (window calls) and the emit must not run inside it.
     let c = ctx.clone();
@@ -628,13 +752,13 @@ pub fn session_end(ctx: &Arc<AppContext>, ending: bool) {
 }
 
 /// A close from outside (WM_CLOSE to tao's event loop window, Process.CloseMainWindow, taskkill without /F) quits like the main
-/// window's close: question, wind-down, exit. On the main thread; the quit itself starts off the window procedure.
+/// a menu entry: question, wind-down, exit, and never the background. On the main thread; the quit itself starts off the window procedure.
 #[cfg(windows)]
 pub fn guard_event_loop_window(ctx: &Arc<AppContext>) {
     let c = ctx.clone();
     let hook = Arc::new(unimux_platform::lifecycle::OutsideClose(Box::new(move || {
         let c = c.clone();
-        tauri::async_runtime::spawn(async move { request_quit(&c, QuitSource::WindowClose) });
+        tauri::async_runtime::spawn(async move { request_quit(&c, QuitSource::Outside) });
     })));
     match unimux_platform::lifecycle::guard_event_loop_window(hook) {
         Ok(0) => ctx.crash.warn("event loop window not found: an outside close would not be guarded"),
@@ -714,6 +838,17 @@ pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
                 if label == DESK_CHAT {
                     crate::desk::chat_window::discard(&c);
                 }
+                if label == MAIN {
+                    page_gone(&c, MAIN);
+                    c.lifecycle.renderer.lock().dead = true;
+                    rebuild::browser_ended(&c);
+                }
+            }
+            // Every window reports the same process.
+            webview::ProcessEvent::GraphicsExited { exit_code } => {
+                if label == MAIN {
+                    crate::background::graphics::exited(&c, exit_code);
+                }
             }
         }),
     );
@@ -728,6 +863,7 @@ pub fn page_load(ctx: &Arc<AppContext>, label: &str, finished: bool) {
     if label == MAIN {
         let mut st = ctx.lifecycle.renderer.lock();
         st.dead = false;
+        st.hung_unasked = false;
         st.hung_reload_requested = false;
         st.hung_timer = None;
         st.heartbeat.reset();
@@ -739,12 +875,13 @@ fn page_gone(ctx: &Arc<AppContext>, label: &str) {
     if label == MAIN {
         let was_pending = {
             let mut confirm = ctx.lifecycle.confirm.lock();
-            let pending = confirm.is_pending();
+            let pending = confirm.pending().is_some();
             confirm.renderer_gone();
             pending
         };
         // The question is gone with the page: the app stays (1.1.4 dropped the held quit), so a waiting Cmd+Q is cancelled.
         if was_pending {
+            ctx.lifecycle.forget_restart();
             reply_terminate(ctx, false);
         }
         let mut st = ctx.lifecycle.renderer.lock();
@@ -759,6 +896,10 @@ fn page_gone(ctx: &Arc<AppContext>, label: &str) {
 }
 
 fn reload(ctx: &AppContext, label: &str) {
+    // The windows are on their way out, or nothing is left that could load.
+    if ctx.lifecycle.rebuild.runs() {
+        return;
+    }
     let Some(window) = ctx.app().and_then(|a| a.get_webview_window(label)) else { return };
     if let Err(e) = window.reload() {
         ctx.crash.error(&format!("reload failed: {e}"));
@@ -793,6 +934,8 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
         Ask,
         /// The question of an earlier crash is still open.
         Asking,
+        /// Nobody sees the window: it is loaded again later.
+        Wait,
     }
     let next = {
         let mut st = lc.renderer.lock();
@@ -803,6 +946,8 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
             Next::Nothing
         } else if asked || st.limiter.allow(wall_ms()) {
             Next::Reload
+        } else if ctx.background.is_away() {
+            Next::Wait
         } else if std::mem::replace(&mut st.crash_dialog_open, true) {
             Next::Asking
         } else {
@@ -818,6 +963,16 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
             reload(ctx, MAIN);
             return;
         }
+        Next::Wait => {
+            let c = ctx.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(HIDDEN_RETRY).await;
+                if c.background.is_away() && c.lifecycle.renderer.lock().dead {
+                    reload(&c, MAIN);
+                }
+            });
+            return;
+        }
         Next::Asking | Next::Nothing => return,
         Next::Ask => {}
     }
@@ -826,8 +981,8 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
         kind: DialogKind::Error,
         title: "unimux".into(),
         message: tr(&language, "Okno aplikacji kilka razy przestało działać."),
-        detail: tr(&language, "Terminale działają dalej. Możesz wczytać okno ponownie albo zamknąć aplikację."),
-        buttons: vec![tr(&language, "Wczytaj ponownie"), tr(&language, "Zamknij aplikację")],
+        detail: tr(&language, "Terminale działają dalej. Możesz wczytać okno ponownie albo zakończyć unimux."),
+        buttons: vec![tr(&language, "Wczytaj ponownie"), tr(&language, "Zakończ unimux")],
         default_id: 0,
         cancel_id: 0,
     };
@@ -880,7 +1035,9 @@ fn unresponsive(ctx: &Arc<AppContext>) {
 
 /// Electron's `responsive`.
 fn responsive(ctx: &AppContext) {
-    ctx.lifecycle.renderer.lock().hung_timer = None;
+    let mut st = ctx.lifecycle.renderer.lock();
+    st.hung_timer = None;
+    st.hung_unasked = false;
 }
 
 /// The renderer has not answered for a while: waiting is the default, reloading ends whatever blocks it.
@@ -890,6 +1047,10 @@ fn ask_about_hung_renderer(ctx: &Arc<AppContext>) {
         return;
     }
     ctx.crash.warn("renderer unresponsive");
+    if ctx.background.is_away() {
+        lc.renderer.lock().hung_unasked = true;
+        return;
+    }
     let language = language(ctx);
     let dialog = MessageDialog {
         kind: DialogKind::Warning,
@@ -921,11 +1082,13 @@ fn ask_about_hung_renderer(ctx: &Arc<AppContext>) {
 /// deadline of the heartbeat (woken early by an answer or a navigation), but at most [`HEARTBEAT_CHECK_MAX`], which also
 /// bounds how late it notices the exit, a closed window or a page that loaded again after a crash.
 fn start_heartbeat(window: WebviewWindow, ctx: Arc<AppContext>) {
+    let of = ctx.lifecycle.heartbeat_of.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = std::thread::Builder::new().name("renderer-heartbeat".into()).spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
         loop {
             let lc = &ctx.lifecycle;
-            if lc.exiting.load(Ordering::SeqCst) || main_window(&ctx).is_none() {
+            let is_ours = lc.heartbeat_of.load(Ordering::SeqCst) == of;
+            if lc.exiting.load(Ordering::SeqCst) || !is_ours || main_window(&ctx).is_none() {
                 return;
             }
             let tick = {
@@ -966,8 +1129,13 @@ fn start_heartbeat(window: WebviewWindow, ctx: Arc<AppContext>) {
 const HEARTBEAT_CHECK_MAX: Duration = renderer::HEARTBEAT_INTERVAL;
 
 /// Shows a question about a window (native, parented) and calls `on_answer` with the button index, off the event loop. In an
-/// unattended run the question is only recorded (test bridge `dialogs` / `dialogAnswer`).
+/// unattended run the question is only recorded (test bridge `dialogs` / `dialogAnswer`). In the background it waits until the
+/// window is opened.
 pub fn show_dialog(ctx: &Arc<AppContext>, label: &str, dialog: MessageDialog, on_answer: impl FnOnce(usize) + Send + 'static) {
+    if ctx.background.is_away() {
+        let label = label.to_string();
+        return ctx.background.when_open(ctx, move |ctx| show_dialog(ctx, &label, dialog, on_answer));
+    }
     if ctx.overrides.offscreen {
         let mut d = ctx.lifecycle.dialogs.lock();
         d.0 += 1;
@@ -1028,7 +1196,8 @@ pub fn report(ctx: &AppContext) -> Value {
         "quitting": lc.is_quitting(),
         "gating": lc.is_gating(),
         "guard": confirm.guard(),
-        "pending": confirm.is_pending(),
+        "pending": confirm.pending().is_some(),
+        "question": confirm.pending().map(|question| if question == Question::Quit { "quit" } else { "close" }),
         "sessionEnding": lc.session_ending(),
         "relaunchRequested": lc.relaunch_requested.load(Ordering::SeqCst),
         "relaunchedAfter": relaunch_waited().map(|w| json!({ "pid": w.pid, "gone": w.gone, "at": w.at })),
@@ -1053,6 +1222,90 @@ mod tests {
     }
 
     #[test]
+    fn what_ends_and_what_closes_is_told_apart_and_a_restart_can_be_taken_back() {
+        let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
+        assert_eq!(facts(&ctx, QuitSource::WindowClose).source, Source::Close);
+        assert_eq!(facts(&ctx, QuitSource::Outside).source, Source::Outside);
+        for source in [QuitSource::Request, QuitSource::Restart, QuitSource::Confirmed, QuitSource::Dialog] {
+            assert_eq!(facts(&ctx, source).source, Source::Quit);
+        }
+        ctx.desk.store.set(&json!({ "background": true })).unwrap();
+        assert_eq!(closing::decide(&facts(&ctx, QuitSource::WindowClose)), Verdict::Hide);
+        assert_eq!(closing::decide(&facts(&ctx, QuitSource::Outside)), Verdict::End);
+        // The user is asked, and keeps unimux: the restart does not come back with a later quit.
+        ctx.lifecycle.restart_requested.store(true, Ordering::SeqCst);
+        ctx.lifecycle.confirm.lock().ask(Question::Quit);
+        quit_answer(&ctx, QuitAnswer::Cancel);
+        assert!(!ctx.lifecycle.restart_requested.load(Ordering::SeqCst));
+        // The end of the session, and one the user confirmed.
+        *ctx.lifecycle.session_ending_at.lock() = Some(wall_ms());
+        assert_eq!(closing::decide(&facts(&ctx, QuitSource::WindowClose)), Verdict::End);
+        *ctx.lifecycle.session_ending_at.lock() = None;
+        ctx.lifecycle.confirm.lock().confirm();
+        assert_eq!(closing::decide(&facts(&ctx, QuitSource::WindowClose)), Verdict::End);
+        ctx.saver.stop();
+    }
+
+    /// A restart stands at its question; what ends unimux then is not the restart.
+    #[test]
+    fn only_a_restart_brings_unimux_back() {
+        let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
+        let lc = &ctx.lifecycle;
+        let comes_back_after = |sources: &[QuitSource]| {
+            lc.heard(QuitSource::Restart);
+            sources.iter().for_each(|source| lc.heard(*source));
+            lc.comes_back()
+        };
+        assert!(comes_back_after(&[]) && comes_back_after(&[QuitSource::Confirmed]));
+        assert!(comes_back_after(&[QuitSource::WindowClose, QuitSource::Confirmed]), "the close leaves the question open");
+        assert_eq!(about(&ctx, Question::Quit)["restart"], json!(true), "the page asks about a restart");
+        for source in [QuitSource::Request, QuitSource::Outside, QuitSource::Dialog] {
+            assert!(!comes_back_after(&[source, QuitSource::Confirmed]), "{source:?}");
+        }
+        assert_eq!(about(&ctx, Question::Quit)["restart"], json!(false));
+        // The end of the session releases the question.
+        lc.heard(QuitSource::Restart);
+        mark_session_ending(&ctx);
+        assert!(!lc.comes_back());
+        *lc.session_ending_at.lock() = None;
+        // The window goes to the background instead.
+        ctx.desk.store.set(&json!({ "background": true })).unwrap();
+        lc.heard(QuitSource::Restart);
+        request_quit(&ctx, QuitSource::WindowClose);
+        assert!(!lc.comes_back() && !lc.is_quitting());
+        ctx.saver.stop();
+    }
+
+    #[test]
+    fn no_dialog_comes_up_while_the_window_is_in_the_background() {
+        let on = unimux_core::dev_overrides::DevOverrides { offscreen: true, ..Default::default() };
+        let (_dir, ctx, _router) = crate::cells::test_ctx_with(on, json!({ "version": 1, "projects": [] }));
+        let dialog = || MessageDialog {
+            kind: DialogKind::Warning,
+            title: "unimux".into(),
+            message: "m".into(),
+            detail: String::new(),
+            buttons: vec!["OK".into()],
+            default_id: 0,
+            cancel_id: 0,
+        };
+        let shown = || ctx.lifecycle.dialogs.lock().1.len();
+        show_dialog(&ctx, MAIN, dialog(), |_| {});
+        assert_eq!(shown(), 1);
+        ctx.background.start_hidden();
+        show_dialog(&ctx, MAIN, dialog(), |_| {});
+        assert_eq!(shown(), 1);
+        // A page that dies too often is no question either: it is loaded again later.
+        for _ in 0..5 {
+            renderer_gone(&ctx, MAIN, "crashed", 1);
+        }
+        assert_eq!(shown(), 1);
+        assert!(ctx.lifecycle.renderer.lock().dead && !ctx.lifecycle.renderer.lock().crash_dialog_open);
+        crate::startup::set_away(false);
+        ctx.saver.stop();
+    }
+
+    #[test]
     fn a_small_chat_that_keeps_dying_is_not_loaded_for_ever() {
         let lifecycle = Lifecycle::new();
         let four = |label| [0, 1000, 2000, 3000].map(|now| lifecycle.may_reload(label, now));
@@ -1066,9 +1319,9 @@ mod tests {
         for language in ["pl", "en", "de", "es", "fr", "pt"] {
             for key in [
                 "Okno aplikacji kilka razy przestało działać.",
-                "Terminale działają dalej. Możesz wczytać okno ponownie albo zamknąć aplikację.",
+                "Terminale działają dalej. Możesz wczytać okno ponownie albo zakończyć unimux.",
                 "Wczytaj ponownie",
-                "Zamknij aplikację",
+                "Zakończ unimux",
                 "Okno aplikacji nie odpowiada.",
                 "Terminale działają dalej. Możesz poczekać albo wczytać okno ponownie.",
                 "Czekaj",

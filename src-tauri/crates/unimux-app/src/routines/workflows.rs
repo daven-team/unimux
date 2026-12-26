@@ -215,6 +215,11 @@ impl Workflows {
         Ok(run_id)
     }
 
+    /// The runs that wait for the decision of the user, who can open them.
+    pub fn waiting_approvals(&self) -> Vec<WorkflowRunState> {
+        self.deps.ctx.upgrade().map(|ctx| open_approvals(&ctx, &self.runner)).unwrap_or_default()
+    }
+
     /// A project came or went.
     pub(super) fn projects_changed(&self) {
         self.deps.count_approvals();
@@ -408,6 +413,13 @@ impl WorkflowDeps for AppWorkflowDeps {
     }
 }
 
+/// The runs at an approval. One of a removed project cannot be opened.
+fn open_approvals(ctx: &AppContext, runner: &WorkflowRunner) -> Vec<WorkflowRunState> {
+    let state = ctx.state.get();
+    let has_project = |run: &WorkflowRunState| model::list(&state, "projects").iter().any(|p| model::id(p) == run.project_id);
+    runner.waiting_approvals().into_iter().filter(has_project).collect()
+}
+
 /// The start of a routine speaks of the routine.
 fn of_a_step(reason: &str) -> &str {
     match reason {
@@ -428,15 +440,12 @@ impl AppWorkflowDeps {
         self.runner.get()?.upgrade()
     }
 
-    /// The runs that wait for an approval count with the others that need the user. One of a removed project cannot be opened.
+    /// The runs that wait for an approval count with the others that need the user.
     fn count_approvals(&self) {
         let Some((ctx, runner)) = self.ctx.upgrade().zip(self.runner()) else { return };
         if let Some(os) = ctx.os.get() {
             let _in_order = self.counting.lock();
-            let state = ctx.state.get();
-            let has_project =
-                |run: &WorkflowRunState| model::list(&state, "projects").iter().any(|p| model::id(p) == run.project_id);
-            let count = runner.waiting_approvals().into_iter().filter(has_project).count();
+            let count = open_approvals(&ctx, &runner).len();
             os.taskbar.set_extra_attention(APPROVALS, u32::try_from(count).unwrap_or(u32::MAX));
         }
     }

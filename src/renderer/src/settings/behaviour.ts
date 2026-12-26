@@ -68,7 +68,7 @@ const behaviour = followed<Behaviour, BehaviourPatch>({ get: () => window.mc.beh
 const computer = followed<ComputerNow, boolean>({
   get: () => window.mc.computer.get(),
   set: (on) => window.mc.computer.setStartWithSystem(on),
-  patched: ({ hasBattery }, startWithSystem) => ({ hasBattery, startWithSystem }),
+  patched: ({ hasBattery, graphicsAtStart }, startWithSystem) => ({ hasBattery, graphicsAtStart, startWithSystem }),
 });
 
 export const readBehaviour = behaviour.read;

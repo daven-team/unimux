@@ -5,16 +5,17 @@ import type { FeatureFlags } from '../../../shared/features';
 export type ServiceId = 'startWithSystem' | 'background' | 'keepAwake' | 'graphics' | 'island' | 'dock';
 
 /**
- * The change that brings a part turns it to true here, together with it: its row then shows, with the setting it writes. All but
- * `startWithSystem` write `behaviour:set` (`Behaviour` of shared/desk.ts). The start with the system is no part of it, `desk.json`
- * refuses it: its row, the battery beside `keepAwake` and the restart beside `graphics` use `window.mc.computer` (`ComputerApi` of
- * shared/computer.ts), whose three commands `computer:*` have no handler in Rust yet. Write those first.
+ * The change that brings a part turns it to true here, together with it: its row then shows, with the setting it writes, and the
+ * menu of the icon next to the clock (background/tray.rs reads these lines) gets the switch of the island and of the dock. All
+ * but `startWithSystem` write `behaviour:set` (`Behaviour` of shared/desk.ts). The start with the system is no part of it,
+ * `desk.json` refuses it: its row, the battery beside `keepAwake` and the restart beside `graphics` use `window.mc.computer`
+ * (`ComputerApi` of shared/computer.ts).
  */
 export const SERVICES_READY: Record<ServiceId, boolean> = {
-  startWithSystem: false,
-  background: false,
-  keepAwake: false,
-  graphics: false,
+  startWithSystem: true,
+  background: true,
+  keepAwake: true,
+  graphics: true,
   island: false,
   dock: false,
 };

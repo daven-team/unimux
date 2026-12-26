@@ -1,35 +1,31 @@
 // Asking before closing a grid, a cell or the app while Claude or Codex agents are in the middle of a turn. Waiting-for-you and
 // idle cells do not count. "Do not ask again" turns the setting off (Settings > App settings turns it back on).
 // 1.3.0: quitting asks about the threads of Agent mode and the runs of workflows and routines too, which only main knows.
+// Closing the window asks first whether unimux stays in the background, where everything goes on; the rest is asked only when it ends.
 // Quitting also asks while SFTP transfers run (always: the shutdown would cancel them), before the agents question.
-import { allCellIds, namesList, NO_CHAT_WORK, shouldConfirmClose, splitChatWork, type ChatWork } from '../../shared/agentWork';
+import { allCellIds, namesList, NO_CHAT_WORK, shouldConfirmClose, splitChatWork, type ChatWork, type CloseQuestion, type WorkingAgent } from '../../shared/agentWork';
 import { isActive } from '../../shared/sftp';
 import { NO_WORK, sumWork, type DetachedWork } from '../../shared/detached';
 import { updateSettings } from '../../shared/state';
+import { limitTimeParts } from '../../shared/limitReset';
 import { ATTENTION_KINDS } from '../../shared/waiting';
-import { tr } from './i18n';
+import { chosenLanguage, tr } from './i18n';
 import { useSftpStore } from './sftpStore';
 import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from './shell/unsavedEdits';
 import { workingCells } from './cellNames';
-import { askChoice, askChoiceChecked, getS, getUi, update, useStore } from './store';
+import { askChoice, askChoiceChecked, closeDialog, getS, getUi, update, useStore } from './store';
 
-export type CloseKind = 'tab' | 'cell' | 'app';
+export type CloseKind = 'tab' | 'cell';
 
 const TITLES = {
   tab: 'Zamknąć zakładkę, w której pracują agenci?',
   cell: 'Zamknąć pracującego agenta?',
-  app: 'Zamknąć aplikację, gdy agenci pracują?',
 } as const;
 
-/** Resolves true when closing may go on: nothing affected is working, the setting is off, or the user chose "Close anyway".
- * `chat`: what works outside the cells and ends too; like the cells, a thread that waits for the user does not count. */
-export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind, chat: ChatWork = NO_CHAT_WORK): Promise<boolean> {
-  const s = getS();
-  const ui = getUi();
+/** Resolves true when closing may go on: nothing affected is working, the setting is off, or the user chose "Close anyway". */
+export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind): Promise<boolean> {
   const working = workingCells(cellIds);
-  const waiting = Object.keys(ui.waits).filter((id) => ATTENTION_KINDS.has(ui.waits[id].kind));
-  working.push(...splitChatWork(chat, [...working.map((w) => w.cellId), ...waiting]).working);
-  if (!shouldConfirmClose(s, working)) return true;
+  if (!shouldConfirmClose(getS(), working)) return true;
   const body = tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', {
     count: working.length, names: namesList(working.map((w) => w.label)),
   });
@@ -41,6 +37,49 @@ export async function confirmCloseWorking(cellIds: Iterable<string>, kind: Close
   return true;
 }
 
+/** Everybody who works, in the cells and outside them; like a cell, a thread that waits for the user does not count. */
+function workingAnywhere(chat: ChatWork): WorkingAgent[] {
+  const { waits } = getUi();
+  const working = workingCells(allCellIds(getS()));
+  const waiting = Object.keys(waits).filter((id) => ATTENTION_KINDS.has(waits[id].kind));
+  return [...working, ...splitChatWork(chat, [...working.map((w) => w.cellId), ...waiting]).working];
+}
+
+/** Resolves true when unimux may end: nobody works whom the user has not just read about (`known`), the setting is off, or the
+ *  user ends it although somebody does. */
+async function confirmQuitWorking(chat: ChatWork, known: ReadonlySet<string>, isRestart: boolean): Promise<boolean> {
+  const working = workingAnywhere(chat);
+  if (!shouldConfirmClose(getS(), working) || working.every((w) => known.has(w.cellId))) return true;
+  const names = namesList(working.map((w) => w.label));
+  const body = working.length === 1 ? tr('Nadal pracuje: {names}. Ta praca zostanie przerwana.', { names }) : tr('Nadal pracują: {names}. Ich praca zostanie przerwana.', { names });
+  const [title, label] = isRestart ? [tr('Uruchomić ponownie, gdy agenci pracują?'), tr('Uruchom ponownie')] : [tr('Zakończyć, gdy agenci pracują?'), tr('Zakończ')];
+  return (await askChoice(title, body, [{ label, value: 'close', danger: true }])) === 'close';
+}
+
+/** What starts by itself while nobody works, in the words of the question. */
+function whatStarts({ resume, schedule }: CloseQuestion): string[] {
+  const lines: string[] = [];
+  if (resume) {
+    const { day, time } = limitTimeParts(resume.at, Date.now(), chosenLanguage());
+    lines.push(day ? tr('Czat {name} ruszy sam {day} o {time}.', { name: resume.name, day, time }) : tr('Czat {name} ruszy sam o {time}.', { name: resume.name, time }));
+  }
+  if (schedule) lines.push(tr('Zaplanowane zadania ruszą o swojej porze.'));
+  return lines;
+}
+
+/** Whether unimux stays in the background once its window is closed; null: the window stays open. */
+function askBackground(working: readonly WorkingAgent[], about: CloseQuestion): Promise<'background' | 'quit' | null> {
+  const names = namesList(working.map((w) => w.label));
+  // Main asked because something goes on; when it has ended meanwhile, the last line says what the background is for.
+  const body = working.length === 1 ? tr('Nadal pracuje: {names}. W tle ta praca pójdzie dalej.', { names })
+    : working.length ? tr('Nadal pracują: {names}. W tle ich praca pójdzie dalej.', { names })
+      : whatStarts(about).join(' ') || (about.dock ? tr('Agenci zostaną pod ręką na ekranie.') : tr('Agenci i zaplanowane zadania pracują dalej.'));
+  return askChoice(tr('Zostawić unimux w tle?'), body, [
+    { label: tr('Zakończ unimux'), value: 'quit', testId: 'close-quit' },
+    { label: tr('Zostaw w tle'), value: 'background', primary: true, testId: 'close-to-background' },
+  ], { cancelLabel: null, closeLabel: tr('Nie zamykaj okna') }) as Promise<'background' | 'quit' | null>;
+}
+
 /** SFTP transfers a quit would stop: queued, running or waiting for a conflict answer, and folder walks still being prepared. */
 export function activeTransferCount(): number {
   const { transfers, preparing } = useSftpStore.getState();
@@ -48,11 +87,11 @@ export function activeTransferCount(): number {
 }
 
 /** Resolves true when quitting may go on: no SFTP transfer runs, or the user chose "Quit anyway" (the shutdown cancels them). */
-export async function confirmQuitTransfers(): Promise<boolean> {
+async function confirmQuitTransfers(quitLabel: string): Promise<boolean> {
   const count = activeTransferCount();
   if (!count) return true;
-  const choice = await askChoice(tr('Zamknąć aplikację w trakcie transferów?'), tr('Transfery w toku: {count}. Zamknięcie aplikacji je przerwie.', { count }), [
-    { label: tr('Zakończ mimo to'), value: 'quit', danger: true },
+  const choice = await askChoice(tr('Zakończyć unimux w trakcie transferów?'), tr('Transfery w toku: {count}. Zakończenie unimux je przerwie.', { count }), [
+    { label: quitLabel, value: 'quit', danger: true },
   ]);
   return choice === 'quit';
 }
@@ -61,23 +100,24 @@ export async function confirmQuitTransfers(): Promise<boolean> {
 const hasTyped = (): boolean => hasUnsavedEdits() || detachedWork().typed !== undefined;
 
 /** Resolves true when quitting may go on although something typed is kept nowhere; each text is named, a form is on the screen. */
-async function confirmQuitEdits(): Promise<boolean> {
+async function confirmQuitEdits(quitLabel: string): Promise<boolean> {
   const lines = [
-    ...(useUnsavedForms.getState().forms.some((form) => form.isDirty && !form.label) ? [tr('Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.')] : []),
+    ...(useUnsavedForms.getState().forms.some((form) => form.isDirty && !form.label) ? [tr('Zakończenie unimux odrzuci zmiany w otwartym formularzu.')] : []),
     ...unsavedTexts(), ...(detachedWork().typed ?? []),
   ];
   const choice = await askChoice(tr('Odrzucić niezapisane zmiany?'), lines.join('\n'), [
-    { label: tr('Zakończ mimo to'), value: 'quit', danger: true },
+    { label: quitLabel, value: 'quit', danger: true },
   ]);
   return choice === 'quit';
 }
 
 /**
  * Unsaved database work (1.0.0: open transactions of SQL tabs, staged edits of table tabs). The database module registers it
- * when it starts, so this file does not load it: `pending` says whether quitting must ask, `ask` asks (true: quit anyway).
+ * when it starts, so this file does not load it: `pending` says whether quitting must ask, `ask` asks with that label on the
+ * button that ends unimux (true: it may end).
  */
 export interface QuitWork {
-  pending(): boolean; ask(): Promise<boolean>; subscribe(changed: () => void): void;
+  pending(): boolean; ask(quitLabel: string): Promise<boolean>; subscribe(changed: () => void): void;
   /** 1.1.2: this window's own counts (the update question adds the detached windows' ones). */
   counts?(): { tx: number; staged: number; redis: number };
 }
@@ -131,48 +171,57 @@ export function initQuitGuard(): void {
   });
   useUnsavedForms.subscribe(() => { edits = hasTyped(); push(); });
   databaseChanged = () => { database = databaseWork?.pending() ?? false; edits = hasTyped(); push(); };
-  // The open quit question: its dialog id, and a token so a replaced question never answers for the current one.
-  let question: { token: number; dialogId: number | undefined } | null = null;
-  let tokens = 0;
-  // `chat`: what works outside the cells. Main holds the quit for it without this window's guard.
-  window.mc.on('app:confirm-quit', (chat) => {
+  // The open question: why it is asked and its dialog id. A replaced one never answers for the current one.
+  let question: { kind: CloseQuestion['kind']; isRestart: boolean; dialogId: number | undefined } | null = null;
+  window.mc.on('app:confirm-quit', (chat, about) => {
+    const isOnScreen = question?.dialogId !== undefined && getUi().dialog?.id === question.dialogId;
+    // Decided without an answer: nothing is left to ask.
+    if (chat === null) {
+      question = null;
+      if (isOnScreen) closeDialog();
+      return;
+    }
+    const kind = about?.kind ?? 'quit';
+    const isRestart = about?.restart === true;
+    const work = chat ?? NO_CHAT_WORK;
     // Main asks again on every further Close: "still asking" only while the question's dialog is really on screen.
-    if (question?.dialogId !== undefined && getUi().dialog?.id === question.dialogId) { window.mc.answerQuit('asking'); return; }
-    const token = ++tokens;
-    const current = { token, dialogId: undefined as number | undefined };
+    if (isOnScreen && question?.kind === kind && question.isRestart === isRestart) { window.mc.answerQuit('asking'); return; }
+    const current = { kind, isRestart, dialogId: undefined as number | undefined };
     question = current;
-    // Each dialog is set synchronously (before the first await), so it can be recognised right away. Running transfers are
-    // asked about first, then the working agents.
-    const askAgents = (): Promise<boolean> => {
-      const agents = confirmCloseWorking(allCellIds(getS()), 'app', chat);
-      current.dialogId = getUi().dialog?.id;
-      return agents;
+    /** Each dialog is set synchronously (before the first await), so it can be recognised right away. */
+    const step = <T>(asked: Promise<T>): Promise<T> => { current.dialogId = getUi().dialog?.id; return asked; };
+    /** What ends with unimux and is asked about in turn: what was typed (its form is on screen), database work (open
+     *  transactions, staged edits), running transfers, then the working agents, unless the user has just read about them:
+     *  `known`, whom the question of the close named. That question may have stood for hours, so who works is asked anew. */
+    const mayEnd = async (known?: ReadonlySet<string>): Promise<boolean> => {
+      const quitLabel = isRestart ? tr('Uruchom ponownie') : tr('Zakończ mimo to');
+      const steps: Array<{ applies: () => boolean; ask: () => Promise<boolean> }> = [
+        { applies: hasTyped, ask: () => confirmQuitEdits(quitLabel) },
+        { applies: () => databaseWork?.pending() === true, ask: () => databaseWork!.ask(quitLabel) },
+        { applies: () => activeTransferCount() > 0, ask: () => confirmQuitTransfers(quitLabel) },
+      ];
+      for (const { applies, ask } of steps) {
+        if (applies() && (!(await step(ask())) || question !== current)) return false;
+      }
+      const now = known ? await window.mc.updateBusy().then((busy) => busy.chat, () => work) : work;
+      return question === current && step(confirmQuitWorking(now, known ?? new Set(), isRestart));
     };
-    // Database work (open transactions, staged edits) is asked about first, then running transfers, then the working agents.
-    const askRest = (): Promise<boolean> => (activeTransferCount() === 0 ? askAgents() : (async () => {
-      const transfers = confirmQuitTransfers();
-      current.dialogId = getUi().dialog?.id;
-      if (!(await transfers) || question !== current) return false;
-      return askAgents();
-    })());
-    const askDatabase = (): Promise<boolean> => (!databaseWork?.pending() ? askRest() : (async () => {
-      const db = databaseWork.ask();
-      current.dialogId = getUi().dialog?.id;
-      if (!(await db) || question !== current) return false;
-      return askRest();
-    })());
-    // What was typed and not saved comes first: its form is on screen.
-    const answer = !hasTyped() ? askDatabase() : (async () => {
-      const discard = confirmQuitEdits();
-      current.dialogId = getUi().dialog?.id;
-      if (!(await discard) || question !== current) return false;
-      return askDatabase();
-    })();
+    const decide = async (): Promise<'quit' | 'background' | 'cancel'> => {
+      let known: ReadonlySet<string> | undefined;
+      if (kind === 'close') {
+        const working = workingAnywhere(work);
+        known = new Set(working.map((w) => w.cellId));
+        const choice = await step(askBackground(working, about!));
+        if (choice !== 'quit' || question !== current) return choice ?? 'cancel';
+      }
+      return (await mayEnd(known)) ? 'quit' : 'cancel';
+    };
+    const answer = decide();
     window.mc.answerQuit('asking');
-    void answer.catch(() => true).then((go) => {
+    void answer.catch(() => 'quit' as const).then((said) => {
       if (question !== current) return;
       question = null;
-      window.mc.answerQuit(go ? 'quit' : 'cancel');
+      window.mc.answerQuit(said);
     });
   });
 }

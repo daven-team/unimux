@@ -8,6 +8,8 @@ export interface ComputerNow {
   startBlocked?: 'taskManager' | 'unavailable';
   /** The computer is kept awake only on mains power. */
   hasBattery: boolean;
+  /** How this run draws; the setting counts from the next start. */
+  graphicsAtStart: 'on' | 'off';
 }
 
 export interface ComputerApi {

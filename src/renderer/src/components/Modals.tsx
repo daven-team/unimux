@@ -76,7 +76,7 @@ function DialogView({ dialog }: { dialog: Dialog }) {
   const [action, second] = dialog.actions;
   // One plain main answer is the ConfirmDialog, focused on that answer. A removal keeps its own dialog: it opens on Cancel, so an
   // Enter typed as it appears never confirms it.
-  const plain = !second && action?.primary && !action.danger && !action.side && !action.hint && !action.title && !dialog.check && !dialog.groups && !dialog.url;
+  const plain = !second && action?.primary && dialog.cancelLabel !== null && !action.danger && !action.side && !action.hint && !action.title && !dialog.check && !dialog.groups && !dialog.url;
   if (!plain) return <ChoiceDialog dialog={dialog} />;
   return (
     <ConfirmDialog
@@ -84,7 +84,7 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       title={dialog.title}
       message={dialog.body}
       confirmLabel={action.label}
-      cancelLabel={dialog.cancelLabel}
+      cancelLabel={dialog.cancelLabel ?? undefined}
       onConfirm={() => dialog.onChoose(action.value, false)}
       onCancel={closeDialog}
     />
@@ -136,6 +136,7 @@ function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
       open
       onClose={closeDialog}
       title={dialog.title}
+      closeLabel={dialog.closeLabel}
       testId="dialog-confirm"
       describedBy={dialog.body ? textId : undefined}
       initialFocus={cancel}
@@ -143,11 +144,11 @@ function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
         {dialog.actions.filter((a) => a.side === 'left').map((a) => (
           <Button key={a.value} testId={`confirm-action-${a.value}`} variant="ghost" className="modals-foot-left" title={a.title} data-value={a.value} onClick={() => dialog.onChoose(a.value, checked)}>{a.label}</Button>
         ))}
-        <Button ref={cancel} testId="confirm-cancel" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</Button>
+        {dialog.cancelLabel !== null && <Button ref={cancel} testId="confirm-cancel" onClick={closeDialog}>{dialog.cancelLabel ?? tr("Anuluj")}</Button>}
         {mainActions.map((a) => (
           <Button
             key={a.value}
-            testId={a.value === okValue ? 'confirm-ok' : `confirm-action-${a.value}`}
+            testId={a.testId ?? (a.value === okValue ? 'confirm-ok' : `confirm-action-${a.value}`)}
             variant={a.danger ? 'danger' : a.primary ? 'primary' : 'secondary'}
             className="modals-confirm-action"
             autoFocus={a.primary}

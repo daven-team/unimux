@@ -594,7 +594,7 @@ export function initDbTabs(): void {
  * unsaved values, or the user chose "Quit anyway" (transactions roll back; staged edits stay as drafts for the next start; Redis
  * values are lost).
  */
-async function confirmQuitDatabase(): Promise<boolean> {
+async function confirmQuitDatabase(quitLabel: string): Promise<boolean> {
   const away = detachedWork();
   const tx = openTransactions() + away.tx;
   const staged = stagedTabs() + away.staged;
@@ -605,8 +605,8 @@ async function confirmQuitDatabase(): Promise<boolean> {
     ...(staged ? [tr('Tabele z niezapisanymi zmianami: {count}. Zmiany zostaną zachowane jako szkic.', { count: staged })] : []),
     ...(redis ? [redis] : []),
   ];
-  const choice = await askChoice(tr('Zamknąć aplikację z niezapisaną pracą w bazach danych?'), lines.join(' '), [
-    { label: tr('Zakończ mimo to'), value: 'quit', danger: true },
+  const choice = await askChoice(tr('Zakończyć unimux z niezapisaną pracą w bazach danych?'), lines.join(' '), [
+    { label: quitLabel, value: 'quit', danger: true },
   ]);
   return choice === 'quit';
 }

@@ -40,6 +40,9 @@ export interface BusyRun { id: string; projectId: string; label: string; worker?
 /** What works outside the cells. The backend tells it (agent_work.rs), so no window has to load the chat for it. */
 export interface ChatWork { threads: BusyThread[]; runs: BusyRun[] }
 export const NO_CHAT_WORK: ChatWork = { threads: [], runs: [] };
+/** Why main asks: the window closes and unimux may stay in the background, or unimux ends, for a `restart` to come back. What
+ * goes on without the window: the `dock`, an automation (`schedule`) and the next chat that goes on by itself (`resume`, ms). */
+export interface CloseQuestion { kind: 'close' | 'quit'; dock: boolean; schedule: boolean; resume: { name: string; at: number } | null; restart: boolean }
 
 /**
  * `work` in the terms of cells: who works, and who waits for the user. A run counts on its own only while nobody else counts

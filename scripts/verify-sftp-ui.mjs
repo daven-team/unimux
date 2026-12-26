@@ -574,7 +574,7 @@ try {
   await upload(['big.bin']);
   await app.until(`${sftp}.transfers[0]?.state === 'running' && ${sftp}.transfers[0].bytesDone > 0`, 'running before the quit');
   await main.requestClose();
-  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Zamknąć aplikację w trakcie transferów?'`, 'quit question about the transfers');
+  await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Zakończyć unimux w trakcie transferów?'`, 'quit question about the transfers');
   const quitBody = await ev(`document.querySelector('[data-testid="dialog-confirm-body"]').textContent`);
   if (!quitBody.includes('Transfery w toku: 1.')) throw new Error(`quit question body: ${quitBody}`);
   await shot(app, 'quit-ask');

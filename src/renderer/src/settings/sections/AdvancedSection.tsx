@@ -18,7 +18,7 @@ import { readOnlyStoreNote, storageLabel } from '../../../../shared/ssh';
 import { updateSettings } from '../../../../shared/state';
 import { DEFAULT_SCROLLBACK_LINES, normalizeScrollback, SCROLLBACK_CHOICES } from '../../../../shared/terminalLimits';
 import type { Settings } from '../../../../shared/types';
-import { setBehaviour, useBehaviour } from '../behaviour';
+import { setBehaviour, useBehaviour, useComputer } from '../behaviour';
 import { questionsStayOn } from '../registry';
 import { serviceShown } from '../services';
 import { Leftovers } from './Leftovers';
@@ -38,15 +38,12 @@ function useAnswer<T>(ask: () => Promise<T>): T | null {
 function GraphicsRow() {
   const { tr } = useI18n();
   const { now } = useBehaviour();
-  const [isChanged, setChanged] = useState(false);
+  const atStart = useComputer()?.graphicsAtStart;
   const title = tr('Używaj karty graficznej');
   return (
     <SettingRow rowId="graphics" title={title} htmlFor="settings-graphics" hint={tr('Wyłącz, gdy widzisz czarne plamy lub migotanie. Działa po ponownym uruchomieniu.')}>
-      {isChanged && <Button onClick={() => void window.mc.computer.restart()}>{tr('Uruchom ponownie')}</Button>}
-      <Switch id="settings-graphics" label={title} checked={now?.graphics !== 'off'} disabled={now === null} onChange={(on) => {
-        setChanged(!isChanged);
-        void setBehaviour({ graphics: on ? null : 'off' });
-      }} />
+      {now !== null && atStart !== undefined && (now.graphics ?? 'on') !== atStart && <Button onClick={() => void window.mc.computer.restart()}>{tr('Uruchom ponownie')}</Button>}
+      <Switch id="settings-graphics" label={title} checked={now?.graphics !== 'off'} disabled={now === null} onChange={(on) => void setBehaviour({ graphics: on ? null : 'off' })} />
     </SettingRow>
   );
 }
@@ -57,7 +54,7 @@ function VaultRow() {
   const status = useAnswer(() => window.mc.ssh.storageStatus());
   const note = readOnlyStoreNote('vault', !!vault?.readOnly || !!status?.vaultReadOnly, status?.vaultFile);
   const hint = note ? <span role="alert" data-testid="ssh-banner-warn">{tr(note, { file: status?.vaultFile ?? '' })}</span>
-    : vault?.storage === 'unavailable' ? tr('Klucze i hasła znikają po zamknięciu aplikacji.') : undefined;
+    : vault?.storage === 'unavailable' ? tr('Klucze i hasła znikają po zakończeniu unimux.') : undefined;
   return <SettingRow rowId="ssh-vault" title={tr('Sejf haseł')} hint={hint}><span className="setting-value">{tr(storageLabel(vault?.storage ?? 'unavailable'))}</span></SettingRow>;
 }
 

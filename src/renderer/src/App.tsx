@@ -60,7 +60,7 @@ import { FileDropZone } from './components/FileDropZone';
 import { McpAppDialog } from './components/McpAppDialog';
 import { ConsentDialogHost } from './dashboard/ConsentDialogHost';
 import { initConsentQueue } from './dashboard/consentQueue';
-import { isWindowShown, onWindowShown } from './windowShown';
+import { isWindowShown, onWindowShown, whenFirstShown } from './windowShown';
 import { useAppMode } from './shell/appModeActions';
 import { useRailView } from './shell/railView';
 import { frameNow, makeSplitRoom, subscribeFrame, useFrame, useRightPanel } from './shell/rightPanelStore';
@@ -261,10 +261,13 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
     resetStarted();
   });
 
-  // Restore background cells with unfinished assigned work, without changing the user's selection.
-  for (const task of state.automation.tasks) {
-    if (!['completed', 'cancelled'].includes(task.status)) bootStep(() => ensureStarted(task.cellId));
-  }
+  // Restore background cells with unfinished assigned work, without changing the user's selection. Like every cell they wait
+  // for the window to be opened.
+  bootStep(() => whenFirstShown(() => {
+    for (const task of state.automation.tasks) {
+      if (!['completed', 'cancelled'].includes(task.status)) bootStep(() => ensureStarted(task.cellId));
+    }
+  }));
   bootStep(initBackgroundLoader);
   // Tabs in their own window (1.0.6): their cells' terminals leave this window and come back with them.
   bootStep(initDetachFollow);

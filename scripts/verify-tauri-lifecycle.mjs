@@ -148,7 +148,7 @@ try {
     await bridge(page, 'close');
     await waitFor(page, `window.__mc.useStore.getState().ui.dialog?.kind === 'confirm'`, 10000, 'second question');
     const t0 = Date.now();
-    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose('close', false)`).catch(() => undefined);
+    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose('quit', false)`).catch(() => undefined);
     const code = await waitExit(child, 25000);
     check('Quit winds down and exits 0', code === 0, `exit ${code} after ${Date.now() - t0} ms`);
     check('quit saves the last edit', savedSetting('fontSize') === 17);
@@ -297,7 +297,7 @@ try {
       for (let i = 0; i < 50 && !dialog; i++) { await sleep(200); dialog = (await bridge(probe, 'lifecycle')).dialogs.find((d) => d.answer === null) ?? null; }
     }
     check('the 4th crash within a minute asks instead of reloading', !!dialog, dialog ? `${dialog.message} [${dialog.buttons.join(' / ')}]` : 'no dialog recorded');
-    check('the question is translated (pl) with Reload / Quit', dialog?.kind === 'error' && dialog?.message === 'Okno aplikacji kilka razy przestało działać.' && JSON.stringify(dialog?.buttons) === JSON.stringify(['Wczytaj ponownie', 'Zamknij aplikację']) && dialog?.defaultId === 0);
+    check('the question is translated (pl) with Reload / Quit', dialog?.kind === 'error' && dialog?.message === 'Okno aplikacji kilka razy przestało działać.' && JSON.stringify(dialog?.buttons) === JSON.stringify(['Wczytaj ponownie', 'Zakończ unimux']) && dialog?.defaultId === 0);
     lc = separate ? await bridge(probe, 'lifecycle') : null;
     check('the page stays down while the question is open', lc?.rendererDead === true);
     if (dialog) await bridge(probe, 'dialogAnswer', { id: dialog.id, response: 0 });

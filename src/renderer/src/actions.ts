@@ -40,6 +40,7 @@ import { activateWorkspaceKey, currentStrip } from './workspaceStrip';
 import { neighbourAfterClose } from '../../shared/workspaceOrder';
 import { fillSnippetForCells, snippetNeedsValues } from './snippetSend';
 import { cellShownHere, detachedId, detachedWindowOf, windowOfCell } from './windowRole';
+import { whenFirstShown } from './windowShown';
 
 /** Cells whose pty was started (or found alive) during this renderer session. */
 const started = new Set<string>();
@@ -144,7 +145,9 @@ export function ensureTerminal(cellId: string): void {
  * when it mounts: only then may an SSH cell connect by itself at app start (never from automation or a path drop).
  */
 export function ensureStarted(cellId: string, fromView = false): void {
-  void startOnce(cellId, undefined, fromView);
+  // Nobody opened the window yet (a start with the system): a cell that runs already is taken over, no other one starts.
+  if (fromView && !aliveAtStart.has(cellId)) whenFirstShown(() => { if (findCell(getS(), cellId)) void startOnce(cellId, undefined, true); });
+  else void startOnce(cellId, undefined, fromView);
 }
 
 /** The cell's start was requested in this renderer session. */

@@ -35,6 +35,13 @@ pub fn set_shutting_down() {
     SHUTTING_DOWN.store(true, Ordering::SeqCst);
 }
 
+/// The main window is in the background: an error is only logged, no dialog comes up out of nowhere.
+static AWAY: AtomicBool = AtomicBool::new(false);
+
+pub fn set_away(is_away: bool) {
+    AWAY.store(is_away, Ordering::SeqCst);
+}
+
 /// The error dialogs of one run: at most [`DIALOGS_MAX`], [`DIALOG_GAP`] apart (createDialogLimiter of 1.1.4).
 struct DialogLimiter {
     shown: u32,
@@ -61,9 +68,10 @@ impl DialogLimiter {
 
 static DIALOG_LIMIT: Mutex<DialogLimiter> = Mutex::new(DialogLimiter::new());
 
-/// `decideUncaught`: an error opens a dialog only while the app runs normally; unattended or winding down it is only logged.
-fn shows_dialog(quiet: bool, shutting_down: bool) -> bool {
-    !quiet && !shutting_down
+/// `decideUncaught`: an error opens a dialog only while the app runs normally; unattended, without its window or winding down
+/// it is only logged.
+fn shows_dialog(quiet: bool, away: bool, shutting_down: bool) -> bool {
+    !quiet && !away && !shutting_down
 }
 
 /// The text of a panic payload (`describeError` of anything thrown): the message of `panic!`, else "panic".
@@ -188,7 +196,7 @@ pub fn mark_started() {
 
 /// At most 3 dialogs, 10 s apart (createDialogLimiter of 1.1.4); shown off the panicking thread.
 fn runtime_error_dialog(detail: &str) {
-    if !shows_dialog(QUIET.load(Ordering::SeqCst), SHUTTING_DOWN.load(Ordering::SeqCst))
+    if !shows_dialog(QUIET.load(Ordering::SeqCst), AWAY.load(Ordering::SeqCst), SHUTTING_DOWN.load(Ordering::SeqCst))
         || !DIALOG_LIMIT.lock().allow(Instant::now())
     {
         return;
@@ -265,9 +273,10 @@ mod tests {
     /// test/safe-window.test.ts "keeps showing real errors in normal operation but never opens a dialog while shutting down".
     #[test]
     fn shows_errors_while_running_but_never_a_dialog_while_shutting_down_or_unattended() {
-        assert!(shows_dialog(false, false));
-        assert!(!shows_dialog(false, true));
-        assert!(!shows_dialog(true, false));
+        assert!(shows_dialog(false, false, false));
+        assert!(!shows_dialog(false, false, true));
+        assert!(!shows_dialog(true, false, false));
+        assert!(!shows_dialog(false, true, false), "nobody sees the window");
     }
 
     #[test]

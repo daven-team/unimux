@@ -5,7 +5,11 @@
 //   B. WM_CLOSE to the helper while the quit question holds the quit (faked busy agent): the question shows, the helper
 //      survives, the webview still answers; Cancel keeps the app; then WM_CLOSE to every top-level window asks again and Quit ends it.
 //   C. WM_CLOSE to every top-level window with nothing busy: the app quits by itself, exit code 0.
+//      Closing the main window alone looks like Alt+F4, also when another program sends it, and may only put unimux in the
+//      background. The helper is a window no user can close, so its close always means the end.
 //   D. Process.CloseMainWindow and taskkill without /F (on this script's own pid) both quit cleanly, exit code 0.
+//   E. With unimux allowed to stay in the background: WM_CLOSE to the main window alone hides it, to the helper or to every
+//      window it quits, exit code 0.
 // Messages go only to windows of the process this script started (checked again right before each send), and only that
 // process tree is ended afterwards, by pid.
 //
@@ -33,7 +37,7 @@ const stateFile = join(dataDir, 'state.json');
 const crashLog = join(dataDir, 'crash.log');
 console.log(`scratch: ${scratch}`);
 
-function writeFixture() {
+function writeFixture(desk = null) {
   const state = {
     version: 1,
     projects: [{ id: 'proj', name: 'close', path: scratch, color: '#7c5cff', tabs: [{ id: 'tab', name: 'Agents', cells: [{ id: 'cell-1', profileId: 'claude' }, { id: 'cell-2', profileId: 'shell' }] }], archive: [], activeTabId: 'tab' }],
@@ -41,6 +45,7 @@ function writeFixture() {
     settings: { language: 'en', confirmCloseWorking: true },
   };
   writeFileSync(stateFile, JSON.stringify(state));
+  if (desk) writeFileSync(join(dataDir, 'desk.json'), JSON.stringify({ version: 1, ...desk }));
 }
 
 const NATIVE = `Add-Type -TypeDefinition @"
@@ -141,6 +146,8 @@ try {
     check('the helper is still there after Cancel', !!helperOf(topLevel(child.pid)));
     await edit(page, 'fontSize', 18);
     postClose(child.pid, topLevel(child.pid).map((w) => w.hwnd));
+    // The one to the main window alone would only ask about the background; the one to the helper asks whether to quit.
+    await waitFor(page, `window.__TAURI_INTERNALS__.invoke('test_bridge', { op: 'lifecycle', args: null }).then((l) => l.question === 'quit')`, 10000, 'quit question').catch(() => undefined);
     const again = await question(page);
     check('WM_CLOSE to every window asks again', !!again, again ?? '');
     check('nothing was torn down by the close', !!helperOf(topLevel(child.pid)) && child.exitCode === null);
@@ -179,6 +186,25 @@ try {
     const code = await waitExit(child, 20000);
     check(`${how} quits cleanly, exit code 0`, code === 0, `exit ${code}`);
     check(`the last edit is saved after ${how}`, savedSetting('fontSize') === 22);
+    killTree(child);
+  }
+  // ── E. allowed to stay in the background ───────────────────────────────
+  for (const what of ['the main window alone', 'the helper', 'every window']) {
+    writeFixture({ background: true });
+    const { child, page } = await start();
+    const { hwnd } = await bridge(page, 'lifecycle');
+    const windows = topLevel(child.pid);
+    const main = windows.find((w) => w.hwnd === String(hwnd));
+    check('the main window is one of the top-level windows', !!main, String(hwnd));
+    postClose(child.pid, { 'the main window alone': [main.hwnd], 'the helper': [helperOf(windows).hwnd] }[what] ?? windows.map((w) => w.hwnd));
+    if (what === 'the main window alone') {
+      await waitFor(page, `window.__TAURI_INTERNALS__.invoke('test_bridge', { op: 'background', args: null }).then((b) => b.isAway && !b.isShown)`, 10000, 'background').catch(() => undefined);
+      const now = await bridge(page, 'background').catch(() => null);
+      check(`WM_CLOSE to ${what} hides it`, now?.isAway === true && child.exitCode === null && !topLevel(child.pid).find((w) => w.hwnd === main.hwnd)?.visible, JSON.stringify(now));
+    } else {
+      const code = await waitExit(child, 20000);
+      check(`WM_CLOSE to ${what} quits all the same, exit code 0`, code === 0, `exit ${code}`);
+    }
     killTree(child);
   }
 } catch (error) {

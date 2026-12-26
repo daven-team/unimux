@@ -150,6 +150,21 @@ pub async fn test_bridge(
         // The windows on the desktop (desk/test.rs): `hold` gives them views, `take` what they said, `look` what they are now.
         #[cfg(windows)]
         "desk" => crate::desk::test::bridge(tauri::Manager::app_handle(&webview), &ctx, &args).await,
+        // The app without its window: what the icon, the computer that stays awake and the start with the system were asked for
+        // (a check run only records them). `choose` is an entry of the icon's menu, `mains` pulls or puts back the plug, `place`
+        // takes away the place for the icon.
+        "background" => {
+            let recorder = ctx.background.recorder.clone().ok_or_else(|| fail("background needs MC_OFFSCREEN"))?;
+            recorder.change(|now| {
+                now.power.on_mains = args.get("mains").and_then(Value::as_bool).unwrap_or(now.power.on_mains);
+                now.has_place = args.get("place").and_then(Value::as_bool).unwrap_or(now.has_place);
+            });
+            ctx.background.changed();
+            if let Some(id) = args.get("choose").and_then(Value::as_str) {
+                crate::background::chosen(&ctx, id);
+            }
+            Ok(crate::background::report(&ctx))
+        }
         // safeStorage (B2): `info` tells whether the key was opened before this call (null: nothing touched it yet), then
         // opens it; `encrypt` / `decrypt` go through the same base64 helpers the vaults use. Check build only: the harness
         // works on scratch data dirs with throwaway secrets.
