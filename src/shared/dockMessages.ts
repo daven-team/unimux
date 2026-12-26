@@ -3,6 +3,10 @@
 export const dockMessages = {
   // The switch in the menu bar and in the palette.
   'Pokaż lub ukryj dok agentów': ['Show or hide the agent dock', 'Agenten-Dock ein- oder ausblenden', 'Mostrar u ocultar el dock de agentes', 'Afficher ou masquer le dock des agents', 'Mostrar ou ocultar a doca de agentes'],
+  // There is nobody to show in it yet.
+  'Dok pojawi się z pierwszym czatem': ['The dock appears with your first chat', 'Das Dock erscheint mit deinem ersten Chat', 'El dock aparecerá con tu primer chat', 'Le dock apparaîtra avec votre premier chat', 'A doca aparece com o seu primeiro chat'],
+  // The dock was asked for a chat with an agent of such a project.
+  'Projektu tego agenta nie ma już w unimuxie': ['This agent’s project is no longer in unimux', 'Das Projekt dieses Agenten ist nicht mehr in unimux', 'El proyecto de este agente ya no está en unimux', 'Le projet de cet agent n’est plus dans unimux', 'O projeto deste agente já não está no unimux'],
   // An agent and its state, like "Anna: Working".
   '{name}: {state}': ['{name}: {state}', '{name}: {state}', '{name}: {state}', '{name} : {state}', '{name}: {state}'],
   'Terminale': ['Terminals', 'Terminals', 'Terminales', 'Terminaux', 'Terminais'],

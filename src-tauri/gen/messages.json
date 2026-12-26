@@ -3199,6 +3199,8 @@
 "Uruchom ponownie, aby wczytać więcej":["Run it again to load more","Zum Laden weiterer Zeilen erneut ausführen","Ejecútalo de nuevo para cargar más","Relancez pour en charger plus","Execute de novo para carregar mais"],
 "Zapisuj historię":["Keep the history","Verlauf speichern","Guardar el historial","Conserver l’historique","Guardar o histórico"],
 "Pokaż lub ukryj dok agentów":["Show or hide the agent dock","Agenten-Dock ein- oder ausblenden","Mostrar u ocultar el dock de agentes","Afficher ou masquer le dock des agents","Mostrar ou ocultar a doca de agentes"],
+"Dok pojawi się z pierwszym czatem":["The dock appears with your first chat","Das Dock erscheint mit deinem ersten Chat","El dock aparecerá con tu primer chat","Le dock apparaîtra avec votre premier chat","A doca aparece com o seu primeiro chat"],
+"Projektu tego agenta nie ma już w unimuxie":["This agent’s project is no longer in unimux","Das Projekt dieses Agenten ist nicht mehr in unimux","El proyecto de este agente ya no está en unimux","Le projet de cet agent n’est plus dans unimux","O projeto deste agente já não está no unimux"],
 "{name}: {state}":["{name}: {state}","{name}: {state}","{name}: {state}","{name} : {state}","{name}: {state}"],
 "Terminale":["Terminals","Terminals","Terminales","Terminaux","Terminais"],
 "Terminale pracują: {n}":["Terminals working: {n}","Arbeitende Terminals: {n}","Terminales trabajando: {n}","Terminaux en cours : {n}","Terminais a trabalhar: {n}"],

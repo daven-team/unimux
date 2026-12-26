@@ -50,7 +50,8 @@ export function AgentListActions() {
   };
   useEffect(() => {
     const button = plus.current;
-    if (!isWanted || !button || projectId === null) return;
+    // A panel that stepped aside is no place for a menu.
+    if (!isWanted || !button || projectId === null || button.closest('[inert]')) return;
     forgetNewChat();
     open(button, projectId);
   });
