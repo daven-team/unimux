@@ -134,8 +134,8 @@ describe('the channels of a project', () => {
     await click(q('channel-item-c'));
     expect(chat.start).not.toHaveBeenCalled();
     expect(toastRows().at(-1).text).toBe('Prowadzący tej grupy jest niedostępny. Wybierz innego.');
-    // The next one that can takes its place; whoever else is gone is still there to be taken out.
-    expect([q('channel-lead').textContent, q('channel-member-unimux-lead')]).toEqual(['Prowadzi: Reviewer', null]);
+    // It leads until the user says who does; whoever else is gone is still there to be taken out.
+    expect([q('channel-lead').textContent, q('channel-member-unimux-lead').textContent]).toEqual(['Prowadzi: lead (niedostępny)', 'lead (niedostępny)']);
     expect([q('channel-member-unimux-tester').textContent, q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual(['tester (niedostępny)', 'true']);
     await click(q('channel-cancel'));
     // Its chat can still be read.
@@ -170,11 +170,13 @@ describe('the channels of a project', () => {
     const canSave = () => !(q('channel-save') as HTMLButtonElement).disabled;
     const placeholder = () => (q('channel-name') as HTMLInputElement).placeholder;
     expect(await axeViolations(q('dialog-channel'))).toEqual([]);
+    // What is missing is said, also to whoever hears the faces.
+    expect([q('channel-short').textContent, q('dialog-channel').querySelector('[role="group"]')!.getAttribute('aria-describedby')]).toEqual(['Wybierz co najmniej dwóch agentów', q('channel-short').id]);
     expect([canSave(), q('channel-lead'), placeholder(), document.querySelectorAll('[data-testid="dialog-channel"] input').length]).toEqual([false, null, '', 1]);
     await click(q('channel-member-unimux-tester'));
     expect([canSave(), q('channel-lead'), q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual([false, null, 'true']);
     await click(q('channel-member-unimux-lead'));
-    expect([canSave(), q('channel-lead').textContent, placeholder()]).toEqual([true, 'Prowadzi: Tester', 'Tester, Lead']);
+    expect([canSave(), q('channel-lead').textContent, placeholder(), q('channel-short')]).toEqual([true, 'Prowadzi: Tester', 'Tester, Lead', null]);
     await click(q('channel-save'));
     const saved = chat.channels.save.mock.calls[0]![0];
     expect(saved).toEqual({ ...channel, id: saved.id, name: 'Tester, Lead', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'] });
@@ -193,6 +195,34 @@ describe('the channels of a project', () => {
     await click(q('channel-save'));
     expect(chat.channels.save.mock.calls).toEqual([[{ ...channel, name: 'Reviews', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'], maxParallel: 5, maxAutoAssignmentsPerRequest: 13 }]]);
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a lead that cannot work for now when only the name changes', async () => {
+    directory.setProviderViews([]);
+    const codex = { ...channel, leadAgentRef: 'builtin:codex', memberAgentRefs: ['unimux:reviewer', 'unimux:tester'] };
+    await show(dialog.ChannelDialog, { projectId: 'p', channel: codex, onClose: vi.fn() });
+    const face = q('channel-member-builtin-codex');
+    expect([face.getAttribute('aria-pressed'), face.textContent, q('channel-lead').textContent]).toEqual(['true', 'codex (niedostępny)', 'Prowadzi: codex (niedostępny)']);
+    await typeInto(q('channel-name') as HTMLInputElement, 'Reviews');
+    await click(q('channel-save'));
+    expect(chat.channels.save.mock.calls).toEqual([[{ ...codex, name: 'Reviews' }]]);
+  });
+
+  it('takes a lead without a file out of the group once another one leads', async () => {
+    directory.setCatalogAgents([agent('Reviewer'), agent('Tester')]);
+    await show(Fragment, { children: [h(dialog.ChannelDialog, { key: 'd', projectId: 'p', channel, onClose: vi.fn() }), h(menus, { key: 'm' })] });
+    await click(q('channel-lead'));
+    await click(q('channel-lead-unimux-tester'));
+    expect([q('channel-lead').textContent, q('channel-member-unimux-lead').getAttribute('aria-pressed')]).toEqual(['Prowadzi: Tester', 'false']);
+    await click(q('channel-save'));
+    expect(chat.channels.save.mock.calls[0]![0]).toMatchObject({ leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:reviewer'] });
+  });
+
+  it('calls a group a group in every text', async () => {
+    const { orchestrationMessages } = await import('../src/shared/orchestrationMessages');
+    const words = Object.entries(orchestrationMessages).filter(([key, all]) => /kanał|\bchannel|\bkan[aä]l|\bcanal|\bcanais/i.test([key, ...all].join(' '))).map(([key]) => key.slice(0, 40));
+    // A notice older builds saved in the chats, and a row of the settings that goes with them.
+    expect(words.filter((key) => !/^(Nie przekazano tekstu innego agenta|Agenci uruchomieni przez innych)/.test(key))).toEqual([]);
   });
 
   it('never makes an agent of Pi the lead, and says what is missing when nobody can be', async () => {

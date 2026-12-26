@@ -968,7 +968,7 @@ async fn reroute_takes_back_what_nobody_began_and_refuses_strangers() {
     let req = t.conductor.requests("c")[0].id.clone();
     for (request, members, why) in [
         ("gone", vec!["unimux:b"], NO_REQUEST),
-        (&req, vec!["unimux:x"], "x nie należy już do kanału"),
+        (&req, vec!["unimux:x"], "x nie należy już do grupy"),
         (&req, vec![], NO_MEMBERS),
     ] {
         let members = members.into_iter().map(str::to_string).collect();

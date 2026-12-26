@@ -75,8 +75,8 @@ export const TASK_REASONS: Readonly<Record<string, MessageKey>> = {
   'The turn was interrupted.': 'Praca agenta została przerwana.',
   'Not started: the session was stopped.': 'Nie uruchomiono: sesja agenta została zatrzymana.',
   'Not started: the user stopped this task.': 'Nie uruchomiono: to zadanie zostało zatrzymane.',
-  'Not started: the agent left the channel.': 'Nie uruchomiono: agent nie należy już do kanału.',
-  'Not started: the agent has no approvals, so it gets no text of another member.': 'Nie uruchomiono: ten agent działa bez pytania o zgodę, więc nie dostaje tekstu od innych członków kanału.',
+  'Not started: the agent left the channel.': 'Nie uruchomiono: agent nie należy już do grupy.',
+  'Not started: the agent has no approvals, so it gets no text of another member.': 'Nie uruchomiono: ten agent działa bez pytania o zgodę, więc nie dostaje tekstu od innych członków grupy.',
   // The provider gave no message.
   'The turn failed:': 'Tura agenta nie powiodła się.',
   'agent closed': 'Agent zamknięty',
