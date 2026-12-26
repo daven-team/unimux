@@ -194,9 +194,9 @@ try {
     await app.screenshot(`105-mysql-${s.label}-sql.png`);
     await typeCm('SELECT a.n * 1000 + b.n AS v FROM nums a CROSS JOIN nums b ORDER BY v');
     await key('Enter', CTRL);
-    await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000 wierszy')`, 'capped at 1000', 30000);
+    await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000+ wierszy')`, 'capped at 1000', 30000);
     await app.click('[data-testid^="db-tab-"]:not([hidden]) [data-action=load-more]');
-    await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000 wierszy')`, 'load more', 30000);
+    await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000+ wierszy')`, 'load more', 30000);
     check(true, `${s.label}: results stop at 1000 rows and load the next 1000`);
     await ui.exportAs('csv');
     let exported = null;

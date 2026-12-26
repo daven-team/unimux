@@ -273,9 +273,9 @@ try {
   // Load more.
   await typeCm('SELECT g, md5(g::text) FROM generate_series(1, 2500) g');
   await key('Enter', CTRL);
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000 wierszy')`, 'capped at 1000', 20000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000+ wierszy')`, 'capped at 1000', 20000);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=load-more]');
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000 wierszy')`, 'load more', 20000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000+ wierszy')`, 'load more', 20000);
   check(true, 'results are capped at 1000 rows and "Wczytaj więcej" loads the next 1000');
   // Export CSV.
   await ui.exportAs('csv');
