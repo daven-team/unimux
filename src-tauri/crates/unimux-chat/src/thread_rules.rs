@@ -331,9 +331,24 @@ pub fn short_title(text: &str) -> String {
     format!("{}...", start.trim_end_matches(|c: char| c.is_whitespace() || ",;:-.".contains(c)))
 }
 
+/// What a notice of unimux itself is about: the title of its task or the name of its wait, empty when it names none. `None`
+/// for a message somebody wrote. The window reads the same notices in `src/shared/machineText.ts`.
+fn notice_about(text: &str) -> Option<&str> {
+    let line = text.lines().next()?.strip_prefix("unimux: ")?;
+    let starts = ["new task ", "new message ", "several new tasks and messages", "wait \""];
+    if !starts.iter().any(|start| line.starts_with(start)) {
+        return None;
+    }
+    let quoted = line.find('"').zip(line.rfind('"')).and_then(|(from, to)| line.get(from + 1..to));
+    Some(quoted.unwrap_or_default())
+}
+
 /// The title a message gives its thread: the first sentence of the line that names it ([`naming_line`]), without the greeting
 /// it starts with. Empty when the message has no text, or only a greeting: then the next one names the thread.
 pub fn title_from_message(text: &str) -> String {
+    if let Some(about) = notice_about(text) {
+        return short_title(about.trim());
+    }
     let (quotes, words) = split_quotes(text);
     let mut lines = words.lines().chain(quotes.lines().map(innermost)).map(|line| (without_greeting(line), line.trim()));
     if let Some((rest, line)) = lines.find(|(rest, _)| rest.contains(char::is_alphanumeric)) {
@@ -503,6 +518,10 @@ mod tests {
     #[test]
     fn titles_come_from_the_first_message_and_never_replace_a_user_title() {
         assert_eq!(title_from_message("\n  Fix   the login\nmore"), "Fix the login");
+        let told = "unimux: new task 9f988b78-cee9-4a21-8b79-e5b26388a4e6 \"Check the \"cart\"\" from the user: read_inbox";
+        assert_eq!(title_from_message(told), "Check the \"cart\"", "a notice of unimux names what it is about");
+        assert_eq!(title_from_message("unimux: new message m1 from Lead: read_inbox"), "", "and nothing without a title");
+        assert_eq!(title_from_message("unimux: how do I add a grid?"), "unimux: how do I add a grid?");
         assert_eq!(title_from_message(&"x".repeat(40)), "x".repeat(40));
         assert_eq!(title_from_message(&"ż".repeat(80)).chars().count(), 40);
         assert!(title_from_message(&"ż".repeat(80)).ends_with("..."));

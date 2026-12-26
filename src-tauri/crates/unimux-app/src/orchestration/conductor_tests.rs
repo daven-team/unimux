@@ -465,6 +465,8 @@ async fn mention_creates_tasks_without_a_lead_turn() {
     assert!(tasks[0].get("fromCellId").is_none(), "the user asks, not the lead");
     assert!(t.ports.lead_turns().is_empty());
     assert_eq!(t.ports.notices_on_lead(), vec![("Przekazuję do: {names}".to_string(), "reviewer".to_string())]);
+    let told = t.ports.notices.lock()[0].2.get("requests").cloned();
+    assert_eq!(told, Some(t.conductor.requests("c")[0].id.clone()), "the window finds the request of the notice");
 }
 
 #[tokio::test]

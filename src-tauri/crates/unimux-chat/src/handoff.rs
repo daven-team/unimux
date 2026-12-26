@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_providers::ProviderId;
 
-use crate::event::{ApprovalQuestion, FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent};
+use crate::event::{ApprovalQuestion, FileChangeKind, ItemBody, PlanStepStatus, ThreadEvent, TurnOrigin};
 use crate::ids::{ItemId, ThreadId};
 use crate::media::Roots;
 use crate::store::{ChatDirs, ThreadIndex, is_live, item_said, last_item, read_page};
@@ -113,8 +113,14 @@ impl Message<'_> {
 }
 
 fn messages(events: &[PersistedEvent]) -> Vec<Message<'_>> {
+    // A program or another agent writes only the message that begins its turn.
+    let mut is_automatic = false;
     let said = events.iter().filter_map(|e| match &e.event {
-        ThreadEvent::UserMessage { text, .. } => Some(("User", text)),
+        ThreadEvent::TurnStarted { origin, .. } => {
+            is_automatic = !matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
+            None
+        }
+        ThreadEvent::UserMessage { text, .. } => Some((if std::mem::take(&mut is_automatic) { "unimux" } else { "User" }, text)),
         ThreadEvent::ItemCompleted { item } => match &item.body {
             ItemBody::AgentMessage { text, .. } => Some(("Assistant", text)),
             _ => None,
@@ -407,6 +413,25 @@ mod tests {
         let events = [done(1, ItemBody::Media { items, caption: None })];
         let packet = handoff_packet(&events, "", &Roots::new([project]));
         assert_eq!(section(&packet, "Steps so far"), format!("- showed the user a.txt ({inside}), b.txt, c.png"));
+    }
+
+    #[test]
+    fn what_unimux_wrote_is_not_told_as_words_of_the_user() {
+        let begun = |seq: u64, origin: TurnOrigin| {
+            let event = ThreadEvent::TurnStarted { turn_id: TurnId(format!("t:{seq}")), origin };
+            PersistedEvent { seq, at: 0, event }
+        };
+        let notice = "unimux: new task t1 \"A\" from the user: read_inbox";
+        let events = [
+            begun(1, TurnOrigin::Conductor),
+            user(2, notice),
+            user(3, "and faster"),
+            begun(4, TurnOrigin::User),
+            user(5, "thanks"),
+        ];
+        let said: Vec<_> = messages(&events).iter().map(|m| (m.role, m.body.to_string())).collect();
+        let is = |role: &'static str, text: &str| (role, text.to_string());
+        assert_eq!(said, [is("unimux", notice), is("User", "and faster"), is("User", "thanks")]);
     }
 
     #[test]
