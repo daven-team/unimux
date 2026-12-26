@@ -20,7 +20,7 @@ export interface UsageTablesProps {
 
 const DIM_LABELS: Record<UsageDim, MessageKey> = { model: 'Model', provider: 'Dostawca', project: 'Projekt', agent: 'Agent', account: 'Konto', role: 'Rola', day: 'Dzień' };
 const NONE_LABELS: Partial<Record<UsageDim, MessageKey>> = { project: 'Bez projektu', agent: 'Bez agenta', role: 'Bez roli' };
-const ROLE_LABELS: Readonly<Record<string, MessageKey>> = { coordinator: 'Koordynator', worker: 'Wykonawca' };
+const ROLE_LABELS: Readonly<Record<string, MessageKey>> = { coordinator: 'Prowadzi', worker: 'Wykonuje zadania' };
 
 function UsageTable({ report, metric, dim, title, providerName, rowLabel }: UsageTablesProps & { dim: UsageDim; title: string }) {
   const tr = useUiText();

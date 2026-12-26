@@ -2,7 +2,7 @@
 // The new grid dialog, the prompt to many agents, the conversation export and the find bar on the design system (1.3.0): their
 // hooks, keyboard, focus and layers.
 import { act } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -16,6 +16,14 @@ const exported = {
   items: [{ kind: 'user', text: 'Hello' }, { kind: 'tool', name: 'Bash', detail: 'npm test' }],
 };
 
+/** What an agent runs on, by its reference. */
+const specs: Record<string, unknown> = { 'unimux:rev': { ok: true, spec: { provider: 'codex' } } };
+let launchSpec = async (ref: string): Promise<unknown> => specs[ref] ?? { ok: false };
+const agent = (agentRef: string, name: string) => ({ agentRef, scope: 'unimux', editable: true, problems: [], def: { name, description: '', unimux: { provider: 'codex', displayName: name } } });
+
+/** The own agents of the user. */
+let own: unknown[] = [];
+
 beforeAll(async () => {
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, getUsage: async () => ({ providers: [] }), isGitRepo: async () => true,
@@ -23,6 +31,7 @@ beforeAll(async () => {
     // The answered revision never moves on, so the store may ask for the full state: it never comes.
     loadSnapshot: () => new Promise(() => undefined),
     conversations: { exportData: async () => exported },
+    catalog: { list: async () => own, launchSpec: (ref: string) => launchSpec(ref), onChanged: () => () => undefined },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
@@ -62,70 +71,224 @@ const show = async (modal: unknown) => {
 };
 
 describe('the new grid dialog', () => {
-  const open = () => show({ kind: 'grid', projectId: 'p' });
+  const open = async () => {
+    localStorage.clear();
+    await show({ kind: 'grid', projectId: 'p' });
+  };
+  const values = (id: string) => (all(`[data-testid="${id}"]`) as HTMLInputElement[]).map((i) => i.value);
+  const counts = () => all('[data-testid="dialog-grid-counts"] [role="radio"]');
+  const chosen = () => counts().filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.textContent);
+  const cells = () => all('[data-testid="dialog-grid-cell"]');
+  const who = () => cells().map((c) => c.getAttribute('aria-label')!.split(': ')[1]);
+  /** Opens a menu, which reads the own agents first, and chooses in it. */
+  const choose = async (button: Element, label: string) => {
+    await click(button);
+    await act(async () => { await vi.waitFor(() => expect(tid('context-menu')).not.toBeNull()); });
+    await click(all('[data-testid="context-menu"] [role^="menuitem"]').find((i) => i.textContent!.startsWith(label))!);
+  };
 
-  it('opens on the chosen size, is accessible and closes on Esc', async () => {
+  it('asks how many and who, and folds the rest', async () => {
     await open();
     const dialog = tid('dialog-grid')!;
-    expect([dialog.getAttribute('role'), dialog.getAttribute('aria-modal'), document.activeElement?.getAttribute('role'), document.activeElement?.textContent]).toEqual(['dialog', 'true', 'radio', '2×2']);
-    for (const part of ['title', 'close', 'body', 'foot', 'cells', 'save-template', 'cancel', 'create']) expect(tid(`dialog-grid-${part}`), part).not.toBeNull();
+    expect([dialog.getAttribute('role'), dialog.getAttribute('aria-modal'), document.activeElement === tid('dialog-grid-count-4')]).toEqual(['dialog', 'true', true]);
+    expect([counts().map((r) => r.textContent), chosen(), who()]).toEqual([['1', '2', '3', '4', '6', '9'], ['4'], ['Claude', 'Claude', 'Claude', 'Claude']]);
+    for (const folded of ['names', 'own']) expect(tid(`dialog-grid-${folded}`)!.getAttribute('aria-expanded'), folded).toBe('false');
+    expect([tid('dialog-grid-cells'), tid('dialog-grid-picker'), tid('dialog-grid-mark')]).toEqual([null, null, null]);
+    expect(dialog.querySelectorAll('.ui-button--primary').length).toBe(1);
+    expect(await axeViolations(dialog)).toEqual([]);
+    await click(tid('dialog-grid-names')!);
+    await click(tid('dialog-grid-cells-more')!);
+    await click(tid('dialog-grid-own')!);
     expect(await axeViolations(dialog)).toEqual([]);
     await press(document.activeElement!, 'Escape');
     expect(store.getUi().modal).toBeNull();
   });
 
-  it('the ready layouts and the row editor change the grid', async () => {
+  it('starts with the count of the last grid, never with its template', async () => {
     await open();
-    const size = () => tid('dialog-grid-size')!.textContent;
-    const checked = () => all('[role="radio"][aria-checked="true"]').map((r) => r.textContent);
     await press(document.activeElement!, 'ArrowRight');
-    expect([size(), checked()]).toEqual(['3 × 2', ['3×2']]);
-    const rows = () => all('[data-testid="dialog-grid-row-count"] input') as HTMLInputElement[];
-    await press(rows()[1], 'ArrowDown');
-    expect([size(), checked(), rows().map((r) => r.value)]).toEqual(['3+2', ['3+2'], ['3', '2']]);
-    await click(tid('dialog-grid-body')!.querySelectorAll('.grid-dialog-row')[0].querySelectorAll('button')[0]);
-    expect([size(), checked()]).toEqual(['2 × 2', ['2×2']]);
+    expect([chosen(), cells().length]).toEqual([['6'], 6]);
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    await show({ kind: 'grid', projectId: 'p' });
+    expect(chosen()).toEqual(['6']);
+    await click(tid('grid-template-chip')!);
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(2));
+    await show({ kind: 'grid', projectId: 'p' });
+    expect([chosen(), who()[0]]).toEqual([['6'], 'Claude']);
   });
 
-  it('merges the cells marked in the preview', async () => {
+  it('chooses who works in all cells at once and in one by a press on it', async () => {
     await open();
-    const cells = () => all('[data-testid="dialog-grid-preview"] > button');
-    const merge = tid('dialog-grid-merge') as HTMLButtonElement;
-    expect([cells().length, merge.disabled]).toEqual([4, true]);
-    await click(cells()[0]);
-    await click(cells()[1]);
-    expect(cells().map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'false', 'false']);
-    await click(merge);
-    expect([cells().length, all('[role="radio"][aria-checked="true"]')]).toEqual([3, []]);
+    await choose(tid('dialog-grid-who')!, 'PowerShell');
+    expect(new Set(who())).toEqual(new Set(['PowerShell']));
+    await choose(cells()[1], 'Claude');
+    expect([who(), tid('dialog-grid-who')!.textContent]).toEqual([['PowerShell', 'Claude', 'PowerShell', 'PowerShell'], 'Different ones']);
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    expect(openTab.mock.calls[0][2].map((c: any) => c.profileId)).toEqual(['shell', 'claude', 'shell', 'shell']);
   });
 
-  it('a template fills the cells, and Enter in the tab name opens the grid', async () => {
+  it('an own agent brings the profile of its provider, and one that cannot start changes nothing', async () => {
+    own = [agent('unimux:rev', 'Reviewer'), agent('unimux:bad', 'Broken')];
+    await open();
+    await choose(cells()[0], 'Broken');
+    await act(async () => { await vi.waitFor(() => expect(who()[0]).toBe('Claude')); });
+    await choose(cells()[0], 'Reviewer');
+    await act(async () => { await vi.waitFor(() => expect(who()[0]).toBe('Reviewer')); });
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    const first = openTab.mock.calls[0][2][0];
+    expect([first.agentRef, store.getS().profiles.find((p: any) => p.id === first.profileId).cli]).toEqual(['unimux:rev', 'codex']);
+    own = [];
+  });
+
+  describe('an own agent whose file takes its time', () => {
+    let tell: (spec: unknown) => void = () => undefined;
+    const usual = launchSpec;
+    beforeEach(() => {
+      own = [agent('unimux:rev', 'Reviewer')];
+      launchSpec = () => new Promise((resolve) => { tell = resolve; });
+    });
+    afterEach(() => { launchSpec = usual; own = []; });
+    const answer = (spec: unknown) => act(async () => { tell(spec); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const opened = () => openTab.mock.calls[0]?.[2].map((c: any) => c.agentRef ?? c.profileId);
+
+    it('shows at once, and the grid opens with it and not with the one before', async () => {
+      await open();
+      await choose(cells()[0], 'Reviewer');
+      expect(who()[0]).toBe('Reviewer');
+      await click(tid('dialog-grid-create')!);
+      expect([openTab.mock.calls.length, !!tid('dialog-grid')]).toEqual([0, true]);
+      await answer({ ok: true, spec: { provider: 'codex' } });
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
+      expect(opened()).toEqual(['unimux:rev', 'claude', 'claude', 'claude']);
+    });
+
+    it('never takes the place of what was chosen later', async () => {
+      await open();
+      await choose(tid('dialog-grid-who')!, 'Reviewer');
+      await choose(cells()[1], 'PowerShell');
+      await answer({ ok: true, spec: { provider: 'codex' } });
+      expect(who()).toEqual(['Reviewer', 'PowerShell', 'Reviewer', 'Reviewer']);
+    });
+
+    it('leaves the one before, and the window open, when it cannot start', async () => {
+      await open();
+      await choose(cells()[0], 'Reviewer');
+      await click(tid('dialog-grid-create')!);
+      await answer({ ok: false });
+      expect([who()[0], openTab.mock.calls.length, !!tid('dialog-grid')]).toEqual(['Claude', 0, true]);
+    });
+  });
+
+  it('a count and another agent leave nothing of a template that no field shows', async () => {
+    const before = store.getS().presets;
+    const saved = { profileId: 'claude', worktree: false, role: 'coordinator', model: 'haiku', muted: true, color: '#ff0000', prompt: 'Lead it' };
+    act(() => store.useStore.setState((st: any) => ({ s: { ...st.s, presets: [{ ...before[0], cells: [saved, saved] }] } })));
+    try {
+      await open();
+      await click(tid('grid-template-chip')!);
+      await choose(cells()[1], 'PowerShell');
+      await click(tid('dialog-grid-create')!);
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
+      // The template is still the one that is chosen: its own cell keeps what it says, the other agent is a fresh one.
+      expect(openTab.mock.calls[0][2].map((c: any) => [c.role, c.model])).toEqual([['coordinator', 'haiku'], [undefined, undefined]]);
+      await open();
+      await click(tid('grid-template-chip')!);
+      await click(tid('dialog-grid-count-1')!);
+      await click(tid('dialog-grid-create')!);
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(JSON.stringify(openTab.mock.calls[1][2]))).toEqual([{ profileId: 'claude', worktree: false, prompt: 'Lead it' }]);
+    } finally { act(() => store.useStore.setState((st: any) => ({ s: { ...st.s, presets: before } }))); }
+  });
+
+  it('shows a task only on the cell of an agent, and has it again when an agent is chosen', async () => {
+    await open();
+    await click(tid('dialog-grid-names')!);
+    await typeInto(tid('dialog-grid-cell-prompt') as HTMLInputElement, 'Fix the tests');
+    const task = () => cells()[0].querySelector('.grid-dialog-cell-task')?.textContent ?? null;
+    expect(task()).toBe('Fix the tests');
+    await choose(cells()[0], 'PowerShell');
+    expect([task(), cells()[0].title]).toEqual([null, '']);
+    await choose(cells()[0], 'Claude');
+    expect(task()).toBe('Fix the tests');
+  });
+
+  it('numbers the rows of the table and the cells of the preview alike', async () => {
+    await open();
+    const numbers = (of: string) => all(of).map((el) => el.textContent);
+    expect(numbers('.grid-dialog-number')).toEqual([]);
+    await click(tid('dialog-grid-names')!);
+    expect([numbers('.grid-cells-number'), numbers('.grid-dialog-number')]).toEqual([['1', '2', '3', '4'], ['1', '2', '3', '4']]);
+  });
+
+  it('the rows and the merge of an own layout change the grid', async () => {
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await open();
+    await click(tid('dialog-grid-own')!);
+    expect(shown.mock.contexts.at(-1), 'what a press opens comes into view').toBe(tid('dialog-grid-own')!.parentElement);
+    shown.mockRestore();
+    const rows = () => all('[data-testid="dialog-grid-row-count"] input') as HTMLInputElement[];
+    await press(rows()[1], 'ArrowUp');
+    expect([rows().map((r) => r.value), chosen(), cells().length]).toEqual([['2', '3'], [], 5]);
+    await press(rows()[1], 'ArrowDown');
+    expect([chosen(), cells().length]).toEqual([['4'], 4]);
+    const merge = () => tid('dialog-grid-merge') as HTMLButtonElement;
+    const marks = () => all('[data-testid="dialog-grid-mark"]');
+    expect([merge().disabled, tid('dialog-grid-split')]).toEqual([true, null]);
+    // What the marks are for is said where they are, also to who cannot reach a button that is off.
+    expect(document.getElementById(marks()[0].getAttribute('aria-describedby')!)!.textContent).toBe('Select the cells that should become one');
+    await click(marks()[0]);
+    await click(marks()[1]);
+    await click(merge());
+    expect([cells().length, chosen(), marks().map((m) => m.getAttribute('aria-checked'))]).toEqual([3, [], ['false', 'false', 'false']]);
+    await click(tid('dialog-grid-split')!);
+    expect(cells().length).toBe(4);
+    await click(tid('dialog-grid-picker')!.children[7]);
+    expect(rows().map((r) => r.value)).toEqual(['3', '3']);
+  });
+
+  it('a template fills the cells with their roles unseen, and Enter in a name opens the grid under its name', async () => {
     await open();
     await click(tid('grid-template-chip')!);
-    const dirs = () => (all('[data-testid="dialog-grid-cell-dir"]') as HTMLInputElement[]).map((i) => i.value);
-    expect([dirs(), all('[data-testid="role-select"]').map((r) => r.dataset.role), (tid('dialog-grid-name') as HTMLInputElement).value]).toEqual([['api', ''], ['worker', ''], 'Pair']);
-    await press(tid('dialog-grid-name')!, 'Enter');
+    expect([tid('grid-template-chip')!.getAttribute('aria-pressed'), who(), tid('dialog-grid')!.textContent!.includes('Worker')]).toEqual(['true', ['Api, Claude', 'PowerShell'], false]);
+    await click(tid('dialog-grid-names')!);
+    await click(tid('dialog-grid-cells-more')!);
+    expect([values('dialog-grid-cell-name'), values('dialog-grid-cell-dir')]).toEqual([['Api', ''], ['api', '']]);
+    await press(tid('dialog-grid-cell-name')!, 'Enter');
     await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
-    expect([openTab.mock.calls[0][0], openTab.mock.calls[0][3], store.getUi().modal]).toEqual(['p', 'Pair', null]);
+    const [project, , opened, name] = openTab.mock.calls[0];
+    expect([project, name, opened.map((c: any) => c.role), store.getUi().modal]).toEqual(['p', 'Pair', ['worker', undefined], null]);
   });
 
-  it('the role and snippet menus set the cell, and Esc in a menu leaves the dialog open', async () => {
+  it('a ready count after a template takes its name away, not its cells', async () => {
     await open();
-    await click(tid('role-select')!);
+    await click(tid('grid-template-chip')!);
+    await click(tid('dialog-grid-count-1')!);
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    expect([openTab.mock.calls[0][2].length, openTab.mock.calls[0][3]]).toEqual([1, undefined]);
+  });
+
+  it('a saved prompt goes to one cell or to all agents, and Esc in a menu leaves the dialog open', async () => {
+    await open();
+    await choose(cells()[3], 'PowerShell');
+    await click(tid('dialog-grid-names')!);
+    await click(tid('dialog-grid-cell-snippet')!);
     await press(document.activeElement!, 'Escape');
     expect([tid('context-menu'), !!tid('dialog-grid')]).toEqual([null, true]);
-    await click(tid('role-select')!);
-    const items = all('[data-testid="context-menu-item"]');
-    expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
-    await click(items[1]);
-    expect(tid('role-select')!.dataset.role).toBe('coordinator');
-    await click(tid('dialog-grid-cell-prompt')!.parentElement!.querySelector('button')!);
-    await click(tid('context-menu-item')!);
-    expect((tid('dialog-grid-cell-prompt') as HTMLInputElement).value).toBe('Review the diff');
+    await choose(tid('dialog-grid-cell-snippet')!, 'Review');
+    expect(values('dialog-grid-cell-prompt')).toEqual(['Review the diff', '', '']);
+    await choose(tid('dialog-grid-prompt-all')!, 'Review');
+    expect(values('dialog-grid-cell-prompt')).toEqual(Array(3).fill('Review the diff'));
   });
 
-  it('the worktree check of all cells shows a mixed state', async () => {
+  it('the copies of all cells show a mixed state', async () => {
     await open();
+    await click(tid('dialog-grid-names')!);
+    await click(tid('dialog-grid-cells-more')!);
     const every = () => tid('dialog-grid-worktree-all')!.getAttribute('aria-checked');
     const each = () => all('[data-testid="dialog-grid-cell-worktree"]').map((c) => c.getAttribute('aria-checked'));
     expect(every()).toBe('false');
@@ -134,24 +297,29 @@ describe('the new grid dialog', () => {
     await click(tid('dialog-grid-worktree-all')!);
     expect([every(), each()]).toEqual(['true', ['true', 'true', 'true', 'true']]);
   });
-});
 
-describe('the install window over the new grid dialog', () => {
-  it('opens above the dialog from its missing CLI notice, takes the keyboard and goes first on Esc', async () => {
+  it('a program that is not installed is said in the menu and stops nothing: its cell shows how to install it', async () => {
     await act(async () => { store.setUi({ cliStatus: { claude: { state: 'missing' } } }); });
-    await show({ kind: 'grid', projectId: 'p' });
-    const install = tid('dialog-grid-missing')!.querySelector('button')!;
-    install.focus();
-    await click(install);
-    const over = tid('dialog-install')!.parentElement!;
-    const under = tid('dialog-grid')!.parentElement!;
-    // The same layer (both scrims of the Dialog primitive) and later in the body: it paints above.
-    expect([over.className, over.parentElement === document.body, under.parentElement === document.body]).toEqual([under.className, true, true]);
-    expect(under.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.activeElement).toBe(tid('dialog-install'));
+    await open();
+    await click(tid('dialog-grid-who')!);
+    await act(async () => { await vi.waitFor(() => expect(tid('context-menu')).not.toBeNull()); });
+    expect(all('[data-testid="grid-who-profile"]')[0].textContent).toBe('Claudenot installed');
     await press(document.activeElement!, 'Escape');
-    expect([tid('dialog-install'), !!tid('dialog-grid'), document.activeElement === install]).toEqual([null, true, true]);
+    await click(tid('dialog-grid-create')!);
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
     await act(async () => { store.setUi({ cliStatus: {} }); });
+  });
+
+  it('saves the cells as a template from "..."', async () => {
+    await open();
+    await click(tid('dialog-grid-more')!);
+    await click(tid('dialog-grid-save-template')!);
+    await typeInto(tid('dialog-prompt')!.querySelector('input')!, 'Mine');
+    await press(document.activeElement!, 'Enter');
+    await click(all('[data-testid="dialog-choice"] button, [role="dialog"] button').find((b) => b.textContent === 'Globally')!);
+    const saved = store.getS().presets.find((p: any) => p.name === 'Mine');
+    expect([saved.cells.length, saved.projectId]).toEqual([4, undefined]);
+    await act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, presets: st.s.presets.filter((p: any) => p.name !== 'Mine') } })); });
   });
 });
 

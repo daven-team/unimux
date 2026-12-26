@@ -2,7 +2,7 @@
 //! `unimux-routines` over [`AppWorkflowDeps`].
 //!
 //! An agent does its steps of a run in one Agent mode thread, in the project's folder or, while an older run works there, in a
-//! worktree of the run. A step for a CLI is a new cell of the grid "Przepływy". The scripts need the user's consent
+//! worktree of the run. A step for a CLI is a new cell of the grid "Automatyzacje". The scripts need the user's consent
 //! ([`super::scripts`]), and only the window answers an approval.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -51,8 +51,6 @@ const NO_PROFILE: &str = "Profil tego kroku już nie istnieje.";
 pub(super) const NOT_TAKEN: &str =
     "Agent nie dostał polecenia: usunięto je z kolejki komórki, agent go nie podjął albo zakończył działanie.";
 const NO_PROJECT: &str = "Projekt tego przepływu pracy już nie istnieje.";
-/// The name of the grid for the cells of workflows, in the language of the user.
-const GRID_NAME: &str = "Przepływy";
 
 const NO_TEAM: &str = "The team service is not running.";
 const NOT_VALUES: &str = "values must be an object with the answers by name.";
@@ -526,7 +524,6 @@ impl AppWorkflowDeps {
                     // The step was sent before unimux was closed.
                     last: run.thread_ids.get(id).and_then(|cell| cell.strip_prefix("cell:")),
                     name: &name,
-                    grid: GRID_NAME,
                     prompt: &prompt,
                     id: &prompt_id,
                     // The runner sends the step again after a restart.

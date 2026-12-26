@@ -2399,8 +2399,7 @@ impl Actor {
             });
         }
         if cannot_ask {
-            let provider = self.provider_name();
-            self.notice_with(NoticeLevel::Warning, notices::CANNOT_ASK, &[("provider", provider)]);
+            self.notice(NoticeLevel::Warning, notices::CANNOT_ASK);
         }
         self.refresh_status();
         self.snapshot_diagnostics();

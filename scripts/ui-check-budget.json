@@ -382,8 +382,6 @@
     "components/redis/RedisValues.tsx",
     "components/RemoteLogin.tsx",
     "components/resizeHandles.css",
-    "components/roleSelect.css",
-    "components/RoleSelect.tsx",
     "components/SettingRow.tsx",
     "components/SettingsPage.tsx",
     "components/sftp/FilePane.tsx",
@@ -714,18 +712,6 @@
     {
       "class": "edge-snippets",
       "reason": "the panel whose edge is dragged (PanelResizeHandle.tsx: edge-${panel})"
-    },
-    {
-      "class": "is-queued",
-      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
-    },
-    {
-      "class": "is-in_progress",
-      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
-    },
-    {
-      "class": "is-completed",
-      "reason": "the status of a team task (AutomationPanel.tsx: is-${status})"
     },
     {
       "class": "brand-fx-*",

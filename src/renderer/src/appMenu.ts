@@ -12,8 +12,10 @@ import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
 import { stopAllAgents } from './routines/StopAllAgents';
+import { getAppMode } from './shell/appModeActions';
 import { hasIsland, islandLabel, toggleIsland } from './shell/islandSwitch';
 import { hasDock, toggleDock } from './shell/dockSwitch';
+import { toggleTeam } from './shell/rightPanelStore';
 import { requestConfirm } from './ui/ConfirmDialog';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 
@@ -210,7 +212,7 @@ function viewMenu(): MenuItem[] {
     // 1.3.0: one Library for notes and prompts.
     { id: 'library', label: tr('Pokaż / ukryj bibliotekę'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
     { id: 'notes', label: tr('Pokaż / ukryj notatki'), shortcut: hint('notes.toggle'), onSelect: () => runShortcut('notes.toggle') },
-    { id: 'team', label: tr('Pokaż / ukryj zespół AI'), onSelect: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },
+    ...(project && getAppMode() === 'cli' ? [{ id: 'team', label: tr('Pokaż lub ukryj zadania agentów'), onSelect: () => toggleTeam() }] : []),
     ...(hasIsland() ? [{ id: 'island', label: islandLabel(), onSelect: () => void toggleIsland() }] : []),
     ...(hasDock() ? [{ id: 'dock', label: tr('Pokaż lub ukryj dok agentów'), onSelect: () => void toggleDock() }] : []),
     { id: 'palette', label: tr('Paleta poleceń'), shortcut: hint('palette.open'), onSelect: () => setUi({ palette: true }) },

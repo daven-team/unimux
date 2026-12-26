@@ -103,7 +103,6 @@ export interface Ui {
   epoch: number;
   /** Id of the panel chosen in the left rail (see panelRegistry.tsx); an unknown or unavailable id shows the default panel. */
   sidebarView: string;
-  automationOpen: boolean;
   settingsTabOpen: boolean;
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
@@ -189,7 +188,6 @@ export const useStore = create<Store>((set, get) => ({
     sessionTitles: {},
     epoch: 0,
     sidebarView: 'projects',
-    automationOpen: false,
     settingsTabOpen: false,
     settingsSection: null,
     settingsActive: false,

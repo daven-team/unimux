@@ -219,7 +219,6 @@ impl RoutineDeps for AppRoutineDeps {
                         profile_id: &profile_id,
                         last: routine.cell_id.as_deref().filter(|_| cell_mode == CellMode::Reuse),
                         name: &routine.name,
-                        grid: starts::GRID_NAME,
                         prompt: &prompt,
                         id: &run.run_id,
                         // Nobody sends it again after a restart.

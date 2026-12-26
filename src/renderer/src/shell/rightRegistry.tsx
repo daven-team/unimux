@@ -22,7 +22,7 @@ export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   git: { title: 'Git', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })) },
   history: { title: 'Historia' },
   library: { title: 'Biblioteka', component: LibraryPanel },
-  team: { title: 'Zadania' },
+  team: { title: 'Zadania', load: () => import('../components/AutomationPanel').then((m) => ({ default: m.AutomationPanel })) },
 };
 
 export interface RightDetailEntry {

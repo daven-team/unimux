@@ -10,7 +10,7 @@ let mounted: Mounted;
 let signedIn = true;
 const listeners: Record<string, ((change: any) => void)[]> = {};
 const emit = (channel: string, change: object) => act(async () => { for (const cb of listeners[channel] ?? []) cb(change); });
-const start = vi.fn(); const sendTo = vi.fn(); const folderToTrust = vi.fn(); const trustFolder = vi.fn(); const secretNames = vi.fn();
+const start = vi.fn(); const sendTo = vi.fn(); const folderToTrust = vi.fn(); const trustFolder = vi.fn(); const secretNames = vi.fn(); const retryMcp = vi.fn();
 const KEY = 'draft:builtin:claude:p';
 const folder = { path: 'C:\\p', files: ['.mcp.json'] };
 
@@ -30,7 +30,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(window, {
     mc: {
-      platform: 'win32', on: (channel: string, cb: (change: any) => void) => { (listeners[channel] ??= []).push(cb); return () => undefined; },
+      platform: 'win32', retryMcp, on: (channel: string, cb: (change: any) => void) => { (listeners[channel] ??= []).push(cb); return () => undefined; },
       chat: { start, send: sendTo, folderToTrust, trustFolder, visible: () => undefined, list: async () => [], models: async () => ({ source: 'none', models: [] }) },
       providers: { secretNames, list: async () => [view('claude', { signedIn })] },
       catalog: { list: async () => [] },
@@ -57,6 +57,8 @@ beforeEach(() => {
   folderToTrust.mockReset().mockResolvedValue(null);
   trustFolder.mockReset().mockResolvedValue({ ok: true });
   secretNames.mockReset().mockResolvedValue([]);
+  retryMcp.mockReset().mockResolvedValue({ running: true });
+  store.setUi({ mcpInfo: { running: true } });
   ready.noteProviderViews([view('claude'), view('codex')]);
   directory.setProviderViews([view('claude'), view('codex')]);
   contents.changeContent(KEY, { text: '', attachments: [], quotes: undefined, sending: undefined, starting: false, failure: undefined });
@@ -85,6 +87,29 @@ describe('the first message', () => {
     await click(q('chat-send'));
     await settle();
   };
+
+  it('starts the server of unimux again first when it is down, since a chat begun without it could never ask', async () => {
+    await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, agentModeNoticeSeen: true } })); store.setUi({ mcpInfo: { running: false, error: 'EADDRINUSE' } }); });
+    let answered: (info: object) => void = () => undefined;
+    retryMcp.mockReturnValueOnce(new Promise((resolve) => { answered = resolve; }));
+    await send();
+    expect([retryMcp.mock.calls.length, start.mock.calls.length]).toEqual([1, 0]);
+    await act(async () => { answered({ running: true }); });
+    await settle();
+    expect([texts(), store.getUi().mcpInfo]).toEqual([['Look around'], { running: true }]);
+  });
+
+  it('goes out also when the server cannot be started, and asks for no start while it runs or begins', async () => {
+    await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, agentModeNoticeSeen: true } })); store.setUi({ mcpInfo: { running: false } }); });
+    retryMcp.mockRejectedValueOnce(new Error('no'));
+    await send();
+    expect([retryMcp.mock.calls.length, texts()]).toEqual([1, ['Look around']]);
+    for (const mcpInfo of [{ running: true }, { running: false, starting: true }]) {
+      store.setUi({ mcpInfo });
+      await first.withFirstSteps({ key: KEY, provider: 'claude', place: { threadId: 't' } }, sendTo);
+    }
+    expect([retryMcp.mock.calls.length, sendTo.mock.calls.length]).toEqual([1, 2]);
+  });
 
   it('that the small chat sent asks here what comes first and goes out by itself, once', async () => {
     ui.openDraft('builtin:claude', 'p');

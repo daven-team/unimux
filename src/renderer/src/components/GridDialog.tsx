@@ -1,359 +1,245 @@
-import { RoleSelect } from './RoleSelect';
-import { useI18n } from '../i18n';
-import { useEffect, useState } from 'react';
-import {
-  createLayout, describeLayout, layoutForCount, layoutFromRows, MAX_COLS, MAX_ROWS, mergeRect, rowCountsOf, unmergeAll, type GridLayout,
-} from '../../../shared/layout';
-import { ensureShellProfile, getProfile, uid, upsertPreset } from '../../../shared/state';
-import { defaultProfileId, providerEnabled, providerProgram } from '../../../shared/providers';
+/**
+ * The window of a new grid: how many cells, who works in them, open. The preview is the form: a press on a cell changes who works
+ * in that one. Names, tasks and own layouts wait behind their titles.
+ */
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { describeLayout, layoutForCount, type GridLayout } from '../../../shared/layout';
+import { ensureShellProfile, uid, upsertPreset } from '../../../shared/state';
+import { defaultProfileId } from '../../../shared/providers';
 import { normalizeTemplateCell, TEMPLATE_LIMITS, templatesFor } from '../../../shared/gridTemplates';
-import { cellSourcePatch, cellSourceValue, type SshHost } from '../../../shared/ssh';
-import { isCliId, missingCli, missingClis, type CliStatusMap } from '../../../shared/cliStatus';
-import { profileName, profileOptionLabel } from '../cliUi';
-import type { CliKind, PresetCell } from '../../../shared/types';
-import { offerInstall, openTab, showCliInstructions } from '../actions';
-import { askChoice, askText, closeModal, toast, update, useStore } from '../store';
-import { deleteTemplate, resolveTemplateCells, templateMenuItems } from '../templates';
-import { Button, Callout, Checkbox, Dialog, IconButton, Input, NumberField, openMenu, openMenuAt, SegmentedControl, Select } from '../ui';
+import { cellSourcePatch } from '../../../shared/ssh';
+import type { Preset } from '../../../shared/types';
+import { openTab } from '../actions';
+import { agentProfile } from '../catalog/agentCells';
+import { useI18n } from '../i18n';
+import { askChoice, askText, closeModal, getS, toast, update, useStore } from '../store';
+import { resolveTemplateCells, templateMenuItems } from '../templates';
+import { Button, Checkbox, Dialog, openMenu } from '../ui';
+import { MoreButton } from '../ui/MoreButton';
+import { PictureChoice } from '../ui/PictureChoice';
+import { GridCellsTable } from './GridCellsTable';
+import { GridMergeBar, GridOwnLayout } from './GridOwnLayout';
+import { chooseWho, isAgentCell, isSameWho, WhoButton, WhoLabel, whoName, type GridCell, type WhoChoice } from './GridWho';
+import { LayoutDrawing } from './LayoutDrawing';
 import './gridDialog.css';
 
-const QUICK = [1, 2, 4, 6, 9, 12].map(layoutForCount);
-const ROW_TEMPLATES = [[2, 1], [1, 2], [3, 2], [2, 3], [3, 1], [1, 3], [4, 2], [2, 2, 1]].map(layoutFromRows);
+const COUNTS = ['1', '2', '3', '4', '6', '9'] as const;
+const DRAWN = COUNTS.map((count) => ({ count, layout: layoutForCount(Number(count)) }));
+const MOST_CELLS = 20;
+/** How many cells the last grid had: only one of the drawn layouts, a template and its tasks never come back by themselves. */
+const LAST_COUNT = 'mc-grid-count-v1';
+
+const lastCount = (): string => {
+  const last = localStorage.getItem(LAST_COUNT);
+  return COUNTS.find((count) => count === last) ?? '4';
+};
+
+/** A title that opens what only few people look for. */
+function Fold({ title, testId, onToggle, children }: { title: string; testId: string; onToggle?: (isOpen: boolean) => void; children: ReactNode }) {
+  const id = useId();
+  const [isOpen, setOpen] = useState(false);
+  const fold = useRef<HTMLDivElement>(null);
+  const toggle = () => { setOpen(!isOpen); onToggle?.(!isOpen); };
+  // What it opens is mostly below the edge of the window: without this a press looks as if nothing happened.
+  useLayoutEffect(() => { if (isOpen) fold.current?.scrollIntoView({ block: 'nearest' }); }, [isOpen]);
+  return (
+    <div ref={fold} className="grid-dialog-fold">
+      <Button variant="ghost" icon={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId={testId} onClick={toggle}>{title}</Button>
+      {isOpen && <div id={id}>{children}</div>}
+    </div>
+  );
+}
+
+/** An own agent that was chosen, until its file told what it runs on. The cell under it is as it was, for one that cannot start. */
+interface Wanted { turn: number; agentRef: string; name: string }
 
 export function GridDialog({ projectId }: { projectId: string }) {
   const { tr } = useI18n();
-  const s = useStore((st) => st.s);
-  const project = s.projects.find((p) => p.id === projectId);
-  const defaultProfile = defaultProfileId(s);
-  const hosts = s.sshHosts;
-  const shellProfileId = ensureShellProfile(s).profileId;
-  const [layout, setLayout] = useState<GridLayout>(createLayout(2, 2));
-  const [cells, setCells] = useState<PresetCell[]>(() => Array.from({ length: 20 }, () => ({ profileId: defaultProfile, worktree: false })));
-  const [hover, setHover] = useState<{ c: number; r: number } | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [name, setName] = useState('');
-  const [isRepo, setIsRepo] = useState<boolean | null>(null);
-  const cliStatus = useStore((st) => st.ui.cliStatus);
-  // The first "create" with a missing CLI only arms the banner; the second one creates the grid anyway.
-  const [armed, setArmed] = useState(false);
+  const project = useStore((st) => st.s.projects.find((p) => p.id === projectId));
+  const isActive = useStore((st) => st.s.activeProjectId === projectId);
+  const hosts = useStore((st) => st.s.sshHosts);
+  const profiles = useStore((st) => st.s.profiles);
+  const presets = useStore((st) => st.s.presets);
+  const [layout, setLayout] = useState<GridLayout>(() => layoutForCount(Number(lastCount())));
+  const [all, setAll] = useState<GridCell[]>(() => Array.from({ length: MOST_CELLS }, () => ({ profileId: defaultProfileId(getS()), worktree: false })));
+  const [template, setTemplate] = useState<Preset | null>(null);
+  const [wanted, setWanted] = useState<Readonly<Record<number, Wanted>>>({});
+  /** The number of the last choice in each cell: an answer to an older one is late. */
+  const turns = useRef<number[]>([]);
+  const lastTurn = useRef(0);
+  /** "Otwórz siatkę" was pressed while a chosen agent was not known yet. */
+  const [isOpening, setOpening] = useState(false);
+  const [hasNumbers, setNumbers] = useState(false);
+  const markHint = useId();
+  /** The cells marked to become one, while the own layout is open. */
+  const [marked, setMarked] = useState<ReadonlySet<number> | null>(null);
+  const [isRepo, setIsRepo] = useState(false);
+  const path = project?.path;
   useEffect(() => {
-    if (project) void window.mc.isGitRepo(project.path).then(setIsRepo);
-  }, [project?.path]);
-  const usedProfiles = cells.slice(0, layout.areas.length).map((cell) => getProfile(s, cell.profileId));
-  // A provider that was turned off after its check starts a plain shell: no install screen, so no warning.
-  const lacking = missingClis(usedProfiles, cliStatus).filter((cli) => isCliId(cli) || providerEnabled(cli, s.settings.providers?.[cli], true));
-  const lackingCells = usedProfiles.filter((profile) => lacking.includes(missingCli(profile, cliStatus) ?? '')).length;
-  const lackingPrograms = lacking.map((cli) => ({ cli, ...providerProgram(cli, s.settings) }));
-  const lackingKey = lacking.join();
-  useEffect(() => setArmed(false), [lackingKey]);
+    if (path !== undefined) void window.mc.isGitRepo(path).then(setIsRepo, () => undefined);
+  }, [path]);
+
+  const count = layout.areas.length;
+  const isWaiting = Object.keys(wanted).some((index) => Number(index) < count);
+  const openNow = useRef(() => undefined as void);
+  useEffect(() => { if (isOpening && !isWaiting) openNow.current(); }, [isOpening, isWaiting]);
 
   if (!project) return null;
-  const presets = templatesFor(s.presets, projectId);
-  const snippets = s.snippets.filter((x) => !x.projectId || x.projectId === projectId);
-  const n = layout.areas.length;
+  const cells = all.slice(0, count).map((cell, i): GridCell => (wanted[i] ? { ...cell, sshHostId: undefined, agentRef: wanted[i].agentRef, agentName: wanted[i].name } : cell));
+  const shown = JSON.stringify(layout);
+  const templates = templatesFor(presets, projectId).sort((a, b) => a.name.localeCompare(b.name));
+  // Renamed or removed while the window is open.
+  const loaded = template && presets.find((p) => p.id === template.id);
+  const drawn = loaded ? undefined : DRAWN.find((ready) => JSON.stringify(ready.layout) === shown);
+  const same = cells.every((cell) => isSameWho(cell, cells[0])) ? cells[0] : null;
 
-  const pickSize = (c: number, r: number) => {
-    setLayout(createLayout(c, r));
-    setSelected(new Set());
+  const changeLayout = (next: GridLayout) => {
+    setLayout(next);
+    setMarked((now) => now && new Set());
   };
-  const setCell = (i: number, patch: Partial<PresetCell>) => setCells((cs) => cs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  /** Prompt and worktree do not apply to SSH cells (spec 10.4), so bulk changes of them skip those cells. */
-  const setAllAgents = (patch: Partial<PresetCell>) => setCells((cs) => cs.map((x) => (x.sshHostId ? x : { ...x, ...patch })));
-  const sourcePatch = (value: string, previous?: PresetCell): Partial<PresetCell> => cellSourcePatch(value, previous, hosts, shellProfileId);
+  const pickCount = (picked: string) => {
+    // What a template says beside who, name, task and folder shows nowhere, so it goes with the template.
+    if (template) setCells(() => ({ role: undefined, model: undefined, muted: undefined, color: undefined }));
+    setTemplate(null);
+    changeLayout(layoutForCount(Number(picked)));
+  };
+  const setCells = (change: (cell: GridCell, index: number) => Partial<GridCell>) => setAll((now) => now.map((cell, i) => ({ ...cell, ...change(cell, i) })));
+  /** Another one takes over nothing of a template: neither what the former one was in its team nor its model. */
+  const starts = (source: string, cell: GridCell, own?: Wanted): Partial<GridCell> => {
+    const next: GridCell = { ...cell, ...cellSourcePatch(source, cell, hosts, ensureShellProfile(getS()).profileId), agentRef: own?.agentRef, agentName: own?.name };
+    return isSameWho(cell, next) ? next : { ...next, role: undefined, model: undefined };
+  };
+  /** Chooses again in the cells: what was asked for before is late. */
+  const begin = (index: number | null): { turn: number; isLast(cell: number): boolean } => {
+    const turn = ++lastTurn.current;
+    for (let i = 0; i < MOST_CELLS; i++) if (index === null || index === i) turns.current[i] = turn;
+    setWanted((now) => Object.fromEntries(Object.entries(now).filter(([i]) => index !== null && Number(i) !== index)));
+    return { turn, isLast: (i) => turns.current[i] === turn };
+  };
+  const setWho = (index: number | null, choice: WhoChoice) => {
+    const { turn, isLast } = begin(index);
+    if (choice.kind !== 'agent') {
+      setCells((cell, i) => (isLast(i) ? starts(choice.kind === 'host' ? `ssh:${choice.hostId}` : choice.profileId, cell) : {}));
+      return;
+    }
+    const own: Wanted = { turn, agentRef: choice.agentRef, name: choice.name };
+    setWanted((now) => ({ ...now, ...Object.fromEntries(Array.from({ length: MOST_CELLS }, (_, i) => i).filter(isLast).map((i) => [i, own])) }));
+    void agentProfile(choice.agentRef, projectId).then((profileId) => {
+      if (profileId !== null) setCells((cell, i) => (isLast(i) ? starts(profileId, cell, own) : {}));
+      // The grid would open with the one chosen before.
+      else if (turns.current.includes(turn)) setOpening(false);
+      setWanted((now) => Object.fromEntries(Object.entries(now).filter(([, one]) => one.turn !== turn)));
+    });
+  };
 
-  const merge = () => {
-    const areas = [...selected].map((i) => layout.areas[i]);
-    if (areas.length < 2) return;
-    const col = Math.min(...areas.map((a) => a.col));
-    const row = Math.min(...areas.map((a) => a.row));
-    setLayout(mergeRect(layout, {
-      col, row,
-      colSpan: Math.max(...areas.map((a) => a.col + a.colSpan)) - col,
-      rowSpan: Math.max(...areas.map((a) => a.row + a.rowSpan)) - row,
+  const load = (chosen: Preset) => {
+    begin(null);
+    setTemplate(chosen);
+    changeLayout(chosen.layout);
+    // A template can name a host that was deleted since: that cell becomes a plain shell cell here.
+    setAll(all.map((cell, i): GridCell => {
+      const saved = chosen.cells[i];
+      if (!saved) return { profileId: cell.profileId, worktree: false };
+      return saved.sshHostId && !hosts.some((host) => host.id === saved.sshHostId) ? { ...saved, sshHostId: undefined } : { ...saved };
     }));
-    setSelected(new Set());
   };
 
-  const open = () => {
-    if (lackingCells > 0 && !armed) { setArmed(true); return; }
+  openNow.current = () => {
+    if (drawn) localStorage.setItem(LAST_COUNT, drawn.count);
     closeModal();
-    if (cells.slice(0, n).some((c) => c.sshHostId)) update((st) => ensureShellProfile(st).s);
+    if (cells.some((cell) => cell.sshHostId)) update((st) => ensureShellProfile(st).s);
     // 1.1.1: cell folders are relative to the project root (or absolute); a missing one falls back to the root with a note.
-    const tabName = name.trim() || undefined;
-    void resolveTemplateCells(project.path, cells.slice(0, n)).then((resolved) => openTab(projectId, layout, resolved, tabName));
+    void resolveTemplateCells(project.path, cells).then((resolved) => openTab(projectId, layout, resolved, loaded?.name));
   };
 
-  const savePreset = async () => {
-    const presetName = await askText(tr('Nazwa szablonu'), name || `${describeLayout(layout)} ${cells[0].sshHostId ? tr('SSH') : profileName(getProfile(s, cells[0].profileId), tr)}`);
-    if (!presetName?.trim()) return;
+  const open = () => setOpening(true);
+
+  const save = async () => {
+    const name = await askText(tr('Nazwa szablonu'), loaded?.name ?? `${describeLayout(layout)} ${whoName(cells[0], hosts, profiles)}`);
+    if (!name?.trim()) return;
     const scope = await askChoice(tr('Gdzie zapisać szablon?'), tr('Szablon globalny jest dostępny we wszystkich projektach.'), [
-      { label: tr("Tylko ten projekt"), value: 'project' },
-      { label: tr("Globalnie"), value: 'global', primary: true },
+      { label: tr('Tylko ten projekt'), value: 'project' },
+      { label: tr('Globalnie'), value: 'global', primary: true },
     ]);
     if (!scope) return;
-    if (s.presets.length >= TEMPLATE_LIMITS.count) { toast(tr('Osiągnięto limit szablonów ({count}). Usuń któryś, żeby zapisać nowy.', { count: TEMPLATE_LIMITS.count }), 'error'); return; }
-    const saved = cells.slice(0, n).map((c) => normalizeTemplateCell(c) ?? { profileId: c.profileId, worktree: false });
-    const preset = { id: uid(), name: presetName.trim().slice(0, TEMPLATE_LIMITS.name), layout, cells: saved, ...(scope === 'project' ? { projectId } : {}) };
+    if (getS().presets.length >= TEMPLATE_LIMITS.count) { toast(tr('Osiągnięto limit szablonów ({count}). Usuń któryś, żeby zapisać nowy.', { count: TEMPLATE_LIMITS.count }), 'error'); return; }
+    const saved = cells.map((cell) => normalizeTemplateCell(cell) ?? { profileId: cell.profileId, worktree: false });
+    const preset: Preset = { id: uid(), name: name.trim().slice(0, TEMPLATE_LIMITS.name), layout, cells: saved, ...(scope === 'project' ? { projectId } : {}) };
     update((st) => upsertPreset(st, preset));
   };
 
-  const loadPreset = (id: string) => {
-    const p = s.presets.find((x) => x.id === id);
-    if (!p) return;
-    setLayout(p.layout);
-    // A preset can name a host that was deleted since: that cell becomes a plain shell cell here.
-    const known = (c: PresetCell): PresetCell => (c.sshHostId && !hosts.some((h) => h.id === c.sshHostId) ? { ...c, sshHostId: undefined } : c);
-    setCells((cs) => cs.map((x, i) => (p.cells[i] ? known(p.cells[i]) : { ...x, name: undefined, prompt: undefined, dir: undefined, muted: undefined })));
-    setSelected(new Set());
-    if (!name.trim()) setName(p.name);
-  };
-
-  const hc = hover?.c ?? (layout.rowCounts ? 0 : layout.cols);
-  const hr = hover?.r ?? (layout.rowCounts ? 0 : layout.rows);
-  const rows = rowCountsOf(layout);
-  const setRows = (next: number[]) => {
-    setLayout(layoutFromRows(next));
-    setSelected(new Set());
-  };
-  const setRow = (r: number, count: number) => setRows(rows.map((x, j) => (j === r ? count : x)));
-  // The ready layouts: one is chosen only while the grid is exactly that layout (a merge or dragged sizes leave it).
-  const current = JSON.stringify(layout);
-  const isCurrent = (l: GridLayout) => JSON.stringify(l) === current;
-  const chosenOf = (list: GridLayout[]) => { const l = list.find(isCurrent); return l ? describeLayout(l) : ''; };
-  const optionsOf = (list: GridLayout[]) => list.map((l) => ({ value: describeLayout(l), label: describeLayout(l) }));
-  const pickReady = (list: GridLayout[], value: string) => {
-    const l = list.find((x) => describeLayout(x) === value);
-    if (l) { setLayout(l); setSelected(new Set()); }
-  };
-  const agentCells = cells.slice(0, n).filter((c) => !c.sshHostId);
-  const inWorktree = agentCells.filter((c) => c.worktree).length;
+  const mark = (index: number, isMarked: boolean) => setMarked((now) => {
+    const next = new Set(now);
+    if (isMarked) next.add(index); else next.delete(index);
+    return next;
+  });
 
   return (
     <Dialog
       open
       onClose={closeModal}
-      title={`${tr('Nowa siatka')} · ${project.name}`}
-      size="xl"
+      title={isActive ? tr('Nowa siatka') : `${tr('Nowa siatka')} · ${project.name}`}
+      size="lg"
       testId="dialog-grid"
       className="grid-dialog"
       footer={<>
-        <Button testId="dialog-grid-save-template" className="grid-dialog-foot-left" onClick={() => void savePreset()}>{tr('Zapisz jako szablon…')}</Button>
-        <Button testId="dialog-grid-cancel" onClick={closeModal}>{tr("Anuluj")}</Button>
-        <Button testId="dialog-grid-create" variant="primary" onClick={open}>{armed && lackingCells > 0 ? tr('Utwórz mimo to ({count})', { count: n }) : tr('Otwórz siatkę ({count})', { count: n })}</Button>
+        <MoreButton className="grid-dialog-more" testId="dialog-grid-more" items={[
+          { id: 'save', label: tr('Zapisz jako szablon…'), testId: 'dialog-grid-save-template', disabled: isWaiting, onSelect: () => void save() },
+          ...(loaded ? [{ separator: true as const }, ...templateMenuItems(loaded, projectId)] : []),
+        ]} />
+        <Button testId="dialog-grid-cancel" onClick={closeModal}>{tr('Anuluj')}</Button>
+        <Button testId="dialog-grid-create" variant="primary" loading={isOpening} keepsFocus onClick={open}>{tr('Otwórz siatkę')}</Button>
       </>}
     >
-      <div className="grid-dialog-ready">
-        <SegmentedControl size="sm" ariaLabel={tr('Rozmiar')} value={chosenOf(QUICK)} options={optionsOf(QUICK)} onChange={(v) => pickReady(QUICK, v)} />
-        <SegmentedControl size="sm" ariaLabel={tr("Rzędy o różnej liczbie komórek")} value={chosenOf(ROW_TEMPLATES)} options={optionsOf(ROW_TEMPLATES)} onChange={(v) => pickReady(ROW_TEMPLATES, v)} />
-        {presets.map((p) => (
-          <span key={p.id} className="grid-dialog-template">
-            <Button size="sm" testId="grid-template-chip" onClick={() => loadPreset(p.id)}
-              onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, templateMenuItems(p, projectId)); }}
-              title={`${p.projectId ? tr('Szablon projektu') : tr('Szablon globalny')} · ${describeLayout(p.layout)}\n${tr('Kliknij, aby wczytać · prawy klik: zmień nazwę, zaktualizuj, usuń')}`}>
-              {p.name}
+      <PictureChoice className="grid-dialog-counts" testId="dialog-grid-counts" ariaLabel={tr('Ile komórek')} value={drawn?.count ?? ''} onChange={pickCount}
+        options={DRAWN.map((ready) => ({ value: ready.count as string, label: ready.count, picture: <LayoutDrawing layout={ready.layout} />, testId: `dialog-grid-count-${ready.count}` }))} />
+
+      {templates.length > 0 && (
+        <div className="grid-dialog-templates" role="group" aria-label={tr('Szablony')}>
+          {templates.map((p) => (
+            <Button key={p.id} variant="ghost" className="grid-dialog-template" testId="grid-template-chip" title={p.name} aria-pressed={loaded?.id === p.id} onClick={() => load(p)}
+              onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, templateMenuItems(p, projectId)); }}>
+              <LayoutDrawing layout={p.layout} width={24} /><span className="grid-dialog-template-name">{p.name}</span>
             </Button>
-            <IconButton size="sm" icon="close" label={tr('Usuń szablon')} onClick={() => void deleteTemplate(p.id)} />
-          </span>
-        ))}
-      </div>
-
-      <div className="grid-dialog-layout">
-        <div className="grid-dialog-side">
-          {/* A shortcut for the pointer; the sizes above and the rows below do the same from the keyboard. */}
-          <div className="grid-dialog-picker" aria-hidden="true" onMouseLeave={() => setHover(null)}>
-            {Array.from({ length: MAX_ROWS }, (_, r) =>
-              Array.from({ length: MAX_COLS }, (_, c) => (
-                <div key={`${c}-${r}`} data-on={c < hc && r < hr ? '' : undefined}
-                  onMouseEnter={() => setHover({ c: c + 1, r: r + 1 })} onClick={() => pickSize(c + 1, r + 1)} />
-              )),
-            )}
-          </div>
-          <div data-testid="dialog-grid-size" className="grid-dialog-size">{hover ? `${hover.c} × ${hover.r}` : describeLayout(layout).replace('×', ' × ')}</div>
-          <div className="grid-dialog-merge">
-            <Button size="sm" testId="dialog-grid-merge" disabled={selected.size < 2} onClick={merge}>{tr("Scal")}</Button>
-            <Button size="sm" onClick={() => setLayout(unmergeAll(layout))}>{tr("Rozdziel")}</Button>
-            <Button size="sm" onClick={() => setSelected(new Set())}>{tr("Wyczyść")}</Button>
-          </div>
-          <div className="grid-dialog-hint">{tr("Kliknij komórki w podglądzie, żeby zaznaczyć je do scalenia.")}</div>
-          <div className="grid-dialog-rows">
-            <div className="grid-dialog-label">{tr("Rzędy")}</div>
-            {rows.map((count, r) => {
-              const label = tr('Rząd {number}', { number: r + 1 });
-              return (
-                <div key={r} className="grid-dialog-row">
-                  <span>{label}</span>
-                  <IconButton size="sm" icon="minus" label={tr('{row}: mniej komórek', { row: label })} disabled={count <= 1} onClick={() => setRow(r, count - 1)} />
-                  <NumberField size="sm" testId="dialog-grid-row-count" aria-label={label} value={count} min={1} max={MAX_COLS} onChange={(next) => setRow(r, next)} />
-                  <IconButton size="sm" icon="plus" label={tr('{row}: więcej komórek', { row: label })} disabled={count >= MAX_COLS} onClick={() => setRow(r, count + 1)} />
-                  <IconButton size="sm" icon="close" label={tr("Usuń rząd")} disabled={rows.length <= 1} onClick={() => setRows(rows.filter((_, j) => j !== r))} />
-                </div>
-              );
-            })}
-            {rows.length < MAX_ROWS && (
-              <Button size="sm" variant="ghost" onClick={() => setRows([...rows, rows[rows.length - 1] ?? 1])}>{tr("+ dodaj rząd")}</Button>
-            )}
-          </div>
-        </div>
-
-        <div data-testid="dialog-grid-preview" className="grid-dialog-preview" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0,1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0,1fr))` }}>
-          {layout.areas.map((a, i) => {
-            const prof = getProfile(s, cells[i].profileId);
-            const sshHost = cells[i].sshHostId ? hosts.find((h) => h.id === cells[i].sshHostId) : undefined;
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={selected.has(i)}
-                style={{ gridColumn: `${a.col + 1} / span ${a.colSpan}`, gridRow: `${a.row + 1} / span ${a.rowSpan}` }}
-                onClick={() => setSelected((sel) => {
-                  const next = new Set(sel);
-                  next.has(i) ? next.delete(i) : next.add(i);
-                  return next;
-                })}
-              >
-                <span className="grid-dialog-cell-head">
-                  <span className="grid-dialog-cell-number">{i + 1}</span>
-                  <span data-testid="dialog-grid-preview-name" className="grid-dialog-cell-name">{cells[i].name || sshHost?.label || tr('Komórka {number}', { number: i + 1 })}</span>
-                  <span className="grid-dialog-cell-profile"><span data-user-color="" aria-hidden="true" style={{ background: prof.color }} />{cells[i].sshHostId ? tr('SSH') : profileName(prof, tr)}</span>
-                </span>
-                <span className="grid-dialog-cell-body">
-                  {cells[i].prompt && prof.cli !== 'shell' && !cells[i].sshHostId ? (
-                    <span className="grid-dialog-cell-prompt">› {cells[i].prompt}</span>
-                  ) : (
-                    <>
-                      <span className="grid-dialog-cell-line" />
-                      <span className="grid-dialog-cell-line is-short" />
-                    </>
-                  )}
-                  {cells[i].worktree && !cells[i].sshHostId && <span className="grid-dialog-cell-worktree">⎇ worktree</span>}
-                  {cells[i].dir && !cells[i].worktree && !cells[i].sshHostId && <span className="grid-dialog-cell-dir" title={cells[i].dir}>{cells[i].dir}</span>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid-dialog-all">
-        <span className="grid-dialog-label">{tr("Komórki")}</span>
-        <Select value="" aria-label={tr("profil dla wszystkich…")} onChange={(e) => e.target.value && setCells((cs) => cs.map((x) => ({ ...x, ...sourcePatch(e.target.value, x) })))}>
-          <option value="">{tr("profil dla wszystkich…")}</option>
-          {s.profiles.map((p) => <option key={p.id} value={p.id}>{profileOptionLabel(p, cliStatus, tr)}</option>)}
-          {hosts.length > 0 && <option value="#ssh" disabled>{tr('Hosty SSH')}</option>}
-          {hosts.map((h) => <option key={h.id} value={`ssh:${h.id}`}>{h.label}</option>)}
-        </Select>
-        {snippets.length > 0 && (
-          <Button icon="snippet" iconRight="chevron-down" aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
-            { header: tr("Prompt startowy dla wszystkich") },
-            ...snippets.map((sn) => ({ id: sn.id, label: sn.name, onSelect: () => setAllAgents({ prompt: sn.text }) })),
-            { separator: true as const },
-            { id: 'clear', label: tr("Wyczyść prompty"), onSelect: () => setAllAgents({ prompt: undefined }) },
-          ])}>
-            {tr("Prompt dla wszystkich")}
-          </Button>
-        )}
-        {isRepo && (
-          <Checkbox testId="dialog-grid-worktree-all" checked={inWorktree === 0 ? false : inWorktree === agentCells.length ? true : 'mixed'}
-            onChange={(worktree) => setAllAgents({ worktree })} label={tr("worktree dla wszystkich")} />
-        )}
-      </div>
-
-      <div data-testid="dialog-grid-cells" className="grid-dialog-cells">
-        <span className="grid-dialog-label" />
-        <span className="grid-dialog-label">{tr("Nazwa")}</span>
-        <span className="grid-dialog-label">{tr("Profil")}</span>
-        <span className="grid-dialog-label">{tr('Rola / MCP')}</span>
-        <span className="grid-dialog-label">{tr("Prompt startowy")}</span>
-        <span className="grid-dialog-label" title={tr('Folder startowy: względny do katalogu projektu albo ścieżka bezwzględna')}>{tr('Folder')}</span>
-        <span className="grid-dialog-label is-center">{isRepo ? 'Worktree' : ''}</span>
-        {layout.areas.map((_, i) => (
-          <CellRow
-            key={i}
-            index={i}
-            cell={cells[i]}
-            profiles={s.profiles}
-            cliStatus={cliStatus}
-            snippets={snippets}
-            isRepo={!!isRepo}
-            hosts={hosts}
-            onChange={(patch) => setCell(i, patch)}
-            onSource={(value) => setCells((cs) => cs.map((x, j) => (j === i ? { ...x, ...sourcePatch(value, x) } : x)))}
-          />
-        ))}
-      </div>
-
-      <Input testId="dialog-grid-name" aria-label={tr("Nazwa zakładki (opcjonalnie)")} placeholder={tr("Nazwa zakładki (opcjonalnie)")} value={name} onChange={setName}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); open(); } }} />
-      {lacking.length > 0 && (
-        <div role="alert">
-          <Callout tone="warning" testId="dialog-grid-missing" data-state={armed ? 'armed' : undefined} actions={lackingPrograms.filter(({ vendor }) => vendor).map(({ cli, name }) => (
-            <span key={cli} className="grid-dialog-missing-actions">
-              <Button size="sm" variant="primary" onClick={() => offerInstall(cli)}>{tr('Zainstaluj')}{lacking.length > 1 ? ` ${name}` : ''}</Button>
-              <Button size="sm" onClick={() => showCliInstructions(cli)}>{tr('Pokaż instrukcję')}{lacking.length > 1 ? ` ${name}` : ''}</Button>
-            </span>
-          ))}>
-            {tr('Brak w systemie: {names}. Komórki ({count}) pokażą ekran instalacji zamiast terminala.', { names: [...new Set(lackingPrograms.map((p) => p.name))].join(', '), count: lackingCells })}
-            {armed && <> <b>{tr('Zainstaluj albo kliknij ponownie, aby mimo to utworzyć siatkę.')}</b></>}
-          </Callout>
+          ))}
         </div>
       )}
+
+      <div className="grid-dialog-who">
+        <span className="grid-dialog-label" aria-hidden="true">{tr('Kto')}</span>
+        <WhoButton size="lg" cell={same} projectId={projectId} hosts={hosts} label={tr('Kto')} testId="dialog-grid-who" onChoose={(choice) => setWho(null, choice)} />
+      </div>
+
+      <div data-testid="dialog-grid-preview" className="grid-dialog-preview" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0,1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0,1fr))` }}>
+        {layout.areas.map((area, i) => {
+          const cell = cells[i];
+          const who = whoName(cell, hosts, profiles);
+          const number = tr('Komórka {number}', { number: i + 1 });
+          const isMarked = marked?.has(i) ?? false;
+          return (
+            <div key={i} className="grid-dialog-tile" data-marked={isMarked ? '' : undefined} data-pending={wanted[i] ? '' : undefined} style={{ gridColumn: `${area.col + 1} / span ${area.colSpan}`, gridRow: `${area.row + 1} / span ${area.rowSpan}` }}>
+              <Button variant="ghost" className="grid-dialog-cell" testId="dialog-grid-cell" aria-haspopup="menu" aria-label={`${number}: ${[cell.name, who].filter(Boolean).join(', ')}`} title={isAgentCell(cell) ? cell.prompt : undefined}
+                onClick={(e) => void chooseWho(e.currentTarget, cell, projectId, (choice) => setWho(i, choice))}>
+                <WhoLabel cell={cell} hosts={hosts} name={cell.name} />
+                {cell.prompt && isAgentCell(cell) && <span className="grid-dialog-cell-task">{cell.prompt}</span>}
+              </Button>
+              {hasNumbers && <span className="grid-dialog-number" aria-hidden="true">{i + 1}</span>}
+              {marked && <Checkbox className="grid-dialog-mark" testId="dialog-grid-mark" aria-describedby={marked.size < 2 ? markHint : undefined} aria-label={tr('Zaznacz: {name}', { name: number })} checked={isMarked} onChange={(on) => mark(i, on)} />}
+            </div>
+          );
+        })}
+      </div>
+
+      {marked && <GridMergeBar layout={layout} marked={marked} hintId={markHint} onChange={changeLayout} />}
+
+      <div className="grid-dialog-folds">
+        <Fold title={tr('Nazwy i zadania')} testId="dialog-grid-names" onToggle={setNumbers}>
+          <GridCellsTable cells={cells} projectId={projectId} hosts={hosts} isRepo={isRepo} onChange={setCells} onChoose={setWho} onSubmit={open} />
+        </Fold>
+        <Fold title={tr('Własny układ')} testId="dialog-grid-own" onToggle={(isOpen) => setMarked(isOpen ? new Set() : null)}>
+          <GridOwnLayout layout={layout} onChange={changeLayout} />
+        </Fold>
+      </div>
     </Dialog>
-  );
-}
-
-function CellRow({ index, cell, profiles, hosts, cliStatus, snippets, isRepo, onChange, onSource }: {
-  index: number;
-  cell: PresetCell;
-  profiles: Array<{ id: string; name: string; cli: CliKind }>;
-  hosts: SshHost[];
-  cliStatus: CliStatusMap;
-  snippets: Array<{ id: string; name: string; text: string }>;
-  isRepo: boolean;
-  onChange: (patch: Partial<PresetCell>) => void;
-  onSource: (value: string) => void;
-}) {
-  const { tr } = useI18n();
-  const isSsh = !!cell.sshHostId;
-  const isShell = isSsh || profiles.find((p) => p.id === cell.profileId)?.cli === 'shell';
-  /** Names a control of the row for screen readers ("Komórka 2: Nazwa"); the column titles name it on screen. */
-  const label = (column: string) => `${tr('Komórka {number}', { number: index + 1 })}: ${column}`;
-  return (
-    <>
-      <span className="grid-dialog-cells-number">{index + 1}</span>
-      <Input testId="dialog-grid-cell-name" aria-label={label(tr("Nazwa"))} placeholder={tr("np. backend")} value={cell.name ?? ''} onChange={(name) => onChange({ name })} />
-      <Select testId="dialog-grid-cell-source" aria-label={label(tr("Profil"))} value={cellSourceValue(cell)} onChange={(e) => onSource(e.target.value)}>
-        {profiles.map((p) => <option key={p.id} value={p.id}>{profileOptionLabel(p, cliStatus, tr)}</option>)}
-        {hosts.length > 0 && <option value="#ssh" disabled>{tr('Hosty SSH')}</option>}
-        {hosts.map((h) => <option key={h.id} value={`ssh:${h.id}`}>{h.label}</option>)}
-      </Select>
-      {isSsh ? <span /> : <RoleSelect value={cell.role} disabled={isShell} onChange={(role) => onChange({ role })} />}
-      {isSsh ? <span /> : (
-        <span className="grid-dialog-cells-prompt">
-          <Input
-            testId="dialog-grid-cell-prompt"
-            aria-label={label(tr("Prompt startowy"))}
-            disabled={isShell}
-            placeholder={isShell ? tr("nie dotyczy PowerShella") : tr("pierwsza wiadomość dla agenta (opcjonalnie)")}
-            value={isShell ? '' : (cell.prompt ?? '')}
-            title={cell.prompt}
-            onChange={(prompt) => onChange({ prompt })}
-          />
-          {!isShell && snippets.length > 0 && (
-            <Button icon="snippet" iconRight="chevron-down" title={tr("Wstaw prompt")} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
-              { header: tr("Wstaw prompt") },
-              ...snippets.map((sn) => ({ id: sn.id, label: sn.name, onSelect: () => onChange({ prompt: sn.text }) })),
-            ])}>
-              {tr("Prompt")}
-            </Button>
-          )}
-        </span>
-      )}
-      {isSsh ? <span /> : (
-        <Input testId="dialog-grid-cell-dir" aria-label={label(tr('Folder'))} placeholder={tr('katalog projektu')} value={cell.worktree ? '' : (cell.dir ?? '')} disabled={cell.worktree}
-          title={cell.worktree ? tr('Komórka z worktree startuje w swoim worktree') : tr('Folder startowy: względny do katalogu projektu albo ścieżka bezwzględna')}
-          onChange={(dir) => onChange({ dir: dir || undefined })} />
-      )}
-      <span className="grid-dialog-cells-worktree">{isRepo && !isSsh && <Checkbox testId="dialog-grid-cell-worktree" aria-label={label('Worktree')} checked={cell.worktree} onChange={(worktree) => onChange({ worktree })} />}</span>
-    </>
   );
 }

@@ -39,7 +39,6 @@ import { terminals } from './terminals/TerminalManager';
 import { isPermissionAnswer } from '../../shared/permissionAction';
 import { adjacentGridCells } from '../../shared/webglPool';
 // Rarely used screens load on demand: the editor alone (CodeMirror, language packs, Markdown preview) is about a third of the bundle.
-const loadAutomationPanel = () => import('./components/AutomationPanel').then((m) => ({ default: m.AutomationPanel }));
 const loadFileEditor = () => import('./components/FileEditor').then((m) => ({ default: m.FileEditor }));
 const loadRedisTab = () => import('./components/redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
 const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
@@ -316,7 +315,6 @@ export function App() {
   const agentSeen = useRef(false);
   if (appMode === 'agent') agentSeen.current = true;
   const ready = useStore((st) => st.ready);
-  const automationOpen = useStore((st) => st.ui.automationOpen);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
   const available = useRightPanel((st) => st.available);
@@ -399,7 +397,6 @@ export function App() {
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />
             </div>}
           </div>
-          {automationOpen && <LazyScreen load={loadAutomationPanel} />}
         </div>
         <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel resize={resizeProps('snippets')} /></ErrorBoundary>
       </div>

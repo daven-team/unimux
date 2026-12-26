@@ -69,7 +69,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const epoch = useStore((st) => st.ui.epoch);
   const cliStatus = useStore((st) => st.ui.cliStatus);
   const held = useStore((st) => st.ui.heldCells[cell.id] === true);
-  // An SSH cell stays SSH whatever its profile says (R5): no CLI card, no profile, role or path mode choices.
+  // An SSH cell stays SSH whatever its profile says (R5): no CLI card, no profile or path mode choices.
   const ssh = cell.ssh;
   const host = useStore((st) => (ssh ? st.s.sshHosts.find((h) => h.id === ssh.hostId) : undefined));
   const sshSession = useSshStore((st) => st.sessions[cell.id]);
@@ -130,7 +130,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   /** A card over the terminal has the way back of its own. */
   const hasCard = lackingCli !== null || (startScreen !== null && startCli !== null) || error !== undefined;
   const canRestart = says.isEnded && !ssh && !hasCard;
-  // An agent of a team goes on with its tasks.
+  // An agent that has tasks goes on with them.
   const restart = () => { if (cell.role) void restartAgentWithTasks(cell.id); else restartCell(cell.id, cell.session ? 'resume' : 'new'); };
 
   const dropLabel = (target: DropTarget) => tr(target === 'claude' ? 'Upuść: @ścieżka (Claude)' : target === 'codex' ? 'Upuść: ścieżka (Codex)' : 'Upuść: ścieżka w cudzysłowie (powłoka)');

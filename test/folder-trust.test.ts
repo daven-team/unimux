@@ -43,6 +43,19 @@ async function sending(...answers: ChatResult<object>[]) {
   return { call, result: result! };
 }
 
+describe('a request that goes on with a chat', () => {
+  it('starts the server of unimux again first when it is down', async () => {
+    const retryMcp = vi.fn(async () => ({ running: true }));
+    Object.assign((window as any).mc, { retryMcp });
+    store.setUi({ mcpInfo: { running: false } });
+    try {
+      const { call, result } = await sending({ ok: true });
+      expect(await result).toEqual({ ok: true });
+      expect([retryMcp.mock.invocationCallOrder[0] < call.mock.invocationCallOrder[0], store.getUi().mcpInfo]).toEqual([true, { running: true }]);
+    } finally { delete (window as any).mc.retryMcp; store.setUi({ mcpInfo: { running: false } }); }
+  });
+});
+
 describe('the question about a folder', () => {
   it('shows the folder and its files, opens on Cancel and sends again after a yes', async () => {
     const { call, result } = await sending(refused(app), { ok: true });

@@ -1,227 +1,72 @@
-/* "Zespół AI" (AutomationPanel.tsx): the dock under the grid. One compact head, then a list and its detail side by side.
-   Status colours: in progress the warning tone (works), blocked the accent (needs someone), done ok, queued a hollow ring, cancelled muted. */
-.team-panel {
-  position: relative; display: flex; flex: 0 1 var(--automation-height, 310px); flex-direction: column; min-height: 140px;
-  container-type: inline-size; border-top: 1px solid var(--border-subtle); background: var(--surface-sidebar);
-  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm);
-}
-/* The saved height is only a flex basis: in a short window the panel shrinks (down to 140px) so the grid keeps at least 200px. */
-.main:has(> .team-panel) > .workspace-content { min-height: 200px; }
+/* The tab "Zadania" of the right panel (AutomationPanel.tsx, team/): one column, a list or one page over it. */
+.team-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); }
+.team-scroll { position: relative; display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-height: 0; padding: var(--space-3) var(--space-3) var(--space-6); overflow-y: auto; }
+.team-scroll > * { flex: none; }
+.team-notice { margin: 0; }
+p.team-notice { padding: 0 var(--space-4); }
+.team-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.team-scroll > .team-note { padding: 0 var(--space-4); }
 
-/* The edge a person drags (like the side panel edges, resizeHandles.css). */
-.team-splitter { position: absolute; top: calc(var(--space-2) * -1); right: 0; left: 0; z-index: var(--z-sticky); height: var(--space-4); cursor: row-resize; touch-action: none; outline: none; }
-.team-splitter::after {
-  content: ''; position: absolute; top: 3px; right: 0; left: 0; height: 2px; border-radius: var(--radius-pill);
-  background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard);
-}
-.team-splitter:hover::after, .team-splitter:focus-visible::after, .team-splitter.is-dragging::after { opacity: 1; }
-
-/* ── head ───────────────────────────────────────────────────────────────── */
-.ui-panel-header.team-head { padding-left: var(--space-5); border-bottom: 1px solid var(--border-subtle); }
-.team-head > .ui-panel-header__text { flex: none; }
-.team-head > .ui-panel-header__actions { flex: 1 1 auto; gap: var(--space-3); min-width: 0; }
-/* The tabs share the head's bottom line, so the underline of the chosen one sits on it. */
-.ui-tabs.team-tabs { height: calc(var(--panel-head-h) - 1px); border-bottom: 0; }
-.team-tabs .ui-tabs__tab { height: 100%; font-size: var(--text-sm); }
-.team-tabs .ui-badge, .team-group-head .ui-badge { font-variant-numeric: tabular-nums; }
-.ui-select.team-filter { flex: 0 1 auto; max-width: 210px; font-size: var(--text-sm); }
-.team-head .ui-button { flex: none; }
-.team-grow { flex: 1; min-width: 0; }
-
-/* The notes under the head (paused, no MCP server, stuck tasks): one line each, the action at the right. */
-.team-notice { flex: none; padding: var(--space-3) var(--space-4) 0; }
-.team-notice > .ui-callout { align-items: center; padding: var(--space-2) var(--space-4); font-size: var(--text-sm); }
-.team-notice > .ui-callout > .ui-callout__content { flex-flow: row wrap; align-items: center; }
-.team-notice > .ui-callout > .ui-callout__content > .ui-callout__body { flex: 1 1 0; min-width: 160px; }
-.team-notice > .ui-callout > .ui-callout__content > .ui-callout__actions { margin-top: 0; }
-
-/* ── list and detail ────────────────────────────────────────────────────── */
-.team-body { display: grid; flex: 1; grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); min-height: 0; }
-.team-list-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); overflow-y: auto; }
-.team-detail-col { min-width: 0; min-height: 0; overflow-y: auto; }
-.team-list { flex: 1 0 auto; padding: var(--space-2) var(--space-3) var(--space-4); }
-.team-scroll { flex: 1; min-height: 0; padding: var(--space-3) var(--space-3) var(--space-5); overflow-y: auto; }
-.ui-empty-state.panel-empty.team-empty { padding-top: var(--space-6); }
-.team-note { color: var(--text-secondary); font-size: var(--text-xs); }
-.team-hint { margin: var(--space-1) var(--space-4) var(--space-4); }
-
-.team-group + .team-group { margin-top: var(--space-3); }
-.team-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.ui-button.team-group-toggle { flex: 0 1 auto; font-size: var(--text-xs); }
-.team-group-toggle > .ui-button__label { display: inline-flex; align-items: center; gap: var(--space-3); }
-.team-group-toggle > .ui-icon { transition: transform var(--dur-fast) var(--ease-standard); }
-.team-group-toggle.is-folded > .ui-icon { transform: rotate(-90deg); }
+/* ── the list ───────────────────────────────────────────────────────────── */
+/* Who hands out the work, and a new task. */
+.team-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.team-grow { flex: 1; }
+.ui-button.team-lead { flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.team-lead > .ui-button__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-top > .ui-button { flex: none; }
+.team-top > .ui-button.team-lead { flex: 0 1 auto; }
+.team-heading, .team-page h4 { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.team-heading { padding: var(--space-3) var(--space-4) var(--space-2); }
 .ui-panel-list.team-rows { padding: 0; overflow: visible; }
-
-/* A task or a thread: the mark, the title and its time on the first line, who and what holds it up on the second. */
-.ui-item.team-row { flex: none; font-size: var(--text-sm); }
-.team-row .ui-item-row { align-items: flex-start; }
-.team-row .ui-item-media { width: var(--icon-md); height: calc(var(--text-sm) * 1.35); }
-.team-row .ui-item-title, .team-agent .ui-item-title { font-weight: var(--weight-medium); }
-.team-row .ui-item-description { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); white-space: normal; }
-.team-row .ui-item-meta { font-size: var(--text-xs); }
-.team-row.is-cancelled .ui-item-title { color: var(--text-secondary); text-decoration: line-through; text-decoration-color: var(--text-muted); }
-.team-row-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team-age { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.team-who { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; overflow: hidden; }
-.team-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-item.team-row { flex: none; }
+.team-row .ui-item-description { display: flex; align-items: center; gap: var(--space-4); }
+.team-row .ui-item-description > span:only-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-row .team-state { flex: 0 2 auto; min-width: 0; }
+.team-name { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-state { display: inline-flex; align-items: center; gap: var(--space-3); }
+.team-state > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-state > .smark { flex: none; }
+.team-state.is-down { color: var(--status-danger); }
+.team-age { flex: none; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.team-who { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; max-width: 100%; }
 .team-arrow { flex: none; color: var(--text-muted); }
 .team-mark { display: inline-grid; flex: none; place-items: center; width: var(--icon-md); height: var(--icon-md); }
+.team-done { display: flex; flex-direction: column; align-items: flex-start; }
+.team-done > .team-rows { align-self: stretch; }
 
-.team-status { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--text-muted); }
-.team-status.is-queued { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
-.team-status.is-in_progress { background: var(--status-warning); box-shadow: 0 0 0 3px var(--status-warning-soft); }
-.team-status.is-blocked { background: var(--accent); }
-.team-status.is-completed { background: var(--status-ok); }
+/* ── agents that do not run ─────────────────────────────────────────────── */
+.team-stuck { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.team-problem-tasks { display: block; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.team-problem strong { font-weight: var(--weight-medium); }
 
-/* ── task detail ────────────────────────────────────────────────────────── */
-.team-detail { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-5); }
-.team-detail-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
-.team-detail-title { flex: 1; min-width: 0; margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
-.team-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); font-size: var(--text-xs); }
-.team-detail .ui-callout { font-size: var(--text-sm); }
-.team-detail .ui-callout__actions { align-items: center; }
-.team-detail .ui-callout__actions:empty { display: none; }
-.team-dep { max-width: 100%; }
-.team-dep > .ui-button__label { display: inline-flex; align-items: center; gap: var(--space-3); }
-.team-detail p.team-note { margin: 0; }
-.team-section { display: flex; flex-direction: column; gap: var(--space-2); }
-.team-section h4, .team-section h5 { display: inline-flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
-.team-section h5 { margin-top: var(--space-2); }
-.team-section > summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; border-radius: var(--radius-xs); cursor: pointer; list-style: none; }
-.team-section > summary::-webkit-details-marker { display: none; }
-.team-section > summary:focus-visible { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
-.team-section > summary > .ui-icon { transition: transform var(--dur-fast) var(--ease-standard); }
-.team-section[open] > summary > .ui-icon { transform: rotate(90deg); }
-.team-text { margin: 0; color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* ── a page over the list ───────────────────────────────────────────────── */
+.team-page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.team-page-head { display: flex; flex: none; align-items: center; gap: var(--space-3); min-height: var(--panel-head-h); padding: 0 var(--space-3); }
+.team-page-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.team-page section { display: flex; flex-direction: column; gap: var(--space-3); }
+.team-detail { gap: var(--space-6); padding: var(--space-3) var(--space-5) var(--space-6); }
+.team-detail .team-note { padding: 0; }
+.team-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); margin: 0; }
+.team-text { margin: 0; color: var(--text-primary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.ui-button.team-before { align-self: flex-start; max-width: 100%; margin-left: calc(-1 * var(--space-4)); }
 .team-refs { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; }
-.team-refs code, .team-files code { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
-.team-refs code { padding: var(--space-1) var(--space-3); border-radius: var(--radius-xs); background: var(--surface-field); }
-.team-files { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding-left: var(--space-6); }
-.team-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
-
-/* The form of a new task, at the top of the list. */
-.team-compose {
-  display: flex; flex: none; flex-direction: column; gap: var(--space-3); margin: var(--space-3) var(--space-3) var(--space-1); padding: var(--space-4);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
-}
-.team-compose-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.ui-select.team-compose-agent { flex: none; max-width: 45%; font-size: var(--text-sm); }
-.team-compose-title { flex: 1; min-width: 0; }
-.team-compose-note { margin: 0; padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border-subtle); }
+.team-refs code, .team-files code { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.team-files { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.team-form { padding: var(--space-3) var(--space-5) var(--space-6); }
+.team-form > .ui-button { align-self: flex-start; }
 
 /* ── messages ───────────────────────────────────────────────────────────── */
-.team-thread { display: flex; flex-direction: column; overflow: hidden; }
-.team-thread-head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--panel-head-h); padding: 0 var(--space-4) 0 var(--space-5); border-bottom: 1px solid var(--border-subtle); }
-.team-thread-head strong { min-width: 0; color: var(--text-primary); font-weight: var(--weight-semibold); }
-.team-thread-head > .team-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team-messages { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-5); overflow-y: auto; }
-.team-msg {
-  position: relative; display: flex; flex-direction: column; gap: var(--space-1); max-width: min(760px, 92%); padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
-}
-.team-msg.is-out { align-self: flex-end; border-color: transparent; background: var(--accent-soft); }
-.team-msg-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; font-size: var(--text-xs); }
-.team-msg-state { white-space: nowrap; }
-.team-msg.is-unread .team-msg-state { color: var(--accent-text); }
-/* The actions cover the state and the time while the message is hovered (like the Monitor rows), so they take no room. */
-.team-msg-actions {
-  position: absolute; top: var(--space-1); right: var(--space-1); display: flex; align-items: center; gap: var(--space-1); padding-left: var(--space-4);
-  border-radius: var(--radius-sm); background: var(--surface-field); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
-}
-.team-msg:hover .team-msg-actions, .team-msg-actions:focus-within { opacity: 1; pointer-events: auto; }
-.team-reply { display: flex; flex: none; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); border-top: 1px solid var(--border-subtle); }
-.team-reply-text { flex: 1 1 120px; min-width: 0; }
-.team-reply-text::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-log { display: flex; flex-direction: column; gap: var(--space-4); padding: 0 var(--space-2); }
+.team-msg { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-card); }
+.team-msg > header { display: flex; align-items: center; gap: var(--space-3); min-width: 0; font-size: var(--text-sm); }
+.team-msg > header > .team-who { flex: 1; }
+.team-reply { display: flex; flex: none; align-items: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
+.team-reply-text { flex: 1; min-width: 0; }
 
-/* ── agents ─────────────────────────────────────────────────────────────── */
-/* The rows share the list's columns (subgrid), so the costs, the states, the MCP badges and the role menus line up whatever
-   their text. The actions of a row are always in reach here. */
-.ui-panel-list.team-agents { display: grid; grid-template-columns: var(--icon-lg) minmax(120px, 1fr) auto auto; gap: var(--space-1) var(--space-4); padding: 0; overflow: visible; }
-.ui-item.team-agent { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: inherit; font-size: var(--text-sm); }
-.team-agent > .ui-item-row { display: contents; }
-.team-agent .ui-item-description { font-size: var(--text-xs); }
-.team-agent .ui-item-meta { display: grid; grid-template-columns: auto minmax(120px, auto) 56px; column-gap: var(--space-4); justify-content: end; }
-.team-agent .usage-cell-cost { grid-column: 1; }
-.team-agent > .ui-item-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); opacity: 1; }
-.team-agent .role-select { min-width: 118px; }
-.team-agent-open { margin-left: var(--space-3); }
-.team-agent-run { display: inline-flex; grid-column: 2; align-items: center; justify-self: end; gap: var(--space-3); min-width: 0; max-width: 220px; }
-.team-agent-run.is-ended { color: var(--status-danger); }
-.team-agent-run.is-never .smark { color: var(--status-danger); }
-.team-agent-mcp { grid-column: 3; }
-
-/* ── activity ───────────────────────────────────────────────────────────── */
-.team-events { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.team-event { display: grid; grid-template-columns: 118px minmax(90px, 160px) 90px minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); }
-.team-event:hover { background: var(--surface-hover); }
-.team-event > .team-age { overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); }
-.team-event-action { overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); white-space: nowrap; }
-.team-event-action.is-ok { color: var(--status-ok); }
-.team-event-action.is-accent { color: var(--accent-text); }
-.team-event-action.is-warning { color: var(--status-warning); }
-.team-event-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); white-space: nowrap; }
-
-/* ── stuck tasks (1.1.4) ────────────────────────────────────────────────── */
-/* A badge with the status mark of the reason; the banner above the tasks with the one-click fixes; the reason and its fix in the
-   task's detail. No animation (test/perf-098.test.ts). */
-.team-stuck-tag > .ui-chip__label { display: inline-flex; align-items: center; gap: var(--space-2); }
-.team-stuck-tag .smark { width: var(--swatch-size); height: var(--swatch-size); }
-/* An agent that never started or is gone has a quiet mark elsewhere (idle, exited); here it is the problem. */
-.team-stuck-tag.is-down .smark { color: var(--status-danger); }
-.team-notice > .team-stuck { align-items: flex-start; padding: var(--space-3) var(--space-4); }
-.team-stuck-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.team-stuck-title { color: var(--status-danger); font-weight: var(--weight-semibold); }
-.team-stuck-list { display: flex; flex-direction: column; gap: var(--space-2); max-height: 92px; margin: var(--space-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
-.team-stuck-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--control-h-md); color: var(--text-secondary); }
-.team-stuck-row > .team-who { flex: 0 1 auto; max-width: 220px; }
-.team-stuck-row .team-name { color: var(--text-primary); font-weight: var(--weight-medium); }
-.team-stuck-count { font-size: var(--text-xs); white-space: nowrap; }
-.team-reassign { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.ui-select.team-reassign-agent { max-width: 190px; min-height: var(--control-h-sm); font-size: var(--text-sm); }
-
-/* ── a narrow panel (a small window) ────────────────────────────────────── */
-/* The tabs get a line of their own under the rest of the head (`contents`: the actions wrap with the title). */
-@container (max-width: 880px) {
-  .ui-panel-header.team-head { flex-wrap: wrap; row-gap: 0; padding-top: var(--space-2); }
-  .team-head > .ui-panel-header__actions { display: contents; }
-  .team-head > .ui-panel-header__actions > .ui-badge { min-width: 0; }
-  .ui-tabs.team-tabs { order: 2; flex: 1 0 100%; }
-  /* A line breaks before anything on it shrinks: from a small basis the filter gives way, not the close button. */
-  .ui-select.team-filter { flex: 1 1 72px; }
-}
-/* The controls of an agent go under its name and its state. */
-@container (max-width: 700px) {
-  .ui-panel-list.team-agents { grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto; }
-  .team-agent > .ui-item-actions { grid-column: 2 / -1; justify-content: flex-start; }
-}
-/* The detail goes under the list; in a low window both keep room for a few rows and the body scrolls, and the notes give way. */
-@container (max-width: 640px) {
-  .team-body { flex: 1 1 84px; grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr); grid-template-columns: 1fr; min-height: 40px; overflow-y: auto; }
-  /* Lower rows for the messages, so that the field to write in is in view without scrolling the body. The thread scrolls as a whole. */
-  .team-body.is-messages { grid-template-rows: minmax(36px, 2fr) minmax(64px, 3fr); }
-  .team-thread { overflow-y: auto; }
-  .team-messages { flex: 1 0 auto; min-height: 60px; }
-  /* The field to write in grows line by line: it stays in view with its button, and the messages scroll behind it. */
-  .team-reply { position: sticky; bottom: 0; background: var(--surface-sidebar); }
-  /* With the keyboard in the head or the messages it would cover the focused button, in a low window every one. */
-  .team-thread:has(> :not(.team-reply) :focus-visible) > .team-reply { position: static; }
-  .team-list-col { border-right: 0; border-bottom: 1px solid var(--border-subtle); }
-  .team-notice { flex: 0 100 auto; min-height: 36px; overflow-y: auto; }
-  .team-stuck-list { max-height: none; }
-}
-/* The filter and "Nowe zadanie" under the title, the state of an agent under its name, a detail of the activity under its event. */
-@container (max-width: 520px) {
-  .team-head > .ui-panel-header__actions::before { content: ''; order: 1; flex: 0 0 100%; }
-  .ui-select.team-filter { order: 1; flex: 1 1 0; max-width: none; }
-  .ui-button.team-new { order: 1; }
-  .ui-panel-list.team-agents { grid-template-columns: var(--icon-lg) minmax(0, 1fr); }
-  .team-agent .ui-item-meta { grid-column: 2; justify-content: start; }
-  .team-event { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .team-event-detail { grid-column: 1 / -1; }
-  .team-thread-head { flex-wrap: wrap; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .team-splitter::after, .team-group-toggle > .ui-icon, .team-section > summary > .ui-icon, .team-msg-actions { transition: none; }
-}
+/* ── what happened ──────────────────────────────────────────────────────── */
+.team-events { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0 var(--space-4); list-style: none; }
+.team-event { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; column-gap: var(--space-4); align-items: baseline; }
+.team-event > .team-who { color: var(--text-primary); }
+.team-event-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-event-detail { grid-column: 1 / -1; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }

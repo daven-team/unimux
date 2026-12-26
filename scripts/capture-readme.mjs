@@ -63,7 +63,7 @@ step('main', async () => {
 
 step('grid-dialog', async () => {
   await key('G', 'KeyG', { ...mod, shiftKey: true });
-  await until(`!!document.querySelector(${js(tid('dialog-grid-cells'))})`, 'grid dialog');
+  await until(`!!document.querySelector(${js(tid('dialog-grid-counts'))})`, 'grid dialog');
   await click(tid('grid-template-chip'), 'Review team', { partial: true });
   await screenshot('grid-dialog');
 });

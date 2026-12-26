@@ -12,7 +12,7 @@
 //   tabs      first visit of the other grids (once), grid tab to grid tab (16 -> 12 -> 4 cells), settings tab and back
 //   projects  project to project (sidebar)
 //   scroll    wheel over a terminal with 20k lines of scrollback, dragging its scrollbar, wheel while it prints
-//   panels    settings (open, every section), Git panel and a commit, AI team, monitor, palette, all-tabs menu,
+//   panels    settings (open, every section), Git panel and a commit, the right panel, monitor, palette, all-tabs menu,
 //             conversation search, limits card
 //   resize    window, sidebar edge, grid divider
 //   window    detach a grid into its own window and back, maximize a cell and back
@@ -392,7 +392,8 @@ try {
     for (const id of ['files', 'monitor']) {
       await measure(`${id} panel`, async () => { for (let i = 0; i < reps; i++) { await showPanel(id); await sleep(700); await showPanel('projects'); await sleep(600); } });
     }
-    await measure('ai team panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('team-toggle')); await sleep(700); await click(tid('team-toggle')); await sleep(600); } });
+    // 1.2.8: the team panel, which had a button of its own.
+    await measure('right panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('titlebar-right-panel')); await sleep(700); await click(tid('titlebar-right-panel')); await sleep(600); } });
     await measure('command palette', async () => { for (let i = 0; i < reps; i++) { await key('k', 'KeyK', 75, 2); await sleep(500); await app.insertText('gr'); await sleep(400); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     // The list is there only while the tabs do not fit.
     if (await app.evaluate(`!!document.querySelector(${JSON.stringify(tid('workspace-tabs-all'))})`)) await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });

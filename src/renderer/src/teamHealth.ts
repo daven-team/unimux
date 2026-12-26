@@ -1,4 +1,4 @@
-// 1.1.4: what the "Zespół AI" panel needs to tell a stuck team (shared/teamPanel.ts taskStuck): when each agent last
+// What the tab "Zadania" needs to tell a stuck task (shared/teamPanel.ts taskStuck): when each agent last
 // started, which agent CLIs ended (the terminal's cli-exited detail), and the restart that gives an agent its open tasks.
 import { useEffect, useState } from 'react';
 import type { AgentRuntimeStatus } from '../../shared/automation';
@@ -55,7 +55,7 @@ export function useCliExits(cellIds: readonly string[]): ReadonlyMap<string, Cli
 }
 
 /**
- * "Uruchom ponownie z zadaniem": the agent starts again and gets its open tasks (actions.ts: a new conversation built from its
+ * "Uruchom ponownie" of the tab "Zadania": the agent starts again and gets its open tasks (actions.ts: a new conversation built from its
  * queued tasks, or a resume with a note about them).
  */
 export function restartAgentWithTasks(cellId: string): void {

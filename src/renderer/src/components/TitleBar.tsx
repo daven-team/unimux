@@ -31,6 +31,7 @@ import { locateInFiles } from '../explorer';
 import { fullProjectPath } from '../../../shared/platform';
 import { tabsToClose } from '../../../shared/fileOps';
 import { sourceTitle, type FileSource } from '../../../shared/editorSource';
+import { openTaskCount } from '../../../shared/teamPanel';
 import type { RedisTabRef } from '../../../shared/redisView';
 import { viewLabel } from '../redis/redisClient';
 import type { DbTabRef } from '../../../shared/dbTabs';
@@ -59,26 +60,28 @@ export const TitleBar = memo(function TitleBar() {
   const sidebarFolded = useSidePanelFolded();
   const isRightShown = useFrame((frame) => frame.right > 0);
   const hasRight = useFrame((frame) => frame.right > 0 || frame.page !== null || frame.view.detail !== null || frame.view.tabs.length > 0);
-  const automationOpen = useStore((st) => st.ui.automationOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
-  const pendingTasks = useStore((st) => st.s.automation.tasks.filter((t) => !['completed', 'cancelled'].includes(t.status)).length);
+  const hasTeam = useFrame((frame) => frame.work.team && frame.page === null);
+  const openTasks = useStore((st) => (hasTeam ? openTaskCount(st.s.automation.tasks, st.s.activeProjectId) : 0));
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarFolded}><MenuBar /></Brand>
       <ModeSwitch />
       <div className="titlebar-spacer" />
-      {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
+      {/* Three groups: search, the panels (left, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
       <UpdateChip />
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />
         <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
-        <span className="titlebar-team">
-          <IconButton icon="team" testId="team-toggle" label={tr('Zespół AI: zadania i wiadomości agentów')} pressed={automationOpen} onClick={() => setUi({ automationOpen: !automationOpen })} />
-          {pendingTasks > 0 && <Badge tone="accent" testId="team-count" className="titlebar-team-count" aria-hidden="true">{pendingTasks}</Badge>}
-        </span>
-        {hasRight && <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />}
+        {hasRight && (
+          <span className="titlebar-right">
+            <IconButton icon="panel-right" testId="titlebar-right-panel" pressed={isRightShown} onClick={() => toggleRightPanel()}
+              label={[titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle'), openTasks > 0 && tr('Otwarte zadania: {n}', { n: openTasks })].filter(Boolean).join(', ')} />
+            {openTasks > 0 && <Badge testId="team-count" className="titlebar-right-count" aria-hidden="true">{openTasks}</Badge>}
+          </span>
+        )}
         <span className="titlebar-sep" aria-hidden="true" />
         {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
         <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />

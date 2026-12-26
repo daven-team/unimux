@@ -3,6 +3,7 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { formatAgo, translate, translateError, type MessageKey } from '../src/shared/i18n';
 import { detectLanguage, isLanguage, LANGUAGES } from '../src/shared/languages';
+import { mcpServersMessages } from '../src/shared/mcpServersMessages';
 import { messages } from '../src/shared/messages';
 import { defaultState, normalizeState, updateSettings } from '../src/shared/state';
 
@@ -77,6 +78,19 @@ describe('app languages', () => {
       if (kept.length) polish.push(`${kept.join(', ')}: ${key}`);
     }
     expect(polish).toEqual([]);
+  });
+
+  it('keeps MCP and the words of a team with roles out of the texts of the window', () => {
+    // MCP stays where it is about the servers the user adds, and in what the user is asked to allow about them.
+    const allowed = [
+      'Tylko te serwery MCP', 'Nie znaleziono serwera MCP: {detail}', 'Serwery MCP', 'Własne serwery MCP',
+      '{state} serwer MCP {target}', 'zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP',
+    ];
+    const own = new Set(Object.keys(mcpServersMessages));
+    const words = /\bMCP\b|koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i;
+    const said = Object.keys(messages).filter((key) => words.test(key) && !own.has(key));
+    expect(said.filter((key) => !allowed.includes(key))).toEqual([]);
+    expect(allowed.filter((key) => !said.includes(key)), 'no longer needed').toEqual([]);
   });
 
   it('has the quotation marks of each language', () => {

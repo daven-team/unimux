@@ -5,7 +5,6 @@ import { userAtEndpoint } from '../../../shared/ssh';
 import { cellDrawColor, findCell, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
 import type { Cell, PathMode } from '../../../shared/types';
 import { changeCellProfile, removeCell, renameCell, restartCell, setCellColor, toggleMaximize } from '../actions';
-import { changeAgentRole } from '../agentRoles';
 import { agentChoices, cellAgents, type CellAgent } from '../catalog/agentCells';
 import { profileOptionLabel } from '../cliUi';
 import { exportCellConversation } from '../convExport';
@@ -104,9 +103,6 @@ function runItems(cell: Cell, isAgent: boolean): MenuItem[] {
 function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[] {
   const host = cell.ssh && getS().sshHosts.find((h) => h.id === cell.ssh?.hostId);
   const isShell = !cell.ssh && !isAgent;
-  const role = (id: string, label: string, value: 'coordinator' | 'worker' | null): MenuItem => ({
-    id, label, checked: (cell.role ?? null) === value, onSelect: () => void changeAgentRole(cell.id, value),
-  });
   return [
     { header: tr('Kolor') },
     { colors: PROJECT_COLORS, onPick: (color) => setCellColor(cell.id, color) },
@@ -121,11 +117,6 @@ function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[
     ] : []),
     { id: 'reset-terminal', label: tr('Zresetuj terminal'), onSelect: () => { terminals.resetInput(cell.id); onReset(); toast(tr('Terminal zresetowany - historia została zachowana.')); } },
     ...(isShell ? [{ id: 'paths', label: tr('Wstawianie ścieżek'), submenu: pathModeItems(cell) }] : []),
-    ...(isAgent ? [LINE,
-      role('role-none', tr('Bez roli'), null),
-      role('role-coordinator', tr('Koordynator'), 'coordinator'),
-      role('role-worker', tr('Wykonawca'), 'worker'),
-    ] : []),
   ];
 }
 

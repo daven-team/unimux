@@ -1,9 +1,6 @@
 // Real-app check of small layout fixes (npm run build:check first), in English on a scratch data dir with a 2x2 grid of shell cells:
 // - the snippet drop overlay is a translated element ("Drop to paste") that starts right below the cell header, like the path
 //   drop overlay;
-// - the AI team panel has a splitter: keys and a mouse drag resize it, the height is saved, it is clamped so the grid keeps
-//   200px, a saved height taller than a short window shrinks instead of pushing the grid away (after a reload and when a live
-//   tall window shrinks), a drag saves only when it ends, and the separator reports the shown height and the allowed range;
 // - the limit rings stay at the bottom of the rail, inside a short window and clear of the tiles, and their card fits it;
 // - a long cell hint scrolls inside its box like a long error;
 // - a long cell error keeps its "Try again" button inside the cell (the error box is injected into a real cell with the markup
@@ -21,9 +18,6 @@ import { closeUsageCard, openUsageCard, USAGE_HOVERCARD } from './usage-rings-li
 
 const js = JSON.stringify;
 const CELL = `${tidStart('cell-')}[data-cell-id]`;
-const PANEL = tid('team-panel');
-const SPLITTER = tid('automation-splitter');
-const GRID = `${tid('app-main')} > ${tid('workspace-content')}`;
 
 const TAG = process.env.VERIFY_TAG ?? 'after';
 const STRICT = TAG !== 'before';
@@ -84,99 +78,6 @@ try {
   console.log('path overlay', JSON.stringify(path));
   expect(path.top === path.head, 'the path overlay does not start at the header bottom', path);
   await dragLeave();
-
-  // V3: a saved height taller than a short window shrinks; the grid keeps 200px.
-  await app.evaluate(`localStorage.setItem('mc-automation-height-v1', '1000'), true`);
-  await app.evaluate('location.reload(), true');
-  await sleep(1500);
-  await app.until(`document.querySelectorAll(${js(`${CELL} ${tidStart('cell-head-')}`)}).length === 4`, 'grid after reload');
-  await app.click(tid('team-toggle'));
-  await app.until(`!!document.querySelector(${js(PANEL)})`, 'AI team panel');
-  await sleep(500);
-  const short = await app.evaluate(`({ grid: ${box(GRID)}, panel: ${box(PANEL)}, main: ${box(tid('app-main'))} })`);
-  await app.screenshot(`097-team-short-${TAG}.png`);
-  console.log('short window, saved 1000', JSON.stringify(short));
-  expect(short.grid.h >= 199, 'the grid has less than 200px in a short window', short);
-  expect(short.panel.h >= 139, 'the AI team panel is below 140px', short);
-  expect(short.panel.bottom <= short.main.bottom + 1, 'the AI team panel runs out of the window', short);
-
-  // Tall window: the saved height applies; keys, drag and clamping.
-  await app.evaluate(`localStorage.setItem('mc-automation-height-v1', '400'), true`);
-  await app.evaluate('location.reload(), true');
-  await sleep(1500);
-  await size(900, 1000);
-  await app.until(`document.querySelectorAll(${js(`${CELL} ${tidStart('cell-head-')}`)}).length === 4`, 'grid after reload');
-  await app.click(tid('team-toggle'));
-  await app.until(`!!document.querySelector(${js(PANEL)})`, 'AI team panel');
-  await sleep(500);
-  const tall = await app.evaluate(box(PANEL));
-  console.log('tall window, saved 400', JSON.stringify(tall));
-  expect(tall.h === 400, 'the saved height is not used in a tall window', tall);
-  const hasSplitter = await app.evaluate(`!!document.querySelector(${js(`${SPLITTER}[role=separator]`)})`);
-  expect(hasSplitter, 'no splitter');
-  if (hasSplitter) {
-    await app.evaluate(`document.querySelector(${js(SPLITTER)}).focus(), true`);
-    await app.press('ArrowUp');
-    await sleep(300);
-    const afterKey = await app.evaluate(`({ h: Math.round(document.querySelector(${js(PANEL)}).getBoundingClientRect().height), saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('after ArrowUp', JSON.stringify(afterKey));
-    expect(afterKey.h === 424 && afterKey.saved === '424', 'ArrowUp did not grow and save the panel by 24px', afterKey);
-    await app.press('ArrowDown');
-    await sleep(300);
-    const afterDown = await app.evaluate(`({ h: Math.round(document.querySelector(${js(PANEL)}).getBoundingClientRect().height), saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('after ArrowDown', JSON.stringify(afterDown));
-    expect(afterDown.h === 400 && afterDown.saved === '400', 'ArrowDown did not shrink and save the panel by 24px', afterDown);
-    const s = await app.evaluate(box(SPLITTER));
-    const x = Math.round((s.left + s.right) / 2), y = Math.round((s.top + s.bottom) / 2);
-    const mouse = (type, yy) => app.cdp('Input.dispatchMouseEvent', { type, x, y: yy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
-    await mouse('mousePressed', y);
-    for (let i = 1; i <= 5; i++) { await mouse('mouseMoved', y - i * 20); await sleep(30); }
-    const midDrag = await app.evaluate(`({ h: Math.round(document.querySelector(${js(PANEL)}).getBoundingClientRect().height), saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('during the drag', JSON.stringify(midDrag));
-    expect(midDrag.h === 500 && midDrag.saved === '400', 'the drag does not resize live, or saves before it ends', midDrag);
-    await mouse('mouseReleased', y - 100);
-    await sleep(400);
-    const afterDrag = await app.evaluate(`({ h: Math.round(document.querySelector(${js(PANEL)}).getBoundingClientRect().height), saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('after a 100px drag up', JSON.stringify(afterDrag));
-    expect(Math.abs(afterDrag.h - 500) <= 1 && afterDrag.saved === String(afterDrag.h), 'the drag did not resize and save the panel', afterDrag);
-    await mouse('mousePressed', y - 100);
-    for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', y - 100 - i * 100); await sleep(30); }
-    await mouse('mouseReleased', 5);
-    await sleep(400);
-    const clamped = await app.evaluate(`({ grid: ${box(GRID)}, panel: ${box(PANEL)}, saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('after a drag to the top', JSON.stringify(clamped));
-    expect(Math.abs(clamped.grid.h - 200) <= 1, 'the drag is not clamped at a 200px grid', clamped);
-    await app.screenshot(`097-team-clamped-${TAG}.png`);
-    await app.press('ArrowUp');
-    await sleep(200);
-    await app.evaluate(`document.querySelector(${js(SPLITTER)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })), true`);
-    await sleep(300);
-    const min = await app.evaluate(box(PANEL));
-    expect(min.h === 140, 'Home does not shrink the panel to 140px', min);
-
-    // A live tall window with a big panel shrinks to 900x560 with the panel open (the Git panel bug scenario).
-    await app.evaluate(`document.querySelector(${js(SPLITTER)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })), true`);
-    await sleep(300);
-    const big = await app.evaluate(`({ panel: ${box(PANEL)}, saved: localStorage.getItem('mc-automation-height-v1') })`);
-    console.log('End in the tall window', JSON.stringify(big));
-    await size(900, 560);
-    await sleep(300);
-    const shrunk = await app.evaluate(`(() => {
-      const s = document.querySelector(${js(SPLITTER)});
-      return { grid: ${box(GRID)}, panel: ${box(PANEL)}, main: ${box(tid('app-main'))}, saved: localStorage.getItem('mc-automation-height-v1'),
-        ariaNow: Number(s.getAttribute('aria-valuenow')), ariaMin: Number(s.getAttribute('aria-valuemin')), ariaMax: Number(s.getAttribute('aria-valuemax')) };
-    })()`);
-    await app.screenshot(`097-team-live-shrink-${TAG}.png`);
-    console.log('live shrink to 900x560', JSON.stringify(shrunk));
-    expect(shrunk.grid.h >= 199, 'the grid has less than 200px after a live shrink', shrunk);
-    expect(shrunk.panel.h >= 139, 'the AI team panel is below 140px after a live shrink', shrunk);
-    expect(shrunk.panel.bottom <= shrunk.main.bottom + 1, 'the AI team panel runs out of the main area after a live shrink', shrunk);
-    expect(shrunk.ariaNow === shrunk.panel.h, 'aria-valuenow is not the shown height', shrunk);
-    expect(shrunk.ariaMin === 140 && Math.abs(shrunk.ariaMax - (shrunk.grid.h + shrunk.panel.h - 200)) <= 1, 'aria-valuemin/max do not match the room', shrunk);
-    await size(900, 1000);
-  }
-  await app.click(tid('team-toggle'));
-  await sleep(300);
 
   // V9: the limit rings in a short window (limits a session would report stand in for accounts) and their card, scrolling inside.
   if (STRICT) {

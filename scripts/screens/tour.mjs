@@ -147,7 +147,7 @@ export const SCREENS = [
       await app.click(tid('workspace-tabs-add'));
       await app.until(has(tid('new-menu-grid')), 'the menu of the plus');
       await app.click(tid('new-menu-grid'));
-      await app.until(has(tid('dialog-grid-cells')), 'grid dialog');
+      await app.until(has(tid('dialog-grid-counts')), 'grid dialog');
       if (await app.evaluate(has(tid('grid-template-chip')))) await app.click(tid('grid-template-chip'));
     },
   },
@@ -394,10 +394,13 @@ export const SCREENS = [
   {
     name: 'team', mode: 'cli',
     async open(app) {
-      if (!(await app.evaluate(has(tid('team-panel'))))) await app.click(tid('team-toggle'));
-      await app.until(has(tid('team-panel')), 'team panel');
+      await seedTeam(app);
+      await openRight(app, 'team');
+      // Without a task: the tab stays where it was opened.
+      await updateState(app, `(st) => ({ ...st, automation: { ...st.automation, tasks: [] } })`);
+      await app.until(has(tid('team-empty')), 'the tab without tasks');
     },
-    async close(app) { if (await app.evaluate(has(tid('team-panel')))) await app.click(tid('team-toggle')); },
+    close: closeRight,
   },
   {
     name: 'limits', mode: 'cli',
@@ -546,14 +549,14 @@ export const SCREENS = [
     name: 'team-task', mode: 'cli',
     async open(app) {
       await seedTeam(app);
-      if (!(await app.evaluate(has(tid('team-panel'))))) await app.click(tid('team-toggle'));
-      await app.until(has(tidStart('team-task-')), 'team tasks');
+      await openRight(app, 'team');
+      await app.until(`${has(tidStart('team-task-'))} || ${has(tid('team-detail'))}`, 'the tasks');
       if (!(await app.evaluate(has(tid('team-detail'))))) await app.click(tidStart('team-task-'));
       await app.until(has(tid('team-detail')), 'the open task');
       await app.parkMouse();
     },
     async close(app) {
-      if (await app.evaluate(has(tid('team-panel')))) await app.click(tid('team-toggle'));
+      await closeRight(app);
       await updateState(app, `(st) => ({ ...st, automation: { ...st.automation, tasks: [] } })`);
     },
   },

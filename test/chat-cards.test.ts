@@ -365,6 +365,12 @@ describe('chat cards', () => {
     expect(stamp(2025, 10, 3, 9, 30)).toContain('2025');
   });
 
+  it('says a notice of an earlier build in the words it has now', async () => {
+    const key = 'Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.';
+    mounted = await mount(row('notice', { kind: 'notice', id: 'notice:0', level: 'warning', key, params: { provider: 'Claude' } }));
+    expect(mounted.container.textContent).toBe('I cannot ask for your permission right now, so I refuse everything that needs it. Try in a new chat.');
+  });
+
   it('shows messages and notices', async () => {
     const user = { kind: 'user', id: 'u1', turnId: 't:1', text: 'Fix <b>it</b>\nplease', attachments: [{ kind: 'path', path: 'src/main.rs', mime: null }], at: 1 };
     mounted = await mount(row('user', user));
