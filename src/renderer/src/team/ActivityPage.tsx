@@ -1,9 +1,11 @@
 /** What happened in the project: the tasks, the messages and what agents did with unimux itself. */
 import { useMemo } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
+import { CONTROL_ACTION } from '../../../shared/control';
 import { activityDetail, activityOf } from '../../../shared/teamPanel';
 import { shownTitle } from '../agent/machineLine';
 import { useStore } from '../store';
+import { ControlSteps } from './ControlSteps';
 import { clock, Name, Page } from './parts';
 import type { Team } from './useTeam';
 
@@ -14,6 +16,7 @@ const WORDS: Readonly<Record<string, MessageKey>> = {
   agents_added: 'Więcej agentów', agent_updated: 'Zmieniony agent', snippet: 'Zapisano w Bibliotece', preset: 'Zapisano szablon',
   app_ok: 'Akcja w unimux', app_denied: 'Odmowa', app_failed: 'Nieudana akcja',
   agent_spawn: 'Agent uruchomił agenta', agent_spawn_refused: 'Odmowa uruchomienia agenta', agent_spawn_denied: 'Uruchomienie agenta odrzucone', agents_stopped: 'Zatrzymano agentów',
+  [CONTROL_ACTION]: 'Sterowanie komputerem',
 };
 const isTold = (action: string): boolean => action in WORDS;
 
@@ -40,6 +43,7 @@ export function ActivityPage({ team, onBack }: { team: Team; onBack(): void }) {
                   <span className="team-event-word">{tr(WORDS[event.action])}</span>
                   <time className="team-age">{clock(event.createdAt, team.language)}</time>
                   {detail && <span className="team-event-detail" title={detail}>{detail}</span>}
+                  {event.action === CONTROL_ACTION && <ControlSteps id={event.id} />}
                 </li>
               );
             })}

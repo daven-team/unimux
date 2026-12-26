@@ -71,10 +71,12 @@ function CallInput({ dialog: { input, prompt } }: { dialog: Extract<McpDialog, {
 export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'confirm' }> }) {
   const { tr } = useI18n();
   const name = useAskerName(dialog);
-  const action = actionText(dialog, tr);
+  // A use of a program is asked about in a whole sentence.
+  const isSentence = dialog.actionKey.startsWith('{name} ');
+  const action = actionText(isSentence ? { ...dialog, params: { ...dialog.params, name } } : dialog, tr);
   return <>
     <Asker dialog={dialog} name={name} />
-    <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
+    <p className="mcp-app-text">{isSentence ? action : tr('Agent {name} chce: {action}', { name, action })}</p>
     {dialog.notes?.map((note, i) => <p key={i} className="mcp-app-text" data-testid="mcp-app-note">{visibleText(tr(note.key as MessageKey, note.params))}</p>)}
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} />}

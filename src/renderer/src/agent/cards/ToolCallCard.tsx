@@ -1,10 +1,12 @@
 import { useContext } from 'react';
+import { controlStepOf, screenOf } from '../../../../shared/control';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
 import { cx } from '../../ui/cx';
 import { Spinner } from '../../ui/Spinner';
 import { AnsweredQuestions, questionsOfCall } from './AnsweredQuestions';
 import type { CardProps } from './entries';
+import { visibleText } from '../../dashboard/scriptText';
 import { StepPictures } from './StepPictures';
 import { RefusedSteps } from './threadContext';
 
@@ -14,6 +16,18 @@ export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall
   const isRefused = useContext(RefusedSteps).has(item);
   const isError = item.isError && !isRefused;
   const asked = questionsOfCall(item);
+  const control = controlStepOf(item);
+  if (control) {
+    // The line above says what it did; here is all of what was typed and what the program showed.
+    const screen = screenOf(item);
+    return (
+      <div className="chat-step">
+        {control.text && <div className="chat-step__input">{visibleText(control.text)}</div>}
+        {screen && <div className="chat-step__result">{visibleText(screen)}</div>}
+        <StepPictures items={media} />
+      </div>
+    );
+  }
   return (
     <div className={cx('chat-step', isError && 'chat-step--danger')}>
       <div className="chat-step__head">

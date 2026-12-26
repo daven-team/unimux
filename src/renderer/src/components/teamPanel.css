@@ -69,4 +69,7 @@ p.team-notice { padding: 0 var(--space-4); }
 .team-event { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; column-gap: var(--space-4); align-items: baseline; }
 .team-event > .team-who { color: var(--text-primary); }
 .team-event-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-control { grid-column: 1 / -1; min-width: 0; }
+.team-control-steps { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-2) 0 0; padding: 0 var(--space-4); list-style: none; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.team-control-steps img { display: block; max-width: 100%; margin-top: var(--space-2); border-radius: var(--radius-sm); }
 .team-event-detail { grid-column: 1 / -1; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
