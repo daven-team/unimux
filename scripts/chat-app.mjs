@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { standInClis } from './app-env.mjs';
 import { seedState, seedTrust } from './chat-seed.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
+import { ensureShots } from './real-app.mjs';
 import { connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -15,7 +16,8 @@ const SCENARIOS = resolve(import.meta.dirname, '../src-tauri/crates/unimux-fakea
 
 /**
  * Makes the folders and the saved state in `scratch`; `agentMode` and `settings`: what differs from the defaults. Without
- * `trusted` the user is asked about the project first.
+ * `trusted` the user is asked about the project first. The home has a login of Claude: a message of somebody who is signed out
+ * waits for the sign-in.
  */
 export function seedChatApp(scratch, { agentMode = {}, settings = {}, trusted = true } = {}) {
   const dataDir = join(scratch, 'data');
@@ -23,8 +25,23 @@ export function seedChatApp(scratch, { agentMode = {}, settings = {}, trusted = 
   mkdirSync(project, { recursive: true });
   const { projectId } = seedState(dataDir, { projectPath: project, settings: { ...settings, agentMode } });
   if (trusted) seedTrust(dataDir, project);
+  seedLogin(join(scratch, 'home'));
   return { scratch, dataDir, project, projectId };
 }
+
+/** A made-up login of Claude; `startChatApp` keeps it away from the vendor. */
+function seedLogin(home) {
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude', '.credentials.json'), js({
+    claudeAiOauth: { accessToken: 'fake-access-chat', refreshToken: 'fake-refresh-chat', expiresAt: Date.now() + 24 * 3_600_000, scopes: ['user:inference'], subscriptionType: 'max' },
+  }));
+  writeFileSync(join(home, '.claude.json'), js({
+    oauthAccount: { emailAddress: 'chat@example.com', organizationName: 'Chat', accountUuid: 'fake-uuid-chat', organizationUuid: 'fake-org-chat' }, projects: {},
+  }));
+}
+
+/** Nobody answers here: the limits of the made-up login are never asked for at the vendor. */
+const NO_LIMITS = { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
 
 /**
  * The scenario `name` of the fake Claude at `rate` words a second, as a file for `UNIMUX_FAKE_SCENARIO_FILE`, and the text of
@@ -66,7 +83,7 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   const child = launchApp({
     dataDir: seed.dataDir, scratch: seed.scratch, port,
     // The pages offer a provider only when its CLI is installed; a script with a PATH of its own brings one.
-    extraEnv: { MC_FAKE_PROVIDERS: fakes, CLAUDE_CONFIG_DIR: null, ...(env.PATH === undefined && standInClis(seed.scratch)), ...env },
+    extraEnv: { MC_FAKE_PROVIDERS: fakes, ...NO_LIMITS, CLAUDE_CONFIG_DIR: null, ...(env.PATH === undefined && standInClis(seed.scratch)), ...env },
   });
   onChild(child);
   const page = await connectPage(port, { timeoutMs: 60000 });
@@ -120,6 +137,16 @@ function uiOf(page) {
       el.click();
       return true;
     })()`),
+    /** Writes a picture of the window for a look by hand; `size` holds only while it is taken. */
+    async shot(name, size = null) {
+      if (size) await page.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false });
+      await sleep(400);
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+      const file = join(ensureShots(), `${name}.png`);
+      writeFileSync(file, Buffer.from(data, 'base64'));
+      if (size) await page.send('Emulation.clearDeviceMetricsOverride');
+      return file;
+    },
     async press(key, windowsVirtualKeyCode) {
       const params = { key, code: key, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode };
       await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...params });
@@ -173,6 +200,7 @@ function uiOf(page) {
     },
     /** Chooses an agent under "+" on top of the list; `agent` is the end of the test id. */
     async newFrom(agent = 'chat-builtin-claude') {
+      await ui.see(tidStart('agent-item-'), 'the agents in the list');
       await ui.click(tid('list-new'));
       await ui.see(tid(`list-new-${agent}`), `${agent} under "+"`);
       await ui.click(tid(`list-new-${agent}`));

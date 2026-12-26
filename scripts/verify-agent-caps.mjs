@@ -7,7 +7,7 @@
 //   3. nesting 2 (set in Settings) and one start a minute: the first start goes, the second is refused with `rateMinute`;
 //   4. Activity has the start and both refusals;
 //   5. automation paused: refused with `paused`;
-//   6. File > "Stop all agents" and its confirmation stop the started thread, and Activity says so;
+//   6. File > "Stop agents started by agents…" and its confirmation stop the started thread, and Activity says so;
 //   7. nothing new in the real profile.
 // Prints `ok   <check>` for each and `verify-agent-caps: ok` at the end. Exit code 1 at the first check that fails.
 //
@@ -27,6 +27,8 @@ import { tid } from './testids.mjs';
 const js = JSON.stringify;
 const windows = process.platform === 'win32';
 const CELL = 'caps-cell';
+/** The entry of the File menu, by its name in English. */
+const STOP = 'Stop agents started by agents';
 const CAPS = { perProject: 5, maxDepth: 0, perMinute: 1, perDay: 40 };
 const ok = (line) => console.log(`ok   ${line}`);
 
@@ -110,6 +112,7 @@ async function check({ page, chat, ui }, client) {
   const shown = [];
   for (const row of ['capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']) shown.push(await page.evaluate(`${field(row)}.value`));
   assert.deepEqual(shown, Object.values(CAPS).map(String));
+  await ui.shot('caps-settings');
   ok(`Settings shows the saved limits (${shown.join(', ')})`);
 
   await refusedWith('depthLimit', 1, /cannot start agents at this depth/);
@@ -138,18 +141,20 @@ async function check({ page, chat, ui }, client) {
   // The titles of the menu bar open on the press, not on the click.
   await page.evaluate(`document.querySelector('[data-menu="file"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))`);
   await ui.see(tid('context-menu'), 'the File menu');
+  await ui.shot('caps-file-menu');
   await page.evaluate(`(() => {
     const items = [...document.querySelectorAll(${js(`${tid('context-menu')} [role="menuitem"]`)})];
-    const item = items.find((el) => el.textContent.includes('Stop all agents'));
-    if (!item) throw new Error('no "Stop all agents" in ' + items.map((el) => el.textContent).join(', '));
+    const item = items.find((el) => el.textContent.includes(${js(STOP)}));
+    if (!item) throw new Error('no "' + ${js(STOP)} + '" in ' + items.map((el) => el.textContent).join(', '));
     item.click();
     return true;
   })()`);
   await ui.see(tid('confirm-ok'), 'the confirmation');
+  await ui.shot('caps-stop-question');
   await ui.click(tid('confirm-ok'));
   await status('stopped');
   assert.deepEqual(await activity('agents_stopped', 1), ['1']);
-  ok('File > Stop all agents stops the started thread, and Activity has agents_stopped');
+  ok('File > Stop agents started by agents stops the started thread, and Activity has agents_stopped');
 }
 
 async function main() {

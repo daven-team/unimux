@@ -209,7 +209,10 @@ async function main() {
     writeScenario(scenario);
     const env = { MC_FEATURES: 'agentMode=on', UNIMUX_FAKE_SCENARIO_FILE: scenario };
     const app = await startChatApp(seed, { env, onChild: (c) => { child = c; } });
-    await check(app, seed);
+    await check(app, seed).catch(async (error) => {
+      console.error(`picture: ${await app.ui.shot('conductor-failed')}`);
+      throw error;
+    });
     assert.ok(await quitApp({ child, evaluate: app.page.evaluate }), 'the app did not quit by itself');
     app.page.close();
     assert.equal(realProfileMarkers().join('\n'), markers, 'the real profile changed');

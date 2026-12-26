@@ -5,7 +5,7 @@
 // UNIMUX_FAKE_SCENARIO=slow-stream (the first turn must last until the app is back in CLI mode).
 import { mainControl } from '../real-app.mjs';
 import { sleep, waitFor } from '../tauri-app.mjs';
-import { tid } from '../testids.mjs';
+import { tid, tidStart } from '../testids.mjs';
 
 const js = JSON.stringify;
 const TITLE = 'Alerts of a chat thread';
@@ -46,6 +46,8 @@ export async function checkAlerts(page) {
   await main.recorded('notify');
 
   await click('mode-switch-agent');
+  // Right after the start the list has no agents yet.
+  await waitFor(page, `!!document.querySelector(${js(tidStart('agent-item-'))})`, 30000, 'the agents in the list');
   await click('list-new');
   await click('list-new-chat-builtin-claude');
   await waitFor(page, `!!${element('chat-composer')}`, 15000, 'the composer');

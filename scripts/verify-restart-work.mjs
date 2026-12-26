@@ -26,6 +26,8 @@ const HELPER = 'unimux:helper';
 const STEP = 'write-notes';
 /** How long after the start of the turn its limit resets: the restart has to fit in. */
 const RESET_SECONDS = 90;
+/** What the stand-in of a cell prints once it runs. */
+const READY = 'stand-in-is-running';
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -64,6 +66,7 @@ class Run {
     writeFileSync(script, `import { appendFileSync } from 'node:fs';
 if (process.argv.includes('--version')) { console.log('2.1.318 (Claude Code)'); process.exit(0); }
 appendFileSync(${js(this.starts)}, (process.env.MC_CELL_ID ?? '?') + '\\n');
+console.log(${js(READY)});
 setInterval(() => {}, 1 << 30);
 `);
     const file = join(dir, WINDOWS ? 'claude.cmd' : 'claude');
@@ -92,10 +95,17 @@ setInterval(() => {}, 1 << 30);
     assert(isGone, 'the app did not quit by itself');
   }
 
+  /** The cell runs what this page started in it: a start gives the cell a new token and ends the one before, with its calls. */
+  settled() {
+    const terminal = `window.__mc.terminals.xterm(${js(this.asker)})?.buffer.active`;
+    return waitFor(this.page, `(() => { const lines = ${terminal}; return !!lines && Array.from({ length: lines.length }, (_, y) => lines.getLine(y)?.translateToString(true)).some((line) => line?.includes(${js(READY)})); })()`, 60000, 'the agent of the cell');
+  }
+
   /** Calls a unimux tool as the agent of the cell. */
   async tool(name, args) {
     if (!this.client) {
       const info = await waitFor(this.page, 'window.mc.getMcpInfo().then((info) => info.running && info)', 20000, 'the MCP server');
+      await this.settled();
       const { token } = await bridgeCall(this.page.evaluate, 'mcp-token', { cell: this.asker });
       this.client = new Client({ name: 'verify-restart-work', version: '1' }, { capabilities: {} });
       await this.client.connect(new StreamableHTTPClientTransport(new URL(info.url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));

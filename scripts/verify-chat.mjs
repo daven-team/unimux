@@ -12,6 +12,7 @@
 //   usage            what turns, threads and agents cost (chat-checks/costs.mjs)
 //   alerts           the notifications of a thread while the app shows CLI mode (chat-checks/alerts.mjs)
 //   resume           a restart brings the open thread back and its session goes on; the note about Claude shows once
+// Pictures: chat-*.png, and chat-failed.png of the window when a phase fails.
 // Prints `ok <phase>` for each and `verify-chat: ok (<phases>)` at the end. Exit code 1 at the first phase that fails, or when
 // the real profile was touched.
 //
@@ -62,11 +63,12 @@ class Run {
   seed = seedChatApp(this.scratch, { settings: { agentModeNoticeSeen: true } });
   child = null;
   page = null;
+  ui = null;
 
   /** Starts the app with `env` for the fakes. */
   async start(env = {}, seed = this.seed) {
     const app = await startChatApp(seed, { env, onChild: (child) => { this.child = child; } });
-    this.page = app.page;
+    [this.page, this.ui] = [app.page, app.ui];
     return app;
   }
 
@@ -173,6 +175,7 @@ async function fileEdit(run) {
   assert(!(await ui.has(tid('git-diff-line'))), 'a diff is open before anybody asked');
   await ui.click(tid(`chat-step-toggle-${change.id}`));
   await ui.see(`${card} ${tid('git-diff-line')}`, 'the lines of the diff');
+  await ui.shot('chat-diff');
 }
 
 async function approval(run) {
@@ -184,6 +187,7 @@ async function approval(run) {
 
   const first = await ui.request();
   await focused(first);
+  await ui.shot('chat-approval');
   await ui.click(tid('approval-option-allowOnce'));
   let model = await ui.turns(thread, 1);
   assertCompleted(model);
@@ -210,6 +214,7 @@ async function question(run) {
   await ui.openAgentMode();
   const thread = await ui.newThread('store the data');
   const id = await ui.request();
+  await ui.shot('chat-question');
   assert(!(await ui.has(tid(`question-submit-${id}`))), 'an answer could be sent before a choice');
   // The first one, with a click of a mouse: only that is an answer by itself, a choice by keyboard waits for Enter.
   await page.evaluate(`document.querySelector(${js(tidStart('question-choice-'))}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))`);
@@ -238,6 +243,8 @@ async function slowStream(run) {
   await ui.model(thread, 'the new order of the queue', (m, id) => m.queue.length === 2 && m.queue[0].id === id, second.id);
   const shown = await page.evaluate(`[...document.querySelectorAll(${js(`${tid('chat-queue')} ${tidStart('chat-queue-item-')}`)})].map((el) => el.dataset.testid)`);
   assert(shown.join() === `chat-queue-item-${second.id},chat-queue-item-${first.id}`, `the queue shows ${shown.join()}`);
+
+  await ui.shot('chat-queue');
 
   const next = await ui.model(thread, 'the turn of the message that is first now', (m, text) =>
     m.working && m.entries.filter((e) => e.kind === 'turnEnd').length === 1
@@ -301,9 +308,11 @@ async function crashMidTurn(run) {
   const after = await settledReading(page);
   assert(after.row === before.row && Math.abs(after.offset - before.offset) <= 1, `the list went from ${js(before)} to ${js(after)}`);
 
+  await ui.shot('chat-new-messages');
   await ui.click(tid('chat-new-messages'));
   await ui.see(tid(`chat-error-${turnId}`), 'the error of the failed turn');
   await ui.gone(tid('chat-new-messages'), 'button to the new messages');
+  await ui.shot('chat-error');
 }
 
 async function usage(run) {
@@ -334,6 +343,7 @@ async function folderTrust(run) {
   await ui.say('hello');
   await ui.see(tid('folder-trust-path'), 'the question about the folder');
   assert((await ui.text(tid('folder-trust-files'))) === '.mcp.json', 'the question names the files of the folder');
+  await ui.shot('chat-folder-trust');
   await answerCard(ui, 'first-send-later');
   assert((await run.page.evaluate(`document.querySelector(${js(tid('chat-composer'))}).value`)) === 'hello', 'the message stays in the composer');
   assert((await chat.call('list')).length === 0, 'a thread was made without trust');
@@ -416,6 +426,7 @@ async function main() {
     const after = realProfileMarkers().join('\n');
     assert(after === markers, `before:\n${markers}\nafter:\n${after}`);
   } catch (error) {
+    if (run.child) console.error(`picture: ${await run.ui?.shot('chat-failed').catch((e) => e.message)}`);
     throw new Error(`${current}: ${error.message}`);
   } finally {
     await killAppTreeAndWait(run.child);
