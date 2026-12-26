@@ -125,6 +125,7 @@ export const connectionOf = (ref: DbTabRef | undefined): DbConnection | undefine
 
 // ── opening tabs ────────────────────────────────────────────────────────────
 
+/** `text`: a script to begin with. It is no work of the user until they change it, so the tab remembers it (`diskText`) to close without a question. */
 function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', here = false, mode: OpenMode = 'keep'): string {
   initDb();
   const id = dbTabId(ref);
@@ -133,7 +134,7 @@ function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', h
   if (away) { window.mc.detach.focus(away.id); return id; }
   setUi({ settingsActive: false });
   leaveMainViews();
-  placeTab(id, (): FileDocument => ({ id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false }), mode);
+  placeTab(id, (): FileDocument => ({ id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: text, status: 'ready', saving: false, error: null, wrap: false }), mode);
   activateFile(id);
   return id;
 }
@@ -552,7 +553,7 @@ async function confirmClose(doc: FileDocument): Promise<boolean> {
       if (choice !== 'rollback') return false;
       return true;
     }
-    if (doc.text.trim() && doc.text !== doc.savedText) {
+    if (doc.text.trim() && doc.text !== doc.savedText && doc.text !== doc.diskText) {
       const choice = await askChoice(tr('Zamknąć skrypt SQL?'), tr('Tekst zapytania w karcie {name} zostanie utracony.', { name: doc.name }), [
         { label: tr('Zamknij bez zapisywania'), value: 'discard', danger: true },
       ]);

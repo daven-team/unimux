@@ -229,16 +229,9 @@ async function saveString(p: ValueProps, tr: Tr, d: { mode: StringMode; text: st
     return store(value);
   }
   if (d.mode === 'json') {
-    // The stored formatting is kept (pretty or compact); any other style is not rewritten without asking.
-    const plan = jsonSaveText(d.stored, d.text);
-    if (plan.kind === 'invalid') { toast(tr('Nieprawidłowy JSON: {error}', { error: jsonError(d.text) ?? '' }), 'error'); return false; }
-    if (plan.kind === 'save') return store(plan.text);
-    const choice = await askChoice(tr('Jak zapisać JSON?'), `${tr('Zapisana wartość ma własne formatowanie. Zapis z widoku JSON je zmieni.')}\n${p.where}`, [
-      { label: tr('Sformatowany'), value: 'pretty', primary: true }, { label: tr('Kompaktowy'), value: 'compact' },
-    ]);
-    if (choice === 'pretty') return store(plan.pretty);
-    if (choice === 'compact') return store(plan.compact);
-    return false;
+    const text = jsonSaveText(d.stored, d.text);
+    if (text === null) { toast(tr('Nieprawidłowy JSON: {error}', { error: jsonError(d.text) ?? '' }), 'error'); return false; }
+    return store(text);
   }
   const value = savedText(d.text, d.eol);
   return value === null ? false : store(value);

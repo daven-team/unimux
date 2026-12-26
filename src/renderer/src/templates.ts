@@ -94,7 +94,13 @@ export async function deleteTemplate(templateId: string): Promise<void> {
   if (ok === 'delete') update((st) => removePreset(st, templateId));
 }
 
-/** The menu of one template (the grid dialog's chips): rename, update from the project's grid on screen, delete. */
+/** A template is there for every project; its menu keeps it to one, and gives it back. */
+const setTemplateProject = (templateId: string, projectId: string | undefined): void => update((st) => {
+  const template = st.presets.find((p) => p.id === templateId);
+  return template ? upsertPreset(st, { ...template, projectId }) : st;
+});
+
+/** The menu of one template (the grid dialog's chips): rename, update from the project's grid on screen, which projects have it, delete. */
 export function templateMenuItems(template: Preset, projectId: string): MenuItem[] {
   const project = getS().projects.find((p) => p.id === projectId);
   const tab = project?.tabs.find((t) => t.id === project.activeTabId);
@@ -102,6 +108,9 @@ export function templateMenuItems(template: Preset, projectId: string): MenuItem
     { header: template.name },
     { id: 'rename', label: tr('Zmień nazwę'), onSelect: () => void renameTemplate(template.id) },
     { id: 'update', label: tab ? tr('Zaktualizuj z siatki „{name}”', { name: tab.name }) : tr('Zaktualizuj z bieżącej siatki'), disabled: !tab, onSelect: () => { if (tab) updateTemplateFromGrid(template.id, projectId, tab.id); } },
+    template.projectId
+      ? { id: 'everywhere', label: tr('Pokaż we wszystkich projektach'), onSelect: () => setTemplateProject(template.id, undefined) }
+      : { id: 'only-here', label: tr('Pokaż tylko w tym projekcie'), onSelect: () => setTemplateProject(template.id, projectId) },
     { separator: true },
     { id: 'remove', label: tr('Usuń szablon'), danger: true, onSelect: () => void deleteTemplate(template.id) },
   ];

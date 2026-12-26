@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GitFileChange, GitOpResult, GitResult, GitStatus } from '../../../shared/git';
 import { useI18n } from '../i18n';
-import { askChoice, toast } from '../store';
+import { toast } from '../store';
 import { openFile } from '../files';
 import { setCommitDraft, useCommitDraft } from '../git/commitDraft';
 import {
@@ -56,6 +56,9 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   const toggleGroup = (id: ChangeGroup) => setFolded((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const groups = useMemo(() => groupChanges(status.files), [status.files]);
   const committable = hasCommittable(groups);
+  // With nothing added by hand the button takes every change, and says so.
+  const takesAll = groups.staged.length === 0 && groups.changed.length > 0;
+  const commitLabel = takesAll ? tr('Zatwierdź wszystko') : tr('Commit');
 
   const stage = (paths: string[], all = false) => void run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
   const unstage = (paths: string[], all = false) => void run('Unstage', () => window.mc.git.unstage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
@@ -63,8 +66,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   /**
    * The Commit button and its shortcut: commits what is staged; without a message it asks for one,
-   * without staged files it offers to add everything first, never while conflicts are left. `andPush` pushes afterwards (with the
-   * usual confirmation).
+   * with nothing staged it commits everything, as the button says then, never while conflicts are left. `andPush` pushes afterwards
+   * (with the usual confirmation).
    */
   const commitNow = async (andPush = false) => {
     const plan = commitPlan(message, groups);
@@ -72,8 +75,6 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     if (plan === 'nothing') { toast(tr('Brak zmian do zatwierdzenia.')); return; }
     if (plan === 'ask') { messageBox.current?.focus(); toast(tr('Wpisz opis commita.')); return; }
     if (plan === 'stage-all') {
-      const choice = await askChoice(tr('Dodać wszystkie zmiany do commita?'), tr('Żadne pliki nie są jeszcze dodane. Wszystkie zmiany (także nowe pliki) zostaną dodane i zatwierdzone razem.'), [{ label: tr('Dodaj i zatwierdź'), value: 'all', primary: true }]);
-      if (choice !== 'all') return;
       if (!await run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths: [], all: true, ...opts }), true)) return;
     }
     const ok = await run('Commit', () => window.mc.git.commit(projectId, { requestId: newRequestId(), message, ...opts }));
@@ -83,8 +84,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   };
 
   const openCommitMenu = (button: HTMLElement) => openMenuAt(button, [
-    { id: 'commit', label: tr('Commit'), icon: 'commit', onSelect: () => void commitNow() },
-    { id: 'commit-push', label: tr('Commit i wyślij'), icon: 'upload', onSelect: () => void commitNow(true) },
+    { id: 'commit', label: commitLabel, icon: 'commit', onSelect: () => void commitNow() },
+    { id: 'commit-push', label: takesAll ? tr('Zatwierdź wszystko i wyślij') : tr('Commit i wyślij'), icon: 'upload', onSelect: () => void commitNow(true) },
   ]);
 
   const letterOfGroup = (id: ChangeGroup, file: GitFileChange): Letter => (id === 'conflict' ? CONFLICT_LETTER : id === 'staged' ? letterOf(file.x) : letterOf(file.untracked ? '?' : file.y));
@@ -177,7 +178,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   const commitButton = (
     <div className="git-split">
-      <Button variant="primary" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>{tr('Commit')}</Button>
+      <Button variant="primary" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(takesAll ? tr('Zatwierdź wszystkie zmiany, także nowe pliki') : tr('Zatwierdź dodane pliki'), 'git.commit')}>{commitLabel}</Button>
       {onPush && (
         <Button variant="primary" icon="chevron-down" className="git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu" />
       )}

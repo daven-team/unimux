@@ -1,3 +1,12 @@
 // What several parts of the app say in the calm look and no other table has.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const calmMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const calmMessages = {
+  // The commit button while nothing is added by hand.
+  'Zatwierdź wszystko': ['Commit everything', 'Alles committen', 'Confirmar todo', 'Tout valider', 'Confirmar tudo'],
+  'Zatwierdź wszystko i wyślij': ['Commit everything and push', 'Alles committen und senden', 'Confirmar todo y enviar', 'Tout valider et envoyer', 'Confirmar tudo e enviar'],
+  'Zatwierdź wszystkie zmiany, także nowe pliki': ['Commit all changes, new files too', 'Alle Änderungen committen, auch neue Dateien', 'Confirmar todos los cambios, también los archivos nuevos', 'Valider toutes les modifications, nouveaux fichiers compris', 'Confirmar todas as alterações, também os ficheiros novos'],
+  // Which projects have a template.
+  'Pokaż we wszystkich projektach': ['Show in all projects', 'In allen Projekten zeigen', 'Mostrar en todos los proyectos', 'Afficher dans tous les projets', 'Mostrar em todos os projetos'],
+  'Pokaż tylko w tym projekcie': ['Show only in this project', 'Nur in diesem Projekt zeigen', 'Mostrar solo en este proyecto', 'Afficher uniquement dans ce projet', 'Mostrar apenas neste projeto'],
+  'Zamknąć komórkę z osobną kopią plików?': ['Close the cell with a separate copy of the files?', 'Zelle mit eigener Kopie der Dateien schließen?', '¿Cerrar la celda con una copia aparte de los archivos?', 'Fermer la cellule avec une copie séparée des fichiers ?', 'Fechar a célula com uma cópia separada dos ficheiros?'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

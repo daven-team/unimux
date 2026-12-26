@@ -184,14 +184,17 @@ export function jsonError(text: string): string | null {
 }
 
 /**
- * JSON re-indented (indent > 0) or compacted (0) without parsing values: numbers keep every digit (a big integer must not be
- * rounded by a reformat), strings keep their escapes. Returns null for text that is not valid JSON.
+ * JSON re-indented (by so many spaces, or by a text like a tab), compacted (0) or on one line with spaces ('line') without parsing
+ * values: numbers keep every digit (a big integer must not be rounded by a reformat), strings keep their escapes. Returns null for
+ * text that is not valid JSON.
  */
-export function formatJson(text: string, indent = 2): string | null {
+export type JsonStyle = number | 'line' | { indent: string };
+export function formatJson(text: string, style: JsonStyle = 2): string | null {
   if (jsonError(text) !== null) return null;
   let out = '';
   let depth = 0;
-  const pad = (n: number) => (indent > 0 ? `\n${' '.repeat(indent * n)}` : '');
+  const unit = typeof style === 'number' ? ' '.repeat(style) : style === 'line' ? '' : style.indent;
+  const pad = (n: number) => (unit ? `\n${unit.repeat(n)}` : '');
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === '"') {
@@ -209,8 +212,8 @@ export function formatJson(text: string, indent = 2): string | null {
     } else if (c === '}' || c === ']') {
       depth--;
       out += pad(depth) + c;
-    } else if (c === ',') out += `,${pad(depth)}`;
-    else if (c === ':') out += indent > 0 ? ': ' : ':';
+    } else if (c === ',') out += style === 'line' ? ', ' : `,${pad(depth)}`;
+    else if (c === ':') out += unit || style === 'line' ? ': ' : ':';
     else if (!/\s/.test(c)) out += c;
   }
   return out;
@@ -482,16 +485,18 @@ export function afterConsoleError(error: string, argv: readonly RedisData[], con
   return { kind: 'error' };
 }
 
-/**
- * The text to save from the JSON view: a stored value already in the pretty (2 spaces) or compact form keeps that form; any
- * other formatting (4 spaces, tabs, one line with spaces) is not rewritten silently: `ask` (pretty or compact).
- */
-export type JsonSave = { kind: 'save'; text: string } | { kind: 'ask'; pretty: string; compact: string } | { kind: 'invalid' };
+/** How a stored JSON text is written: its indentation, one line with spaces, or one without. */
+function jsonStyle(stored: string): JsonStyle {
+  const indent = /^\s*[[{][^\S\n]*\r?\n([ \t]+)/.exec(stored)?.[1];
+  if (indent) return { indent };
+  // The start says it: a separator with a space after it, outside the texts.
+  return /[:,] /.test(stored.slice(0, 20_000).replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, '""')) ? 'line' : 0;
+}
 
-export function jsonSaveText(stored: string, edited: string): JsonSave {
-  const pretty = formatJson(edited, 2), compact = formatJson(edited, 0);
-  if (pretty === null || compact === null) return { kind: 'invalid' };
-  if (formatJson(stored, 2) === stored) return { kind: 'save', text: pretty };
-  if (formatJson(stored, 0) === stored) return { kind: 'save', text: compact };
-  return { kind: 'ask', pretty, compact };
+/** The text to save from the JSON view, written like the stored one; null when it is not JSON. Only spaces and line ends differ between the forms, never a value. */
+export function jsonSaveText(stored: string, edited: string): string | null {
+  const text = formatJson(edited, jsonStyle(stored));
+  if (text === null) return null;
+  const end = /\r?\n$/.exec(stored)?.[0] ?? '';
+  return (/\r\n/.test(stored) ? text.replace(/\n/g, '\r\n') : text) + end;
 }

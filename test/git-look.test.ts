@@ -24,6 +24,7 @@ const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
 let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
 let worktreesAnswer: ((prefer?: string) => Promise<unknown>) | null = null; let commitAnswer: Promise<unknown> | null = null; let statusReads = 0;
 let pullAnswer: unknown; let fetched: (() => unknown) | null = null; let pushAnswer: unknown;
+let branches: object[] = [];
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
@@ -33,7 +34,9 @@ beforeAll(async () => {
     status: async (_project: string, req: { worktree?: string }) => { statusOf = req.worktree; statusReads++; return ok(status); },
     // As the app answers: the folder that was asked for is marked.
     worktrees: async (_project: string, { prefer }: { prefer?: string }) => worktreesAnswer?.(prefer) ?? ok(worktrees.map((w) => ({ ...w, preferred: w.path === prefer }))),
-    branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }]),
+    branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }, ...branches]),
+    checkout: async (...args: unknown[]) => { calls.push(['checkout', ...args]); return ok({ message: 'done' }); },
+    stage: async (...args: unknown[]) => { calls.push(['stage', ...args]); return ok({ message: 'done' }); },
     log: async () => ok({ commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false }),
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
     diff: async () => ok(diff),
@@ -68,6 +71,7 @@ beforeAll(async () => {
 beforeEach(() => act(async () => {
   calls.length = 0;
   worktrees = [];
+  branches = [];
   worktreesAnswer = commitAnswer = fetched = null;
   pushAnswer = ok({ message: 'done' });
   statusOf = undefined;
@@ -226,6 +230,61 @@ describe('the Git panel', () => {
     await click(tid('git-submit')!);
     await until(() => calls.some((c) => c[0] === 'commit'));
     expect(calls).toMatchObject([['commit', 'p', { message: 'Fix it' }]]);
+  });
+
+  it('commits everything at the click when nothing is staged, as the button says, and asks before a push', async () => {
+    status = { ...status, upstream: 'origin/main', hasRemote: true, push: { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false }, files: [change('src/a.ts'), change('new.ts', { x: '?', y: '?', untracked: true })] };
+    await openPanel();
+    await until(() => tid('git-submit')?.textContent === 'Commit everything');
+    await typeInto(tid('git-message') as HTMLTextAreaElement, 'All of it');
+    await click(document.querySelector('.git-split-more')!);
+    await until(() => document.querySelector('[role="menu"]'));
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent!.startsWith('Commit everything and push'))!);
+    await until(() => store.getUi().dialog);
+    expect(calls).toMatchObject([['stage', 'p', { all: true }], ['commit', 'p', { message: 'All of it' }]]);
+    expect(store.getUi().dialog.title).toMatch(/^Push /);
+    await act(async () => { store.getUi().dialog.onChoose(null); });
+    expect(calls.some((c) => c[0] === 'push')).toBe(false);
+  });
+
+  it('names a commit of the staged files as before while some are staged', async () => {
+    await openPanel();
+    await until(() => tid('git-submit'));
+    expect(tid('git-submit')!.textContent).toBe('Commit');
+  });
+
+  describe('switching to another branch', () => {
+    const pick = async () => {
+      branches = [{ name: 'next', hash: 'b', current: false, remote: false, track: '' }];
+      await openPanel();
+      await until(() => document.querySelector('.git-branch'));
+      await click(document.querySelector('.git-branch')!);
+      await until(() => [...document.querySelectorAll('[role="menuitem"]')].some((el) => el.textContent === 'next'));
+      await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'next')!);
+    };
+
+    it('is done at the click in a clean folder', async () => {
+      status = { ...status, files: [] };
+      await pick();
+      await until(() => calls.length);
+      expect([calls[0].slice(0, 2), (calls[0][2] as any).branch, store.getUi().dialog]).toEqual([['checkout', 'p'], 'next', null]);
+    });
+
+    it('is refused while there are uncommitted changes', async () => {
+      await pick();
+      await until(() => toastRows.toastRows().length);
+      expect([calls, store.getUi().dialog]).toEqual([[], null]);
+    });
+
+    it('asks where it starts programs of the repository', async () => {
+      status = { ...status, files: [] };
+      trust = { state: 'trusted', keys: ['core.fsmonitor'] };
+      await pick();
+      await until(() => store.getUi().dialog);
+      expect([store.getUi().dialog.title, calls]).toEqual(['Switch to branch “next”?', []]);
+      await act(async () => { store.getUi().dialog.onChoose(null); });
+      expect(calls).toEqual([]);
+    });
   });
 
   it('keeps an unfinished message while the panel is closed, and empties it with the commit', async () => {

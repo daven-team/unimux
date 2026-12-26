@@ -8,7 +8,7 @@
 // here) and the detached windows' unsaved work (closeGuard.detachedWork).
 import { create } from 'zustand';
 import {
-  collectUpdateWork, hasUpdateWork, pendingText, stepUpdateWait, updateBlockers, updateWorkGroups, WAIT_TICK_MS,
+  collectUpdateWork, pendingText, stepUpdateWait, updateBlockers, updateWorkGroups, WAIT_TICK_MS,
   type Blocker, type UpdateText, type UpdateWaitState, type UpdateWork,
 } from '../../shared/updateWait';
 import type { UpdateState } from '../../shared/types';
@@ -122,16 +122,14 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
   try {
     if (useUpdateWait.getState().pending) { await askAboutWaiting(); return; }
     const work = await currentUpdateWork();
-    if (!hasUpdateWork(work)) { startUpdate(); return; }
     const now = Date.now();
     const blockers = updateBlockers(work, now, now);
-    const waits = blockers.length > 0;
+    // What is kept over the restart (drafts, staged edits, paused queues) needs no answer.
+    if (!blockers.length) { startUpdate(); return; }
     const intro = tr('Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.');
-    const choice = await askChoice(waits ? tr('Aktualizacja przerwie pracę w toku') : tr('Zaktualizować aplikację?'), intro, waits ? [
+    const choice = await askChoice(tr('Aktualizacja przerwie pracę w toku'), intro, [
       { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
       { label: tr('Zaktualizuj, gdy skończą'), value: 'wait', primary: true },
-    ] : [
-      { label: tr('Zaktualizuj'), value: 'now', primary: true },
     ], { groups: groupsOf(work) });
     if (choice === 'now') startUpdate();
     else if (choice === 'wait') waitThenUpdate(Date.now(), blockers);

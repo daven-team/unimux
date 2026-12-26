@@ -5,7 +5,7 @@ import { translate } from '../src/shared/i18n';
 import { defaultState } from '../src/shared/state';
 import type { AppState } from '../src/shared/types';
 import {
-  ASK_GRACE_MS, collectUpdateWork, hasUpdateWork, NO_UPDATE_WORK, pendingText, SETTLE_MS, stepUpdateWait, updateBlockers, updateWorkGroups,
+  ASK_GRACE_MS, collectUpdateWork, NO_UPDATE_WORK, pendingText, SETTLE_MS, stepUpdateWait, updateBlockers, updateWorkGroups,
   WAIT_MAX_MS, type UpdateWaitState, type UpdateWork, type WorkFacts,
 } from '../src/shared/updateWait';
 import type { CellStatus } from '../src/shared/status';
@@ -38,7 +38,7 @@ describe('what an update would interrupt', () => {
     s.projects[1].tabs[0].cells[0].promptQueue = undefined;
     const work = collectUpdateWork({ ...facts(), state: s });
     expect(work).toEqual(NO_UPDATE_WORK);
-    expect(hasUpdateWork(work)).toBe(false);
+    expect(updateBlockers(work, 0, 0).length > 0).toBe(false);
   });
 
   it('lists working agents of every window, agents waiting for an answer, queues and MCP tasks with the cell names', () => {
@@ -55,7 +55,7 @@ describe('what an update would interrupt', () => {
     expect(work.queued).toEqual([{ cellId: 'c', label: 'Writer', count: 2, paused: false }]);
     // A task counts only while its agent works or waits for the user.
     expect(work.tasks).toEqual([{ title: 'Write docs', label: 'Writer' }]);
-    expect(hasUpdateWork(work)).toBe(true);
+    expect(updateBlockers(work, 0, 0).length > 0).toBe(true);
   });
 
   it('lists and waits for threads and runs like for cells', () => {
@@ -69,7 +69,7 @@ describe('what an update would interrupt', () => {
     // A run whose thread is in the list already is not a second agent.
     expect(work.working).toEqual([{ cellId: '1', label: 'Thread 1' }, { cellId: 'own', label: 'Run own' }]);
     expect(work.asking).toEqual([{ cellId: '2', label: 'Thread 2', since: 1000 }]);
-    expect(hasUpdateWork(work)).toBe(true);
+    expect(updateBlockers(work, 0, 0).length > 0).toBe(true);
     expect(pendingText(updateBlockers(work, 1000, 1000)).params).toEqual({ count: 3 });
 
     // Only a thread works: the wait lasts until it is done, and a thread that asks holds it for its grace time.
@@ -77,7 +77,7 @@ describe('what an update would interrupt', () => {
     expect(stepUpdateWait({ startedAt: 0, quietSince: 0 }, only, SETTLE_MS * 2).action).toBe('wait');
     expect(updateBlockers(collect({ threads: [thread('2', 1000)], runs: [] }), 0, 1000 + ASK_GRACE_MS)).toEqual([]);
     // A run that waits goes on after the restart.
-    expect(hasUpdateWork(collect({ threads: [], runs: [{ ...run('w'), waits: true }] }))).toBe(false);
+    expect(updateBlockers(collect({ threads: [], runs: [{ ...run('w'), waits: true }] }), 0, 0).length > 0).toBe(false);
 
     // The cell that does the step of a run counts for it, whether it works or asks.
     const byCell = { threads: [], runs: [run('r', 'cell:a')] };
@@ -91,11 +91,11 @@ describe('what an update would interrupt', () => {
     expect(work).toMatchObject({ unsaved: ['notes.md'], unsavedAway: 2, saving: 1, transfers: 2, tx: 2, staged: 1, redis: 3, login: true, swap: false });
   });
 
-  it('asks only about things worth knowing: a paused queue alone does not ask', () => {
-    expect(hasUpdateWork({ ...NO_UPDATE_WORK, queued: [{ cellId: 'c', label: 'Writer', count: 1, paused: true }] })).toBe(false);
-    expect(hasUpdateWork({ ...NO_UPDATE_WORK, unsaved: ['a.ts'] })).toBe(true);
-    expect(hasUpdateWork({ ...NO_UPDATE_WORK, staged: 1 })).toBe(true);
-    expect(hasUpdateWork({ ...NO_UPDATE_WORK, swap: true })).toBe(true);
+  it('asks only about what is lost: what the restart keeps does not ask', () => {
+    const asks = (patch: Partial<UpdateWork>) => updateBlockers({ ...NO_UPDATE_WORK, ...patch }, 5, 5).length > 0;
+    expect([asks({ queued: [{ cellId: 'c', label: 'Writer', count: 1, paused: true }] }), asks({ unsaved: ['a.ts'], unsavedAway: 1 }), asks({ staged: 1 })]).toEqual([false, false, false]);
+    expect([asks({ asking: [{ cellId: 'c', label: 'Writer', since: 1 }] }), asks({ typed: ['x'] }), asks({ saving: 1 }), asks({ transfers: 1 }), asks({ tx: 1 }), asks({ redis: 1 }), asks({ swap: true }), asks({ login: true })])
+      .toEqual(Array(8).fill(true));
   });
 
   it('keeps the detached windows’ old reports and the editor counts apart', () => {

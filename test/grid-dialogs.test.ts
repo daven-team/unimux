@@ -316,9 +316,16 @@ describe('the new grid dialog', () => {
     await click(tid('dialog-grid-save-template')!);
     await typeInto(tid('dialog-prompt')!.querySelector('input')!, 'Mine');
     await press(document.activeElement!, 'Enter');
-    await click(all('[data-testid="dialog-choice"] button, [role="dialog"] button').find((b) => b.textContent === 'Globally')!);
-    const saved = store.getS().presets.find((p: any) => p.name === 'Mine');
-    expect([saved.cells.length, saved.projectId]).toEqual([4, undefined]);
+    // For every project, without another question: the menu of the template keeps it to one.
+    const saved = () => store.getS().presets.find((p: any) => p.name === 'Mine');
+    expect([saved().cells.length, saved().projectId]).toEqual([4, undefined]);
+    const { templateMenuItems } = await import(/* @vite-ignore */ `${base}templates`);
+    const scope = () => (templateMenuItems(saved(), 'p') as any[]).find((item) => /everywhere|only-here/.test(item.id));
+    expect(scope().label).toBe('Show only in this project');
+    await act(async () => { scope().onSelect(); });
+    expect([saved().projectId, scope().label]).toEqual(['p', 'Show in all projects']);
+    await act(async () => { scope().onSelect(); });
+    expect(saved().projectId).toBeUndefined();
     await act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, presets: st.s.presets.filter((p: any) => p.name !== 'Mine') } })); });
   });
 });

@@ -12,7 +12,7 @@ import type { Preset } from '../../../shared/types';
 import { openTab } from '../actions';
 import { agentProfile } from '../catalog/agentCells';
 import { useI18n } from '../i18n';
-import { askChoice, askText, closeModal, getS, toast, update, useStore } from '../store';
+import { askText, closeModal, getS, toast, update, useStore } from '../store';
 import { resolveTemplateCells, templateMenuItems } from '../templates';
 import { Button, Checkbox, Dialog, openMenu } from '../ui';
 import { MoreButton } from '../ui/MoreButton';
@@ -157,14 +157,9 @@ export function GridDialog({ projectId }: { projectId: string }) {
   const save = async () => {
     const name = await askText(tr('Nazwa szablonu'), loaded?.name ?? `${describeLayout(layout)} ${whoName(cells[0], hosts, profiles)}`);
     if (!name?.trim()) return;
-    const scope = await askChoice(tr('Gdzie zapisać szablon?'), tr('Szablon globalny jest dostępny we wszystkich projektach.'), [
-      { label: tr('Tylko ten projekt'), value: 'project' },
-      { label: tr('Globalnie'), value: 'global', primary: true },
-    ]);
-    if (!scope) return;
     if (getS().presets.length >= TEMPLATE_LIMITS.count) { toast(tr('Osiągnięto limit szablonów ({count}). Usuń któryś, żeby zapisać nowy.', { count: TEMPLATE_LIMITS.count }), 'error'); return; }
     const saved = cells.map((cell) => normalizeTemplateCell(cell) ?? { profileId: cell.profileId, worktree: false });
-    const preset: Preset = { id: uid(), name: name.trim().slice(0, TEMPLATE_LIMITS.name), layout, cells: saved, ...(scope === 'project' ? { projectId } : {}) };
+    const preset: Preset = { id: uid(), name: name.trim().slice(0, TEMPLATE_LIMITS.name), layout, cells: saved };
     update((st) => upsertPreset(st, preset));
   };
 
