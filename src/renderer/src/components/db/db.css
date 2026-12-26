@@ -18,7 +18,7 @@
 .db-group > .ui-tree-row__chevron { order: 2; }
 .db-group > .ui-tree-row__icon { min-width: 0; }
 .db-group > .ui-tree-row__text { flex: 0 1 auto; }
-.db-group-color { width: 8px; height: 8px; border-radius: var(--radius-xs); }
+.db-group-color { width: 8px; height: 8px; border-radius: calc(var(--radius-xs) / 2); }
 .db-group:not(:hover, .is-focus)[aria-expanded='true'] > .ui-tree-row__chevron > .ui-icon,
 /* The columns of a table are a seldom wish: its chevron shows where the pointer or the choice is. */
 .db-object:not(:hover, .is-focus, .is-selected)[aria-expanded='false'] > .ui-tree-row__chevron > .ui-icon { visibility: hidden; }
@@ -48,7 +48,7 @@
 
 /* Nothing to show, or no connection: one sentence in the middle and one button. */
 .db-middle { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-6); min-width: 0; padding: 0 var(--space-7) 6vh; text-align: center; }
-.db-middle > h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-medium); }
+.db-middle > h2 { margin: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-medium); }
 .db-middle > .is-danger { color: var(--status-danger); }
 .db-middle__details { max-width: 60ch; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; user-select: text; }
 
@@ -61,7 +61,7 @@
 .db-hcell { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; padding: 0 10px; overflow: hidden; background: var(--surface-page); cursor: pointer; white-space: nowrap; }
 .db-hcell.num { justify-content: flex-end; }
 .db-hcell:hover { color: var(--text-primary); }
-.db-hname { flex: 0 1 auto; min-width: 2em; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; }
+.db-hname { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; }
 .db-htype { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; }
 .db-sortdir { display: inline-flex; flex: none; align-items: center; font-size: var(--text-xs); }
 .db-sortdir.is-up > .ui-icon { transform: rotate(180deg); }
@@ -78,11 +78,11 @@
 .db-mark { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); }
 .db-gcell { position: absolute; top: 0; box-sizing: border-box; height: var(--row-h); padding: 0 10px; overflow: hidden; color: var(--text-primary); line-height: var(--row-h); text-overflow: ellipsis; user-select: none; white-space: nowrap; }
 .db-gcell.num { font-variant-numeric: tabular-nums; text-align: right; }
-.db-gcell.key { color: var(--text-secondary); }
+.db-gcell.key, .db-gcell.json { color: var(--text-secondary); }
 /* The key stays in place while the table scrolls sideways. What passes under it is covered by the page and the fill of its row. */
 .db-hcell.is-pinned, .db-gcell.is-pinned { position: sticky; z-index: 1; flex: none; }
 .db-grid.is-aside .db-grow > .db-rn, .db-grid.is-aside .db-gcell.is-pinned { background: linear-gradient(var(--row-fill), var(--row-fill)), var(--surface-page); }
-.db-grid.is-aside .db-hcell.is-pinned, .db-grid.is-aside .db-gcell.is-pinned { border-right: 1px solid var(--border-subtle); }
+.db-grid.is-aside .db-hcell.is-pinned, .db-grid.is-aside .db-gcell.is-pinned { padding-right: 9px; border-right: 1px solid var(--border-subtle); }
 .db-gcell.changed, .db-gcell.changed > .db-null { color: var(--accent-text); }
 .db-grow.deleted > .db-gcell, .db-grow.deleted .db-null { color: var(--text-muted); text-decoration: line-through; }
 .db-grow.deleted > .db-rn { color: var(--text-secondary); }
@@ -119,6 +119,13 @@ html[data-window-shown='false'] .db-reading { animation-play-state: paused; }
 .db-sql-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .db-sql-top, .db-sql-editor { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .db-sql-editor .cm-editor { flex: 1; min-width: 0; height: 100%; }
+/* The text stands right on the page: no gutter of its own, no bar over the line of the cursor, nothing to fold. */
+.db-sql-editor .cm-editor, .db-sql-editor .cm-editor .cm-gutters { background: var(--surface-page); }
+.db-sql-editor .cm-editor .cm-foldGutter { width: 0; overflow: hidden; }
+.db-sql-editor .cm-editor .cm-activeLine, .db-sql-editor .cm-editor .cm-activeLineGutter { background: transparent; }
+.db-sql-editor .cm-editor .cm-content { padding-top: var(--space-2); }
+.db-sql-editor .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 32px; padding: 0 var(--space-2) 0 var(--space-4); font-size: var(--text-sm); }
+.db-sql-editor .cm-editor .cm-line { padding: 0 var(--space-5) 0 var(--space-4); }
 .cm-db-error { text-decoration: underline wavy var(--status-danger); text-underline-offset: 4px; }
 /* A line of 1 px that is easy to take hold of. */
 .db-split { position: relative; z-index: 1; flex: none; height: 9px; margin: -4px 0; cursor: row-resize; }
@@ -138,16 +145,16 @@ html[data-window-shown='false'] .db-reading { animation-play-state: paused; }
 .db-value, .db-history { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .db-value-text { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .db-value-text > .ui-textarea, .db-value-text > pre {
-  box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: var(--space-3) var(--space-6); border: 0; overflow-x: hidden; overflow-y: scroll; background: transparent;
+  box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: var(--space-3) var(--space-5); border: 0; overflow-x: hidden; overflow-y: scroll; background: transparent;
   color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 20px; letter-spacing: normal; overflow-wrap: anywhere; resize: none; tab-size: 2; white-space: pre-wrap;
 }
 .db-value-text > pre { position: absolute; inset: 0; pointer-events: none; }
 .db-value-text.is-coloured > .ui-textarea { position: relative; color: transparent; caret-color: var(--text-primary); }
-.db-value-wait { flex: 1; padding: var(--space-4) var(--space-6); }
-.db-value-foot { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: var(--space-3); height: calc(var(--head-h) + 2 * var(--space-3)); padding: 0 var(--space-5) 0 var(--space-6); }
+.db-value-wait { flex: 1; padding: var(--space-4) var(--space-5); }
+.db-value-foot { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: var(--space-3); height: calc(var(--head-h) + 2 * var(--space-3)); padding: 0 var(--space-5); }
 
 /* The history: newest first, the statement on two lines, under it when and how much. The star of a row shows under the pointer. */
-.db-history-search { flex: none; margin: 0 var(--space-4) var(--space-4); }
+.db-history-search { flex: none; width: auto; margin: 0 var(--space-4) var(--space-4); }
 .db-history-list { flex: 1; min-height: 0; padding: 0 var(--space-4) var(--space-4); overflow-y: auto; }
 .db-history-item { position: relative; padding: var(--space-4); border-radius: var(--radius-sm); cursor: pointer; }
 .db-history-item:hover { background: var(--surface-hover); }
@@ -158,4 +165,5 @@ html[data-window-shown='false'] .db-reading { animation-play-state: paused; }
 .db-history-item .db-history-star { position: absolute; right: var(--space-2); bottom: var(--space-2); opacity: 0; }
 .db-history-item:hover .db-history-star, .db-history-item:focus-within .db-history-star, .db-history-item .db-history-star.is-on { opacity: 1; }
 .db-history-star.is-on { color: var(--accent-text); }
+.db-history-item .db-history-star.is-on:not(:hover) { background: none; }
 .db-history-star.is-on path { fill: currentColor; }

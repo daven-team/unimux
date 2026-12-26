@@ -271,7 +271,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
           return (
             <span key={c} role="gridcell" data-col={c} aria-selected={sel}
               data-testid="db-gcell" data-state={changed ? 'changed' : undefined}
-              className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${col.key ? 'key' : ''} ${pinned && c === 0 ? 'is-pinned' : ''} ${sel && !isWhole ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
+              className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${col.key ? 'key' : ''} ${col.kind === 'json' ? 'json' : ''} ${pinned && c === 0 ? 'is-pinned' : ''} ${sel && !isWhole ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
               style={place(c, EDGE)}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;

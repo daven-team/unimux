@@ -11,9 +11,12 @@
 .ui-picture-choice__option:focus-visible, .ui-picture-choice__option.is-focus { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
 .ui-picture-choice__option:disabled { opacity: .45; cursor: default; }
 
-.ui-picture-choice--cards { grid-template-columns: repeat(auto-fit, 128px); justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
+.ui-picture-choice--cards { grid-template-columns: repeat(4, 128px); justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
 .ui-picture-choice--cards > .ui-picture-choice__option { gap: var(--space-6); padding: var(--space-8) 0 var(--space-6); background: var(--surface-card); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-medium); }
 .ui-picture-choice--cards > .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice--cards > .ui-picture-choice__option.is-hover { background: var(--surface-field); }
+@container (max-width: 547px) {
+  .ui-picture-choice--cards { grid-template-columns: repeat(2, 128px); gap: var(--space-4); }
+}
 
 /* A low window: smaller pictures leave the room to the fields. */
 @media (max-height: 560px) {

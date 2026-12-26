@@ -1,4 +1,5 @@
 // A saved database connection in the right panel: its form, and in "..." what else can be done with it.
+import { useEffect } from 'react';
 import type { DbConnectionInput, DbPasswordChange } from '../../../../shared/db';
 import { dbEndpoint, dbKindLabel } from '../../../../shared/db';
 import { changeOpenConnection, finishOpenConnection, useConnectionForms } from '../../db/connections';
@@ -7,7 +8,6 @@ import { offerReconnect } from '../../db/tabs';
 import { useI18n } from '../../i18n';
 import { RightHead } from '../../shell/RightHead';
 import { toast, useStore } from '../../store';
-import { useEffect } from 'react';
 import { DbConnectionForm } from './DbConnectionForm';
 import { deleteConnection } from './deleteConnection';
 

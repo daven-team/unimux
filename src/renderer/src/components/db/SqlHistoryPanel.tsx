@@ -108,7 +108,7 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionI
               <div className={`db-history-meta ${e.ok ? '' : 'is-error'}`}>
                 {[time(e.at), e.ok ? e.rows !== null && countOf({ tr, language }, 'rows', e.rows) : e.error ?? tr('błąd'), `${e.timeMs} ms`].filter(Boolean).join(' · ')}
               </div>
-              <IconButton testId="db-history-star" className={`db-history-star ${e.star ? 'is-on' : ''}`} icon="star" size="sm" label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} aria-pressed={!!e.star}
+              <IconButton testId="db-history-star" className={`db-history-star ${e.star ? 'is-on' : ''}`} icon="star" size="sm" label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} pressed={!!e.star}
                 onClick={(ev) => { ev.stopPropagation(); void star(e); }} onDoubleClick={(ev) => ev.stopPropagation()} />
             </div>
           );

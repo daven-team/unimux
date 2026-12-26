@@ -28,7 +28,7 @@ export function setFormDirty(kind: NewFormKind, isDirty: boolean): void {
 export function openNewForm(kind: NewFormKind, initial?: unknown): void {
   setUi({ settingsActive: false });
   leaveMainViews();
-  useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? open : [...open, { kind, initial }], front: kind }));
+  useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? (initial === undefined ? open : open.map((f) => (f.kind === kind ? { kind, initial } : f))) : [...open, { kind, initial }], front: kind }));
 }
 
 /** Closes the form without a question: it was saved, or the user let go of it. */

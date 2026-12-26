@@ -55,13 +55,15 @@ export default function NewDbConnection() {
   const { tr } = useI18n();
   const initial = useContext(NewFormContext)?.initial as DbKind | undefined;
   const hasConnections = useStore((st) => st.s.dbConnections.length > 0);
-  const [kind, setKind] = useState<DbKind | null>(() => initial ?? (hasConnections ? 'postgres' : null));
+  const [chosen, setChosen] = useState<DbKind | null>(() => initial ?? (hasConnections ? 'postgres' : null));
   useEffect(initDb, []);
+  // Asked for by name while the four kinds wait here: that one.
+  const kind = chosen ?? initial;
   if (kind) return <NewConnectionForm kind={kind} />;
   return (
     <div className="db-start" data-testid="db-empty">
       <h1 className="db-start__title">{tr('Połącz się z bazą danych')}</h1>
-      <DbKindChoice onChange={setKind} />
+      <DbKindChoice onChange={setChosen} />
     </div>
   );
 }

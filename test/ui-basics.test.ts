@@ -9,7 +9,7 @@ let ui: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', { platform: 'win32' });
   const base = '../src/renderer/src/ui/';
-  ui = Object.assign({}, ...await Promise.all(['index', 'WorkHead', 'Problem'].map((file) => import(/* @vite-ignore */ `${base}${file}`))));
+  ui = Object.assign({}, ...await Promise.all(['index', 'WorkHead', 'Problem', 'PictureChoice'].map((file) => import(/* @vite-ignore */ `${base}${file}`))));
   h = (await import('react')).createElement;
 });
 
@@ -91,6 +91,39 @@ describe('the rows around the work', () => {
     await act(async () => { more.click(); });
     await act(async () => { document.querySelector<HTMLElement>('[role="menuitem"]')!.click(); });
     expect(refresh).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+  it('WorkHead shows a filter that is set, and opens and closes one that is not with a button', async () => {
+    const head = (isSet: boolean) => h(ui.WorkHead, { path: ['products'], filter: { label: 'Filtr', isSet, field: h('input', { 'aria-label': 'Warunek' }) } });
+    const { container, rerender, unmount } = await mount(head(false));
+    const isShown = () => container.querySelector('.ui-work-head')!.classList.contains('is-filtering');
+    const button = container.querySelector<HTMLElement>('[aria-label="Filtr"]')!;
+    expect([isShown(), button.getAttribute('aria-expanded')]).toEqual([false, 'false']);
+    await act(async () => { button.click(); });
+    expect([isShown(), button.getAttribute('aria-expanded')]).toEqual([true, 'true']);
+    // The one who opens it types at once.
+    await vi.waitFor(() => expect(document.activeElement).toBe(container.querySelector('input')));
+    await act(async () => { button.click(); });
+    expect(isShown()).toBe(false);
+    await rerender(head(true));
+    expect(isShown()).toBe(true);
+    expect(await axeViolations(container)).toEqual([]);
+    await unmount();
+  });
+  it('PictureChoice is one choice with the arrows in a form, and plain buttons where a press leads on', async () => {
+    const chosen = vi.fn();
+    const options = ['a', 'b', 'c'].map((value) => ({ value, label: value.toUpperCase(), picture: h('i') }));
+    const choice = (value?: string) => h(ui.PictureChoice, { options, value, onChange: chosen, ariaLabel: 'Rodzaj bazy' });
+    const { container, rerender, unmount } = await mount(choice('a'));
+    expect(at(container, '[role="radio"]').map((b) => [b.getAttribute('aria-checked'), b.tabIndex])).toEqual([['true', 0], ['false', -1], ['false', -1]]);
+    await act(async () => { at(container, 'button')[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    await act(async () => { at(container, 'button')[0].click(); });
+    expect(chosen.mock.calls).toEqual([['b']]);
+    expect(await axeViolations(container)).toEqual([]);
+    await rerender(choice());
+    expect([container.querySelectorAll('[role]').length, at(container, 'button').map((b) => b.tabIndex)]).toEqual([1, [0, 0, 0]]);
+    await act(async () => { at(container, 'button')[2].click(); });
+    expect(chosen).toHaveBeenLastCalledWith('c');
     await unmount();
   });
   it('a cut text has the whole of it as its tooltip, one that fits has none', async () => {

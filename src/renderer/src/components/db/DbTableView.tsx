@@ -41,7 +41,7 @@ function NoConnection({ name, error, onRetry }: { name: string; error: string; o
       <Icon name="danger" size={20} className="is-danger" />
       <h2>{tr('Nie udało się połączyć z {name}', { name })}</h2>
       <Button variant="primary" data-action="retry" onClick={onRetry}>{tr('Spróbuj ponownie')}</Button>
-      <Button variant="ghost" size="sm" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{tr('Szczegóły')}</Button>
+      <Button variant="ghost" icon={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{tr('Szczegóły')}</Button>
       {isOpen && <p className="db-middle__details">{error}</p>}
     </div>
   );
@@ -197,13 +197,13 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
       onKeyDown={(e) => { if (e.key === 'F5') { e.preventDefault(); void loadPage(id); } }}>
       <DbTabHead
         tab={tab} name={doc.name} sessionId={st.sessionId} readOnly={readOnly} readAt={st.readAt} timeMs={st.timeMs}
-        filter={{
+        filter={isOffline ? undefined : {
           label: tr('Filtr'), isSet: st.filter !== '',
           field: <SearchField data-testid="db-field-where" className="db-where" value={filter} placeholder={tr('Filtr: {example}', { example: 'price > 100' })} aria-label={tr('Filtr')} maxLength={DB_LIMITS.filter}
             title={tr('Warunek działa w transakcji tylko do odczytu, ale nie jest piaskownicą: wpisuj tylko warunki, którym ufasz.')}
             onChange={setFilter} onClear={() => { if (st.filter) applyFilter(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyFilter(filter); } }} />,
         }}
-        action={readOnly ? undefined : { id: 'add-row', label: tr('Wiersz'), title: tr('Dodaj wiersz'), icon: 'plus', disabled: st.saving || !columns.length, onClick: addRow }}
+        action={readOnly || isOffline ? undefined : { id: 'add-row', label: tr('Wiersz'), title: tr('Dodaj wiersz'), icon: 'plus', disabled: st.saving || !columns.length, onClick: addRow }}
         more={[
           { id: 'refresh', label: tr('Odśwież'), shortcut: 'F5', onSelect: () => void loadPage(id) },
           { id: 'page-size', label: tr('Wierszy na stronę'), submenu: DB_LIMITS.pageSizes.map((n) => ({ id: `page-size-${n}`, label: String(n), checked: st.pageSize === n, onSelect: () => void loadPage(id, { pageSize: n, offset: 0 }) })) },
