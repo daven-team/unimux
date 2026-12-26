@@ -64,7 +64,7 @@ export interface AlertSettings {
   notifyWhenFocused: boolean;
   quietHours: QuietHours;
   events: Record<AlertEventId, EventAlert>;
-  /** 1.0.9: "Zezwól" / "Odrzuć" / "Pokaż" in the notification of a permission request (see shared/permissionAction). */
+  /** 1.0.9: "Zezwól" / "Odmów" / "Pokaż" in the notification of a permission request (see shared/permissionAction). */
   notificationActions: boolean;
   /** 1.0.9: flash the taskbar button (Windows) / bounce the Dock icon once (macOS) when an agent needs you in an unfocused window. */
   flashWindow: boolean;

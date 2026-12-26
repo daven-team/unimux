@@ -525,6 +525,7 @@ mod tests {
             cli_ended,
             exit_code: None,
             error: None,
+            ask: None,
         }
     }
 

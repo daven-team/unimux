@@ -1,0 +1,584 @@
+use serde_json::{Value, json};
+use unimux_chat::LimitWindow;
+use unimux_chat::OpenApproval;
+
+use super::*;
+use crate::desk::service::Run;
+
+/// A Tuesday at noon in UTC.
+pub const NOON: i64 = 1_798_545_600_000;
+
+pub struct Lab {
+    pub island: Island,
+    pub facts: Facts,
+    pub spot: Spotted,
+}
+
+impl Lab {
+    pub fn new() -> Self {
+        let mut facts = Facts { now: NOON, language: "pl".into(), ..Facts::default() };
+        facts.behaviour.has_worked = true;
+        facts.behaviour.island.on = true;
+        facts.projects.insert("p".into(), "Atlas".into());
+        facts.names.insert("builtin:claude".into(), "Claude Code".into());
+        facts.names.insert("user:recenzent".into(), "Recenzent".into());
+        Lab { island: Island::default(), facts, spot: Spotted { covered: false, free: true, room: 0 } }
+    }
+    pub fn follow(&mut self) {
+        self.island.follow(&self.facts);
+    }
+    /// One look: what the window shows then.
+    pub fn round(&mut self, is_shown: bool) -> Option<IslandView> {
+        let view = self.island.view(&self.facts, self.spot);
+        self.island.on_screen(is_shown && view.is_some(), self.facts.now);
+        view
+    }
+    pub fn hover(&mut self, on: bool) {
+        self.act(IslandWord::Hover { on });
+    }
+    fn act(&mut self, word: IslandWord) -> Option<Deed> {
+        self.island.act(&self.facts, word)
+    }
+    /// The app says something new.
+    fn hears(&mut self, change: impl FnOnce(&mut Facts)) -> Option<IslandView> {
+        change(&mut self.facts);
+        self.follow();
+        self.round(true)
+    }
+    fn after(&mut self, ms: i64) -> Option<IslandView> {
+        self.facts.now += ms;
+        self.round(true)
+    }
+    fn kind(&mut self) -> Option<IslandKind> {
+        self.round(true).map(|view| view.kind)
+    }
+    /// Another window lies on its place.
+    fn covered(mut self) -> Self {
+        self.spot = Spotted { covered: true, free: false, room: 0 };
+        self
+    }
+    /// The pointer rests on it, and the card is on the screen for a second.
+    fn opened(&mut self) -> IslandView {
+        self.hover(true);
+        let view = self.after(REST_MS).unwrap();
+        self.island.drawn(self.facts.now);
+        self.facts.now += 1_000;
+        assert!(view.open, "{view:?}");
+        view
+    }
+    fn press(&mut self, view: &IslandView, label: &str) -> Option<Deed> {
+        let card = view.card.as_ref().unwrap();
+        let n = card.buttons.iter().find(|b| b.label == label).unwrap_or_else(|| panic!("no {label} in {card:?}")).n;
+        self.act(IslandWord::Click { ticket: card.ticket.clone(), n })
+    }
+}
+
+fn thread(id: &str, status: &str) -> ChatThread {
+    let all = json!({
+        "id": id, "agentRef": "user:recenzent", "projectId": "p", "cwd": "C:/atlas", "title": "Koszyk", "titleSource": "user",
+        "provider": "claude", "model": null, "permission": "ask", "status": status, "createdAt": 1, "updatedAt": 1,
+        "lastMessage": { "from": "user", "text": "Zrób to", "at": NOON - 1_000 },
+    });
+    serde_json::from_value(all).unwrap()
+}
+fn answered(id: &str, at: i64) -> ChatThread {
+    let mut thread = thread(id, "idle");
+    thread.unread = 1;
+    thread.last_message = serde_json::from_value(json!({ "from": "agent", "text": "Zrobione.", "at": at })).unwrap();
+    thread
+}
+fn ask(thread: &str, id: &str, command: &str) -> OpenApproval {
+    let options = json!([
+        { "id": "allowOnce", "label": "Zezwól raz", "kind": "allowOnce" },
+        { "id": "deny", "label": "Odmów", "kind": "deny" },
+    ]);
+    let details = json!({ "command": command, "cwd": "C:/atlas" });
+    let request = json!({ "requestId": id, "kind": "command", "summary": command, "details": details, "options": options });
+    OpenApproval { thread: unimux_chat::ThreadId(thread.into()), request: serde_json::from_value(request).unwrap() }
+}
+fn asking(facts: &mut Facts, asks: Vec<OpenApproval>) {
+    facts.threads = asks.iter().map(|ask| thread(&ask.thread.0, "needsYou")).collect();
+    facts.threads.dedup_by(|a, b| a.id == b.id);
+    facts.asks = asks;
+}
+pub fn cell(status: &str, reason: Option<&str>) -> Cell {
+    Cell {
+        id: "c".into(),
+        name: "Claude Code".into(),
+        place: "Atlas".into(),
+        provider: "claude".into(),
+        status: status.into(),
+        reason: reason.map(str::to_string),
+        has_worked: true,
+        episode: status.len() as u64 + reason.map_or(0, |reason| 100 + reason.len() as u64),
+        ..Cell::default()
+    }
+}
+
+// ---- when it shows ----
+
+#[test]
+fn there_is_no_island_before_an_agent_worked_or_while_it_is_hidden() {
+    let gone: [fn(&mut Facts); 3] = [
+        |facts| facts.behaviour.has_worked = false,
+        |facts| facts.behaviour.island.on = false,
+        |facts| facts.behaviour.island.hidden_until = facts.now + 1,
+    ];
+    for change in gone {
+        let mut lab = Lab::new();
+        assert_eq!(lab.hears(|facts| facts.threads = vec![thread("t", "idle")]).map(|view| view.kind), Some(IslandKind::Rest));
+        assert!(lab.hears(change).is_none());
+        assert!(!Island::waits(&lab.facts));
+    }
+}
+
+#[test]
+fn at_rest_it_has_the_face_of_the_agent_used_last_and_sleeps_after_ten_minutes() {
+    let mut lab = Lab::new();
+    let view = lab.hears(|facts| facts.threads = vec![thread("t", "idle")]).unwrap();
+    assert_eq!((view.kind, view.faces[0].mood, view.title.as_str()), (IslandKind::Rest, Mood::Idle, ""));
+    assert_eq!(view.faces[0].face, "owl", "a reviewer");
+    assert_eq!(lab.after(ASLEEP_MS).unwrap().faces[0].mood, Mood::Asleep);
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(Deed::Open(NoticeTarget::Window)));
+    lab.hover(true);
+    assert!(!lab.after(5_000).unwrap().open, "it has nothing to add");
+    let mut lab = lab.covered();
+    assert!(lab.round(true).is_none(), "never over a window");
+}
+
+#[test]
+fn work_shows_after_two_seconds_and_only_on_a_free_place() {
+    let mut lab = Lab::new();
+    let busy = |facts: &mut Facts| facts.threads = vec![thread("t", "working"), thread("u", "working")];
+    assert_eq!(lab.hears(busy).unwrap().kind, IslandKind::Rest);
+    let view = lab.after(WORK_MS).unwrap();
+    assert_eq!((view.kind, view.state, view.faces.len()), (IslandKind::Working, Some(State::Working), 1), "one agent, one face");
+    let card = lab.opened();
+    let rows: Vec<(&str, Option<&str>)> = card.rows.iter().map(|row| (row.title.as_str(), row.line.as_deref())).collect();
+    assert_eq!(rows, [("Recenzent", Some("Koszyk")), ("Recenzent", Some("Koszyk"))]);
+    assert_eq!(lab.act(IslandWord::Open { row: Some(1) }), Some(Deed::Open(NoticeTarget::Thread { thread_id: "u".into() })));
+    lab.hover(false);
+    lab.after(LEAVE_MS);
+    assert!(lab.covered().round(true).is_none());
+}
+
+#[test]
+fn only_four_of_those_who_work_have_a_row() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = (0..7).map(|n| thread(&n.to_string(), "working")).collect());
+    lab.after(WORK_MS);
+    let card = lab.opened();
+    assert_eq!((card.rows.len(), card.rest.as_deref()), (4, Some("i jeszcze 3")));
+}
+
+/// The table line by line: what stands there, over a window of another program too.
+#[test]
+fn every_state_has_its_word_and_its_mark() {
+    let failed = |kind: &str| {
+        let mut thread = thread("t", "error");
+        thread.unseen_failure = serde_json::from_value(json!(kind)).unwrap();
+        thread
+    };
+    let mut missed = thread("t", "idle");
+    missed.missed = serde_json::from_value(json!({ "text": "npm test", "at": NOON })).unwrap();
+    let mut limited = failed("limit");
+    limited.resume_at = Some(NOON + HOUR);
+    let clock = local_fields((NOON + HOUR) as f64);
+    let clock = format!("{:02}:{:02}", clock.hour, clock.minute);
+    let error = |code: &str| Cell { error: Some(code.into()), ..cell("waiting", Some("error")) };
+    let consent = Cell { need: Some("permission".into()), tool: Some("Edit".into()), ..cell("waiting", Some("attention")) };
+    let run =
+        |waits| Run { id: "r".into(), name: "Wydanie".into(), project_id: "p".into(), waits, failed: !waits, ..Run::default() };
+    type Change = Box<dyn FnOnce(&mut Facts)>;
+    let with = |change: fn(&mut Facts)| -> Change { Box::new(change) };
+    let chat = |thread: ChatThread| -> Change { Box::new(move |facts| facts.threads = vec![thread]) };
+    let grid = |cell: Cell| -> Change { Box::new(move |facts| facts.clis = vec![cell]) };
+    let flow = |run: Run| -> Change { Box::new(move |facts| facts.runs = vec![run]) };
+    let until = format!("Limit do {clock}. Ruszy sam.");
+    let cases: Vec<(Change, IslandKind, &str, String, &str)> = vec![
+        (with(|facts| asking(facts, vec![ask("t", "1", "ls")])), IslandKind::Ask, "Recenzent", "Czeka na zgodę".into(), "ls"),
+        (chat(failed("provider")), IslandKind::Failed, "Recenzent", "Błąd".into(), "Błąd dostawcy."),
+        (
+            chat(missed),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody: npm test".into(),
+            "Nie doczekał się zgody: npm test",
+        ),
+        (chat(limited), IslandKind::Limit, "Recenzent", format!("Limit do {clock}"), &until),
+        (chat(answered("t", NOON)), IslandKind::Ready, "Recenzent", "Gotowe".into(), "Zrobione."),
+        (grid(consent), IslandKind::Ask, "Claude Code", "Czeka na zgodę".into(), ""),
+        (grid(cell("waiting", Some("attention"))), IslandKind::Ask, "Claude Code", "Ma pytanie".into(), ""),
+        (grid(error("overloaded")), IslandKind::Failed, "Claude Code", "Błąd".into(), "Serwer przeciążony."),
+        (
+            grid(error("rate_limit")),
+            IslandKind::Limit,
+            "Claude Code",
+            "Osiągnięto limit użycia".into(),
+            "Osiągnięto limit użycia.",
+        ),
+        (flow(run(true)), IslandKind::Ask, "Wydanie", "Czeka na zgodę".into(), ""),
+        (flow(run(false)), IslandKind::Failed, "Wydanie", "Błąd".into(), ""),
+    ];
+    for (change, kind, title, word, text) in cases {
+        let mut lab = Lab::new().covered();
+        // It is known, and nothing is wrong with it.
+        lab.hears(|facts| {
+            facts.threads = vec![thread("t", "idle")];
+            facts.clis = vec![Cell { status: "idle".into(), ..cell("idle", None) }];
+            facts.runs = vec![Run { id: "r".into(), ..Run::default() }];
+        });
+        let view = lab.hears(change).unwrap_or_else(|| panic!("nothing for {word}"));
+        assert_eq!((view.kind, view.title.as_str(), view.word.as_deref()), (kind, title, Some(word.as_str())));
+        assert!(!view.open, "nothing opens by itself");
+        let card = lab.opened().card.unwrap();
+        assert_eq!(card.text, text, "{word}");
+        assert!(card.buttons.iter().any(|button| button.kind == ButtonKind::Show) || kind == IslandKind::Ready);
+    }
+}
+
+#[test]
+fn what_was_there_before_is_no_news_but_a_request_is() {
+    let mut lab = Lab::new().covered();
+    assert!(lab.hears(|facts| facts.threads = vec![answered("t", 5)]).is_none());
+    assert!(lab.hears(|facts| facts.threads = vec![answered("t", 9)]).is_some(), "a new answer");
+    let mut lab = Lab::new().covered();
+    assert_eq!(lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")])).unwrap().kind, IslandKind::Ask);
+}
+
+#[test]
+fn an_answer_stands_eight_seconds_and_then_small_with_a_number() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    assert_eq!(lab.hears(|facts| facts.threads = vec![answered("t", NOON)]).unwrap().title, "Recenzent");
+    assert_eq!(lab.after(READY_MS - 1).unwrap().title, "Recenzent");
+    let small = lab.after(1).unwrap();
+    assert_eq!((small.kind, small.title.as_str(), small.unread), (IslandKind::Ready, "", Some(1)));
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() })));
+    lab.facts.is_in_front = true;
+    lab.round(true);
+    assert_eq!(lab.after(FRONT_MS).unwrap().kind, IslandKind::Rest);
+    lab.facts.is_in_front = false;
+    assert_eq!(lab.after(1).unwrap().kind, IslandKind::Rest, "unimux was open");
+}
+
+#[test]
+fn the_time_of_the_news_begins_when_they_are_on_the_screen() {
+    let mut lab = Lab::new().covered();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    lab.facts.threads = vec![answered("t", NOON)];
+    lab.follow();
+    for _ in 0..20 {
+        assert!(lab.round(false).is_some(), "its window is still built");
+        lab.facts.now += 1_000;
+    }
+    lab.round(true);
+    assert!(lab.after(READY_MS - 1).is_some());
+    assert!(lab.after(1).is_none());
+}
+
+#[test]
+fn only_the_user_s_own_chats_say_that_they_are_ready() {
+    let origins = [
+        ("spawn", json!({ "byThreadId": "x", "depth": 1, "at": 1 })),
+        ("automation", json!({ "kind": "routine", "routineId": "r", "runId": "1" })),
+    ];
+    for (key, origin) in origins {
+        let mut lab = Lab::new().covered();
+        let of = |thread: ChatThread| -> Option<ChatThread> {
+            let mut all: Value = json!(thread);
+            all[key] = origin.clone();
+            serde_json::from_value(all).ok()
+        };
+        let Some(before) = of(thread("t", "working")) else { panic!("{key} looks different now") };
+        lab.hears(|facts| facts.threads = vec![before]);
+        assert!(lab.hears(|facts| facts.threads = vec![of(answered("t", NOON)).unwrap()]).is_none(), "{key}");
+    }
+}
+
+#[test]
+fn requests_come_before_failures_limits_and_answers_and_the_oldest_first() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = ["a", "b", "c", "d"].map(|id| thread(id, "working")).into());
+    let mut failed = thread("b", "error");
+    failed.unseen_failure = Some(FailKind::Provider);
+    let mut limited = thread("c", "error");
+    limited.unseen_failure = Some(FailKind::Limit);
+    let ended = vec![answered("a", NOON), failed, limited];
+    assert_eq!(lab.hears(|facts| facts.threads = ended.clone()).unwrap().kind, IslandKind::Failed);
+    lab.facts.now += 1_000;
+    let mut all = ended;
+    all.push(thread("d", "needsYou"));
+    let view = lab.hears(|facts| (facts.threads, facts.asks) = (all, vec![ask("d", "2", "ls"), ask("d", "3", "pwd")])).unwrap();
+    assert_eq!((view.kind, view.count.as_deref()), (IslandKind::Ask, Some("1 z 2")));
+}
+
+#[test]
+fn it_is_quiet_when_the_notifications_are() {
+    let mut lab = Lab::new();
+    lab.facts.is_quiet = true;
+    let view = lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")])).unwrap();
+    assert_eq!((view.kind, view.faces[0].mood), (IslandKind::Rest, Mood::Asleep));
+    lab.hears(|facts| (facts.threads, facts.asks) = (vec![answered("t", NOON)], vec![]));
+    lab.facts.is_quiet = false;
+    assert_eq!(lab.kind(), Some(IslandKind::Rest), "an answer of the quiet hours is no news");
+    assert_eq!(lab.hears(|facts| asking(facts, vec![ask("t", "2", "ls")])).unwrap().kind, IslandKind::Ask);
+}
+
+#[test]
+fn a_muted_cell_never_calls() {
+    for reason in [None, Some("attention"), Some("error")] {
+        let mut lab = Lab::new().covered();
+        lab.hears(|facts| facts.clis = vec![cell("working", None)]);
+        assert!(lab.hears(|facts| facts.clis = vec![Cell { muted: true, ..cell("waiting", reason) }]).is_none(), "{reason:?}");
+    }
+}
+
+#[test]
+fn unimux_in_front_ends_the_news() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    lab.facts.is_in_front = true;
+    assert_eq!(lab.kind(), Some(IslandKind::Ask));
+    assert_eq!(lab.after(FRONT_MS).unwrap().kind, IslandKind::Rest);
+    lab.facts.is_in_front = false;
+    assert_eq!(lab.kind(), Some(IslandKind::Ask), "it still waits");
+}
+
+#[test]
+fn a_limit_says_when_it_ends_and_that_it_goes_on_only_when_it_does() {
+    let mut lab = Lab::new().covered();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    let window = LimitWindow { kind: "five_hour".into(), used_percent: 100.0, resets_at: NOON + HOUR, label: None };
+    let mut limited = thread("t", "error");
+    limited.unseen_failure = Some(FailKind::Limit);
+    lab.hears(|facts| {
+        facts.limits.insert("claude".into(), vec![window]);
+        facts.threads = vec![limited];
+    });
+    let text = lab.opened().card.unwrap().text;
+    assert!(text.starts_with("Limit do ") && text.ends_with('.') && !text.contains("Ruszy"), "{text}");
+    lab.hover(false);
+    lab.after(LEAVE_MS);
+    assert!(lab.after(LIMIT_MS).is_none());
+}
+
+// ---- the card ----
+
+#[test]
+fn the_card_opens_after_a_rest_and_closes_a_moment_after_the_pointer_left() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    lab.hover(true);
+    assert!(!lab.after(REST_MS - 1).unwrap().open);
+    let card = lab.after(1).unwrap();
+    assert!(card.open);
+    assert_eq!((card.title.as_str(), card.place.as_deref()), ("Recenzent", Some("Atlas")));
+    lab.hover(false);
+    assert!(lab.after(LEAVE_MS - 1).unwrap().open);
+    assert!(!lab.after(1).unwrap().open);
+}
+
+#[test]
+fn what_is_under_the_pointer_stays_there() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    let card = lab.opened();
+    let same = lab.hears(|facts| asking(facts, vec![ask("a", "0", "rm x"), ask("t", "1", "ls")])).unwrap();
+    assert_eq!(same.card, card.card);
+}
+
+#[test]
+fn an_answer_goes_once_and_the_next_request_comes() {
+    let mut lab = Lab::new();
+    let (first, second) = (ask("t", "1", "ls"), ask("u", "2", "pwd"));
+    lab.hears(|facts| asking(facts, vec![first.clone(), second.clone()]));
+    let card = lab.opened();
+    assert_eq!(card.count.as_deref(), Some("1 z 2"));
+    let Some(Deed::Answer { about, press }) = lab.press(&card, "Zezwól") else { panic!("no answer") };
+    let Press::Chat(asked, decision) = *press else { panic!("another way") };
+    assert_eq!((*asked, decision.option_id.as_str()), (first, "allowOnce"));
+    assert_eq!(lab.press(&card, "Zezwól"), None, "twice");
+    assert_eq!(lab.press(&card, "Odmów"), None);
+    let sending = lab.after(10).unwrap().card.unwrap();
+    assert_eq!((sending.state, sending.buttons[2].label.as_str()), (CardState::Sending, "Wysyłam..."));
+    lab.island.answered(&about, true);
+    let next = lab.hears(|facts| asking(facts, vec![second])).unwrap();
+    let now = next.card.as_ref().unwrap();
+    assert_eq!((now.text.as_str(), now.state, next.count.as_deref()), ("pwd", CardState::Open, None));
+    // The second half of a double click lands on it.
+    lab.island.drawn(lab.facts.now);
+    lab.facts.now += 300;
+    assert_eq!(lab.press(&next, "Zezwól"), None);
+    lab.facts.now += 200;
+    assert!(matches!(lab.press(&next, "Zezwól"), Some(Deed::Answer { .. })));
+}
+
+#[test]
+fn after_the_last_answer_the_card_closes_until_the_pointer_left() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    let card = lab.opened();
+    let Some(Deed::Answer { about, .. }) = lab.press(&card, "Odmów") else { panic!("no answer") };
+    lab.island.answered(&about, true);
+    lab.hears(|facts| (facts.asks, facts.threads) = (vec![], vec![thread("t", "working")]));
+    assert!(!lab.after(WORK_MS + REST_MS).unwrap().open);
+}
+
+#[test]
+fn an_answer_that_did_not_arrive_can_be_given_again_with_a_new_ticket() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    let card = lab.opened();
+    let Some(Deed::Answer { about, .. }) = lab.press(&card, "Zezwól") else { panic!("no answer") };
+    lab.island.answered(&about, false);
+    let again = lab.round(true).unwrap();
+    let state = again.card.as_ref().unwrap();
+    assert_eq!((state.state, state.says.as_deref()), (CardState::Failed, Some("Nie wysłano. Spróbuj ponownie.")));
+    lab.facts.now += 5_000;
+    assert_eq!(lab.press(&card, "Zezwól"), None, "the old one");
+    assert_eq!(lab.press(&again, "Zezwól"), None, "not seen yet");
+    lab.island.drawn(lab.facts.now);
+    lab.facts.now += 500;
+    assert!(matches!(lab.press(&again, "Zezwól"), Some(Deed::Answer { .. })));
+}
+
+#[test]
+fn somebody_was_faster() {
+    let gone = |facts: &mut Facts| (facts.asks, facts.threads) = (vec![], vec![thread("t", "working")]);
+    // Before the click, and at the same moment.
+    for clicks in [false, true] {
+        let mut lab = Lab::new();
+        lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+        let card = lab.opened();
+        if clicks {
+            let Some(Deed::Answer { about, .. }) = lab.press(&card, "Zezwól") else { panic!("no answer") };
+            assert_eq!(lab.hears(gone).unwrap().card.unwrap().state, CardState::Sending);
+            lab.island.answered(&about, false);
+        }
+        let over = lab.hears(gone).unwrap();
+        let state = over.card.as_ref().unwrap();
+        assert_eq!((state.state, state.says.as_deref()), (CardState::Done, Some("Już odpowiedziano")), "{clicks}");
+        assert_eq!(lab.press(&over, "Zezwól"), None);
+        lab.hover(false);
+        assert!(!lab.after(LEAVE_MS).unwrap().open);
+    }
+}
+
+#[test]
+fn another_wording_is_another_ticket() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    let card = lab.opened();
+    let other = lab.hears(|facts| asking(facts, vec![ask("t", "1", "rm x")])).unwrap();
+    assert_eq!(other.card.as_ref().unwrap().text, "rm x");
+    assert_eq!(lab.press(&card, "Zezwól"), None);
+}
+
+#[test]
+fn a_cell_is_answered_only_with_a_whole_command_and_a_token() {
+    let asks = Cell {
+        need: Some("permission".into()),
+        tool: Some("Bash".into()),
+        token: Some("n.4".into()),
+        command: Some(json!({ "command": "ls -la" })),
+        ..cell("waiting", Some("attention"))
+    };
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.clis = vec![asks.clone()]);
+    let card = lab.opened();
+    let Some(Deed::Answer { press, .. }) = lab.press(&card, "Zezwól") else { panic!("no answer") };
+    assert_eq!(*press, Press::Cell { cell: "c".into(), token: "n.4".into(), allow: true, command: "ls -la".into() });
+    let less = [
+        Cell { token: None, ..asks.clone() },
+        Cell { command: None, ..asks.clone() },
+        Cell { command: Some(json!({ "command": "ls", "run_in_background": true })), ..asks.clone() },
+        Cell { command: Some(json!({ "command": "x".repeat(400) })), ..asks },
+    ];
+    for cell in less {
+        let mut lab = Lab::new();
+        lab.hears(|facts| facts.clis = vec![cell]);
+        let kinds: Vec<ButtonKind> = lab.opened().card.unwrap().buttons.iter().map(|button| button.kind).collect();
+        assert_eq!(kinds, [ButtonKind::Show]);
+    }
+}
+
+#[test]
+fn a_click_opens_what_it_is_about() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    lab.hears(|facts| facts.threads = vec![answered("t", NOON)]);
+    let opens = Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() }));
+    assert_eq!(lab.act(IslandWord::Open { row: None }), opens, "an answer at once");
+    let mut lab = Lab::new();
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    assert_eq!(lab.act(IslandWord::Open { row: None }), None, "a request is read first");
+    let card = lab.round(true).unwrap();
+    assert!(card.open);
+    assert_eq!(lab.press(&card, "Pokaż"), opens);
+}
+
+// ---- hiding ----
+
+fn menu(lab: &mut Lab, title: &str) -> Option<Deed> {
+    lab.act(IslandWord::Menu);
+    let view = lab.round(true).unwrap();
+    let titles: Vec<&str> = view.rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["Otwórz unimux", "Ukryj na godzinę", "Ukryj do jutra", "Wyłącz wyspę"]);
+    let row = view.rows.iter().find(|row| row.title == title).unwrap().row;
+    lab.act(IslandWord::Open { row: Some(row) })
+}
+
+#[test]
+fn the_menu_hides_it_and_switches_it_off() {
+    let rest = |facts: &mut Facts| facts.threads = vec![thread("t", "idle")];
+    let mut lab = Lab::new();
+    lab.hears(rest);
+    assert_eq!(menu(&mut lab, "Otwórz unimux"), Some(Deed::Open(NoticeTarget::Window)));
+    assert_eq!(menu(&mut lab, "Ukryj na godzinę"), Some(Deed::Behave(json!({ "island": { "hiddenUntil": NOON + HOUR } }))));
+    let Some(Deed::Behave(day)) = menu(&mut lab, "Ukryj do jutra") else { panic!("no choice") };
+    let until = day["island"]["hiddenUntil"].as_i64().unwrap();
+    let (now, then) = (local_fields(NOON as f64), local_fields(until as f64));
+    assert_eq!((then.hour, then.minute), (5, 0));
+    assert!(then.day != now.day && until > NOON && until - NOON < 48 * HOUR);
+    assert_eq!(menu(&mut lab, "Wyłącz wyspę"), Some(Deed::Behave(json!({ "island": { "on": false } }))));
+    lab.facts.behaviour.island.on = false;
+    assert!(lab.island.says_goodbye(NOON));
+    assert_eq!(lab.round(true).unwrap().title, "Wyspa jest wyłączona. Włączysz ją w Ustawieniach.");
+    assert!(lab.after(GOODBYE_MS).is_none());
+}
+
+#[test]
+fn the_same_button_closes_the_menu() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "idle")]);
+    lab.act(IslandWord::Menu);
+    assert!(lab.round(true).unwrap().open);
+    lab.act(IslandWord::Menu);
+    assert!(!lab.round(true).unwrap().open);
+}
+
+/// Ten minutes at rest ask for nothing in between.
+#[test]
+fn at_rest_it_waits_for_nothing() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "idle")]);
+    let asleep = lab.island.due(lab.facts.now).unwrap();
+    assert!(asleep - lab.facts.now > ASLEEP_MS - 60_000);
+    lab.facts.now = asleep;
+    lab.round(true);
+    assert_eq!(lab.island.due(asleep), None);
+}
+
+#[test]
+fn every_text_is_there_in_every_language() {
+    for language in ["en", "de", "es", "fr", "pt"] {
+        let mut lab = Lab::new();
+        lab.facts.language = language.into();
+        lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls"), ask("t", "2", "ls")]));
+        let card = lab.opened();
+        assert!(!json!(card).to_string().contains("Chce"), "{language}");
+        lab.act(IslandWord::Menu);
+        assert!(!json!(lab.round(true)).to_string().contains("Ukryj"), "{language}");
+    }
+}

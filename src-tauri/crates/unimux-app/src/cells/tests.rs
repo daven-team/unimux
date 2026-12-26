@@ -171,6 +171,7 @@ fn runtime_reports_are_read_like_the_1_1_4_handler() {
             cli_ended: false,
             exit_code: Some(3),
             error: None,
+            ask: None,
         }
     );
     // `hooked === true` and `cliEnded === true` only; an exit code only when it is an integer.

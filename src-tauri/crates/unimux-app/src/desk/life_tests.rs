@@ -1,7 +1,7 @@
 use serde_json::json;
 use unimux_platform::screen::{Monitor, Rect};
 
-use super::super::view::{Face, Mood};
+use super::super::view::{Face, IslandKind, Mood};
 use super::*;
 
 fn sky() -> Sky {
@@ -22,7 +22,7 @@ fn dock_view(more: u32) -> DockView {
 }
 fn pill(kind: IslandKind, title: &str) -> IslandView {
     let faces = vec![Face { face: "cat".into(), color: "#a9a4f0".into(), mood: Mood::Idle }];
-    IslandView { v: 0, kind, faces, more: 0, title: title.into(), place: None, count: None, card: None, rows: vec![] }
+    IslandView { kind, faces, title: title.into(), ..IslandView::default() }
 }
 
 /// A `Life` with a clock; nobody touches the computer.

@@ -65,12 +65,18 @@ export interface IslandButton {
 export interface IslandCard {
   /** Good for one answer to the request as it is drawn. */
   ticket: string;
+  /** What is asked for, above the text. */
+  lead?: string;
   text: string;
   /** The text is a command or a path. */
   mono?: true;
   /** There is more than the card shows, so it can only be opened. */
   cut?: true;
+  /** What the agent says about it. */
+  note?: string;
   state: 'open' | 'sending' | 'failed' | 'done';
+  /** The state in words. */
+  says?: string;
   buttons: IslandButton[];
 }
 
@@ -78,15 +84,31 @@ export interface IslandView {
   /** Grows with every view: an answer to an older one is dropped. */
   v: number;
   kind: IslandKind;
+  /** The card, not the pill: only after the pointer rested on it. */
+  open?: true;
   /** At most 3. */
   faces: DeskFace[];
   more: number;
+  /** Empty for faces and a mark alone. */
   title: string;
+  /** What a pill without words says to a screen reader. */
+  label?: string;
+  /** The state in words, after the title. */
+  word?: string;
+  /** The mark at the end. */
+  state?: AppState;
+  /** Unread answers of a `done` one. */
+  unread?: number;
   place?: string;
-  count?: number;
+  /** "1 z 3". */
+  count?: string;
   card?: IslandCard;
-  /** At most 3 that wait beside the card. */
-  rows?: { row: number; title: string; line?: string }[];
+  /** The agents that work, at most 4. */
+  rows?: { row: number; face?: DeskFace; title: string; line?: string }[];
+  /** How many rows are missing, in words. */
+  rest?: string;
+  /** The label of the button for the menu. */
+  menu?: string;
 }
 
 // ---- what the user chose for this computer ----

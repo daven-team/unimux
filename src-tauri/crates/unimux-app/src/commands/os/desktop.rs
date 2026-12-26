@@ -225,7 +225,7 @@ impl Recorder {
         self.toasts
             .lock()
             .iter()
-            .map(|(spec, _)| json!({ "title": spec.title, "body": spec.body, "actions": spec.buttons }))
+            .map(|(spec, _)| json!({ "title": spec.title, "body": spec.body, "actions": spec.buttons, "quiet": spec.quiet }))
             .collect()
     }
 
@@ -262,7 +262,7 @@ impl Desktop for Recorder {
             toasts.push((spec.clone(), on_event));
             toasts.len() - 1
         };
-        self.record(json!({ "op": "toast", "index": index, "title": spec.title, "body": spec.body, "buttons": spec.buttons, "silent": true }));
+        self.record(json!({ "op": "toast", "index": index, "title": spec.title, "body": spec.body, "buttons": spec.buttons, "silent": true, "quiet": spec.quiet }));
         Ok(None)
     }
 

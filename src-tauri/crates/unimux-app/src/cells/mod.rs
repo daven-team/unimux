@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parking_lot::RwLock;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 type CellFn = Arc<dyn Fn(&str) + Send + Sync>;
@@ -52,6 +52,20 @@ pub struct CellReport {
     pub exit_code: Option<i64>,
     /// 1.3.0: the code of a failed turn ("rate_limit", "usage-limit" of Codex, ...).
     pub error: Option<String>,
+    /// 1.3.0: what the island on the desktop says about it.
+    pub ask: Option<CellAsk>,
+}
+
+/// 1.3.0: how the window calls a cell, and what the cell waits for.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CellAsk {
+    pub name: Option<String>,
+    /// The kind of its `StatusDetail`: `permission`, `input`, ...
+    pub need: Option<String>,
+    pub tool: Option<String>,
+    /// Of a dialog that may be answered from outside (`permissionToken`).
+    pub token: Option<String>,
 }
 
 /// 1.3.0: what is known of the CLI that runs in a cell (`CellSignals` of src/shared/status.ts). It says none of it twice, so a
@@ -479,7 +493,7 @@ pub fn cell_ids_of(state: &Value, tabs_only: bool, keep: impl Fn(&Value) -> bool
     ids
 }
 
-/// The `cell:runtime` arguments `(cellId, status, reason?, hooked?, cliEnded?, exitCode?, error?)` as the 1.1.4 handler reads them:
+/// The `cell:runtime` arguments `(cellId, status, reason?, hooked?, cliEnded?, exitCode?, error?, ask?)` as the 1.1.4 handler reads them:
 /// `hooked` / `cliEnded` only when `true`, the exit code only when it is an integer. None when the cell id or the status is
 /// not a string.
 pub fn parse_runtime(args: &[Value]) -> Option<CellReport> {
@@ -495,6 +509,7 @@ pub fn parse_runtime(args: &[Value]) -> Option<CellReport> {
         cli_ended: arg(4) == &Value::Bool(true),
         exit_code,
         error: arg(6).as_str().map(str::to_string),
+        ask: serde_json::from_value(arg(7).clone()).ok(),
     })
 }
 

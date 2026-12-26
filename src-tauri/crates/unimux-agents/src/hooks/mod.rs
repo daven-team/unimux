@@ -78,6 +78,9 @@ const BODY_EVENTS: [&str; 2] = ["notify", "session"];
 pub enum HookSignal {
     /// `hook`: a status event for the cell's tracker (`cell:hook` after the app's checks).
     Hook { cell: String, event: String, info: Option<Value> },
+    /// 1.3.0: a PermissionRequest with the whole input of its tool, before the `Hook` of the same request. Nothing is sent to a
+    /// window for it.
+    Ask { cell: String, tool: String, input: Value, cwd: Option<String> },
     /// `session`: the conversation of a SessionStart (followed by the app when the cell is a live Claude cell).
     Session { cell: String, session_id: String, source: Option<String> },
     /// `sessionstart`: ends background mode; never a status change by itself.
@@ -98,6 +101,7 @@ impl HookSignal {
         let opt = |s: &Option<String>| s.as_ref().map_or(Value::Null, |s| json!(s));
         match self {
             Self::Hook { cell, event, info } => json!(["hook", cell, event, info.clone().unwrap_or(Value::Null)]),
+            Self::Ask { cell, tool, input, cwd } => json!(["ask", cell, tool, input, opt(cwd)]),
             Self::Session { cell, session_id, source } => json!(["session", cell, session_id, opt(source)]),
             Self::SessionStart { cell, source } => json!(["sessionstart", cell, opt(source)]),
             Self::Transcript { cell, session_id, path } => json!(["transcript", cell, session_id, path]),
@@ -578,6 +582,16 @@ fn interpret(shared: &Shared, cell: &str, event: &str, tool_event: bool, big_pay
         return;
     }
     if tool_event {
+        // Only a payload that was read whole.
+        if event == "permission"
+            && ht.tail.is_empty()
+            && let Some(mut all) = payload::parse_object(&String::from_utf16_lossy(&ht.head))
+            && let (Some(tool), Some(input)) =
+                (all.get("tool_name").and_then(Value::as_str).map(str::to_string), all.remove("tool_input"))
+        {
+            let cwd = all.get("cwd").and_then(Value::as_str).map(str::to_string);
+            shared.emit(HookSignal::Ask { cell: cell.clone(), tool, input, cwd });
+        }
         if let Some(m) = payload::tool_hook_event_units(event, &ht.head, &ht.tail) {
             shared.emit(HookSignal::Hook { cell, event: m.event.to_string(), info: m.info });
         }

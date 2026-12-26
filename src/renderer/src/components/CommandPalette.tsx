@@ -38,6 +38,7 @@ import { waitAge, waitText } from '../../../shared/waiting';
 import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
 import { waitingRowInfo } from './waitingRow';
 import { featureOn } from '../features';
+import { hasIsland, toggleIsland } from '../shell/islandSwitch';
 import { effectiveAppMode } from '../../../shared/appMode';
 import { toggleAppMode, useAppMode } from '../shell/appModeActions';
 import { toggleSidePanel } from '../shell/railView';
@@ -233,6 +234,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: 'capture', combo: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj lewy panel'), icon: 'sidebar', combo: keys('sidebar.toggle') || undefined, run: () => toggleSidePanel() });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj prawy panel'), icon: 'panel-right', combo: keys('rightPanel.toggle') || undefined, run: () => toggleRightPanel() });
+    if (hasIsland()) out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj wyspę'), icon: 'bell', run: () => void toggleIsland() });
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
     // 1.3.0: the panel opens whether or not its tile is pinned (in Agent mode it goes back to CLI, where the panel lives).
     if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });

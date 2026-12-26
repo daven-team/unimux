@@ -355,6 +355,9 @@ export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = 
   "cell:hook": [
     2
   ],
+  "notify:answer": [
+    3
+  ],
   "usage:open": [
     0
   ]

@@ -745,7 +745,7 @@ impl WorkflowRunState {
     }
 
     /// The step of the cursor; `None` behind the last one.
-    fn step(&self) -> Option<&Step> {
+    pub fn step(&self) -> Option<&Step> {
         step_at(&self.steps, &self.cursor)
     }
 

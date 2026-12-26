@@ -61,7 +61,7 @@ describe('notifications of chat threads', () => {
   });
   it('has the agent and the project as its title, then its question or the start of its answer', () => {
     const say = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate('en', key, params);
-    expect(alertNotice(say, [item('a')])).toEqual({ title: 'a · Project X', body: 'Done', cellId: '', threadId: 'a' });
+    expect(alertNotice(say, [item('a')])).toEqual({ title: 'a · Project X', body: 'Done', cellId: '', threadId: 'a', event: 'done', cells: [], threads: ['a'] });
     const body = (extra: Partial<AlertItem>) => alertNotice(say, [item('a', extra)]).body;
     expect(body({ text: 'All 42 tests pass' })).toBe('All 42 tests pass');
     expect(body({ event: 'attention', text: 'Delete the old migrations?' })).toBe('Delete the old migrations?');

@@ -209,7 +209,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     setQuitGuard: (ask) => t.send('app:quitGuard', ask),
     answerQuit: (answer) => t.send('app:quitAnswer', answer),
-    reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode, error) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error),
+    reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode, error, ask) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error, ask),
     reportPromptSent: (cellId, itemId) => t.send('cell:runtime', cellId, 'prompt-sent', itemId),
     reportDraft: (cellId, draft) => t.send('cell:draft', cellId, draft),
     pickFolder: () => t.invoke('dialog:pickFolder'),

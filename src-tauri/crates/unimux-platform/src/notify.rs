@@ -29,11 +29,13 @@ pub struct ToastSpec {
     pub body: String,
     /// Button labels, in the order the activation index maps.
     pub buttons: Vec<String>,
+    /// Without popping up: it waits in the notification centre (Windows).
+    pub quiet: bool,
 }
 
 impl ToastSpec {
     pub fn new(title: &str, body: &str, buttons: Vec<String>) -> Self {
-        Self { title: slice_utf16(title, 200), body: slice_utf16(body, 500), buttons }
+        Self { title: slice_utf16(title, 200), body: slice_utf16(body, 500), buttons, quiet: false }
     }
 }
 
@@ -44,7 +46,7 @@ pub struct NoticeButton {
     pub answer: Option<&'static str>,
 }
 
-/// `notificationActions(kind, platform, t)`: 'answer' = Zezwól, Odrzuć, Pokaż; 'show' = Pokaż only. Windows and macOS only.
+/// `notificationActions(kind, platform, t)`: 'answer' = Zezwól, Odmów, Pokaż; 'show' = Pokaż only. Windows and macOS only.
 pub fn notification_actions(kind: &str, platform: &str, t: &dyn Fn(&str) -> String) -> Vec<NoticeButton> {
     if platform != "win32" && platform != "darwin" {
         return vec![];
@@ -53,7 +55,7 @@ pub fn notification_actions(kind: &str, platform: &str, t: &dyn Fn(&str) -> Stri
     match kind {
         "answer" => vec![
             NoticeButton { text: t("Zezwól"), answer: Some("allow") },
-            NoticeButton { text: t("Odrzuć"), answer: Some("deny") },
+            NoticeButton { text: t("Odmów"), answer: Some("deny") },
             show,
         ],
         "show" => vec![show],
@@ -351,6 +353,7 @@ mod win {
             cb(ToastEvent::Failed);
             Ok(())
         }))?;
+        toast.SetSuppressPopup(spec.quiet)?;
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?.Show(&toast)?;
         Ok(toast)
     }
@@ -428,7 +431,7 @@ mod tests {
         let b = |text: &str, answer| NoticeButton { text: text.into(), answer };
         assert_eq!(
             notification_actions("answer", "win32", &t),
-            vec![b("[Zezwól]", Some("allow")), b("[Odrzuć]", Some("deny")), b("[Pokaż]", None)]
+            vec![b("[Zezwól]", Some("allow")), b("[Odmów]", Some("deny")), b("[Pokaż]", None)]
         );
         assert_eq!(notification_actions("show", "darwin", &t), vec![b("[Pokaż]", None)]);
         assert_eq!(notification_actions("answer", "linux", &t), vec![]);
@@ -482,11 +485,11 @@ mod tests {
 
     #[test]
     fn toast_xml_escapes_and_maps_activation() {
-        let spec = ToastSpec::new("A & <B>", "line\u{1b}[0m \"q\"", vec!["Zezwól".into(), "Odrzuć".into(), "Pokaż".into()]);
+        let spec = ToastSpec::new("A & <B>", "line\u{1b}[0m \"q\"", vec!["Zezwól".into(), "Odmów".into(), "Pokaż".into()]);
         let xml = toast_xml(&spec);
         assert!(xml.contains("<text>A &amp; &lt;B&gt;</text>"));
         assert!(xml.contains("<text>line[0m &quot;q&quot;</text>"));
-        assert!(xml.contains("<action content=\"Odrzuć\" arguments=\"unimux:button:1\" activationType=\"foreground\"/>"));
+        assert!(xml.contains("<action content=\"Odmów\" arguments=\"unimux:button:1\" activationType=\"foreground\"/>"));
         assert_eq!(parse_activation("unimux:click"), Some(ToastEvent::Click));
         assert_eq!(parse_activation(""), Some(ToastEvent::Click));
         assert_eq!(parse_activation("unimux:button:2"), Some(ToastEvent::Button(2)));

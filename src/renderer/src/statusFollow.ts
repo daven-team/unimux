@@ -7,8 +7,10 @@ import { cellCwd, findCell, getProfile } from '../../shared/state';
 import { cellStopped } from './actions';
 import { alertForStatus } from './alerts';
 import { handleCellHook, initLoginResume } from './loginResume';
+import { cellTitle } from './cellNames';
+import { tr } from './i18n';
 import { goOnCellQueue } from './promptQueue';
-import { getS, setUi, type Ui } from './store';
+import { getS, getUi, setUi, type Ui } from './store';
 import { terminals } from './terminals/TerminalManager';
 import { noteAgentTurnEnd } from './turnRefresh';
 
@@ -28,6 +30,13 @@ function withEntry<T>(record: Record<string, T>, cellId: string, value: T | unde
   return value === undefined ? rest : { ...rest, [cellId]: value };
 }
 
+/** What the window calls a cell. */
+function nameOf(cellId: string): string | undefined {
+  const s = getS();
+  const cell = findCell(s, cellId)?.cell;
+  return cell && cellTitle(cell, s, getUi().sessionTitles, tr);
+}
+
 let following = false;
 
 /** `waits`: a cell of this window began to wait. */
@@ -38,7 +47,7 @@ export function followCells(waits: (cellId: string) => void = () => undefined): 
     if (isAuxPtyId(cellId)) return; // login and install windows are not cells
     // Main relays the status of a detached window to the main window too (its badges and its quit question count that grid's agents).
     const ended = terminals.detail(cellId);
-    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error);
+    window.mc.reportCellStatus(cellId, status, reason, hooked, ended?.kind === 'cli-exited', ended?.kind === 'cli-exited' ? ended.code : undefined, info?.error, { name: nameOf(cellId), ...terminals.askOf(cellId) });
     setUi((ui) => {
       const { [cellId]: previous, ...rest } = ui.failures;
       const failures = status === 'waiting' && reason === 'error' ? { ...rest, [cellId]: info?.error ?? 'unknown' } : previous === undefined ? ui.failures : rest;

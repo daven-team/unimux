@@ -437,6 +437,13 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
     }
 }
 
+/// The shape alone, once the page has drawn the way to it.
+pub fn cut(kind: Kind, region: &[[i32; 4]]) {
+    if let Some(parts) = parts(kind) {
+        native_win::cut(parts.window, region);
+    }
+}
+
 /// Above the other windows again: another program may have put its own there.
 pub fn raise(kind: Kind) {
     if let Some(parts) = parts(kind) {

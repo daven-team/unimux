@@ -15,7 +15,7 @@ use windows::core::{BSTR, Error, IUnknown, Result, implement};
 use windows_core::IUnknownImpl;
 
 use super::life::Kind;
-use super::view::{CardState, DockView, IslandView};
+use super::view::{ButtonKind, CardState, DockView, IslandKind, IslandView};
 
 /// One line of what a window says. With a `word` it is a button, and that is what the page says at a click.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,23 +45,38 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
         }
         Kind::Island => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
-            let title = [Some(view.title), view.place].into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>();
-            let Some(card) = view.card else {
+            let words =
+                if view.open { [Some(view.title), view.place, view.count] } else { [Some(view.title), view.word, view.count] };
+            let title = words.into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+            if !view.open {
+                let title = view.label.unwrap_or(title);
                 if !title.is_empty() {
-                    all.push(button(&title.join(", "), json!({ "what": "open" })));
+                    all.push(button(&title, json!({ "what": "open" })));
                 }
                 return all;
-            };
-            all.push(text(title.join(", ")));
-            all.push(text(card.text));
-            if card.state == CardState::Open {
-                let answer = |n: u32| json!({ "what": "click", "ticket": card.ticket, "n": n });
-                all.extend(card.buttons.iter().map(|b| button(&b.label, answer(b.n))));
+            }
+            // An answer opens unimux wherever it is clicked.
+            if view.kind == IslandKind::Ready {
+                all.push(button(&title, json!({ "what": "open" })));
+            } else if !title.is_empty() {
+                all.push(text(title));
+            }
+            if let Some(card) = view.card {
+                all.extend(
+                    [card.lead, Some(card.text), card.note, card.says].into_iter().flatten().filter(|t| !t.is_empty()).map(text),
+                );
+                let can_answer = matches!(card.state, CardState::Open | CardState::Failed);
+                for b in card.buttons.iter().filter(|b| can_answer || b.kind == ButtonKind::Show) {
+                    let name = b.hint.as_ref().map_or_else(|| b.label.clone(), |hint| format!("{}: {hint}", b.label));
+                    all.push(button(&name, json!({ "what": "click", "ticket": card.ticket, "n": b.n })));
+                }
             }
             for row in &view.rows {
                 let name = row.line.as_ref().map_or_else(|| row.title.clone(), |line| format!("{}: {line}", row.title));
                 all.push(button(&name, json!({ "what": "open", "row": row.row })));
             }
+            all.extend(view.rest.map(text));
+            all.extend(view.menu.map(|menu| button(&menu, json!({ "what": "menu" }))));
         }
     }
     all
@@ -270,11 +285,20 @@ mod tests {
     fn a_reader_hears_the_whole_request_and_answers_only_an_open_one() {
         let views = &fixture()["island"];
         let all = parts(Kind::Island, &views["ask"]);
-        assert_eq!(names(&all), ["Codex, sklep", "npm run build", "Odmów", "Zezwól", "Claude Code: Ma pytanie"]);
-        assert_eq!(all[3].word, Some(json!({ "what": "click", "ticket": "t1", "n": 1 })));
+        let words = ["Codex, sklep, 1 z 2", "Chce uruchomić polecenie", "npm run build", "Buduje sklep"];
+        assert_eq!(names(&all), [words.as_slice(), &["Odmów", "Pokaż", "Zezwól", "Więcej"]].concat());
+        assert_eq!(all[6].word, Some(json!({ "what": "click", "ticket": "t1", "n": 2 })));
         assert!(all.iter().filter_map(|part| part.word.as_ref()).all(|word| island_word(&word.to_string()).is_some()));
-        assert_eq!(names(&parts(Kind::Island, &views["cut"])), ["Recenzent", "Zmiany w 12 plikach"]);
-        assert_eq!(names(&parts(Kind::Island, &views["working"])), ["Pracują"]);
+        // Somebody else answered: it can only be opened.
+        let over = parts(Kind::Island, &views["cut"]);
+        assert_eq!(
+            over.iter().filter(|part| part.word.is_some()).map(|part| &part.name).collect::<Vec<_>>(),
+            ["Pokaż", "Więcej"]
+        );
+        assert!(names(&over).contains(&"Już odpowiedziano"));
+        assert_eq!(names(&parts(Kind::Island, &views["asks"])), ["Codex, Czeka na zgodę, 1 z 2"]);
+        let agents = ["Pracuje", "Claude Code: Eksport raportu", "Codex: Testy koszyka", "i jeszcze 3", "Więcej"];
+        assert_eq!(names(&parts(Kind::Island, &views["agents"])), agents);
         assert!(parts(Kind::Island, &views["rest"]).is_empty());
     }
 }

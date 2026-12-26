@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dialogReady, mayAnswer, noticeActions, permissionAsk, permissionKeys, type PermissionCellState,
+  dialogReady, mayAnswer, noticeActions, permissionAsk, permissionKeys, showsCommand, type PermissionCellState,
 } from '../src/shared/permissionAction';
 
 const claude = (patch: Partial<PermissionCellState> = {}): PermissionCellState => ({
@@ -93,6 +93,23 @@ describe('mayAnswer', () => {
     expect(mayAnswer({ ...ok, token: 'a b', current: 'a b' })).toBe(false);
     expect(mayAnswer({ ...ok, state: claude({ status: 'working' }) })).toBe(false);
     expect(mayAnswer({ ...ok, screen: ['$ '] })).toBe(false);
+  });
+});
+
+/** What the island on the desktop showed must be what the dialog asks about. */
+describe('showsCommand', () => {
+  it('finds the command between the borders and over several rows', () => {
+    expect(showsCommand(CLAUDE_BOXED, 'rm -rf node_modules')).toBe(true);
+    expect(showsCommand([' Bash command', '', '   npm run build -- --mode', '   production --watch', '', ' Do you want to proceed?'], 'npm run build -- --mode production --watch')).toBe(true);
+  });
+
+  it('refuses another command, a part of one, and one that scrolled away', () => {
+    expect(showsCommand(CLAUDE_BOXED, 'rm -rf node_modules/x')).toBe(false);
+    expect(showsCommand(CLAUDE_BOXED, 'rm -rf node')).toBe(false);
+    expect(showsCommand([' ls && rm -rf .'], 'ls')).toBe(false);
+    expect(showsCommand([' rm -rf .  && ls'], 'ls')).toBe(false);
+    expect(showsCommand(CLAUDE_BOXED, ' ')).toBe(false);
+    expect(showsCommand([' ls', ...Array.from({ length: 60 }, () => 'output')], 'ls')).toBe(false);
   });
 });
 

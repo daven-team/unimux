@@ -229,8 +229,8 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
     if (found && session.cli === 'claude') refreshSessionTitles(found.project.path, 1500);
   });
   window.mc.on('cell:spawnError', (cellId, message) => setUi((ui) => ({ cellErrors: { ...ui.cellErrors, [cellId]: message } })));
-  // 1.0.9: Zezwól / Odrzuć from a permission notification; a stale one (the cell changed since) only shows the cell.
-  window.mc.on('notify:answer', (cellId, token, answer) => { if (!isPermissionAnswer(answer) || !terminals.answerPermission(cellId, token, answer)) window.mc.showCell(cellId); });
+  // 1.0.9: Zezwól / Odmów from a permission notification; a stale one (the cell changed since) only shows the cell.
+  window.mc.on('notify:answer', (cellId, token, answer, command) => { if (!isPermissionAnswer(answer) || !terminals.answerPermission(cellId, token, answer, command)) window.mc.showCell(cellId); });
   window.mc.on('focus-cell', (cellId) => revealCell(cellId));
   // 1.3.0: a thread, a routine or a workflow run whose notification was clicked. Only Agent mode has them, so its code loads now.
   window.mc.on('notify:open', (target) => { void import('./openNotice').then(({ openNotice }) => openNotice(target)); });

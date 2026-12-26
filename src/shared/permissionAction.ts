@@ -1,4 +1,4 @@
-// 1.0.9: "Zezwól" / "Odrzuć" in the OS notification of a permission request. Answering from outside the terminal is only safe
+// 1.0.9: "Zezwól" / "Odmów" in the OS notification of a permission request. Answering from outside the terminal is only safe
 // while the cell is still in exactly the dialog the notification was raised for, so every rule here errs on the side of "do
 // nothing, just show the cell". The renderer owns the status tracker and the terminal buffer, so it decides (see
 // TerminalManager.answerPermission); main only shows the buttons and relays the click.
@@ -80,11 +80,31 @@ export function permissionKeys(answer: PermissionAnswer, win32: boolean): string
 
 /**
  * The buttons of one notification: only a notification about a single cell that needs the user gets any (a combined one
- * names several cells). With a token (the cell's dialog may be answered) Zezwól / Odrzuć / Pokaż, otherwise only Pokaż.
+ * names several cells). With a token (the cell's dialog may be answered) Zezwól / Odmów / Pokaż, otherwise only Pokaż.
  */
 export function noticeActions(n: { event: string; cells: number; enabled: boolean; token: string | null }): { actions?: NoticeActions; token?: string } {
   if (!n.enabled || n.event !== 'attention' || n.cells !== 1) return {};
   return n.token ? { actions: 'answer', token: n.token } : { actions: 'show' };
+}
+
+/** Without the borders of the dialog and the blanks, which depend on the width of the terminal. */
+const bare = (text: string): string => text.replace(/[\s│┃|╭╮╰╯─]+/g, '');
+
+/**
+ * Whether the dialog on the screen shows `command`, and nothing more on its rows. The island on the desktop asks with the
+ * text of a hook; what is answered is the dialog, so both have to be about the same.
+ */
+export function showsCommand(screen: readonly string[], command: string): boolean {
+  let end = screen.length;
+  while (end > 0 && !screen[end - 1].trim()) end--;
+  const wanted = bare(command);
+  if (!wanted) return false;
+  const rows = screen.slice(Math.max(0, end - DIALOG_ROWS), end).map(bare);
+  return rows.some((_, from) => {
+    let text = '';
+    for (let at = from; at < rows.length && text.length < wanted.length; at++) text += rows[at];
+    return text === wanted;
+  });
 }
 
 const TOKEN = /^[\w.:-]{1,80}$/;
@@ -98,7 +118,7 @@ export function isPermissionAnswer(value: unknown): value is PermissionAnswer {
 }
 
 /**
- * Whether a click on "Zezwól" / "Odrzuć" may type into the cell: the token of the notification is the cell's current one
+ * Whether a click on "Zezwól" / "Odmów" may type into the cell: the token of the notification is the cell's current one
  * (no status or detail change and no keystroke since it was raised), the cell is still in an answerable permission state and
  * its screen shows the dialog with "Yes" highlighted. False means: do nothing but show the cell.
  */

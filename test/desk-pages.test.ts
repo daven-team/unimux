@@ -52,24 +52,86 @@ describe('the pages of the dock and the island', () => {
     expect(said).toEqual([{ what: 'open', key: '2' }, { what: 'new' }] satisfies DockWord[]);
   });
 
+  const wide = { x: 20, y: 8, width: 400, height: 230 };
+  const by = (page: Document, id: string) => [...page.querySelectorAll(`[data-testid="${id}"]`)];
+  const answers = (page: Document, kind: string) => by(page, 'desk-answer').filter((node) => (node as HTMLElement).dataset.kind === kind);
+
   it('draws one request with its answers, tells the size it needs and when it is on the screen', async () => {
     const page = await open('island');
     said = [];
-    post({ ...island(views.island.ask), box: { ...box, width: 1 } });
+    post({ ...island(views.island.ask), box: wide });
     expect(page.querySelector('.text')?.textContent).toBe('npm run build');
+    expect([...page.querySelectorAll('.lead, .note')].map((node) => node.textContent)).toEqual(['Chce uruchomić polecenie', 'Buduje sklep']);
     expect(said).toEqual([{ what: 'size', v: 3, width: 0, height: 0 }, { what: 'drawn', v: 3 }] satisfies IslandWord[]);
     said = [];
-    click([...page.querySelectorAll('.answer')].find((node) => node.textContent === 'Zezwól'));
-    click(page.querySelector('.row'));
-    expect(said).toEqual([{ what: 'click', ticket: 't1', n: 1 }, { what: 'open', row: 0 }] satisfies IslandWord[]);
+    click(answers(page, 'allow')[0]);
+    click(page.querySelector('.more'));
+    expect(said).toEqual([{ what: 'click', ticket: 't1', n: 2 }, { what: 'menu' }] satisfies IslandWord[]);
   });
 
-  it('takes no click on a request that is being answered', async () => {
-    const page = await open('island');
-    post(island(views.island.cut));
+  it('does not say that a card is on the screen while a part of it is cut off', async () => {
+    await open('island');
+    const size = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 260 } as DOMRect);
     said = [];
-    click(page.querySelector('.answer'));
+    post({ ...island(views.island.ask), box: wide });
+    expect(said).toEqual([{ what: 'size', v: 3, width: 400, height: 260 }] satisfies IslandWord[]);
+    said = [];
+    post({ ...island(views.island.ask), box: { ...wide, height: 260 } });
+    expect(said).toEqual([{ what: 'drawn', v: 3 }] satisfies IslandWord[]);
+    size.mockRestore();
+  });
+
+  it('keeps what lies under the pointer when only the outline changes', async () => {
+    const page = await open('island');
+    post(island(views.island.ask));
+    const before = by(page, 'desk-card')[0];
+    post({ ...island(views.island.ask), box: wide });
+    expect(by(page, 'desk-card')[0]).toBe(before);
+    post(island(views.island.question));
+    expect(by(page, 'desk-card')[0]).not.toBe(before);
+  });
+
+  it('has the choices of a question as rows with what they mean', async () => {
+    const page = await open('island');
+    post(island(views.island.question));
+    expect(answers(page, 'choice').map((node) => node.getAttribute('aria-label'))).toEqual(['CSV: Jeden plik, otworzy go każdy arkusz', 'XLSX']);
+    said = [];
+    click(answers(page, 'choice')[1]);
+    expect(said).toEqual([{ what: 'click', ticket: 't3', n: 1 }] satisfies IslandWord[]);
+  });
+
+  it('takes no answer to a request that is settled, and still opens it', async () => {
+    const page = await open('island');
+    const { card } = views.island.ask;
+    post(island({ ...views.island.ask, card: { ...card, state: 'done', says: 'Już odpowiedziano' } }));
+    said = [];
+    answers(page, 'allow').concat(answers(page, 'deny')).forEach(click);
     expect(said).toEqual([]);
+    expect(page.querySelector('.says')?.textContent).toBe('Już odpowiedziano');
+    click(answers(page, 'show')[0]);
+    expect(said).toEqual([{ what: 'click', ticket: 't1', n: 1 }] satisfies IslandWord[]);
+  });
+
+  it('says the news in one line: who, what and how many', async () => {
+    const page = await open('island');
+    post(island(views.island.asks));
+    const pill = by(page, 'desk-pill')[0];
+    expect(pill.getAttribute('aria-label')).toBe('Codex, Czeka na zgodę, 1 z 2');
+    expect(pill.querySelector('.mark')).not.toBeNull();
+    post(island(views.island.ready));
+    expect(page.querySelector('.count')?.textContent).toBe('1');
+    post(island(views.island.working));
+    expect(by(page, 'desk-pill')[0].getAttribute('aria-label')).toBe('Pracuje');
+    expect(by(page, 'desk-pill')[0].textContent).toBe('+2');
+  });
+
+  it('opens the agent whose row is clicked', async () => {
+    const page = await open('island');
+    post(island(views.island.agents));
+    said = [];
+    click(by(page, 'desk-row')[1]);
+    expect(said).toEqual([{ what: 'open', row: 1 }] satisfies IslandWord[]);
+    expect(page.querySelector('.rest')?.textContent).toBe('i jeszcze 3');
   });
 
   it('never reads the text of an agent as HTML', async () => {

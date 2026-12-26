@@ -112,7 +112,9 @@ pub fn deliveries(state: &Value, alive: &dyn Fn(&str) -> bool, signal: &HookSign
             }
             vec![hook(cell, "stop", Value::Object(info))]
         }
-        HookSignal::Transcript { .. } | HookSignal::CliExit { .. } | HookSignal::Notify { .. } => vec![],
+        HookSignal::Ask { .. } | HookSignal::Transcript { .. } | HookSignal::CliExit { .. } | HookSignal::Notify { .. } => {
+            vec![]
+        }
     }
 }
 

@@ -27,7 +27,7 @@ export function alertBody(event: AlertEventId, name: string, errorCode?: string)
 const burst = createAlertBurst<AlertItem>((items) => {
   for (const group of groupAlerts(items)) {
     const notice = alertNotice(tr, group);
-    // 1.0.9: a single cell's permission dialog gets Zezwól / Odrzuć / Pokaż; its token is taken now, when the toast goes out.
+    // 1.0.9: a single cell's permission dialog gets Zezwól / Odmów / Pokaż; its token is taken now, when the toast goes out.
     const enabled = getS().settings.alerts.notificationActions;
     const token = enabled && notice.cellId && group.length === 1 && group[0].event === 'attention' ? terminals.permissionToken(notice.cellId) : null;
     // A chat thread has no cell the buttons could answer or show.

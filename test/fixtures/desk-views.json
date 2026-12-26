@@ -21,38 +21,117 @@
       "kind": "working",
       "faces": [
         { "face": "cat", "color": "#a9a4f0", "mood": "working" },
+        { "face": "robot", "color": "#8cc0d6", "mood": "working" },
+        { "face": "owl", "color": "#dda68c", "mood": "working" }
+      ],
+      "more": 2,
+      "title": "",
+      "label": "Pracuje",
+      "state": "working"
+    },
+    "agents": {
+      "v": 6,
+      "kind": "working",
+      "open": true,
+      "faces": [
+        { "face": "cat", "color": "#a9a4f0", "mood": "working" },
         { "face": "robot", "color": "#8cc0d6", "mood": "working" }
       ],
-      "more": 1,
-      "title": "Pracują",
-      "count": 3
+      "more": 0,
+      "title": "Pracuje",
+      "state": "working",
+      "rows": [
+        { "row": 0, "face": { "face": "cat", "color": "#a9a4f0", "mood": "working" }, "title": "Claude Code", "line": "Eksport raportu" },
+        { "row": 1, "face": { "face": "robot", "color": "#8cc0d6", "mood": "working" }, "title": "Codex", "line": "Testy koszyka" }
+      ],
+      "rest": "i jeszcze 3",
+      "menu": "Więcej"
     },
-    "ask": {
+    "asks": {
       "v": 3,
       "kind": "ask",
       "faces": [{ "face": "robot", "color": "#8cc0d6", "mood": "waiting" }],
       "more": 0,
       "title": "Codex",
+      "word": "Czeka na zgodę",
+      "state": "permission",
+      "count": "1 z 2"
+    },
+    "ask": {
+      "v": 3,
+      "kind": "ask",
+      "open": true,
+      "faces": [{ "face": "robot", "color": "#8cc0d6", "mood": "waiting" }],
+      "more": 0,
+      "title": "Codex",
+      "state": "permission",
       "place": "sklep",
+      "count": "1 z 2",
       "card": {
         "ticket": "t1",
+        "lead": "Chce uruchomić polecenie",
         "text": "npm run build",
         "mono": true,
+        "note": "Buduje sklep",
         "state": "open",
         "buttons": [
           { "n": 0, "label": "Odmów", "kind": "deny" },
-          { "n": 1, "label": "Zezwól", "kind": "allow" }
+          { "n": 1, "label": "Pokaż", "kind": "show" },
+          { "n": 2, "label": "Zezwól", "kind": "allow" }
         ]
       },
-      "rows": [{ "row": 0, "title": "Claude Code", "line": "Ma pytanie" }]
+      "menu": "Więcej"
+    },
+    "question": {
+      "v": 5,
+      "kind": "ask",
+      "open": true,
+      "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "waiting" }],
+      "more": 0,
+      "title": "Claude Code",
+      "state": "question",
+      "place": "sklep",
+      "card": {
+        "ticket": "t3",
+        "text": "W jakim formacie zapisać raport?",
+        "state": "open",
+        "buttons": [
+          { "n": 0, "label": "CSV", "hint": "Jeden plik, otworzy go każdy arkusz", "kind": "choice" },
+          { "n": 1, "label": "XLSX", "kind": "choice" },
+          { "n": 2, "label": "Pokaż", "kind": "show" }
+        ]
+      },
+      "menu": "Więcej"
     },
     "cut": {
       "v": 4,
       "kind": "ask",
+      "open": true,
       "faces": [{ "face": "owl", "color": "#dda68c", "mood": "waiting" }],
       "more": 0,
       "title": "Recenzent",
-      "card": { "ticket": "t2", "text": "Zmiany w 12 plikach", "cut": true, "state": "sending", "buttons": [{ "n": 0, "label": "Pokaż", "hint": "Enter", "kind": "show" }] }
+      "state": "permission",
+      "card": {
+        "ticket": "t2",
+        "lead": "Chce zmienić pliki",
+        "text": "src/app.ts\nsrc/cart.ts...",
+        "mono": true,
+        "cut": true,
+        "state": "done",
+        "says": "Już odpowiedziano",
+        "buttons": [{ "n": 0, "label": "Pokaż", "kind": "show" }]
+      },
+      "menu": "Więcej"
+    },
+    "ready": {
+      "v": 7,
+      "kind": "ready",
+      "faces": [{ "face": "owl", "color": "#dda68c", "mood": "done" }],
+      "more": 0,
+      "title": "Recenzent",
+      "word": "Gotowe",
+      "state": "done",
+      "unread": 1
     }
   },
   "dockWords": [

@@ -48,9 +48,8 @@ export const alertMessages = {
   'Alarm': ['Alert', 'Alarm', 'Alerta', 'Alerte', 'Alerta'],
   'Niski sygnał ostrzegawczy': ['Low warning', 'Tiefer Warnton', 'Aviso grave', 'Avertissement grave', 'Aviso grave'],
   // 1.0.9: buttons of a permission notification, the taskbar button and the Dock icon.
-  'Odrzuć': ['Deny', 'Ablehnen', 'Rechazar', 'Refuser', 'Recusar'],
   'Przyciski w powiadomieniach o zgodę': ['Buttons in permission notifications', 'Schaltflächen in Berechtigungsbenachrichtigungen', 'Botones en las notificaciones de permiso', 'Boutons dans les notifications d’autorisation', 'Botões nas notificações de permissão'],
-  'Gdy agent prosi o zgodę na użycie narzędzia, powiadomienie ma przyciski Zezwól, Odrzuć i Pokaż. Zezwól i Odrzuć odpowiadają tylko wtedy, gdy to samo okno zgody jest wciąż otwarte i nic w komórce się nie zmieniło; inaczej tylko pokazują komórkę. Dotyczy Claude Code i Codex.': [
+  'Gdy agent prosi o zgodę na użycie narzędzia, powiadomienie ma przyciski Zezwól, Odmów i Pokaż. Zezwól i Odmów odpowiadają tylko wtedy, gdy to samo okno zgody jest wciąż otwarte i nic w komórce się nie zmieniło; inaczej tylko pokazują komórkę. Dotyczy Claude Code i Codex.': [
     'When an agent asks for permission to use a tool, the notification has Allow, Deny and Show buttons. Allow and Deny answer only while the same permission dialog is still open and nothing in the cell has changed; otherwise they only show the cell. Applies to Claude Code and Codex.',
     'Wenn ein Agent um Erlaubnis für ein Werkzeug bittet, hat die Benachrichtigung die Schaltflächen Erlauben, Ablehnen und Anzeigen. Erlauben und Ablehnen antworten nur, solange derselbe Berechtigungsdialog noch offen ist und sich in der Zelle nichts geändert hat; sonst zeigen sie nur die Zelle. Gilt für Claude Code und Codex.',
     'Cuando un agente pide permiso para usar una herramienta, la notificación tiene los botones Permitir, Rechazar y Mostrar. Permitir y Rechazar solo responden mientras el mismo diálogo de permiso sigue abierto y nada ha cambiado en la celda; si no, solo muestran la celda. Se aplica a Claude Code y Codex.',

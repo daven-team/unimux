@@ -122,6 +122,15 @@ export interface HookInfo {
   trigger?: 'manual' | 'auto';
 }
 
+/** 1.3.0: how a cell is called and what it waits for, for the island on the desktop (`cell:runtime`). */
+export interface CellAsk {
+  name?: string;
+  need?: StatusDetailKind;
+  tool?: string;
+  /** Of a dialog that may be answered from outside (`TerminalManager.answerPermission`). */
+  token?: string;
+}
+
 /**
  * 1.3.0: what is known of a running agent CLI outside the window that shows it (`cell:signals`). A window that takes its
  * terminal over, or a page that was loaded again, goes on from it: the CLI tells none of it twice.

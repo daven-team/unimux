@@ -2780,6 +2780,11 @@
      "name": "answer",
      "type": "'allow' | 'deny'",
      "optional": false
+    },
+    {
+     "name": "command",
+     "type": "string",
+     "optional": true
     }
    ]
   },
@@ -5587,10 +5592,15 @@
      "name": "error",
      "type": "string",
      "optional": true
+    },
+    {
+     "name": "ask",
+     "type": "CellAsk",
+     "optional": true
     }
    ],
    "returns": "void",
-   "call": "t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error)"
+   "call": "t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error, ask)"
   },
   {
    "path": "reportPromptSent",
@@ -8676,7 +8686,7 @@
    "params": [
     {
      "name": "n",
-     "type": "{ title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string }",
+     "type": "{ title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string; event?: AlertEventId; cells?: string[]; threads?: string[] }",
      "optional": false
     }
    ],

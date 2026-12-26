@@ -32,7 +32,11 @@ export interface AlertItem {
 }
 
 /** A click opens the cell, or without one the thread. */
-export interface AlertNotice { title: string; body: string; cellId: string; threadId?: string }
+export interface AlertNotice {
+  title: string; body: string; cellId: string; threadId?: string;
+  /** 1.3.0: what it is about, so that the island on the desktop and the notification do not both tell it. */
+  event?: AlertEventId; cells?: string[]; threads?: string[];
+}
 
 /** How long the first alert of a burst waits for the others. */
 export const ALERT_BURST_MS = 1000;
@@ -94,10 +98,15 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   const oneTab = oneProject && group.every((item) => item.tabId === first.tabId);
   const title = oneTab && first.tabName ? `${first.projectName} · ${first.tabName}` : (oneProject && first.projectName) || 'unimux';
   const cellId = group.find((item) => item.cellId)?.cellId ?? '';
+  const about = {
+    event: first.event,
+    cells: group.map((item) => item.cellId).filter(Boolean),
+    threads: group.map((item) => item.threadId).filter((id) => id !== undefined),
+  };
   const opens = cellId || first.threadId === undefined ? { cellId } : { cellId, threadId: first.threadId };
-  if (group.length === 1 && first.threadId !== undefined) return { ...chatNotice(t, first), ...opens };
-  if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens };
-  return { title, body: t(COMBINED[first.event], { count: group.length, names: namesList(burstNames(group)) }), ...opens };
+  if (group.length === 1 && first.threadId !== undefined) return { ...chatNotice(t, first), ...opens, ...about };
+  if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens, ...about };
+  return { title, body: t(COMBINED[first.event], { count: group.length, names: namesList(burstNames(group)) }), ...opens, ...about };
 }
 
 export interface BurstTimers { setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
