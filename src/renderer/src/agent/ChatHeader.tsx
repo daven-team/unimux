@@ -276,6 +276,8 @@ function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; action
       if (isRaised && !await confirmFullAccess(requestConfirm)) return;
       // A picture that is still being read would stay behind.
       if (isAdding(contentOf(draftKey(draft)))) await whenAdded(draftKey(draft));
+      // The user sent it meanwhile: it goes to the one it was written to.
+      if (contentOf(draftKey(draft)).starting) return;
       moveDraft(draft, next, choice);
     }
     // An own agent has another provider for this chat only.
