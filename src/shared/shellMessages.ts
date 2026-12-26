@@ -36,7 +36,6 @@ export const shellMessages = {
   'Miesięcznie': ['Monthly', 'Monatlich', 'Mensual', 'Mensuel', 'Mensal'],
   'Kredyty': ['Credits', 'Guthaben', 'Créditos', 'Crédits', 'Créditos'],
   'Dodatkowe użycie': ['Extra usage', 'Zusätzliche Nutzung', 'Uso adicional', 'Utilisation supplémentaire', 'Uso adicional'],
-  '{used} z {limit}': ['{used} of {limit}', '{used} von {limit}', '{used} de {limit}', '{used} sur {limit}', '{used} de {limit}'],
   'Saldo: {balance}': ['Balance: {balance}', 'Kontostand: {balance}', 'Saldo: {balance}', 'Solde : {balance}', 'Saldo: {balance}'],
   'Bez limitu': ['Unlimited', 'Unbegrenzt', 'Sin límite', 'Illimité', 'Sem limite'],
   '{provider}: zostało {percent}%': ['{provider}: {percent}% left', '{provider}: {percent}% übrig', '{provider}: queda {percent}%', '{provider} : {percent}% restants', '{provider}: {percent}% restantes'],
