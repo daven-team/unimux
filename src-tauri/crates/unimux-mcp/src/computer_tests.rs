@@ -75,6 +75,9 @@ fn it_adds_a_topic_and_a_sentence_that_fits() {
     let base: Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
     for client in CLIENTS {
         for (actor, role) in ACTORS {
+            if !shows_steps(actor, client) {
+                continue;
+            }
             let key = catalog::CatalogVariant { client, role }.key();
             let (was, mut now) = (lab.without.tools_for(actor, client), lab.with.tools_for(actor, client));
             let help = now.iter_mut().find(|tool| tool["name"] == "help").unwrap();
@@ -182,12 +185,34 @@ async fn nothing_goes_on_after_the_call_was_cancelled() {
     assert_eq!(done.load(SeqCst), 1);
 }
 
+/// The chat of another agent would not show that a program was used: there it is not offered, and not done.
+#[tokio::test]
+async fn a_chat_that_cannot_show_the_steps_has_none_of_it() {
+    let lab = lab();
+    let client = McpClientKind::Acp;
+    assert_eq!(lab.with.tools_for("thread:t1", client), lab.without.tools_for("thread:t1", client));
+    assert_eq!(lab.with.instructions_for("thread:t1", client), lab.without.instructions_for("thread:t1", client));
+    let ask = |actor: &str, name: &str, args: Value| {
+        lab.with.clone().call(name.into(), Some(args), CallCtx { client, ..plain_ctx(actor, false) })
+    };
+    let look = json!({ "action": "look", "program": "Notepad" });
+    let more = json!({ "action": "call", "name": "computer", "arguments": look });
+    for (name, args) in [(COMPUTER_GROUP, look.clone()), (MORE_TOOL, more)] {
+        assert_eq!(ask("thread:t1", name, args).await, Err(CallError::Tool(NO_STEPS.into())));
+    }
+    let found = ask("thread:t1", MORE_TOOL, json!({ "action": "search", "query": "program" })).await.unwrap();
+    assert!(!found.to_string().contains("\"computer\""), "{found}");
+    assert!(lab.app.runs().is_empty());
+    // unimux writes the steps of a cell itself.
+    ask("plain", COMPUTER_GROUP, look).await.unwrap();
+}
+
 #[tokio::test]
 async fn an_agent_that_may_lose_pictures_is_told_to_read() {
     let lab = lab();
     let picture = json!({ "action": "picture", "window": 1 });
     let ask = |client| {
-        let ctx = CallCtx { client, ..plain_ctx("thread:t1", false) };
+        let ctx = CallCtx { client, ..plain_ctx("plain", false) };
         lab.with.clone().call(COMPUTER_GROUP.into(), Some(picture.clone()), ctx)
     };
     assert_eq!(ask(McpClientKind::Acp).await, Err(CallError::Tool(NO_PICTURES.into())));

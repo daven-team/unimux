@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::approval::thread_of;
 use crate::apptools::more::{MORE_TOOL, computer_row};
 use crate::apptools::registry::COMPUTER_GROUP;
 use crate::apptools::{AppActions, AppTools, schema};
@@ -22,6 +23,10 @@ pub const COMPUTER_NOTE: &str =
 /// Which agents of other makers hand a picture on to their model is not known, and one that is lost reads as "nothing there".
 const NO_PICTURES: &str = "Your program may not pass pictures on to you. Use look: it gives the window as text.";
 
+/// Agents of other makers tell the chat of a step in words of their own, so nobody could show which one used a program, nor how.
+const NO_STEPS: &str = "In a chat only Claude Code and Codex use programs of this computer: unimux could not show the user what you \
+did. Tell the user what to do, or that one of those can do it.";
+
 /// The tools of `inner` and the group `computer`.
 pub struct WithComputer<A: Automation> {
     inner: Arc<dyn ToolHost>,
@@ -31,19 +36,24 @@ pub struct WithComputer<A: Automation> {
     is_offered: bool,
 }
 
+/// The steps of a terminal cell are written down by the app itself; those of a chat are what its provider says of the calls.
+fn shows_steps(actor: &str, client: McpClientKind) -> bool {
+    client != McpClientKind::Acp || thread_of(actor).is_none()
+}
+
 impl<A: Automation> WithComputer<A> {
     pub fn new(inner: Arc<dyn ToolHost>, automation: Arc<A>, app: Arc<dyn AppActions>, is_offered: bool) -> Arc<Self> {
         Arc::new(Self { inner, automation, tools: AppTools::new(app), is_offered })
     }
 
-    /// Whether the list has the app tools, and so the way to this one.
-    fn is_told(&self, tools: &[Value]) -> bool {
-        self.is_offered && tools.iter().any(|tool| tool["name"] == MORE_TOOL)
+    /// Whether the list has the app tools, and so the way to this one, and the chat of `client` would show what it did.
+    fn is_told(&self, cell: &str, client: McpClientKind, tools: &[Value]) -> bool {
+        self.is_offered && shows_steps(cell, client) && tools.iter().any(|tool| tool["name"] == MORE_TOOL)
     }
 
     /// `help` knows the topic too.
-    fn with_topic(&self, mut tools: Vec<Value>) -> Vec<Value> {
-        if self.is_told(&tools)
+    fn with_topic(&self, cell: &str, client: McpClientKind, mut tools: Vec<Value>) -> Vec<Value> {
+        if self.is_told(cell, client, &tools)
             && let Some(help) = tools.iter_mut().find(|tool| tool["name"] == "help")
             && let Some(topics) = help["inputSchema"]["properties"]["topic"]["enum"].as_array_mut()
         {
@@ -53,6 +63,9 @@ impl<A: Automation> WithComputer<A> {
     }
 
     async fn run(&self, args: Value, ctx: &CallCtx) -> Result<Value, CallError> {
+        if !shows_steps(&ctx.cell, ctx.client) {
+            return Err(CallError::Tool(NO_STEPS.into()));
+        }
         if args["action"] == "picture" && ctx.client == McpClientKind::Acp {
             return Err(CallError::Tool(NO_PICTURES.into()));
         }
@@ -70,16 +83,16 @@ impl<A: Automation> ToolHost for WithComputer<A> {
     }
 
     fn tools(&self, cell: &str) -> Vec<Value> {
-        self.with_topic(self.inner.tools(cell))
+        self.with_topic(cell, McpClientKind::Claude, self.inner.tools(cell))
     }
 
     fn tools_for(&self, cell: &str, client: McpClientKind) -> Vec<Value> {
-        self.with_topic(self.inner.tools_for(cell, client))
+        self.with_topic(cell, client, self.inner.tools_for(cell, client))
     }
 
     fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
         let text = self.inner.instructions_for(cell, client);
-        if self.is_told(&self.inner.tools_for(cell, client)) { format!("{text} {COMPUTER_NOTE}") } else { text }
+        if self.is_told(cell, client, &self.inner.tools_for(cell, client)) { format!("{text} {COMPUTER_NOTE}") } else { text }
     }
 
     fn supports_task(&self, name: &str) -> bool {
@@ -107,7 +120,7 @@ impl<A: Automation> ToolHost for WithComputer<A> {
                 let help = schema::computer_help();
                 Box::pin(async move { Ok(json!({ "name": COMPUTER_GROUP, "help": help, "inputSchema": schema })) })
             }
-            ("search", _) if self.is_offered => {
+            ("search", _) if self.is_offered && shows_steps(&ctx.cell, ctx.client) => {
                 let row = computer_row(&text("query"));
                 Box::pin(async move {
                     let mut answer = self.inner.clone().call(name, args, ctx).await?;
