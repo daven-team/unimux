@@ -33,9 +33,9 @@ export function taskLists(tasks: readonly AgentTask[], cellId?: string): { open:
   };
 }
 
-/** Who hands out the work: the agent that gave the newest open task, else the newest one at all, else the first of `leads`. */
-export function leadOf(tasks: readonly AgentTask[], leads: readonly string[] = []): string | undefined {
-  const given = tasks.filter((t) => t.fromCellId).sort((a, b) => Number(isClosedTask(a)) - Number(isClosedTask(b)) || b.createdAt - a.createdAt);
+/** Who hands out the work: the agent that gave the newest open task, else the newest one at all, else the first of `leads`; one that is gone (`isHere`) leads nobody. */
+export function leadOf(tasks: readonly AgentTask[], leads: readonly string[] = [], isHere: (cellId: string) => boolean = () => true): string | undefined {
+  const given = tasks.filter((t) => t.fromCellId && isHere(t.fromCellId)).sort((a, b) => Number(isClosedTask(a)) - Number(isClosedTask(b)) || b.createdAt - a.createdAt);
   return given[0]?.fromCellId ?? leads[0];
 }
 
@@ -46,32 +46,30 @@ export function openPrerequisites(task: AgentTask, tasks: readonly AgentTask[]):
   return task.dependsOn.filter((id) => byId.get(id)?.status !== 'completed').map((id) => ({ id, task: byId.get(id) }));
 }
 
-export interface Thread {
-  /** The agent the thread is with. */
-  cellId: string;
-  count: number;
-  /** Messages to this agent it has not read yet. */
-  unread: number;
-  last: AgentMessage;
-}
+/** The messages with one agent; every message is in one thread only. */
+export interface Thread { cellId: string; last: AgentMessage }
 
 /**
- * One thread per agent that sent or received messages: a message between two agents is in both threads, a message from the
- * user is in its recipient's. Most recent activity first.
+ * The messages by agent, the most recent thread first. One of the user is with the agent that gets it. One between two agents is
+ * with the one that has the fewer others to write with, so a lead does not collect what belongs to its workers; where both have
+ * as many, with the one that was written to first.
  */
 export function messageThreads(messages: readonly AgentMessage[]): Thread[] {
+  const sorted = [...messages].sort((a, b) => a.createdAt - b.createdAt);
+  const others = new Map<string, Set<string>>();
+  const meets = (cellId: string, other: string) => others.set(cellId, (others.get(cellId) ?? new Set()).add(other));
+  for (const { fromCellId, toCellId } of sorted) if (fromCellId) { meets(fromCellId, toCellId); meets(toCellId, fromCellId); }
+  const ofPair = new Map<string, string>();
   const threads = new Map<string, Thread>();
-  const add = (cellId: string, message: AgentMessage) => {
-    const thread = threads.get(cellId);
-    const unread = message.toCellId === cellId && !message.readAt ? 1 : 0;
-    if (!thread) { threads.set(cellId, { cellId, count: 1, unread, last: message }); return; }
-    thread.count++;
-    thread.unread += unread;
-    if (message.createdAt >= thread.last.createdAt) thread.last = message;
-  };
-  for (const message of messages) {
-    add(message.toCellId, message);
-    if (message.fromCellId && message.fromCellId !== message.toCellId) add(message.fromCellId, message);
+  for (const message of sorted) {
+    const { fromCellId, toCellId } = message;
+    let cellId = toCellId;
+    if (fromCellId) {
+      const pair = [fromCellId, toCellId].sort().join('\n');
+      if (!ofPair.has(pair)) ofPair.set(pair, others.get(fromCellId)!.size < others.get(toCellId)!.size ? fromCellId : toCellId);
+      cellId = ofPair.get(pair)!;
+    }
+    threads.set(cellId, { cellId, last: message });
   }
   return [...threads.values()].sort((a, b) => b.last.createdAt - a.last.createdAt);
 }
@@ -81,11 +79,21 @@ export function threadMessages(messages: readonly AgentMessage[], cellId: string
   return (cellId ? messages.filter((m) => messageConcerns(m, cellId)) : [...messages]).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Activity of the project, newest first. */
-export function activityOf(events: readonly AutomationEvent[], projectId: string, limit = 100): AutomationEvent[] {
+/** Activity of the project, newest first; only what has a word (`isTold`). */
+export function activityOf(events: readonly AutomationEvent[], projectId: string, limit = 100, isTold: (action: string) => boolean = () => true): AutomationEvent[] {
   const out: AutomationEvent[] = [];
-  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) if (events[i].projectId === projectId) out.push(events[i]);
+  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) if (events[i].projectId === projectId && isTold(events[i].action)) out.push(events[i]);
   return out;
+}
+
+/**
+ * What stands under the word of an event. The log has the names of our own tools and ids in it, which say nothing to a person:
+ * of an action in unimux only its target stays, of a start only the agents. `nameOf`: of a cell the log knows by its id.
+ */
+export function activityDetail({ action, detail }: Pick<AutomationEvent, 'action' | 'detail'>, nameOf: (cellId: string) => string | undefined): string {
+  if (action.startsWith('app_')) return /^\S+ \S+: ([\s\S]*)$/.exec(detail)?.[1] ?? '';
+  if (action.startsWith('agent_spawn')) return / -> (.*) \(depth \d/.exec(detail)?.[1] ?? '';
+  return nameOf(detail) ?? (/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(detail) ? '' : detail);
 }
 
 /** What "Kopiuj wynik" copies: the summary, then branch and commit, files and tests as plain lines. */
@@ -132,8 +140,11 @@ export interface Stuck {
   code?: number;
   /** The cell is in a closed grid (closed). */
   archived?: boolean;
-  /** Not a question: the turn ended on a limit or on an error, whose code is `error` (waiting). */
-  state?: 'limit' | 'failed';
+  /** What it waits for, or how its turn ended (waiting). */
+  state?: 'question' | 'permission' | 'limit' | 'failed';
+  /** What it asks to be allowed. */
+  what?: string;
+  /** The code of the error its turn ended with. */
   error?: string;
 }
 
@@ -174,7 +185,8 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
   if (health.cliExited || health.runtime === 'exited') return health.exitCode ? { kind: 'ended', code: health.exitCode } : { kind: 'ended' };
   const state = stoppedState(health.runtime, health.wait);
   if (state === 'limit' || state === 'failed') return { kind: 'waiting', state, ...(health.wait?.error ? { error: health.wait.error } : {}) };
-  if (state ? state === 'question' || state === 'permission' : health.runtime === 'needs_attention') return { kind: 'waiting' };
+  // The status alone tells of no question: Codex has it after every turn.
+  if (state === 'question' || state === 'permission') return { kind: 'waiting', state, ...(health.wait?.tool ? { what: health.wait.tool } : {}) };
   if (task.status === 'queued' && !health.connected && now - Math.max(task.createdAt, health.startedAt ?? 0, baseline) > NEVER_STARTED_MS) return { kind: 'never-started' };
   return null;
 }
@@ -184,10 +196,13 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
  * that rests or stopped starts again with its next message, and the conductor closes the tasks no turn will do any more (at
  * the start of unimux also those of the last run that belong to no request).
  */
-export function threadTaskStuck(task: AgentTask, thread: Pick<ChatThread, 'archived' | 'needsYou' | 'status'> | undefined): Stuck | null {
+export function threadTaskStuck(task: AgentTask, thread: Pick<ChatThread, 'archived' | 'needsYou' | 'status' | 'asks'> | undefined): Stuck | null {
   if (isClosedTask(task)) return null;
   if (!thread || thread.archived) return { kind: 'closed' };
-  return thread.needsYou || thread.status === 'needsYou' ? { kind: 'waiting' } : null;
+  if (!thread.needsYou && thread.status !== 'needsYou') return null;
+  // As its row in the list of chats says it.
+  const state = thread.asks?.kind ?? 'question';
+  return { kind: 'waiting', state, ...(state === 'permission' && thread.asks?.text ? { what: thread.asks.text } : {}) };
 }
 
 const STUCK_ORDER: Record<StuckKind, number> = { ended: 0, closed: 1, 'never-started': 2, waiting: 3 };

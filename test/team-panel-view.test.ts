@@ -7,18 +7,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const focusCell = vi.fn();
+const restartAgentWithTasks = vi.fn();
 let exit: object | undefined;
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined, detail: (id: string) => (id === 'api' ? exit : undefined), onDetail: () => () => undefined } }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
-vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks: vi.fn() }));
+vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks }));
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let Panel: any; let store: any; let react: any; let right: any; let Menus: any;
+let Panel: any; let store: any; let react: any; let right: any; let Menus: any; let pages: any;
 const retryMcp = vi.fn(async () => ({ running: false, error: 'EADDRINUSE' }));
 const threadListeners: Array<(change: unknown) => void> = [];
 const catalog = vi.fn(async (): Promise<unknown[]> => []);
-const automation = vi.fn(async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
+const answer = async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {});
+const automation = vi.fn(answer);
 
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -29,6 +31,7 @@ beforeAll(async () => {
   store = await load('store');
   Panel = (await load('components/AutomationPanel')).AutomationPanel;
   right = await load('shell/rightPanelStore');
+  pages = (await load('team/teamStore')).useTeamStore;
   Menus = (await load('ui/ContextMenu')).ContextMenuHost;
   react = await import('react');
 }, 60000);
@@ -41,13 +44,15 @@ const all = (prefix: string) => [...document.querySelectorAll<HTMLElement>(`[dat
 let mounted: Mounted | null = null;
 let head: HTMLElement;
 
-async function show({ tasks = [], messages = [], events = [], paused = false, mcp = {} }: { tasks?: unknown[]; messages?: unknown[]; events?: unknown[]; paused?: boolean; mcp?: object } = {}) {
+const LEAD = { id: 'lead', name: 'Lead', profileId: 'claude', role: 'coordinator' };
+const API = { id: 'api', name: 'API', profileId: 'claude', role: 'worker' };
+async function show({ tasks = [], messages = [], events = [], paused = false, mcp = {}, cells = [LEAD, API], archive = [] }: { tasks?: unknown[]; messages?: unknown[]; events?: unknown[]; paused?: boolean; mcp?: object; cells?: object[]; archive?: object[] } = {}) {
   await act(async () => {
     store.update((s: any) => ({
       ...s, settings: { ...s.settings, language: 'pl', appMode: 'cli' }, activeProjectId: 'p', automation: { paused, tasks, messages, events },
       profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }],
-      projects: [{ id: 'p', name: 'Sklep', path: 'C:\\p', color: '#3b82f6', archive: [], activeTabId: 'g', tabs: [{ id: 'g', name: 'Siatka 1', layout: { cols: 2, rows: 1, areas: [] },
-        cells: [{ id: 'lead', name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: 'api', name: 'API', profileId: 'claude', role: 'worker' }] }] }],
+      projects: [{ id: 'p', name: 'Sklep', path: 'C:\\p', color: '#3b82f6', archive, activeTabId: 'g', tabs: [{ id: 'g', name: 'Siatka 1', layout: { cols: 2, rows: 1, areas: [] },
+        cells }] }],
     }));
     store.setUi({ mcpInfo: { running: true, connectedCellIds: ['lead', 'api'], configuredCellIds: ['lead', 'api'], ...mcp } });
     head = document.createElement('div');
@@ -75,8 +80,18 @@ const menu = async (id: string) => { await click(get(id)!); return [...document.
 const choose = async (button: string, id: string) => { await menu(button); await click(get(id)!); };
 const text = (id: string) => get(id)?.textContent ?? null;
 
-beforeEach(() => { automation.mockClear(); retryMcp.mockClear(); focusCell.mockClear(); localStorage.clear(); });
+beforeEach(() => { automation.mockClear(); retryMcp.mockClear(); focusCell.mockClear(); restartAgentWithTasks.mockClear(); localStorage.clear(); pages.setState({ views: {}, tasks: {}, replies: {} }); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; head.remove(); vi.useRealTimers(); });
+
+/** Another tab of the panel, and back. */
+const leaveAndComeBack = async () => {
+  await mounted!.unmount();
+  mounted = await mount(react.createElement(react.Fragment, null, react.createElement(Panel), react.createElement(Menus)));
+};
+const change = (cells: (cell: any) => object) => act(async () => { store.update((s: any) => ({ ...s, projects: s.projects.map((p: any) => ({ ...p, tabs: p.tabs.map((t: any) => ({ ...t, cells: t.cells.map(cells) })) })) })); });
+const asked = (operation: string) => automation.mock.calls.filter(([name]) => name === operation).map(([, args]) => args);
+/** Of a row of the messages: what is seen, without the words for a screen reader. */
+const seen = (row: Element) => [...row.querySelectorAll('.team-who, .ui-item-description')].map((el) => el.textContent);
 
 const buttons = (el: Element) => [...el.querySelectorAll('.ui-button')].map((b) => b.textContent);
 
@@ -95,8 +110,35 @@ describe('the list', () => {
     expect(text('team-done')).toBe('Zakończone 1');
     await click(get('team-done')!);
     expect(get('team-task-c')!.querySelector('[data-testid="team-state"]')!.textContent).toBe('Gotowe');
-    expect(all('team-thread-').map((row) => [row.dataset.testid, row.querySelector('.ui-badge')?.textContent ?? null])).toEqual([['team-thread-api', '1'], ['team-thread-lead', null]]);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('has every message once, with who wrote it to whom and no count of what an agent has not read', async () => {
+    const box = await show({ messages: [message('ask', { createdAt: now - 120_000 }), message('done', { fromCellId: 'api', toCellId: 'lead' })] });
+    expect(all('team-thread-').map((row) => [row.dataset.testid, ...seen(row)])).toEqual([['team-thread-api', 'API→Lead', 'Text done']]);
+    expect(get('team-thread-api')!.querySelector('.sr-only')!.textContent).toBe('Od API do Lead');
+    expect(box.querySelector('.ui-badge')).toBeNull();
+    await click(get('team-thread-api')!);
+    expect(all('team-message-').map((row) => row.dataset.testid)).toEqual(['team-message-ask', 'team-message-done']);
+  });
+
+  it('calls the agents as their cells do, with the number of the cell where that is the same', async () => {
+    const plain = (id: string, more = {}) => ({ id, profileId: 'claude', role: 'worker', ...more });
+    const titles = { s1: 'Filtr cen' };
+    act(() => store.setUi({ sessionTitles: titles }));
+    try {
+      await show({ tasks: [task('a', 'in_progress', 'c3', { fromCellId: 'c1' })], messages: [message('m', { fromCellId: 'c1', toCellId: 'c3' })],
+        cells: [plain('c1', { role: 'coordinator' }), plain('c2', { session: { cli: 'claude', id: 's1' } }), plain('c3')] });
+      expect([text('team-lead'), get('team-task-a')!.querySelector('.team-name')!.textContent, seen(get('team-thread-c3')!)[0]]).toEqual(['Prowadzi: Claude 1', 'Claude 3', 'Claude 1→Claude 3']);
+      await click(get('team-new-task')!);
+      await click(get('team-compose-agent')!);
+      expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Filtr cen · Siatka 1', 'Claude 3 · Siatka 1', 'Claude 1 · Siatka 1']);
+    } finally { act(() => store.setUi({ sessionTitles: {} })); }
+  });
+
+  it('names who leads now, not one whose grid is gone', async () => {
+    await show({ tasks: [task('old', 'completed', 'gone', { fromCellId: 'gone-lead' }), task('own', 'queued', 'api', { fromCellId: undefined })] });
+    expect(text('team-lead')).toBe('Prowadzi: Lead');
   });
 
   it('is one sentence while there is nothing, with a new task only where an agent can take one', async () => {
@@ -191,8 +233,9 @@ describe('a task that does not move', () => {
     expect(row.classList.contains('ui-problem')).toBe(true);
     expect(row.querySelector('[role="alert"]')!.textContent).toBe('Agent zamkniętyTask a, Task b');
     expect(buttons(row)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
-    expect(get('team-task-a')!.querySelector('[data-testid="team-state"]')!.textContent).toBe('Agent zamknięty');
-    expect(get('team-task-a')!.textContent, 'what is wrong says it once').not.toContain('Agent niedostępny');
+    // The card says it once; a row says only where its task stands.
+    expect(['a', 'b'].map((id) => get(`team-task-${id}`)!.querySelector('.ui-item-description')!.textContent)).toEqual(['Przerwane', 'W kolejce']);
+    expect(get('team-task-a')!.querySelector('.smark, .is-down')).toBeNull();
     expect(await axeViolations(box)).toEqual([]);
     const targets = await menu('team-reassign');
     expect(targets.map((el) => el.textContent), 'the ones that do the work first').toEqual(['APISiatka 1', 'LeadSiatka 1']);
@@ -203,6 +246,21 @@ describe('a task that does not move', () => {
     ]);
   });
 
+  it('goes to another agent only while it is open: what was closed since the menu opened is not given again', async () => {
+    const tasks = [task('a', 'in_progress', 'gone'), task('b', 'queued', 'gone')];
+    await show({ tasks });
+    const [target] = await menu('team-reassign');
+    await act(async () => { store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks: [{ ...tasks[0], status: 'cancelled' }, tasks[1]] } })); });
+    await click(target!);
+    expect(asked('create_task')).toEqual([{ cellId: 'api', title: 'Task b', prompt: 'Do b' }]);
+    expect(asked('update_task')).toEqual([{ taskId: 'b', status: 'cancelled' }]);
+  });
+
+  it('cannot be given again while the tasks are paused, which the app refuses', async () => {
+    await show({ paused: true, tasks: [task('a', 'in_progress', 'gone')] });
+    expect((get('team-reassign') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('starts the agent again where it ended', async () => {
     exit = { kind: 'cli-exited', code: 1 };
     try {
@@ -210,8 +268,14 @@ describe('a task that does not move', () => {
       expect(get('team-stuck-row-api')!.querySelector('[role="alert"]')!.textContent).toBe('API · Agent zakończył działanie (kod 1)Task a');
       expect(buttons(get('team-stuck-row-api')!)).toEqual(['Uruchom ponownie']);
       await click(get('team-task-a')!);
-      expect(buttons(get('team-detail')!.querySelector('.ui-problem')!)).toEqual(['Uruchom ponownie']);
-      expect(get('team-detail')!.querySelector('[data-testid="team-state"]')!.classList.contains('is-down')).toBe(true);
+      const said = (page: string) => get(page)!.textContent!.split('Agent zakończył działanie').length - 1;
+      expect([get('team-detail')!.querySelector('.ui-problem')!.textContent, said('team-detail'), get('team-detail')!.querySelector('[data-testid="team-state"]')]).toEqual(['Agent zakończył działanie (kod 1)Uruchom ponownie', 1, null]);
+      await click(get('team-detail')!.querySelector('[data-testid="team-stuck-restart"]') as HTMLElement);
+      expect([restartAgentWithTasks.mock.calls, store.getUi().dialog]).toEqual([[['api']], null]);
+      await click(get('team-back')!);
+      await choose('right-panel-more', 'team-open-agents');
+      await click(get('team-agent-api')!);
+      expect([said('team-agent-page'), get('team-task-a')!.querySelector('.ui-item-description')!.textContent]).toEqual([1, 'Przerwane']);
     } finally { exit = undefined; }
   });
 
@@ -222,6 +286,32 @@ describe('a task that does not move', () => {
     await click(get('team-back')!);
     await choose('right-panel-more', 'team-open-agents');
     expect(text('team-deaf-api')).toBe('API · Nie odbiera zadańUruchom ponownie');
+  });
+
+  it('asks before it cuts off an agent that works, and starts one at rest again at once', async () => {
+    const runtime = (status: string) => automation.mockImplementation(async (operation) => (operation === 'list_agents' ? [{ cellId: 'api', status }] : {}));
+    try {
+      for (const status of ['working', 'starting', 'ready']) {
+        runtime(status);
+        restartAgentWithTasks.mockClear();
+        await show({ tasks: [task('a', 'in_progress')], mcp: { configuredCellIds: ['lead'] } });
+        await click(get('team-task-a')!);
+        await click(get('team-deaf-restart')!);
+        const question = store.getUi().dialog;
+        if (status === 'ready') expect([question, restartAgentWithTasks.mock.calls.length]).toEqual([null, 1]);
+        else {
+          expect([question.body, restartAgentWithTasks.mock.calls.length], status).toEqual(['Pracujący agenci (1): API. Ich bieżąca tura zostanie przerwana.', 0]);
+          await act(async () => { question.onChoose(null); });
+          expect(restartAgentWithTasks, status).not.toHaveBeenCalled();
+          await click(get('team-deaf-restart')!);
+          await act(async () => { store.getUi().dialog.onChoose('yes'); });
+          expect(restartAgentWithTasks.mock.calls, status).toEqual([['api']]);
+        }
+        await mounted!.unmount();
+        store.setUi({ dialog: null });
+        pages.setState({ views: {} });
+      }
+    } finally { automation.mockImplementation(answer); }
   });
 
   it('of a chat is named by its agent, and stands only when nobody will do it', async () => {
@@ -247,7 +337,9 @@ describe('a task that does not move', () => {
       expect(get('team-stuck'), status).toBeNull();
     }
     await change({ t1: { status: 'needsYou', needsYou: true } });
-    expect([get('team-stuck'), get('team-task-a')!.dataset.stuck]).toEqual([null, 'waiting']);
+    expect([get('team-stuck'), get('team-task-a')!.dataset.stuck, get('team-task-a')!.querySelector('[data-testid="team-state"]')!.textContent]).toEqual([null, 'waiting', 'Ma pytanie']);
+    await change({ t1: { asks: { kind: 'permission', text: 'npm test' } } });
+    expect(get('team-task-a')!.querySelector('[data-testid="team-state"]')!.textContent).toBe('Czeka na zgodę: npm test');
     await change({ t1: { status: 'idle', needsYou: false, archived: true } });
     expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Ala z biura');
     await change({}, ['t1']);
@@ -265,7 +357,7 @@ describe('a page over the list', () => {
     expect([text('team-list'), get('team-detail')!.getAttribute('aria-label')]).toEqual([null, 'Task a']);
     expect(document.activeElement).toBe(get('team-back'));
     expect(get('team-detail')!.textContent).toContain('Do a');
-    expect((await menu('team-page-more')).map((row) => row.textContent)).toEqual(['Kopiuj prompt', 'Anuluj zadanie']);
+    expect((await menu('team-page-more')).map((row) => row.textContent)).toEqual(['Kopiuj treść', 'Anuluj zadanie']);
     await press(document.activeElement!, 'Escape');
     expect(get('team-detail'), 'the menu went first').not.toBeNull();
     await press(get('team-back')!, 'Escape');
@@ -273,7 +365,7 @@ describe('a page over the list', () => {
     await click(get('team-done')!);
     await click(get('team-task-c')!);
     expect(text('team-result')).toBe('Wynik zadaniaAdded it.feat/xabcsrc/a.tsTestynpm test: ok');
-    expect((await menu('team-page-more')).map((row) => row.textContent)).toEqual(['Kopiuj prompt', 'Przydziel ponownie', 'Usuń']);
+    expect((await menu('team-page-more')).map((row) => row.textContent)).toEqual(['Kopiuj treść', 'Przydziel ponownie', 'Usuń']);
     await click(get('team-remove')!);
     expect(automation).toHaveBeenCalledWith('remove_items', { projectId: 'p', kind: 'task', ids: ['c'] });
     await click(get('team-done')!);
@@ -313,6 +405,58 @@ describe('a page over the list', () => {
     await click(get('team-new-task')!);
     await press(get('team-compose-title')!, 'Escape');
     expect(get('team-compose')).toBeNull();
+  });
+
+  it('keeps a task that is being written: over Esc, another tab and a panel put away', async () => {
+    await show();
+    await click(get('team-new-task')!);
+    await typeInto(get('team-compose-title') as HTMLInputElement, 'Check');
+    await typeInto(get('team-compose-text') as HTMLTextAreaElement, 'Compare them');
+    const typed = () => ['team-compose-title', 'team-compose-text'].map((id) => (get(id) as HTMLInputElement | null)?.value);
+    await leaveAndComeBack();
+    expect([typed(), document.activeElement], 'nobody asked for the focus').toEqual([['Check', 'Compare them'], document.body]);
+    await press(get('team-compose-text')!, 'Escape');
+    expect(get('team-compose')).toBeNull();
+    await click(get('team-new-task')!);
+    expect([typed(), document.activeElement]).toEqual([['Check', 'Compare them'], get('team-compose-title')]);
+    await press(get('team-compose-text')!, 'Enter', { ctrlKey: true });
+    await click(get('team-new-task')!);
+    expect(typed(), 'it was sent').toEqual(['', '']);
+  });
+
+  it('keeps an answer that is being written, for each agent, until it is sent', async () => {
+    await show({ messages: [message('m')] });
+    const field = () => get('team-reply-text') as HTMLTextAreaElement;
+    const openAgent = async (id: string) => { await choose('right-panel-more', 'team-open-agents'); await click(get(`team-agent-${id}`)!); };
+    await click(get('team-thread-api')!);
+    await typeInto(field(), 'A long answer');
+    await press(field(), 'Escape');
+    await openAgent('lead');
+    expect(field().value).toBe('');
+    await click(get('team-back')!);
+    await click(get('team-back')!);
+    await openAgent('api');
+    expect(field().value).toBe('A long answer');
+    await leaveAndComeBack();
+    expect(field().value).toBe('A long answer');
+    automation.mockRejectedValueOnce(new Error('no'));
+    await press(field(), 'Enter');
+    expect(field().value, 'it was refused').toBe('A long answer');
+    await press(field(), 'Enter');
+    expect(field().value).toBe('');
+  });
+
+  it('takes the focus when it opens, never when what it shows gets another name', async () => {
+    await show({ messages: [message('m')] });
+    await click(get('team-thread-api')!);
+    expect(document.activeElement).toBe(get('team-back'));
+    const terminal = document.createElement('textarea');
+    document.body.append(terminal);
+    try {
+      terminal.focus();
+      await change((cell) => (cell.id === 'api' ? { ...cell, name: 'Backend' } : cell));
+      expect([get('team-agent-page')!.getAttribute('aria-label'), document.activeElement]).toEqual(['Backend', terminal]);
+    } finally { terminal.remove(); }
   });
 
   it('is an agent with its tasks and messages, and a field to write to it', async () => {
@@ -377,16 +521,17 @@ describe('the agents', () => {
         await click(get('team-back')!);
         return [ofAgent, ofTask];
       };
-      expect(await said()).toEqual([['ask', 'Ma pytanie'], ['ask', 'Czeka na Ciebie']]);
+      expect(await said(), 'a turn that ended asks nothing').toEqual([null, ['working', 'Pracuje']]);
+      expect(await said({ kind: 'question' })).toEqual([['ask', 'Ma pytanie'], ['ask', 'Ma pytanie']]);
       expect(await said({ kind: 'done' })).toEqual([['done', 'Gotowe'], ['working', 'Pracuje']]);
       for (const kind of ['done', 'interrupted']) expect(await said({ kind, seenAt: 2 }), kind).toEqual([null, ['working', 'Pracuje']]);
-      expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na zgodę']]);
+      expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na zgodę: Bash']]);
       for (const seenAt of [undefined, 2]) {
         expect(await said({ kind: 'limit', error: 'rate_limit', seenAt })).toEqual([['limit', 'Osiągnięto limit użycia'], ['limit', 'Osiągnięto limit użycia']]);
         expect(await said({ kind: 'error', error: 'server_error', seenAt })).toEqual([['error', 'Błąd'], ['error', 'Błąd']]);
       }
       expect(get('team-task-a')!.querySelector<HTMLElement>('[data-testid="team-state"]')!.title).toBe('błąd serwera');
-    } finally { runtime('ready'); act(() => store.setUi({ waits: {} })); }
+    } finally { automation.mockImplementation(answer); act(() => store.setUi({ waits: {} })); }
   });
 
   it('that ended on their own wish have the ring of their cell, and only an exit code is an error', async () => {
@@ -396,13 +541,14 @@ describe('the agents', () => {
       await agents();
       expect(run('api')).toEqual(['exited', 'Agent zakończył działanie']);
       await mounted!.unmount();
+      pages.setState({ views: {} });
       exit = { kind: 'cli-exited', code: 1 };
       await show();
       await agents();
       expect(run('api')).toEqual(['error', 'Agent zakończył działanie (kod 1)']);
     } finally {
       exit = undefined;
-      automation.mockImplementation(async (operation) => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
+      automation.mockImplementation(answer);
     }
   });
 });
@@ -417,6 +563,17 @@ describe('the activity', () => {
     expect([...box.querySelectorAll('.team-event .team-who')].map((w) => w.textContent)).toEqual(['Agent niedostępny', 'Fix the login', 'Lead']);
     expect([...box.querySelectorAll('.team-event-word')].map((w) => w.textContent)).toEqual(['Akcja w unimux', 'Pracuje', 'Akcja w unimux']);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('has a word for everything the app logs, and neither ids nor names of our tools', async () => {
+    const event = (action: string, detail: string) => ({ id: action, projectId: 'p', action, detail, cellId: 'lead', createdAt: now });
+    const box = await show({ events: [
+      event('role', 'worker'), event('agent_updated', 'api'), event('task_reassigned', 'Task a'), event('app_denied', 'grids close_grid'), event('grid_created', 'Team'),
+    ] });
+    await choose('right-panel-more', 'team-open-activity');
+    expect([...box.querySelectorAll('.team-event')].map((row) => [...row.querySelectorAll('.team-event-word, .team-event-detail')].map((el) => el.textContent))).toEqual([
+      ['Nowa siatka', 'Team'], ['Odmowa'], ['Przydzielono ponownie', 'Task a'], ['Zmieniony agent', 'API'],
+    ]);
   });
 });
 

@@ -11,13 +11,14 @@ import { useStore } from '../store';
 import { ActivityPage } from '../team/ActivityPage';
 import { AgentPage } from '../team/AgentPage';
 import { AgentsPage } from '../team/AgentsPage';
-import { Age, Mark, StuckAgents } from '../team/parts';
+import { Age, Direction, Mark, StuckAgents } from '../team/parts';
 import { TaskForm } from '../team/TaskForm';
 import { DoneTasks, TaskRows } from '../team/TaskList';
 import { TaskPage } from '../team/TaskPage';
-import { reconnect, useReach } from '../team/useReach';
+import { reconnect } from '../mcpReach';
+import { NO_VIEWS, setViews, useTeamStore, viewsOf, type View } from '../team/teamStore';
+import { useReach } from '../team/useReach';
 import { useTeam, type Team } from '../team/useTeam';
-import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Item } from '../ui/Item';
@@ -26,8 +27,6 @@ import { Problem } from '../ui/Problem';
 import type { MenuItem } from '../ui/types';
 import { PanelEmpty } from './PanelEmpty';
 import './teamPanel.css';
-
-type View = { page: 'task' | 'agent'; id: string } | { page: 'agents' | 'activity' | 'new' };
 
 /** No agent can get a task or a message now. */
 function CutOff({ isShown }: { isShown: boolean }) {
@@ -47,8 +46,8 @@ function CutOff({ isShown }: { isShown: boolean }) {
 
 function Lead({ team, onOpen }: { team: Team; onOpen(cellId: string): void }) {
   const { tr } = team;
-  const lead = leadOf(team.tasks, team.agents.filter((agent) => agent.cell.role === 'coordinator').map((agent) => agent.cell.id));
-  if (lead === undefined || (!team.agentOf.has(lead) && !team.threadOf.has(lead))) return <span className="team-grow" />;
+  const lead = leadOf(team.tasks, team.agents.filter((agent) => agent.cell.role === 'coordinator').map((agent) => agent.cell.id), (id) => team.agentOf.has(id) || team.threadOf.has(id));
+  if (lead === undefined) return <span className="team-grow" />;
   const text = tr('Prowadzi: {name}', { name: team.name(lead) });
   return <Button variant="ghost" size="sm" className="team-lead" testId="team-lead" title={text} onClick={() => onOpen(lead)}>{text}</Button>;
 }
@@ -61,10 +60,9 @@ function Messages({ team, onOpen }: { team: Team; onOpen(cellId: string): void }
     <section>
       <h3 className="team-heading">{tr('Wiadomości')}</h3>
       <PanelList ariaLabel={tr('Wiadomości')} className="team-rows">
-        {threads.map(({ cellId, unread, last }) => (
-          <Item key={cellId} testId={`team-thread-${cellId}`} className="team-row" onClick={() => onOpen(cellId)} media={<Mark team={team} cellId={cellId} size={16} />} title={team.name(cellId)}
-            description={<span title={last.text}>{last.text}</span>}
-            meta={<>{unread > 0 && <Badge tone="accent" role="img" aria-label={tr('Nieprzeczytane: {n}', { n: unread })}>{unread}</Badge>}<Age team={team} at={last.createdAt} /></>} />
+        {threads.map(({ cellId, last }) => (
+          <Item key={cellId} testId={`team-thread-${cellId}`} className="team-row" onClick={() => onOpen(cellId)} media={<Mark team={team} cellId={last.fromCellId} size={16} />}
+            title={<Direction team={team} from={last.fromCellId} to={last.toCellId} />} description={<span title={last.text}>{last.text}</span>} meta={<Age team={team} at={last.createdAt} />} />
         ))}
       </PanelList>
     </section>
@@ -116,24 +114,36 @@ function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onO
 const rowOf = (view: View): string => (view.page === 'task' ? `team-task-${view.id}` : view.page === 'agent' ? `team-thread-${view.id}` : 'team-new-task');
 
 function TeamPages({ team, isShown }: { team: Team; isShown: boolean }) {
-  const { tr } = team;
-  const [views, setViews] = useState<readonly View[]>([]);
+  const { tr, project: { id: projectId } } = team;
+  const views = useTeamStore((st) => st.views[projectId] ?? NO_VIEWS);
   const box = useRef<HTMLDivElement>(null);
-  const left = useRef<View | null>(null);
+  /** The user went to another page here; `left`: back from this one. */
+  const moved = useRef<{ left: View | null } | null>(null);
   const view = views.at(-1);
   const task = view?.page === 'task' ? team.tasks.find((t) => t.id === view.id) : undefined;
-  const open = (next: View) => setViews([...views, next]);
+  const goTo = (next: readonly View[], left: View | null) => {
+    // An answer that comes late does not take away what was opened meanwhile.
+    if (viewsOf(projectId) !== views) return;
+    moved.current = { left };
+    setViews(projectId, next);
+  };
+  const open = (next: View) => goTo([...views, next], null);
   const openTask = (id: string) => open({ page: 'task', id });
-  const back = () => { left.current = view ?? null; setViews(views.slice(0, -1)); };
+  const back = () => goTo(views.slice(0, -1), view ?? null);
   // A task that was removed, here or by the app, has no page.
   const isGone = view?.page === 'task' && !task;
-  useEffect(() => { if (isGone) setViews((now) => now.slice(0, -1)); }, [isGone]);
-  // Back on the list the row that was opened has the focus again.
+  useEffect(() => { if (isGone) setViews(projectId, viewsOf(projectId).slice(0, -1)); }, [isGone, projectId]);
+  // What was pressed is gone with its page. Only then the focus moves: a page that is shown again, or changes, leaves it where the user writes.
   useLayoutEffect(() => {
-    const from = left.current;
-    left.current = null;
-    if (!from || view) return;
-    const row = box.current?.querySelector<HTMLElement>(`[data-testid="${rowOf(from)}"]`);
+    const from = moved.current;
+    moved.current = null;
+    if (!from) return;
+    if (view) {
+      const find = (what: string) => box.current?.querySelector<HTMLElement>(what);
+      (find('[data-first-field]') ?? find('[data-testid="team-back"]'))?.focus({ preventScroll: true });
+      return;
+    }
+    const row = from.left && box.current?.querySelector<HTMLElement>(`[data-testid="${rowOf(from.left)}"]`);
     const place = row?.matches(`button, [${ITEM_FOCUS_ATTR}]`) ? row : row?.querySelector<HTMLElement>(`[${ITEM_FOCUS_ATTR}]`);
     (place ?? box.current?.querySelector<HTMLElement>(`button, [${ITEM_FOCUS_ATTR}]`))?.focus();
   }, [view]);

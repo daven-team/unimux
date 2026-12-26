@@ -8,7 +8,6 @@ export const teamPanelMessages = {
   'Kopiuj wynik': ['Copy result', 'Ergebnis kopieren', 'Copiar resultado', 'Copier le résultat', 'Copiar resultado'],
   'Skopiowano wynik.': ['Result copied.', 'Ergebnis kopiert.', 'Resultado copiado.', 'Résultat copié.', 'Resultado copiado.'],
   'Przydziel ponownie': ['Assign again', 'Erneut zuweisen', 'Asignar de nuevo', 'Attribuer à nouveau', 'Atribuir de novo'],
-  'Nieprzeczytane: {n}': ['Unread: {n}', 'Ungelesen: {n}', 'Sin leer: {n}', 'Non lus : {n}', 'Por ler: {n}'],
   'Otwarte zadania: {n}': ['Open tasks: {n}', 'Offene Aufgaben: {n}', 'Tareas abiertas: {n}', 'Tâches ouvertes : {n}', 'Tarefas abertas: {n}'],
   // Why a task is stuck (teamPanel.ts taskStuck) with the one-click fixes.
   'Agent zakończył działanie': ['Agent ended', 'Agent beendet', 'El agente terminó', 'L’agent s’est arrêté', 'O agente terminou'],

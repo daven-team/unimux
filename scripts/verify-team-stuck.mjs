@@ -139,7 +139,8 @@ try {
   assert.ok(rows.some((r) => r.includes('Add the /orders endpoint') && /4 min/.test(r)), 'time queued');
   log('rows show how long a task is in its state');
   const states = await text(`${TASK} ${STATE}`);
-  assert.ok(states.includes('Agent zakończył działanie (kod 1)'), `the word of the task whose agent ended: ${states}`);
+  assert.ok((await text(STUCK_ROW)).some((r) => r.includes('Agent zakończył działanie (kod 1)')), 'the card of the agent that ended');
+  assert.ok(!states.some((s) => s.includes('Agent')), `the card says it, not each task: ${states}`);
   // 1.1.4: the task of the agent in the closed grid was cancelled at start ("agent closed"); it is not stuck any more.
   const docs = (await snapshot()).tasks.find((t) => t.id === 't-docs');
   assert.ok(docs?.status === 'cancelled' && docs.cancelReason === 'agent closed', `the closed agent's task is cancelled: ${JSON.stringify(docs)}`);

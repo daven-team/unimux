@@ -1029,8 +1029,8 @@ export const SURFACES = [
         store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: st.automation.messages.filter((m) => m.id !== 'look-m3') } }));
         panel.style.cssText = before;
         await list();
-        const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} ${tid('state-mark')}`)});
-        if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent never started is not --status-danger');
+        const stuck = panel.querySelector(${js(`${tid('team-stuck')} .ui-problem__icon`)});
+        if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the agent that never started is not --status-danger');
         return out;
       })()`);
       await settle(page);

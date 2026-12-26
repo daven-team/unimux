@@ -1,5 +1,5 @@
 /** One agent: its open tasks, the messages with it and a field to write to it. */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import type { AgentMessage } from '../../../shared/automation';
 import { stuckAgents, taskLists, threadMessages } from '../../../shared/teamPanel';
 import { focusCell } from '../actions';
@@ -7,15 +7,16 @@ import { IconButton } from '../ui/IconButton';
 import { MoreButton } from '../ui/MoreButton';
 import { Textarea } from '../ui/Textarea';
 import type { MenuItem } from '../ui/types';
-import { clock, DeafAgent, Mark, Name, Page, StuckAgents } from './parts';
+import { clock, DeafAgent, Direction, DownAgent, Mark, Page } from './parts';
 import { TaskRows } from './TaskList';
+import { dropReplyDraft, setReplyDraft, useTeamStore } from './teamStore';
 import type { Team } from './useTeam';
 
 function Message({ team, message }: { team: Team; message: AgentMessage }) {
   const { tr, busy, paused } = team;
   const { id, text, readAt } = message;
   const items: MenuItem[] = [
-    { id: 'copy', label: tr('Kopiuj prompt'), onSelect: () => team.copy(`[Unimux message ${id}]\n${text}\nUse read_inbox with acknowledge:true to mark it read.`, 'Skopiowano. Wklej do wybranego agenta.') },
+    { id: 'copy', label: tr('Kopiuj treść'), onSelect: () => team.copy(`[Unimux message ${id}]\n${text}\nUse read_inbox with acknowledge:true to mark it read.`, 'Skopiowano. Wklej do wybranego agenta.') },
     ...(!readAt && message.delivery === 'pending' ? [{ id: 'deliver', label: tr('Wyślij ponownie'), disabled: busy || paused, onSelect: () => void team.run('deliver_message', { messageId: id }) }] : []),
     readAt
       ? { id: 'remove', label: tr('Usuń'), danger: true, disabled: busy, onSelect: () => void team.remove('message', [id]) }
@@ -24,7 +25,7 @@ function Message({ team, message }: { team: Team; message: AgentMessage }) {
   return (
     <article className="team-msg" data-testid={`team-message-${id}`}>
       <header>
-        <span className="team-who"><Name>{team.name(message.fromCellId)}</Name><span className="team-arrow" aria-hidden="true">→</span><Name>{team.name(message.toCellId)}</Name></span>
+        <Direction team={team} from={message.fromCellId} to={message.toCellId} />
         <time className="team-age" title={new Date(message.createdAt).toLocaleString(team.language)}>{clock(message.createdAt, team.language)}</time>
         <MoreButton size="sm" items={items} label={`${tr('Więcej')}: ${clock(message.createdAt, team.language)}`} />
       </header>
@@ -35,10 +36,10 @@ function Message({ team, message }: { team: Team; message: AgentMessage }) {
 
 function Reply({ team, cellId }: { team: Team; cellId: string }) {
   const { tr, busy, paused } = team;
-  const [text, setText] = useState('');
+  const text = useTeamStore((st) => st.replies[cellId] ?? '');
   const label = tr('Wiadomość do {name}', { name: team.name(cellId) });
   const canSend = !!text.trim() && !busy && !paused;
-  const send = () => { if (canSend) void team.run('send_message', { toCellId: cellId, text: text.trim() }).then((ok) => { if (ok) setText(''); }); };
+  const send = () => { if (canSend) void team.run('send_message', { toCellId: cellId, text: text.trim() }).then((ok) => { if (ok) dropReplyDraft(cellId, text); }); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
@@ -46,7 +47,7 @@ function Reply({ team, cellId }: { team: Team; cellId: string }) {
   };
   return (
     <form data-testid="team-reply" className="team-reply" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <Textarea testId="team-reply-text" className="team-reply-text" rows={1} autoGrow maxRows={6} aria-label={label} placeholder={label} readOnly={busy} maxLength={32000} value={text} onChange={setText} onKeyDown={onKeyDown} />
+      <Textarea testId="team-reply-text" className="team-reply-text" rows={1} autoGrow maxRows={6} aria-label={label} placeholder={label} readOnly={busy} maxLength={32000} value={text} onChange={(next) => setReplyDraft(cellId, next)} onKeyDown={onKeyDown} />
       <IconButton icon="send" testId="team-reply-send" label={tr('Wyślij wiadomość')} disabled={!canSend} onClick={send} />
     </form>
   );
@@ -67,9 +68,9 @@ export function AgentPage({ team, cellId, onBack, onOpenTask }: { team: Team; ce
       actions={isHere && <IconButton icon="external" size="sm" testId="team-show-agent" label={tr('Pokaż agenta')} onClick={() => focusCell(cellId)} />}
       more={read.length > 0 ? [{ id: 'remove-read', label: tr('Usuń przeczytane'), testId: 'team-remove-read', danger: true, disabled: team.busy, onSelect: () => void team.remove('message', read) }] : undefined}>
       <div ref={log} className="team-scroll" data-testid="team-messages">
-        <StuckAgents team={team} agents={down} />
+        {down.map((agent) => <DownAgent key={agent.cellId} team={team} agent={agent} isOwnPage />)}
         {down.length === 0 && team.needsRestart(cellId) && <DeafAgent team={team} cellId={cellId} />}
-        {open.length > 0 && <TaskRows team={team} label={tr('Zadania')} tasks={open} onOpen={onOpenTask} />}
+        {open.length > 0 && <TaskRows team={team} label={tr('Zadania')} tasks={open} isOfOne onOpen={onOpenTask} />}
         {shown.length > 0 && <div className="team-log" role="log" aria-label={tr('Wiadomości')}>{shown.map((message) => <Message key={message.id} team={team} message={message} />)}</div>}
       </div>
       {team.recipients.some((agent) => agent.cell.id === cellId) && <Reply key={cellId} team={team} cellId={cellId} />}

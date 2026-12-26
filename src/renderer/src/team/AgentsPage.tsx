@@ -1,16 +1,16 @@
 /** The agents in the grids of the project, with what each of them does now. */
 import { agentStuck } from '../../../shared/teamPanel';
 import type { AgentRuntimeStatus } from '../../../shared/automation';
-import { markOf, wordOf, type AppState } from '../../../shared/stateMarks';
+import type { AppState } from '../../../shared/stateMarks';
 import { useStore } from '../store';
 import { CellCost } from '../usage/CellCost';
 import { Item } from '../ui/Item';
 import { PanelList } from '../ui/Panel';
-import { DeafAgent, downWord, Mark, Page, State, type Doing } from './parts';
+import { DeafAgent, downWord, Mark, Page, State, stoppedDoing, type Doing } from './parts';
 import type { Team, TeamAgent } from './useTeam';
 
-/** What the state of its turn says where its cell waits for nothing. */
-const TURN: Readonly<Record<AgentRuntimeStatus, AppState>> = { starting: 'working', working: 'working', ready: 'rest', needs_attention: 'question', unknown: 'rest', exited: 'rest' };
+/** What the state of its turn says where its cell waits for nothing. `needs_attention` alone is no question: Codex has it after every turn. */
+const TURN: Readonly<Record<AgentRuntimeStatus, AppState>> = { starting: 'working', working: 'working', ready: 'rest', needs_attention: 'rest', unknown: 'rest', exited: 'rest' };
 
 function AgentRow({ team, agent: { cell, grid, name }, onOpen }: { team: Team; agent: TeamAgent; onOpen(): void }) {
   const { tr } = team;
@@ -23,11 +23,7 @@ function AgentRow({ team, agent: { cell, grid, name }, onOpen }: { team: Team; a
   if (stuck?.kind === 'never-started') doing = { word: downWord({ kind: 'never-started' }, tr), mark: 'error', isDown: true };
   // Only an exit code is an error: one that ended on /exit has the ring of its cell.
   else if (hasEnded) doing = code ? { word: downWord({ kind: 'ended', code }, tr), mark: 'error', isDown: true } : { word: tr('Agent zakończył działanie'), mark: 'exited' };
-  else {
-    const state = team.stoppedFor(cell.id) ?? TURN[status];
-    const word = wordOf(state, { what: waits?.tool });
-    doing = { word: word ? tr(word.key, word.params) : '', mark: markOf(state, 'cell') };
-  }
+  else doing = stoppedDoing(team.stoppedFor(cell.id) ?? TURN[status], { what: waits?.tool, error: waits?.error }, tr);
   return (
     <Item testId={`team-agent-${cell.id}`} className="team-row" data-state={status} onClick={onOpen}
       media={<Mark team={team} cellId={cell.id} size={16} />} title={<span title={name}>{name}</span>} meta={<CellCost cell={cell} compact />}

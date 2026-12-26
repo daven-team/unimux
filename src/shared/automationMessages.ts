@@ -24,7 +24,6 @@ export const automationMessages = {
   'Skopiowano. Wklej do wybranego agenta.': ['Copied. Paste into the selected agent.', 'Kopiert. Beim ausgewählten Agenten einfügen.', 'Copiado. Pega en el agente seleccionado.', 'Copié. Collez dans l’agent choisi.', 'Copiado. Cola no agente selecionado.'],
   'Wynik zadania': ['Task result', 'Aufgabenergebnis', 'Resultado de la tarea', 'Résultat de la tâche', 'Resultado da tarefa'],
   'Testy': ['Tests', 'Tests', 'Pruebas', 'Tests', 'Testes'],
-  'Kopiuj prompt': ['Copy prompt', 'Prompt kopieren', 'Copiar prompt', 'Copier le prompt', 'Copiar prompt'],
   'Anuluj zadanie': ['Cancel task', 'Aufgabe abbrechen', 'Cancelar tarea', 'Annuler la tâche', 'Cancelar tarefa'],
   'Oznacz jako przeczytane': ['Mark as read', 'Als gelesen markieren', 'Marcar como leído', 'Marquer comme lu', 'Marcar como lido'],
   'Brak aktywności': ['No activity', 'Keine Aktivität', 'Sin actividad', 'Aucune activité', 'Sem atividade'],

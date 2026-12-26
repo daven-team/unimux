@@ -6,19 +6,21 @@ import { isCliId } from '../../../shared/cliStatus';
 import { threadIdOf } from '../../../shared/conductor';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
-import { reassignInput, stoppedState, stuckAgents, taskStuck, threadTaskStuck, type Stuck } from '../../../shared/teamPanel';
+import { agentStuck, reassignInput, stoppedState, stuckAgents, taskStuck, threadTaskStuck, type Stuck } from '../../../shared/teamPanel';
 import type { AppState as ShownState } from '../../../shared/stateMarks';
 import type { AppState, Cell, Project, Tab } from '../../../shared/types';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { useAgentNames } from '../catalog/useAgentNames';
-import { programName, useAgentFileNames } from '../cellNames';
+import { namesList } from '../../../shared/agentWork';
+import { cellTitle, useAgentFileNames, workingCells } from '../cellNames';
 import { useI18n } from '../i18n';
-import { askChoice, toast, useStore } from '../store';
+import { askChoice, getS, toast, useStore } from '../store';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits, type CliExit } from '../teamHealth';
 import { useWaitClock } from '../waitClock';
 
 export type Tr = ReturnType<typeof useI18n>['tr'];
 
+/** `name`: as the header of its cell, with the number of the cell where another one of the grid is called the same. */
 export interface TeamAgent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
 
 export interface Team {
@@ -59,7 +61,8 @@ export interface Team {
   remove(kind: 'task' | 'message', ids?: readonly string[]): Promise<boolean>;
   /** Asks first. */
   removeAll(kind: 'task' | 'message', count: number): Promise<void>;
-  restart(cellId: string): void;
+  /** Asks first when that would cut one of them off in the middle of its work. */
+  restart(cellIds: readonly string[]): Promise<void>;
   /** Open tasks of an agent that is gone go to another one: new tasks with the same instructions, the old ones cancelled. */
   reassign(ids: readonly string[], cellId: string): Promise<void>;
   cancel(ids: readonly string[]): Promise<void>;
@@ -98,27 +101,27 @@ export function useTeam(isShown: boolean): Team | null {
   const automation = useStore((s) => s.s.automation);
   const project = useStore((s) => s.s.projects.find((p) => p.id === s.s.activeProjectId) ?? null);
   const profiles = useStore((s) => s.s.profiles);
-  const shell = useStore((s) => s.s.settings.shell);
+  const settings = useStore((s) => s.s.settings);
+  const sessionTitles = useStore((s) => s.ui.sessionTitles);
   const info = useStore((s) => s.ui.mcpInfo);
   const waits = useStore((s) => s.ui.waits);
   const agentFiles = useAgentFileNames();
   const [busy, setBusy] = useState(false);
   const now = useWaitClock(isShown);
 
-  const cellAgent = useCallback((cell: Cell) => {
-    const { cli } = getProfile({ profiles } as AppState, cell.profileId);
-    return isCliId(cli) && !cell.ssh ? { cli, name: cell.name ?? programName(cell, profiles, shell, tr) } : null;
-  }, [profiles, shell, tr, agentFiles]); // eslint-disable-line react-hooks/exhaustive-deps
-  const agents = useMemo(() => project?.tabs.flatMap((grid) => grid.cells.flatMap((cell): TeamAgent[] => {
-    const agent = cellAgent(cell);
-    return agent ? [{ cell, grid, ...agent }] : [];
-  })) ?? [], [project, cellAgent]);
+  const agentsIn = useCallback((cells: readonly Cell[]) => {
+    const titles = cells.map((cell) => (cell.ssh ? '' : cellTitle(cell, { profiles, settings }, sessionTitles, tr)));
+    return cells.flatMap((cell, i) => {
+      const { cli } = getProfile({ profiles } as AppState, cell.profileId);
+      if (!isCliId(cli) || cell.ssh) return [];
+      const isShared = titles.some((title, other) => other !== i && title === titles[i]);
+      return [{ cell, cli, name: isShared ? `${titles[i]} ${i + 1}` : titles[i] }];
+    });
+  }, [profiles, settings, sessionTitles, tr, agentFiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  const agents = useMemo(() => project?.tabs.flatMap((grid) => agentsIn(grid.cells).map((agent): TeamAgent => ({ grid, ...agent }))) ?? [], [project, agentsIn]);
   const agentOf = useMemo(() => new Map(agents.map((agent) => [agent.cell.id, agent])), [agents]);
   /** Agents of closed grids (the history of the project) keep their name on their tasks. */
-  const archived = useMemo(() => new Map(project?.archive.flatMap((grid) => grid.cells.flatMap((cell) => {
-    const agent = cellAgent(cell);
-    return agent ? [[cell.id, agent] as const] : [];
-  })) ?? []), [project, cellAgent]);
+  const archived = useMemo(() => new Map(project?.archive.flatMap((grid) => agentsIn(grid.cells).map((agent) => [agent.cell.id, agent] as const)) ?? []), [project, agentsIn]);
 
   const tasks = useMemo(() => automation.tasks.filter((t) => t.projectId === project?.id), [automation.tasks, project?.id]);
   const messages = useMemo(() => automation.messages.filter((m) => m.projectId === project?.id), [automation.messages, project?.id]);
@@ -173,7 +176,10 @@ export function useTeam(isShown: boolean): Team | null {
       const thread = threadOf.get(cellId);
       return thread ? nameOf(thread.agentRef) : threadsRead === 'no' ? '…' : tr('Agent niedostępny');
     }
-    return agentOf.get(cellId)?.name ?? (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));
+    const agent = agentOf.get(cellId);
+    // One of the same name in another grid.
+    if (agent) return agents.some((other) => other !== agent && other.name === agent.name) ? `${agent.name} · ${agent.grid.name}` : agent.name;
+    return (archived.has(cellId) ? tr('{name} (zamknięta siatka)', { name: archived.get(cellId)!.name }) : tr('Agent niedostępny'));
   };
   const run: Team['run'] = async (operation, args) => {
     setBusy(true);
@@ -183,7 +189,15 @@ export function useTeam(isShown: boolean): Team | null {
     } finally { setBusy(false); }
   };
   const remove: Team['remove'] = (kind, ids) => run('remove_items', { projectId: project.id, kind, ...(ids ? { ids: [...ids] } : {}) });
-  const cancel: Team['cancel'] = async (ids) => { for (const taskId of ids) if (!(await run('update_task', { taskId, status: 'cancelled' }))) return; };
+  /** The task as it is now, while it is open: it may have been closed since the button or the menu was drawn. */
+  const openTask = (id: string) => getS().automation.tasks.find((t) => t.id === id && !isClosedTask(t));
+  const cancel: Team['cancel'] = async (ids) => { for (const taskId of ids) if (openTask(taskId) && !(await run('update_task', { taskId, status: 'cancelled' }))) return; };
+  /** In the middle of a turn, or about to begin one. */
+  const isAtWork = (cellId: string): boolean => {
+    const status = runtime?.[cellId];
+    if (exits.has(cellId) || status === 'exited') return false;
+    return status === 'working' || (status === 'starting' && agentStuck(cellId, tasks, stuck)?.kind !== 'never-started') || workingCells([cellId]).length > 0;
+  };
   return {
     tr, language, now, busy, paused: automation.paused, project, tasks, messages, agents, agentOf, recipients, threadOf, runtime, exits, stuck, name, run, remove, cancel,
     isGone: (cellId) => (isThread(cellId) ? threadsRead !== 'no' && !threadOf.has(cellId) : !agentOf.has(cellId) && !archived.has(cellId)),
@@ -201,13 +215,32 @@ export function useTeam(isShown: boolean): Team | null {
       );
       if (choice === 'yes') await remove(kind);
     },
-    restart: (cellId) => { restartAgentWithTasks(cellId); toast(tr('Uruchamiam ponownie: {name}', { name: name(cellId) })); },
-    reassign: async (ids, cellId) => {
-      for (const task of tasks.filter((t) => ids.includes(t.id) && !isClosedTask(t))) {
-        if (!(await run('create_task', reassignInput(task, cellId)))) return;
-        await run('update_task', { taskId: task.id, status: 'cancelled' });
+    restart: async (cellIds) => {
+      const working = cellIds.filter(isAtWork);
+      if (working.length > 0) {
+        const choice = await askChoice(
+          tr('Uruchomić ponownie, gdy agenci pracują?'),
+          tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map(name)) }),
+          [{ label: tr('Uruchom ponownie'), value: 'yes', danger: true }],
+        );
+        if (choice !== 'yes') return;
       }
-      toast(tr('Przydzielono: {name}', { name: name(cellId) }));
+      for (const cellId of cellIds) {
+        restartAgentWithTasks(cellId);
+        toast(tr('Uruchamiam ponownie: {name}', { name: name(cellId) }));
+      }
+    },
+    reassign: async (ids, cellId) => {
+      if (getS().automation.paused) { toast(tr('Zadania są wstrzymane.'), 'error'); return; }
+      let isAny = false;
+      for (const id of ids) {
+        const task = openTask(id);
+        if (!task) continue;
+        if (!(await run('create_task', reassignInput(task, cellId)))) return;
+        isAny = true;
+        await run('update_task', { taskId: id, status: 'cancelled' });
+      }
+      if (isAny) toast(tr('Przydzielono: {name}', { name: name(cellId) }));
     },
   };
 }

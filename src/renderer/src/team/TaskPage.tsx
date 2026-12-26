@@ -12,14 +12,13 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
   const { tr, busy, paused } = team;
   const isOpen = !isClosedTask(task);
   const agent = team.agentOf.get(task.cellId);
-  const doing = doingOf(task, team);
   const stuck = team.stuck.get(task.id);
   const down: StuckAgent | null = stuck && stuck.kind !== 'waiting' ? { cellId: task.cellId, kind: stuck.kind, code: stuck.code, taskIds: [task.id] } : null;
   const before = openPrerequisites(task, team.tasks);
   const { result } = task;
   const isWaiting = isOpen && task.delivery === 'pending';
   const more: MenuItem[] = [
-    { id: 'copy-prompt', label: tr('Kopiuj prompt'), testId: 'team-copy-prompt', onSelect: () => team.copy(isOpen ? taskPrompt(task) : task.prompt, 'Skopiowano. Wklej do wybranego agenta.') },
+    { id: 'copy-prompt', label: tr('Kopiuj treść'), testId: 'team-copy-prompt', onSelect: () => team.copy(isOpen ? taskPrompt(task) : task.prompt, 'Skopiowano. Wklej do wybranego agenta.') },
     ...(isWaiting ? [{ id: 'deliver', label: tr('Wyślij ponownie'), testId: 'team-deliver', disabled: busy || paused, onSelect: () => void team.run('deliver_task', { taskId: task.id }) }] : []),
     ...(!isOpen && agent?.cell.role ? [{ id: 'again', label: tr('Przydziel ponownie'), testId: 'team-assign-again', disabled: busy || paused, onSelect: () => void team.run('create_task', reassignInput(task)) }] : []),
     ...(isOpen ? [{ separator: true as const }, { id: 'cancel', label: tr('Anuluj zadanie'), testId: 'team-cancel', danger: true, disabled: busy, onSelect: () => void team.cancel([task.id]) }] : []),
@@ -30,10 +29,10 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
       <div className="team-scroll team-detail" data-state={task.status}>
         <p className="team-facts">
           {!(down && team.isGone(task.cellId)) && <span className="team-who"><Mark team={team} cellId={task.cellId} /><Name>{team.name(task.cellId)}</Name></span>}
-          <State doing={doing} />
+          {!down && <State doing={doingOf(task, team)} />}
           <Age team={team} at={taskTime(task)} />
         </p>
-        {down && <DownAgent team={team} agent={down} />}
+        {down && <DownAgent team={team} agent={down} isOwnPage />}
         {!down && isOpen && team.needsRestart(task.cellId) && <DeafAgent team={team} cellId={task.cellId} />}
         {task.blockedReason && <p className="team-text" data-testid="team-reason">{taskReason(task.blockedReason, tr)}</p>}
         {isWaiting && !down && task.deliveryError && <p className="team-note">{tr('Agent jeszcze go nie dostał.')}</p>}
