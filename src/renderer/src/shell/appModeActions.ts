@@ -19,8 +19,8 @@ export function getAppMode(): AppMode {
 }
 
 /**
- * Saves the mode; does nothing while Agent mode is switched off or when the mode is already the saved one. Going to Agent
- * mode by any route (switch, shortcut, palette) also retires the intro card, so it does not come back on the way to CLI.
+ * Saves the mode; does nothing while Agent mode is switched off or when the mode is already the saved one. Who went to Agent
+ * mode by any route (switch, shortcut, palette) knows it, so the choice of the first start (firstStart.ts) does not come any more.
  */
 export function setAppMode(mode: AppMode): void {
   if (!featureOn('agentMode')) return;
@@ -28,7 +28,7 @@ export function setAppMode(mode: AppMode): void {
   update((st) => updateSettings(st, mode === 'agent' ? { appMode: mode, agentModeIntroDismissed: true } : { appMode: mode }));
 }
 
-/** The user chose the mode (the switch, its key, the palette, the intro card): the work of that mode comes to the front, so a page over it closes. */
+/** The user chose the mode (the switch, its key, the palette): the work of that mode comes to the front, so a page over it closes. */
 export function chooseAppMode(mode: AppMode): void {
   if (!featureOn('agentMode')) return;
   if (getUi().railView !== null) setUi(NO_PAGE);
@@ -38,10 +38,4 @@ export function chooseAppMode(mode: AppMode): void {
 /** Switches to the other mode (the `mode.toggle` shortcut and the palette entry). */
 export function toggleAppMode(): void {
   chooseAppMode(getAppMode() === 'agent' ? 'cli' : 'agent');
-}
-
-/** Hides the Agent mode intro card for good (every way of closing it). */
-export function dismissAgentModeIntro(): void {
-  if (getS().settings.agentModeIntroDismissed === true) return;
-  update((st) => updateSettings(st, { agentModeIntroDismissed: true }));
 }

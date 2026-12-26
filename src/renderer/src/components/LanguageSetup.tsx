@@ -23,7 +23,6 @@ export function LanguageSetup() {
           }}>
             <Logo size={52} />
             <h1>{tr('Witaj w unimux')}</h1>
-            <p>{tr('Wybierz język aplikacji. Możesz go później zmienić w ustawieniach.')}</p>
             <Field label={tr('Wybierz język')} htmlFor="setup-language" className="language-field">
               <Select autoFocus value={language} onChange={(event) => {
                 // The preview switches once the language's texts have loaded (the system language is loaded at start).

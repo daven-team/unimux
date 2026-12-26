@@ -12,7 +12,7 @@ vi.mock('../src/renderer/src/agent/agentUi', async (original) => { chat.loaded++
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let h: any; let store: any; let first: any; let GridView: any; let Intro: any; let files: any; let toasts: any;
+let h: any; let store: any; let first: any; let GridView: any; let files: any; let toasts: any;
 let mounted: Mounted | null = null;
 let providers: object[] = [];
 let agents: object[] = [];
@@ -35,7 +35,6 @@ beforeAll(async () => {
   files = await load('files');
   toasts = await load('ui/Toast');
   ({ GridView } = await load('components/GridView'));
-  ({ AgentModeIntro: Intro } = await load('shell/AgentModeIntro'));
 }, 120000);
 
 const run = (change: () => unknown) => act(async () => { await change(); });
@@ -50,8 +49,7 @@ const start = async (projects: object[], settings: object = {}) => {
     settings: { ...st.s.settings, language: 'pl', appMode: 'cli', shell: 'pwsh', agentModeIntroDismissed: undefined, agentMode: undefined, ...settings },
   } }));
   first.noteStart();
-  function Area() { return h('div', null, h(GridView), h(Intro, { anchor: document.body })); }
-  mounted = await mount(h(Area));
+  mounted = await mount(h(GridView));
 };
 beforeEach(() => { agents = []; providers = [view('claude', { status: 'notInstalled', agentReady: false }), view('codex')]; });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
@@ -62,11 +60,29 @@ const dropOn = (id: string) => run(() => {
   get(id)!.dispatchEvent(e);
 });
 
+describe('the language', () => {
+  const systemIs = (...languages: string[]) => vi.stubGlobal('navigator', new Proxy(window.navigator, { get: (t, key) => (key === 'languages' ? languages : Reflect.get(t, key, t)) }));
+  const chosen = async (language: string | null, ...system: string[]) => {
+    const i18n = await load('i18n');
+    systemIs(...system);
+    store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language } } }));
+    i18n.adoptSystemLanguage();
+    return store.getS().settings.language;
+  };
+  afterEach(() => vi.stubGlobal('navigator', window.navigator));
+
+  it('is the one of the system, and asked for only when the app does not have that one', async () => {
+    expect([await chosen(null, 'de-AT', 'en'), await chosen(null, 'pt_BR'), await chosen('fr', 'de-DE')]).toEqual(['de', 'pt', 'fr']);
+    // English is only the second one here: the screen asks, in the nearest language there is.
+    expect([await chosen(null, 'ja-JP', 'en-US'), await chosen(null)]).toEqual([null, null]);
+  });
+});
+
 describe('without a project', () => {
   it('there is one thing to do, and nothing about modes', async () => {
     await start([]);
     expect(get('start-screen')!.textContent).toBe('Wybierz folder, w którym mają pracować agenciOtwórz folder');
-    expect([get('mode-intro'), await axeViolations(get('start-screen')!)]).toEqual([null, []]);
+    expect(await axeViolations(get('start-screen')!)).toEqual([]);
     await run(() => get('start-open-folder')!.click());
     expect([pickFolder.mock.calls.length, store.getS().projects.map((p: any) => p.path)]).toEqual([1, ['C:/shop']]);
   });
@@ -93,11 +109,11 @@ describe('the first choice', () => {
     await start([]);
     await addFolder();
     expect(texts()).toEqual(['Porozmawiaj z agentem', 'Pracuj w terminalu']);
-    expect([get('mode-intro'), await axeViolations(get('start-screen')!)]).toEqual([null, []]);
+    expect(await axeViolations(get('start-screen')!)).toEqual([]);
     await run(() => get('first-choice-terminal')!.click());
     expect(store.getS().settings).toMatchObject({ appMode: 'cli', agentModeIntroDismissed: true });
     await vi.waitFor(() => expect(get('start-tile-claude')).not.toBeNull());
-    expect([get('first-choice-chat'), get('mode-intro'), chat.loaded]).toEqual([null, null, 0]);
+    expect([get('first-choice-chat'), chat.loaded]).toEqual([null, 0]);
     // Neither the second start nor another first folder asks again.
     const { projects, settings } = store.getS();
     await mounted!.unmount();
