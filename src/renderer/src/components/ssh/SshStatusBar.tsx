@@ -6,8 +6,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  barChoice, diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptimeLong, formatUptimeShort, memoryPercent, rootDisk, shownBarItems,
-  sparklinePoints, splitWho, SSH_BAR_INTERVAL_MS, SSH_BAR_ITEMS, type BarItemWidths, type BarStage, type BarToggles, type SshBarItem, type WhoEntry, withBarItem,
+  barBoxes, diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptimeLong, formatUptimeShort, memoryPercent, rootDisk, shownBarItems,
+  sparklinePoints, splitWho, SSH_BAR_INTERVAL_MS, type BarBox, type BarItemWidths, type BarStage, type SshBarItem, type WhoEntry, withBarItem,
 } from '../../../../shared/sshBar';
 import { kexText } from '../../../../shared/ssh';
 import { updateCell, updateSettings } from '../../../../shared/state';
@@ -40,20 +40,11 @@ export function showBarEverywhere(): void {
   });
 }
 
-export function setBarItem(item: SshBarItem, on: boolean): void {
-  update((st) => updateSettings(st, { sshStatusBarItems: withBarItem(st.settings.sshStatusBarItems, item, on) }));
+export function clickBarBox({ item, next }: BarBox): void {
+  update((st) => updateSettings(st, { sshStatusBarItems: withBarItem(st.settings.sshStatusBarItems, item, next) }));
 }
 
-/** The items to choose from, in the settings and in the menu of the bar. The last one stays: hiding the whole bar is a choice of its own. */
-export function barItemChoices(toggles: BarToggles | undefined): { item: SshBarItem; label: MessageKey; isOn: boolean; isLast: boolean }[] {
-  const on = SSH_BAR_ITEMS.filter((item) => barChoice(toggles, item) !== 'off');
-  return SSH_BAR_ITEMS.map((item) => ({
-    item,
-    label: item === 'disk' && barChoice(toggles, item) !== 'on' ? 'Dysk, gdy brakuje miejsca' : BAR_ITEM_LABELS[item],
-    isOn: on.includes(item),
-    isLast: on.length === 1 && on[0] === item,
-  }));
-}
+export const barBoxLabel = ({ item, choice }: BarBox): MessageKey => (choice === 'low' ? 'Dysk, gdy brakuje miejsca' : BAR_ITEM_LABELS[item]);
 
 export function SshStatusBar({ cell }: { cell: Cell }) {
   const session = useSshStore((st) => st.sessions[cell.id]);
@@ -167,8 +158,8 @@ function Bar({ cell }: { cell: Cell }) {
       { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
       { separator: true },
       { header: tr('Elementy paska') },
-      ...barItemChoices(toggles).map(({ item, label, isOn, isLast }) => ({
-        id: `item-${item}`, label: tr(label), icon: isOn ? 'check' as const : undefined, disabled: isLast, onSelect: () => setBarItem(item, !isOn),
+      ...barBoxes(toggles).map((box) => ({
+        id: `item-${box.id}`, label: tr(barBoxLabel(box)), icon: box.isOn ? 'check' as const : undefined, disabled: !box.canChange, onSelect: () => clickBarBox(box),
       })),
     ];
     openMenu(e.clientX, e.clientY, entries);

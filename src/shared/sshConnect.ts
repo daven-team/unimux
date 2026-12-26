@@ -190,7 +190,7 @@ export interface ConnectCardView {
   steps: ConnectStepView[];
   /** A red card: the connect failed or the open session ended with an error. */
   failed: boolean;
-  /** The attempt is over: "Połącz ponownie" and "Zamknij komórkę" instead of "Anuluj". */
+  /** The attempt is over: "Połącz" instead of "Anuluj". */
   ended: boolean;
   status: Localized;
   error?: Localized;

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import {
   advanceBar, barScript, barStageWidth, diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptime, formatUptimeLong, formatUptimeShort,
   memoryPercent, normalizeBarItems, osIdOf, parseBar, splitWho, type BarStage,
-  parseDf, parseWho, rootDisk, barChoice, shownBarItems, withBarItem, sparklinePoints, SSH_BAR_HISTORY,
+  parseDf, parseWho, rootDisk, barBoxes, barChoice, shownBarItems, withBarItem, type BarToggles, sparklinePoints, SSH_BAR_HISTORY,
 } from '../src/shared/sshBar';
 
 const lines = (...l: string[]) => `${l.join('\n')}\n`;
@@ -375,18 +375,45 @@ describe('formatting', () => {
 
   it('keeps what users of 1.2.8 chose: all but the items they switched off, the disk always', () => {
     expect(shownBarItems({ net: false })).toEqual(['host', 'cpu', 'mem', 'uptime', 'user', 'disk']);
-    expect(withBarItem({ net: false }, 'user', false)).toEqual({ host: true, cpu: true, mem: true, net: false, uptime: true, user: false, disk: true });
+    expect(withBarItem({ net: false }, 'user', 'off')).toEqual({ host: true, cpu: true, mem: true, net: false, uptime: true, user: false, disk: true });
   });
 
   it('writes every choice once one was made, and nothing when it is the default again', () => {
-    const withNet = withBarItem(undefined, 'net', true);
+    const withNet = withBarItem(undefined, 'net', 'on');
     expect(withNet).toEqual({ host: true, cpu: true, mem: true, net: true, uptime: false, user: false });
     expect(shownBarItems(withNet)).toEqual(['host', 'cpu', 'mem', 'net']);
     expect(barChoice(withNet, 'disk')).toBe('low');
-    expect(withBarItem(withNet, 'net', false)).toBeUndefined();
-    const withoutDisk = withBarItem(undefined, 'disk', false);
+    expect(withBarItem(withNet, 'net', 'off')).toBeUndefined();
+    const withoutDisk = withBarItem(undefined, 'disk', 'off');
     expect(shownBarItems(withoutDisk, 99)).toEqual(['host', 'cpu', 'mem']);
-    expect(withBarItem(withoutDisk, 'disk', true)).toBeUndefined();
+    expect(withBarItem(withoutDisk, 'disk', 'low')).toBeUndefined();
+  });
+
+  const box = (toggles: BarToggles | undefined, id: string) => barBoxes(toggles).find((b) => b.id === id)!;
+  const click = (toggles: BarToggles | undefined, id: string) => withBarItem(toggles, box(toggles, id).item, box(toggles, id).next);
+  const ticked = (toggles: BarToggles | undefined) => barBoxes(toggles).filter((b) => b.isOn).map((b) => b.id);
+
+  it('offers a disk that is always there and one that shows when it runs out of room, one or none of them', () => {
+    expect(ticked(undefined)).toEqual(['host', 'cpu', 'mem', 'disk-low']);
+    const always = click(undefined, 'disk');
+    expect(ticked(always)).toEqual(['host', 'cpu', 'mem', 'disk']);
+    expect(shownBarItems(always, 10)).toContain('disk');
+    expect(click(always, 'disk-low')).toBeUndefined();
+    // Off and on again is what it was.
+    const old = { net: false };
+    expect(ticked(click(click(old, 'disk'), 'disk'))).toEqual(ticked(old));
+  });
+
+  it('keeps one item besides a disk that shows only at times, so that the way back is the way there', () => {
+    let toggles = click(click(undefined, 'host'), 'cpu');
+    expect(ticked(toggles)).toEqual(['mem', 'disk-low']);
+    expect([box(toggles, 'mem').canChange, box(toggles, 'disk-low').canChange]).toEqual([false, true]);
+    toggles = click(click(toggles, 'host'), 'cpu');
+    expect(toggles).toBeUndefined();
+    // A disk that is always there may be the only one, but not become one that shows at times.
+    for (const id of ['disk', 'host', 'cpu', 'mem']) toggles = click(toggles, id);
+    expect(ticked(toggles)).toEqual(['disk']);
+    expect([box(toggles, 'disk').canChange, box(toggles, 'disk-low').canChange, box(toggles, 'net').canChange]).toEqual([false, false, true]);
   });
 
   it('trusts only yes and no of the items it knows', () => {

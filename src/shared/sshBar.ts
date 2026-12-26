@@ -548,16 +548,32 @@ export function shownBarItems(toggles: BarToggles | undefined, diskPercent = 0):
   return first === undefined ? ['disk'] : [first, 'disk', ...rest];
 }
 
-/** The choices after one of them; `undefined` when they are the default again. A disk that is switched on shows while it runs out of room. */
-export function withBarItem(toggles: BarToggles | undefined, item: SshBarItem, on: boolean): BarToggles | undefined {
+/** The choices after `item` got `choice`; `undefined` when they are the default again. */
+export function withBarItem(toggles: BarToggles | undefined, item: SshBarItem, choice: BarChoice): BarToggles | undefined {
   const next: BarToggles = {};
   let isDefault = true;
   for (const each of SSH_BAR_ITEMS) {
-    const choice = each !== item ? barChoice(toggles, each) : !on ? 'off' : each === 'disk' ? 'low' : 'on';
-    if (choice !== 'low') next[each] = choice === 'on';
-    if (choice !== DEFAULT_CHOICE[each]) isDefault = false;
+    const its = each === item ? choice : barChoice(toggles, each);
+    if (its !== 'low') next[each] = its === 'on';
+    if (its !== DEFAULT_CHOICE[each]) isDefault = false;
   }
   return isDefault ? undefined : next;
+}
+
+/** One box to tick: the disk has two, always there or only when it runs out of room, of which one at most is ticked. */
+export interface BarBox { id: string; item: SshBarItem; choice: BarChoice; isOn: boolean; /** What a click on it chooses. */ next: BarChoice; canChange: boolean }
+
+/**
+ * The boxes of the bar, in the settings and in its menu. One item always stays: hiding the whole bar is a choice of its own, and
+ * a disk that shows only at times is no bar (nor would its choice be kept: `barChoice` reads it from the others).
+ */
+export function barBoxes(toggles: BarToggles | undefined): BarBox[] {
+  return SSH_BAR_ITEMS.flatMap((item) => (item === 'disk' ? ['on', 'low'] as const : ['on'] as const).map((choice): BarBox => {
+    const isOn = barChoice(toggles, item) === choice;
+    const next = isOn ? 'off' : choice;
+    const canChange = next === 'on' || SSH_BAR_ITEMS.some((each) => each !== item && barChoice(toggles, each) === 'on');
+    return { id: choice === 'low' ? `${item}-low` : item, item, choice, isOn, next, canChange };
+  }));
 }
 
 /** A saved toggles object as it may be trusted (unknown keys and other values dropped). */
