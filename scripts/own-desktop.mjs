@@ -31,7 +31,7 @@ export class OwnDesktop {
 
   /**
    * `come [wide|full]`: a window with a text field comes to the front (over the edges of the screen, or filling it); `front`: has it still the keyboard,
-   * and how often did it lose it; `hit x y`; `click window x y [right]` (3: no activation); `post window message w l`;
+   * and how often did it lose it; `hit x y`: the window there, `over x y`: its class; `stir`: as if another one came; `click window x y [right]` (3: no activation); `post window message w l`;
    * `children window`; `buttons window`: as a screen reader finds them, and `press window index`.
    */
   ask(...command) {
